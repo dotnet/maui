@@ -199,8 +199,7 @@ namespace Microsoft.Maui.Handlers
 			if (elementHandler.PlatformView is not MauiSearchBar platformView)
 				return;
 
-			platformView.UpdateClearButtonMode(
-				(searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility);
+			platformView.UpdateClearButtonMode(searchBar.GetClearButtonVisibilityOverride());
 			var visibilityChanged = platformView.UpdateCancelButtonVisibility(searchBar);
 			if (platformView.ShowsCancelButton &&
 				(visibilityChanged || (searchBar.CancelButtonColor is not null && platformView.HasStaleCancelButtonOverlay())))

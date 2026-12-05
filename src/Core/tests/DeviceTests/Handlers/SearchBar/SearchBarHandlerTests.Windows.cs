@@ -380,6 +380,10 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => searchBar.IsFocused);
 				Assert.Equal(visibility == ClearButtonVisibility.WhileEditing, deleteButton.IsEnabled);
 
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				var customWidth = new Microsoft.UI.Xaml.GridLength(32);
+				column.Width = customWidth;
+
 				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
 				Assert.False(deleteButton.IsEnabled);
 				Assert.Equal(0d, column.Width.Value);
@@ -391,7 +395,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
 				Assert.True(deleteButton.IsEnabled);
-				Assert.Equal(Microsoft.UI.Xaml.GridUnitType.Auto, column.Width.GridUnitType);
+				Assert.Equal(customWidth, column.Width);
 
 				searchBar.Text = string.Empty;
 				Assert.False(deleteButton.IsEnabled);
@@ -405,6 +409,11 @@ namespace Microsoft.Maui.DeviceTests
 				searchBar.Unfocus();
 				await AssertEventually(() => !searchBar.IsFocused);
 				Assert.False(deleteButton.IsEnabled);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				Assert.Equal(customWidth, column.Width);
+				searchBar.Text = string.Empty;
+				Assert.Equal(customWidth, column.Width);
 			});
 		}
 

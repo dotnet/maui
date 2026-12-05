@@ -28,8 +28,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(ClearButtonVisibility.WhileEditing, target.ClearButtonVisibility);
 			source.ClearButtonVisibility = ClearButtonVisibility.Never;
 			Assert.Equal(ClearButtonVisibility.Never, target.ClearButtonVisibility);
+			source.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+			Assert.Equal(ClearButtonVisibility.PlatformDefault, target.ClearButtonVisibility);
 			source.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
 			Assert.Equal(ClearButtonVisibility.WhileEditing, target.ClearButtonVisibility);
+		}
+
+		[Fact]
+		public void PlatformDefaultAllowsTheUnfocusedNativeCancelButton()
+		{
+			var searchBar = new SearchBar { Text = "search" };
+			Assert.False(searchBar.AllowsCancelButton());
+
+			searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+			Assert.True(searchBar.AllowsCancelButton());
+
+			searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+			Assert.False(searchBar.AllowsCancelButton());
 		}
 
 		[Fact]

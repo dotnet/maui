@@ -42,15 +42,26 @@ namespace Microsoft.Maui
 		/// <see cref="ClearButtonVisibility.Never"/> hides both buttons.
 		/// <see cref="ClearButtonVisibility.WhileEditing"/> shows them only while the search bar
 		/// has focus and its text is not null or empty.
-		/// Search bars that do not implement this interface retain their existing behavior.
+		/// <see cref="ClearButtonVisibility.PlatformDefault"/> retains the behavior of search bars
+		/// that do not implement this interface.
 		/// </remarks>
 		ClearButtonVisibility ClearButtonVisibility { get; }
 	}
 
 	internal static class SearchBarVisibilityExtensions
 	{
+		internal static ClearButtonVisibility? GetClearButtonVisibilityOverride(this ISearchBar searchBar)
+		{
+			var mode = (searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility;
+			return mode == ClearButtonVisibility.PlatformDefault ? null : mode;
+		}
+
 		internal static bool AllowsCancelButton(this ISearchBar searchBar) =>
-			searchBar is not ISearchBarClearButtonVisibility visibility ||
-			(visibility.ClearButtonVisibility == ClearButtonVisibility.WhileEditing && searchBar.IsFocused);
+			searchBar.GetClearButtonVisibilityOverride() switch
+			{
+				null => true,
+				ClearButtonVisibility.WhileEditing => searchBar.IsFocused,
+				_ => false,
+			};
 	}
 }

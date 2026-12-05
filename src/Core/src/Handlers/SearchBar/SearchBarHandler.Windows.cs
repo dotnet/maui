@@ -174,14 +174,16 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView is not { IsLoaded: true } platformView)
 				return;
 
-			if (searchBar is not ISearchBarClearButtonVisibility)
+			var visibility = searchBar.GetClearButtonVisibilityOverride();
+			if (visibility is null)
 			{
 				RestoreDeleteButtonEnabled(platformView);
 				return;
 			}
 
 			var wasEnabled = MauiTextBox.GetIsDeleteButtonEnabled(platformView);
-			var showCancelButton = searchBar.AllowsCancelButton() && !string.IsNullOrEmpty(platformView.Text);
+			var showCancelButton = visibility is ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
+				!string.IsNullOrEmpty(platformView.Text);
 			if (showCancelButton != wasEnabled)
 			{
 				if (!s_deleteButtonStates.TryGetValue(platformView, out _))
@@ -255,7 +257,8 @@ namespace Microsoft.Maui.Handlers
 
 		void RefreshClearButtonVisibility()
 		{
-			if (((IViewHandler)this).VirtualView is ISearchBarClearButtonVisibility &&
+			if (((IViewHandler)this).VirtualView is ISearchBar searchBar &&
+				searchBar.GetClearButtonVisibilityOverride() is not null &&
 				((IElementHandler)this).PlatformView is AutoSuggestBox { IsLoaded: true } platformView &&
 				!MauiTextBox.GetIsDeleteButtonEnabled(platformView))
 			{

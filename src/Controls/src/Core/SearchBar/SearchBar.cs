@@ -153,6 +153,12 @@ namespace Microsoft.Maui.Controls
 		/// <see cref="ClearButtonVisibility.Never"/> hides both buttons where available.
 		/// <see cref="ClearButtonVisibility.WhileEditing"/> shows them only while the search bar
 		/// has focus and its text is not null or empty.
+		/// To retain the behavior from before this property was introduced, use
+		/// <see cref="ClearButtonVisibility.PlatformDefault"/> on individual controls or in an
+		/// application-wide implicit <see cref="Style"/> targeting <see cref="SearchBar"/>.
+		/// On Android and Apple platforms,
+		/// the cancel button can then appear for a non-empty search even without focus. On Windows,
+		/// the native template controls the delete button and its reserved spacing.
 		/// </remarks>
 		public ClearButtonVisibility ClearButtonVisibility
 		{

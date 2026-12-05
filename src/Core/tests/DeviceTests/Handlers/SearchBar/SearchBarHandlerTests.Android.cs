@@ -366,6 +366,13 @@ namespace Microsoft.Maui.DeviceTests
 					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
 					searchBar.Text = "again";
 					Assert.False(IsClearButtonVisible(handler));
+
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !searchBar.IsFocused);
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+					Assert.True(IsClearButtonVisible(handler));
+					searchBar.Text = string.Empty;
+					Assert.False(IsClearButtonVisible(handler));
 				});
 			});
 		}
