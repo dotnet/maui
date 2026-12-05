@@ -16,6 +16,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			double _size = 2.5;
 			Color _tint = Colors.Red;
 
+			public long LargeCount => 9007199254740993L;
+
 			public int Count
 			{
 				get => _count;
@@ -43,6 +45,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Target), -1d);
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Target), -1d, BindingMode.TwoWay);
+			public static readonly BindableProperty ReassignedProperty = BindableProperty.Create("Reassigned", typeof(double), typeof(Target), -1d);
+
+			static Target() => ReassignedProperty = BindableProperty.Create("Reassigned", typeof(long), typeof(Target), -1L);
 
 			public double Level => (double)GetValue(LevelProperty);
 			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
@@ -65,8 +70,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var label = new Label { BindingContext = item };
 			var target = new Target { BindingContext = item };
 
-			// Label.Rotation is a property of Controls: its type is checked at runtime. Target.Level is created in this
-			// assembly: its type is known.
 			label.SetBinding(VisualElement.RotationProperty, static (Item i) => i.Count);
 			target.SetBinding(Target.LevelProperty, static (Item i) => i.Count);
 
@@ -78,6 +81,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			item.Count = 6;
 			Assert.Equal(6d, label.Rotation);
 			Assert.Equal(6d, target.Level);
+		}
+
+		[Fact]
+		public void ReassignedPropertyUsesItsActualTypeWithoutRounding()
+		{
+			var item = new Item();
+			var target = new Target { BindingContext = item };
+			target.SetBinding(Target.ReassignedProperty, static (Item i) => i.LargeCount, BindingMode.OneWay);
+
+			Assert.IsType<TypedBinding<Item, long>>(AppliedBinding(target, Target.ReassignedProperty));
+			Assert.Equal(item.LargeCount, Assert.IsType<long>(target.GetValue(Target.ReassignedProperty)));
 		}
 
 		[Fact]
