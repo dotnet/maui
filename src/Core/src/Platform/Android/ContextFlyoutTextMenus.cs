@@ -130,9 +130,24 @@ namespace Microsoft.Maui.Platform
 					return true;
 				}
 
-				// A queued click from the preceding layout isn't an action for the app callback.
+				// A queued click from the preceding layout can only activate its original element.
 				if (item is not null && _previousItems?.TryGetValue(item.ItemId, out var obsolete) == true && item.Equals(obsolete.Item))
+				{
+					if (_items is not null && obsolete.Element.TryGetTarget(out var original) && original.IsEnabled)
+					{
+						foreach (var current in _items.Values)
+						{
+							if (current.Element.TryGetTarget(out var element) && ReferenceEquals(element, original))
+							{
+								original.Clicked();
+								mode?.Finish();
+								break;
+							}
+						}
+					}
+
 					return true;
+				}
 
 				return _inner?.OnActionItemClicked(mode, item) ?? false;
 			}

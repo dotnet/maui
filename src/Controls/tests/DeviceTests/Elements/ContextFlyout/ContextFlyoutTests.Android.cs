@@ -600,18 +600,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(callback.OnCreateActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
 				Assert.Equal(new[] { ContextFlyoutManager.FirstMenuId }, GetItemIds(menu).Where(id => id == ContextFlyoutManager.FirstMenuId));
+				var earlierCopy = FindItem(menu, "Copy");
 
 				// The flyouts are read again when the toolbar updates, without adding the items twice or removing the app's
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
-				Assert.True(callback.OnActionItemClicked(null, FindItem(menu, "Copy")));
+				Assert.True(callback.OnActionItemClicked(null, earlierCopy));
 				Assert.Equal(1, copyClicks);
 
 				// Disabled items do nothing, also when they were disabled after the toolbar was built
 				Assert.True(callback.OnActionItemClicked(null, FindItem(menu, "Disabled")));
 				Assert.Equal(0, disabledClicks);
 				copy.IsEnabled = false;
-				Assert.True(callback.OnActionItemClicked(null, FindItem(menu, "Copy")));
+				Assert.True(callback.OnActionItemClicked(null, earlierCopy));
 				Assert.Equal(1, copyClicks);
 				copy.IsEnabled = true;
 
