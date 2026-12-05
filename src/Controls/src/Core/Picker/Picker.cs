@@ -291,7 +291,9 @@ namespace Microsoft.Maui.Controls
 			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
 
 		bool ShouldDeferItemsForBindingContext => IsApplyingBindingContext &&
-			(ShouldDeferSelectionForBindingContext || GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null);
+			(ShouldDeferSelectionForBindingContext ||
+			 GetContext(SelectedIndexProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty)
+				is not (null or BindingMode.OneWay or BindingMode.OneTime));
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
