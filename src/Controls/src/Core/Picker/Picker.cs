@@ -288,6 +288,9 @@ namespace Microsoft.Maui.Controls
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
 			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
 
+		bool ShouldDeferItemsForBindingContext => IsApplyingBindingContext &&
+			(ShouldDeferSelectionForBindingContext || GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null);
+
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
@@ -407,8 +410,7 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
-			if (IsApplyingBindingContext && (ShouldDeferSelectionForBindingContext ||
-				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null))
+			if (ShouldDeferItemsForBindingContext)
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_reconcileCollectionAfterAppliedIndex =
@@ -554,7 +556,7 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			if (!IsApplyingBindingContext)
+			if (!ShouldDeferItemsForBindingContext)
 				Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
@@ -671,7 +673,7 @@ namespace Microsoft.Maui.Controls
 
 		bool DeferItemsUpdateForBindingContext(bool reset = false)
 		{
-			if (!IsApplyingBindingContext)
+			if (!ShouldDeferItemsForBindingContext)
 				return false;
 
 			_itemsChangedWhileApplyingBindingContext = true;
