@@ -145,7 +145,13 @@ static class TargetTypedBinding
 
 	static bool IsUsable(ITypeSymbol type)
 		=> type.TypeKind is not (TypeKind.TypeParameter or TypeKind.Error or TypeKind.Dynamic)
-			&& type is not INamedTypeSymbol { IsUnboundGenericType: true };
+			&& (type switch
+			{
+				INamedTypeSymbol named => !named.IsUnboundGenericType && named.TypeArguments.All(IsUsable)
+					&& (named.ContainingType is null || IsUsable(named.ContainingType)),
+				IArrayTypeSymbol array => IsUsable(array.ElementType),
+				_ => true,
+			});
 
 	// BindableProperty.Create*(name, typeof(X), ...), BindableProperty<T>.Create*(...) and XPropertyKey.BindableProperty.
 	static ITypeSymbol? GetTypeFromInitializer(IFieldSymbol field, Compilation compilation, int depth, CancellationToken t)

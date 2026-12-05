@@ -22,9 +22,16 @@ public class TargetTypedBindingGenerationTests
 			public SolidColorBrush? Fill { get; set; }
 			public decimal Price { get; set; }
 			public NameList Names { get; } = new() { null };
+			public System.Action<object> Callback { get; } = static _ => { };
 		}
 
 		public sealed class NameList : System.Collections.Generic.List<string?> { }
+
+		public sealed class GenericTarget<T> where T : class
+		{
+			public static readonly BindableProperty CallbackProperty =
+				BindableProperty.Create("Callback", typeof(System.Action<T>), typeof(GenericTarget<T>));
+		}
 
 		public sealed class Gauge : View
 		{
@@ -127,6 +134,15 @@ public class TargetTypedBindingGenerationTests
 
 		Assert.Contains("TypedBinding<global::Vm, global::System.Collections.Generic.IEnumerable<string?>?>", generated, StringComparison.Ordinal);
 		Assert.Contains("typeof(global::System.Collections.Generic.IEnumerable<string>)", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void GenericInitializerDoesNotEmitOutOfScopeTypeParameters()
+	{
+		var generated = Generate("target.SetBinding(GenericTarget<string>.CallbackProperty, static (Vm vm) => vm.Callback, BindingMode.OneWay)");
+
+		Assert.Contains("TypedBinding<global::Vm, global::System.Action<object>>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("targetTypedBinding", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
