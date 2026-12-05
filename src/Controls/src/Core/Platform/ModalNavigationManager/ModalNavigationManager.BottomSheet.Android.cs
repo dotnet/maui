@@ -687,14 +687,21 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			// Predictive back only previews the dismissal when a back press would dismiss the sheet.
-			bool BackDismissesSheet =>
-				_modal is not null &&
-				BottomSheet.GetIsDismissible(_modal) &&
-				!(_modal is NavigationPage navigationPage && navigationPage.Navigation.NavigationStack.Count > 1);
+			bool BackDismissesSheet()
+			{
+				if (_modal is null || !BottomSheet.GetIsDismissible(_modal))
+					return false;
+
+				Page? page = _modal;
+				while (page is MultiPage<Page> multiPage)
+					page = multiPage.CurrentPage;
+
+				return page is not NavigationPage navigationPage || ((INavigationPageController)navigationPage).StackDepth <= 1;
+			}
 
 			void OnBackStarted(BackEventCompat backEvent)
 			{
-				if (_behavior is null || !BackDismissesSheet)
+				if (_behavior is null || !BackDismissesSheet())
 					return;
 
 				_backProgressActive = true;

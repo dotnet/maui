@@ -23,6 +23,75 @@ namespace Microsoft.Maui.DeviceTests
 				.LastOrDefault(dialog => dialog.IsShowing);
 
 		[Fact]
+		public async Task PredictiveBackDoesNotPreviewDismissalForSelectedTabWithDetail()
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(34))
+				return;
+
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var otherTab = new ContentPage { Title = "Other tab" };
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var tab = new NavigationPage(root) { Title = "Navigation tab" };
+			var sheet = new TabbedPage { Children = { otherTab, tab }, CurrentPage = tab };
+			BottomSheet.SetIsEnabled(sheet, true);
+			BottomSheet.SetIsDismissible(sheet, true);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				try
+				{
+					await OnLoadedAsync(root);
+					await tab.PushAsync(detail, false);
+					await OnLoadedAsync(detail);
+					Assert.Same(tab, sheet.CurrentPage);
+
+					var dialog = RequireSheetDialog(sheet);
+					var dispatcher = dialog.OnBackPressedDispatcher;
+					var surface = dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet);
+					Assert.NotNull(surface);
+					await AssertEventually(() => surface.Width > 0 && surface.Height > 0);
+
+					using var started = new BackEventCompat(0, 100, 0, BackEventCompat.EdgeLeft);
+					using var progressed = new BackEventCompat(25, 100, 0.6f, BackEventCompat.EdgeLeft);
+
+					var baseline = GetTransform();
+					Assert.Equal(baseline, PreviewBack());
+
+					// The native dialog forwards committed Back to the activity window, not this test window.
+					Assert.True(((IWindow)window).BackButtonClicked());
+					await AssertEventually(() => tab.Navigation.NavigationStack.Count == 1);
+					await OnLoadedAsync(root);
+					Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
+
+					baseline = GetTransform();
+					Assert.NotEqual(baseline, PreviewBack());
+					await AssertEventually(() => GetTransform() == baseline);
+
+					(float ScaleX, float ScaleY, float TranslationY) GetTransform() =>
+						(surface.ScaleX, surface.ScaleY, surface.TranslationY);
+
+					(float ScaleX, float ScaleY, float TranslationY) PreviewBack()
+					{
+						dispatcher.DispatchOnBackStarted(started);
+						dispatcher.DispatchOnBackProgressed(progressed);
+						var transform = GetTransform();
+						dispatcher.DispatchOnBackCancelled();
+						return transform;
+					}
+				}
+				finally
+				{
+					if (page.Navigation.ModalStack.LastOrDefault() == sheet)
+						await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingWindowPageReleasesSheetHandler()
 		{
 			SetupBuilder();
