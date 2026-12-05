@@ -579,17 +579,23 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NeverVisibilityDoesNotReadBackTheNativeQueryDuringTextMapping()
+		[Theory]
+		[InlineData(ClearButtonVisibility.Never)]
+		[InlineData(ClearButtonVisibility.WhileEditing)]
+		public async Task ControlsTextMappingDoesNotRepeatedlyReadBackTheNativeQuery(ClearButtonVisibility visibility)
 		{
 			var query = new string('a', 8192);
-			var searchBar = new SearchBarVisibilityStub { Text = query, ClearButtonVisibility = ClearButtonVisibility.Never };
+			var searchBar = new Controls.SearchBar { Text = query, ClearButtonVisibility = visibility };
 
 			await AttachAndRun(searchBar, async handler =>
 			{
 				var platform = handler.PlatformView;
 				await AssertEventually(() => platform.IsLoaded);
 				Assert.Equal(query, platform.Text);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.True(editor.Focus(FocusState.Programmatic));
+				await AssertEventually(() => searchBar.IsFocused &&
+					MauiTextBox.GetIsDeleteButtonEnabled(platform) == (visibility == ClearButtonVisibility.WhileEditing));
 
 				const int iterations = 20;
 				static long Measure(Action action, int iterations)
@@ -608,6 +614,40 @@ namespace Microsoft.Maui.DeviceTests
 					$"Text mapping allocated {mapped} bytes versus {direct} for native writes.");
 			});
 		}
+
+		[Fact]
+		public Task FocusedVisibilitySeesNativeTextWrittenByItsMapper() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				bool writeText = false;
+				mapper.PrependToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (handler, _) =>
+				{
+					if (writeText)
+					{
+						writeText = false;
+						handler.PlatformView.Text = string.Empty;
+					}
+				});
+
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+				var platform = handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+					Assert.True(editor.Focus(FocusState.Programmatic));
+					await AssertEventually(() => searchBar.IsFocused && MauiTextBox.GetIsDeleteButtonEnabled(platform));
+
+					writeText = true;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+					Assert.Equal(string.Empty, platform.Text);
+					Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+				});
+			});
 
 		[Fact]
 		public async Task CoreTextMappingUpdatesDeleteButtonImmediately()
