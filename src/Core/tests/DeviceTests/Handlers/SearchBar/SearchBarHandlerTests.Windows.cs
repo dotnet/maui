@@ -292,6 +292,7 @@ namespace Microsoft.Maui.DeviceTests
 								<ColumnDefinition Width="*" />
 								<ColumnDefinition Width="32" />
 							</Grid.ColumnDefinitions>
+							<Border Grid.ColumnSpan="2" />
 							<ScrollViewer x:Name="ContentElement" />
 							<Button x:Name="DeleteButton" Grid.Column="1" />
 						</Grid>
@@ -360,6 +361,56 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => button.IsEnabled);
 				source.IsEnabled = false;
 				await AssertEventually(() => !button.IsEnabled);
+				Assert.True(column.Width.IsStar);
+			});
+		}
+
+		[Fact]
+		public async Task SharedEditorColumnIsNotCollapsedWhenDeleteButtonIsSuppressed()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*" />
+								<ColumnDefinition Width="32" />
+							</Grid.ColumnDefinitions>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" HorizontalAlignment="Right" />
+							<Border Grid.Column="1" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				await AssertEventually(() => !button.IsEnabled);
+				var grid = Assert.IsAssignableFrom<Grid>(button.Parent);
+				var column = grid.ColumnDefinitions[0];
+				Assert.True(column.Width.IsStar);
+				Assert.Equal(32d, grid.ColumnDefinitions[1].Width.Value);
+
+				var content = Assert.IsAssignableFrom<ScrollViewer>(editor.GetDescendantByName<ScrollViewer>("ContentElement"));
+				Grid.SetColumn(content, 1);
+				MauiTextBox.InvalidateAttachedProperties(platform);
+				Assert.Equal(0d, column.Width.Value);
+
+				Grid.SetColumn(content, 0);
+				MauiTextBox.InvalidateAttachedProperties(platform);
+				Assert.False(button.IsEnabled);
+				Assert.True(column.Width.IsStar);
+
+				handler.SetVirtualView(new SearchBarStub { Text = "legacy" });
+				Assert.True(button.IsEnabled);
 				Assert.True(column.Width.IsStar);
 			});
 		}

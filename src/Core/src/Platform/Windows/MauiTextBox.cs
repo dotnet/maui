@@ -124,12 +124,13 @@ namespace Microsoft.Maui.Platform
 			var enabled = GetIsDeleteButtonEnabled(element);
 			var isSearchBox = element is AutoSuggestBox;
 			// WinUI hides the disabled button using opacity; collapse its reserved space as well.
-			var columns = (deleteButton.Parent as Grid)?.ColumnDefinitions;
+			var grid = deleteButton.Parent as Grid;
+			var columns = grid?.ColumnDefinitions;
 			var index = columns is { Count: > 1 } ? Grid.GetColumn(deleteButton) : -1;
-			if (columns is not null && index >= 0 && index < columns.Count)
+			if (grid is not null && columns is not null && index >= 0 && index < columns.Count)
 			{
 				var column = columns[index];
-				if (enabled)
+				if (enabled || isSearchBox && !IsDedicatedDeleteButtonColumn(grid, deleteButton, index))
 				{
 					if (s_deleteButtonColumns.TryGetValue(column, out var saved))
 					{
@@ -189,6 +190,29 @@ namespace Microsoft.Maui.Platform
 
 				deleteButton.IsEnabled = false;
 			}
+		}
+
+		static bool IsDedicatedDeleteButtonColumn(Grid grid, Button deleteButton, int index)
+		{
+			if (Grid.GetColumnSpan(deleteButton) != 1)
+				return false;
+
+			var columnCount = grid.ColumnDefinitions.Count;
+			var children = grid.Children;
+			// WinUI spans the background and placeholder across the button column.
+			// Only siblings laid out entirely in this column would lose their space.
+			for (int i = 0; i < children.Count; i++)
+			{
+				var child = children[i];
+				if (child == deleteButton)
+					continue;
+
+				var first = Math.Min(Grid.GetColumn(child), columnCount - 1);
+				if (first == index && Math.Min(Grid.GetColumnSpan(child), columnCount - first) == 1)
+					return false;
+			}
+
+			return true;
 		}
 
 		static void RestoreColumnWidth(ColumnDefinition column, DeleteButtonColumnState state)
