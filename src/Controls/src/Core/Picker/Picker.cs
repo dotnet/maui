@@ -268,7 +268,8 @@ namespace Microsoft.Maui.Controls
 
 		bool _hasPendingSelectedIndex;
 		int _pendingSelectedIndex;
-		int _indexCoercionVersion;
+		int _selectionRequestVersion;
+		bool _updatingItemForClearedIndex;
 		bool _settingSelectedIndexInternally;
 		bool _suppressSelectedIndexChanged;
 
@@ -455,7 +456,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!picker._settingSelectedIndexInternally)
 			{
-				picker._indexCoercionVersion = unchecked(picker._indexCoercionVersion + 1);
+				picker._selectionRequestVersion = unchecked(picker._selectionRequestVersion + 1);
 				if (picker.Items.Count == 0)
 				{
 					if (selectedIndex >= 0)
@@ -852,12 +853,15 @@ namespace Microsoft.Maui.Controls
 				{
 					if (keepPendingIndex)
 					{
-						// The clear coerces once. A callback can supersede it with another index request.
-						var clearVersion = unchecked(_indexCoercionVersion + 1);
+						// Callbacks can replace the request or populate enough items to fulfill it.
+						var clearVersion = unchecked(_selectionRequestVersion + 1);
 						SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes,
 							indexRequest.PrivateAttributes | SetValuePrivateFlags.SkipSourceUpdate, indexRequest.Specificity);
-						if (_indexCoercionVersion == clearVersion)
+						if (_selectionRequestVersion == clearVersion)
+						{
 							SetPendingSelectedIndex(indexRequest.Index);
+							TryApplyPendingSelectedIndex(forceClamp: false);
+						}
 					}
 					else if (reconcileCollectionAfterAppliedIndex)
 					{
@@ -916,9 +920,18 @@ namespace Microsoft.Maui.Controls
 			var picker = (Picker)bindable;
 			// A PropertyChanged subscriber can request a pending index before this callback clears the old item.
 			int pendingIndex = picker._hasPendingSelectedIndex && picker.SelectedIndex == -1 ? picker._pendingSelectedIndex : -1;
-			int version = picker._indexCoercionVersion;
-			picker.UpdateSelectedItem(picker.SelectedIndex);
-			if (pendingIndex >= 0 && picker._indexCoercionVersion == version && picker.Items.Count == 0)
+			int version = picker._selectionRequestVersion;
+			var wasUpdatingItemForClearedIndex = picker._updatingItemForClearedIndex;
+			picker._updatingItemForClearedIndex = picker.SelectedIndex == -1;
+			try
+			{
+				picker.UpdateSelectedItem(picker.SelectedIndex);
+			}
+			finally
+			{
+				picker._updatingItemForClearedIndex = wasUpdatingItemForClearedIndex;
+			}
+			if (pendingIndex >= 0 && picker._selectionRequestVersion == version && picker.Items.Count == 0)
 				picker.SetPendingSelectedIndex(pendingIndex);
 
 			if (!picker._suppressSelectedIndexChanged)
@@ -928,6 +941,11 @@ namespace Microsoft.Maui.Controls
 		static void OnSelectedItemChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
+			if (newValue is null && picker._updatingItemForClearedIndex)
+				picker._updatingItemForClearedIndex = false;
+			else
+				picker._selectionRequestVersion = unchecked(picker._selectionRequestVersion + 1);
+
 			var index = picker.GetIndexOfItem(newValue);
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
 				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null && !picker.CanApplyInputOnlySelectionInOrder) ||
