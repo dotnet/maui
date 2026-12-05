@@ -28,15 +28,16 @@ namespace Microsoft.Maui.DeviceTests
 				var query = Assert.IsAssignableFrom<EditText>(searchView.FindViewById(Resource.Id.search_src_text));
 				var cancel = Assert.IsAssignableFrom<ImageView>(searchView.GetCancelButton());
 				Assert.Same(auxiliary, searchView.GetFirstChildOfType<EditText>());
+				var searchBar = new SearchBarVisibilityStub { IsFocused = true };
 
 				query.Text = string.Empty;
 				auxiliary.Text = "auxiliary";
-				searchView.UpdateCancelButtonVisibility(true);
+				searchView.UpdateCancelButtonVisibility(searchBar);
 				Assert.Equal(ViewStates.Gone, cancel.Visibility);
 
 				query.Text = "query";
 				auxiliary.Text = string.Empty;
-				searchView.UpdateCancelButtonVisibility(true);
+				searchView.UpdateCancelButtonVisibility(searchBar);
 				Assert.Equal(ViewStates.Visible, cancel.Visibility);
 			});
 
@@ -107,13 +108,15 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 
-		[Fact]
-		public Task FactorySearchViewPreservesDefaultCancelButtonVisibility() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SearchViewPreservesDefaultCancelButtonVisibility(bool useMauiSearchView) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
 				var handler = new SearchBarHandler();
-				using var native = new SearchView(MauiContext.Context);
+				using SearchView native = useMauiSearchView ? new MauiSearchView(MauiContext.Context) : new SearchView(MauiContext.Context);
 				native.SetIconifiedByDefault(false);
 
 				var previousFactory = SearchBarHandler.PlatformViewFactory;
@@ -139,6 +142,14 @@ namespace Microsoft.Maui.DeviceTests
 				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
 				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 				Assert.Equal(ViewStates.Invisible, cancel.Visibility);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+				cancel.Visibility = ViewStates.Visible;
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Visible, cancel.Visibility);
 
 				handler.SetVirtualView(new SearchBarStub { Text = searchBar.Text });
 				cancel.Visibility = ViewStates.Gone;

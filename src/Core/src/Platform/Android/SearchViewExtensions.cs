@@ -147,14 +147,12 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateCancelButtonVisibility(this SearchView searchView, ISearchBar searchBar)
 		{
-			if (searchView is MauiSearchView mauiSearchView)
-			{
-				mauiSearchView.UpdateCancelButtonVisibility(searchBar.AllowsCancelButton());
-				return;
-			}
-
 			s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride);
 			var mode = searchBar.GetClearButtonVisibilityOverride();
+			var allowsCancelButton = mode == ClearButtonVisibility.WhileEditing && searchBar.IsFocused;
+			if (searchView is MauiSearchView mauiSearchView)
+				mauiSearchView.PreserveMappedCancelButtonVisibility = mode is not null && !allowsCancelButton;
+
 			if (mode is null && previousOverride is null)
 				return;
 
@@ -184,7 +182,7 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			var desiredVisibility = mode == ClearButtonVisibility.WhileEditing && searchBar.IsFocused && hasQuery
+			var desiredVisibility = allowsCancelButton && hasQuery
 				? ViewStates.Visible
 				: ViewStates.Gone;
 
