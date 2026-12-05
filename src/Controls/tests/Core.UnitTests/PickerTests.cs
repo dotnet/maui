@@ -1679,14 +1679,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(BindingMode.OneWay)]
-		[InlineData(BindingMode.TwoWay)]
-		public void ChangingBindingContextWithFixedItemsUpdatesItemBeforeLaterBindings(BindingMode mode)
+		[InlineData(BindingMode.OneWay, false, false, false)]
+		[InlineData(BindingMode.TwoWay, false, false, false)]
+		[InlineData(BindingMode.OneWay, true, false, false)]
+		[InlineData(BindingMode.OneWay, true, false, true)]
+		[InlineData(BindingMode.OneWay, true, true, false)]
+		public void ChangingBindingContextWithFixedItemsUpdatesItemBeforeLaterBindings(BindingMode mode, bool bindItems,
+			bool explicitSource, bool attachHandler)
 		{
-			var picker = new Picker { Items = { "A", "B" } };
+			var items = new[] { "A", "B" };
+			var picker = new Picker();
+			if (bindItems && explicitSource)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items") { Source = new { Items = items } });
+			else if (!bindItems)
+				foreach (var item in items)
+					picker.Items.Add(item);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), mode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.BindingContext = new PickerSelectionContext(null, "A") { Caption = "First" };
+			if (bindItems && !explicitSource)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.BindingContext = new PickerSelectionContext(items, "A") { Caption = "First" };
+			if (attachHandler)
+				AttachPickerReloadHandler(picker);
 
 			var notifications = new List<(string Property, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
@@ -1695,7 +1709,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (args.PropertyName == nameof(Picker.Title))
 					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
 			};
-			picker.BindingContext = new PickerSelectionContext(null, "B") { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "Second" };
 
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
