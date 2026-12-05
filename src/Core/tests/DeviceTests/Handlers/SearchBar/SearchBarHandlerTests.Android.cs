@@ -351,6 +351,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearButtonVisibilityDoesNotCopyLongNativeQuery(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const int iterations = 32;
+				var query = new string('x', 8192);
+				var searchBar = new SearchBarVisibilityStub { Text = query };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var editor = GetQueryEditText(handler);
+				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused && IsClearButtonVisible(handler));
+					Assert.Equal(query.Length, editor.Length());
+					const string key = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+
+					for (int i = 0; i < iterations; i++)
+						handler.UpdateValue(key);
+
+					var before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < iterations; i++)
+						handler.UpdateValue(key);
+					var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+					Assert.True(allocated < iterations * query.Length,
+						$"Visibility remapped {iterations} times and allocated {allocated} bytes.");
+				});
+			});
+
+		[Theory]
 		[InlineData(false, ClearButtonVisibility.Never)]
 		[InlineData(false, ClearButtonVisibility.WhileEditing)]
 		[InlineData(true, ClearButtonVisibility.Never)]
