@@ -362,7 +362,8 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
-			if (IsApplyingBindingContext)
+			if (IsApplyingBindingContext && (ShouldDeferSelectionForBindingContext ||
+				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null))
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_itemsResetWhileApplyingBindingContext = false;
