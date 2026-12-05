@@ -272,14 +272,14 @@ namespace Microsoft.Maui.Handlers
 
 		void RefreshClearButtonVisibility()
 		{
-			if (PlatformView is { IsLoaded: true } loadedPlatformView)
-				_isPlatformTextEmpty = string.IsNullOrEmpty(loadedPlatformView.Text);
-
-			// New template parts have not received an already-false attached value.
 			if (((IViewHandler)this).VirtualView is ISearchBarClearButtonVisibility &&
-				PlatformView is { IsLoaded: true } platformView &&
-				!MauiTextBox.GetIsDeleteButtonEnabled(platformView))
-				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
+				((IElementHandler)this).PlatformView is AutoSuggestBox { IsLoaded: true } platformView)
+			{
+				_isPlatformTextEmpty = string.IsNullOrEmpty(platformView.Text);
+				// New template parts have not received an already-false attached value.
+				if (!MauiTextBox.GetIsDeleteButtonEnabled(platformView))
+					MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
+			}
 
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
@@ -369,20 +369,23 @@ namespace Microsoft.Maui.Handlers
 
 		void OnTextChanged(AutoSuggestBox? sender, AutoSuggestBoxTextChangedEventArgs e)
 		{
-			if (sender == null)
+			if (sender is null || !ReferenceEquals(sender, ((IElementHandler)this).PlatformView))
 				return;
 
-			var text = sender.Text;
-			_isPlatformTextEmpty = string.IsNullOrEmpty(text);
+			if (((IViewHandler)this).VirtualView is ISearchBarClearButtonVisibility)
+				_isPlatformTextEmpty = string.IsNullOrEmpty(sender.Text);
+
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 
 			if (e.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange)
 				return;
 
-			if (((IViewHandler)this).VirtualView is ISearchBar searchBar)
+			if (ReferenceEquals(sender, ((IElementHandler)this).PlatformView) &&
+				((IViewHandler)this).VirtualView is ISearchBar searchBar)
 			{
-				text = sender.Text;
-				_isPlatformTextEmpty = string.IsNullOrEmpty(text);
+				var text = sender.Text;
+				if (searchBar is ISearchBarClearButtonVisibility)
+					_isPlatformTextEmpty = string.IsNullOrEmpty(text);
 				searchBar.Text = text;
 			}
 		}
