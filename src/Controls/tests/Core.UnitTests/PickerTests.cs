@@ -1485,18 +1485,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		class PickerSelectionContext
 		{
 			string _selectedItem;
+			int _selectedIndex;
 
 			public PickerSelectionContext(IList<string> items, string selectedItem = null, int selectedIndex = -1)
 			{
 				Items = items;
 				_selectedItem = selectedItem;
-				SelectedIndex = selectedIndex;
+				_selectedIndex = selectedIndex;
 			}
 
 			public IList<string> Items { get; }
 			public string Caption { get; init; }
-			public int SelectedIndex { get; set; }
+			public int IndexWrites { get; private set; }
 			public int ChangedItemWrites { get; private set; }
+
+			public int SelectedIndex
+			{
+				get => _selectedIndex;
+				set
+				{
+					IndexWrites++;
+					_selectedIndex = value;
+				}
+			}
 
 			public string SelectedItem
 			{
@@ -1633,6 +1644,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(true, BindingMode.OneWay)]
 		[InlineData(true, BindingMode.TwoWay)]
 		public void ChangingBindingContextWithUnchangedBoundItemsUpdatesIndexBeforeLaterBindings(bool explicitSource, BindingMode mode)
@@ -1839,6 +1851,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("D", picker.SelectedItem);
 			Assert.Equal(-1, previous.SelectedIndex);
 			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(1, next.IndexWrites);
 		}
 
 		[Theory]
