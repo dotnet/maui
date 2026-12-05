@@ -285,7 +285,7 @@ namespace Microsoft.Maui.Controls
 			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
-			SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
 			if (property != SelectedIndexProperty || _settingSelectedIndexInternally || !ShouldDeferSelectionForBindingContext)
 				return false;
@@ -296,15 +296,19 @@ namespace Microsoft.Maui.Controls
 
 			// Without a SelectedItem binding, apply in binding order unless coercing the index
 			// against a different context's items could write an incorrect value back.
-			bool empty = Items.Count == 0;
+			int itemCount = Items.Count;
 			var indexMode = context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty);
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-			bool applyImmediately = !empty && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
-				(indexMode == BindingMode.OneWay || (indexMode == BindingMode.TwoWay &&
-				 itemsBinding is (Binding { Source: not (null or RelativeBindingSource) } or
-				 TypedBindingBase { Source: not (null or RelativeBindingSource) })));
 			var index = (int)value;
-			_indexRequest = (index, attributes, privateAttributes, specificity, empty && index >= 0, applyImmediately);
+			bool explicitItemsSource = itemsBinding is (Binding { Source: not (null or RelativeBindingSource) } or
+				TypedBindingBase { Source: not (null or RelativeBindingSource) });
+			bool applyImmediately = itemCount > 0 && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				(indexMode == BindingMode.OneWay || (indexMode == BindingMode.TwoWay &&
+				 (explicitItemsSource || (index >= -1 && index < itemCount))));
+			_indexRequest = (index, attributes, privateAttributes, specificity, itemCount == 0 && index >= 0, applyImmediately);
+			// The context-relative list may still change. Only the final replay may write a coerced index back.
+			if (applyImmediately && indexMode == BindingMode.TwoWay && !explicitItemsSource)
+				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 			return !applyImmediately;
 		}
