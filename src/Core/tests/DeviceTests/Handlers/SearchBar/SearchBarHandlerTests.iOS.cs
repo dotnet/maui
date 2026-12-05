@@ -405,6 +405,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task FocusedSearchBarAppliesQueuedSelectionAfterSettingTheSameView()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(searchBar.IsFocused);
+				await DrainSearchBarMainQueue();
+
+				var start = editor.GetPosition(editor.BeginningOfDocument, 1);
+				editor.SelectedTextRange = editor.GetTextRange(start, start);
+				searchBar.CursorPosition = 2;
+				searchBar.SelectionLength = 3;
+				handler.UpdateValue(nameof(ISearchBar.CursorPosition));
+				handler.UpdateValue(nameof(ISearchBar.SelectionLength));
+				Assert.Equal(1, editor.GetCursorPosition());
+				Assert.Equal(0, editor.GetSelectedTextLength());
+
+				handler.SetVirtualView(searchBar);
+				await DrainSearchBarMainQueue();
+
+				Assert.True(editor.IsFirstResponder);
+				Assert.Equal(2, editor.GetCursorPosition());
+				Assert.Equal(3, editor.GetSelectedTextLength());
+			});
+		}
+
+		[Fact]
 		public async Task ReusedUnfocusedHandlerKeepsTheCancelButtonHidden()
 		{
 			var original = new SearchBarVisibilityStub { Text = "original", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
