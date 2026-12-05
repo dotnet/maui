@@ -51,6 +51,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if ANDROID || IOS || MACCATALYST
+		[Fact(DisplayName = "A compatibility renderer with a context flyout only packages its child views")]
+		public async Task CompatibilityRendererWithContextFlyoutIsCreated()
+		{
+			SetupBuilder(handlers => handlers.AddHandler<ContextFlyoutRendererTarget, ContextFlyoutTargetRenderer>());
+			var view = new ContextFlyoutRendererTarget { WidthRequest = 150, HeightRequest = 50 };
+			FlyoutBase.SetContextFlyout(view, new MenuFlyout { new MenuFlyoutItem { Text = "Item" } });
+
+			// The flyout is a logical child of the view, but it isn't a view
+			await CreateHandlerAndAddToWindow<ContextFlyoutTargetRenderer>(view, renderer =>
+			{
+				Assert.Same(view, renderer.Element);
+#if ANDROID
+				Assert.Equal(0, renderer.ChildCount);
+#else
+				Assert.Empty(renderer.Subviews);
+#endif
+			});
+		}
+#endif
+
 		const string MobileContextFlyoutsSwitch = "Microsoft.Maui.RuntimeFeature.AreMobileContextFlyoutsEnabled";
 
 		// Runs the action with context flyouts on iOS and Android turned off, like MauiEnableMobileContextFlyouts=false

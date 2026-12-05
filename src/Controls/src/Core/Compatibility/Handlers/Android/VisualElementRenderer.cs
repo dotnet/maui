@@ -30,9 +30,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (mauiContext == null)
 				return;
 
+			// The context flyout is a logical child too, but it isn't shown in the view
+			var contextFlyout = (element as IContextFlyoutElement)?.ContextFlyout;
 			foreach (var child in vte.GetVisualChildren())
 			{
-				if (child is Maui.IElement childElement)
+				if (child is Maui.IElement childElement && childElement != contextFlyout)
 					viewGroup.AddView(childElement.ToPlatform(mauiContext));
 			}
 		}

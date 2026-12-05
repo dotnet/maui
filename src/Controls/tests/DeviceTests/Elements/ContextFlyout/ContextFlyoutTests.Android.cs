@@ -871,6 +871,59 @@ namespace Microsoft.Maui.DeviceTests
 			})));
 		}
 
+		[Fact(DisplayName = "An activity that handles a confirm key itself keeps it from context flyouts")]
+		public async Task ActivityHandlingConfirmKeyKeepsItFromContextFlyout()
+		{
+			SetupBuilder();
+			var clicks = 0;
+			var button = new Button { Text = "Target", WidthRequest = 200, HeightRequest = 100 };
+			button.Clicked += (_, _) => clicks++;
+			FlyoutBase.SetContextFlyout(button, CreateFlyout(out _));
+
+			await WithTouchTrackerAsync(() => AttachAndRun(button, handler => WithKeyTracking((AView)handler.PlatformView!, async window =>
+			{
+				var view = (AView)handler.PlatformView!;
+				var manager = ContextFlyoutManager.Get(view)!;
+				view.FocusableInTouchMode = true;
+				Assert.True(view.RequestFocus());
+				await AssertHelpers.AssertEventually(() => view.HasWindowFocus, message: "The window has the keyboard");
+
+				// Like an app whose activity handles Enter without passing it on
+				var handledKeys = 0;
+				TestActivity.DispatchKeyEventOverride = e =>
+				{
+					if (e.KeyCode != Keycode.Enter)
+						return false;
+
+					handledKeys++;
+					return true;
+				};
+
+				try
+				{
+					var downTime = SendKey(window, KeyEventActions.Down);
+					await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+					Assert.Null(manager.Menu);
+					SendKey(window, KeyEventActions.Up, downTime);
+					Assert.Equal(2, handledKeys);
+					Assert.Equal(0, clicks);
+				}
+				finally
+				{
+					TestActivity.DispatchKeyEventOverride = null;
+				}
+
+				// Once the activity passes the keys on, holding one opens the menu
+				var heldDownTime = SendKey(window, KeyEventActions.Down);
+				await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+				Assert.NotNull(manager.Menu);
+				SendKey(window, KeyEventActions.Up, heldDownTime);
+				Assert.Equal(0, clicks);
+				manager.Dismiss();
+				view.FocusableInTouchMode = false;
+			})));
+		}
+
 		public static TheoryData<string, bool> KeyListenerTargets => new()
 		{
 			{ "SearchBar", false },
@@ -1401,19 +1454,12 @@ namespace Microsoft.Maui.DeviceTests
 			return downTime ?? now;
 		}
 
-		// The test activity isn't a MauiAppCompatActivity, so its keys are observed only while the test runs
-		static async Task WithKeyTracking(AView view, Func<global::Android.Views.Window, Task> action)
+		// Runs the action with the window of the view's activity, a MauiAppCompatActivity that dispatches the keys
+		static Task WithKeyTracking(AView view, Func<global::Android.Views.Window, Task> action)
 		{
-			var window = view.Context!.GetActivity()!.Window!;
-			ContextFlyoutKeyTracker.ObserveKeys(window);
-			try
-			{
-				await action(window);
-			}
-			finally
-			{
-				ContextFlyoutKeyTracker.StopObservingKeys(window);
-			}
+			var activity = view.Context!.GetActivity()!;
+			Assert.IsAssignableFrom<MauiAppCompatActivity>(activity);
+			return action(activity.Window!);
 		}
 
 		static void WithTouchTracker(Action action)

@@ -71,6 +71,25 @@ namespace Microsoft.Maui
 			return handled || implHandled;
 		}
 
+		/// <summary>
+		/// Dispatches a key event to the window, after letting context flyouts observe it.
+		/// </summary>
+		/// <param name="e">The key event.</param>
+		/// <returns><see langword="true"/> when the event was handled.</returns>
+		/// <remarks>
+		/// Holding a confirm key (Enter, D-pad center, ...) on a focused view opens its context flyout, like a native
+		/// long click from the keyboard. Keys aren't consumed unless that opened a menu; the rest of that key press is
+		/// then swallowed so the view doesn't click. An override that handles a key without calling this method keeps
+		/// it from the context flyouts too.
+		/// </remarks>
+		public override bool DispatchKeyEvent(KeyEvent? e)
+		{
+			if (RuntimeFeature.AreMobileContextFlyoutsEnabled && ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e))
+				return true;
+
+			return base.DispatchKeyEvent(e);
+		}
+
 		MauiOnBackPressedCallback? _mauiOnBackPressedCallback;
 
 		// Must be called at every navigation state change so that Enabled reflects the current back

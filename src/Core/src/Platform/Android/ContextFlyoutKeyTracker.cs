@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Android.OS;
 using Android.Views;
-using Android.Views.Accessibility;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Platform
@@ -13,18 +11,15 @@ namespace Microsoft.Maui.Platform
 	/// how Android performs a long click from the keyboard.
 	/// </summary>
 	/// <remarks>
-	/// Keys are observed while the window dispatches them, before they reach the views, so the key listeners of
-	/// views (and their <see cref="AView.KeyPress"/> subscribers) keep working as they do without a context
-	/// flyout. Keys aren't consumed unless a menu was opened: the view still shows its pressed state and clicks
+	/// Keys are observed as the activity dispatches them (see <see cref="MauiAppCompatActivity.DispatchKeyEvent"/>), after
+	/// the app's own activity overrides and before they reach the views, so the key listeners of views (and their
+	/// <see cref="AView.KeyPress"/> subscribers) keep working as they do without a context flyout. Keys aren't consumed unless a menu was opened: the view still shows its pressed state and clicks
 	/// when the key is released early. Once the menu opened, the view gets a cancelled release, like it does when
 	/// another window takes the keyboard, and the rest of the key press is swallowed, so it doesn't click.
 	/// </remarks>
 	internal static class ContextFlyoutKeyTracker
 	{
 		static readonly ConditionalWeakTable<AView, object> s_observedRoots = new();
-
-		// Windows whose callback is wrapped, so other wrappers installed later (like crash reporters') aren't wrapped again
-		static readonly ConditionalWeakTable<Window, object> s_keyWindows = new();
 
 		static WeakReference<AView>? s_pendingView;
 
@@ -50,32 +45,6 @@ namespace Microsoft.Maui.Platform
 
 			s_observedRoots.Add(root, s_observedRoots);
 			observer.GlobalFocusChange += OnGlobalFocusChange;
-		}
-
-		/// <summary>
-		/// Observes the keys an activity's window dispatches, by wrapping its <see cref="Window.ICallback"/> like
-		/// AppCompat does. Only windows with context flyouts are observed.
-		/// </summary>
-		internal static void ObserveKeys(Window? window)
-		{
-			if (!RuntimeFeature.AreMobileContextFlyoutsEnabled || window is null || s_keyWindows.TryGetValue(window, out _) ||
-				window.Callback is not Window.ICallback callback || callback is KeyDispatchCallback)
-				return;
-
-			window.Callback = new KeyDispatchCallback(window, callback);
-			s_keyWindows.AddOrUpdate(window, s_keyWindows);
-		}
-
-		/// <summary>
-		/// Stops observing the keys of a window, if <see cref="ObserveKeys"/> wrapped its callback and nothing wrapped it since.
-		/// </summary>
-		internal static void StopObservingKeys(Window? window)
-		{
-			if (window?.Callback is KeyDispatchCallback wrapper && wrapper.Wrapped is Window.ICallback inner)
-			{
-				window.Callback = inner;
-				s_keyWindows.Remove(window);
-			}
 		}
 
 		/// <summary>
@@ -255,80 +224,6 @@ namespace Microsoft.Maui.Platform
 			public KeyEvent CreateCancelledRelease() =>
 				new KeyEvent(_downTime, SystemClock.UptimeMillis(), KeyEventActions.Up, _keyCode, 0, 0, _deviceId, _scanCode,
 					_flags | KeyEventFlags.Canceled, _source);
-		}
-
-		/// <summary>
-		/// Passes everything on to the window's callback (the activity), and the keys to the tracker first, like
-		/// AppCompat wraps the callback of its windows.
-		/// </summary>
-		sealed class KeyDispatchCallback : Java.Lang.Object, Window.ICallback
-		{
-			// Held strongly: the .NET peer of the window could otherwise be collected while the window keeps this
-			// callback. The window owns the callback, so this doesn't keep the window alive any longer.
-			readonly Window _window;
-
-			public KeyDispatchCallback(Window window, Window.ICallback wrapped)
-			{
-				_window = window;
-				Wrapped = wrapped;
-			}
-
-			public Window.ICallback Wrapped { get; }
-
-			public bool DispatchKeyEvent(KeyEvent? e) =>
-				OnDispatchKeyEvent(_window, e) || Wrapped.DispatchKeyEvent(e);
-
-			public bool DispatchGenericMotionEvent(MotionEvent? e) => Wrapped.DispatchGenericMotionEvent(e);
-
-			public bool DispatchKeyShortcutEvent(KeyEvent? e) => Wrapped.DispatchKeyShortcutEvent(e);
-
-			public bool DispatchPopulateAccessibilityEvent(AccessibilityEvent? e) => Wrapped.DispatchPopulateAccessibilityEvent(e);
-
-			public bool DispatchTouchEvent(MotionEvent? e) => Wrapped.DispatchTouchEvent(e);
-
-			public bool DispatchTrackballEvent(MotionEvent? e) => Wrapped.DispatchTrackballEvent(e);
-
-			public void OnActionModeFinished(ActionMode? mode) => Wrapped.OnActionModeFinished(mode);
-
-			public void OnActionModeStarted(ActionMode? mode) => Wrapped.OnActionModeStarted(mode);
-
-			public void OnAttachedToWindow() => Wrapped.OnAttachedToWindow();
-
-			public void OnContentChanged() => Wrapped.OnContentChanged();
-
-			public bool OnCreatePanelMenu(int featureId, IMenu menu) => Wrapped.OnCreatePanelMenu(featureId, menu);
-
-			public AView? OnCreatePanelView(int featureId) => Wrapped.OnCreatePanelView(featureId);
-
-			public void OnDetachedFromWindow() => Wrapped.OnDetachedFromWindow();
-
-			public bool OnMenuItemSelected(int featureId, IMenuItem item) => Wrapped.OnMenuItemSelected(featureId, item);
-
-			public bool OnMenuOpened(int featureId, IMenu menu) => Wrapped.OnMenuOpened(featureId, menu);
-
-			public void OnPanelClosed(int featureId, IMenu menu) => Wrapped.OnPanelClosed(featureId, menu);
-
-			public bool OnPreparePanel(int featureId, AView? view, IMenu menu) => Wrapped.OnPreparePanel(featureId, view, menu);
-
-			public bool OnSearchRequested() => Wrapped.OnSearchRequested();
-
-			public bool OnSearchRequested(SearchEvent? searchEvent) => Wrapped.OnSearchRequested(searchEvent);
-
-			public void OnWindowAttributesChanged(WindowManagerLayoutParams? attrs) => Wrapped.OnWindowAttributesChanged(attrs);
-
-			public void OnWindowFocusChanged(bool hasFocus) => Wrapped.OnWindowFocusChanged(hasFocus);
-
-			public ActionMode? OnWindowStartingActionMode(ActionMode.ICallback? callback) => Wrapped.OnWindowStartingActionMode(callback);
-
-			public ActionMode? OnWindowStartingActionMode(ActionMode.ICallback? callback, ActionModeType type) =>
-				Wrapped.OnWindowStartingActionMode(callback, type);
-
-			// Default methods of the interface: without these the wrapper would answer instead of the activity
-			public void OnProvideKeyboardShortcuts(IList<KeyboardShortcutGroup>? data, IMenu? menu, int deviceId) =>
-				Wrapped.OnProvideKeyboardShortcuts(data, menu, deviceId);
-
-			[System.Runtime.Versioning.SupportedOSPlatform("android26.0")]
-			public void OnPointerCaptureChanged(bool hasCapture) => Wrapped.OnPointerCaptureChanged(hasCapture);
 		}
 	}
 }

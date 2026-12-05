@@ -145,10 +145,6 @@ namespace Microsoft.Maui.Platform
 			s_managersByView.Add(view, manager);
 			s_managers.Add(new WeakReference<ContextFlyoutManager>(manager));
 
-			// Holding a confirm key opens the menu too; the keys are observed as the activity's window dispatches them
-			if (!manager._usesLongClickFallback && view.Context?.GetActivity() is MauiAppCompatActivity activity)
-				ContextFlyoutKeyTracker.ObserveKeys(activity.Window);
-
 			// The view (or one of its children) may already have focus
 			ContextFlyoutKeyTracker.Refresh(view);
 			ContextFlyoutTextMenus.Prepare(view);
