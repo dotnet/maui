@@ -83,6 +83,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task PredictiveBackDoesNotPreviewDismissalWhenPageOverridesBack()
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(34))
+				return;
+
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = new BackHandlingSheetPage { Content = new Label { Text = "Handles Back" } };
+			BottomSheet.SetIsEnabled(sheet, true);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				try
+				{
+					await page.Navigation.PushModalAsync(sheet, false);
+					await OnLoadedAsync(sheet.Content);
+					var dialog = RequireSheetDialog(sheet);
+					var dispatcher = dialog.OnBackPressedDispatcher;
+					var surface = dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet);
+					Assert.NotNull(surface);
+					await AssertEventually(() => surface.Width > 0 && surface.Height > 0);
+					using var started = new BackEventCompat(0, 100, 0, BackEventCompat.EdgeLeft);
+					using var progressed = new BackEventCompat(25, 100, 0.6f, BackEventCompat.EdgeLeft);
+
+					var baseline = (surface.ScaleX, surface.ScaleY, surface.TranslationY);
+					dispatcher.DispatchOnBackStarted(started);
+					dispatcher.DispatchOnBackProgressed(progressed);
+					var preview = (surface.ScaleX, surface.ScaleY, surface.TranslationY);
+					dispatcher.DispatchOnBackCancelled();
+					Assert.Equal(baseline, preview);
+					Assert.Equal(0, sheet.BackPressCount);
+
+					// Committed Back normally routes through the activity's actual window.
+					Assert.True(((IWindow)window).BackButtonClicked());
+					Assert.Equal(1, sheet.BackPressCount);
+					Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
+					Assert.True(dialog.IsShowing);
+				}
+				finally
+				{
+					if (page.Navigation.ModalStack.LastOrDefault() == sheet)
+						await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
+		sealed class BackHandlingSheetPage : ContentPage
+		{
+			public int BackPressCount { get; private set; }
+
+			protected override bool OnBackButtonPressed()
+			{
+				BackPressCount++;
+				return true;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
