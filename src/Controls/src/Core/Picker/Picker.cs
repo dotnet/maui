@@ -271,6 +271,123 @@ namespace Microsoft.Maui.Controls
 		bool _settingSelectedIndexInternally;
 		bool _suppressSelectedIndexChanged;
 
+		// While the bindings are re-applied to a new BindingContext, the SelectedItem/SelectedIndex bindings may still
+		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
+		bool _itemsChangedWhileApplyingBindingContext;
+		bool _itemsResetWhileApplyingBindingContext;
+		bool _itemsResetAfterIndexRequest;
+		bool _reconcileCollectionAfterAppliedIndex;
+		bool _selectedItemChangedWhileApplyingBindingContext;
+		bool _itemSelectedAfterImmediateIndex;
+		bool _itemBindingApplied;
+		bool _indexRequestedAfterItemBinding;
+		bool _indexRequestedAfterItemChange;
+		bool _itemsSourceReappliedUnchanged;
+		bool _manualIndexAfterBindingRequest;
+		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
+			bool WasPending, bool AppliedImmediately, BindingBase DeferredWriteBinding)? _indexRequest;
+
+		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
+			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
+
+		bool ShouldDeferItemsForBindingContext
+		{
+			get
+			{
+				if (!IsApplyingBindingContext)
+					return false;
+
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				return GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
+					(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null &&
+					 (indexBinding is not null || !HasExplicitItemsSourceBinding)) ||
+					indexBinding?.GetRealizedMode(SelectedIndexProperty) is not (null or BindingMode.OneWay or BindingMode.OneTime);
+			}
+		}
+
+		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
+			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
+			if (property == ItemsSourceProperty)
+			{
+				_itemsSourceReappliedUnchanged = (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
+					GetContext(property)?.Bindings.GetSpecificity() == specificity && ReferenceEquals(value, ItemsSource);
+			}
+
+			if (property == SelectedItemProperty && (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
+				GetContext(property)?.Bindings.GetSpecificity() == specificity)
+			{
+				_itemBindingApplied = true;
+				_indexRequestedAfterItemBinding = false;
+			}
+
+			if (property != SelectedIndexProperty || _settingSelectedIndexInternally)
+				return false;
+
+			if (specificity == SetterSpecificity.ManualValueSetter)
+			{
+				_manualIndexAfterBindingRequest = _indexRequest is not null;
+				return false;
+			}
+
+			if (!ShouldDeferSelectionForBindingContext)
+				return false;
+
+			var context = GetContext(SelectedIndexProperty);
+			if (context is null || context.Bindings.Count == 0 || context.Bindings.GetSpecificity() != specificity)
+				return false;
+
+			// Apply in binding order when the linked selection cannot write to the outgoing
+			// context and coercion cannot write an incorrect index back.
+			int itemCount = Items.Count;
+			var indexMode = context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty);
+			var index = (int)value;
+			bool explicitItemsSource = HasExplicitItemsSourceBinding;
+			bool applyImmediately = itemCount > 0 &&
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || CanApplyInputOnlySelectionInOrder) &&
+				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
+				 (explicitItemsSource || (index >= -1 && index < itemCount))));
+			var requestedPrivateAttributes = privateAttributes;
+			BindingBase deferredWriteBinding = null;
+			// The context-relative list may still change. Only the final replay may write a coerced index back.
+			if (applyImmediately && indexMode == BindingMode.TwoWay && !explicitItemsSource &&
+				(privateAttributes & (SetValuePrivateFlags.SkipSourceUpdate | SetValuePrivateFlags.Silent)) == 0)
+			{
+				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+				if ((SelectedIndex != index || (attributes & SetValueFlags.RaiseOnEqual) != 0) &&
+					!IsIndexBindingOverridden(context, specificity))
+					deferredWriteBinding = context.Bindings.GetValue();
+			}
+			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
+				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
+			_itemSelectedAfterImmediateIndex = false;
+			_manualIndexAfterBindingRequest = false;
+			_itemsResetAfterIndexRequest = false;
+			_reconcileCollectionAfterAppliedIndex = false;
+			_indexRequestedAfterItemBinding = _itemBindingApplied;
+			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
+			return !applyImmediately;
+		}
+
+		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
+			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
+
+		bool CanApplyInputOnlySelectionInOrder =>
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
+			 (_itemsSourceReappliedUnchanged && !_itemsChangedWhileApplyingBindingContext &&
+			  _indexRequest is not { AppliedImmediately: false })) &&
+			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
+
+		bool IsInputOnlySelectionBinding(BindableProperty property) =>
+			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
+
+		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
+		{
+			var current = context.Values.GetSpecificity();
+			return (current == SetterSpecificity.FromHandler ? context.Values.GetClearedSpecificity() : current) > specificity;
+		}
+
 		string GetDisplayMember(object item)
 		{
 			if (ItemDisplayBinding == null)
@@ -320,13 +437,26 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
+			if (ShouldDeferItemsForBindingContext)
+			{
+				_itemsChangedWhileApplyingBindingContext = true;
+				_reconcileCollectionAfterAppliedIndex =
+					!_itemsResetAfterIndexRequest && _indexRequest is { AppliedImmediately: true };
+				_itemsResetWhileApplyingBindingContext = false;
+				return;
+			}
+
+			ReconcileSelectionWithInlineItems();
+			Handler?.UpdateValue(nameof(IPicker.Items));
+		}
+
+		void ReconcileSelectionWithInlineItems()
+		{
 			if (!TryApplyPendingSelectedIndex(forceClamp: false))
 			{
 				int index = GetSelectedIndex();
 				ClampSelectedIndex(index);
 			}
-
-			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		static void OnItemsSourceChanged(BindableObject bindable, object oldValue, object newValue)
@@ -354,6 +484,8 @@ namespace Microsoft.Maui.Controls
 				// Unlock, then clear, so OnItemsCollectionChanged executes
 				((LockableObservableListWrapper)Items).IsLocked = false;
 				((LockableObservableListWrapper)Items).InternalClear();
+				_itemsResetAfterIndexRequest = IsApplyingBindingContext;
+				_reconcileCollectionAfterAppliedIndex = false;
 			}
 		}
 
@@ -452,7 +584,8 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
+			if (!ShouldDeferItemsForBindingContext)
+				Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		void AddItems(NotifyCollectionChangedEventArgs e)
@@ -462,6 +595,9 @@ namespace Microsoft.Maui.Controls
 
 			foreach (object newItem in e.NewItems)
 				((LockableObservableListWrapper)Items).InternalInsert(index++, GetDisplayMember(newItem));
+
+			if (DeferItemsUpdateForBindingContext())
+				return;
 
 			if (TryApplyPendingSelectedIndex(forceClamp: false))
 				return;
@@ -493,6 +629,9 @@ namespace Microsoft.Maui.Controls
 			foreach (object _ in e.OldItems)
 				((LockableObservableListWrapper)Items).InternalRemoveAt(index--);
 
+			if (DeferItemsUpdateForBindingContext())
+				return;
+
 			if (SelectedItem is not null)
 			{
 				ClampSelectedIndex(ItemsSource?.IndexOf(SelectedItem) ?? -1);
@@ -517,6 +656,9 @@ namespace Microsoft.Maui.Controls
 
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+
+			if (DeferItemsUpdateForBindingContext())
+				return;
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 
@@ -550,24 +692,178 @@ namespace Microsoft.Maui.Controls
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
+			if (DeferItemsUpdateForBindingContext(reset: true))
+				return;
+
 			Handler?.UpdateValue(nameof(IPicker.Items));
+			ReconcileSelectionWithItems();
+		}
 
-			if (!TryApplyPendingSelectedIndex(forceClamp: true))
+		bool DeferItemsUpdateForBindingContext(bool reset = false)
+		{
+			if (!ShouldDeferItemsForBindingContext)
+				return false;
+
+			_itemsChangedWhileApplyingBindingContext = true;
+			_itemsResetWhileApplyingBindingContext |= reset;
+			_itemsResetAfterIndexRequest |= reset;
+			_reconcileCollectionAfterAppliedIndex =
+				!_itemsResetAfterIndexRequest && _indexRequest is { AppliedImmediately: true };
+			return true;
+		}
+
+		void ReconcileSelectionWithItems()
+		{
+			if (TryApplyPendingSelectedIndex(forceClamp: true))
+				return;
+
+			var index = SelectedIndex;
+
+			// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
+			// when it can't be found yet; select it now that the items are loaded
+			if (index < 0 && SelectedItem is not null)
+				index = ItemsSource?.IndexOf(SelectedItem) ?? Items.IndexOf(SelectedItem);
+
+			ClampSelectedIndex(index);
+		}
+
+		private protected override void OnBindingContextBindingsApplied()
+		{
+			base.OnBindingContextBindingsApplied();
+
+			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
+			var itemsReset = _itemsResetWhileApplyingBindingContext;
+			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
+			var resetAfterItemSelection = _itemsResetAfterIndexRequest && _itemSelectedAfterImmediateIndex;
+			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
+			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
+			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
+			var request = _indexRequest;
+			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
+			_itemsChangedWhileApplyingBindingContext = false;
+			_itemsResetWhileApplyingBindingContext = false;
+			_itemsResetAfterIndexRequest = false;
+			_reconcileCollectionAfterAppliedIndex = false;
+			_selectedItemChangedWhileApplyingBindingContext = false;
+			_itemSelectedAfterImmediateIndex = false;
+			_itemBindingApplied = false;
+			_indexRequestedAfterItemBinding = false;
+			_indexRequestedAfterItemChange = false;
+			_itemsSourceReappliedUnchanged = false;
+			_manualIndexAfterBindingRequest = false;
+			_indexRequest = null;
+
+			// Every binding points at the new context now: select what the new context selects, in its items
+			if (manualIndexAfterBindingRequest && request is { } superseded &&
+				GetContext(SelectedIndexProperty) is { } manualIndexContext &&
+				manualIndexContext.Values.GetValue(SetterSpecificity.ManualValueSetter) is not null &&
+				(superseded.Specificity == SetterSpecificity.FromHandler ||
+				 IsIndexBindingOverridden(manualIndexContext, superseded.Specificity)))
 			{
-				var index = SelectedIndex;
-
-				// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
-				// when it can't be found yet; select it now that the items are loaded
-				if (index < 0 && SelectedItem is not null)
-					index = ItemsSource.IndexOf(SelectedItem);
-
-				ClampSelectedIndex(index);
+				// Keep the incoming binding as a fallback, without replaying it over the manual selection.
+				if (superseded.Specificity != SetterSpecificity.FromHandler)
+					manualIndexContext.Values.SetValue(superseded.Specificity, superseded.Index.Clamp(-1, Items.Count - 1));
+				request = null;
 			}
+
+			if (resetAfterItemSelection)
+				request = null;
+
+			bool keepPendingIndex = (!selectedItemChanged || indexRequestedAfterItemChange) &&
+				request is { Index: >= 0 } pending && (Items.Count == 0 ||
+					(pending.WasPending && !itemsReset && pending.Index >= Items.Count));
+			var itemBinding = itemsChanged && !resetAfterItemSelection && (request is null || request.Value.Index == SelectedIndex)
+				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
+				: null;
+			bool useLaterIndex = (indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
+				(Items.Count > 0 || keepPendingIndex);
+			if (!useLaterIndex && (selectedItemChanged || (SelectedItem is not null && itemBinding is not null &&
+				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
+			{
+				// The item wins the effective selection, but removing an override must reveal the latest bound index.
+				if (request is { } fallback && fallback.Specificity != SetterSpecificity.FromHandler &&
+					GetContext(SelectedIndexProperty) is { } indexContext)
+				{
+					var boundIndex = fallback.Index.Clamp(-1, Items.Count - 1);
+					if (indexContext.Values.GetSpecificity() <= fallback.Specificity && boundIndex != SelectedIndex)
+						indexContext.Values.SetValue(SetterSpecificity.FromHandler, SelectedIndex);
+					indexContext.Values.SetValue(fallback.Specificity, boundIndex);
+				}
+
+				UpdateSelectedIndex(SelectedItem);
+				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
+					UpdateSelectedItem(-1);
+			}
+			else if (request is { } indexRequest)
+			{
+				var previousIndex = SelectedIndex;
+				var wasSuppressing = _suppressSelectedIndexChanged;
+				_suppressSelectedIndexChanged |= indexRequest.WasPending && itemsChanged && Items.Count > 0;
+				try
+				{
+					if (keepPendingIndex)
+					{
+						// Clearing the old item can cancel pending selection; retain the new request afterward.
+						SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes,
+							indexRequest.PrivateAttributes | SetValuePrivateFlags.SkipSourceUpdate, indexRequest.Specificity);
+						SetPendingSelectedIndex(indexRequest.Index);
+					}
+					else if (reconcileCollectionAfterAppliedIndex)
+					{
+						// A mutation of the current list follows the selection; it is not a new list for the request.
+						if (ItemsSource is { } mutatedItems)
+							ClampSelectedIndex(SelectedItem is null ? SelectedIndex : mutatedItems.IndexOf(SelectedItem));
+						else
+							ReconcileSelectionWithInlineItems();
+					}
+					else if (!indexRequest.AppliedImmediately || itemsChanged)
+					{
+						SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
+							indexRequest.PrivateAttributes, indexRequest.Specificity);
+					}
+
+					if (!keepPendingIndex && indexRequest.DeferredWriteBinding is { } binding &&
+						previousIndex == indexRequest.Index && SelectedIndex == previousIndex &&
+						(!itemsChanged || (indexRequest.Attributes & SetValueFlags.RaiseOnEqual) == 0) &&
+						GetContext(SelectedIndexProperty)?.Bindings.GetValue() == binding)
+						ApplyBindingFromTarget(binding);
+				}
+				finally
+				{
+					_suppressSelectedIndexChanged = wasSuppressing;
+				}
+
+				if (!keepPendingIndex && !reconcileCollectionAfterAppliedIndex &&
+					(itemsChanged || useLaterIndex) && SelectedIndex == previousIndex)
+				{
+					if (previousIndex < Items.Count)
+						UpdateSelectedItem(previousIndex);
+					else
+						ClampSelectedIndex(previousIndex);
+				}
+			}
+			else if (itemsChanged)
+			{
+				if (itemsReset)
+					ReconcileSelectionWithItems();
+				else if (ItemsSource is { } itemsSource)
+				{
+					if (!TryApplyPendingSelectedIndex(forceClamp: false))
+						ClampSelectedIndex(SelectedItem is null ? SelectedIndex : itemsSource.IndexOf(SelectedItem));
+				}
+				else
+					ReconcileSelectionWithInlineItems();
+			}
+
+			// Some handlers synchronously write SelectedIndex back when reloading the items.
+			if (itemsChanged)
+				Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
+
 			picker.UpdateSelectedItem(picker.SelectedIndex);
 
 			if (!picker._suppressSelectedIndexChanged)
@@ -577,7 +873,23 @@ namespace Microsoft.Maui.Controls
 		static void OnSelectedItemChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
-			picker.UpdateSelectedIndex(newValue);
+			var index = picker.GetIndexOfItem(newValue);
+			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
+				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null && !picker.CanApplyInputOnlySelectionInOrder) ||
+				 picker._itemsChangedWhileApplyingBindingContext ||
+				 (index == -1 && newValue is not null &&
+				  picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding)))
+			{
+				picker._selectedItemChangedWhileApplyingBindingContext = true;
+				picker._indexRequestedAfterItemChange = false;
+			}
+			else
+			{
+				if (picker.IsApplyingBindingContext && picker._indexRequest is { AppliedImmediately: true } &&
+					picker._itemBindingApplied && !picker._indexRequestedAfterItemBinding)
+					picker._itemSelectedAfterImmediateIndex = true;
+				picker.UpdateSelectedIndex(index);
+			}
 		}
 		void ClampSelectedIndex(int selectedIndex)
 		{
@@ -590,13 +902,15 @@ namespace Microsoft.Maui.Controls
 				UpdateSelectedItem(newIndex);
 		}
 
-		void UpdateSelectedIndex(object selectedItem)
+		int GetIndexOfItem(object item) => ItemsSource?.IndexOf(item) ?? Items.IndexOf(item);
+
+		void UpdateSelectedIndex(object selectedItem) => UpdateSelectedIndex(GetIndexOfItem(selectedItem));
+
+		void UpdateSelectedIndex(int index)
 		{
 			//FIXME use the specificity of the caller
 
 			ClearPendingSelectedIndex();
-
-			var index = ItemsSource != null ? ItemsSource.IndexOf(selectedItem) : Items.IndexOf(selectedItem);
 
 			// SelectedItem is usually updated from SelectedIndex, so they're already in sync. Setting SelectedIndex
 			// again is not only redundant: when SelectedIndex is being set (e.g. from a SelectedIndexChanged handler),

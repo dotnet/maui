@@ -58,6 +58,90 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.NotEqual("2", await GetPlatformControlText(handler.PlatformView));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task BindingContextChangeRefreshesDisplayedSelection(bool bindSelectionFirst)
+		{
+			var apple = new PickerSelectionContext("Apple", true);
+			var banana = new PickerSelectionContext("Banana", true);
+			var none = new PickerSelectionContext("Orange", false);
+			var picker = new Picker { ItemDisplayBinding = new Binding(nameof(PickerOption.Text)) };
+
+			void BindSelection() => picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			if (bindSelectionFirst)
+				BindSelection();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (!bindSelectionFirst)
+				BindSelection();
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				foreach (var (context, expected, index) in new[]
+				{
+					(apple, "Apple", 0), (banana, "Banana", 0), (none, (string)null, -1), (apple, "Apple", 0)
+				})
+				{
+					await InvokeOnMainThreadAsync(() => { picker.BindingContext = context; });
+
+					Assert.Same(index < 0 ? null : context.Items[index], picker.SelectedItem);
+					Assert.Equal(index, picker.SelectedIndex);
+					var displayed = await GetDisplayedSelectionText(handler);
+					Assert.Equal(expected ?? string.Empty, displayed ?? string.Empty);
+				}
+
+				Task<string> GetDisplayedSelectionText(PickerHandler handler)
+				{
+#if WINDOWS
+					return InvokeOnMainThreadAsync(() =>
+					{
+						handler.PlatformView.UpdateLayout();
+						return handler.PlatformView
+							.GetDescendantByName<UI.Xaml.Controls.ContentPresenter>("ContentPresenter")
+							?.GetFirstDescendant<UI.Xaml.Controls.TextBlock>()?.Text;
+					});
+#else
+					return GetPlatformControlText(handler.PlatformView);
+#endif
+				}
+
+				Assert.Same(apple.Items[0], apple.SelectedItem);
+				Assert.Same(banana.Items[0], banana.SelectedItem);
+				Assert.Null(none.SelectedItem);
+				Assert.Equal(0, apple.ChangedSelectionWrites + banana.ChangedSelectionWrites + none.ChangedSelectionWrites);
+			});
+		}
+
+		sealed class PickerOption(string text)
+		{
+			public string Text { get; } = text;
+		}
+
+		sealed class PickerSelectionContext
+		{
+			PickerOption _selectedItem;
+
+			public PickerSelectionContext(string label, bool hasSelection)
+			{
+				Items = new[] { new PickerOption(label) };
+				_selectedItem = hasSelection ? Items[0] : null;
+			}
+
+			public PickerOption[] Items { get; }
+			public int ChangedSelectionWrites { get; private set; }
+
+			public PickerOption SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					if (_selectedItem != value)
+						ChangedSelectionWrites++;
+					_selectedItem = value;
+				}
+			}
+		}
+
 		[Fact]
 		[Description("The BackgroundColor of a Picker should match with native background color")]
 		public async Task PickerBackgroundColorConsistent()
