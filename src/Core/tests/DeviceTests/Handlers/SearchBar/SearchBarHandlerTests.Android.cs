@@ -18,6 +18,28 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarHandlerTests
 	{
+		[Fact]
+		public Task Material2CancelButtonFollowsQueryEditorRatherThanFirstEditor() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var context = new ContextThemeWrapper(MauiContext.Context, Resource.Style.MauiSearchBarTwoEditorTheme);
+				using var searchView = new MauiSearchView(context);
+				var auxiliary = Assert.IsAssignableFrom<EditText>(searchView.FindViewById(Resource.Id.auxiliary_search_editor));
+				var query = Assert.IsAssignableFrom<EditText>(searchView.FindViewById(Resource.Id.search_src_text));
+				var cancel = Assert.IsAssignableFrom<ImageView>(searchView.GetCancelButton());
+				Assert.Same(auxiliary, searchView.GetFirstChildOfType<EditText>());
+
+				query.Text = string.Empty;
+				auxiliary.Text = "auxiliary";
+				searchView.UpdateCancelButtonVisibility(true);
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+
+				query.Text = "query";
+				auxiliary.Text = string.Empty;
+				searchView.UpdateCancelButtonVisibility(true);
+				Assert.Equal(ViewStates.Visible, cancel.Visibility);
+			});
+
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
 		{
