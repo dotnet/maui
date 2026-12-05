@@ -23,6 +23,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void NavigationArgsRequireEvents()
+		{
+			var shell = new TestShell();
+
+			Assert.Throws<Xunit.Sdk.NotNullException>(() =>
+				shell.TestNavigatingArgs(ShellNavigationSource.ShellItemChanged, null, "//item"));
+			Assert.Throws<Xunit.Sdk.NotNullException>(() =>
+				shell.TestNavigatedArgs(ShellNavigationSource.ShellItemChanged, null, "//item"));
+		}
+
+		[Fact]
 		public async Task RemoveInnerPagesNavigatingArgs()
 		{
 			Routing.RegisterRoute("SecondPageView", typeof(ContentPage));
@@ -34,7 +45,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			await shell.GoToAsync("//HomePageView/SecondPageView/ThirdPageView");
 			await shell.GoToAsync("//HomePageView/FourthPage");
 
-			await shell.TestNavigatedArgs(ShellNavigationSource.Pop, "//HomePageView/SecondPageView/ThirdPageView", "//HomePageView/FourthPage");
+			shell.TestNavigatedArgs(ShellNavigationSource.Pop, "//HomePageView/SecondPageView/ThirdPageView", "//HomePageView/FourthPage");
 			Assert.Equal(3, shell.NavigatedCount);
 		}
 
@@ -64,10 +75,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.RegisterPage(nameof(PushingSetsCorrectNavigationSource));
 			await shell.GoToAsync(nameof(PushingSetsCorrectNavigationSource));
 
-			await shell.TestNavigatingArgs(ShellNavigationSource.Push,
+			shell.TestNavigatingArgs(ShellNavigationSource.Push,
 				"//item1", $"{nameof(PushingSetsCorrectNavigationSource)}");
 
-			await shell.TestNavigatedArgs(ShellNavigationSource.Push,
+			shell.TestNavigatedArgs(ShellNavigationSource.Push,
 				"//item1", $"//item1/{nameof(PushingSetsCorrectNavigationSource)}");
 		}
 
@@ -81,7 +92,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			await shell.GoToAsync("//item2");
 
-			await shell.TestNavigationArgs(ShellNavigationSource.ShellItemChanged,
+			shell.TestNavigationArgs(ShellNavigationSource.ShellItemChanged,
 				"//item1", "//item2");
 		}
 
@@ -96,7 +107,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			await shell.GoToAsync("//item2");
 
-			await shell.TestNavigationArgs(ShellNavigationSource.ShellSectionChanged,
+			shell.TestNavigationArgs(ShellNavigationSource.ShellSectionChanged,
 				"//item1", "//item2");
 		}
 
@@ -109,10 +120,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			await shell.Navigation.PopAsync();
 
 
-			await shell.TestNavigatingArgs(ShellNavigationSource.Pop,
+			shell.TestNavigatingArgs(ShellNavigationSource.Pop,
 				"//item1/detailspage/detailspage", $"..");
 
-			await shell.TestNavigatedArgs(ShellNavigationSource.Pop,
+			shell.TestNavigatedArgs(ShellNavigationSource.Pop,
 				"//item1/detailspage/detailspage", $"//item1/detailspage");
 		}
 
@@ -127,7 +138,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			await shell.GoToAsync("//item2");
 
-			await shell.TestNavigationArgs(ShellNavigationSource.ShellContentChanged,
+			shell.TestNavigationArgs(ShellNavigationSource.ShellContentChanged,
 				"//item1", "//item2");
 		}
 
@@ -143,7 +154,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			await shell.GoToAsync("//item/page");
 			await shell.GoToAsync("//item/pagemiddle/page");
 
-			await shell.TestNavigationArgs(ShellNavigationSource.Insert,
+			shell.TestNavigationArgs(ShellNavigationSource.Insert,
 				"//item/page", "//item/pagemiddle/page");
 		}
 
@@ -201,13 +212,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// }
 
 		[Fact]
-		public async Task InitialNavigatingArgs()
+		public void InitialNavigatingArgs()
 		{
 			var shell = new TestShell(
 				CreateShellItem(shellItemRoute: "item")
 			);
 
-			await shell.TestNavigationArgs(ShellNavigationSource.ShellItemChanged,
+			shell.TestNavigationArgs(ShellNavigationSource.ShellItemChanged,
 				null, "//item");
 		}
 	}

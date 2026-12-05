@@ -773,10 +773,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			await shell.GoToAsync("page2");
 			await shell.Navigation.PopAsync();
 
-			await shell.TestNavigatingArgs(ShellNavigationSource.Pop,
+			shell.TestNavigatingArgs(ShellNavigationSource.Pop,
 				"//item1/page1/page2", $"..");
 
-			await shell.TestNavigatedArgs(ShellNavigationSource.Pop,
+			shell.TestNavigatedArgs(ShellNavigationSource.Pop,
 				"//item1/page1/page2", $"//item1/page1");
 		}
 

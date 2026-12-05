@@ -420,18 +420,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				OnNavigatingCount++;
 			}
 
-			public async Task TestNavigationArgs(ShellNavigationSource source, string from, string to)
+			public void TestNavigationArgs(ShellNavigationSource source, string from, string to)
 			{
-				await TestNavigatingArgs(source, from, to);
-				await TestNavigatedArgs(source, from, to);
+				TestNavigatingArgs(source, from, to);
+				TestNavigatedArgs(source, from, to);
 			}
 
-			public async Task TestNavigatedArgs(ShellNavigationSource source, string from, string to)
+			public void TestNavigatedArgs(ShellNavigationSource source, string from, string to)
 			{
-				// Let shell tasks finish resolving
-				if (source != this.LastShellNavigatedEventArgs.Source)
-					await Task.Delay(10).ConfigureAwait(false);
-
+				Assert.NotNull(LastShellNavigatedEventArgs);
 				Assert.Equal(source, this.LastShellNavigatedEventArgs.Source);
 
 				if (from == null)
@@ -443,12 +440,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(to, this.CurrentState.Location.ToString());
 			}
 
-			public async Task TestNavigatingArgs(ShellNavigationSource source, string from, string to)
+			public void TestNavigatingArgs(ShellNavigationSource source, string from, string to)
 			{
-				// Let shell tasks finish resolving
-				if (source != this.LastShellNavigatingEventArgs.Source)
-					await Task.Delay(10).ConfigureAwait(false);
-
+				Assert.NotNull(LastShellNavigatingEventArgs);
 				Assert.Equal(source, this.LastShellNavigatingEventArgs.Source);
 
 				if (from == null)
