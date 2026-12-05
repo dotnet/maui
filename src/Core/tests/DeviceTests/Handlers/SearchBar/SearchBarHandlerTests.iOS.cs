@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Threading.Tasks;
 using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -773,6 +774,39 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+#if MACCATALYST
+		[Fact]
+		public Task WarmClearButtonLookupDoesNotAllocateKvcKeys() =>
+			AttachAndRun(new SearchBarVisibilityStub { Text = "search" }, handler =>
+			{
+				var platformView = handler.PlatformView;
+				using var key = new NSString("clearButton");
+				var editor = Assert.IsAssignableFrom<UITextField>(platformView.GetSearchTextField());
+				var clearButton = Assert.IsAssignableFrom<UIButton>(platformView.GetClearButton());
+				const int iterations = 100;
+				for (var i = 0; i < iterations; i++)
+				{
+					platformView.GetSearchTextField()?.ValueForKey(key);
+					platformView.GetClearButton();
+				}
+
+				// The editor lookup can enumerate native subviews on Catalyst; isolate the KVC key cost.
+				long baselineStart = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < iterations; i++)
+					platformView.GetSearchTextField()?.ValueForKey(key);
+				long baseline = GC.GetAllocatedBytesForCurrentThread() - baselineStart;
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < iterations; i++)
+					platformView.GetClearButton();
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				GC.KeepAlive(editor);
+				GC.KeepAlive(clearButton);
+				Assert.Equal(baseline, allocated);
+			});
+#endif
 
 		[Fact]
 		public async Task WarmCancelButtonOverlayCheckDoesNotAllocate()

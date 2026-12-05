@@ -9,6 +9,8 @@ namespace Microsoft.Maui.Platform
 {
 	public static class SearchBarExtensions
 	{
+		static readonly NSString s_clearButtonKey = new("clearButton");
+
 		internal static UITextField? GetSearchTextField(this UISearchBar searchBar)
 		{
 			if (OperatingSystem.IsIOSVersionAtLeast(13))
@@ -569,6 +571,6 @@ namespace Microsoft.Maui.Platform
 			return end ?? start;
 		}
 		internal static UIButton? GetClearButton(this UISearchBar searchBar) =>
-			searchBar.GetSearchTextField()?.ValueForKey(new NSString("clearButton")) as UIButton;
+			searchBar.GetSearchTextField()?.ValueForKey(s_clearButtonKey) as UIButton;
 	}
 }
