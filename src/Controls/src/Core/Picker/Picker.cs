@@ -596,7 +596,11 @@ namespace Microsoft.Maui.Controls
 			_selectedIndexChangedWhileApplyingBindingContext = false;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
-			if (selectedItemChanged)
+			var itemBinding = itemsChanged && !selectedIndexChanged
+				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
+				: null;
+			if (selectedItemChanged || (itemBinding is not null &&
+				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource))
 				UpdateSelectedIndex(SelectedItem);
 			else if (selectedIndexChanged)
 				UpdateSelectedItem(SelectedIndex);
