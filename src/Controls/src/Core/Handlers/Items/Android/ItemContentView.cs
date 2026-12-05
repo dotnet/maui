@@ -251,7 +251,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (this.IsAlive())
 			{
-				PlatformInterop.RequestLayoutIfNeeded(this);
+				this.RequestLayoutIfNeeded();
 			}
 			else if (sender is VisualElement ve)
 			{

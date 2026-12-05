@@ -176,7 +176,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (itemsLayout is GridItemsLayout gridItemsLayout)
 			{
-				return LayoutFactory2.CreateGrid(gridItemsLayout, groupInfo, headerFooterInfo);
+				var visibleCells = Controller?.CollectionView.VisibleCells;
+				var estimatedItemSize = visibleCells is { Length: > 0 }
+					? visibleCells[0].Bounds.Size
+					: CoreGraphics.CGSize.Empty;
+				return LayoutFactory2.CreateGrid(gridItemsLayout, groupInfo, headerFooterInfo, estimatedItemSize);
 			}
 
 			if (itemsLayout is LinearItemsLayout listItemsLayout)

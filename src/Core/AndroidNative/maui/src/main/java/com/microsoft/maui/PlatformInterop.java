@@ -22,6 +22,7 @@ import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -38,6 +39,7 @@ import androidx.annotation.RequiresApi;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.TintTypedArray;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 import androidx.window.layout.WindowMetricsCalculator;
@@ -68,36 +70,53 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import microsoft.maui.R;
+
 public class PlatformInterop {
 
     public static void requestLayoutIfNeeded(View view) {
-        
-        // If the view isn't currently in the layout process, then we simply request
-        // that layout happen next time around
-        if (!view.isInLayout())	{
+        if (!view.isInLayout() && !isRecyclerViewComputingLayout(view)) {
             view.requestLayout();
             return;
         }
-        
-        /* 
-            Something is requesting layout while the view is already in the middle of a layout pass. This is most 
-            likely because a layout-affecting property has been data bound to another layout-affecting property, e.g. 
+
+        if (view.getTag(R.id.maui_pending_layout_request) != null) {
+            return;
+        }
+
+        /*
+            Something is requesting layout while the view is already in the middle of a layout pass. This is most
+            likely because a layout-affecting property has been data bound to another layout-affecting property, e.g.
             binding the width of a child control to the ActualWidth of its parent.
-            
-            If we simply call `requestLayout()` again right now, it will set a flag which will be cleared at the end 
+
+            If we simply call `requestLayout()` again right now, it will set a flag which will be cleared at the end
             of the current layout pass, and the view will not be arranged with the updated values.
 
-            Instead, we post the layout request to the UI thread's queue, ensuring that it will happen after the current
-            layout pass has finished. Layout will happen again with the updated values.
-        */
+            RecyclerView can also lay out or bind items while scrolling when the view itself is not in a view-tree
+            layout pass, so treat RecyclerView.isComputingLayout() the same way.
 
-        Runnable runnable = () -> { 
-            if (!view.isInLayout())	{
-                view.requestLayout();
+            Instead, we post the layout request to the UI thread's queue, ensuring that it will happen after the current
+            layout pass has finished. Only deferred requests are coalesced; requests made after layout can run
+            immediately. The marker is cleared before replaying so the retry can post again if layout is still in progress.
+        */
+        view.setTag(R.id.maui_pending_layout_request, Boolean.TRUE);
+        if (!view.post(() -> {
+            view.setTag(R.id.maui_pending_layout_request, null);
+            requestLayoutIfNeeded(view);
+        })) {
+            view.setTag(R.id.maui_pending_layout_request, null);
+            Log.w("PlatformInterop", "Unable to post a deferred layout request.");
+        }
+    }
+
+    private static boolean isRecyclerViewComputingLayout(View view) {
+        for (ViewParent parent = view.getParent(); parent instanceof View; parent = parent.getParent()) {
+            if (parent instanceof RecyclerView && ((RecyclerView) parent).isComputingLayout()) {
+                return true;
             }
-        };
-        
-        view.post(runnable);
+        }
+
+        return false;
     }
 
     public static void removeFromParent(View view) {
