@@ -147,6 +147,9 @@ namespace Microsoft.Maui.Platform
 
 			// KeyPress defaults to handled. Keep the original embedded fallback behavior for keys it doesn't own.
 			e.Handled = false;
+			if (!RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled)
+				return;
+
 			if (key.Action == KeyEventActions.Down && key.RepeatCount == 0)
 			{
 				s_embeddedConsumedKey = null;

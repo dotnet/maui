@@ -1355,6 +1355,25 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Null(manager.Menu);
 					Assert.Equal(withTapGesture ? 1 : 0, taps);
 
+					if (!withTapGesture)
+					{
+						const string switchName = "Microsoft.Maui.RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled";
+						var wasEnabled = RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled;
+						AppContext.SetSwitch(switchName, false);
+						try
+						{
+							downTime = SystemClock.UptimeMillis();
+							Assert.False(SendToView(KeyEventActions.Down, downTime));
+							await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+							Assert.Null(manager.Menu);
+							Assert.False(SendToView(KeyEventActions.Up, downTime));
+						}
+						finally
+						{
+							AppContext.SetSwitch(switchName, wasEnabled);
+						}
+					}
+
 					downTime = SystemClock.UptimeMillis();
 					SendToView(KeyEventActions.Down, downTime);
 					await AssertHelpers.AssertEventually(() => manager.Menu is not null);
