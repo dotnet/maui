@@ -107,7 +107,9 @@ namespace Microsoft.Maui.Controls
 
 		internal static readonly object DoNothing = new object(); // this object instance must be the same as Binding.DoNothing
 
-		internal override void Apply(bool fromTarget)
+		internal override void Apply(bool fromTarget) => Apply(fromTarget, skipImplicitSources: false);
+
+		internal void Apply(bool fromTarget, bool skipImplicitSources)
 		{
 			if (_applying)
 				return;
@@ -158,7 +160,13 @@ namespace Microsoft.Maui.Controls
 					{
 						if (ReferenceEquals(values[i], DoNothing) || ReferenceEquals(values[i], BindableProperty.UnsetValue))
 							continue;
-						_proxyObject.SetValue(_bpProxies[i], values[i]);
+						if (!skipImplicitSources)
+							_proxyObject.SetValue(_bpProxies[i], values[i]);
+						else if (Bindings[i] is not (Binding { Source: null } or TypedBindingBase { Source: null }))
+							_proxyObject.SetValueCore(_bpProxies[i], values[i],
+								SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
+								BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates,
+								SetterSpecificity.ManualValueSetter);
 					}
 				}
 				finally

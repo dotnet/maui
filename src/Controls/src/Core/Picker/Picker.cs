@@ -281,6 +281,7 @@ namespace Microsoft.Maui.Controls
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		bool _itemSelectedAfterImmediateIndex;
 		bool _itemBindingApplied;
+		BindingBase _reattachedItemBinding;
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		bool _itemsSourceReappliedUnchanged;
@@ -330,11 +331,15 @@ namespace Microsoft.Maui.Controls
 
 			if (property == SelectedItemProperty && specificity == SetterSpecificity.FromHandler &&
 				!_itemBindingApplied && GetContext(property)?.Bindings.GetValue() is { } itemBinding &&
-				itemBinding is (Binding { Source: null } or TypedBindingBase { Source: null }) &&
-				itemBinding.GetRealizedMode(property) == BindingMode.TwoWay)
+				itemBinding != _reattachedItemBinding)
 			{
-				// A manual index can update the item before its binding has switched contexts.
-				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+				var (implicitWrite, independentWrite) = GetSelectionBindingWrites(itemBinding, property.DefaultBindingMode);
+				if (implicitWrite)
+				{
+					// A manual index can update the item before its binding has switched contexts.
+					privateAttributes |= independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
+						: SetValuePrivateFlags.SkipSourceUpdate;
+				}
 			}
 
 			if (property != SelectedIndexProperty || _settingSelectedIndexInternally)
@@ -383,6 +388,33 @@ namespace Microsoft.Maui.Controls
 			_indexRequestedAfterItemBinding = _itemBindingApplied;
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 			return !applyImmediately;
+		}
+
+		private protected override void OnBindingContextBindingApplied(BindableProperty property, BindingBase binding)
+		{
+			if (property == SelectedItemProperty)
+				_reattachedItemBinding = binding;
+		}
+
+		static (bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
+		{
+			var mode = binding.Mode == BindingMode.Default ? defaultMode : binding.Mode;
+			if (mode is not (BindingMode.TwoWay or BindingMode.OneWayToSource))
+				return default;
+
+			if (binding is MultiBinding multiBinding)
+			{
+				bool implicitWrite = false, independentWrite = false;
+				for (var i = 0; i < multiBinding.Bindings.Count; i++)
+				{
+					var writes = GetSelectionBindingWrites(multiBinding.Bindings[i], mode);
+					implicitWrite |= writes.ImplicitWrite;
+					independentWrite |= writes.IndependentWrite;
+				}
+				return (implicitWrite, independentWrite);
+			}
+
+			return binding is Binding { Source: null } or TypedBindingBase { Source: null } ? (true, false) : (false, true);
 		}
 
 		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
@@ -763,6 +795,7 @@ namespace Microsoft.Maui.Controls
 			_selectedItemChangedWhileApplyingBindingContext = false;
 			_itemSelectedAfterImmediateIndex = false;
 			_itemBindingApplied = false;
+			_reattachedItemBinding = null;
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
 			_itemsSourceReappliedUnchanged = false;
