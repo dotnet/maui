@@ -278,7 +278,7 @@ namespace Microsoft.Maui.Controls
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		bool _indexRequestedAfterItemChange;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
-			bool WasPending, bool AppliedImmediately)? _indexRequest;
+			bool WasPending, bool AppliedImmediately, BindingBase DeferredWriteBinding)? _indexRequest;
 
 		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
@@ -305,12 +305,27 @@ namespace Microsoft.Maui.Controls
 			bool applyImmediately = itemCount > 0 && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 				(indexMode == BindingMode.OneWay || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
-			_indexRequest = (index, attributes, privateAttributes, specificity, itemCount == 0 && index >= 0, applyImmediately);
+			var requestedPrivateAttributes = privateAttributes;
+			BindingBase deferredWriteBinding = null;
 			// The context-relative list may still change. Only the final replay may write a coerced index back.
-			if (applyImmediately && indexMode == BindingMode.TwoWay && !explicitItemsSource)
+			if (applyImmediately && indexMode == BindingMode.TwoWay && !explicitItemsSource &&
+				(privateAttributes & (SetValuePrivateFlags.SkipSourceUpdate | SetValuePrivateFlags.Silent)) == 0)
+			{
 				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+				if ((SelectedIndex != index || (attributes & SetValueFlags.RaiseOnEqual) != 0) &&
+					!IsIndexBindingOverridden(context, specificity))
+					deferredWriteBinding = context.Bindings.GetValue();
+			}
+			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
+				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 			return !applyImmediately;
+		}
+
+		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
+		{
+			var current = context.Values.GetSpecificity();
+			return (current == SetterSpecificity.FromHandler ? context.Values.GetClearedSpecificity() : current) > specificity;
 		}
 
 		string GetDisplayMember(object item)
@@ -675,7 +690,7 @@ namespace Microsoft.Maui.Controls
 				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
 					UpdateSelectedItem(-1);
 			}
-			else if (request is { } indexRequest && (!indexRequest.AppliedImmediately || itemsChanged))
+			else if (request is { } indexRequest)
 			{
 				var previousIndex = SelectedIndex;
 				var wasSuppressing = _suppressSelectedIndexChanged;
@@ -686,8 +701,15 @@ namespace Microsoft.Maui.Controls
 					var privateAttributes = indexRequest.PrivateAttributes;
 					if (keepPendingIndex)
 						privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
-					SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
-						privateAttributes, indexRequest.Specificity);
+					if (!indexRequest.AppliedImmediately || itemsChanged)
+						SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
+							privateAttributes, indexRequest.Specificity);
+
+					if (!keepPendingIndex && indexRequest.DeferredWriteBinding is { } binding &&
+						previousIndex == indexRequest.Index && SelectedIndex == previousIndex &&
+						(!itemsChanged || (indexRequest.Attributes & SetValueFlags.RaiseOnEqual) == 0) &&
+						GetContext(SelectedIndexProperty)?.Bindings.GetValue() == binding)
+						ApplyBindingFromTarget(binding);
 				}
 				finally
 				{

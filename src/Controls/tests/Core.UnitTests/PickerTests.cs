@@ -1643,11 +1643,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false, BindingMode.OneWay)]
-		[InlineData(false, BindingMode.TwoWay)]
-		[InlineData(true, BindingMode.OneWay)]
-		[InlineData(true, BindingMode.TwoWay)]
-		public void ChangingBindingContextWithUnchangedBoundItemsUpdatesIndexBeforeLaterBindings(bool explicitSource, BindingMode mode)
+		[InlineData(false, BindingMode.OneWay, 1)]
+		[InlineData(false, BindingMode.TwoWay, 1)]
+		[InlineData(true, BindingMode.OneWay, 1)]
+		[InlineData(true, BindingMode.TwoWay, 1)]
+		[InlineData(false, BindingMode.TwoWay, 0)]
+		public void ChangingBindingContextWithUnchangedBoundItemsUpdatesIndexBeforeLaterBindings(bool explicitSource, BindingMode mode, int requestedIndex)
 		{
 			var items = new[] { "A", "B" };
 			var picker = new Picker();
@@ -1665,14 +1666,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					notifications.Add($"Title: {picker.SelectedIndex}, {picker.SelectedItem}");
 			};
 
-			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(items, selectedIndex: requestedIndex) { Caption = "Second" };
 			picker.BindingContext = next;
 
-			Assert.Equal(new[] { "Index: 1, B", "Title: 1, B" }, notifications);
+			if (requestedIndex == 0)
+				Assert.Equal(new[] { "Title: 0, A" }, notifications);
+			else
+				Assert.Equal(new[] { "Index: 1, B", "Title: 1, B" }, notifications);
 			Assert.Equal(0, previous.SelectedIndex);
-			Assert.Equal(1, next.SelectedIndex);
-			if (!explicitSource && mode == BindingMode.TwoWay)
-				Assert.Equal(0, next.IndexWrites);
+			Assert.Equal(Math.Min(requestedIndex, 1), next.SelectedIndex);
+			Assert.Equal(mode == BindingMode.TwoWay && requestedIndex != 0 ? 1 : 0, next.IndexWrites);
 		}
 
 		[Theory]
