@@ -1647,6 +1647,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void InlineItemsAddedDuringBindingContextChangeKeepIndexPending()
+		{
+			var picker = new Picker { SelectedIndex = 2 };
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Items.Add("John");
+			};
+			int notifications = 0;
+			picker.SelectedIndexChanged += (_, _) => notifications++;
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			picker.Items.Add("Paul");
+			Assert.Equal(-1, picker.SelectedIndex);
+			picker.Items.Add("George");
+
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("George", picker.SelectedItem);
+			Assert.Equal(0, notifications);
+		}
+
+		[Fact]
 		public void ChangingBindingContextDoesNotWriteIndexSelectionToPreviousOutputOnlyItemBinding()
 		{
 			var items = new[] { "A", "B" };
