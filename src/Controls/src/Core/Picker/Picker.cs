@@ -736,8 +736,7 @@ namespace Microsoft.Maui.Controls
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
 				(picker._itemsChangedWhileApplyingBindingContext ||
 				 picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
-				 picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
-				 picker.GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWay))
+				 picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null))
 			{
 				picker._selectedItemChangedWhileApplyingBindingContext = true;
 				picker._indexRequestedAfterItemChange = false;
