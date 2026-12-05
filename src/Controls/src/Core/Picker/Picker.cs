@@ -333,8 +333,12 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			if (IsApplyingBindingContext)
+			{
 				_itemsChangedWhileApplyingBindingContext = true;
-			else if (!TryApplyPendingSelectedIndex(forceClamp: false))
+				return;
+			}
+
+			if (!TryApplyPendingSelectedIndex(forceClamp: false))
 			{
 				int index = GetSelectedIndex();
 				ClampSelectedIndex(index);
@@ -564,14 +568,13 @@ namespace Microsoft.Maui.Controls
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
-
 			if (IsApplyingBindingContext)
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				return;
 			}
 
+			Handler?.UpdateValue(nameof(IPicker.Items));
 			ReconcileSelectionWithItems();
 		}
 
@@ -621,6 +624,10 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (itemsChanged)
 				ReconcileSelectionWithItems();
+
+			// Some handlers synchronously write SelectedIndex back when reloading the items.
+			if (itemsChanged)
+				Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)

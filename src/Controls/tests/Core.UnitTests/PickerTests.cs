@@ -1358,6 +1358,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(none.Changes);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextWithAttachedHandlerDoesNotWriteToPreviousSelection(bool bindSelectedItemFirst)
+		{
+			var previous = new PickerChoicesViewModel("Cherry");
+			var next = new PickerChoicesViewModel("Apple");
+			next.Items.RemoveAt(2);
+			next.Items.RemoveAt(1);
+			var picker = new Picker { ItemDisplayBinding = new Binding(nameof(PickerChoice.Text)) };
+			if (bindSelectedItemFirst)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerChoicesViewModel.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerChoicesViewModel.Items));
+			if (!bindSelectedItemFirst)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerChoicesViewModel.SelectedItem), BindingMode.TwoWay);
+			picker.BindingContext = previous;
+			Assert.Equal(2, picker.SelectedIndex);
+
+			var handler = AttachPickerReloadHandler(picker);
+
+			picker.BindingContext = next;
+
+			handler.Received().UpdateValue(nameof(IPicker.Items));
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Same(next.Items[0], picker.SelectedItem);
+			Assert.Same(previous.Items[2], previous.SelectedItem);
+			Assert.Empty(previous.Changes);
+			Assert.Empty(next.Changes);
+		}
+
+		static IViewHandler AttachPickerReloadHandler(Picker picker)
+		{
+			var handler = Substitute.For<IViewHandler>();
+			var pickerView = (IPicker)picker;
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
+			{
+				var currentIndex = pickerView.SelectedIndex;
+				pickerView.SelectedIndex = currentIndex;
+			});
+			picker.Handler = handler;
+			handler.ClearReceivedCalls();
+			return handler;
+		}
+
 		// https://github.com/dotnet/maui/issues/41308
 		[Fact]
 		public void SelectionStillFlowsToViewModelAfterBindingContextChanges()
@@ -1489,13 +1533,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.SelectedIndex);
 		}
 
-		[Fact]
-		public void ChangingBindingContextDoesNotClampBoundIndexToPreviousItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextDoesNotClampBoundIndexToPreviousItems(bool attachHandler)
 		{
 			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: true);
 			var previous = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0);
 			picker.BindingContext = previous;
 			Assert.Equal(0, picker.SelectedIndex);
+
+			if (attachHandler)
+				AttachPickerReloadHandler(picker);
 
 			var next = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: 2);
 			picker.BindingContext = next;
