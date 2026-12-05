@@ -115,41 +115,26 @@ namespace Microsoft.Maui.Platform
 
 		internal static void OnIsDeleteButtonEnabledPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs? e = null)
 		{
-			if (d is not FrameworkElement element)
+			if (d is not FrameworkElement element ||
+				element.GetDescendantByName<Button>(DeleteButtonElementName) is not Button deleteButton)
 			{
 				return;
 			}
 
-			Button? deleteButton = element.GetDescendantByName<Button>(DeleteButtonElementName);
-
+			var enabled = GetIsDeleteButtonEnabled(element);
+			var isSearchBox = element is AutoSuggestBox;
 			// WinUI hides the disabled button using opacity; collapse its reserved space as well.
-			if (deleteButton?.Parent is Grid rootGrid && rootGrid.ColumnDefinitions.Count > 1)
+			var columns = (deleteButton.Parent as Grid)?.ColumnDefinitions;
+			var index = columns is { Count: > 1 } ? Grid.GetColumn(deleteButton) : -1;
+			if (columns is not null && index >= 0 && index < columns.Count)
 			{
-				var index = Grid.GetColumn(deleteButton);
-				if (index >= rootGrid.ColumnDefinitions.Count)
-					return;
-
-				var column = rootGrid.ColumnDefinitions[index];
-				if (GetIsDeleteButtonEnabled(element))
+				var column = columns[index];
+				if (enabled)
 				{
 					if (s_deleteButtonColumns.TryGetValue(column, out var saved))
 					{
 						s_deleteButtonColumns.Remove(column);
 						RestoreColumnWidth(column, saved);
-					}
-
-					if (element is not AutoSuggestBox)
-						deleteButton.IsEnabled = true;
-					else if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedEnabled))
-					{
-						s_searchDeleteButtons.Remove(deleteButton);
-						var property = Control.IsEnabledProperty;
-						if (savedEnabled.Binding is not null)
-							deleteButton.SetBinding(property, savedEnabled.Binding);
-						else if (savedEnabled.LocalValue is bool enabled)
-							deleteButton.IsEnabled = enabled;
-						else
-							deleteButton.ClearValue(property);
 					}
 				}
 				else
@@ -166,17 +151,43 @@ namespace Microsoft.Maui.Platform
 					}
 
 					column.Width = new UI.Xaml.GridLength(0);
-					if (element is AutoSuggestBox && !s_searchDeleteButtons.TryGetValue(deleteButton, out _))
-					{
-						var property = Control.IsEnabledProperty;
-						var binding = deleteButton.GetBindingExpression(property)?.ParentBinding;
-						s_searchDeleteButtons.Add(deleteButton, new(deleteButton.ReadLocalValue(property), binding));
-						if (binding is not null)
-							deleteButton.ClearValue(property);
-					}
-
-					deleteButton.IsEnabled = false;
 				}
+			}
+			else if (!isSearchBox)
+			{
+				return;
+			}
+
+			if (!isSearchBox)
+			{
+				deleteButton.IsEnabled = enabled;
+			}
+			else if (enabled)
+			{
+				if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedEnabled))
+				{
+					s_searchDeleteButtons.Remove(deleteButton);
+					var property = Control.IsEnabledProperty;
+					if (savedEnabled.Binding is not null)
+						deleteButton.SetBinding(property, savedEnabled.Binding);
+					else if (savedEnabled.LocalValue is bool localEnabled)
+						deleteButton.IsEnabled = localEnabled;
+					else
+						deleteButton.ClearValue(property);
+				}
+			}
+			else
+			{
+				if (!s_searchDeleteButtons.TryGetValue(deleteButton, out _))
+				{
+					var property = Control.IsEnabledProperty;
+					var binding = deleteButton.GetBindingExpression(property)?.ParentBinding;
+					s_searchDeleteButtons.Add(deleteButton, new(deleteButton.ReadLocalValue(property), binding));
+					if (binding is not null)
+						deleteButton.ClearValue(property);
+				}
+
+				deleteButton.IsEnabled = false;
 			}
 		}
 

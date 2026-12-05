@@ -308,6 +308,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SingleColumnEditorTemplateSuppressesDeleteButtonWithoutCollapsingContent()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*" />
+							</Grid.ColumnDefinitions>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" IsEnabled="True" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.Single(Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions);
+				await AssertEventually(() => !button.IsEnabled);
+				Assert.True(column.Width.IsStar);
+
+				var legacy = new SearchBarStub { Text = "legacy" };
+				handler.SetVirtualView(legacy);
+				Assert.True(button.IsEnabled);
+				Assert.True(column.Width.IsStar);
+
+				var property = Control.IsEnabledProperty;
+				var source = new Button { IsEnabled = true };
+				button.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				Assert.NotNull(button.GetBindingExpression(property));
+
+				handler.SetVirtualView(searchBar);
+				Assert.False(button.IsEnabled);
+				Assert.Null(button.GetBindingExpression(property));
+				handler.SetVirtualView(legacy);
+				Assert.NotNull(button.GetBindingExpression(property));
+				await AssertEventually(() => button.IsEnabled);
+				source.IsEnabled = false;
+				await AssertEventually(() => !button.IsEnabled);
+				Assert.True(column.Width.IsStar);
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingLoadedSearchTemplateKeepsDeleteButtonSuppressed()
 		{
 			var searchBar = new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.Never };
