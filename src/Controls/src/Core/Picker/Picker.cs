@@ -276,6 +276,7 @@ namespace Microsoft.Maui.Controls
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		int? _selectedIndexWhileApplyingBindingContext;
+		bool _selectedIndexWasPendingWhileApplyingBindingContext;
 
 		string GetDisplayMember(object item)
 		{
@@ -300,6 +301,7 @@ namespace Microsoft.Maui.Controls
 				if (picker.IsApplyingBindingContext)
 				{
 					picker._selectedIndexWhileApplyingBindingContext = selectedIndex;
+					picker._selectedIndexWasPendingWhileApplyingBindingContext = selectedIndex >= 0 && picker.Items.Count == 0;
 					return picker.SelectedIndex;
 				}
 
@@ -600,9 +602,11 @@ namespace Microsoft.Maui.Controls
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
 			var requestedIndex = _selectedIndexWhileApplyingBindingContext;
+			var indexWasPending = _selectedIndexWasPendingWhileApplyingBindingContext;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
 			_selectedIndexWhileApplyingBindingContext = null;
+			_selectedIndexWasPendingWhileApplyingBindingContext = false;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
 			var itemBinding = itemsChanged && (requestedIndex is null || requestedIndex == SelectedIndex)
@@ -617,10 +621,18 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (requestedIndex is int index)
 			{
-				var previousIndex = SelectedIndex;
-				SetValue(SelectedIndexProperty, index, SetterSpecificity.FromHandler);
-				if (itemsChanged && SelectedIndex == previousIndex)
-					UpdateSelectedItem(SelectedIndex);
+				if (indexWasPending && itemsChanged && Items.Count > 0)
+				{
+					SetPendingSelectedIndex(index);
+					TryApplyPendingSelectedIndex(forceClamp: true);
+				}
+				else
+				{
+					var previousIndex = SelectedIndex;
+					SetValue(SelectedIndexProperty, index, SetterSpecificity.FromHandler);
+					if (itemsChanged && SelectedIndex == previousIndex)
+						UpdateSelectedItem(SelectedIndex);
+				}
 			}
 			else if (itemsChanged)
 				ReconcileSelectionWithItems();
