@@ -87,11 +87,10 @@ static class TargetTypedBinding
 			|| TargetTypeConversion.TryCreate("getter(source)", valueType, targetType, compilation) is not { } convertedValue)
 			return null;
 
-		var targetTypeName = targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 		var guards = new System.Collections.Generic.List<string>();
 		// A nongeneric readonly field can still be reassigned in its declaring type's static constructor.
 		if (source is TargetPropertyTypeSource.Initializer or TargetPropertyTypeSource.Guessed)
-			guards.Add($"bindableProperty.ReturnType == typeof({targetTypeName})");
+			guards.Add($"bindableProperty.ReturnType == typeof({targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})");
 		guards.Add("global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty)");
 
 		// Keep runtime write-back conversion so it reports rejected values with the binding's diagnostic context.
@@ -103,7 +102,8 @@ static class TargetTypedBinding
 		}
 
 		return new TargetTypedBindingDescription(
-			targetType.IsValueType ? targetTypeName : $"{targetTypeName}?",
+			targetType.WithNullableAnnotation(targetType.IsValueType ? targetType.NullableAnnotation : NullableAnnotation.Annotated)
+				.ToDisplayString(ITypeSymbolExtensions.FullyQualifiedNullableFormat),
 			convertedValue,
 			guards.Count == 0 ? null : string.Join(" && ", guards));
 	}

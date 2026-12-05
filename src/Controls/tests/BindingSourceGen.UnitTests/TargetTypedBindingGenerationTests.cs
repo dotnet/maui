@@ -21,7 +21,10 @@ public class TargetTypedBindingGenerationTests
 			public Microsoft.Maui.Graphics.Color? Tint { get; set; }
 			public SolidColorBrush? Fill { get; set; }
 			public decimal Price { get; set; }
+			public NameList Names { get; } = new() { null };
 		}
+
+		public sealed class NameList : System.Collections.Generic.List<string?> { }
 
 		public sealed class Gauge : View
 		{
@@ -45,7 +48,7 @@ public class TargetTypedBindingGenerationTests
 	const string TypedBindingOfDouble = "new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Vm, double>(";
 	const string TypedBindingOfInt = "new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Vm, int>(";
 
-	static string Generate(string call)
+	static string Generate(string call, MetadataReference? reference = null)
 	{
 		var compilation = SourceGenHelpers.CreateCompilation($$"""
 			using Microsoft.Maui.Controls;
@@ -64,6 +67,8 @@ public class TargetTypedBindingGenerationTests
 			""").AddReferences(
 				MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Graphics.Color).Assembly.Location),
 				MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Thickness).Assembly.Location));
+		if (reference is not null)
+			compilation = compilation.AddReferences(reference);
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(
 			[new BindingSourceGenerator().AsSourceGenerator()],
 			parseOptions: (CSharpParseOptions)compilation.SyntaxTrees.First().Options);
@@ -99,6 +104,29 @@ public class TargetTypedBindingGenerationTests
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ReferencedGenericAccessorPreservesNullableTypeArguments()
+	{
+		var library = SourceGenHelpers.CreateCompilation("""
+			using System.Collections.Generic;
+			using Microsoft.Maui.Controls;
+
+			public sealed class NamesTarget : BindableObject
+			{
+				public static readonly BindableProperty NamesProperty =
+					BindableProperty.Create(nameof(Names), typeof(IEnumerable<string>), typeof(NamesTarget));
+				public IEnumerable<string?>? Names => (IEnumerable<string?>?)GetValue(NamesProperty);
+			}
+			""").WithAssemblyName("NamesTargetFixture").WithOptions(
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		var generated = Generate("target.SetBinding(NamesTarget.NamesProperty, static (Vm vm) => vm.Names, BindingMode.OneWay)",
+			MetadataReference.CreateFromImage(Emit(library)));
+
+		Assert.Contains("TypedBinding<global::Vm, global::System.Collections.Generic.IEnumerable<string?>?>", generated, StringComparison.Ordinal);
+		Assert.Contains("typeof(global::System.Collections.Generic.IEnumerable<string>)", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -163,14 +191,14 @@ public class TargetTypedBindingGenerationTests
 		Assert.Contains("if (bindableProperty.ReturnType == typeof(string) &&",
 			driver.GetRunResult().GeneratedTrees.Single(tree => tree.FilePath.Contains("BindingSourceGen-", StringComparison.Ordinal)).ToString(),
 			StringComparison.Ordinal);
+	}
 
-		static byte[] Emit(Compilation compilation)
-		{
-			using var stream = new MemoryStream();
-			var result = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
-			Assert.True(result.Success, string.Join("\n", result.Diagnostics));
-			return stream.ToArray();
-		}
+	static byte[] Emit(Compilation compilation)
+	{
+		using var stream = new MemoryStream();
+		var result = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+		return stream.ToArray();
 	}
 
 	[Theory]
