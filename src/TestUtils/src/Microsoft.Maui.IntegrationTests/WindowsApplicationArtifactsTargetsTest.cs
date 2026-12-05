@@ -37,6 +37,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 		var uploadPackage = CreateFile(uploadDir, "ArtifactApp_2.3.4.5_x64.msix");
 		var storeUpload = CreateFile(packageDir, "ArtifactApp_2.3.4.5_x64.msixupload");
 		var appInstaller = CreateFile(packageDir, "ArtifactApp.appinstaller");
+		var reportedPackage = CreateFile(packageTestDir, "ArtifactApp_2.3.4.5_arm64.msix");
 		var symbols = CreateFile(packageTestDir, "ArtifactApp_2.3.4.5_x64.appxsym");
 		var certificate = CreateFile(packageTestDir, "ArtifactApp.cer");
 		var installScript = CreateFile(packageTestDir, "Install.ps1");
@@ -93,7 +94,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			      <FinalAppxPackageItem Include="{Escape(primary)}" />
 			      <AppInstallerFilePath Include="{Escape(appInstaller)}" />
 			      <InstallerFileWrites Include="{Escape(primary)};{Escape(certificate)};{Escape(dependency)};{Escape(appInstaller)};{Escape(support)}" />
-			      <PackagingFileWrites Include="{Escape(primary)};{Escape(bundle)};{Escape(storeUpload)};{Escape(symbols)};{Escape(installScript)};{Escape(dependency)};{Escape(intermediate)};{Escape(uploadPackage)}" />
+			      <PackagingFileWrites Include="{Escape(primary)};{Escape(bundle)};{Escape(storeUpload)};{Escape(reportedPackage)};{Escape(symbols)};{Escape(installScript)};{Escape(dependency)};{Escape(intermediate)};{Escape(uploadPackage)}" />
 			      <AllBuiltSideloadPackages Include="{Escape(primary)};{Escape(bundle)}" />
 			    </ItemGroup>
 			  </Target>
@@ -117,8 +118,9 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 
 		var artifacts = File.ReadAllLines(artifactsFile).Select(ArtifactRecord.Parse).ToArray();
 
-		Assert.Equal(4, artifacts.Length);
+		Assert.Equal(5, artifacts.Length);
 		AssertFormat(primary, "msix");
+		AssertFormat(reportedPackage, "msix");
 		AssertFormat(bundle, "msixbundle");
 		AssertFormat(storeUpload, "msixupload");
 		AssertFormat(appInstaller, "appinstaller");
