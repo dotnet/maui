@@ -1744,6 +1744,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, next.SelectedIndex);
 		}
 
+		[Fact]
+		public void ChangingBindingContextUsesLaterEqualBoundIndexWhenItemsReorder()
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst: false, BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "B", selectedIndex: 1);
+			Assert.Equal("B", picker.SelectedItem);
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "B", "A" }, "B", selectedIndex: 1);
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("A", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
