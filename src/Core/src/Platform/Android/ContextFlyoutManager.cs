@@ -790,11 +790,10 @@ namespace Microsoft.Maui.Platform
 				init => _nextItemId = value;
 			}
 
+			internal int NextItemId => _nextItemId;
+
 			/// <summary>The order of the items, which Android sorts menus by.</summary>
 			public int Order { get; init; } = AMenu.None;
-
-			/// <summary>The group ids that were used.</summary>
-			public List<int> GroupIds { get; } = new();
 
 			/// <summary>The items that were added to the menu itself, not to a sub menu.</summary>
 			public List<AMenuItem> RootItems { get; } = new();
@@ -853,7 +852,6 @@ namespace Microsoft.Maui.Platform
 					groupId++;
 
 				_nextGroupId = groupId + 1;
-				GroupIds.Add(groupId);
 				return groupId;
 			}
 

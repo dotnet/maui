@@ -597,12 +597,9 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new[] { ContextFlyoutManager.FirstMenuId }, GetItemIds(menu).Where(id => id == ContextFlyoutManager.FirstMenuId));
 
 				// The flyouts are read again when the toolbar updates, without adding the items twice or removing the app's
-				var copyBeforeUpdate = FindItem(menu, "Copy");
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
-
-				// The toolbar may still show the items from before the update
-				Assert.True(callback.OnActionItemClicked(null, copyBeforeUpdate));
+				Assert.True(callback.OnActionItemClicked(null, FindItem(menu, "Copy")));
 				Assert.Equal(1, copyClicks);
 
 				// Disabled items do nothing, also when they were disabled after the toolbar was built
@@ -630,6 +627,27 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(outer.OnCreateActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
 				callback = outer;
+
+				var aClicks = 0;
+				var bClicks = 0;
+				var a = new MenuFlyoutItem { Text = "A" };
+				var b = new MenuFlyoutItem { Text = "B" };
+				a.Clicked += (_, _) => aClicks++;
+				b.Clicked += (_, _) => bClicks++;
+				var changingFlyout = new MenuFlyout { a, b };
+				FlyoutBase.SetContextFlyout(entry, changingFlyout);
+				Assert.True(callback.OnPrepareActionMode(null, menu));
+				var obsoleteItem = FindItem(menu, "A");
+
+				changingFlyout.Remove(a);
+				Assert.True(callback.OnPrepareActionMode(null, menu));
+				Assert.Equal(new[] { "App", "B", "Parent" }, GetTitles(menu));
+				Assert.True(callback.OnActionItemClicked(null, obsoleteItem));
+				Assert.Equal(0, aClicks);
+				Assert.Equal(0, bClicks);
+				Assert.Equal(1, appCallback.Clicks);
+				Assert.True(callback.OnActionItemClicked(null, FindItem(menu, "B")));
+				Assert.Equal(1, bClicks);
 
 				// Without flyouts nothing is added
 				FlyoutBase.SetContextFlyout(entry, null);

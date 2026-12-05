@@ -84,14 +84,14 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		sealed class ToolbarCallback : Java.Lang.Object, ActionMode.ICallback
 		{
+			// The floating toolbar can send an item's IDs after that item has been removed or rebuilt.
+			static int s_nextItemId = FirstGroupId;
+
 			readonly WeakReference<TextView> _textView;
 			readonly ActionMode.ICallback? _inner;
 
-			// The items this callback added, by id. Their ids and groups are ones the menu didn't use yet, so the items
-			// the app's own callback adds to the same menu aren't taken for them. The toolbar may pass other instances
-			// of the items to the callbacks, so they're recognized by id and group.
-			Dictionary<int, WeakReference<IMenuElement>>? _items;
-			List<int>? _groupIds;
+			Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>? _items;
+			Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>? _previousItems;
 
 			// The items this callback added to the toolbar itself (sub menus go with their item). They're removed by
 			// identity: the app's callback may have replaced them with items that reuse their ids.
@@ -121,14 +121,18 @@ namespace Microsoft.Maui.Platform
 
 			public bool OnActionItemClicked(ActionMode? mode, AMenuItem? item)
 			{
-				if (item is not null && IsOwned(item) && _items!.TryGetValue(item.ItemId, out var reference))
+				if (item is not null && _items is not null && _items.TryGetValue(item.ItemId, out var owned) && item.GroupId == owned.Item.GroupId)
 				{
-					if (reference.TryGetTarget(out var element) && element.IsEnabled)
+					if (owned.Element.TryGetTarget(out var element) && element.IsEnabled)
 						element.Clicked();
 
 					mode?.Finish();
 					return true;
 				}
+
+				// A queued click from the preceding layout isn't an action for the app callback.
+				if (item is not null && _previousItems?.TryGetValue(item.ItemId, out var obsolete) == true && item.Equals(obsolete.Item))
+					return true;
 
 				return _inner?.OnActionItemClicked(mode, item) ?? false;
 			}
@@ -136,7 +140,7 @@ namespace Microsoft.Maui.Platform
 			public void OnDestroyActionMode(ActionMode? mode)
 			{
 				_items = null;
-				_groupIds = null;
+				_previousItems = null;
 				_rootItems = null;
 				_inner?.OnDestroyActionMode(mode);
 			}
@@ -163,28 +167,27 @@ namespace Microsoft.Maui.Platform
 					}
 				}
 
-				var items = new Dictionary<int, WeakReference<IMenuElement>>();
+				var items = new Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>();
 				var flyouts = ContextFlyoutManager.CollectFlyouts(textView);
 
-				var writer = new ContextFlyoutManager.MenuWriter((menuItem, element) => items[menuItem.ItemId] = new WeakReference<IMenuElement>(element))
+				var writer = new ContextFlyoutManager.MenuWriter((menuItem, element) =>
+					items[menuItem.ItemId] = (menuItem, new WeakReference<IMenuElement>(element)))
 				{
 					FirstGroupId = FirstGroupId,
-					FirstItemId = FirstGroupId,
+					FirstItemId = s_nextItemId,
 				};
 
 				// The text's and the app's items are already there: the flyout items get ids they don't use
 				writer.AvoidIdsOf(menu);
 				writer.Write(menu, flyouts);
+				s_nextItemId = writer.NextItemId;
 
+				_previousItems = _items;
 				_items = items;
-				_groupIds = writer.GroupIds;
 				_rootItems = writer.RootItems;
 				return changed || items.Count > 0;
 			}
 
-			bool IsOwned(AMenuItem item) =>
-				_groupIds is not null && _groupIds.Contains(item.GroupId) &&
-				_items?.ContainsKey(item.ItemId) == true;
 		}
 	}
 }
