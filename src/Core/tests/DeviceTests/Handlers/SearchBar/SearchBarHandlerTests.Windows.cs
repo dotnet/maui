@@ -64,6 +64,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SearchTemplateLayoutCanDisconnectTheHandler()
+		{
+			await AttachAndRun(new SearchBarVisibilityStub(), async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var replacement = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="AutoSuggestBox">
+						<TextBox x:Name="TextBox" />
+					</ControlTemplate>
+					""");
+
+				platform.LayoutUpdated += Disconnect;
+				try
+				{
+					platform.Template = replacement;
+					await AssertEventually(() => ((IElementHandler)handler).PlatformView is null);
+				}
+				finally
+				{
+					platform.LayoutUpdated -= Disconnect;
+				}
+
+				void Disconnect(object sender, object args)
+				{
+					platform.LayoutUpdated -= Disconnect;
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task LegacySearchBarRetainsStyleValueSourceOnHandlerReuse()
 		{
 			var legacy = new SearchBarStub { Text = "legacy" };

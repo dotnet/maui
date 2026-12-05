@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,6 +14,7 @@ namespace Microsoft.Maui.Handlers
 		TextBox? _queryTextBox;
 		long _queryTemplateCallback;
 		long _searchTemplateCallback;
+		EventHandler<object>? _searchTemplateLayout;
 		bool _isPlatformTextEmpty = true;
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
@@ -43,7 +45,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			platformView.Loaded -= OnLoaded;
 			platformView.UnregisterPropertyChangedCallback(Control.TemplateProperty, _searchTemplateCallback);
-			platformView.LayoutUpdated -= OnSearchTemplateLayout;
+			CancelSearchTemplateLayout(platformView);
 			platformView.QuerySubmitted -= OnQuerySubmitted;
 			platformView.TextChanged -= OnTextChanged;
 			platformView.GotFocus -= OnGotFocus;
@@ -271,21 +273,33 @@ namespace Microsoft.Maui.Handlers
 
 		void OnSearchTemplateChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (sender is AutoSuggestBox platformView && ReferenceEquals(platformView, PlatformView))
+			if (sender is AutoSuggestBox platformView && ReferenceEquals(platformView, ((IElementHandler)this).PlatformView))
 			{
 				// TemplateProperty changes before the replacement visual tree is ready.
-				platformView.LayoutUpdated -= OnSearchTemplateLayout;
-				platformView.LayoutUpdated += OnSearchTemplateLayout;
+				CancelSearchTemplateLayout(platformView);
+				_searchTemplateLayout = OnSearchTemplateLayout;
+				platformView.LayoutUpdated += _searchTemplateLayout;
+
+				void OnSearchTemplateLayout(object? sender, object args)
+				{
+					if (_searchTemplateLayout != OnSearchTemplateLayout ||
+						!ReferenceEquals(platformView, ((IElementHandler)this).PlatformView) ||
+						!platformView.IsLoaded)
+						return;
+
+					CancelSearchTemplateLayout(platformView);
+					RefreshQueryTextBox();
+				}
 			}
 		}
 
-		void OnSearchTemplateLayout(object? sender, object e)
+		void CancelSearchTemplateLayout(AutoSuggestBox platformView)
 		{
-			if (PlatformView is not { IsLoaded: true } platformView)
-				return;
-
-			platformView.LayoutUpdated -= OnSearchTemplateLayout;
-			RefreshQueryTextBox();
+			if (_searchTemplateLayout is { } callback)
+			{
+				_searchTemplateLayout = null;
+				platformView.LayoutUpdated -= callback;
+			}
 		}
 
 		void SetQueryTextBox(TextBox? queryTextBox)
