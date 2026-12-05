@@ -1286,5 +1286,101 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", picker.SelectedItem);
 			Assert.Equal(2, picker.SelectedIndex);
 		}
+
+		class PickerChoice
+		{
+			public PickerChoice(string text) => Text = text;
+
+			public string Text { get; }
+		}
+
+		class PickerChoicesViewModel : INotifyPropertyChanged
+		{
+			PickerChoice _selectedItem;
+
+			public PickerChoicesViewModel(string selected)
+			{
+				Items = new ObservableCollection<PickerChoice> { new("Apple"), new("Banana"), new("Cherry") };
+				_selectedItem = Items.FirstOrDefault(i => i.Text == selected);
+			}
+
+			public ObservableCollection<PickerChoice> Items { get; }
+
+			// Writes that changed the selection
+			public List<PickerChoice> Changes { get; } = new();
+
+			public PickerChoice SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					if (_selectedItem == value)
+						return;
+					Changes.Add(value);
+					_selectedItem = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedItem)));
+				}
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
+		}
+
+		// https://github.com/dotnet/maui/issues/41308
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextDoesNotWriteSelectionIntoViewModels(bool bindSelectedItemFirst)
+		{
+			var apple = new PickerChoicesViewModel("Apple");
+			var banana = new PickerChoicesViewModel("Banana");
+			var none = new PickerChoicesViewModel(null);
+
+			var picker = new Picker { ItemDisplayBinding = new Binding(nameof(PickerChoice.Text)) };
+			if (bindSelectedItemFirst)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerChoicesViewModel.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerChoicesViewModel.Items));
+			if (!bindSelectedItemFirst)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerChoicesViewModel.SelectedItem), BindingMode.TwoWay);
+
+			foreach (var context in new[] { apple, banana, none, apple, banana, none, banana, apple })
+			{
+				picker.BindingContext = context;
+
+				Assert.Same(context.SelectedItem, picker.SelectedItem);
+				Assert.Equal(context.SelectedItem is null ? -1 : context.Items.IndexOf(context.SelectedItem), picker.SelectedIndex);
+			}
+
+			Assert.Equal("Apple", apple.SelectedItem?.Text);
+			Assert.Equal("Banana", banana.SelectedItem?.Text);
+			Assert.Null(none.SelectedItem);
+			Assert.Empty(apple.Changes);
+			Assert.Empty(banana.Changes);
+			Assert.Empty(none.Changes);
+		}
+
+		// https://github.com/dotnet/maui/issues/41308
+		[Fact]
+		public void SelectionStillFlowsToViewModelAfterBindingContextChanges()
+		{
+			var apple = new PickerChoicesViewModel("Apple");
+			var none = new PickerChoicesViewModel(null);
+
+			var picker = new Picker { ItemDisplayBinding = new Binding(nameof(PickerChoice.Text)) };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerChoicesViewModel.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerChoicesViewModel.SelectedItem), BindingMode.TwoWay);
+
+			picker.BindingContext = apple;
+			picker.BindingContext = none;
+			picker.SelectedIndex = 2;
+
+			Assert.Same(none.Items[2], none.SelectedItem);
+			Assert.Equal("Apple", apple.SelectedItem?.Text);
+
+			picker.BindingContext = apple;
+			picker.SelectedIndex = -1;
+
+			Assert.Null(apple.SelectedItem);
+			Assert.Same(none.Items[2], none.SelectedItem);
+		}
 	}
 }

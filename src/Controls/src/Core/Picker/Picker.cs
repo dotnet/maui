@@ -271,6 +271,12 @@ namespace Microsoft.Maui.Controls
 		bool _settingSelectedIndexInternally;
 		bool _suppressSelectedIndexChanged;
 
+		// While the bindings are re-applied to a new BindingContext, the SelectedItem/SelectedIndex bindings may still
+		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
+		bool _itemsChangedWhileApplyingBindingContext;
+		bool _selectedItemChangedWhileApplyingBindingContext;
+		bool _selectedIndexChangedWhileApplyingBindingContext;
+
 		string GetDisplayMember(object item)
 		{
 			if (ItemDisplayBinding == null)
@@ -320,7 +326,9 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
-			if (!TryApplyPendingSelectedIndex(forceClamp: false))
+			if (IsApplyingBindingContext)
+				_itemsChangedWhileApplyingBindingContext = true;
+			else if (!TryApplyPendingSelectedIndex(forceClamp: false))
 			{
 				int index = GetSelectedIndex();
 				ClampSelectedIndex(index);
@@ -552,23 +560,58 @@ namespace Microsoft.Maui.Controls
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 
-			if (!TryApplyPendingSelectedIndex(forceClamp: true))
+			if (IsApplyingBindingContext)
 			{
-				var index = SelectedIndex;
-
-				// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
-				// when it can't be found yet; select it now that the items are loaded
-				if (index < 0 && SelectedItem is not null)
-					index = ItemsSource.IndexOf(SelectedItem);
-
-				ClampSelectedIndex(index);
+				_itemsChangedWhileApplyingBindingContext = true;
+				return;
 			}
+
+			ReconcileSelectionWithItems();
+		}
+
+		void ReconcileSelectionWithItems()
+		{
+			if (TryApplyPendingSelectedIndex(forceClamp: true))
+				return;
+
+			var index = SelectedIndex;
+
+			// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
+			// when it can't be found yet; select it now that the items are loaded
+			if (index < 0 && SelectedItem is not null)
+				index = ItemsSource?.IndexOf(SelectedItem) ?? Items.IndexOf(SelectedItem);
+
+			ClampSelectedIndex(index);
+		}
+
+		private protected override void OnBindingContextBindingsApplied()
+		{
+			base.OnBindingContextBindingsApplied();
+
+			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
+			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
+			var selectedIndexChanged = _selectedIndexChangedWhileApplyingBindingContext;
+			_itemsChangedWhileApplyingBindingContext = false;
+			_selectedItemChangedWhileApplyingBindingContext = false;
+			_selectedIndexChangedWhileApplyingBindingContext = false;
+
+			// Every binding points at the new context now: select what the new context selects, in its items
+			if (selectedItemChanged)
+				UpdateSelectedIndex(SelectedItem);
+			else if (selectedIndexChanged)
+				UpdateSelectedItem(SelectedIndex);
+			else if (itemsChanged)
+				ReconcileSelectionWithItems();
 		}
 
 		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
-			picker.UpdateSelectedItem(picker.SelectedIndex);
+
+			if (picker.IsApplyingBindingContext)
+				picker._selectedIndexChangedWhileApplyingBindingContext = true;
+			else
+				picker.UpdateSelectedItem(picker.SelectedIndex);
 
 			if (!picker._suppressSelectedIndexChanged)
 				picker.SelectedIndexChanged?.Invoke(bindable, EventArgs.Empty);
@@ -577,7 +620,11 @@ namespace Microsoft.Maui.Controls
 		static void OnSelectedItemChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
-			picker.UpdateSelectedIndex(newValue);
+
+			if (picker.IsApplyingBindingContext)
+				picker._selectedItemChangedWhileApplyingBindingContext = true;
+			else
+				picker.UpdateSelectedIndex(newValue);
 		}
 		void ClampSelectedIndex(int selectedIndex)
 		{
