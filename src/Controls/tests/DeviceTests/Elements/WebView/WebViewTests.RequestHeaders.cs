@@ -6,6 +6,9 @@ using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+#if WINDOWS
+using Microsoft.Maui.Hosting;
+#endif
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -23,6 +26,36 @@ namespace Microsoft.Maui.DeviceTests
 		static readonly TimeSpan RequestHeadersTimeout = TimeSpan.FromSeconds(20);
 
 #if WINDOWS
+		[Fact]
+		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
+		{
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("constructor load"));
+			var url = $"{server.Origin}/construction";
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new ConstructionLoadWebViewHandler(url))));
+
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun(webView, async handler =>
+			{
+				Assert.IsType<ConstructionLoadWebViewHandler>(handler);
+				Assert.Null(webView.Source);
+				await loaded;
+				await AssertPageTextAsync(webView, "constructor load");
+			});
+		}
+
+		sealed class ConstructionLoadWebViewHandler(string url) : WebViewHandler
+		{
+			protected override Microsoft.UI.Xaml.Controls.WebView2 CreatePlatformView()
+			{
+				var view = new Platform.MauiWebView(this);
+				view.LoadUrl(url);
+				return view;
+			}
+		}
+
 		[Fact]
 		public async Task DirectRequestDelegateSnapshotsHeadersBeforeInitialization()
 		{

@@ -121,6 +121,9 @@ namespace Microsoft.Maui.Platform
 
 			WebViewHandler? handler = null;
 			_handler?.TryGetTarget(out handler);
+			var elementHandler = (IElementHandler?)handler;
+			bool allowDuringCreation = headerSnapshot is null && !IsUriWithLocalScheme(uri) &&
+				elementHandler?.VirtualView is IWebView { Cookies: null };
 
 			try
 			{
@@ -150,7 +153,7 @@ namespace Microsoft.Maui.Platform
 					if (handler is not null)
 						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version));
 
-					if (!IsCurrentLoad(version))
+					if (!IsCurrentLoad(version, allowDuringCreation))
 						return;
 
 					handler?.RequestHeaders.BeginOtherNavigation();
@@ -163,10 +166,15 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		bool IsCurrentLoad(int version) =>
+		bool IsCurrentLoad(int version, bool allowDuringCreation = false) =>
 			!_disconnected && _loadVersion == version &&
-			(_handler is null || (_handler.TryGetTarget(out var handler) &&
-				ReferenceEquals(handler.PlatformView, this) && handler.VirtualView is not null));
+			(_handler is null || (_handler.TryGetTarget(out var handler) && OwnsLoad(handler, allowDuringCreation)));
+
+		bool OwnsLoad(IElementHandler handler, bool allowDuringCreation) =>
+			handler.VirtualView is not null &&
+			(ReferenceEquals(handler.PlatformView, this) ||
+				(allowDuringCreation && handler.PlatformView is null &&
+					handler is IElementHandlerStateExhibitor { State: ElementHandlerState.Connecting }));
 
 		internal void Connect() => _disconnected = false;
 
