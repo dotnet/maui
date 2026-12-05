@@ -13,6 +13,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class ResourceDictionaryTests : BaseTestFixture
 	{
 		[Fact]
+		public void AddWithoutListenersDoesNotAllocateChangeNotification()
+		{
+			var rd = new ResourceDictionary();
+			var keys = new string[101];
+			for (var i = 0; i < keys.Length; i++)
+				keys[i] = "key" + i;
+			var value = new object();
+			// Grow the inner dictionary first so the measured Add doesn't resize it.
+			for (var i = 0; i < keys.Length - 1; i++)
+				rd.Add(keys[i], value);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			rd.Add(keys[^1], value);
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+		}
+
+		[Fact]
+		public void AddAndAddFactoryNotifyAttachedDynamicResources()
+		{
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "text");
+			label.SetDynamicResource(Label.TextColorProperty, "color");
+			var parent = new ContentView { Resources = new ResourceDictionary(), Content = label };
+
+			parent.Resources.Add("text", "added");
+			parent.Resources.AddFactory("color", () => Colors.Red);
+
+			Assert.Equal("added", label.Text);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
 		public void Add()
 		{
 			var rd = new ResourceDictionary();

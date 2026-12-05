@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls
 
 		IView IContentView.PresentedContent => Content;
 
-		IReadOnlyList<Element> ILayoutController.Children => LogicalChildrenInternal;
+		IReadOnlyList<Element> ILayoutController.Children => LiveLogicalChildrenInternal;
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public new static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
