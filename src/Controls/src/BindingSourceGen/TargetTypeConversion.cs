@@ -136,7 +136,8 @@ public static class TargetTypeConversion
 		if (IsReferenceOrBoxing(conversion, fromType, toType))
 		{
 			// A nonsealed reference type can hide a runtime subtype that needs to be unwrapped.
-			return fromType.IsValueType || fromType.IsSealed ? Kind.Upcast : Kind.None;
+			return (fromType.IsValueType || fromType.IsSealed) && HasCompatibleUpcastNullability(fromType, toType)
+				? Kind.Upcast : Kind.None;
 		}
 
 		// The runtime doesn't convert reference values to value types with an operator: a null couldn't be stored.
@@ -160,6 +161,23 @@ public static class TargetTypeConversion
 		}
 
 		return Kind.UserDefined;
+	}
+
+	// Roslyn classifies reference and boxing conversions without checking nested nullable annotations.
+	static bool HasCompatibleUpcastNullability(ITypeSymbol fromType, ITypeSymbol toType)
+	{
+		if (toType is INamedTypeSymbol { IsGenericType: false, ContainingType: null })
+			return true;
+
+		bool Matches(ITypeSymbol type) => SymbolEqualityComparer.IncludeNullability.Equals(
+			type.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
+			toType.WithNullableAnnotation(NullableAnnotation.NotAnnotated));
+
+		for (var type = fromType; type is not null; type = type.BaseType)
+			if (Matches(type))
+				return true;
+
+		return fromType.AllInterfaces.Any(Matches);
 	}
 
 	// TypeConversionHelper.TryConvertUsingImplicitCastOperator: the operators of the value's type, unless it is string or

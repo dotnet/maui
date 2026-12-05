@@ -35,6 +35,8 @@ public class TargetTypedBindingGenerationTests
 
 		public sealed class Gauge : View
 		{
+			public static readonly BindableProperty NamesProperty =
+				BindableProperty.Create("Names", typeof(System.Collections.Generic.IEnumerable<string>), typeof(Gauge));
 			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Gauge), 0d);
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Gauge), 0d, BindingMode.TwoWay);
 			static readonly BindablePropertyKey MaximumPropertyKey = BindableProperty.CreateReadOnly(nameof(Maximum), typeof(double), typeof(Gauge), 0d, BindingMode.OneWay);
@@ -134,6 +136,15 @@ public class TargetTypedBindingGenerationTests
 
 		Assert.Contains("TypedBinding<global::Vm, global::System.Collections.Generic.IEnumerable<string?>?>", generated, StringComparison.Ordinal);
 		Assert.Contains("typeof(global::System.Collections.Generic.IEnumerable<string>)", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void InferredTypeDoesNotIntroduceNullableElementMismatch()
+	{
+		var generated = Generate("target.SetBinding(Gauge.NamesProperty, static (Vm vm) => vm.Names, BindingMode.OneWay)");
+
+		Assert.Contains("TypedBinding<global::Vm, global::NameList>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("targetTypedBinding", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
