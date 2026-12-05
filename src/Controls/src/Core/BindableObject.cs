@@ -191,7 +191,7 @@ namespace Microsoft.Maui.Controls
 			if (!_properties.TryGetValue(property.InternalId, out var context))
 			{
 				if (property.DefaultValueCreator == null)
-					return property.GetDefaultValue(this);
+					return property.HasInstanceDefault ? property.GetDefaultValue(this) : property.DefaultValue;
 				context = CreateContext(property);
 			}
 
@@ -202,10 +202,15 @@ namespace Microsoft.Maui.Controls
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
 		internal LocalValueEnumerator GetLocalValueEnumerator() => new LocalValueEnumerator(this);
 
+		// Stored values first, then the properties the object holds itself (BindableProperty<T>.InstanceDefault, such as
+		// X, Y, Width, Height and Navigation) that count as set but aren't stored, so tooling lists them as before.
 		internal sealed class LocalValueEnumerator : IEnumerator<LocalValueEntry>
 		{
-			Dictionary<int, BindablePropertyContext>.ValueCollection.Enumerator _propertiesEnumerator;
 			readonly BindableObject _bindableObject;
+			Dictionary<int, BindablePropertyContext>.ValueCollection.Enumerator _propertiesEnumerator;
+			bool _propertiesDone;
+			int _instanceDefaultIndex;
+
 			internal LocalValueEnumerator(BindableObject bindableObject)
 			{
 				_bindableObject = bindableObject;
@@ -217,14 +222,33 @@ namespace Microsoft.Maui.Controls
 
 			public bool MoveNext()
 			{
-				if (_propertiesEnumerator.MoveNext())
+				if (!_propertiesDone)
 				{
-					var context = _propertiesEnumerator.Current;
-					if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0 && context.Values.GetSpecificity() == SetterSpecificity.DefaultValue)
-						_bindableObject.CreateDeferredDefaultValue(context);
-					Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
-					return true;
+					if (_propertiesEnumerator.MoveNext())
+					{
+						var context = _propertiesEnumerator.Current;
+						if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0 && context.Values.GetSpecificity() == SetterSpecificity.DefaultValue)
+							_bindableObject.CreateDeferredDefaultValue(context);
+						Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
+						return true;
+					}
+					_propertiesDone = true;
 				}
+
+				var instanceDefaults = BindableProperty.InstanceDefaultProperties;
+				while (_instanceDefaultIndex < instanceDefaults.Length)
+				{
+					var property = instanceDefaults[_instanceDefaultIndex++];
+					if (property.DeclaringType.IsInstanceOfType(_bindableObject)
+						&& _bindableObject.GetContext(property) is null
+						&& property.IsInstanceDefaultSet(_bindableObject))
+					{
+						Current = new LocalValueEntry(property, property.GetDefaultValue(_bindableObject), default);
+						return true;
+					}
+				}
+
+				Current = null;
 				return false;
 			}
 
@@ -233,6 +257,8 @@ namespace Microsoft.Maui.Controls
 			void IEnumerator.Reset()
 			{
 				((IEnumerator)_propertiesEnumerator).Reset();
+				_propertiesDone = false;
+				_instanceDefaultIndex = 0;
 				Current = null;
 			}
 		}
@@ -1102,6 +1128,14 @@ namespace Microsoft.Maui.Controls
 			=> propertyName is not null
 				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
 					|| IsOuterPropertySetNotificationName(propertyName));
+
+		// A context was created for a property whose value the object held itself (BindableProperty<T>.InstanceDefault):
+		// from now on the stored value is the property's value.
+		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property) => OnInstanceDefaultContextCreated(property);
+
+		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property)
+		{
+		}
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
