@@ -721,6 +721,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task WarmCancelButtonOverlayCheckDoesNotAllocate()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				Assert.True(platform.ShowsCancelButton);
+
+				const int iterations = 100;
+				bool stale = false;
+				for (var i = 0; i < iterations; i++)
+					stale |= platform.HasStaleCancelButtonOverlay();
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < iterations; i++)
+					stale |= platform.HasStaleCancelButtonOverlay();
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.False(stale);
+				Assert.Equal(0L, allocated);
+			});
+		}
+
+		[Fact]
 		public async Task CancelButtonOverlayDetectsSameSizeIconReplacement()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
