@@ -1454,5 +1454,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(picker.SelectedItem);
 			Assert.Null(context.SelectedItem);
 		}
+
+		[Fact]
+		public void ChangingBindingContextWithBoundIndexNotifiesAfterItemIsUpdated()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex));
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 0);
+			Assert.Equal("A", picker.SelectedItem);
+
+			var selections = new List<(int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => selections.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1);
+
+			Assert.Equal((1, (object)"B"), Assert.Single(selections));
+		}
 	}
 }

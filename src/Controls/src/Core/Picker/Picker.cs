@@ -607,7 +607,11 @@ namespace Microsoft.Maui.Controls
 					UpdateSelectedItem(-1);
 			}
 			else if (selectedIndexChanged)
+			{
 				UpdateSelectedItem(SelectedIndex);
+				if (!_suppressSelectedIndexChanged)
+					SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+			}
 			else if (itemsChanged)
 				ReconcileSelectionWithItems();
 		}
@@ -617,9 +621,12 @@ namespace Microsoft.Maui.Controls
 			var picker = (Picker)bindable;
 
 			if (picker.IsApplyingBindingContext)
+			{
 				picker._selectedIndexChangedWhileApplyingBindingContext = true;
-			else
-				picker.UpdateSelectedItem(picker.SelectedIndex);
+				return;
+			}
+
+			picker.UpdateSelectedItem(picker.SelectedIndex);
 
 			if (!picker._suppressSelectedIndexChanged)
 				picker.SelectedIndexChanged?.Invoke(bindable, EventArgs.Empty);
