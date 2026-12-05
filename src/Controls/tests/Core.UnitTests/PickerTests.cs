@@ -2130,6 +2130,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(index == -1 ? null : "E", picker.SelectedItem);
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ReentrantSelectionOrPopulationCanChangePendingBoundIndex(bool selectItem, bool duringItemClear)
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0);
+			var items = new ObservableCollection<string>();
+			void Populate()
+			{
+				items.Add("John");
+				items.Add("Paul");
+				items.Add("George");
+			}
+			var observedIndices = new List<int>();
+			picker.SelectedIndexChanged += (_, _) =>
+			{
+				observedIndices.Add(picker.SelectedIndex);
+				if (picker.SelectedIndex != -1 || duringItemClear)
+					return;
+
+				if (selectItem)
+					picker.SelectedItem = "Paul";
+				else
+					Populate();
+			};
+			if (duringItemClear)
+			{
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.SelectedItem) && picker.SelectedItem is null)
+						picker.SelectedItem = "Paul";
+				};
+			}
+
+			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 2);
+
+			if (selectItem)
+				Populate();
+			else
+				Assert.Equal(-1, Assert.Single(observedIndices));
+			Assert.Equal(selectItem ? 1 : 2, picker.SelectedIndex);
+			Assert.Equal(selectItem ? "Paul" : "George", picker.SelectedItem);
+		}
+
 		[Fact]
 		public void ChangingBindingContextUsesLaterEqualBoundIndexWhenItemsReorder()
 		{
