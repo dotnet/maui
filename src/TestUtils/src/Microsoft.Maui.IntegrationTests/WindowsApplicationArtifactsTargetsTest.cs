@@ -70,6 +70,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			    <BuildingProject>false</BuildingProject>
 			    <MicrosoftWindowsAppSDKPackageDir>{Escape(packageDir)}</MicrosoftWindowsAppSDKPackageDir>
 			    <WindowsPackageType>MSIX</WindowsPackageType>
+			    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
 			    <TargetDir>{Escape(WithDirectorySeparator(targetDir))}</TargetDir>
 			    <OutDir>{Escape(WithDirectorySeparator(targetDir))}</OutDir>
 			    <IntermediateOutputPath>{Escape(WithDirectorySeparator(intermediateDir))}</IntermediateOutputPath>
@@ -88,7 +89,9 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			    <ApplicationName>Project Name</ApplicationName>
 			    <GetApplicationArtifactsDependsOn>ExtendCollectedArtifacts</GetApplicationArtifactsDependsOn>
 			  </PropertyGroup>
-			  <Target Name="Build">
+			  <Target Name="Build" DependsOnTargets="GenerateMsixPackage" />
+			  <Target Name="_ComputeAppxPackageOutput" />
+			  <Target Name="GenerateMsixPackage">
 			    <PropertyGroup>
 			      <BuildingProject>true</BuildingProject>
 			    </PropertyGroup>
@@ -100,8 +103,6 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			      <AllBuiltSideloadPackages Include="{Escape(primary)};{Escape(bundle)}" />
 			    </ItemGroup>
 			  </Target>
-			  <Target Name="_ComputeAppxPackageOutput" />
-			  <Target Name="GenerateMsixPackage" DependsOnTargets="Build" />
 			  <Import Project="{Escape(TargetsFile)}" />
 			  <Target Name="ExtendCollectedArtifacts">
 			    <ItemGroup>
@@ -147,6 +148,74 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			var artifact = Assert.Single(artifacts, candidate => SamePath(candidate.Path, path));
 			Assert.Equal(format, artifact.PackageFormat);
 		}
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void PackagedPublishReportsFinalArtifacts(bool queryFirst, bool skippedProducer)
+	{
+		SetTestIdentifier(queryFirst, skippedProducer);
+		var package = Path.Combine(TestDirectory, "Published.msix");
+		var previousPackage = skippedProducer ? CreateFile(TestDirectory, "Previous.msix") : string.Empty;
+		var artifactsFile = Path.Combine(TestDirectory, "application-artifacts.txt");
+		var projectFile = Path.Combine(TestDirectory, "PublishPackage.proj");
+
+		File.WriteAllText(projectFile, $"""
+			<Project>
+			  <PropertyGroup>
+			    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+			    <OutputType>WinExe</OutputType>
+			    <BuildingProject>true</BuildingProject>
+			    <MicrosoftWindowsAppSDKPackageDir>{Escape(TestDirectory)}</MicrosoftWindowsAppSDKPackageDir>
+			    <WindowsPackageType>MSIX</WindowsPackageType>
+			    <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
+			    <AppxPackageOutput>{Escape(previousPackage)}</AppxPackageOutput>
+			    <AssemblyName>ArtifactApp</AssemblyName>
+			    <GetApplicationArtifactsDependsOn>ExtendCollectedArtifacts</GetApplicationArtifactsDependsOn>
+			  </PropertyGroup>
+			  <Target Name="Build" DependsOnTargets="{(skippedProducer ? "GenerateMsixPackage" : string.Empty)}" />
+			  <Target Name="_ComputeAppxPackageOutput" />
+			  <Target Name="GenerateMsixPackage" Condition="'$(GenerateAppxPackageOnBuild)' == 'true' or '$(PublishAppxPackage)' == 'true'">
+			    <PropertyGroup>
+			      <AppxPackageOutput>{Escape(package)}</AppxPackageOutput>
+			    </PropertyGroup>
+			    <WriteLinesToFile File="{Escape(package)}" Lines="package" Overwrite="true" />
+			    <ItemGroup>
+			      <PackagingFileWrites Include="{Escape(package)}" />
+			    </ItemGroup>
+			  </Target>
+			  <Import Project="{Escape(TargetsFile)}" />
+			  <Target Name="ExtendCollectedArtifacts">
+			    <ItemGroup>
+			      <ApplicationArtifact Update="@(ApplicationArtifact)" Extended="true" />
+			    </ItemGroup>
+			  </Target>
+			  <Target Name="AssertBuildHasNoPackage" AfterTargets="GetApplicationArtifacts">
+			    <Error Condition="'@(ApplicationArtifact)' != '' or Exists('{Escape(package)}')" Text="The build-only query must not generate a package." />
+			  </Target>
+			  <Target Name="EnablePublishPackaging">
+			    <PropertyGroup>
+			      <PublishAppxPackage>true</PublishAppxPackage>
+			    </PropertyGroup>
+			  </Target>
+			  <Target Name="Publish" DependsOnTargets="EnablePublishPackaging" />
+			  <Target Name="WritePublishedApplicationArtifacts" AfterTargets="Publish">
+			    <WriteLinesToFile File="{Escape(artifactsFile)}" Lines="@(ApplicationArtifact->'{ArtifactFormat}')" Overwrite="true" />
+			  </Target>
+			</Project>
+			""");
+
+		var targets = queryFirst ? "GetApplicationArtifacts;Publish" : "Publish";
+		Assert.True(
+			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:{targets} -v:minimal", output: _output),
+			"Unable to collect packaged publish artifacts.");
+		Assert.True(File.Exists(artifactsFile), "The publish consumer did not receive any packaged artifacts.");
+		var artifact = ArtifactRecord.Parse(Assert.Single(File.ReadAllLines(artifactsFile)));
+		Assert.True(SamePath(package, artifact.Path));
+		Assert.Equal("msix", artifact.PackageFormat);
+		Assert.Equal("true", artifact.Extended);
 	}
 
 	[Theory]

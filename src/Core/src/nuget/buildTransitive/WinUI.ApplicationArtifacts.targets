@@ -16,27 +16,31 @@
           and '$(MSBuildProjectExtension)' != '.wapproj'
           and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'
           and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe')">true</_MauiWindowsApplicationArtifactsEnabled>
-
-    <GetApplicationArtifactsDependsOn Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'">
-      _CollectMauiWindowsApplicationArtifacts;
-      $(GetApplicationArtifactsDependsOn)
-    </GetApplicationArtifactsDependsOn>
   </PropertyGroup>
 
   <Target Name="GetApplicationArtifacts"
           Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'
             and '$(DesignTimeBuild)' != 'true'"
-          DependsOnTargets="Build;$(GetApplicationArtifactsDependsOn)"
+          DependsOnTargets="Build;_FinalizeMauiWindowsApplicationArtifacts"
           Returns="@(ApplicationArtifact)" />
 
-  <!-- GenerateMsixPackage is the last producer for packaged and sparse outputs. -->
+  <!-- AfterTargets also runs when GenerateMsixPackage's condition skips package generation. -->
   <Target Name="_CollectMauiWindowsApplicationArtifactsAfterGenerateMsixPackage"
           Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'
             and '$(DesignTimeBuild)' != 'true'
             and '$(BuildingProject)' == 'true'
-            and '$(WindowsPackageType)' != 'None'"
+            and '$(WindowsPackageType)' != 'None'
+            and ('$(GenerateAppxPackageOnBuild)' == 'true' or '$(WindowsPackageType)' == 'Sparse')"
           AfterTargets="GenerateMsixPackage"
           DependsOnTargets="_CollectMauiWindowsApplicationArtifacts" />
+
+  <!-- Do not spend the collector or extension targets on an earlier build that did not package. -->
+  <Target Name="_FinalizeMauiWindowsApplicationArtifacts"
+          Condition="'$(WindowsPackageType)' == 'None'
+            or '$(WindowsPackageType)' == 'Sparse'
+            or '$(GenerateAppxPackageOnBuild)' == 'true'
+            or '$(_MauiWindowsArtifactsCollectingForPublish)' == 'true'"
+          DependsOnTargets="_CollectMauiWindowsApplicationArtifacts;_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish;$(GetApplicationArtifactsDependsOn)" />
 
   <!--
     MSBuild runs a target's dependencies before its BeforeTargets hooks. Collect immediately before
@@ -48,10 +52,9 @@
             and '$(DesignTimeBuild)' != 'true'
             and '$(BuildingProject)' == 'true'"
           BeforeTargets="Publish"
-          DependsOnTargets="_PrepareMauiWindowsApplicationArtifactsForPublish;_CollectMauiWindowsApplicationArtifacts;_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish;$(GetApplicationArtifactsDependsOn)" />
+          DependsOnTargets="_PrepareMauiWindowsApplicationArtifactsForPublish;_GenerateMsixPackageForMauiWindowsApplicationArtifacts;_FinalizeMauiWindowsApplicationArtifacts;_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish" />
 
-  <Target Name="_PrepareMauiWindowsApplicationArtifactsForPublish"
-          DependsOnTargets="_GenerateMsixPackageForMauiWindowsApplicationArtifacts">
+  <Target Name="_PrepareMauiWindowsApplicationArtifactsForPublish">
     <PropertyGroup>
       <_MauiWindowsArtifactsCollectingForPublish>true</_MauiWindowsArtifactsCollectingForPublish>
     </PropertyGroup>
@@ -73,6 +76,7 @@
   <Target Name="_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish"
           Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'
             and '$(WindowsPackageType)' == 'None'
+            and '$(_MauiWindowsArtifactsCollectingForPublish)' == 'true'
             and '$(PublishDir)' != ''
             and Exists('$(PublishDir)')">
     <PropertyGroup>
