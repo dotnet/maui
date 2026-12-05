@@ -276,6 +276,8 @@ namespace Microsoft.Maui.Controls
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _itemsResetWhileApplyingBindingContext;
 		bool _selectedItemChangedWhileApplyingBindingContext;
+		bool _itemBindingApplied;
+		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately, BindingBase DeferredWriteBinding)? _indexRequest;
@@ -287,6 +289,13 @@ namespace Microsoft.Maui.Controls
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
+			if (property == SelectedItemProperty && (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
+				GetContext(property)?.Bindings.GetSpecificity() == specificity)
+			{
+				_itemBindingApplied = true;
+				_indexRequestedAfterItemBinding = false;
+			}
+
 			if (property != SelectedIndexProperty || _settingSelectedIndexInternally || !ShouldDeferSelectionForBindingContext)
 				return false;
 
@@ -318,6 +327,7 @@ namespace Microsoft.Maui.Controls
 			}
 			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
+			_indexRequestedAfterItemBinding = _itemBindingApplied;
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 			return !applyImmediately;
 		}
@@ -669,10 +679,13 @@ namespace Microsoft.Maui.Controls
 			var itemsReset = _itemsResetWhileApplyingBindingContext;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
+			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
 			var request = _indexRequest;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_itemsResetWhileApplyingBindingContext = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
+			_itemBindingApplied = false;
+			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
 			_indexRequest = null;
 
@@ -682,7 +695,8 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = itemsChanged && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
-			bool useLaterIndex = indexRequestedAfterItemChange && (Items.Count > 0 || keepPendingIndex);
+			bool useLaterIndex = (indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
+				(Items.Count > 0 || keepPendingIndex);
 			if (!useLaterIndex && (selectedItemChanged || (SelectedItem is not null && itemBinding is not null &&
 				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
 			{
