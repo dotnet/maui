@@ -26,7 +26,10 @@ namespace Microsoft.Maui.Controls.Internals
 
 #nullable enable
 		/// <summary>Returns whether binding source generators may preconvert a value for this target property.</summary>
-		public static bool CanUseGeneratedConversion(BindableProperty property) => !property.IsStrict;
+		// A binding of the target type can skip conversion of the implicit fallback.
+		public static bool CanUseGeneratedConversion(BindableProperty property)
+			=> !property.IsStrict && property.DefaultValue is not IWrappedValue
+				&& property.DefaultValueCreator is null && !property.HasInstanceDefault;
 #nullable disable
 
 		/// <summary>Gets or sets the converter used to convert values between source and target.</summary>

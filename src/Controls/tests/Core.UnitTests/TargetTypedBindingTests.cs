@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			ThrowingToken _token = new(false);
 
 			public long LargeCount => 9007199254740993L;
+			public string Caption => "ready";
 			public decimal Price { get; set; } = 5m;
 			public HiddenToken Hidden { get; } = new();
 			public IPlatformToken PlatformValue { get; } = new PlatformToken { Default = "caption" };
@@ -84,6 +85,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Target), -1d, BindingMode.TwoWay);
 			public static readonly BindableProperty ReassignedProperty = BindableProperty.Create("Reassigned", typeof(double), typeof(Target), -1d);
 			public static readonly BindableProperty ObjectProperty = BindableProperty.Create("Object", typeof(object), typeof(Target));
+			public static readonly BindableProperty WrappedDefaultProperty = BindableProperty.Create(
+				"WrappedDefault", typeof(object), typeof(Target), new OnPlatform<string> { Default = "loading" });
+			public static readonly BindableProperty CreatedDefaultProperty = BindableProperty.Create(
+				"CreatedDefault", typeof(object), typeof(Target), defaultValueCreator: static _ => new OnPlatform<string> { Default = "loading" });
 			public static readonly BindableProperty StrictBrushProperty = BindableProperty<Brush>.Create("StrictBrush", typeof(Target));
 			public static readonly BindableProperty ReassignedBrushProperty = BindableProperty<Brush>.CreateCompatible("ReassignedBrush", typeof(Target));
 
@@ -154,6 +159,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			target.SetBinding(Target.ObjectProperty, static (Item i) => i.WrappedValue, BindingMode.OneWay);
 
 			Assert.Equal("base caption", target.GetValue(Target.ObjectProperty));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WrappedDefaultsAreConvertedBeforeTheBindingContextIsSet(bool useCreator)
+		{
+			var target = new Target();
+			var property = useCreator ? Target.CreatedDefaultProperty : Target.WrappedDefaultProperty;
+			object notifiedValue = null;
+			target.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == property.PropertyName)
+					notifiedValue = target.GetValue(property);
+			};
+			if (useCreator)
+				target.SetBinding(Target.CreatedDefaultProperty, static (Item i) => i.Caption, BindingMode.OneWay);
+			else
+				target.SetBinding(Target.WrappedDefaultProperty, static (Item i) => i.Caption, BindingMode.OneWay);
+
+			Assert.Equal("loading", target.GetValue(property));
+			Assert.Equal("loading", notifiedValue);
+
+			target.BindingContext = new Item();
+			Assert.Equal("ready", target.GetValue(property));
 		}
 
 		[Fact]
