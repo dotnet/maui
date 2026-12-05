@@ -224,8 +224,8 @@ namespace Microsoft.Maui.UnitTests.Handlers
 
 			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: true);
 
-			// A link from the page still displayed, to the same origin.
-			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+			state.OnNavigationStarting(8, "https://a.example.com/private", isRedirected: false, canceled: false);
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/private"));
 		}
 
 		[Fact]
@@ -234,10 +234,11 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			var state = new WebViewRequestHeaders();
 			state.BeginRequest("https://a.example.com/private", Headers());
 			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/private"));
 
 			state.OnNavigationCompleted(7);
 
-			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/private"));
 		}
 
 		[Fact]
@@ -258,10 +259,12 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			var state = new WebViewRequestHeaders();
 			state.BeginRequest("https://a.example.com/private", Headers());
 			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/private"));
 
 			state.OnNavigationStarting(7, "https://a.example.com/login", isRedirected: true, canceled: true);
 
-			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/private"));
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/login"));
 		}
 
 		[Fact]
@@ -270,10 +273,11 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			var state = new WebViewRequestHeaders();
 			state.BeginRequest("https://a.example.com/private", Headers());
 			state.OnNavigationStarting(7, "https://a.example.com/private", isRedirected: false, canceled: false);
+			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/private"));
 
 			state.OnNavigationStarting(8, "https://a.example.com/help", isRedirected: false, canceled: false);
 
-			Assert.Null(state.GetPendingHeaders("https://a.example.com/help"));
+			Assert.Null(state.GetPendingHeaders("https://a.example.com/private"));
 		}
 
 		[Fact]
