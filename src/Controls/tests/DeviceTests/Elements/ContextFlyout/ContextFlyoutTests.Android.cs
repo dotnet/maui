@@ -1037,6 +1037,58 @@ namespace Microsoft.Maui.DeviceTests
 			})));
 		}
 
+		[Fact]
+		public async Task DisablingKeyTrackingKeepsTouchAndAccessibilityFlyoutAvailable()
+		{
+			SetupBuilder();
+			var button = new Button { Text = "Target", WidthRequest = 200, HeightRequest = 100 };
+			FlyoutBase.SetContextFlyout(button, CreateFlyout(out _));
+
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled";
+			var wasEnabled = RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled;
+			AppContext.SetSwitch(switchName, false);
+			try
+			{
+				await WithTouchTrackerAsync(() => AttachAndRun(button, handler => WithKeyTracking((AView)handler.PlatformView!, async window =>
+				{
+					var view = (AView)handler.PlatformView!;
+					var handledKeys = 0;
+					view.KeyPress += (_, e) =>
+					{
+						if (e.KeyCode == Keycode.Enter)
+							handledKeys++;
+						e.Handled = e.KeyCode == Keycode.Enter;
+					};
+					view.FocusableInTouchMode = true;
+					Assert.True(view.RequestFocus());
+					await AssertHelpers.AssertEventually(() => view.HasWindowFocus);
+
+					var manager = ContextFlyoutManager.Get(view)!;
+					var downTime = SendKey(window, KeyEventActions.Down);
+					await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+					Assert.Null(manager.Menu);
+					SendKey(window, KeyEventActions.Up, downTime);
+					Assert.Equal(2, handledKeys);
+
+					var (x, y) = GetCenterInWindow(view);
+					downTime = SystemClock.UptimeMillis();
+					Assert.False(Dispatch(window, downTime, MotionEventActions.Down, x, y));
+					await AssertHelpers.AssertEventually(() => manager.Menu is not null);
+					Dispatch(window, downTime, MotionEventActions.Up, x, y);
+					manager.Dismiss();
+
+					Assert.True(view.PerformAccessibilityAction(global::Android.Views.Accessibility.Action.LongClick, null));
+					Assert.NotNull(manager.Menu);
+					manager.Dismiss();
+					view.FocusableInTouchMode = false;
+				})));
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, wasEnabled);
+			}
+		}
+
 		[Fact(DisplayName = "Items have no icons, like native context menus")]
 		public async Task ContextMenuItemsHaveNoIcons()
 		{

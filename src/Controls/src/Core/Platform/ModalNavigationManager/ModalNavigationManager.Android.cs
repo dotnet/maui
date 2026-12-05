@@ -617,7 +617,8 @@ namespace Microsoft.Maui.Controls.Platform
 				public override bool DispatchKeyEvent(KeyEvent e)
 				{
 					// Context flyouts observe keys before they're dispatched (see MauiAppCompatActivity)
-					if (RuntimeFeature.AreMobileContextFlyoutsEnabled && ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e))
+					if (RuntimeFeature.AreMobileContextFlyoutsEnabled && RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled &&
+						ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e))
 						return true;
 
 					return base.DispatchKeyEvent(e);

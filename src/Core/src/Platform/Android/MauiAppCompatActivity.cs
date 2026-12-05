@@ -81,10 +81,15 @@ namespace Microsoft.Maui
 		/// long click from the keyboard. Keys aren't consumed unless that opened a menu; the rest of that key press is
 		/// then swallowed so the view doesn't click. An override that handles a key without calling this method keeps
 		/// it from the context flyouts too.
+		/// Apps whose view-level key listeners handle confirm keys can set the
+		/// <c>Microsoft.Maui.RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled</c> AppContext switch to
+		/// <see langword="false"/> before creating their first activity to disable MAUI's confirm-key tracking
+		/// without disabling touch or accessibility context flyouts.
 		/// </remarks>
 		public override bool DispatchKeyEvent(KeyEvent? e)
 		{
-			if (RuntimeFeature.AreMobileContextFlyoutsEnabled && ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e))
+			if (RuntimeFeature.AreMobileContextFlyoutsEnabled && RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled &&
+				ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e))
 				return true;
 
 			return base.DispatchKeyEvent(e);
