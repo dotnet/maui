@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Controls.SourceGen;
 using Xunit;
 

@@ -136,7 +136,7 @@ internal struct CompiledBindingMarkup
 		}
 
 		return TryGetTargetBindableProperty(node, out var targetProperty, out var targetName)
-			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context) is string modeFromProperty
+			&& BindablePropertyDefaultBindingMode.Get(targetProperty!, _context.Compilation) is string modeFromProperty
 			&& modeFromProperty is "TwoWay" or "OneWayToSource"
 			? $"{modeFromProperty} (default for {targetName})"
 			: null;
