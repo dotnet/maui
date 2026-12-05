@@ -124,7 +124,7 @@ namespace Microsoft.Maui.Platform
 			_handler?.TryGetTarget(out handler);
 			var elementHandler = (IElementHandler?)handler;
 			bool allowDuringCreation = headerSnapshot is null && !IsUriWithLocalScheme(uri) &&
-				elementHandler?.VirtualView is IWebView { Cookies: null };
+				elementHandler?.VirtualView is IWebView view && (view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
 
 			try
 			{

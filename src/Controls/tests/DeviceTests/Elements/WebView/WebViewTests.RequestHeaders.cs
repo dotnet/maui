@@ -46,12 +46,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HostlessFileSourceIsSetDuringCreatePlatformViewWithCookies()
+		{
+			var url = new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "HybridTestRoot", "index.html"));
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new ConstructionLoadWebViewHandler(url.AbsoluteUri))));
+
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun(webView, handler =>
+			{
+				Assert.Null(webView.Source);
+				Assert.Equal(url, Assert.IsType<ConstructionLoadWebViewHandler>(handler).SourceDuringCreation);
+				return Task.CompletedTask;
+			});
+		}
+
 		sealed class ConstructionLoadWebViewHandler(string url) : WebViewHandler
 		{
+			public Uri? SourceDuringCreation { get; private set; }
+
 			protected override Microsoft.UI.Xaml.Controls.WebView2 CreatePlatformView()
 			{
 				var view = new Platform.MauiWebView(this);
 				view.LoadUrl(url);
+				SourceDuringCreation = view.Source;
 				return view;
 			}
 		}
