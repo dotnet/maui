@@ -72,6 +72,21 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
+                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
+                        {
+                            var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, double>(
+                                getter: source => ((double)getter(source), true),
+                                setter: null,
+                                listenerCount: 1,
+                                subscriber: null)
+                            {
+                                Mode = mode,
+                                Source = source,
+                            };
+
+                            bindableObject.SetBinding(bindableProperty, targetTypedBinding);
+                            return;
+                        }
                         global::System.Action<string, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
@@ -405,6 +420,27 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
+                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
+                        {
+                            var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
+                                getter: source => ((double)getter(source), true),
+                                setter: null,
+                                listenerCount: 2,
+                                subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
+                                {
+                                    if (source is null) return;
+                                    listeners.Listen(source, "B");
+                                    if (source?.B is not { } part1) return;
+                                    listeners.Listen(part1, "C");
+                                })
+                            {
+                                Mode = mode,
+                                Source = source,
+                            };
+
+                            bindableObject.SetBinding(bindableProperty, targetTypedBinding);
+                            return;
+                        }
                         global::System.Action<global::MyNamespace.A?, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
@@ -534,6 +570,31 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
+                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
+                        {
+                            var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
+                                getter: source => ((double)getter(source), true),
+                                setter: null,
+                                listenerCount: 4,
+                                subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
+                                {
+                                    if (source is null) return;
+                                    listeners.Listen(source, "B");
+                                    if (source?.B is not { } part1) return;
+                                    listeners.Listen(part1, "Item");
+                                    if (source?.B is not { } part2) return;
+                                    listeners.Listen(part2, "Item[0]");
+                                    if (source?.B?[0] is not { } part3) return;
+                                    listeners.Listen(part3, "C");
+                                })
+                            {
+                                Mode = mode,
+                                Source = source,
+                            };
+
+                            bindableObject.SetBinding(bindableProperty, targetTypedBinding);
+                            return;
+                        }
                         global::System.Action<global::MyNamespace.A?, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
@@ -1347,6 +1408,31 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
+                        if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))
+                        {
+                            var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, string?>(
+                                getter: source => (getter(source).ToString(), true),
+                                setter: null,
+                                listenerCount: 5,
+                                subscriber: static (global::MyNamespace.A source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
+                                {
+                                    listeners.Listen(source, "X");
+                                    if ((source.X as global::MyNamespace.Wrapper) is not { } part1) return;
+                                    listeners.Listen(part1, "Wrapped");
+                                    if ((source.X as global::MyNamespace.Wrapper)?.Wrapped is not { } part2) return;
+                                    listeners.Listen(part2, "Y");
+                                    if ((source.X as global::MyNamespace.Wrapper)?.Wrapped.Y is not { } part3) return;
+                                    listeners.Listen(part3, "Value");
+                                    if ((source.X as global::MyNamespace.Wrapper)?.Wrapped.Y.Value is null) return;
+                                })
+                            {
+                                Mode = mode,
+                                Source = source,
+                            };
+
+                            bindableObject.SetBinding(bindableProperty, targetTypedBinding);
+                            return;
+                        }
                         global::System.Action<global::MyNamespace.A, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
@@ -2009,6 +2095,26 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
+                        if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))
+                        {
+                            var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string?>(
+                                getter: source => (getter(source).ToString(), true),
+                                setter: null,
+                                listenerCount: 2,
+                                subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
+                                {
+                                    if (source is null) return;
+                                    listeners.Listen(source, "Text");
+                                    if (GetUnsafeProperty_Text(source) is null) return;
+                                })
+                            {
+                                Mode = mode,
+                                Source = source,
+                            };
+
+                            bindableObject.SetBinding(bindableProperty, targetTypedBinding);
+                            return;
+                        }
                         global::System.Action<global::MyNamespace.MySourceClass, int>? setter = null;
                         if (ShouldUseSetter(mode, bindableProperty))
                         {
