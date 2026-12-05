@@ -1469,5 +1469,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal((1, (object)"B"), Assert.Single(selections));
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextClampsBoundIndexToFinalItems(bool bindSelectionFirst)
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst);
+			var previous = new PickerSelectionContext(new[] { "A", "B", "C" });
+			picker.BindingContext = previous;
+			Assert.Equal(-1, picker.SelectedIndex);
+
+			var next = new PickerSelectionContext(new[] { "D" }, selectedIndex: 2);
+			picker.BindingContext = next;
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("D", picker.SelectedItem);
+			Assert.Equal(-1, previous.SelectedIndex);
+			Assert.Equal(0, next.SelectedIndex);
+		}
+
+		[Fact]
+		public void ChangingBindingContextDoesNotClampBoundIndexToPreviousItems()
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: true);
+			var previous = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0);
+			picker.BindingContext = previous;
+			Assert.Equal(0, picker.SelectedIndex);
+
+			var next = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: 2);
+			picker.BindingContext = next;
+
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("D", picker.SelectedItem);
+			Assert.Equal(2, next.SelectedIndex);
+			Assert.Equal(0, previous.SelectedIndex);
+		}
 	}
 }
