@@ -1578,6 +1578,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((1, (object)"B"), Assert.Single(selections));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextWithUnchangedBoundItemsUpdatesIndexBeforeLaterBindings(bool explicitSource)
+		{
+			var items = new[] { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption", BindingMode.OneWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items") { Source = explicitSource ? new { Items = items } : null });
+			picker.BindingContext = new { Items = items, Index = 0, Caption = "First" };
+
+			var notifications = new List<string>();
+			picker.SelectedIndexChanged += (_, _) => notifications.Add($"Index: {picker.SelectedIndex}, {picker.SelectedItem}");
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					notifications.Add($"Title: {picker.SelectedIndex}, {picker.SelectedItem}");
+			};
+
+			picker.BindingContext = new { Items = items, Index = 1, Caption = "Second" };
+
+			Assert.Equal(new[] { "Index: 1, B", "Title: 1, B" }, notifications);
+		}
+
+		[Fact]
+		public void ChangingBindingContextDoesNotWriteIndexSelectionToPreviousOutputOnlyItemBinding()
+		{
+			var items = new[] { "A", "B" };
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, false, BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource);
+			var previous = new PickerSelectionContext(items, selectedIndex: 0);
+			picker.BindingContext = previous;
+			Assert.Equal("A", previous.SelectedItem);
+			var previousWrites = previous.ChangedItemWrites;
+
+			var next = new PickerSelectionContext(items, selectedIndex: 1);
+			picker.BindingContext = next;
+
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal(previousWrites, previous.ChangedItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(1, picker.SelectedIndex);
+		}
+
 		[Fact]
 		public void ChangingBindingContextDoesNotWriteTwoWayIndexSelectionToPreviousItemBinding()
 		{
