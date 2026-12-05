@@ -327,6 +327,15 @@ namespace Microsoft.Maui.Controls
 				_indexRequestedAfterItemBinding = false;
 			}
 
+			if (property == SelectedItemProperty && specificity == SetterSpecificity.FromHandler &&
+				!_itemBindingApplied && GetContext(property)?.Bindings.GetValue() is { } itemBinding &&
+				itemBinding is (Binding { Source: null } or TypedBindingBase { Source: null }) &&
+				itemBinding.GetRealizedMode(property) == BindingMode.TwoWay)
+			{
+				// A manual index can update the item before its binding has switched contexts.
+				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+			}
+
 			if (property != SelectedIndexProperty || _settingSelectedIndexInternally)
 				return false;
 

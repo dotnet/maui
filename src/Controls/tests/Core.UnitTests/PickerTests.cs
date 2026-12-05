@@ -2346,6 +2346,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ManualIndexDuringRebindingWritesOnlyToAnAttachedItemSource(bool explicitSource)
+		{
+			var picker = new Picker();
+			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y") { Caption = "First" };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
+				BindingMode.TwoWay, source: explicitSource ? previous : null));
+			picker.BindingContext = previous;
+			Assert.Equal(2, picker.SelectedIndex);
+			var previousWrites = previous.ChangedItemWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 0;
+			};
+
+			var next = new PickerSelectionContext(new[] { "B", "C" }, "B") { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal(explicitSource ? "B" : "Y", previous.SelectedItem);
+			Assert.Equal(previousWrites + (explicitSource ? 1 : 0), previous.ChangedItemWrites);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Fact]
+		public void ManualIndexDuringRebindingWritesToAlreadyAttachedOutputOnlyItemBinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(new[] { "A" }) { Caption = "First" };
+			picker.BindingContext = previous;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 0;
+			};
+
+			var next = new PickerSelectionContext(new[] { "B" }) { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Null(previous.SelectedItem);
+		}
+
+		[Theory]
 		[InlineData(0, 2, 2)]
 		[InlineData(-1, 2, -1)]
 		[InlineData(0, 1, 0)]
