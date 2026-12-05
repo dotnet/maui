@@ -275,7 +275,7 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _selectedItemChangedWhileApplyingBindingContext;
-		bool _selectedIndexChangedWhileApplyingBindingContext;
+		int? _selectedIndexWhileApplyingBindingContext;
 
 		string GetDisplayMember(object item)
 		{
@@ -297,6 +297,12 @@ namespace Microsoft.Maui.Controls
 
 			if (!picker._settingSelectedIndexInternally)
 			{
+				if (picker.IsApplyingBindingContext)
+				{
+					picker._selectedIndexWhileApplyingBindingContext = selectedIndex;
+					return picker.SelectedIndex;
+				}
+
 				if (picker.Items.Count == 0)
 				{
 					if (selectedIndex >= 0)
@@ -590,13 +596,13 @@ namespace Microsoft.Maui.Controls
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
-			var selectedIndexChanged = _selectedIndexChangedWhileApplyingBindingContext;
+			var requestedIndex = _selectedIndexWhileApplyingBindingContext;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
-			_selectedIndexChangedWhileApplyingBindingContext = false;
+			_selectedIndexWhileApplyingBindingContext = null;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
-			var itemBinding = itemsChanged && !selectedIndexChanged
+			var itemBinding = itemsChanged && (requestedIndex is null || requestedIndex == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
 			if (selectedItemChanged || (itemBinding is not null &&
@@ -606,11 +612,12 @@ namespace Microsoft.Maui.Controls
 				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
 					UpdateSelectedItem(-1);
 			}
-			else if (selectedIndexChanged)
+			else if (requestedIndex is int index)
 			{
-				UpdateSelectedItem(SelectedIndex);
-				if (!_suppressSelectedIndexChanged)
-					SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+				var previousIndex = SelectedIndex;
+				SetValue(SelectedIndexProperty, index, SetterSpecificity.FromHandler);
+				if (itemsChanged && SelectedIndex == previousIndex)
+					UpdateSelectedItem(SelectedIndex);
 			}
 			else if (itemsChanged)
 				ReconcileSelectionWithItems();
@@ -619,12 +626,6 @@ namespace Microsoft.Maui.Controls
 		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
-
-			if (picker.IsApplyingBindingContext)
-			{
-				picker._selectedIndexChangedWhileApplyingBindingContext = true;
-				return;
-			}
 
 			picker.UpdateSelectedItem(picker.SelectedIndex);
 
