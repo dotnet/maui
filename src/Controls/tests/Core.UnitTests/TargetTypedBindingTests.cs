@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
@@ -15,9 +16,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			int _count = 5;
 			double _size = 2.5;
 			Color _tint = Colors.Red;
+			ThrowingToken _token = new(false);
 
 			public long LargeCount => 9007199254740993L;
 			public HiddenToken Hidden { get; } = new();
+			public ThrowingToken Token
+			{
+				get => _token;
+				set { _token = value; OnPropertyChanged(); }
+			}
 
 			public int Count
 			{
@@ -45,6 +52,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		internal sealed class HiddenToken
 		{
 			public new string ToString() => "hidden";
+		}
+
+		internal sealed class ThrowingToken(bool throws)
+		{
+			public override string ToString() => throws ? throw new InvalidOperationException("Cannot format token") : "initial";
 		}
 
 		internal sealed class Target : BindableObject
@@ -108,6 +120,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.SetBinding(Label.TextProperty, static (Item i) => i.Hidden);
 
 			Assert.Equal(((object)item.Hidden).ToString(), label.Text);
+		}
+
+		[Fact]
+		public void ThrowingCustomFormattingLeavesThePreviousValue()
+		{
+			var item = new Item();
+			var label = new Label { BindingContext = item };
+			label.SetBinding(Label.TextProperty, static (Item i) => i.Token);
+			Assert.Equal("initial", label.Text);
+
+			item.Token = new ThrowingToken(true);
+
+			Assert.Equal("initial", label.Text);
 		}
 
 		[Fact]
