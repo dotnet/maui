@@ -396,7 +396,7 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				bindable._inheritedContext = new WeakReference(value);
-				bindable.ApplyBindings(fromBindingContextChanged: true);
+				bindable.ApplyBindingsForBindingContextChange();
 				bindable.OnBindingContextChanged();
 			}
 		}
@@ -880,8 +880,40 @@ namespace Microsoft.Maui.Controls
 		static void BindingContextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
 			bindable._inheritedContext = null;
-			bindable.ApplyBindings(fromBindingContextChanged: true);
+			bindable.ApplyBindingsForBindingContextChange();
 			bindable.OnBindingContextChanged();
+		}
+
+		void ApplyBindingsForBindingContextChange()
+		{
+			var wasApplyingBindingContext = IsApplyingBindingContext;
+			IsApplyingBindingContext = true;
+			try
+			{
+				ApplyBindings(fromBindingContextChanged: true);
+			}
+			finally
+			{
+				IsApplyingBindingContext = wasApplyingBindingContext;
+			}
+
+			if (!wasApplyingBindingContext)
+				OnBindingContextBindingsApplied();
+		}
+
+		/// <summary>
+		/// Gets whether the bindings of this object are being re-applied to a new binding context. While this is true,
+		/// some bindings still point at the previous context, so values pushed back through a two-way binding would be
+		/// written into the previous context.
+		/// </summary>
+		private protected bool IsApplyingBindingContext { get; private set; }
+
+		/// <summary>
+		/// Called after all the bindings of this object have been re-applied to a new binding context, before
+		/// <see cref="OnBindingContextChanged"/>.
+		/// </summary>
+		private protected virtual void OnBindingContextBindingsApplied()
+		{
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
