@@ -2277,7 +2277,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(manualIndex, picker.SelectedIndex);
 			Assert.Equal(manualIndex == 0 ? "B" : null, picker.SelectedItem);
-			Assert.Equal(manualIndex == 0 ? 2 : -1, next.SelectedIndex);
+			Assert.Equal(expectedSourceIndex, next.SelectedIndex);
+		}
+
+		[Fact]
+		public void ClearingExplicitIndexSetDuringRebindingRevealsBoundIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, "A", 0) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 0;
+			};
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "B", "C", "D" }, "B", 2) { Caption = "Second" };
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			picker.ClearValue(Picker.SelectedIndexProperty);
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("D", picker.SelectedItem);
 		}
 
 		[Theory]
