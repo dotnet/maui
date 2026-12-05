@@ -54,6 +54,7 @@ namespace Microsoft.Maui.Platform
 		public async void LoadHtml(string? html, string? baseUrl)
 		{
 			var version = ++_loadVersion;
+			var view = GetVirtualView();
 			if (_disconnected)
 				return;
 
@@ -65,7 +66,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
-			if (!IsCurrentLoad(version))
+			if (!IsCurrentLoad(version, view))
 				return;
 
 			var coreWebView = GetCoreWebView2ForNavigation();
@@ -95,6 +96,7 @@ namespace Microsoft.Maui.Platform
 		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			var version = ++_loadVersion;
+			var view = GetVirtualView();
 			if (_disconnected)
 				return;
 
@@ -104,7 +106,7 @@ namespace Microsoft.Maui.Platform
 			if (IsLocalAppDirUrl(url ?? string.Empty))
 			{
 				await EnsureCoreWebView2Async();
-				if (!IsCurrentLoad(version))
+				if (!IsCurrentLoad(version, view))
 					return;
 
 				var coreWebView = GetCoreWebView2ForNavigation();
@@ -122,24 +124,23 @@ namespace Microsoft.Maui.Platform
 
 			WebViewHandler? handler = null;
 			_handler?.TryGetTarget(out handler);
-			var elementHandler = (IElementHandler?)handler;
 			bool allowDuringCreation = headerSnapshot is null && !IsUriWithLocalScheme(uri) &&
-				elementHandler?.VirtualView is IWebView view && (view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
+				view is not null && (view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
 
 			try
 			{
 				if (handler is not null && headerSnapshot is not null && !IsUriWithLocalScheme(uri))
 				{
 					await EnsureCoreWebView2Async();
-					if (!IsCurrentLoad(version))
+					if (!IsCurrentLoad(version, view))
 						return;
 
 					var coreWebView = GetCoreWebView2ForNavigation();
 					if (coreWebView is null)
 						return;
 
-					await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version));
-					if (!IsCurrentLoad(version))
+					await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
+					if (!IsCurrentLoad(version, view))
 						return;
 
 					// The headers are added by OnDocumentRequested, only to the requests of this navigation that go to
@@ -152,9 +153,9 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					if (handler is not null)
-						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version));
+						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
 
-					if (!IsCurrentLoad(version, allowDuringCreation))
+					if (!IsCurrentLoad(version, view, allowDuringCreation))
 						return;
 
 					handler?.RequestHeaders.BeginOtherNavigation();
@@ -167,12 +168,15 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		bool IsCurrentLoad(int version, bool allowDuringCreation = false) =>
-			!_disconnected && _loadVersion == version &&
-			(_handler is null || (_handler.TryGetTarget(out var handler) && OwnsLoad(handler, allowDuringCreation)));
+		IWebView? GetVirtualView() =>
+			_handler is not null && _handler.TryGetTarget(out var handler) ? ((IElementHandler)handler).VirtualView as IWebView : null;
 
-		bool OwnsLoad(IElementHandler handler, bool allowDuringCreation) =>
-			handler.VirtualView is not null &&
+		bool IsCurrentLoad(int version, IWebView? view, bool allowDuringCreation = false) =>
+			!_disconnected && _loadVersion == version &&
+			(_handler is null || (_handler.TryGetTarget(out var handler) && OwnsLoad(handler, view, allowDuringCreation)));
+
+		bool OwnsLoad(IElementHandler handler, IWebView? view, bool allowDuringCreation) =>
+			view is not null && ReferenceEquals(handler.VirtualView, view) &&
 			(ReferenceEquals(handler.PlatformView, this) ||
 				(allowDuringCreation && handler.PlatformView is null &&
 					handler is IElementHandlerStateExhibitor { State: ElementHandlerState.Connecting }));

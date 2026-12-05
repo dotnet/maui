@@ -83,6 +83,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReplacingVirtualViewDuringInitializationCancelsPendingLoad()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string url = "https://example.test/obsolete";
+				var webView = new WebViewStub();
+				var replacement = new WebViewStub();
+				var handler = CreateHandler(webView);
+
+				await AttachAndRun(webView, async _ =>
+				{
+					var platformView = (MauiWebView)handler.PlatformView;
+					Assert.Null(platformView.CoreWebView2);
+					var attemptedNavigation = false;
+					platformView.CoreWebView2Initialized += (_, args) =>
+					{
+						if (args.Exception is null)
+						{
+							platformView.CoreWebView2.NavigationStarting += (_, navigation) =>
+							{
+								if (navigation.Uri == url)
+								{
+									attemptedNavigation = true;
+									navigation.Cancel = true;
+								}
+							};
+							handler.SetVirtualView(replacement);
+						}
+					};
+
+					await platformView.LoadUrlAsync(url, new Dictionary<string, string> { ["X-Maui-Test"] = "value" })
+						.WaitAsync(TimeSpan.FromSeconds(10));
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(platformView, handler.PlatformView);
+					Assert.False(attemptedNavigation);
+					Assert.Null(handler.RequestHeaders.PendingScope);
+				});
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceDuringInitializationCancelsPendingLoad()
 		{
 			await InvokeOnMainThreadAsync(async () =>
