@@ -72,30 +72,11 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double))
+                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
                         {
-                            global::System.Action<string, double>? targetTypedSetter = null;
-                            if (ShouldUseSetter(mode, bindableProperty))
-                            {
-                                targetTypedSetter = static (source, targetValue) =>
-                                {
-                                    int value;
-                                    try
-                                    {
-                                        value = global::System.Convert.ToInt32(targetValue);
-                                    }
-                                    catch (global::System.Exception __exception) when (__exception is global::System.InvalidCastException or global::System.FormatException or global::System.InvalidOperationException or global::System.OverflowException)
-                                    {
-                                        return;
-                                    }
-
-                                    throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                                };
-                            }
-
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, double>(
                                 getter: source => ((double)getter(source), true),
-                                setter: targetTypedSetter,
+                                setter: null,
                                 listenerCount: 1,
                                 subscriber: null)
                             {
@@ -439,34 +420,11 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double))
+                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
                         {
-                            global::System.Action<global::MyNamespace.A?, double>? targetTypedSetter = null;
-                            if (ShouldUseSetter(mode, bindableProperty))
-                            {
-                                targetTypedSetter = static (source, targetValue) =>
-                                {
-                                    int value;
-                                    try
-                                    {
-                                        value = global::System.Convert.ToInt32(targetValue);
-                                    }
-                                    catch (global::System.Exception __exception) when (__exception is global::System.InvalidCastException or global::System.FormatException or global::System.InvalidOperationException or global::System.OverflowException)
-                                    {
-                                        return;
-                                    }
-
-                                    if (source is {} p0
-                                        && p0.B is {} p1)
-                                    {
-                                        p1.C = value;
-                                    }
-                                };
-                            }
-
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
                                 getter: source => ((double)getter(source), true),
-                                setter: targetTypedSetter,
+                                setter: null,
                                 listenerCount: 2,
                                 subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                                 {
@@ -612,35 +570,11 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double))
+                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
                         {
-                            global::System.Action<global::MyNamespace.A?, double>? targetTypedSetter = null;
-                            if (ShouldUseSetter(mode, bindableProperty))
-                            {
-                                targetTypedSetter = static (source, targetValue) =>
-                                {
-                                    int value;
-                                    try
-                                    {
-                                        value = global::System.Convert.ToInt32(targetValue);
-                                    }
-                                    catch (global::System.Exception __exception) when (__exception is global::System.InvalidCastException or global::System.FormatException or global::System.InvalidOperationException or global::System.OverflowException)
-                                    {
-                                        return;
-                                    }
-
-                                    if (source is {} p0
-                                        && p0.B is {} p1
-                                        && p1[0] is {} p2)
-                                    {
-                                        p2.C = value;
-                                    }
-                                };
-                            }
-
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
                                 getter: source => ((double)getter(source), true),
-                                setter: targetTypedSetter,
+                                setter: null,
                                 listenerCount: 4,
                                 subscriber: static (global::MyNamespace.A? source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                                 {
@@ -1474,34 +1408,11 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string))
+                        if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))
                         {
-                            global::System.Action<global::MyNamespace.A, string?>? targetTypedSetter = null;
-                            if (ShouldUseSetter(mode, bindableProperty))
-                            {
-                                targetTypedSetter = static (source, targetValue) =>
-                                {
-                                    int value;
-                                    if (targetValue is null)
-                                    {
-                                        return;
-                                    }
-                                    try
-                                    {
-                                        value = global::System.Convert.ToInt32(targetValue, global::System.Globalization.CultureInfo.CurrentCulture);
-                                    }
-                                    catch (global::System.Exception __exception) when (__exception is global::System.InvalidCastException or global::System.FormatException or global::System.InvalidOperationException or global::System.OverflowException)
-                                    {
-                                        return;
-                                    }
-
-                                    throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                                };
-                            }
-
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, string?>(
                                 getter: source => (getter(source).ToString(), true),
-                                setter: targetTypedSetter,
+                                setter: null,
                                 listenerCount: 5,
                                 subscriber: static (global::MyNamespace.A source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                                 {
@@ -2184,34 +2095,11 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string))
+                        if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))
                         {
-                            global::System.Action<global::MyNamespace.MySourceClass, string?>? targetTypedSetter = null;
-                            if (ShouldUseSetter(mode, bindableProperty))
-                            {
-                                targetTypedSetter = static (source, targetValue) =>
-                                {
-                                    int value;
-                                    if (targetValue is null)
-                                    {
-                                        return;
-                                    }
-                                    try
-                                    {
-                                        value = global::System.Convert.ToInt32(targetValue, global::System.Globalization.CultureInfo.CurrentCulture);
-                                    }
-                                    catch (global::System.Exception __exception) when (__exception is global::System.InvalidCastException or global::System.FormatException or global::System.InvalidOperationException or global::System.OverflowException)
-                                    {
-                                        return;
-                                    }
-
-                                    throw new global::System.InvalidOperationException("Cannot set value on the source object.");
-                                };
-                            }
-
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string?>(
                                 getter: source => (getter(source).ToString(), true),
-                                setter: targetTypedSetter,
+                                setter: null,
                                 listenerCount: 2,
                                 subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                                 {

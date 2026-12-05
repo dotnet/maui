@@ -401,9 +401,7 @@ public static class BindingCodeWriter
 				if (targetTypedBinding.Guard is null)
 				{
 					// The call always creates the binding of the type of the target property.
-					var accessorBinding = targetTypedBinding.WriteBack == BindingWriteBack.Statements
-						? binding
-						: binding with { SetterOptions = binding.SetterOptions with { IsWritable = false } };
+					var accessorBinding = binding with { SetterOptions = binding.SetterOptions with { IsWritable = false } };
 					AppendUnsafeAccessors(accessorBinding, targetTypedSubscriberPrefixLength);
 					CloseBindingFactoryMethod(unsafeBody);
 					return;
@@ -493,8 +491,7 @@ public static class BindingCodeWriter
 		}
 
 		// A TypedBinding whose value has the type of the target property: the runtime doesn't box a value of another type and
-		// convert it on every update, and a BindableProperty<T> target takes the value unboxed. Its setter converts the value
-		// of the target back to the source as the runtime would. Returns the subscriber prefix length.
+		// convert it on every update, and a BindableProperty<T> target takes the value unboxed. Returns the subscriber prefix length.
 		private int AppendTargetTypedBinding(BindingInvocationDescription binding, TargetTypedBindingDescription targetTyped, BindingPropertyFlags propertyFlags)
 		{
 			if (targetTyped.Guard is { } guard)
@@ -504,47 +501,10 @@ public static class BindingCodeWriter
 				Indent();
 			}
 
-			var setterVariable = "null";
-			if (targetTyped.WriteBack != BindingWriteBack.Unsupported)
-			{
-				setterVariable = "targetTypedSetter";
-				AppendLines($$"""
-					global::System.Action<{{binding.SourceType}}, {{targetTyped.TargetType}}>? targetTypedSetter = null;
-					if ({{GetShouldUseSetterCall(binding.MethodType)}})
-					{
-					""");
-				Indent();
-				Append("targetTypedSetter = ");
-				if (targetTyped.WriteBack == BindingWriteBack.Never)
-				{
-					// The runtime never converts the value of the target back: the source isn't updated.
-					AppendLine("static (source, targetValue) => { };");
-				}
-				else if (binding.SetterOptions.IsWritable)
-				{
-					AppendSetterLambda(binding, targetTyped: targetTyped);
-				}
-				else
-				{
-					AppendLine("static (source, targetValue) =>");
-					AppendLine('{');
-					Indent();
-					AppendLine($"{binding.PropertyType} value;");
-					AppendLines(targetTyped.WriteBackStatements!);
-					AppendBlankLine();
-					AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
-					Unindent();
-					AppendLine("};");
-				}
-				Unindent();
-				AppendLine('}');
-				AppendBlankLine();
-			}
-
 			AppendLines($$"""
 				var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{targetTyped.TargetType}}>(
 					getter: source => ({{targetTyped.Value}}, true),
-					setter: {{setterVariable}},
+					setter: null,
 				""");
 			Indent();
 			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
@@ -626,19 +586,11 @@ public static class BindingCodeWriter
 			AppendLine($"[global::System.Runtime.CompilerServices.InterceptsLocationAttribute({location.Version}, @\"{location.Data}\")]");
 		}
 
-		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value", TargetTypedBindingDescription? targetTyped = null)
+		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value")
 		{
-			AppendLine($"static ({sourceVariableName}, {(targetTyped is null ? valueVariableName : "targetValue")}) =>");
+			AppendLine($"static ({sourceVariableName}, {valueVariableName}) =>");
 			AppendLine('{');
 			Indent();
-
-			// The setter of a binding of the type of the target property converts the value of the target back first.
-			if (targetTyped is not null)
-			{
-				AppendLine($"{binding.PropertyType} {valueVariableName};");
-				AppendLines(targetTyped.WriteBackStatements!);
-				AppendBlankLine();
-			}
 
 			var assignedValueExpression = valueVariableName;
 
