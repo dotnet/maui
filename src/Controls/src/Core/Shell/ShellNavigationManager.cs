@@ -125,6 +125,16 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			if (shellNavigationParameters.DismissalStillApplies is { } dismissalStillApplies && !dismissalStillApplies())
+			{
+				if (registeredPagePushingRoute)
+				{
+					Routing.UnregisterImplicitPageRoute(shellNavigationParameters.PagePushing, pagePushingRoute, previousPagePushingRoute);
+				}
+
+				return;
+			}
+
 			Routing.RegisterImplicitPageRoutes(_shell);
 
 			// The navigation's own page transition, installed now that it runs (after any deferral) and removed when
@@ -132,6 +142,9 @@ namespace Microsoft.Maui.Controls
 			using var transitionScope = new Animations.ShellTransitionScope(_shell, shellNavigationParameters.PageTransition);
 
 			_accumulateNavigatedEvents = true;
+			bool completed = false;
+			bool reachedDestination = false;
+			var previouslyVisiblePage = _shell.CurrentPage;
 			try
 			{
 				var uri = navigationRequest.Request.FullUri;
@@ -211,6 +224,9 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
+				if (shellNavigationParameters.DismissalStillApplies?.Invoke() == false)
+					return;
+
 				// If we're replacing the whole stack and there are global routes then build the navigation stack before setting the shell section visible
 				if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
 					nextActiveSection != null &&
@@ -218,8 +234,19 @@ namespace Microsoft.Maui.Controls
 				{
 					modalStackPreBuilt = true;
 
+					var itemBeforeBuild = _shell.CurrentItem;
+					var sectionBeforeBuild = itemBeforeBuild?.CurrentItem;
+					var contentBeforeBuild = sectionBeforeBuild?.CurrentItem;
 					bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-					await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, shellNavigationParameters.DismissalStillApplies))
+						goto UpdateNavigationState;
+
+					// ModalPopped can change the selection. The dismissal guard can't be reused here
+					// because a successful pop has already removed its modal request.
+					if (shellNavigationParameters.DismissalStillApplies is not null &&
+						(_shell.CurrentItem != itemBeforeBuild || itemBeforeBuild?.CurrentItem != sectionBeforeBuild ||
+							sectionBeforeBuild?.CurrentItem != contentBeforeBuild))
+						goto UpdateNavigationState;
 				}
 
 				if (shellItem != null)
@@ -284,7 +311,8 @@ namespace Microsoft.Maui.Controls
 									currentShellSection.Navigation.RemovePage(currentShellSection.Stack[i]);
 							}
 
-							await currentShellSection.PopModalStackToPage(null, animate);
+							if (!await currentShellSection.PopModalStackToPage(null, animate, shellNavigationParameters.DismissalStillApplies))
+								goto UpdateNavigationState;
 						}
 					}
 
@@ -294,11 +322,12 @@ namespace Microsoft.Maui.Controls
 						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
 						// (Android) doesn't flow the execution context.
 						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
-						await _shell.Dispatcher.DispatchAsync(() =>
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
 						{
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-						});
+						}))
+							goto UpdateNavigationState;
 					}
 					else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
 						navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
@@ -308,16 +337,18 @@ namespace Microsoft.Maui.Controls
 						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
 						// (Android) doesn't flow the execution context.
 						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
-						await _shell.Dispatcher.DispatchAsync(() =>
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
 						{
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-						});
+						}))
+							goto UpdateNavigationState;
 					}
 				}
 				else
 				{
-					await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+					if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping, shellNavigationParameters.DismissalStillApplies))
+						goto UpdateNavigationState;
 				}
 
 				// Setting the current item isn't an async operation but it triggers an async
@@ -325,18 +356,38 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 					await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
+				reachedDestination = true;
+			UpdateNavigationState:
+				// A canceled unwind can leave already-popped pages off the stack.
 				(_shell as IShellController).UpdateCurrentState(source);
+				if (!reachedDestination)
+				{
+					if (_accumulatedEvent is { } pending && pending.Current?.Location != _shell.CurrentState?.Location)
+						_accumulatedEvent = pending.Previous?.Location == _shell.CurrentState?.Location
+							? null
+							: new ShellNavigatedEventArgs(pending.Previous, _shell.CurrentState, source);
+
+					// The batch suppressed Appearing while it expected to pop more pages.
+					if (_shell.CurrentPage is { } visible && visible != previouslyVisiblePage)
+					{
+						var modals = _shell.Navigation.ModalStack;
+						if (modals.Count > 0 && modals[modals.Count - 1] != visible)
+							modals[modals.Count - 1].SendAppearing();
+
+						visible.SendAppearing();
+					}
+				}
+
+				completed = true;
 			}
-			catch
+			finally
 			{
 				// A failed navigation (e.g. the page constructor threw) must not leave the manager
 				// accumulating events, or later navigations stop raising Navigating (#30190).
 				_accumulateNavigatedEvents = false;
-				_accumulatedEvent = null;
-				throw;
+				if (!completed)
+					_accumulatedEvent = null;
 			}
-
-			_accumulateNavigatedEvents = false;
 
 			// this can be null in the event that no navigation actually took place!
 			if (_accumulatedEvent != null)
