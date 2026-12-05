@@ -32,7 +32,9 @@ namespace Microsoft.Maui.Benchmarks
 		public sealed class Gauge : View
 		{
 			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Gauge), 0d);
+			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Gauge), 0d, BindingMode.TwoWay);
 			public double Level { get => (double)GetValue(LevelProperty); set => SetValue(LevelProperty, value); }
+			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 		}
 
 		sealed class BenchmarkDispatcher : IDispatcher
@@ -60,7 +62,9 @@ namespace Microsoft.Maui.Benchmarks
 		Border _border;
 		Gauge _gauge;
 
-		Vm _textVm, _countTextVm, _rotationVm, _strokeVm, _levelVm;
+		Vm _textVm, _countTextVm, _rotationVm, _strokeVm, _levelVm, _entryCountVm;
+		Entry _countEntry;
+		Gauge _valueGauge;
 
 		// The bindings hold their targets weakly: the targets are kept here so that the updates reach them.
 		readonly System.Collections.Generic.List<BindableObject> _boundTargets = new();
@@ -98,6 +102,13 @@ namespace Microsoft.Maui.Benchmarks
 			Keep(new Border { BindingContext = _strokeVm }).SetBinding(Border.StrokeProperty, static (Vm vm) => vm.Swatch);
 			_levelVm = new Vm();
 			Keep(new Gauge { BindingContext = _levelVm }).SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Count);
+
+			// TwoWay bindings that convert the value of the target back to the source.
+			_entryCountVm = new Vm();
+			_countEntry = Keep(new Entry { BindingContext = _entryCountVm });
+			_countEntry.SetBinding(Entry.TextProperty, static (Vm vm) => vm.Count);
+			_valueGauge = Keep(new Gauge { BindingContext = new Vm() });
+			_valueGauge.SetBinding(Gauge.ValueProperty, static (Vm vm) => vm.Count);
 		}
 
 		[GlobalCleanup]
@@ -159,5 +170,10 @@ namespace Microsoft.Maui.Benchmarks
 		[Benchmark] public void Update_Rotation_Int() => _rotationVm.Count = ++_counter;
 		[Benchmark] public void Update_BorderStroke_Color() => _strokeVm.Swatch = Swatches[++_counter & 3];
 		[Benchmark] public void Update_UserDouble_Int() => _levelVm.Count = ++_counter;
+		[Benchmark] public void Update_EntryText_Int_TwoWay() => _entryCountVm.Count = ++_counter;
+
+		// A change of the target updating the source, which updates the target again.
+		[Benchmark] public void WriteBack_EntryText_Int() => _countEntry.Text = Names[++_counter & 63];
+		[Benchmark] public void WriteBack_UserDouble_Int() => _valueGauge.Value = ++_counter & 63;
 	}
 }

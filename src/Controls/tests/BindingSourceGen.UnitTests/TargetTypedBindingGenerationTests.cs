@@ -16,6 +16,8 @@ public class TargetTypedBindingGenerationTests
 			public double Size { get; set; }
 			public string Name { get; set; } = "";
 			public Microsoft.Maui.Graphics.Color? Tint { get; set; }
+			public SolidColorBrush? Fill { get; set; }
+			public decimal Price { get; set; }
 		}
 
 		public sealed class Gauge : View
@@ -80,7 +82,6 @@ public class TargetTypedBindingGenerationTests
 
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
-		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("bindableProperty.ReturnType", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(TypedBindingOfInt, generated, StringComparison.Ordinal);
 	}
@@ -97,13 +98,43 @@ public class TargetTypedBindingGenerationTests
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void PrimitiveIsFormattedForAStringProperty()
+	[Theory]
+	[InlineData("target.SetBinding(Gauge.ValueProperty, static (Vm vm) => vm.Count)")]
+	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Count, BindingMode.TwoWay)")]
+	public void NumberOfTheTargetIsConvertedBackToTheSource(string call)
 	{
-		var generated = Generate("target.SetBinding(Label.TextProperty, static (Vm vm) => vm.Count)");
+		var generated = Generate(call);
+
+		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(TypedBindingOfInt, generated, StringComparison.Ordinal);
+		Assert.Contains("setter: targetTypedSetter,", generated, StringComparison.Ordinal);
+		Assert.Contains("value = global::System.Convert.ToInt32(targetValue);", generated, StringComparison.Ordinal);
+		Assert.Contains("source.Count = value;", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PrimitiveIsFormattedForAStringPropertyAndParsedBack()
+	{
+		var generated = Generate("target.SetBinding(Entry.TextProperty, static (Vm vm) => vm.Count)");
 
 		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Vm, string?>(", generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => (getter(source).ToString(), true),", generated, StringComparison.Ordinal);
+		Assert.Contains("value = global::System.Convert.ToInt32(targetValue, global::System.Globalization.CultureInfo.CurrentCulture);", generated, StringComparison.Ordinal);
+		Assert.Contains("source.Count = value;", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	// An upcast: the runtime converts any value of the target back with Convert.ChangeType.
+	[InlineData("target.SetBinding(Border.StrokeProperty, static (Vm vm) => vm.Fill)", "global::Microsoft.Maui.Controls.Brush")]
+	// The runtime parses text to a decimal with rules of its own.
+	[InlineData("target.SetBinding(Label.TextProperty, static (Vm vm) => vm.Price)", "string")]
+	public void BindingThatCantConvertBackIsCreatedWhenItDoesntUpdateTheSource(string call, string targetType)
+	{
+		var generated = Generate(call);
+
+		Assert.Contains($"if (bindableProperty.ReturnType == typeof({targetType}) && !ShouldUseSetter(mode, bindableProperty))", generated, StringComparison.Ordinal);
+		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("targetTypedSetter", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -120,10 +151,8 @@ public class TargetTypedBindingGenerationTests
 	[Theory]
 	// The getter already has the type of the property.
 	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Size)")]
-	// A converted value can't be written back to the source.
-	[InlineData("target.SetBinding(Gauge.ValueProperty, static (Vm vm) => vm.Count)")]
-	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Count, BindingMode.TwoWay)")]
-	[InlineData("target.SetBinding(Entry.TextProperty, static (Vm vm) => vm.Count)")]
+	// The value of the target can't be converted back to the source, which the binding updates.
+	[InlineData("target.SetBinding(Border.StrokeProperty, static (Vm vm) => vm.Fill, BindingMode.TwoWay)")]
 	// These see or replace the value of the source.
 	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Count, converter: new Conv())")]
 	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Count, fallbackValue: 1d)")]

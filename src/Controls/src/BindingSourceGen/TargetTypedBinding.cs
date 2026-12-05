@@ -14,11 +14,16 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// </summary>
 /// <param name="TargetType">The type argument of the binding: the type of the target property.</param>
 /// <param name="Value">The value of the binding, an expression of <c>getter(source)</c>.</param>
-/// <param name="Guard">
-/// The condition under which the call creates the binding, or <see langword="null"/> when the type of the target property
-/// is known. Otherwise the call creates the <c>TypedBinding</c> of the type of the getter.
+/// <param name="WriteBack">How the binding updates its source.</param>
+/// <param name="WriteBackStatements">
+/// For <see cref="BindingWriteBack.Statements"/>, the statements that convert <c>targetValue</c>, the value of the target,
+/// to <c>value</c>, of the type of the getter, or return when the source isn't updated.
 /// </param>
-public sealed record TargetTypedBindingDescription(string TargetType, string Value, string? Guard);
+/// <param name="Guard">
+/// The condition under which the call creates the binding, or <see langword="null"/> when it always does. Otherwise the
+/// call creates the <c>TypedBinding</c> of the type of the getter.
+/// </param>
+public sealed record TargetTypedBindingDescription(string TargetType, string Value, BindingWriteBack WriteBack, string? WriteBackStatements, string? Guard);
 
 /// <summary>Where the type of the target property of a <c>SetBinding</c> call comes from.</summary>
 public enum TargetPropertyTypeSource
@@ -50,7 +55,8 @@ static class TargetTypedBinding
 		if (!IsUsable(valueType) || semanticModel.GetOperation(invocation, t) is not IInvocationOperation operation)
 			return null;
 
-		// A converter, a string format, a target null value and a fallback value see or replace the value of the source.
+		// A converter, a string format, a target null value and a fallback value see or replace the value of the source. The
+		// mode is null when it isn't a constant.
 		Mode? mode = Mode.Default;
 		foreach (var argument in operation.Arguments)
 		{
@@ -77,35 +83,30 @@ static class TargetTypedBinding
 			return null;
 
 		// The binding of the type of the getter already has the type of the target property.
-		if (SymbolEqualityComparer.Default.Equals(valueType.WithNullableAnnotation(NullableAnnotation.NotAnnotated), targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))
-			return null;
-
-		// The converted value can't be written back to the source: only bindings that never update their source are converted.
-		if (mode == Mode.Default)
-		{
-			mode = BindablePropertyDefaultBindingMode.Get(property, compilation) switch
-			{
-				"OneWay" => Mode.OneWay,
-				"OneTime" => Mode.OneTime,
-				_ => null,
-			};
-		}
-		if (mode is not (Mode.OneWay or Mode.OneTime))
-			return null;
-
-		string value;
-		if (TargetTypeConversion.IsInstanceOf(valueType, targetType, compilation))
-			value = "getter(source)";
-		else if (TargetTypeConversion.TryConvertValue("getter(source)", valueType, targetType, compilation) is { } converted)
-			value = converted;
-		else
+		if (SymbolEqualityComparer.Default.Equals(valueType.WithNullableAnnotation(NullableAnnotation.NotAnnotated), targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated))
+			|| TargetTypeConversion.TryCreate("getter(source)", valueType, targetType, compilation) is not { } conversion)
 			return null;
 
 		var targetTypeName = targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+		var guards = new System.Collections.Generic.List<string>();
+		if (source == TargetPropertyTypeSource.Guessed)
+			guards.Add($"bindableProperty.ReturnType == typeof({targetTypeName})");
+
+		// The value of the target can't be converted back to the source like the runtime would: only a binding that
+		// doesn't update its source is converted.
+		if (conversion.WriteBack == BindingWriteBack.Unsupported && mode is not (Mode.OneWay or Mode.OneTime))
+		{
+			if (mode is not Mode.Default and not null)
+				return null;
+			guards.Add("!ShouldUseSetter(mode, bindableProperty)");
+		}
+
 		return new TargetTypedBindingDescription(
 			targetType.IsValueType ? targetTypeName : $"{targetTypeName}?",
-			value,
-			source == TargetPropertyTypeSource.Guessed ? $"bindableProperty.ReturnType == typeof({targetTypeName})" : null);
+			conversion.Value,
+			conversion.WriteBack,
+			conversion.WriteBackStatements,
+			guards.Count == 0 ? null : string.Join(" && ", guards));
 	}
 
 	/// <summary>Infers the type of the bindable property that <paramref name="field"/> holds.</summary>

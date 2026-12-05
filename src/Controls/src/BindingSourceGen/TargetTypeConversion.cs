@@ -7,8 +7,9 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 /// <summary>
-/// Converts the value of a binding to the type of its target property, in the generated code, when the runtime
-/// (<c>BindableProperty.TryConvert</c>) would apply exactly the same conversion to the value.
+/// Converts the value of a binding to the type of its target property, in the generated code, when the runtime would
+/// apply exactly the same conversion to the value (<c>BindableProperty.TryConvert</c>), and converts the value of the
+/// target back to the type of the source as the runtime would (<c>BindingExpressionHelper.TryConvert</c>).
 /// </summary>
 /// <remarks>
 /// The runtime order is mirrored: the value is kept when its type is the property type; then
@@ -49,35 +50,112 @@ public static class TargetTypeConversion
 		"System.TimeSpan",
 	];
 
+	const string CurrentCulture = "global::System.Globalization.CultureInfo.CurrentCulture";
+	const string ConversionExceptionFilter = "when (__exception is global::System.InvalidCastException or global::System.FormatException or global::System.InvalidOperationException or global::System.OverflowException)";
+
 	/// <summary>
-	/// Returns an expression that converts <paramref name="expression"/>, whose static type is <paramref name="fromType"/>,
-	/// to <paramref name="toType"/> as the runtime would, or <see langword="null"/> when the conversion is left to the
-	/// runtime. A <see langword="null"/> value stays <see langword="null"/>, as at runtime.
+	/// Returns the conversion of <paramref name="expression"/>, whose static type is <paramref name="fromType"/>, to
+	/// <paramref name="toType"/> as the runtime would, and its counterpart for the value <c>targetValue</c> that the
+	/// binding writes back, or <see langword="null"/> when the conversion is left to the runtime.
 	/// </summary>
-	public static string? TryConvertValue(string expression, ITypeSymbol fromType, ITypeSymbol toType, Compilation compilation)
+	public static BindingConversion? TryCreate(string expression, ITypeSymbol fromType, ITypeSymbol toType, Compilation compilation)
 	{
 		var from = fromType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQName();
 		switch (Classify(fromType, toType, compilation, out var op))
 		{
+			case Kind.Upcast:
+				// The runtime converts the value of the target back with Convert.ChangeType: left to it.
+				return new BindingConversion(expression, BindingWriteBack.Unsupported, null);
 			case Kind.Numeric:
-				return $"({toType.ToFQName()}){expression}";
+				// Convert.ChangeType(value, sourceType, culture), which the runtime applies to the value of the target.
+				return new BindingConversion($"({toType.ToFQName()}){expression}", BindingWriteBack.Statements, $$"""
+					try
+					{
+						value = global::System.Convert.To{{GetConvertMethodSuffix(fromType)}}(targetValue);
+					}
+					catch (global::System.Exception __exception) {{ConversionExceptionFilter}}
+					{
+						return;
+					}
+					""");
 			case Kind.ToStringCall:
-				return $"{expression}.ToString()";
+				// The runtime parses the text with Convert.ChangeType(value, sourceType, culture), except a number that
+				// is still being typed.
+				var partialNumber = fromType.SpecialType is SpecialType.System_Single or SpecialType.System_Double
+					? $$"""
+						if (targetValue.EndsWith({{CurrentCulture}}.NumberFormat.NumberDecimalSeparator, global::System.StringComparison.Ordinal)
+							|| (targetValue.StartsWith("-0") && double.TryParse(targetValue, global::System.Globalization.NumberStyles.Any, {{CurrentCulture}}, out var __negativeZero) && __negativeZero == 0.0))
+						{
+							return;
+						}
+
+						"""
+					: "";
+				return new BindingConversion($"{expression}.ToString()", BindingWriteBack.Statements, $$"""
+					if (targetValue is null)
+					{
+						return;
+					}
+
+					{{partialNumber}}try
+					{
+						value = global::System.Convert.To{{GetConvertMethodSuffix(fromType)}}(targetValue, {{CurrentCulture}});
+					}
+					catch (global::System.Exception __exception) {{ConversionExceptionFilter}}
+					{
+						return;
+					}
+					""");
 			case Kind.UserDefined when IsColorToBrush(fromType, toType):
-				// The operator returns the default brush for a null color; the runtime keeps null.
-				return $"({expression} switch {{ {from} __value => ({toType.ToFQName()})({op!.Parameters[0].Type.ToFQName()})__value, _ => null }})";
+				// The operator returns the default brush for a null color; the runtime keeps null. A brush isn't converted
+				// back to a color: only null is written back.
+				return new BindingConversion(
+					$"({expression} switch {{ {from} __value => ({toType.ToFQName()})({op!.Parameters[0].Type.ToFQName()})__value, _ => null }})",
+					BindingWriteBack.Statements, NullOnlyWriteBack);
 			case Kind.None when toType.SpecialType == SpecialType.System_String && IsToStringValueConverterSource(fromType, compilation):
 				var formattable = ImplementsInterface(fromType, compilation.GetTypeByMetadataName("System.IFormattable"));
 				string Format(string value) => formattable
 					? $"((global::System.IFormattable){value}).ToString(null, global::System.Globalization.CultureInfo.CurrentUICulture)"
 					: $"{value}.ToString()";
-				return fromType.IsValueType
-					? Format(expression)
-					: $"({expression} switch {{ {from} __value => {Format("__value")}, _ => null }})";
+				if (!fromType.IsValueType)
+					return new BindingConversion($"({expression} switch {{ {from} __value => {Format("__value")}, _ => null }})", BindingWriteBack.Statements, NullOnlyWriteBack);
+
+				// Convert.ChangeType parses text only to the primitive types (handled above), decimal and DateTime: an enum,
+				// for example, is never converted back.
+				return new BindingConversion(Format(expression),
+					fromType.SpecialType is SpecialType.System_Decimal or SpecialType.System_DateTime ? BindingWriteBack.Unsupported : BindingWriteBack.Never, null);
 			default:
 				return null;
 		}
 	}
+
+	// Convert.ChangeType has no conversion from a brush or a string to these types: only null is written back.
+	const string NullOnlyWriteBack = """
+		if (targetValue is not null)
+		{
+			return;
+		}
+
+		value = null!;
+		""";
+
+	static string GetConvertMethodSuffix(ITypeSymbol type) => type.SpecialType switch
+	{
+		SpecialType.System_Boolean => "Boolean",
+		SpecialType.System_SByte => "SByte",
+		SpecialType.System_Byte => "Byte",
+		SpecialType.System_Int16 => "Int16",
+		SpecialType.System_UInt16 => "UInt16",
+		SpecialType.System_Int32 => "Int32",
+		SpecialType.System_UInt32 => "UInt32",
+		SpecialType.System_Int64 => "Int64",
+		SpecialType.System_UInt64 => "UInt64",
+		SpecialType.System_Char => "Char",
+		SpecialType.System_Single => "Single",
+		SpecialType.System_Double => "Double",
+		SpecialType.System_Decimal => "Decimal",
+		_ => throw new ArgumentOutOfRangeException(nameof(type)),
+	};
 
 	// The runtime's ToStringValueConverter applies when none of the conversions before it does.
 	static bool IsToStringValueConverterSource(ITypeSymbol type, Compilation compilation)
@@ -103,13 +181,6 @@ public static class TargetTypeConversion
 
 	static bool ImplementsInterface(ITypeSymbol type, INamedTypeSymbol? @interface)
 		=> @interface is not null && type.AllInterfaces.Contains(@interface, SymbolEqualityComparer.Default);
-
-	/// <summary>
-	/// Whether a value of <paramref name="fromType"/> is an instance of <paramref name="toType"/>, through a reference
-	/// conversion or boxing, so that the runtime stores it without converting it.
-	/// </summary>
-	public static bool IsInstanceOf(ITypeSymbol fromType, ITypeSymbol toType, Compilation compilation)
-		=> Classify(fromType, toType, compilation, out _) == Kind.Upcast;
 
 	// Color is immutable, and its Brush operator returns a Brush for every Color.
 	static bool IsColorToBrush(ITypeSymbol fromType, ITypeSymbol toType)
@@ -266,3 +337,22 @@ public static class TargetTypeConversion
 
 	static string ToFQName(this ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 }
+
+/// <summary>How a binding with a converted value updates its source.</summary>
+public enum BindingWriteBack
+{
+	/// <summary>The conversion back isn't generated: only bindings that don't update their source are converted.</summary>
+	Unsupported,
+
+	/// <summary>The runtime never converts a value of the target type back to the source type: the source isn't updated.</summary>
+	Never,
+
+	/// <summary>Statements convert <c>targetValue</c> to <c>value</c>, or return when the source isn't updated.</summary>
+	Statements,
+}
+
+/// <summary>A conversion of the value of a binding to the type of its target property, and back.</summary>
+/// <param name="Value">The converted value.</param>
+/// <param name="WriteBack">How the source is updated.</param>
+/// <param name="WriteBackStatements">The statements of <see cref="BindingWriteBack.Statements"/>.</param>
+public sealed record BindingConversion(string Value, BindingWriteBack WriteBack, string? WriteBackStatements);
