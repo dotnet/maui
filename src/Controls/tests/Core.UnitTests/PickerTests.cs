@@ -1516,6 +1516,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, notifications);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextKeepsIndexWithOutputOnlyItemBinding(bool bindSelectionFirst)
+		{
+			var picker = CreatePickerWithSelectionBindings(
+				Picker.SelectedItemProperty, bindSelectionFirst, BindingMode.OneWayToSource);
+			var previous = new PickerSelectionContext(new[] { "A", "B" });
+			var next = new PickerSelectionContext(new[] { "B", "A" });
+			picker.BindingContext = previous;
+			picker.SelectedIndex = 1;
+			Assert.Equal("B", previous.SelectedItem);
+
+			picker.BindingContext = next;
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("A", picker.SelectedItem);
+			Assert.Equal("B", previous.SelectedItem);
+			Assert.Equal("A", next.SelectedItem);
+		}
+
 		[Fact]
 		public void InitialBindingContextAppliesPendingIndexWithoutNotification()
 		{
