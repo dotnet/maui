@@ -2051,6 +2051,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", picker.SelectedItem);
 		}
 
+		[Fact]
+		public void ChangingBindingContextUpdatesIndexFallbackBeforeLaterLocalOverride()
+		{
+			var items = new[] { "A", "B", "C" };
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false, BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(items, "A", selectedIndex: 0);
+
+			picker.BindingContext = new PickerSelectionContext(items, "B", selectedIndex: 2);
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			picker.SelectedIndex = 0;
+			picker.ClearValue(Picker.SelectedIndexProperty);
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("C", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -720,9 +720,14 @@ namespace Microsoft.Maui.Controls
 				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
 			{
 				// The item wins the effective selection, but removing an override must reveal the latest bound index.
-				if (request is { } fallback && GetContext(SelectedIndexProperty) is { } indexContext &&
-					IsIndexBindingOverridden(indexContext, fallback.Specificity))
-					indexContext.Values.SetValue(fallback.Specificity, fallback.Index.Clamp(-1, Items.Count - 1));
+				if (request is { } fallback && fallback.Specificity != SetterSpecificity.FromHandler &&
+					GetContext(SelectedIndexProperty) is { } indexContext)
+				{
+					var boundIndex = fallback.Index.Clamp(-1, Items.Count - 1);
+					if (indexContext.Values.GetSpecificity() <= fallback.Specificity && boundIndex != SelectedIndex)
+						indexContext.Values.SetValue(SetterSpecificity.FromHandler, SelectedIndex);
+					indexContext.Values.SetValue(fallback.Specificity, boundIndex);
+				}
 
 				UpdateSelectedIndex(SelectedItem);
 				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
