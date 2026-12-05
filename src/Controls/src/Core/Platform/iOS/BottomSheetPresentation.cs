@@ -287,7 +287,13 @@ namespace Microsoft.Maui.Controls.Platform
 			if (stop.Detents.Exists(d => d.Kind == BottomSheetDetentKind.Medium) || !SupportsCustomDetents)
 				return (UISheetPresentationControllerDetent.CreateMediumDetent(), UISheetPresentationControllerDetentIdentifier.Medium.GetConstant()!.ToString());
 
-			var detent = stop.Detents[0];
+			return CreateCustomDetent(stop.Detents[0], index);
+		}
+
+		[System.Runtime.Versioning.SupportedOSPlatform("ios16.0")]
+		[System.Runtime.Versioning.SupportedOSPlatform("maccatalyst16.0")]
+		(UISheetPresentationControllerDetent Detent, string Identifier) CreateCustomDetent(BottomSheetDetent detent, int index)
+		{
 			var identifier = CustomIdentifierPrefix + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." + detent;
 			var weakThis = new WeakReference<BottomSheetPresentation>(this);
 
