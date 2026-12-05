@@ -42,12 +42,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
 		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(VisualElement), true, propertyChanged: OnIsEnabledPropertyChanged, coerceValue: CoerceIsEnabledProperty);
 
-		static readonly BindablePropertyKey XPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(X), typeof(VisualElement), default(double));
+		// X, Y, Width and Height are read from the frame (see PublishedFrame) rather than stored, unless something
+		// creates a context for one of them (a binding to it, for example).
+		static readonly BindablePropertyKey XPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(X), typeof(VisualElement), default(double)),
+			static bindable => bindable is VisualElement element ? element.PublishedFrame.X : 0d);
 
 		/// <summary>Bindable property for <see cref="X"/>.</summary>
 		public static readonly BindableProperty XProperty = XPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey YPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Y), typeof(VisualElement), default(double));
+		static readonly BindablePropertyKey YPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(Y), typeof(VisualElement), default(double)),
+			static bindable => bindable is VisualElement element ? element.PublishedFrame.Y : 0d);
 
 		/// <summary>Bindable property for <see cref="Y"/>.</summary>
 		public static readonly BindableProperty YProperty = YPropertyKey.BindableProperty;
@@ -64,14 +68,24 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="TranslationY"/>.</summary>
 		public static readonly BindableProperty TranslationYProperty = BindableProperty<double>.CreateCompatible(nameof(TranslationY), typeof(VisualElement), 0d);
 
-		static readonly BindablePropertyKey WidthPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Width), typeof(VisualElement), -1d,
-			coerceValue: (bindable, value) => double.IsNaN(value) ? 0d : value);
+		static readonly BindablePropertyKey WidthPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(Width), typeof(VisualElement), -1d,
+			coerceValue: (bindable, value) => CoerceSize(value)),
+			static bindable => bindable is VisualElement element ? CoerceSize(element.PublishedFrame.Width) : -1d);
 
 		/// <summary>Bindable property for <see cref="Width"/>.</summary>
 		public static readonly BindableProperty WidthProperty = WidthPropertyKey.BindableProperty;
 
-		static readonly BindablePropertyKey HeightPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(Height), typeof(VisualElement), -1d,
-			coerceValue: (bindable, value) => double.IsNaN(value) ? 0d : value);
+		static readonly BindablePropertyKey HeightPropertyKey = FrameComponent(BindableProperty<double>.CreateReadOnlyCompatible(nameof(Height), typeof(VisualElement), -1d,
+			coerceValue: (bindable, value) => CoerceSize(value)),
+			static bindable => bindable is VisualElement element ? CoerceSize(element.PublishedFrame.Height) : -1d);
+
+		static double CoerceSize(double value) => double.IsNaN(value) ? 0d : value;
+
+		static BindablePropertyKey FrameComponent(BindablePropertyKey key, Func<BindableObject, double> instanceDefault)
+		{
+			((BindableProperty<double>)key.BindableProperty).WithInstanceDefault(instanceDefault, static bindable => bindable is VisualElement { _frameAssigned: true });
+			return key;
+		}
 
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
 		public static readonly BindableProperty HeightProperty = HeightPropertyKey.BindableProperty;
@@ -116,6 +130,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_clipChanged ??= (sender, e) => OnPropertyChanged(nameof(Clip));
 				_clipProxy ??= new();
+				TrackWeakEventProxy(_clipProxy);
 				_clipProxy.Subscribe(clip, _clipChanged);
 			}
 		}
@@ -335,16 +350,6 @@ namespace Microsoft.Maui.Controls
 		WeakNotifyPropertyChangedProxy _shadowProxy = null;
 		PropertyChangedEventHandler _shadowChanged;
 
-		/// <summary>
-		/// Frees all resources associated with the handle.
-		/// </summary>
-		~VisualElement()
-		{
-			_clipProxy?.Unsubscribe();
-			_backgroundProxy?.Unsubscribe();
-			_shadowProxy?.Unsubscribe();
-		}
-
 		void NotifyBackgroundChanges()
 		{
 			var background = Background;
@@ -356,6 +361,7 @@ namespace Microsoft.Maui.Controls
 				SetInheritedBindingContext(background, BindingContext);
 				_backgroundChanged ??= (sender, e) => OnPropertyChanged(nameof(Background));
 				_backgroundProxy ??= new();
+				TrackWeakEventProxy(_backgroundProxy);
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
@@ -444,7 +450,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Triggers"/>.</summary>
 		public static readonly BindableProperty TriggersProperty = TriggersPropertyKey.BindableProperty;
 
-
 		/// <summary>Bindable property for <see cref="WidthRequest"/>.</summary>
 		public static readonly BindableProperty WidthRequestProperty = BindableProperty<double>.CreateCompatible(nameof(WidthRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
 
@@ -453,6 +458,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="MinimumWidthRequest"/>.</summary>
 		public static readonly BindableProperty MinimumWidthRequestProperty = BindableProperty<double>.CreateCompatible(nameof(MinimumWidthRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
+
 
 		/// <summary>Bindable property for <see cref="MinimumHeightRequest"/>.</summary>
 		public static readonly BindableProperty MinimumHeightRequestProperty = BindableProperty<double>.CreateCompatible(nameof(MinimumHeightRequest), typeof(VisualElement), -1d, propertyChanged: static (bindable, _, _) => OnRequestChanged(bindable, null, null));
@@ -637,8 +643,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Height
 		{
-			get { return _mockHeight == -1 ? GetValue((BindableProperty<double>)HeightProperty) : _mockHeight; }
-			private set { SetValueTyped(HeightPropertyKey, value); }
+			get { return _mockHeight == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)HeightProperty) : CoerceSize(PublishedFrame.Height)) : _mockHeight; }
 		}
 
 		/// <summary>
@@ -979,8 +984,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Width
 		{
-			get { return _mockWidth == -1 ? GetValue((BindableProperty<double>)WidthProperty) : _mockWidth; }
-			private set { SetValueTyped(WidthPropertyKey, value); }
+			get { return _mockWidth == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)WidthProperty) : CoerceSize(PublishedFrame.Width)) : _mockWidth; }
 		}
 
 		/// <summary>
@@ -1018,8 +1022,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double X
 		{
-			get { return _mockX == -1 ? GetValue((BindableProperty<double>)XProperty) : _mockX; }
-			private set { SetValueTyped(XPropertyKey, value); }
+			get { return _mockX == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)XProperty) : PublishedFrame.X) : _mockX; }
 		}
 
 		/// <summary>
@@ -1037,8 +1040,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Y
 		{
-			get { return _mockY == -1 ? GetValue((BindableProperty<double>)YProperty) : _mockY; }
-			private set { SetValueTyped(YPropertyKey, value); }
+			get { return _mockY == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)YProperty) : PublishedFrame.Y) : _mockY; }
 		}
 
 		/// <summary>
@@ -1521,7 +1523,6 @@ namespace Microsoft.Maui.Controls
 		{
 			InvalidateMeasureCache();
 
-
 			switch (trigger)
 			{
 				case InvalidationTrigger.MarginChanged:
@@ -1530,6 +1531,7 @@ namespace Microsoft.Maui.Controls
 				case InvalidationTrigger.HorizontalOptionsChanged:
 				case InvalidationTrigger.VerticalOptionsChanged:
 					if (this is View thisView && Parent is VisualElement visualParent)
+
 					{
 						thisView.ComputedConstraint = visualParent.ComputeConstraintForView(thisView);
 					}
@@ -1594,20 +1596,33 @@ namespace Microsoft.Maui.Controls
 			if (!this.HasVisualStateGroups())
 				return;
 
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
+			var groups = GetValue((BindableProperty<VisualStateGroupList>)VisualStateManager.VisualStateGroupsProperty);
+
+			if (groups.GetType() != typeof(VisualStateGroupList))
+			{
+				// A subclass may reimplement IList<VisualStateGroup>, so go through the interface.
+				foreach (var group in (IList<VisualStateGroup>)groups)
+					foreach (var state in group.StateList)
+						foreach (var stateTrigger in state.StateTriggerList)
+							SendStateTrigger(stateTrigger, attach);
+				return;
+			}
 
 			if (groups.Count == 0)
 				return;
 
-			foreach (var group in groups)
-				foreach (var state in group.States)
-					foreach (var stateTrigger in state.StateTriggers)
-					{
-						if (attach)
-							stateTrigger.SendAttached();
-						else
-							stateTrigger.SendDetached();
-					}
+			foreach (var group in groups.Groups)
+				foreach (var state in group.StateList)
+					foreach (var stateTrigger in state.StateTriggerList)
+						SendStateTrigger(stateTrigger, attach);
+
+			static void SendStateTrigger(StateTriggerBase stateTrigger, bool attach)
+			{
+				if (attach)
+					stateTrigger.SendAttached();
+				else
+					stateTrigger.SendDetached();
+			}
 		}
 
 		internal void MockBounds(Rect bounds)
@@ -1662,60 +1677,20 @@ namespace Microsoft.Maui.Controls
 				OnResourcesChanged(changedResources);
 		}
 
-		internal override void OnParentResourcesChangedKeys(IEnumerable<string> keys)
+		internal override void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
-			if (keys == null)
-				return;
-
-			if (!((IResourcesProvider)this).IsResourcesCreated || Resources.Count == 0)
+			// Our own resources take precedence over the new ancestors' for this subtree.
+			if (!e.IsMergedStyleClassPhase && ((IResourcesProvider)this).IsResourcesCreated && Resources.Count != 0)
 			{
-				base.OnParentResourcesChangedKeys(keys);
-				return;
+				var resources = Resources;
+				var merged = e.TakeMergedStyleClasses(resources, out var mergedKeys);
+				e = e.ShadowedBy(resources, mergedKeys);
+				// Deliver merged classes to the entire subtree before any ordinary resource updates.
+				if (merged is not null)
+					base.OnParentResourceScopeChanged(merged);
 			}
 
-			// Build a set of keys we already have in our resources (child takes precedence).
-			// Iterate keys only to avoid resolving lazy resources (issue #35500).
-			var innerKeys = new HashSet<string>(StringComparer.Ordinal);
-			foreach (string key in Resources.Keys)
-				innerKeys.Add(key);
-
-			// Filter parent keys - only include keys we don't have, except style classes which get merged
-			var filteredKeys = new List<string>();
-			var mergedStyleClasses = new List<KeyValuePair<string, object>>();
-
-			foreach (string key in keys)
-			{
-				if (innerKeys.Add(key))
-				{
-					// Key doesn't exist in our resources, include it
-					filteredKeys.Add(key);
-				}
-				else if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
-				{
-					// Style classes need to be merged - child's styles combined with parent's styles
-					// For the keys-only path, we need to look up the parent's styles
-					var childStyles = Resources[key] as List<Style>;
-					if (childStyles != null && this.TryGetResource(key, out var parentValue) && parentValue is List<Style> parentStyles)
-					{
-						// Only merge if parent actually has different styles
-						// The parent's styles come from the merged resources lookup
-						var mergedClassStyles = new List<Style>(childStyles);
-						// Get styles from parent chain (excluding our own resources)
-						var parent = ((IElementDefinition)this).Parent;
-						if (parent?.TryGetResource(key, out var pValue) == true && pValue is List<Style> pStyles)
-						{
-							mergedClassStyles.AddRange(pStyles);
-							mergedStyleClasses.Add(new KeyValuePair<string, object>(key, mergedClassStyles));
-						}
-					}
-				}
-			}
-
-			if (mergedStyleClasses.Count > 0)
-				OnResourcesChanged(mergedStyleClasses);
-
-			if (filteredKeys.Count != 0)
-				OnResourcesChangedKeys(filteredKeys);
+			base.OnParentResourceScopeChanged(e);
 		}
 
 		internal override void OnParentResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver)
@@ -1776,14 +1751,23 @@ namespace Microsoft.Maui.Controls
 
 		void PropagateBindingContextToStateTriggers()
 		{
-			var groups = (IList<VisualStateGroup>)GetValue(VisualStateManager.VisualStateGroupsProperty);
-
-			if (groups.Count == 0)
+			// Don't create the default (empty) list just to find out there are no triggers.
+			if (GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value is not IList<VisualStateGroup> { Count: > 0 } groups)
 				return;
 
-			foreach (var group in groups)
-				foreach (var state in group.States)
-					foreach (var stateTrigger in state.StateTriggers)
+			if (groups.GetType() != typeof(VisualStateGroupList))
+			{
+				// A subclass may reimplement IList<VisualStateGroup>, so go through the interface.
+				foreach (var group in groups)
+					foreach (var state in group.StateList)
+						foreach (var stateTrigger in state.StateTriggerList)
+							SetInheritedBindingContext(stateTrigger, BindingContext);
+				return;
+			}
+
+			foreach (var group in ((VisualStateGroupList)groups).Groups)
+				foreach (var state in group.StateList)
+					foreach (var stateTrigger in state.StateTriggerList)
 						SetInheritedBindingContext(stateTrigger, BindingContext);
 		}
 
@@ -2039,23 +2023,232 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_frame == bounds)
 				return;
+
+			if (_publishingFrame && IsRaisingFrameComponentNotification())
+			{
+				var pending = t_framePublication ??= new FramePublication();
+				pending.PendingFrames ??= new Queue<(VisualElement Element, Rect Bounds)>();
+				pending.PendingFrames.Enqueue((this, bounds));
+				_frameVersion++;
+				return;
+			}
+
+			// Readers of X, Y, Width and Height see the previous frame until each component is announced, as when they
+			// were stored one after the other.
+			var previous = PublishedFrame;
+			var previousWidth = Width;
+			var previousHeight = Height;
+			_publishedFrame = previous;
 			_frame = bounds;
+			_frameAssigned = true;
+			int version = ++_frameVersion;
+
+			var publication = t_framePublication ??= new FramePublication();
+			var outerOwner = publication.Owner;
+			var outerPublished = publication.Published;
+			var wasPublishing = _publishingFrame;
+			publication.Owner = this;
+			publication.Published = previous;
+			_publishingFrame = true;
 
 			BatchBegin();
 
-			X = bounds.X;
-			Y = bounds.Y;
-			var previousWidth = Width;
-			var previousHeight = Height;
-			Width = bounds.Width;
-			Height = bounds.Height;
-			if (previousHeight != Height || previousWidth != Width)
+			try
 			{
-				SizeAllocated(Width, Height);
-				SizeChanged?.Invoke(this, EventArgs.Empty);
+				bool completed;
+				try
+				{
+					completed = PublishFrameComponent(publication, version, FramePart.X, previous.X, bounds.X)
+						&& PublishFrameComponent(publication, version, FramePart.Y, previous.Y, bounds.Y)
+						&& PublishFrameComponent(publication, version, FramePart.Width, CoerceSize(previous.Width), CoerceSize(bounds.Width))
+						&& PublishFrameComponent(publication, version, FramePart.Height, CoerceSize(previous.Height), CoerceSize(bounds.Height));
+				}
+				finally
+				{
+					// An outer update of this element continues from what this one announced.
+					if (ReferenceEquals(outerOwner, this))
+						outerPublished = _frame;
+					publication.Owner = outerOwner;
+					publication.Published = outerPublished;
+					_publishingFrame = wasPublishing;
+				}
+
+				if (previousHeight != Height || previousWidth != Width)
+				{
+					if (completed)
+					{
+						SizeAllocated(Width, Height);
+						SizeChanged?.Invoke(this, EventArgs.Empty);
+					}
+					else
+					{
+						publication.PendingSizes ??= new Queue<(VisualElement Element, double Width, double Height)>();
+						publication.PendingSizes.Enqueue((this, previousWidth, previousHeight));
+					}
+				}
+
+				if (outerOwner is null)
+					DrainPendingFrameUpdates(publication);
+			}
+			finally
+			{
+				BatchCommit();
+			}
+		}
+
+		bool IsRaisingFrameComponentNotification()
+			=> IsRaisingPropertySetNotification(nameof(X))
+				|| IsRaisingPropertySetNotification(nameof(Y))
+				|| IsRaisingPropertySetNotification(nameof(Width))
+				|| IsRaisingPropertySetNotification(nameof(Height));
+
+		static void DrainPendingFrameUpdates(FramePublication publication)
+		{
+			if (publication.IsDrainingPendingFrames)
+				return;
+
+			publication.IsDrainingPendingFrames = true;
+			try
+			{
+				while (publication.PendingFrames is { Count: > 0 } || publication.PendingSizes is { Count: > 0 })
+				{
+					if (publication.PendingFrames is { Count: > 0 })
+					{
+						var update = publication.PendingFrames.Dequeue();
+						update.Element.UpdateBoundsComponents(update.Bounds);
+					}
+					else if (publication.PendingSizes is { Count: > 0 })
+					{
+						var size = publication.PendingSizes.Dequeue();
+						if (size.Width != size.Element.Width || size.Height != size.Element.Height)
+						{
+							size.Element.SizeAllocated(size.Element.Width, size.Element.Height);
+							size.Element.SizeChanged?.Invoke(size.Element, EventArgs.Empty);
+						}
+					}
+				}
+			}
+			finally
+			{
+				publication.IsDrainingPendingFrames = false;
+			}
+		}
+
+		enum FramePart
+		{
+			X,
+			Y,
+			Width,
+			Height,
+		}
+
+		// The element whose frame is being announced on this thread, and the components announced so far. Nested
+		// updates of other elements save and restore them.
+		sealed class FramePublication
+		{
+			public VisualElement Owner;
+			public Rect Published;
+			public Queue<(VisualElement Element, Rect Bounds)> PendingFrames;
+			public Queue<(VisualElement Element, double Width, double Height)> PendingSizes;
+			public bool IsDrainingPendingFrames;
+		}
+
+		[ThreadStatic]
+		static FramePublication t_framePublication;
+
+		bool _publishingFrame;
+
+		// Set by the first frame: X, Y, Width and Height then count as set, as when the frame stored them.
+		bool _frameAssigned;
+
+		// Set once something created a context for X, Y, Width or Height (a binding to one, for example): their getters
+		// then go through the property store.
+		bool _frameComponentStored;
+
+		// Tells an update whether a notification handler started another one.
+		int _frameVersion;
+
+		Rect _publishedFrame;
+
+		// What X, Y, Width and Height are when they aren't stored. While an element laid out from one of this element's
+		// notifications announces its own frame, readers on this element see only the components already announced.
+		Rect PublishedFrame => _publishingFrame ? GetPublishingFrame() : _frame;
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		Rect GetPublishingFrame() => _publishedFrame;
+
+		private protected override void OnInstanceDefaultContextCreated(BindableProperty property)
+		{
+			base.OnInstanceDefaultContextCreated(property);
+			if (ReferenceEquals(property, XProperty) || ReferenceEquals(property, YProperty) || ReferenceEquals(property, WidthProperty) || ReferenceEquals(property, HeightProperty))
+				_frameComponentStored = true;
+		}
+
+		// Announces one component: as the stored property it was, if something created a context for it, otherwise by
+		// raising the notifications of a set around making the new value readable. Returns false when a notification
+		// handler laid the element out again, which leaves the rest to that nested update.
+		bool PublishFrameComponent(FramePublication publication, int version, FramePart component, double original, double value)
+		{
+			var (property, key) = component switch
+			{
+				FramePart.X => (XProperty, XPropertyKey),
+				FramePart.Y => (YProperty, YPropertyKey),
+				FramePart.Width => (WidthProperty, WidthPropertyKey),
+				_ => (HeightProperty, HeightPropertyKey),
+			};
+
+			if (_frameComponentStored && GetContext(property) is not null)
+			{
+				SetPublished(publication, component, value);
+				SetValueTyped(key, value);
+				return _frameVersion == version;
 			}
 
-			BatchCommit();
+			// The same comparison as a typed set's.
+			if (original.Equals(value))
+			{
+				SetPublished(publication, component, value);
+				return true;
+			}
+
+			var typed = (BindableProperty<double>)property;
+			OnUnstoredPropertyChanging(typed, original, value);
+			if (_frameVersion != version)
+				return false;
+
+			SetPublished(publication, component, value);
+			if (_frameComponentStored && GetContext(property) is { } storedContext)
+			{
+				var typedContext = (BindablePropertyContext<double>)storedContext;
+				typedContext.SetValue(SetterSpecificity.ManualValueSetter, value);
+				typedContext.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
+				OnUnstoredPropertyChanged(typed, original, value);
+				return _frameVersion == version;
+			}
+
+			OnUnstoredPropertyChanged(typed, original, value);
+			return _frameVersion == version;
+		}
+
+		void SetPublished(FramePublication publication, FramePart component, double value)
+		{
+			switch (component)
+			{
+				case FramePart.X:
+					publication.Published.X = value;
+					break;
+				case FramePart.Y:
+					publication.Published.Y = value;
+					break;
+				case FramePart.Width:
+					publication.Published.Width = value;
+					break;
+				default:
+					publication.Published.Height = value;
+					break;
+			}
+
+			_publishedFrame = publication.Published;
 		}
 
 #nullable enable
@@ -2112,8 +2305,11 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!Brush.IsNullOrEmpty(Background))
 					return Background;
-				if (BackgroundColor.IsNotDefault())
-					return new SolidColorBrush(BackgroundColor);
+				// Build the SolidPaint directly; wrapping the color in a SolidColorBrush first
+				// would allocate a full Element only for the implicit Brush -> Paint conversion.
+				var backgroundColor = BackgroundColor;
+				if (backgroundColor.IsNotDefault())
+					return new SolidPaint(backgroundColor);
 
 				return null;
 			}
@@ -2446,6 +2642,7 @@ namespace Microsoft.Maui.Controls
 				shadow.Parent = this;
 				_shadowChanged ??= (sender, e) => OnPropertyChanged(nameof(Shadow));
 				_shadowProxy ??= new();
+				TrackWeakEventProxy(_shadowProxy);
 				_shadowProxy.Subscribe(shadow, _shadowChanged);
 			}
 		}
@@ -2682,13 +2879,13 @@ namespace Microsoft.Maui.Controls
 		internal IView? ParentView => ((this as IView)?.Parent as IView);
 #nullable disable
 
-
 		public class FocusRequestArgs : EventArgs
 		{
 			public bool Focus { get; set; }
 
 			public bool Result { get; set; }
 		}
+
 
 		public class VisibilityConverter : TypeConverter
 		{

@@ -186,9 +186,6 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>{0} nejde převést na List&lt;string&gt;, očekávaný formát je x, y, z.</value>
   </data>
-  <data name="StrokeShapeConversionFailed" xml:space="preserve">
-    <value>{0} nejde převést na obrazec (nebo potomka).</value>
-  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>{0} nejde převést na ColumnDefinitionCollection, očekávané hodnoty jsou "*", "n*", "Auto" nebo "n" (nebo kombinace těchto oddělovaných čárkami), kde n je číselná hodnota.</value>
   </data>

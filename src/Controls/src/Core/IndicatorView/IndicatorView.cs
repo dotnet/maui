@@ -78,8 +78,6 @@ namespace Microsoft.Maui.Controls
 			_collectionChangedEventHandler = OnCollectionChanged;
 		}
 
-		~IndicatorView() => _collectionChangedProxy.Unsubscribe();
-
 		/// <summary>
 		/// Gets or sets the shape of the indicators.
 		/// </summary>
@@ -258,7 +256,10 @@ namespace Microsoft.Maui.Controls
 				_collectionChangedProxy.Unsubscribe();
 
 			if (ItemsSource is INotifyCollectionChanged collection)
+			{
+				TrackWeakEventProxy(_collectionChangedProxy);
 				_collectionChangedProxy.Subscribe(collection, _collectionChangedEventHandler);
+			}
 
 			OnCollectionChanged(ItemsSource, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 

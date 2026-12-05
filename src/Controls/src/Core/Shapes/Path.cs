@@ -25,12 +25,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 		}
 
-		~Path()
-		{
-			_dataProxy?.Unsubscribe();
-			_transformProxy?.Unsubscribe();
-		}
-
 		public Path(Geometry data) : this()
 		{
 			Data = data;
@@ -91,6 +85,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_dataChanged ??= (sender, e) => OnPropertyChanged(nameof(Data));
 				_dataProxy ??= new WeakGeometryChangedProxy();
+				TrackWeakEventProxy(_dataProxy);
 				_dataProxy.Subscribe(data, _dataChanged);
 			}
 		}
@@ -108,6 +103,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_transformChanged ??= OnTransformPropertyChanged;
 				_transformProxy ??= new WeakNotifyPropertyChangedProxy();
+				TrackWeakEventProxy(_transformProxy);
 				_transformProxy.Subscribe(renderTransform, _transformChanged);
 			}
 		}

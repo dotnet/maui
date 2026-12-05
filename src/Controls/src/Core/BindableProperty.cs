@@ -270,6 +270,27 @@ namespace Microsoft.Maui.Controls
 
 		internal CreateDefaultValueDelegate DefaultValueCreator { get; private set; }
 
+		/// <summary>
+		/// When set, a write to an object that holds no value for this property yet does not run
+		/// <see cref="DefaultValueCreator"/>: the default slot holds <see cref="DefaultValue"/> as a placeholder until
+		/// something can observe the default (a read while it is the effective value, a clear, a binding or an animation).
+		/// </summary>
+		/// <remarks>
+		/// Only for properties whose creator has no side effects beyond the object it returns, whose propertyChanging and
+		/// propertyChanged callbacks accept <see cref="DefaultValue"/> as the old value of the first write, and for which a
+		/// change raised by writing a value equal to the (not yet created) default is harmless.
+		/// </remarks>
+		internal bool DefersDefaultValueCreation { get; private set; }
+
+		internal BindableProperty WithDeferredDefaultValueCreation()
+		{
+			if (DefaultValueCreator is null)
+				throw new InvalidOperationException($"{PropertyName} has no default value creator to defer.");
+
+			DefersDefaultValueCreation = true;
+			return this;
+		}
+
 		internal BindingPropertyChangedDelegate PropertyChanged { get; private set; }
 
 		internal BindingPropertyChangingDelegate PropertyChanging { get; private set; }
@@ -488,20 +509,55 @@ namespace Microsoft.Maui.Controls
 		private protected virtual object CoerceTypedValue(BindableObject bindable, object value) => value;
 		private protected virtual object CreateTypedDefaultValue(BindableObject bindable) => null;
 
+		// Set for properties whose value an object holds itself until something stores one (see
+		// BindableProperty{T}.InstanceDefault): the default value then depends on the object.
+		internal bool HasInstanceDefault { get; private set; }
+
+		private protected virtual object GetInstanceDefault(BindableObject bindable) => DefaultValue;
+
+		// Whether BindableObject.IsSet reports the value an object holds itself as set, as it did when it was stored.
+		internal virtual bool IsInstanceDefaultSet(BindableObject bindable) => false;
+
+		// Every property with an instance default, so tooling that lists local values can report them while unstored.
+		static BindableProperty[] s_instanceDefaultProperties = Array.Empty<BindableProperty>();
+
+		internal static BindableProperty[] InstanceDefaultProperties => Volatile.Read(ref s_instanceDefaultProperties);
+
+		private protected void RegisterInstanceDefault()
+		{
+			HasInstanceDefault = true;
+			BindableProperty[] current, updated;
+			do
+			{
+				current = Volatile.Read(ref s_instanceDefaultProperties);
+				if (Array.IndexOf(current, this) >= 0)
+					return;
+				updated = new BindableProperty[current.Length + 1];
+				current.CopyTo(updated, 0);
+				updated[current.Length] = this;
+			}
+			while (Interlocked.CompareExchange(ref s_instanceDefaultProperties, updated, current) != current);
+		}
+
 		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
 
 		/// <summary>
 		/// Creates the per-object storage for this property. <see cref="BindableProperty{T}"/> overrides this to store
 		/// values unboxed.
 		/// </summary>
-		internal virtual BindableObject.BindablePropertyContext CreateContext(BindableObject bindable)
+		/// <param name="bindable">The object the context is for.</param>
+		/// <param name="deferDefaultValue">Store <see cref="DefaultValue"/> as a placeholder instead of running
+		/// <see cref="DefaultValueCreator"/> (see <see cref="DefersDefaultValueCreation"/>).</param>
+		internal virtual BindableObject.BindablePropertyContext CreateContext(BindableObject bindable, bool deferDefaultValue = false)
 		{
 			var defaultValueCreator = DefaultValueCreator;
 			var context = new BindableObject.ObjectBindablePropertyContext { Property = this };
-			context.Store.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null ? defaultValueCreator(bindable) : DefaultValue);
+			context.Store.SetValue(SetterSpecificity.DefaultValue, defaultValueCreator != null && !deferDefaultValue ? defaultValueCreator(bindable) : DefaultValue);
 
 			if (defaultValueCreator != null)
-				context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+				context.Attributes = deferDefaultValue
+					? BindableObject.BindableContextAttributes.IsDefaultValueCreated | BindableObject.BindableContextAttributes.IsDefaultValueDeferred
+					: BindableObject.BindableContextAttributes.IsDefaultValueCreated;
 
 			return context;
 		}
@@ -519,7 +575,7 @@ namespace Microsoft.Maui.Controls
 			if (DefaultValueCreator != null)
 				return DefaultValueCreator(bindable);
 
-			return DefaultValue;
+			return HasInstanceDefault ? GetInstanceDefault(bindable) : DefaultValue;
 		}
 
 		internal bool TryConvert(ref object value)

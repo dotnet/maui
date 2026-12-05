@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
@@ -390,6 +391,169 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(entry.IsPassword);
 			Assert.Equal(1d, entry.Scale);
 			Assert.True(behavior.detached);
+		}
+
+		[Fact]
+		public void ApplyingStyleWithoutTriggersOrBehaviorsDoesNotCreateThem()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextProperty, Value = "foo" } }
+			};
+			var behaviors = typeof(Style).GetField("_behaviors", BindingFlags.Instance | BindingFlags.NonPublic);
+			var triggers = typeof(Style).GetField("_triggers", BindingFlags.Instance | BindingFlags.NonPublic);
+
+			var label = new Label { Style = style };
+			label.Style = null;
+
+			Assert.Null(behaviors.GetValue(style));
+			Assert.Null(triggers.GetValue(style));
+		}
+
+		[Fact]
+		public void TriggersAndBehaviorsAddedAfterStyleIsAppliedAttachToCurrentTargets()
+		{
+			var style = new Style(typeof(Label))
+			{
+				BasedOn = new Style(typeof(Label)),
+			};
+			var first = new Label { Style = style };
+			var removed = new Label { Style = style };
+			var implicitTarget = new Label();
+			var view = new ContentView { Resources = new ResourceDictionary { style }, Content = implicitTarget };
+			removed.Style = null;
+
+			var behavior = new CountingBehavior();
+			style.Behaviors.Add(behavior);
+			style.Triggers.Add(new Trigger(typeof(Label))
+			{
+				Property = Label.TextProperty,
+				Value = "on",
+				Setters = { new Setter { Property = VisualElement.ScaleProperty, Value = 2d } }
+			});
+
+			Assert.Equal(new BindableObject[] { first, implicitTarget }, behavior.Attached);
+			first.Text = removed.Text = implicitTarget.Text = "on";
+			Assert.Equal(2d, first.Scale);
+			Assert.Equal(1d, removed.Scale);
+			Assert.Equal(2d, implicitTarget.Scale);
+
+			first.Style = null;
+			Assert.Equal(new BindableObject[] { first }, behavior.Detached);
+			Assert.Equal(1d, first.Scale);
+
+			style.Triggers.Clear();
+			style.Behaviors.Remove(behavior);
+			Assert.Equal(new BindableObject[] { first, implicitTarget }, behavior.Detached);
+			Assert.Equal(1d, implicitTarget.Scale);
+			GC.KeepAlive(view);
+		}
+
+		[Fact]
+		public void BaseStyleBehaviorsFollowBasedOnChanges()
+		{
+			var oldBaseBehavior = new CountingBehavior();
+			var newBaseBehavior = new CountingBehavior();
+			var oldBase = new Style(typeof(Label)) { Behaviors = { oldBaseBehavior } };
+			var newBase = new Style(typeof(Label));
+			var style = new Style(typeof(Label)) { BasedOn = oldBase };
+			var label = new Label { Style = style };
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Attached);
+
+			style.BasedOn = newBase;
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Detached);
+
+			newBase.Behaviors.Add(newBaseBehavior);
+			oldBase.Behaviors.Remove(oldBaseBehavior);
+			Assert.Equal(new BindableObject[] { label }, newBaseBehavior.Attached);
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Detached);
+
+			label.Style = null;
+			Assert.Equal(new BindableObject[] { label }, newBaseBehavior.Detached);
+		}
+
+		[Fact]
+		public void TriggerAddedWhenStyleBehaviorAttachesFiresOnce()
+		{
+			var style = new Style(typeof(Button));
+			var action = new CountClicksAction();
+			style.Behaviors.Add(new CallbackBehavior
+			{
+				Attached = () => style.Triggers.Add(new EventTrigger
+				{
+					Event = nameof(Button.Clicked),
+					Actions = { action }
+				})
+			});
+
+			var button = new Button { Style = style };
+			button.SendClicked();
+
+			Assert.Equal(1, action.Count);
+		}
+
+		[Fact]
+		public void TriggerAddedWhenStyleBehaviorDetachesOnlyFiresOnRemainingTarget()
+		{
+			var style = new Style(typeof(Button));
+			var button = new Button();
+			var action = new CountClicksAction();
+			style.Behaviors.Add(new CallbackBehavior
+			{
+				Detaching = target =>
+				{
+					if (target == button)
+						style.Triggers.Add(new EventTrigger
+						{
+							Event = nameof(Button.Clicked),
+							Actions = { action }
+						});
+				}
+			});
+			button.Style = style;
+			var remaining = new Button { Style = style };
+
+			button.Style = null;
+			button.SendClicked();
+			Assert.Equal(0, action.Count);
+
+			remaining.SendClicked();
+			Assert.Equal(1, action.Count);
+		}
+
+		class CallbackBehavior : Behavior<Button>
+		{
+			public Action Attached { get; set; }
+			public Action<Button> Detaching { get; set; }
+
+			protected override void OnAttachedTo(Button bindable) => Attached?.Invoke();
+
+			protected override void OnDetachingFrom(Button bindable) => Detaching?.Invoke(bindable);
+		}
+
+		class CountClicksAction : TriggerAction<Button>
+		{
+			public int Count { get; private set; }
+
+			protected override void Invoke(Button sender) => Count++;
+		}
+
+		class CountingBehavior : Behavior<Label>
+		{
+			public List<BindableObject> Attached { get; } = new();
+			public List<BindableObject> Detached { get; } = new();
+
+			protected override void OnAttachedTo(BindableObject bindable)
+			{
+				base.OnAttachedTo(bindable);
+				Attached.Add(bindable);
+			}
+
+			protected override void OnDetachingFrom(BindableObject bindable)
+			{
+				Detached.Add(bindable);
+				base.OnDetachingFrom(bindable);
+			}
 		}
 
 		[Fact]
@@ -2810,5 +2974,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		#endregion
+
+		[Fact]
+		public void ElementWithoutStylesDoesNotCreateMergedStyle()
+		{
+			var label = new Label { Text = "unstyled" };
+			var layout = new StackLayout { Children = { label } };
+
+			Assert.Null(label._mergedStyle);
+			Assert.Null(layout._mergedStyle);
+			Assert.Null(label.StyleClass);
+			label.InvalidateStyle();
+			label.StyleClass = null;
+			Assert.Null(label._mergedStyle);
+		}
+
+		[Fact]
+		public void ImplicitStylesFallBackThroughTheTypeHierarchyOnEveryInstance()
+		{
+			var layoutStyle = new Style(typeof(Layout)) { ApplyToDerivedTypes = true, Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.25 } } };
+			var stackStyle = new Style(typeof(StackLayout)) { Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 } } };
+			var first = new StackLayout();
+			var second = new StackLayout();
+			var page = new ContentPage { Content = new Grid { Children = { first, second } } };
+			Assert.Null(first._mergedStyle);
+
+			page.Resources.Add(layoutStyle);
+			page.Resources.Add(stackStyle);
+
+			Assert.NotNull(first._mergedStyle);
+			Assert.Equal(0.5, first.Opacity);
+			Assert.Equal(0.5, second.Opacity);
+
+			page.Resources.Remove(typeof(StackLayout).FullName);
+
+			Assert.Equal(0.25, first.Opacity);
+			Assert.Equal(0.25, second.Opacity);
+
+			page.Resources.Remove(typeof(Layout).FullName);
+
+			Assert.Equal(1, first.Opacity);
+			Assert.Equal(1, second.Opacity);
+		}
 	}
 }

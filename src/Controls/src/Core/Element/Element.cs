@@ -63,6 +63,9 @@ namespace Microsoft.Maui.Controls
 
 		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
 
+		/// <summary>Style setters on this element that follow the app theme with constant values.</summary>
+		internal AppThemeSetterValues AppThemeSetterValues { get; set; }
+
 		Dictionary<BindableProperty, SetterSpecificityList<string>> _dynamicResources;
 
 		IEffectControlProvider _effectControlProvider;
@@ -72,6 +75,17 @@ namespace Microsoft.Maui.Controls
 		Guid? _id;
 
 		WeakReference<Element> _parentOverride;
+
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
+
+		/// <summary>Unsubscribes <paramref name="proxy"/> from its source once this element has been collected.</summary>
+		/// <remarks>Call before subscribing the proxy. Tracking the same proxy again has no effect.</remarks>
+		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
+
+		/// <summary>Stops tracking a proxy that this element discarded.</summary>
+		private protected void UntrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, proxy);
 
 		string _styleId;
 
@@ -424,7 +438,8 @@ namespace Microsoft.Maui.Controls
 			RealParent = value;
 			if (RealParent != null)
 			{
-				OnParentResourcesChangedKeys(RealParent.GetMergedResourceKeySet());
+				if (RealParent.HasResourceScope())
+					OnParentResourceScopeChanged(ResourceScopeChangedEventArgs.Create(RealParent, _resourceKeyResolver ??= ResolveResourceKey));
 				((IElementDefinition)RealParent).AddResourcesChangedListener(ParentResourcesChangedHandler, includeRemovals: true);
 			}
 
@@ -797,6 +812,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
+			else if (e is ResourceScopeChangedEventArgs scopeChanged)
+				OnParentResourceScopeChanged(scopeChanged);
 			else if (e.IsRemoval)
 				OnParentResourcesRemoved(e);
 			else
@@ -827,12 +844,83 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Called when parent resources change, using keys only to avoid resolving lazy resources.
-		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
+		/// Called when the resources above this element were replaced by a new parent's. Only this element's own
+		/// DynamicResource keys are checked, instead of every key of the new ancestor chain.
 		/// </summary>
-		internal virtual void OnParentResourcesChangedKeys(IEnumerable<string> keys)
+		internal virtual void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
-			OnResourcesChangedKeys(keys);
+			if (_changeHandlers?.Count > 0)
+				InvokeResourcesChangedHandlers(e);
+
+			AppThemeSetterValues?.OnResourceScopeChanged(e);
+
+			if (_dynamicResources == null)
+				return;
+
+			string[] keys = null;
+			int count = 0;
+			HashSet<string> visited = null;
+			try
+			{
+				while (_dynamicResources != null)
+				{
+					int capacity = count;
+					foreach (var dynamicResource in _dynamicResources)
+						capacity += dynamicResource.Value.Count;
+
+					if (keys is null || keys.Length < capacity)
+					{
+						var expanded = ArrayPool<string>.Shared.Rent(capacity);
+						if (keys is not null)
+						{
+							Array.Copy(keys, expanded, count);
+							ArrayPool<string>.Shared.Return(keys, clearArray: true);
+						}
+						keys = expanded;
+					}
+
+					int pendingCount = count;
+					foreach (var dynamicResource in _dynamicResources)
+					{
+						var specificities = dynamicResource.Value;
+						for (var i = 0; i < specificities.Count; i++)
+						{
+							var key = specificities.GetValueAt(i);
+							if (key is not null && visited?.Contains(key) != true &&
+								Array.IndexOf(keys, key, 0, count) < 0 && e.Reaches(key))
+								keys[count++] = key;
+						}
+					}
+
+					if (count != pendingCount)
+						e.SortInMergedResourceKeyOrder(keys, count, pendingCount);
+
+					var version = _dynamicResourceRegistrationVersion;
+					var iKey = 0;
+					for (; iKey < count && _dynamicResources != null; iKey++)
+					{
+						OnResourceKeyChanged(keys[iKey], e.Keys, e.Resolver);
+						if (version != _dynamicResourceRegistrationVersion)
+							break;
+					}
+
+					if (iKey == count || _dynamicResources is null)
+						break;
+
+					// Keep pending keys even if they no longer resolve, so their removals
+					// are observed. Only rebuild the unvisited portion of the work.
+					visited ??= new HashSet<string>(StringComparer.Ordinal);
+					for (var j = 0; j <= iKey; j++)
+						visited.Add(keys[j]);
+					count -= iKey + 1;
+					Array.Copy(keys, iKey + 1, keys, 0, count);
+				}
+			}
+			finally
+			{
+				if (keys is not null)
+					ArrayPool<string>.Shared.Return(keys, clearArray: true);
+			}
 		}
 
 		/// <summary>
@@ -891,6 +979,7 @@ namespace Microsoft.Maui.Controls
 				foreach (var (handler, _) in _changeHandlers.ToList())
 					handler(this, e);
 			}
+			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources == null)
 				return;
 			if (_bindableResources == null)
@@ -946,18 +1035,6 @@ namespace Microsoft.Maui.Controls
 			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
 		}
 
-		/// <summary>
-		/// Called when resources change, using keys only to avoid resolving lazy resources.
-		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
-		/// </summary>
-		internal void OnResourcesChangedKeys(IEnumerable<string> keys)
-		{
-			if (keys == null || (_changeHandlers == null && _dynamicResources == null))
-				return;
-
-			OnResourcesChangedKeys(keys, _resourceKeyResolver ??= ResolveResourceKey);
-		}
-
 		Func<string, object> _resourceKeyResolver;
 
 		object ResolveResourceKey(string key)
@@ -982,6 +1059,8 @@ namespace Microsoft.Maui.Controls
 			if (_changeHandlers?.Count > 0)
 				InvokeResourcesChangedHandlers(new ResourcesChangedEventArgs(keys, resolver, isRemoval));
 
+			AppThemeSetterValues?.OnResourcesChanged(keys, resolver, isRemoval);
+
 			if (_dynamicResources == null)
 				return;
 
@@ -991,9 +1070,6 @@ namespace Microsoft.Maui.Controls
 					NotifyVisualStateChangedListeners(keys, resolver, isRemoval: true);
 				return;
 			}
-
-			if (_bindableResources == null)
-				_bindableResources = new List<BindableObject>();
 
 			var dynamicResourceKeys = GetDynamicResourceKeyFilter();
 			if (keys is HashSet<string> keySet)
@@ -1145,6 +1221,7 @@ namespace Microsoft.Maui.Controls
 			var bindableObject = value as BindableObject;
 			if (bindableObject != null && (bindableObject as Element)?.Parent == null)
 			{
+				_bindableResources ??= new List<BindableObject>();
 				if (!_bindableResources.Contains(bindableObject))
 					_bindableResources.Add(bindableObject);
 				SetInheritedBindingContext(bindableObject, BindingContext);
@@ -1236,6 +1313,8 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
 		}
 
+		uint _dynamicResourceRegistrationVersion;
+
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
 			base.OnSetDynamicResource(property, key, specificity);
@@ -1243,6 +1322,7 @@ namespace Microsoft.Maui.Controls
 				specificities = new SetterSpecificityList<string>(2);
 			specificities[specificity] = key;
 			DynamicResources[property] = specificities;
+			_dynamicResourceRegistrationVersion++;
 			_dynamicResourceKeys?.Add(key);
 
 			object value;
@@ -1478,10 +1558,18 @@ namespace Microsoft.Maui.Controls
 			if (oldParent == newParent)
 				return;
 
+			var parentChanging = ParentChanging;
+			if (parentChanging is null && !MayOverrideOnParentChanging())
+				return;
+
 			var args = new ParentChangingEventArgs(oldParent, newParent);
-			ParentChanging?.Invoke(this, args);
+			parentChanging?.Invoke(this, args);
 			OnParentChanging(args);
 		}
+
+		// No type in this assembly overrides OnParentChanging (ParentLifeCycleTests guards this), so its
+		// event args are only needed for subscribers or for types declared elsewhere.
+		bool MayOverrideOnParentChanging() => GetType().Assembly != typeof(Element).Assembly;
 
 		IElementHandler _handler;
 		EffectsFactory _effectsFactory;
