@@ -204,6 +204,7 @@
     <PropertyGroup Condition="'$(WindowsPackageType)' != 'None'">
       <_MauiWindowsArtifactIntermediateDirComparable Condition="'$(IntermediateOutputPath)' != ''">$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)'))).ToLowerInvariant())</_MauiWindowsArtifactIntermediateDirComparable>
       <_MauiWindowsArtifactUploadDirComparable Condition="'$(AppxUploadPackageDir)' != ''">$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(AppxUploadPackageDir)'))).ToLowerInvariant())</_MauiWindowsArtifactUploadDirComparable>
+      <_MauiWindowsArtifactDependencyDirComparable Condition="'$(AppxPackageTestDir)' != ''">$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(AppxPackageTestDir)', 'Dependencies'))))).ToLowerInvariant())</_MauiWindowsArtifactDependencyDirComparable>
     </PropertyGroup>
 
     <!--
@@ -223,8 +224,7 @@
           Condition="'%(_IsFinal)' == 'true'
             and ((('$(_MauiWindowsArtifactIntermediateDirComparable)' != '' and $([System.String]::Copy('%(_Comparable)').StartsWith('$(_MauiWindowsArtifactIntermediateDirComparable)')))
               or ('$(_MauiWindowsArtifactUploadDirComparable)' != '' and $([System.String]::Copy('%(_Comparable)').StartsWith('$(_MauiWindowsArtifactUploadDirComparable)')))
-              or $([System.String]::Copy('%(_Comparable)').Contains('\dependencies\'))
-              or $([System.String]::Copy('%(_Comparable)').Contains('/dependencies/'))))">
+              or ('$(_MauiWindowsArtifactDependencyDirComparable)' != '' and $([System.String]::Copy('%(_Comparable)').StartsWith('$(_MauiWindowsArtifactDependencyDirComparable)')))))">
         <_IsFinal>false</_IsFinal>
       </_MauiWindowsArtifactReportedOutput>
 

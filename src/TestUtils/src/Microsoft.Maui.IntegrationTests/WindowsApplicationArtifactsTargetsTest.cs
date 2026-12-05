@@ -26,7 +26,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 	public void PackagedBuildReportsOnlyFinalPackages()
 	{
 		SetTestIdentifier(nameof(PackagedBuildReportsOnlyFinalPackages));
-		var packageDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "AppPackages")).FullName;
+		var packageDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "Dependencies", "AppPackages")).FullName;
 		var packageTestDir = Directory.CreateDirectory(Path.Combine(packageDir, "ArtifactApp_2.3.4.5_x64_Test")).FullName;
 		var targetDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "bin", "Debug", "net11.0-windows")).FullName;
 		var uploadDir = Directory.CreateDirectory(Path.Combine(targetDir, "Upload")).FullName;
