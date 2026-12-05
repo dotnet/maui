@@ -71,7 +71,7 @@ static class TargetTypedBinding
 		}
 
 		var compilation = semanticModel.Compilation;
-		if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, t).Symbol is not IFieldSymbol { IsStatic: true } property
+		if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, t).Symbol is not IFieldSymbol { IsStatic: true, IsReadOnly: true } property
 			|| GetTargetPropertyType(property, compilation, t) is not var (targetType, source)
 			|| !compilation.IsSymbolAccessibleWithin(targetType, compilation.Assembly))
 			return null;
