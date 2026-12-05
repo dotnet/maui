@@ -27,6 +27,8 @@ internal struct CompiledBindingMarkup
 		_path = path;
 		_bindingExtension = bindingExtension;
 		ReferencedBindingContextType = null;
+		IsParentContextBinding = false;
+		IsSourceSelfPath = false;
 		InlinedValues = null;
 	}
 
@@ -43,6 +45,7 @@ internal struct CompiledBindingMarkup
 		("ConverterParameter", "converterParameter", "global::System.Object?"),
 		("ConverterCulture", "converterCulture", "global::System.Globalization.CultureInfo?"),
 		("StringFormat", "stringFormat", "global::System.String?"),
+		("UpdateSourceEventName", "updateSourceEventName", "global::System.String?"),
 		("Source", "bindingSource", "global::System.Object?"),
 		("FallbackValue", "fallbackValue", "global::System.Object?"),
 		("TargetNullValue", "targetNullValue", "global::System.Object?"),
@@ -71,6 +74,7 @@ internal struct CompiledBindingMarkup
 				"ConverterParameter" => flags.HasFlag(BindingPropertyFlags.ConverterParameter),
 				"ConverterCulture" => hasConverterCulture,
 				"StringFormat" => flags.HasFlag(BindingPropertyFlags.StringFormat),
+				"UpdateSourceEventName" => !isTemplateBinding && _node.HasProperty("UpdateSourceEventName"),
 				"Source" => !isTemplateBinding && flags.HasFlag(BindingPropertyFlags.Source),
 				"FallbackValue" => !isTemplateBinding && flags.HasFlag(BindingPropertyFlags.FallbackValue),
 				"TargetNullValue" => !isTemplateBinding && flags.HasFlag(BindingPropertyFlags.TargetNullValue),
@@ -82,10 +86,14 @@ internal struct CompiledBindingMarkup
 	}
 
 	/// <summary>
-	/// The x:DataType of the element referenced by <c>Source={x:Reference}</c>, if known. When set, a leading
-	/// <c>BindingContext</c> path part is followed by a cast to this type so the rest of the path can be compiled.
+	/// The x:DataType of the element referenced by <c>Source={x:Reference}</c> or captured by ParentContext.
+	/// When set, a leading <c>BindingContext</c> path part is followed by a cast to this type.
 	/// </summary>
 	public ITypeSymbol? ReferencedBindingContextType { get; set; }
+
+	public bool IsParentContextBinding { get; set; }
+
+	public bool IsSourceSelfPath { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -248,7 +256,10 @@ internal struct CompiledBindingMarkup
 		propertyNotFoundDiagnostic = null;
 
 		string? bindBack = null;
-		if (!isTemplateBinding && !TryGetBindBack(sourceType, out bindBack))
+		var bindBackSourceType = IsParentContextBinding && ReferencedBindingContextType is { } parentContextType
+			? parentContextType
+			: sourceType;
+		if (!isTemplateBinding && !TryGetBindBack(bindBackSourceType, out bindBack))
 			return false;
 
 		if (!TryParsePath(
@@ -310,6 +321,7 @@ internal struct CompiledBindingMarkup
 		if (_node.HasProperty("TargetNullValue"))
 			propertyFlags |= BindingPropertyFlags.TargetNullValue;
 		var hasConverterCulture = !isTemplateBinding && _node.HasProperty("ConverterCulture");
+		var hasUpdateSourceEventName = IsParentContextBinding && !isTemplateBinding && _node.HasProperty("UpdateSourceEventName");
 
 		//Generate the complete inline binding creation method
 		using var stringWriter = new StringWriter();
@@ -368,6 +380,13 @@ internal struct CompiledBindingMarkup
 				ReportIfSourceNotWritable(binding, sourceType, mode: null);
 		}
 
+		// The lowered BindingContext path observes the owner, but "." must not replace its context.
+		if (IsSourceSelfPath && bindBack is null)
+		{
+			generateSetter = false;
+			generateShouldUseSetter = false;
+		}
+
 		code.Write($"global::System.Action<{binding.SourceType}, {binding.PropertyType}>? setter = ");
 		if (generateSetter)
 		{
@@ -382,7 +401,22 @@ internal struct CompiledBindingMarkup
 
 			if (bindBack is not null)
 			{
-				code.WriteLine($"static (source, value) => source.{bindBack}(value);");
+				if (IsParentContextBinding)
+				{
+					code.WriteLine("static (source, value) =>");
+					code.WriteLine("{");
+					code.Indent++;
+					code.WriteLine($"if (source.BindingContext is {bindBackSourceType.ToFQDisplayString()} parentContext)");
+					code.Indent++;
+					code.WriteLine($"parentContext.{bindBack}(value);");
+					code.Indent--;
+					code.Indent--;
+					code.WriteLine("};");
+				}
+				else
+				{
+					code.WriteLine($"static (source, value) => source.{bindBack}(value);");
+				}
 			}
 			else if (binding.SetterOptions.IsWritable)
 			{
@@ -415,7 +449,10 @@ internal struct CompiledBindingMarkup
 		code.WriteLine($"return new global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>(");
 		code.Indent++;
 		var targetNullValueExpression = isTemplateBinding || !propertyFlags.HasFlag(BindingPropertyFlags.TargetNullValue) ? null : Access("TargetNullValue");
-		code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
+		if (IsParentContextBinding)
+			AppendParentContextGetter(code, binding);
+		else
+			code.WriteLine($"getter: source => ({GenerateGetterExpression(binding, sourceVariableName: "source", targetNullValueExpression)}, true),");
 		code.WriteLine("setter,");
 		if (isOneTime)
 		{
@@ -431,7 +468,7 @@ internal struct CompiledBindingMarkup
 		code.Indent--;
 
 		// Object initializer if any properties are set
-		if (propertyFlags != BindingPropertyFlags.None || hasConverterCulture)
+		if (propertyFlags != BindingPropertyFlags.None || hasConverterCulture || hasUpdateSourceEventName)
 		{
 			code.WriteLine();
 			code.WriteLine("{");
@@ -447,6 +484,8 @@ internal struct CompiledBindingMarkup
 				code.WriteLine($"ConverterCulture = {Access("ConverterCulture")},");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.StringFormat))
 				code.WriteLine($"StringFormat = {Access("StringFormat")},");
+			if (hasUpdateSourceEventName)
+				code.WriteLine($"UpdateSourceEventName = {Access("UpdateSourceEventName")},");
 			if (propertyFlags.HasFlag(BindingPropertyFlags.Source))
 			{
 				if (isTemplateBinding)
@@ -514,6 +553,54 @@ internal struct CompiledBindingMarkup
 		return true;
 	}
 
+	void AppendParentContextGetter(IndentedTextWriter code, BindingInvocationDescription binding)
+	{
+		code.WriteLine("getter: static source =>");
+		code.WriteLine("{");
+		code.Indent++;
+
+		var expression = "source";
+		var nextVariable = 0;
+		var previousWasCast = false;
+
+		void RequireValue(string pattern)
+		{
+			var variable = $"__path{nextVariable++}";
+			code.WriteLine($"if ({expression} is not {pattern} {variable})");
+			code.Indent++;
+			code.WriteLine("return (default!, false);");
+			code.Indent--;
+			expression = variable;
+		}
+
+		foreach (var part in binding.Path)
+		{
+			if (part is Cast cast)
+			{
+				RequireValue(cast.TargetType.GlobalName);
+				previousWasCast = true;
+			}
+			else
+			{
+				var access = part;
+				if (part is ConditionalAccess conditional)
+				{
+					if (!previousWasCast)
+						RequireValue("{ }");
+					access = conditional.Part;
+				}
+				expression = AccessExpressionBuilder.ExtendExpression(expression, access);
+				previousWasCast = false;
+			}
+		}
+
+		if (IsSourceSelfPath)
+			RequireValue(ReferencedBindingContextType!.CreateTypeDescription(enabledNullable: true).GlobalName);
+		code.WriteLine($"return ({expression}, true);");
+		code.Indent--;
+		code.WriteLine("},");
+	}
+
 	bool TryParsePath(
 		ITypeSymbol sourceType,
 		out ITypeSymbol? propertyType,
@@ -576,7 +663,12 @@ internal struct CompiledBindingMarkup
 				}
 				else
 				{
-					parsedMethod = ParseMethodWithArguments(p, sourceType, previousPartType, out resultType);
+					var argumentSourceType = IsParentContextBinding && ReferencedBindingContextType is { } parentType
+						? parentType
+						: sourceType;
+					parsedMethod = ParseMethodWithArguments(p, argumentSourceType, previousPartType, out resultType);
+					if (parsedMethod is not null && IsParentContextBinding)
+						parsedMethod = PrefixParentContextArguments(parsedMethod, bindingPathParts.Take(2).ToArray());
 				}
 				if (parsedMethod is null || resultType is null)
 				{
@@ -990,6 +1082,32 @@ internal struct CompiledBindingMarkup
 
 		resultType = method.ReturnType;
 		return parsed.Value;
+	}
+
+	static MethodCall PrefixParentContextArguments(MethodCall method, IReadOnlyList<IPathPart> prefix)
+	{
+		if (method.Arguments.Length == 0)
+			return method;
+
+		var arguments = method.Arguments.Select(argument =>
+		{
+			if (argument.Constant is not null)
+				return argument;
+
+			var path = argument.Path.Select(RewriteNestedMethod).ToArray();
+			if (path.Length > 0 && path[0] is MemberAccess or IndexAccess or MethodCall)
+				path[0] = new ConditionalAccess(path[0]);
+			return argument with { Path = new EquatableArray<IPathPart>(prefix.Concat(path).ToArray()) };
+		}).ToArray();
+
+		return method with { Arguments = new EquatableArray<MethodArgument>(arguments) };
+
+		IPathPart RewriteNestedMethod(IPathPart part) => part switch
+		{
+			MethodCall nested => PrefixParentContextArguments(nested, prefix),
+			ConditionalAccess { Part: MethodCall nested } => new ConditionalAccess(PrefixParentContextArguments(nested, prefix)),
+			_ => part,
+		};
 	}
 
 	// Parameterless non-generic calls do not need a semantic probe.
