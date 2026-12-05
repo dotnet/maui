@@ -13,12 +13,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		internal sealed class Item : INotifyPropertyChanged
 		{
 			int _count = 5;
+			double _size = 2.5;
 			Color _tint = Colors.Red;
 
 			public int Count
 			{
 				get => _count;
 				set { _count = value; OnPropertyChanged(); }
+			}
+
+			public double Size
+			{
+				get => _size;
+				set { _size = value; OnPropertyChanged(); }
 			}
 
 			public Color Tint
@@ -35,12 +42,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		internal sealed class Target : BindableObject
 		{
 			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Target), -1d);
+			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Target), -1d, BindingMode.TwoWay);
 
 			public double Level => (double)GetValue(LevelProperty);
+			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 		}
 
 		static BindingBase AppliedBinding(BindableObject target, BindableProperty property)
 			=> target.GetContext(property).Bindings.GetValue();
+
+		// The bindings that the interceptors created before: of the type of the getter, converted by the runtime.
+		static TypedBinding<Item, int> CountBinding()
+			=> new(static i => (i.Count, true), static (i, v) => i.Count = v, 1, static (Item source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Item.Count)));
+
+		static TypedBinding<Item, double> SizeBinding()
+			=> new(static i => (i.Size, true), static (i, v) => i.Size = v, 1, static (Item source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Item.Size)));
 
 		[Fact]
 		public void NumberIsConvertedToTheTypeOfTheProperty()
@@ -95,21 +111,85 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(border.Stroke);
 		}
 
+		[Theory]
+		[InlineData(7.6)]
+		[InlineData(7.5)]
+		[InlineData(8.5)]
+		[InlineData(-0.5)]
+		[InlineData(double.NaN)]
+		[InlineData(1e20)]
+		public void NumberOfTheTargetIsConvertedBackAsBefore(double targetValue)
+		{
+			var item = new Item();
+			var target = new Target { BindingContext = item };
+			target.SetBinding(Target.ValueProperty, static (Item i) => i.Count);
+			var expectedItem = new Item();
+			var expectedTarget = new Target { BindingContext = expectedItem };
+			expectedTarget.SetBinding(Target.ValueProperty, CountBinding());
+
+			Assert.IsType<TypedBinding<Item, double>>(AppliedBinding(target, Target.ValueProperty));
+			target.Value = targetValue;
+			expectedTarget.Value = targetValue;
+			Assert.Equal(expectedItem.Count, item.Count);
+			Assert.Equal(expectedTarget.Value, target.Value);
+		}
+
+		[Theory]
+		[InlineData("8")]
+		[InlineData(" 12 ")]
+		[InlineData("abc")]
+		[InlineData("")]
+		[InlineData(null)]
+		[InlineData("99999999999")]
+		[InlineData("1.5")]
+		public void TextIsParsedBackToAnIntegerAsBefore(string text)
+		{
+			var item = new Item();
+			var entry = new Entry { BindingContext = item };
+			entry.SetBinding(Entry.TextProperty, static (Item i) => i.Count);
+			var expectedItem = new Item();
+			var expectedEntry = new Entry { BindingContext = expectedItem };
+			expectedEntry.SetBinding(Entry.TextProperty, CountBinding());
+
+			Assert.IsType<TypedBinding<Item, string>>(AppliedBinding(entry, Entry.TextProperty));
+			entry.Text = text;
+			expectedEntry.Text = text;
+			Assert.Equal(expectedItem.Count, item.Count);
+			Assert.Equal(expectedEntry.Text, entry.Text);
+		}
+
+		[Theory]
+		[InlineData("3.25")]
+		[InlineData("1.")]
+		[InlineData("-0")]
+		[InlineData("-0.0")]
+		[InlineData("-0.5")]
+		[InlineData("abc")]
+		[InlineData("")]
+		public void TextIsParsedBackToADoubleAsBefore(string text)
+		{
+			var item = new Item();
+			var entry = new Entry { BindingContext = item };
+			entry.SetBinding(Entry.TextProperty, static (Item i) => i.Size);
+			var expectedItem = new Item();
+			var expectedEntry = new Entry { BindingContext = expectedItem };
+			expectedEntry.SetBinding(Entry.TextProperty, SizeBinding());
+
+			Assert.IsType<TypedBinding<Item, string>>(AppliedBinding(entry, Entry.TextProperty));
+			entry.Text = text;
+			expectedEntry.Text = text;
+			Assert.Equal(expectedItem.Size, item.Size);
+			Assert.Equal(expectedEntry.Text, entry.Text);
+		}
+
 		[Fact]
 		public void CallsThatNeedTheRuntimeKeepTheBindingOfTheTypeOfTheGetter()
 		{
 			var label = new Label { BindingContext = new Item() };
 			label.SetBinding(Label.TextProperty, static (Item i) => i.Count, stringFormat: "#{0}");
-			var entry = new Entry { BindingContext = new Item() };
-			entry.SetBinding(Entry.TextProperty, static (Item i) => i.Count);
 
 			Assert.IsType<TypedBinding<Item, int>>(AppliedBinding(label, Label.TextProperty));
 			Assert.Equal("#5", label.Text);
-
-			// Entry.Text is TwoWay: the runtime parses the text back to the int.
-			Assert.IsType<TypedBinding<Item, int>>(AppliedBinding(entry, Entry.TextProperty));
-			entry.Text = "8";
-			Assert.Equal(8, ((Item)entry.BindingContext).Count);
 		}
 	}
 }
