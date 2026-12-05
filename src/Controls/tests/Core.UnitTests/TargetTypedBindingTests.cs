@@ -24,6 +24,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public long LargeCount => 9007199254740993L;
 			public decimal Price { get; set; } = 5m;
 			public HiddenToken Hidden { get; } = new();
+			public IPlatformToken PlatformValue { get; } = new PlatformToken { Default = "caption" };
+			public WrappedToken WrappedValue { get; } = new();
+			public TokenBase BaseValue => WrappedValue;
 			public ThrowingToken Token
 			{
 				get => _token;
@@ -63,11 +66,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public override string ToString() => throws ? throw new InvalidOperationException("Cannot format token") : "initial";
 		}
 
+		internal interface IPlatformToken { }
+
+		internal sealed class PlatformToken : OnPlatform<string>, IPlatformToken { }
+
+		internal class TokenBase { }
+
+		internal sealed class WrappedToken : TokenBase, IWrappedValue
+		{
+			object IWrappedValue.Value => "base caption";
+			Type IWrappedValue.ValueType => typeof(string);
+		}
+
 		internal sealed class Target : BindableObject
 		{
 			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Target), -1d);
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Target), -1d, BindingMode.TwoWay);
 			public static readonly BindableProperty ReassignedProperty = BindableProperty.Create("Reassigned", typeof(double), typeof(Target), -1d);
+			public static readonly BindableProperty ObjectProperty = BindableProperty.Create("Object", typeof(object), typeof(Target));
 
 			static Target() => ReassignedProperty = BindableProperty.Create("Reassigned", typeof(long), typeof(Target), -1L);
 
@@ -114,6 +130,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.IsType<TypedBinding<Item, long>>(AppliedBinding(target, Target.ReassignedProperty));
 			Assert.Equal(item.LargeCount, Assert.IsType<long>(target.GetValue(Target.ReassignedProperty)));
+		}
+
+		[Fact]
+		public void InterfaceTypedWrapperIsUnwrappedByTheRuntime()
+		{
+			var target = new Target { BindingContext = new Item() };
+			target.SetBinding(Target.ObjectProperty, static (Item i) => i.PlatformValue, BindingMode.OneWay);
+
+			Assert.Equal("caption", target.GetValue(Target.ObjectProperty));
+		}
+
+		[Fact]
+		public void SealedWrapperIsUnwrappedByTheRuntime()
+		{
+			var target = new Target { BindingContext = new Item() };
+			target.SetBinding(Target.ObjectProperty, static (Item i) => i.WrappedValue, BindingMode.OneWay);
+
+			Assert.Equal("base caption", target.GetValue(Target.ObjectProperty));
+		}
+
+		[Fact]
+		public void BaseTypedWrapperIsUnwrappedByTheRuntime()
+		{
+			var target = new Target { BindingContext = new Item() };
+			target.SetBinding(Target.ObjectProperty, static (Item i) => i.BaseValue, BindingMode.OneWay);
+
+			Assert.Equal("base caption", target.GetValue(Target.ObjectProperty));
 		}
 
 		[Fact]

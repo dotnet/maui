@@ -134,7 +134,10 @@ public static class TargetTypeConversion
 		if (conversion.IsIdentity)
 			return Kind.None;
 		if (IsReferenceOrBoxing(conversion, fromType, toType))
-			return Kind.Upcast;
+		{
+			// A nonsealed reference type can hide a runtime subtype that needs to be unwrapped.
+			return fromType.IsValueType || fromType.IsSealed ? Kind.Upcast : Kind.None;
+		}
 
 		// The runtime doesn't convert reference values to value types with an operator: a null couldn't be stored.
 		if (!fromType.IsValueType && toType.IsValueType)
@@ -237,15 +240,7 @@ public static class TargetTypeConversion
 		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
 
 	static bool IsWrappedValue(ITypeSymbol type)
-	{
-		for (var t = type as INamedTypeSymbol; t is not null; t = t.BaseType)
-		{
-			var definition = t.OriginalDefinition.ToFQName();
-			if (definition is "global::Microsoft.Maui.Controls.OnPlatform<T>" or "global::Microsoft.Maui.Controls.OnIdiom<T>")
-				return true;
-		}
-		return false;
-	}
+		=> type.AllInterfaces.Any(static i => i.ToFQName() == "global::Microsoft.Maui.Controls.IWrappedValue");
 
 	static string ToFQName(this ISymbol symbol) => symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 }

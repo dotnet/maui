@@ -195,16 +195,12 @@ public class TargetTypedBindingGenerationTests
 		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
 	}
 
-	[Theory]
-	// An upcast: the runtime converts any value of the target back with Convert.ChangeType.
-	[InlineData("target.SetBinding(Border.StrokeProperty, static (Vm vm) => vm.Fill)", "global::Microsoft.Maui.Controls.Brush")]
-	// The runtime parses text to a decimal with rules of its own.
-	[InlineData("target.SetBinding(Label.TextProperty, static (Vm vm) => vm.Price)", "string")]
-	public void BindingThatCantConvertBackIsCreatedWhenItDoesntUpdateTheSource(string call, string targetType)
+	[Fact]
+	public void BindingThatCantConvertBackIsCreatedWhenItDoesntUpdateTheSource()
 	{
-		var generated = Generate(call);
+		var generated = Generate("target.SetBinding(Label.TextProperty, static (Vm vm) => vm.Price)");
 
-		Assert.Contains($"if (bindableProperty.ReturnType == typeof({targetType}) && !ShouldUseSetter(mode, bindableProperty))", generated, StringComparison.Ordinal);
+		Assert.Contains("if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))", generated, StringComparison.Ordinal);
 		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("targetTypedSetter", generated, StringComparison.Ordinal);
 	}
@@ -237,6 +233,8 @@ public class TargetTypedBindingGenerationTests
 	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.MaybeCount)")]
 	// An implicit operator other than Color to Brush: a trimmed app uses type converters instead.
 	[InlineData("target.SetBinding(View.MarginProperty, static (Vm vm) => vm.Size)")]
+	// An upcast from a nonsealed type cannot rule out a wrapper at runtime.
+	[InlineData("target.SetBinding(Border.StrokeProperty, static (Vm vm) => vm.Fill)")]
 	public void CallsThatNeedTheRuntimeKeepTheBindingOfTheTypeOfTheGetter(string call)
 	{
 		var generated = Generate(call);
