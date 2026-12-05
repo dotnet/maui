@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
@@ -407,8 +408,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CancelButtonVisibilityUsesNativeTextWhenItDiffersFromVirtualText()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CancelButtonVisibilityUsesNativeTextWhenItDiffersFromVirtualText(bool remapImmediately)
 		{
 			var searchBar = new SearchBarVisibilityStub { Text = "virtual", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
 			await AttachAndRun(searchBar, async handler =>
@@ -421,12 +424,55 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
 
 				platformView.Text = string.Empty;
-				await AssertEventually(() => !deleteButton.IsEnabled);
+				await VerifyVisibility(false);
 				Assert.Equal("virtual", searchBar.Text);
 
 				platformView.Text = "native";
-				await AssertEventually(() => deleteButton.IsEnabled);
+				await VerifyVisibility(true);
 				Assert.Equal("virtual", searchBar.Text);
+
+				async Task VerifyVisibility(bool enabled)
+				{
+					if (remapImmediately)
+					{
+						handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+						Assert.Equal(enabled, deleteButton.IsEnabled);
+					}
+					else
+					{
+						await AssertEventually(() => enabled == deleteButton.IsEnabled);
+					}
+				}
+			});
+		}
+
+		[Fact]
+		public async Task NeverVisibilityDoesNotReadBackTheNativeQueryDuringTextMapping()
+		{
+			var query = new string('a', 8192);
+			var searchBar = new SearchBarVisibilityStub { Text = query, ClearButtonVisibility = ClearButtonVisibility.Never };
+
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				Assert.Equal(query, platform.Text);
+
+				const int iterations = 20;
+				static long Measure(Action action, int iterations)
+				{
+					action();
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < iterations; i++)
+						action();
+					return GC.GetAllocatedBytesForCurrentThread() - before;
+				}
+
+				long direct = Measure(() => platform.Text = query, iterations);
+				long mapped = Measure(() => handler.UpdateValue(nameof(ISearchBar.Text)), iterations);
+				// Allow fixed mapper/WinUI overhead, but not a managed copy of the query per update.
+				Assert.True(mapped - direct < iterations * query.Length,
+					$"Text mapping allocated {mapped} bytes versus {direct} for native writes.");
 			});
 		}
 
