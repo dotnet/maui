@@ -2184,22 +2184,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(0)]
-		[InlineData(-1)]
-		public void ExplicitIndexSetDuringRebindingSupersedesDeferredIndex(int manualIndex)
+		[InlineData(0, 2, 2)]
+		[InlineData(-1, 2, -1)]
+		[InlineData(0, 1, 0)]
+		[InlineData(-1, 1, -1)]
+		public void ExplicitIndexSetDuringRebindingSupersedesBoundIndex(int manualIndex, int requestedIndex, int expectedSourceIndex)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
-			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "X" }, selectedIndex: 0) { Caption = "First" };
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
 					picker.SelectedIndex = manualIndex;
 			};
 
-			var next = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: 2) { Caption = "Second" };
+			var next = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: requestedIndex) { Caption = "Second" };
 			picker.BindingContext = next;
 
 			Assert.Equal(manualIndex, picker.SelectedIndex);
