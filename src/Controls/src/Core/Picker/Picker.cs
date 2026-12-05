@@ -276,7 +276,7 @@ namespace Microsoft.Maui.Controls
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
-			bool WasPending)? _indexRequest;
+			bool WasPending, bool AppliedImmediately)? _indexRequest;
 
 		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
@@ -292,9 +292,14 @@ namespace Microsoft.Maui.Controls
 			if (context is null || context.Bindings.Count == 0 || context.Bindings.GetSpecificity() != specificity)
 				return false;
 
+			// A OneWay index with no SelectedItem binding cannot write to the old context.
+			// Apply it in binding order; if the list changes, normalize against the new list as well.
+			bool empty = Items.Count == 0;
+			bool applyImmediately = !empty && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWay;
 			var index = (int)value;
-			_indexRequest = (index, attributes, privateAttributes, specificity, index >= 0 && Items.Count == 0);
-			return true;
+			_indexRequest = (index, attributes, privateAttributes, specificity, empty && index >= 0, applyImmediately);
+			return !applyImmediately;
 		}
 
 		string GetDisplayMember(object item)
@@ -629,7 +634,7 @@ namespace Microsoft.Maui.Controls
 				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
 					UpdateSelectedItem(-1);
 			}
-			else if (request is { } indexRequest)
+			else if (request is { } indexRequest && (!indexRequest.AppliedImmediately || itemsChanged))
 			{
 				var previousIndex = SelectedIndex;
 				var wasSuppressing = _suppressSelectedIndexChanged;
@@ -674,7 +679,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var picker = (Picker)bindable;
 
-			if (picker.ShouldDeferSelectionForBindingContext)
+			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true })
 				picker._selectedItemChangedWhileApplyingBindingContext = true;
 			else
 				picker.UpdateSelectedIndex(newValue);
