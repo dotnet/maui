@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Android.Views;
 using Android.Widget;
 using AMenu = Android.Views.IMenu;
@@ -91,7 +92,7 @@ namespace Microsoft.Maui.Platform
 			readonly ActionMode.ICallback? _inner;
 
 			Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>? _items;
-			Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>? _previousItems;
+			ConditionalWeakTable<AMenuItem, WeakReference<IMenuElement>>? _issuedItems;
 
 			// The items this callback added to the toolbar itself (sub menus go with their item). They're removed by
 			// identity: the app's callback may have replaced them with items that reuse their ids.
@@ -130,10 +131,10 @@ namespace Microsoft.Maui.Platform
 					return true;
 				}
 
-				// A queued click from the preceding layout can only activate its original element.
-				if (item is not null && _previousItems?.TryGetValue(item.ItemId, out var obsolete) == true && item.Equals(obsolete.Item))
+				// A retained native item can only activate its original, still-present element.
+				if (item is not null && _issuedItems?.TryGetValue(item, out var obsolete) == true)
 				{
-					if (_items is not null && obsolete.Element.TryGetTarget(out var original) && original.IsEnabled)
+					if (_items is not null && obsolete.TryGetTarget(out var original) && original.IsEnabled)
 					{
 						foreach (var current in _items.Values)
 						{
@@ -155,7 +156,7 @@ namespace Microsoft.Maui.Platform
 			public void OnDestroyActionMode(ActionMode? mode)
 			{
 				_items = null;
-				_previousItems = null;
+				_issuedItems = null;
 				_rootItems = null;
 				_inner?.OnDestroyActionMode(mode);
 			}
@@ -185,11 +186,33 @@ namespace Microsoft.Maui.Platform
 				var items = new Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>();
 				var flyouts = ContextFlyoutManager.CollectFlyouts(textView);
 
+				// Keep the IDs of surviving actions so clicks queued by the floating toolbar still reach them.
+				Dictionary<IMenuElement, Queue<int>>? reusableIds = null;
+				if (_items is not null)
+				{
+					foreach (var (id, owned) in _items)
+					{
+						if (!owned.Element.TryGetTarget(out var element))
+							continue;
+
+						reusableIds ??= new(ReferenceEqualityComparer.Instance);
+						if (!reusableIds.TryGetValue(element, out var ids))
+							reusableIds.Add(element, ids = new Queue<int>());
+						ids.Enqueue(id);
+					}
+				}
+
 				var writer = new ContextFlyoutManager.MenuWriter((menuItem, element) =>
-					items[menuItem.ItemId] = (menuItem, new WeakReference<IMenuElement>(element)))
+				{
+					var target = new WeakReference<IMenuElement>(element);
+					items[menuItem.ItemId] = (menuItem, target);
+					(_issuedItems ??= new()).Add(menuItem, target);
+				})
 				{
 					FirstGroupId = FirstGroupId,
 					FirstItemId = s_nextItemId,
+					ReuseItemId = element => reusableIds?.TryGetValue(element, out var ids) == true &&
+						ids.TryDequeue(out var id) ? id : null,
 				};
 
 				// The text's and the app's items are already there: the flyout items get ids they don't use
@@ -197,7 +220,6 @@ namespace Microsoft.Maui.Platform
 				writer.Write(menu, flyouts);
 				s_nextItemId = writer.NextItemId;
 
-				_previousItems = _items;
 				_items = items;
 				_rootItems = writer.RootItems;
 				return changed || items.Count > 0;

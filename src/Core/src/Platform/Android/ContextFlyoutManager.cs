@@ -795,6 +795,8 @@ namespace Microsoft.Maui.Platform
 
 			internal int NextItemId => _nextItemId;
 
+			internal Func<IMenuElement, int?>? ReuseItemId { get; init; }
+
 			/// <summary>The order of the items, which Android sorts menus by.</summary>
 			public int Order { get; init; } = AMenu.None;
 
@@ -858,8 +860,12 @@ namespace Microsoft.Maui.Platform
 				return groupId;
 			}
 
-			int NewItemId()
+			int GetItemId(IMenuElement element)
 			{
+				if (element is not IMenuFlyoutSubItem && ReuseItemId?.Invoke(element) is int reusedId &&
+					_usedItemIds?.Contains(reusedId) != true)
+					return reusedId;
+
 				var itemId = _nextItemId;
 				while (_usedItemIds?.Contains(itemId) == true)
 					itemId++;
@@ -881,7 +887,7 @@ namespace Microsoft.Maui.Platform
 						continue;
 					}
 
-					var itemId = NewItemId();
+					var itemId = GetItemId(item);
 					var title = item.Text ?? string.Empty;
 					AMenuItem? menuItem;
 

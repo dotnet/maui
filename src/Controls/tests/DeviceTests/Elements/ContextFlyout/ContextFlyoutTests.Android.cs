@@ -604,6 +604,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				// The flyouts are read again when the toolbar updates, without adding the items twice or removing the app's
 				Assert.True(callback.OnPrepareActionMode(null, menu));
+				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
 				Assert.True(callback.OnActionItemClicked(null, earlierCopy));
 				Assert.Equal(1, copyClicks);
@@ -646,6 +647,7 @@ namespace Microsoft.Maui.DeviceTests
 				var obsoleteItem = FindItem(menu, "A");
 
 				changingFlyout.Remove(a);
+				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "B", "Parent" }, GetTitles(menu));
 				Assert.True(callback.OnActionItemClicked(null, obsoleteItem));
