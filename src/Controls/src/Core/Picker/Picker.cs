@@ -616,7 +616,7 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = itemsChanged && (requestedIndex is null || requestedIndex == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
-			if (selectedItemChanged || (itemBinding is not null &&
+			if (selectedItemChanged || (SelectedItem is not null && itemBinding is not null &&
 				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource))
 			{
 				UpdateSelectedIndex(SelectedItem);
