@@ -49,6 +49,8 @@ on:
       env:
         # A maintainer's token that can push to fork PR branches and merges that bring in workflow changes.
         HAS_PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN != '' }}
+        # Updates a PR branch that is behind its base; GITHUB_TOKEN can't when the base changed workflow files.
+        PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
       with:
         script: |
           const LABEL = 's/autopilot-running';
@@ -322,8 +324,24 @@ on:
               '</details>',
             ].join('\n'));
           }
+          // Review and test on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          const MARK = '<!-- maui-expert-autopilot-updated -->';
+          const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
+            .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
+          if (['review', 'tests'].includes(stage) && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
+              (pr.head.repo?.full_name === pr.base.repo.full_name || pr.maintainer_can_modify)) {
+            const behind = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${head}` }).catch(() => null))?.data.behind_by;
+            for (const m of behind > 0 ? ['REBASE', 'MERGE'] : []) {
+              try {
+                await getOctokit(process.env.PUSH_TOKEN).graphql('mutation($id: ID!, $oid: GitObjectID!, $m: PullRequestBranchUpdateMethod!) { updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: $m }) { clientMutationId } }', { id: pr.node_id, oid: head, m });
+              } catch (e) { core.warning(`#${number}: ${m} onto ${pr.base.ref} failed: ${e.message}`); continue; }
+              await comment(`## MAUI Autopilot — Updated\n\n${m === 'REBASE' ? 'Rebased' : 'Merged'} the PR branch onto the latest \`${pr.base.ref}\` (${behind} commit(s) behind), so the review and tests run against it.\n\n${MARK}`);
+              stage = 'redispatch';
+              break;
+            }
+          }
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
-          else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
+          else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: source ? 'fixing' : 'reviewing', tests: 'testing', wait: 'testing' }[stage]);
 
           // gh-aw pushes plain commits to this repository's PR branches. publish_direct (maintainer token) pushes
           // fork PR fixes, conflict merges, and fixes on PRs already changing files outside src/ (gh-aw checks the

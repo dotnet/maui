@@ -164,6 +164,11 @@ How the fixes are published:
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
   commits on the PR head, and the `publish_direct` job pushes the commits to the contributor's branch with
   `AUTOPILOT_PUSH_TOKEN`. gh-aw can't push to contributor forks itself.
+- **Behind the base:** before an expert review or a test run, a PR branch that is behind its base (and has no
+  conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
+  `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
+  twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
+  maintainers can modify them.
 - **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
@@ -177,7 +182,8 @@ How the fixes are published:
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
 `public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
-show that maintainer as the pusher. Only `pre_activation` (to know whether it exists), `publish_direct` and the
+show that maintainer as the pusher. Only `pre_activation` (to know whether it exists, and to update a branch that
+is behind its base), `publish_direct` and the
 `safe_outputs` branch write of a follow-up or base-fix PR (after gh-aw's allowed-files and protected-files checks) use
 it; the PR is still opened with `GITHUB_TOKEN`, and the agent job never sees the token. Before pushing, `publish_direct` requires that threat detection reviewed the change the
 agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
