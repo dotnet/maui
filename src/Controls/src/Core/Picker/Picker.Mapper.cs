@@ -20,7 +20,8 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapItemsSource(IPickerHandler handler, IPicker view)
 		{
-			handler.UpdateValue(nameof(IPicker.Items));
+			if (view is not Picker { IsApplyingBindingContext: true, _itemsChangedWhileApplyingBindingContext: true })
+				handler.UpdateValue(nameof(IPicker.Items));
 		}
 	}
 }

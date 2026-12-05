@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using NSubstitute;
 using Xunit;
 
@@ -1379,7 +1380,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = previous;
 			Assert.Equal(2, picker.SelectedIndex);
 
-			var handler = AttachPickerReloadHandler(picker);
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
 
 			picker.BindingContext = next;
 
@@ -1391,9 +1392,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(next.Changes);
 		}
 
-		static IViewHandler AttachPickerReloadHandler(Picker picker)
+		static IViewHandler AttachPickerReloadHandler(Picker picker, bool mapItemsSource = false)
 		{
-			var handler = Substitute.For<IViewHandler>();
+			IViewHandler handler = mapItemsSource ? Substitute.For<PickerHandler>() : Substitute.For<IViewHandler>();
+			if (mapItemsSource)
+			{
+				Picker.RemapForControls();
+				handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ =>
+					PickerHandler.Mapper.UpdateProperty(handler, picker, nameof(Picker.ItemsSource)));
+			}
 			var pickerView = (IPicker)picker;
 			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
 			{
