@@ -1277,6 +1277,359 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "Android recycling retains parenting unless legacy child events are requested")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrolledOutItemViewsStayLogicalChildrenWhilePooled(bool keepParented)
+		{
+			SetupBuilder();
+
+			var itemViews = new List<Label>();
+			var bindings = 0;
+			var collectionView = CreateRecyclingCollectionView(itemViews, () => bindings++);
+			await CreateRecyclingHandler(collectionView, keepParented);
+			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
+			layout.Add(collectionView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
+
+				var initialItemViews = itemViews.Count;
+				var initialBindings = bindings;
+				var added = 0;
+				var removed = 0;
+				collectionView.ChildAdded += (_, _) => added++;
+				collectionView.ChildRemoved += (_, _) => removed++;
+
+				ScrollByHalfItems(recyclerView, 40);
+
+				// Holders were bound again, but only the views of new holders joined the logical tree
+				var newItemViews = itemViews.Count - initialItemViews;
+				Assert.True(bindings - initialBindings > newItemViews);
+				if (keepParented)
+				{
+					Assert.Equal(newItemViews, added);
+					Assert.Equal(0, removed);
+					Assert.All(itemViews, view => Assert.Same(collectionView, view.Parent));
+				}
+				else
+				{
+					Assert.True(removed > 0);
+					Assert.True(added > newItemViews);
+				}
+			});
+		}
+
+		[Fact(DisplayName = "Item views leave the logical tree when RecyclerView releases them from its pool")]
+		public async Task ItemViewsLeaveLogicalTreeWhenReleasedFromPool()
+		{
+			SetupBuilder();
+
+			var collectionView = CreateRecyclingCollectionView(new List<Label>());
+			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
+			layout.Add(collectionView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
+				var pool = recyclerView.GetRecycledViewPool();
+
+				// A full pool discards the holders it's given. Without a cache, every scrolled-out holder goes there.
+				pool.Clear();
+				pool.SetMaxRecycledViews(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem, 0);
+				recyclerView.SetItemViewCacheSize(0);
+				ScrollByHalfItems(recyclerView, 40);
+				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+
+				// Pooled holders keep their views parented until the pool releases them
+				pool.SetMaxRecycledViews(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem, 5);
+				layout.HeightRequest = 100;
+				await AssertEventually(() => recyclerView.ChildCount <= 3);
+				Assert.True(collectionView.LogicalChildrenInternal.Count > recyclerView.ChildCount);
+
+				pool.Clear();
+				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+			});
+		}
+
+		[Fact]
+		public Task ShrinkingPopulatedPoolReleasesItemViews() =>
+			WithPopulatedRecyclingPool((collectionView, _, recyclerView, pool, pooledViews) =>
+			{
+				pool.SetMaxRecycledViews(ItemViewType.TemplatedItem, 0);
+				Assert.Equal(0, pool.GetRecycledViewCount(ItemViewType.TemplatedItem));
+				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+				return Task.CompletedTask;
+			});
+
+		[Fact]
+		public Task ReplacingRecycledViewPoolRestoresLegacyItemLifecycle() =>
+			WithPopulatedRecyclingPool((collectionView, _, recyclerView, _, pooledViews) =>
+			{
+				var replacementPool = new RecyclerView.RecycledViewPool();
+				recyclerView.SetRecycledViewPool(replacementPool);
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+
+				var removed = 0;
+				collectionView.ChildRemoved += (_, _) => removed++;
+				ScrollByHalfItems(recyclerView, 5);
+				Assert.True(removed > 0);
+				replacementPool.SetMaxRecycledViews(ItemViewType.TemplatedItem, 0);
+				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+				return Task.CompletedTask;
+			});
+
+		[Fact]
+		public Task ClearingItemsSourceReleasesPooledItemViews() =>
+			WithPopulatedRecyclingPool(async (collectionView, data, recyclerView, _, pooledViews) =>
+			{
+				var adapter = recyclerView.GetAdapter();
+				data.Clear();
+				await AssertEventually(() => collectionView.LogicalChildrenInternal.Count == 0);
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RemovingLastItemReleasesPooledItemViews(bool withHeaderAndFooter) =>
+			WithPopulatedRecyclingPool(async (collectionView, data, recyclerView, pool, pooledViews) =>
+			{
+				var adapter = recyclerView.GetAdapter();
+				data.RemoveAt(0);
+				while (data.Count > 1)
+				{
+					data.RemoveAt(data.Count - 1);
+				}
+
+				Assert.All(pooledViews, view => Assert.Same(collectionView, view.Parent));
+
+				data.RemoveAt(0);
+
+				Assert.Equal(0, pool.GetRecycledViewCount(ItemViewType.TemplatedItem));
+				Assert.All(pooledViews, view => Assert.Null(view.Parent));
+				await AssertEventually(() => collectionView.LogicalChildrenInternal.All(view =>
+					withHeaderAndFooter && (Equals(view.BindingContext, collectionView.Header)
+						|| Equals(view.BindingContext, collectionView.Footer))));
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				Assert.Equal(withHeaderAndFooter ? 2 : 0, adapter.ItemCount);
+			}, withHeaderAndFooter);
+
+		async Task WithPopulatedRecyclingPool(
+			System.Func<CollectionView, ObservableCollection<string>, RecyclerView, RecyclerView.RecycledViewPool, Element[], Task> verify,
+			bool withHeaderAndFooter = false)
+		{
+			SetupBuilder();
+
+			var data = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(n => $"Item {n}"));
+			var collectionView = CreateRecyclingCollectionView(new List<Label>());
+			collectionView.ItemsSource = data;
+			if (withHeaderAndFooter)
+			{
+				collectionView.Header = "Header";
+				collectionView.HeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 50 });
+				collectionView.Footer = "Footer";
+				collectionView.FooterTemplate = new DataTemplate(() => new Label { HeightRequest = 50 });
+			}
+
+			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
+			layout.Add(collectionView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+				var pool = recyclerView.GetRecycledViewPool();
+				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
+				recyclerView.SetItemViewCacheSize(0);
+				layout.HeightRequest = 100;
+				await AssertEventually(() => recyclerView.ChildCount <= 3 && pool.GetRecycledViewCount(ItemViewType.TemplatedItem) > 0);
+				var pooledViews = collectionView.LogicalChildrenInternal.Except(GetAttachedItemViews(recyclerView)).ToArray();
+				Assert.NotEmpty(pooledViews);
+				Assert.True(recyclerView.IsAttachedToWindow);
+
+				await verify(collectionView, data, recyclerView, pool, pooledViews);
+			});
+		}
+
+		[Fact(DisplayName = "Detaching RecyclerView from the window keeps displayed and cached item views parented")]
+		public async Task DetachingFromWindowKeepsDisplayedAndCachedItemViewsParented()
+		{
+			SetupBuilder();
+
+			var collectionView = CreateRecyclingCollectionView(new List<Label>());
+			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
+			layout.Add(collectionView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
+
+				// RecyclerView caches the last holders scrolled out and shows them again without binding them
+				ScrollByHalfItems(recyclerView, 6);
+
+				// When it's detached, RecyclerView releases its children and the cached holders too
+				var parent = (global::Android.Views.ViewGroup)recyclerView.Parent;
+				var index = parent.IndexOfChild(recyclerView);
+				parent.RemoveViewAt(index);
+				Assert.False(recyclerView.IsAttachedToWindow);
+				AssertAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+
+				parent.AddView(recyclerView, index);
+				await AssertEventually(() => recyclerView.IsAttachedToWindow && !recyclerView.IsLayoutRequested);
+
+				for (var step = 0; step < 6; step++)
+				{
+					ScrollByHalfItems(recyclerView, -1);
+					AssertAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
+				}
+			});
+		}
+
+		[Fact(DisplayName = "The view of a removed item leaves the logical tree")]
+		public async Task RemovedItemViewLeavesLogicalTree()
+		{
+			SetupBuilder();
+
+			var data = new ObservableCollection<string>(Enumerable.Range(0, 20).Select(n => $"Item {n}"));
+			var collectionView = CreateRecyclingCollectionView(new List<Label>());
+			collectionView.ItemsSource = data;
+			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
+			layout.Add(collectionView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				await GetLaidOutRecyclerView(collectionView);
+				var removedView = collectionView.LogicalChildrenInternal.Single(child => Equals(child.BindingContext, data[0]));
+
+				data.RemoveAt(0);
+
+				await AssertEventually(() => removedView.Parent is null);
+			});
+		}
+
+		[Fact(DisplayName = "Binding a holder to a different template removes its old view from the logical tree")]
+		public async Task TemplateChangeRemovesOldViewFromLogicalTree()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				GroupHeaderTemplate = new GroupNameTemplateSelector
+				{
+					GroupA = new DataTemplate(() => new Label { HeightRequest = 30 }),
+					OtherGroups = new DataTemplate(() => new Label { HeightRequest = 40 }),
+				},
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 }),
+				ItemsSource = new[]
+				{
+					new NamedGroup("A") { "Item 1", "Item 2" },
+					new NamedGroup("B") { "Item 3", "Item 4" },
+				}
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				LayoutAndGetViewHolder(handler.PlatformView);
+				var adapter = handler.PlatformView.GetAdapter();
+				var holder = Assert.IsType<TemplatedItemViewHolder>(adapter.OnCreateViewHolder(handler.PlatformView, Microsoft.Maui.Controls.Handlers.Items.ItemViewType.GroupHeader));
+
+				adapter.OnBindViewHolder(holder, 0);
+				var groupAHeader = holder.View;
+				Assert.Same(collectionView, groupAHeader.Parent);
+
+				// Position 3 is the header of group B
+				adapter.OnBindViewHolder(holder, 3);
+				Assert.NotSame(groupAHeader, holder.View);
+				Assert.Null(groupAHeader.Parent);
+				Assert.Same(collectionView, holder.View.Parent);
+			});
+		}
+
+		[Fact(DisplayName = "A holder bound by another CollectionView moves its view to that CollectionView's logical children")]
+		public async Task HolderBoundByAnotherCollectionViewMovesItsView()
+		{
+			SetupBuilder();
+
+			var itemTemplate = new DataTemplate(() => new Label { HeightRequest = 30 });
+			var first = new CollectionView { ItemTemplate = itemTemplate, ItemsSource = new[] { "Item 1", "Item 2" } };
+			var second = new CollectionView { ItemTemplate = itemTemplate, ItemsSource = new[] { "Item 3", "Item 4" } };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var firstRecyclerView = CreateHandler<CollectionViewHandler>(first).PlatformView;
+				var secondRecyclerView = CreateHandler<CollectionViewHandler>(second).PlatformView;
+				var firstAdapter = firstRecyclerView.GetAdapter();
+				var holder = Assert.IsType<TemplatedItemViewHolder>(firstAdapter.OnCreateViewHolder(firstRecyclerView, Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem));
+
+				firstAdapter.OnBindViewHolder(holder, 0);
+				var view = holder.View;
+				Assert.Same(first, view.Parent);
+
+				// RecyclerViews that share a pool can bind each other's holders
+				secondRecyclerView.GetAdapter().OnBindViewHolder(holder, 0);
+
+				Assert.Same(view, holder.View);
+				Assert.Same(second, view.Parent);
+				Assert.DoesNotContain(view, first.LogicalChildrenInternal);
+			});
+		}
+
+		[Fact(DisplayName = "Pooled item views don't keep a removed CollectionView alive")]
+		public async Task PooledItemViewsDoNotLeak()
+		{
+			SetupBuilder();
+
+			var references = await CreateScrollAndRemoveCollectionViewAsync();
+
+			await AssertionExtensions.WaitForGC([.. references]);
+		}
+
+		// Keeps the CollectionView and its item views out of the test method's frame; see
+		// CreateAndTeardownCollectionViewWithItemsSourceAsync.
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		async Task<List<System.WeakReference>> CreateScrollAndRemoveCollectionViewAsync()
+		{
+			var references = new List<System.WeakReference>();
+			var itemViews = new List<Label>();
+			var collectionView = CreateRecyclingCollectionView(itemViews);
+			var layout = new Grid { HeightRequest = 300, WidthRequest = 300 };
+			layout.Add(collectionView);
+			var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(navPage, async _ =>
+			{
+				await navPage.PushAsync(new ContentPage { Content = layout });
+				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+
+				ScrollByHalfItems(recyclerView, 40);
+
+				// The views of pooled holders are still logical children of the CollectionView
+				Assert.True(recyclerView.GetRecycledViewPool().GetRecycledViewCount(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem) > 0);
+				Assert.All(itemViews, view => Assert.Same(collectionView, view.Parent));
+
+				references.Add(new(collectionView));
+				references.Add(new(collectionView.Handler));
+				references.Add(new(recyclerView));
+				foreach (var view in itemViews)
+				{
+					references.Add(new(view));
+					references.Add(new(view.Handler));
+				}
+
+				await navPage.PopAsync();
+			});
+
+			return references;
+		}
+
 		[Fact(DisplayName = "CollectionView header content update preserves adapter")]
 		public async Task HeaderContentUpdatePreservesAdapter()
 		{
@@ -1473,6 +1826,101 @@ namespace Microsoft.Maui.DeviceTests
 			var viewHolder = recyclerView.FindViewHolderForAdapterPosition(0);
 			Assert.NotNull(viewHolder);
 			return viewHolder!;
+		}
+
+		static CollectionView CreateRecyclingCollectionView(List<Label> itemViews, System.Action bound = null) =>
+			new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 100).Select(n => $"Item {n}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 50 };
+					label.SetBinding(Label.TextProperty, ".");
+					if (bound is not null)
+					{
+						label.BindingContextChanged += (_, _) => bound();
+					}
+
+					itemViews.Add(label);
+					return label;
+				})
+			};
+
+		Task CreateRecyclingHandler(CollectionView collectionView, bool keepParented) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				System.AppContext.SetSwitch(switchName, !keepParented);
+				try
+				{
+					CreateHandler<CollectionViewHandler>(collectionView);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+			});
+
+		static async Task<RecyclerView> GetLaidOutRecyclerView(CollectionView collectionView)
+		{
+			var recyclerView = Assert.IsType<CollectionViewHandler>(collectionView.Handler).PlatformView;
+			await AssertEventually(() => recyclerView.IsAttachedToWindow && recyclerView.ChildCount > 2);
+
+			// Let the initial layout passes settle
+			await WaitForIssue40308Frames(recyclerView);
+			return recyclerView;
+		}
+
+		// Scrolls by half an item (50) per step, so each step recycles and binds at most one holder
+		static void ScrollByHalfItems(RecyclerView recyclerView, int steps)
+		{
+			var step = (int)recyclerView.Context.ToPixels(25) * System.Math.Sign(steps);
+			for (var n = 0; n < System.Math.Abs(steps); n++)
+			{
+				recyclerView.ScrollBy(0, step);
+			}
+		}
+
+		static List<Element> GetAttachedItemViews(RecyclerView recyclerView)
+		{
+			var views = new List<Element>();
+			for (var n = 0; n < recyclerView.ChildCount; n++)
+			{
+				var holder = recyclerView.GetChildViewHolder(recyclerView.GetChildAt(n));
+				views.Add(Assert.IsType<TemplatedItemViewHolder>(holder).View);
+			}
+
+			return views;
+		}
+
+		static void AssertAttachedItemViewsAreLogicalChildren(CollectionView collectionView, RecyclerView recyclerView)
+		{
+			Assert.All(GetAttachedItemViews(recyclerView), view => Assert.Same(collectionView, view.Parent));
+		}
+
+		static void AssertOnlyAttachedItemViewsAreLogicalChildren(CollectionView collectionView, RecyclerView recyclerView)
+		{
+			var attached = GetAttachedItemViews(recyclerView);
+			Assert.Equal(attached.Count, collectionView.LogicalChildrenInternal.Count);
+			Assert.All(collectionView.LogicalChildrenInternal, child => Assert.Contains(child, attached));
+		}
+
+		class NamedGroup : List<string>
+		{
+			public NamedGroup(string name) => Name = name;
+
+			public string Name { get; }
+		}
+
+		class GroupNameTemplateSelector : DataTemplateSelector
+		{
+			public DataTemplate GroupA { get; set; }
+
+			public DataTemplate OtherGroups { get; set; }
+
+			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) =>
+				((NamedGroup)item).Name == "A" ? GroupA : OtherGroups;
 		}
 
 		Rect GetCollectionViewCellBounds(IView cellContent)
