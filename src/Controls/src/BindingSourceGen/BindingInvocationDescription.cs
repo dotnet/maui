@@ -16,7 +16,8 @@ public sealed record BindingInvocationDescription(
 	bool RequiresAllUnsafeGetters = false,
 	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy,
 	bool AcceptsUnsafeContextObligations = false,
-	bool HasBindBack = false);
+	bool HasBindBack = false,
+	TargetTypedBindingDescription? TargetTypedBinding = null);
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.

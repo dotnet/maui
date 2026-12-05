@@ -719,12 +719,19 @@ namespace Microsoft.Maui.Controls
 
 		void OnValueChanged(string key, object value)
 		{
+			// Resources are usually added before the dictionary is attached to anything;
+			// skip the key array and event args when nobody listens.
+			if (!_weakEventManager.HasSubscriptions(nameof(ValuesChanged)))
+				return;
+
 			OnKeysChanged(new[] { key });
 		}
 
 		void OnKeysChanged(IEnumerable<string> keys, bool isRemoval = false)
 		{
 			if (keys == null)
+				return;
+			if (!_weakEventManager.HasSubscriptions(isRemoval ? nameof(ValuesRemoved) : nameof(ValuesChanged)))
 				return;
 			var args = new ResourcesChangedEventArgs(keys, ResolveKey, isRemoval);
 			// Removal is only propagated internally for implicit styles.
