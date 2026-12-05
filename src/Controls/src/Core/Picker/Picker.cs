@@ -307,10 +307,8 @@ namespace Microsoft.Maui.Controls
 			// against a different context's items could write an incorrect value back.
 			int itemCount = Items.Count;
 			var indexMode = context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty);
-			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			var index = (int)value;
-			bool explicitItemsSource = itemsBinding is (Binding { Source: not (null or RelativeBindingSource) } or
-				TypedBindingBase { Source: not (null or RelativeBindingSource) });
+			bool explicitItemsSource = HasExplicitItemsSourceBinding;
 			bool applyImmediately = itemCount > 0 && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 				(indexMode == BindingMode.OneWay || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
@@ -331,6 +329,9 @@ namespace Microsoft.Maui.Controls
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 			return !applyImmediately;
 		}
+
+		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
+			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
 
 		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
 		{
@@ -780,17 +781,18 @@ namespace Microsoft.Maui.Controls
 		static void OnSelectedItemChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
-
+			var index = picker.GetIndexOfItem(newValue);
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
-				(picker._itemsChangedWhileApplyingBindingContext ||
-				 picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
-				 picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null))
+				(picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
+				 picker._itemsChangedWhileApplyingBindingContext ||
+				 (index == -1 && newValue is not null &&
+				  picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding)))
 			{
 				picker._selectedItemChangedWhileApplyingBindingContext = true;
 				picker._indexRequestedAfterItemChange = false;
 			}
 			else
-				picker.UpdateSelectedIndex(newValue);
+				picker.UpdateSelectedIndex(index);
 		}
 		void ClampSelectedIndex(int selectedIndex)
 		{
@@ -803,13 +805,15 @@ namespace Microsoft.Maui.Controls
 				UpdateSelectedItem(newIndex);
 		}
 
-		void UpdateSelectedIndex(object selectedItem)
+		int GetIndexOfItem(object item) => ItemsSource?.IndexOf(item) ?? Items.IndexOf(item);
+
+		void UpdateSelectedIndex(object selectedItem) => UpdateSelectedIndex(GetIndexOfItem(selectedItem));
+
+		void UpdateSelectedIndex(int index)
 		{
 			//FIXME use the specificity of the caller
 
 			ClearPendingSelectedIndex();
-
-			var index = ItemsSource != null ? ItemsSource.IndexOf(selectedItem) : Items.IndexOf(selectedItem);
 
 			// SelectedItem is usually updated from SelectedIndex, so they're already in sync. Setting SelectedIndex
 			// again is not only redundant: when SelectedIndex is being set (e.g. from a SelectedIndexChanged handler),
