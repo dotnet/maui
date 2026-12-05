@@ -1721,6 +1721,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
 		}
 
+		[Fact]
+		public void ChangingBindingContextKeepsBoundIndexPendingWhenOnlyIndexIsBound()
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0);
+			Assert.Equal("A", picker.SelectedItem);
+			var items = new ObservableCollection<string>();
+			var next = new PickerSelectionContext(items, selectedIndex: 2);
+
+			picker.BindingContext = next;
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.Equal(0, next.IndexWrites);
+			items.Add("B");
+			items.Add("C");
+			Assert.Equal(-1, picker.SelectedIndex);
+			items.Add("D");
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("D", picker.SelectedItem);
+			Assert.Equal(2, next.SelectedIndex);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
