@@ -327,6 +327,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 		SetTestIdentifier(buildFirst);
 		var targetDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "bin")).FullName;
 		var publishDir = Path.Combine(targetDir, "publish");
+		var externalArtifactPath = CreateFile(TestDirectory, "ExternalArtifact.zip");
 		_ = CreateFile(targetDir, "UnpackagedApp.exe");
 		var buildArtifactsFile = Path.Combine(TestDirectory, "build-application-artifacts.txt");
 		var publishArtifactsFile = Path.Combine(TestDirectory, "publish-application-artifacts.txt");
@@ -351,6 +352,10 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			    <ApplicationVersion>4</ApplicationVersion>
 			    <GetApplicationArtifactsDependsOn>ExtendCollectedArtifacts</GetApplicationArtifactsDependsOn>
 			  </PropertyGroup>
+			  <ItemGroup>
+			    <ApplicationArtifact Include="{Escape(externalArtifactPath)}" PackageFormat="zip"
+			                         ApplicationTitle="External Artifact" Extended="external-producer" />
+			  </ItemGroup>
 			  <Target Name="Build" />
 			  <Target Name="PreparePublishOutput">
 			    <MakeDir Directories="$(PublishDir)" />
@@ -359,7 +364,7 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			  <Import Project="{Escape(TargetsFile)}" />
 			  <Target Name="ExtendCollectedArtifacts">
 			    <ItemGroup>
-			      <ApplicationArtifact Update="@(ApplicationArtifact)" ApplicationTitle="Extended Title">
+			      <ApplicationArtifact Update="@(ApplicationArtifact)" Condition="'%(ApplicationArtifact.PackageFormat)' == 'directory'" ApplicationTitle="Extended Title">
 			        <Extended>%(ApplicationArtifact.FullPath)</Extended>
 			      </ApplicationArtifact>
 			    </ItemGroup>
@@ -382,9 +387,15 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			AssertDirectoryArtifact(buildArtifactsFile, targetDir, targetDir);
 		AssertDirectoryArtifact(publishArtifactsFile, publishDir, buildFirst ? targetDir : publishDir);
 
-		static void AssertDirectoryArtifact(string artifactsFile, string expectedDirectory, string extensionDirectory)
+		void AssertDirectoryArtifact(string artifactsFile, string expectedDirectory, string extensionDirectory)
 		{
-			var artifact = ArtifactRecord.Parse(Assert.Single(File.ReadAllLines(artifactsFile)));
+			var artifacts = File.ReadAllLines(artifactsFile).Select(ArtifactRecord.Parse).ToArray();
+			var externalArtifact = Assert.Single(artifacts, candidate => SamePath(externalArtifactPath, candidate.Path));
+			Assert.Equal("zip", externalArtifact.PackageFormat);
+			Assert.Equal("External Artifact", externalArtifact.ApplicationTitle);
+			Assert.Equal("external-producer", externalArtifact.Extended);
+
+			var artifact = Assert.Single(artifacts, candidate => candidate != externalArtifact);
 			Assert.True(SamePath(expectedDirectory, artifact.Path), $"Expected '{expectedDirectory}' but got '{artifact.Path}'.");
 			Assert.Equal("directory", artifact.PackageFormat);
 			Assert.Equal("true", artifact.IsDirectory, ignoreCase: true);
