@@ -275,6 +275,7 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _itemsResetWhileApplyingBindingContext;
+		bool _itemsResetAfterIndexRequest;
 		bool _reconcileCollectionAfterAppliedIndex;
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		bool _itemBindingApplied;
@@ -348,6 +349,7 @@ namespace Microsoft.Maui.Controls
 			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
 			_manualIndexAfterBindingRequest = false;
+			_itemsResetAfterIndexRequest = false;
 			_reconcileCollectionAfterAppliedIndex = false;
 			_indexRequestedAfterItemBinding = _itemBindingApplied;
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
@@ -425,7 +427,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_reconcileCollectionAfterAppliedIndex =
-					!_itemsResetWhileApplyingBindingContext && _indexRequest is { AppliedImmediately: true };
+					!_itemsResetAfterIndexRequest && _indexRequest is { AppliedImmediately: true };
 				_itemsResetWhileApplyingBindingContext = false;
 				return;
 			}
@@ -468,6 +470,7 @@ namespace Microsoft.Maui.Controls
 				// Unlock, then clear, so OnItemsCollectionChanged executes
 				((LockableObservableListWrapper)Items).IsLocked = false;
 				((LockableObservableListWrapper)Items).InternalClear();
+				_itemsResetAfterIndexRequest = IsApplyingBindingContext;
 				_reconcileCollectionAfterAppliedIndex = false;
 			}
 		}
@@ -689,8 +692,9 @@ namespace Microsoft.Maui.Controls
 
 			_itemsChangedWhileApplyingBindingContext = true;
 			_itemsResetWhileApplyingBindingContext |= reset;
+			_itemsResetAfterIndexRequest |= reset;
 			_reconcileCollectionAfterAppliedIndex =
-				!_itemsResetWhileApplyingBindingContext && _indexRequest is { AppliedImmediately: true };
+				!_itemsResetAfterIndexRequest && _indexRequest is { AppliedImmediately: true };
 			return true;
 		}
 
@@ -723,6 +727,7 @@ namespace Microsoft.Maui.Controls
 			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_itemsResetWhileApplyingBindingContext = false;
+			_itemsResetAfterIndexRequest = false;
 			_reconcileCollectionAfterAppliedIndex = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
 			_itemBindingApplied = false;
