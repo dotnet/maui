@@ -1732,6 +1732,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, previous.SelectedIndex);
 		}
 
+		[Theory]
+		[InlineData("B", false, 2)]
+		[InlineData(null, true, 2)]
+		[InlineData("B", false, 0)]
+		public void ChangingBindingContextUsesLaterBoundIndexWithPopulatedItems(string item, bool bindItemsSource, int index)
+		{
+			var items = new[] { "A", "B", "C" };
+			var picker = new Picker();
+			if (bindItemsSource)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			if (!bindItemsSource)
+				foreach (var value in items)
+					picker.Items.Add(value);
+			picker.BindingContext = new PickerSelectionContext(items, "A", selectedIndex: 0);
+			Assert.Equal("A", picker.SelectedItem);
+
+			picker.BindingContext = new PickerSelectionContext(items, item, selectedIndex: index);
+
+			Assert.Equal(index, picker.SelectedIndex);
+			Assert.Equal(items[index], picker.SelectedItem);
+		}
+
 		[Fact]
 		public void InlineItemsAddedDuringBindingContextChangeKeepIndexPending()
 		{
