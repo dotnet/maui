@@ -365,7 +365,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
+		[Fact(
+#if MACCATALYST
+			Skip = "Catalyst tracks this pull-down in AppKit and CI agents cannot dismiss it (neither CGEvent.PostToPid nor " +
+				"NSApplication.postEvent closes it), so the menu stays open and retains later tests' pages, failing their leak checks."
+#endif
+			)]
 		public async Task ProgrammaticNativeMenuReopensAfterNativeDismissal()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
