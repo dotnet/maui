@@ -16,6 +16,8 @@ namespace Microsoft.Maui.Handlers
 	{
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
 
+		internal int SourceVersion { get; private set; }
+
 		protected virtual float MinimumSize => 44f;
 
 		WKUIDelegate? _delegate;
@@ -47,6 +49,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapSource(IWebViewHandler handler, IWebView webView)
 		{
+			if (handler is WebViewHandler webViewHandler)
+				++webViewHandler.SourceVersion;
+
 			(handler.PlatformView as MauiWKWebView)?.InvalidatePendingLoad();
 			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
 

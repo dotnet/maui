@@ -171,6 +171,8 @@ namespace Microsoft.Maui.Platform
 
 		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
 
+		internal int LoadVersion => _loadVersion;
+
 		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version, bool allowDuringCreation) =>
 			_loadVersion == version &&
 			ReferenceEquals(handler.VirtualView, view) &&
