@@ -509,6 +509,36 @@ namespace Microsoft.Maui.Controls
 		private protected virtual object CoerceTypedValue(BindableObject bindable, object value) => value;
 		private protected virtual object CreateTypedDefaultValue(BindableObject bindable) => null;
 
+		// Set for properties whose value an object holds itself until something stores one (see
+		// BindableProperty{T}.InstanceDefault): the default value then depends on the object.
+		internal bool HasInstanceDefault { get; private set; }
+
+		private protected virtual object GetInstanceDefault(BindableObject bindable) => DefaultValue;
+
+		// Whether BindableObject.IsSet reports the value an object holds itself as set, as it did when it was stored.
+		internal virtual bool IsInstanceDefaultSet(BindableObject bindable) => false;
+
+		// Every property with an instance default, so tooling that lists local values can report them while unstored.
+		static BindableProperty[] s_instanceDefaultProperties = Array.Empty<BindableProperty>();
+
+		internal static BindableProperty[] InstanceDefaultProperties => Volatile.Read(ref s_instanceDefaultProperties);
+
+		private protected void RegisterInstanceDefault()
+		{
+			HasInstanceDefault = true;
+			BindableProperty[] current, updated;
+			do
+			{
+				current = Volatile.Read(ref s_instanceDefaultProperties);
+				if (Array.IndexOf(current, this) >= 0)
+					return;
+				updated = new BindableProperty[current.Length + 1];
+				current.CopyTo(updated, 0);
+				updated[current.Length] = this;
+			}
+			while (Interlocked.CompareExchange(ref s_instanceDefaultProperties, updated, current) != current);
+		}
+
 		private protected virtual bool IsInstanceOfReturnType(object value) => ReturnType.IsInstanceOfType(value);
 
 		/// <summary>
@@ -545,7 +575,7 @@ namespace Microsoft.Maui.Controls
 			if (DefaultValueCreator != null)
 				return DefaultValueCreator(bindable);
 
-			return DefaultValue;
+			return HasInstanceDefault ? GetInstanceDefault(bindable) : DefaultValue;
 		}
 
 		internal bool TryConvert(ref object value)

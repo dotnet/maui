@@ -627,8 +627,12 @@ jobs:
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
               const status = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->'));
               const ping = /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(requester || '') ? `@${requester} ` : '';
-              const details = errors?.text ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${errors.text}\n\`\`\`\n\n</details>` : '';
-              const body = `## MAUI Autopilot — ${title}\n\n${ping}${message} [Run](${runUrlForErrors}).${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              // Wrap long error lines so the block doesn't scroll sideways.
+              const wrapped = (errors?.text || '').split('\n').map(l => l.length > 100 ? l.replace(/(.{1,100})(?:\s+|$)/g, '$1\n').trimEnd() : l).join('\n');
+              const details = wrapped ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${wrapped}\n\`\`\`\n\n</details>` : '';
+              // The Run link goes on the headline: after a <details> block GitHub shows it as raw markdown.
+              const [headline, ...more] = message.split('\n\n');
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${headline} [Run](${runUrlForErrors}).${more.length ? `\n\n${more.join('\n\n')}` : ''}${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
@@ -665,7 +669,8 @@ jobs:
                 ? '❌ The failing tests could not be fixed automatically (they may be unrelated to this PR). Decide how to continue, or push a fix and comment `/review autopilot`.'
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
               const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
-              await reportError(number, 'Stopped', summary + why, requester, failed ? errors : null);
+              // An incomplete round's error is the same text as Why; don't repeat it.
+              await reportError(number, 'Stopped', summary + why, requester, failed && !(incomplete && why) ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
             // A PR closed or merged during the round ends the loop: nothing to retry or continue.
@@ -1215,6 +1220,11 @@ safe-outputs:
     # next_round finds the follow-up PR by its exact branch, autopilot/pr-<n>.
     preserve-branch-name: true
     recreate-ref: true
+    # GITHUB_TOKEN can't create a branch whose workflow files differ from main (a net11 base-fix branch: "workflows
+    # scope may be required"), so the branch is written with the maintainer PAT. The PR itself is still opened with
+    # GITHUB_TOKEN, by github-actions. Without the secret the branch write falls back to GITHUB_TOKEN.
+    head-repo: ${{ github.repository }}
+    head-github-token: ${{ secrets.AUTOPILOT_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
     protected-files: blocked
     # eng/Versions.props lets base-fix PRs (autopilot/base-fix-pr-<n>) carry a dependency pin fix.
     allowed-files:

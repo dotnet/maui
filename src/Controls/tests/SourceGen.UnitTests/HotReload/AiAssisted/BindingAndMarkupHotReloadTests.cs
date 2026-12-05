@@ -144,8 +144,9 @@ public partial class BindingAndMarkupHotReloadTests : IDisposable
 				continue;
 
 			var attributes = contextType.GetField("Attributes")?.GetValue(context)?.ToString() ?? string.Empty;
-			var bindings = contextType.GetField("Bindings")?.GetValue(context);
-			Assert.NotNull(bindings);
+			var bindings = GetBindings(context);
+			if (bindings is null)
+				return new TextRegistration(null, 0, attributes.Contains("IsDynamicResource", StringComparison.Ordinal));
 
 			var bindingCount = (int)bindings!.GetType().GetProperty("Count")!.GetValue(bindings)!;
 			var getValue = bindings.GetType().GetMethods()
@@ -155,6 +156,23 @@ public partial class BindingAndMarkupHotReloadTests : IDisposable
 		}
 
 		throw new Xunit.Sdk.XunitException("The Label.Text property had no bindable-property context.");
+	}
+
+	// Bindings live in the context's lazily allocated rare state; a context that never had a binding has none.
+	static object? GetBindings(object context)
+	{
+		FieldInfo? rareField = null;
+		for (var type = context.GetType(); type is not null && rareField is null; type = type.BaseType)
+			rareField = type.GetField("_rare", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+		Assert.NotNull(rareField);
+
+		var rare = rareField!.GetValue(context);
+		if (rare is null)
+			return null;
+
+		var bindingsField = rare.GetType().GetField("Bindings");
+		Assert.NotNull(bindingsField);
+		return bindingsField!.GetValue(rare);
 	}
 
 	readonly record struct TextRegistration(BindingBase? Binding, int BindingCount, bool IsDynamicResource);

@@ -63,6 +63,9 @@ namespace Microsoft.Maui.Controls
 
 		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
 
+		/// <summary>Style setters on this element that follow the app theme with constant values.</summary>
+		internal AppThemeSetterValues AppThemeSetterValues { get; set; }
+
 		Dictionary<BindableProperty, SetterSpecificityList<string>> _dynamicResources;
 
 		IEffectControlProvider _effectControlProvider;
@@ -72,6 +75,17 @@ namespace Microsoft.Maui.Controls
 		Guid? _id;
 
 		WeakReference<Element> _parentOverride;
+
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
+
+		/// <summary>Unsubscribes <paramref name="proxy"/> from its source once this element has been collected.</summary>
+		/// <remarks>Call before subscribing the proxy. Tracking the same proxy again has no effect.</remarks>
+		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
+
+		/// <summary>Stops tracking a proxy that this element discarded.</summary>
+		private protected void UntrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, proxy);
 
 		string _styleId;
 
@@ -851,6 +865,8 @@ namespace Microsoft.Maui.Controls
 			if (_changeHandlers?.Count > 0)
 				InvokeResourcesChangedHandlers(e);
 
+			AppThemeSetterValues?.OnResourceScopeChanged(e);
+
 			if (_dynamicResources == null)
 				return;
 
@@ -976,6 +992,7 @@ namespace Microsoft.Maui.Controls
 				foreach (var (handler, _) in _changeHandlers.ToList())
 					handler(this, e);
 			}
+			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources == null)
 				return;
 			foreach (KeyValuePair<string, object> value in values)
@@ -1046,6 +1063,8 @@ namespace Microsoft.Maui.Controls
 			// Notify change handlers with keys + resolver (they can resolve on-demand)
 			if (_changeHandlers?.Count > 0)
 				InvokeResourcesChangedHandlers(new ResourcesChangedEventArgs(keys, resolver, isRemoval));
+
+			AppThemeSetterValues?.OnResourcesChanged(keys, resolver, isRemoval);
 
 			if (_dynamicResources == null)
 				return;
@@ -1555,10 +1574,18 @@ namespace Microsoft.Maui.Controls
 			if (oldParent == newParent)
 				return;
 
+			var parentChanging = ParentChanging;
+			if (parentChanging is null && !MayOverrideOnParentChanging())
+				return;
+
 			var args = new ParentChangingEventArgs(oldParent, newParent);
-			ParentChanging?.Invoke(this, args);
+			parentChanging?.Invoke(this, args);
 			OnParentChanging(args);
 		}
+
+		// No type in this assembly overrides OnParentChanging (ParentLifeCycleTests guards this), so its
+		// event args are only needed for subscribers or for types declared elsewhere.
+		bool MayOverrideOnParentChanging() => GetType().Assembly != typeof(Element).Assembly;
 
 		IElementHandler _handler;
 		EffectsFactory _effectsFactory;

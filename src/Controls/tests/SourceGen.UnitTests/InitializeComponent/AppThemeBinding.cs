@@ -7,6 +7,42 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class AppThemeBinding : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void NullAppThemeBinding_CreatesTheExtensionOnlyWithIncrementalHotReload(bool enableIncrementalHotReload)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage"
+			             BackgroundColor="{AppThemeBinding Default={x:Null}}" />
+			""";
+		const string code = """
+			using Microsoft.Maui.Controls;
+
+			namespace Test;
+
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net12.0",
+			enableIncrementalHotReload: enableIncrementalHotReload);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		const string extensionConstruction = "new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()";
+		if (enableIncrementalHotReload)
+		{
+			Assert.Contains(extensionConstruction, generated, StringComparison.Ordinal);
+			Assert.Contains("appThemeBindingExtension.Default = ", generated, StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.DoesNotContain(extensionConstruction, generated, StringComparison.Ordinal);
+		}
+	}
+
 	[Fact]
 	public void AppThemeBindingWithLightAndDark()
 	{
@@ -56,6 +92,8 @@ namespace Test;
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
+	static global::System.Uri? __xamlSourceInfoUri;
+
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -84,9 +122,9 @@ public partial class TestPage
 		}
 
 		var appThemeBindingExtension = new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBindingExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBindingExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -101,7 +139,7 @@ public partial class TestPage
 #line default
 		var appThemeBinding = new global::Microsoft.Maui.Controls.AppThemeBinding { Light = global::Microsoft.Maui.Graphics.Colors.White, Dark = global::Microsoft.Maui.Graphics.Colors.Black };
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(appThemeBinding!) == null)
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBinding!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBinding!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
 		__root.SetBinding(global::Microsoft.Maui.Controls.VisualElement.BackgroundColorProperty, appThemeBinding);
 	}
 }
@@ -162,6 +200,8 @@ namespace Test;
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
+	static global::System.Uri? __xamlSourceInfoUri;
+
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -190,9 +230,9 @@ public partial class TestPage
 		}
 
 		var appThemeBindingExtension = new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBindingExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBindingExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -207,7 +247,7 @@ public partial class TestPage
 #line default
 		var appThemeBinding = new global::Microsoft.Maui.Controls.AppThemeBinding { Dark = global::Microsoft.Maui.Graphics.Colors.Black, Default = global::Microsoft.Maui.Graphics.Colors.Gray };
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(appThemeBinding!) == null)
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBinding!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBinding!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
 		__root.SetBinding(global::Microsoft.Maui.Controls.VisualElement.BackgroundColorProperty, appThemeBinding);
 	}
 }
@@ -268,6 +308,8 @@ namespace Test;
 [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
 public partial class TestPage
 {
+	static global::System.Uri? __xamlSourceInfoUri;
+
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -296,9 +338,9 @@ public partial class TestPage
 		}
 
 		var appThemeBindingExtension = new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension();
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBindingExtension!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBindingExtension!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -316,7 +358,7 @@ public partial class TestPage
 #line default
 		var appThemeBinding = new global::Microsoft.Maui.Controls.AppThemeBinding { Light = global::Microsoft.Maui.Graphics.Colors.White, Dark = global::Microsoft.Maui.Graphics.Colors.Black, Default = global::Microsoft.Maui.Graphics.Colors.Gray };
 		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(appThemeBinding!) == null)
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBinding!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(appThemeBinding!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 6, 2);
 		__root.SetBinding(global::Microsoft.Maui.Controls.VisualElement.BackgroundColorProperty, appThemeBinding);
 	}
 }

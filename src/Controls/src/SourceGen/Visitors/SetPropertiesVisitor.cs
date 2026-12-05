@@ -140,6 +140,10 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 		if (parentVar == null)
 			return;
 
+		// The value is read from the node when the AppThemeBinding is built; there's no extension to set.
+		if (parentVar is ElidedValue)
+			return;
+
 		// Try to set runtime name (for x:Name with RuntimeNameProperty attribute)
 		if (TrySetRuntimeName(propertyName, parentVar, node))
 			return;
@@ -350,6 +354,12 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 		{
 			GenerateStyleInitializer(node);
 		}
+
+		// The value is read from the node when the AppThemeBinding is built; there's no extension to set.
+		if (parentNode is ElementNode elidedParent
+			&& Context.Variables.TryGetValue(elidedParent, out var elidedParentVar)
+			&& elidedParentVar is ElidedValue)
+			return;
 
 		if (propertyName != XmlName.Empty)
 		{

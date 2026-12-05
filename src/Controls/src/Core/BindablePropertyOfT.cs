@@ -78,6 +78,29 @@ namespace Microsoft.Maui.Controls
 		internal CoerceValueDelegate<T> TypedCoerceValue { get; }
 		internal CreateDefaultValueDelegate<BindableObject, T> TypedDefaultValueCreator { get; }
 
+		/// <summary>
+		/// The value of the property on an object that stores none, read from the object's own state. For properties
+		/// that object maintains itself, such as the frame components of a <see cref="VisualElement"/>: it raises
+		/// the change notifications without storing a value, so most objects never need a context for them. A context,
+		/// once something creates one (a binding, an animation), starts from this value and takes over.
+		/// </summary>
+		internal Func<BindableObject, T> InstanceDefault { get; private set; }
+
+		// isSet: whether IsSet reports the held value as set (it was stored before the object held it itself).
+		internal BindableProperty<T> WithInstanceDefault(Func<BindableObject, T> instanceDefault, Func<BindableObject, bool> isSet = null)
+		{
+			InstanceDefault = instanceDefault;
+			_instanceDefaultIsSet = isSet;
+			RegisterInstanceDefault();
+			return this;
+		}
+
+		Func<BindableObject, bool> _instanceDefaultIsSet;
+
+		internal override bool IsInstanceDefaultSet(BindableObject bindable) => _instanceDefaultIsSet?.Invoke(bindable) ?? false;
+
+		private protected override object GetInstanceDefault(BindableObject bindable) => BindableObject.BindablePropertyContext<T>.Box(InstanceDefault(bindable));
+
 		/// <summary>Creates a new instance of the <see cref="BindableProperty{T}"/> class.</summary>
 		/// <param name="propertyName">The name of the bindable property.</param>
 		/// <param name="declaringType">The type of the declaring object.</param>
@@ -136,12 +159,22 @@ namespace Microsoft.Maui.Controls
 		{
 			var context = new BindableObject.BindablePropertyContext<T> { Property = this };
 			var creator = TypedDefaultValueCreator;
-			context.SetValue(SetterSpecificity.DefaultValue, creator != null && !deferDefaultValue ? creator(bindable) : TypedDefaultValue);
+			if (InstanceDefault is { } instanceDefault)
+			{
+				context.SetValue(SetterSpecificity.DefaultValue, instanceDefault(bindable));
+				if (IsInstanceDefaultSet(bindable))
+					context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+				bindable.OnInstanceDefaultContextCreatedCore(this);
+			}
+			else
+			{
+				context.SetValue(SetterSpecificity.DefaultValue, creator != null && !deferDefaultValue ? creator(bindable) : TypedDefaultValue);
 
-			if (creator != null)
-				context.Attributes = deferDefaultValue
-					? BindableObject.BindableContextAttributes.IsDefaultValueCreated | BindableObject.BindableContextAttributes.IsDefaultValueDeferred
-					: BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+				if (creator != null)
+					context.Attributes = deferDefaultValue
+						? BindableObject.BindableContextAttributes.IsDefaultValueCreated | BindableObject.BindableContextAttributes.IsDefaultValueDeferred
+						: BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+			}
 
 			return context;
 		}
@@ -160,15 +193,21 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(property));
 
 			if (!_properties.TryGetValue(property.InternalId, out var context))
-			{
-				if (property.TypedDefaultValueCreator is null)
-					return property.TypedDefaultValue;
-				context = CreateContext(property);
-			}
-			else if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0)
+				return GetValueWithoutContext(property);
+			if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0)
 				EnsureDefaultValueForRead(context);
 
 			return ((BindablePropertyContext<T>)context).GetValue();
+		}
+
+		// Out of line so the common case, a stored value, stays small enough to inline.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		T GetValueWithoutContext<T>(BindableProperty<T> property)
+		{
+			if (property.TypedDefaultValueCreator is null)
+				return property.InstanceDefault is null ? property.TypedDefaultValue : property.InstanceDefault(this);
+
+			return ((BindablePropertyContext<T>)CreateContext(property)).GetValue();
 		}
 
 		/// <summary>Sets the value of <paramref name="property"/> without boxing or converting it.</summary>
@@ -401,6 +440,46 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		// The notifications of a change to a property the object holds itself instead of storing it (see
+		// BindableProperty<T>.InstanceDefault), in the order a typed set raises them. The object makes the new value
+		// readable between the two calls.
+		internal void OnUnstoredPropertyChanging<T>(BindableProperty<T> property, T original, T value)
+		{
+			var outer = EnterPropertySetNotification(property.PropertyName);
+			try
+			{
+				property.TypedPropertyChanging?.Invoke(this, original, value);
+				NotifyPropertyChanging(property);
+			}
+			finally
+			{
+				ExitPropertySetNotification(outer);
+			}
+		}
+
+		internal void OnUnstoredPropertyChanged<T>(BindableProperty<T> property, T original, T value)
+		{
+			if (GetContext(property) is { } context)
+			{
+				BindingBase binding = context.Bindings.GetValue();
+				if (binding is not null && !_applying)
+				{
+					bool currentlyApplying = _applying;
+					_applying = true;
+					try
+					{
+						binding.Apply(true);
+					}
+					finally
+					{
+						_applying = currentlyApplying;
+					}
+				}
+			}
+
+			OnBindablePropertySet(property, original, value);
+		}
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool IsSameValue<T>(BindableProperty property, T value, T original)
 		{
@@ -433,7 +512,8 @@ namespace Microsoft.Maui.Controls
 			internal static object Box(T value)
 				=> typeof(T) == typeof(bool) && value is bool b ? BooleanBoxes.Box(b) : value;
 
-			public T GetValue() => Count >= 1 ? _top : default;
+			// _top is default(T) while Count is 0 (Remove clears it), so reads need no count check.
+			public T GetValue() => _top;
 
 			/// <summary>Returns what the value would be if the current value was removed.</summary>
 			public T GetClearedValue() => Count >= 2 ? _second : default;

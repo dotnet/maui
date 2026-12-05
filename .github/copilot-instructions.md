@@ -177,7 +177,7 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 | Pipeline | Name | Purpose |
 |----------|------|---------|
 | Overall CI | `maui-pr` | Full PR validation build |
-| Device Tests | `maui-pr-devicetests` | Device tests |
+| Device Tests | `maui-pr-devicetests` | Device tests run directly with `dotnet test` on pipeline agents |
 | UI Tests | `maui-pr-uitests` | Appium-based UI tests |
 
 **⚠️ Old pipeline names** (e.g., `MAUI-UITests-public`, `MAUI-public`) are **outdated** and should NOT be used. Always use the names above.
@@ -186,8 +186,15 @@ When referencing or triggering CI pipelines, use these current pipeline names:
 
 For other CI investigations or merge-readiness assessments, **always use the
 `azdo-build-investigator` skill**. It reads AzDO build evidence directly and applies
-MAUI-specific corrections (correct pipeline names, XHarness quirks, binlog guidance).
+MAUI-specific corrections (correct pipeline names, direct `dotnet test` results, binlog guidance).
 The `ci-analysis` skill is not available in this repository.
+
+As of November 28, 2026, MAUI no longer runs tests on Helix or with XHarness: unit
+and device tests run directly with `dotnet test` in Azure DevOps jobs and publish
+TRX results there.
+For historical builds from before that date, use the Helix log readers described
+in `.github/skills/run-helix-tests/SKILL.md`, not the unavailable
+`helix-investigation` skill.
 
 Do NOT rely solely on `gh pr checks` pass/fail counts.
 
