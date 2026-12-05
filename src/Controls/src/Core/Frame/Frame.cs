@@ -9,17 +9,22 @@ namespace Microsoft.Maui.Controls
 	/// <summary>An element containing a single child, with some framing options.</summary>
 	[ContentProperty(nameof(Content))]
 	[Obsolete("Frame is obsolete as of .NET 9. Please use Border instead.")]
+#if WINDOWS || IOS || MACCATALYST || TIZEN || ANDROID
+#pragma warning disable CS0618 // Type or member is obsolete
+	[ElementHandler(typeof(Handlers.Compatibility.FrameRenderer))]
+#pragma warning restore CS0618 // Type or member is obsolete
+#endif
 	public partial class Frame : ContentView, IElementConfiguration<Frame>, IPaddingElement, IBorderElement, IView, IContentView
 	{
 		/// <summary>Bindable property for <see cref="BorderColor"/>.</summary>
 		public static readonly BindableProperty BorderColorProperty = BorderElement.BorderColorProperty;
 
 		/// <summary>Bindable property for <see cref="HasShadow"/>.</summary>
-		public static readonly BindableProperty HasShadowProperty = BindableProperty.Create(nameof(HasShadow), typeof(bool), typeof(Frame), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty HasShadowProperty = BindableProperty<bool>.CreateCompatible(nameof(HasShadow), typeof(Frame), true);
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
-		public static readonly BindableProperty CornerRadiusProperty = BindableProperty.Create(nameof(CornerRadius), typeof(float), typeof(Frame), -1.0f,
-									validateValue: (bindable, value) => ((float)value) == -1.0f || ((float)value) >= 0f);
+		public static readonly BindableProperty CornerRadiusProperty = BindableProperty<float>.CreateCompatible(nameof(CornerRadius), typeof(Frame), -1.0f,
+									validateValue: (bindable, value) => value == -1.0f || value >= 0f);
 
 		readonly Lazy<PlatformConfigurationRegistry<Frame>> _platformConfigurationRegistry;
 
@@ -38,22 +43,22 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a flag indicating if the Frame has a shadow displayed. This is a bindable property.</summary>
 		public bool HasShadow
 		{
-			get { return (bool)GetValue(HasShadowProperty); }
-			set { SetValue(HasShadowProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)HasShadowProperty); }
+			set { SetValue((BindableProperty<bool>)HasShadowProperty, value); }
 		}
 
 		/// <summary>Gets or sets the border color for the frame. This is a bindable property.</summary>
 		public Color BorderColor
 		{
-			get { return (Color)GetValue(BorderElement.BorderColorProperty); }
-			set { SetValue(BorderElement.BorderColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)BorderElement.BorderColorProperty); }
+			set { SetValue((BindableProperty<Color>)BorderElement.BorderColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the corner radius of the frame. This is a bindable property.</summary>
 		public float CornerRadius
 		{
-			get { return (float)GetValue(CornerRadiusProperty); }
-			set { SetValue(CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<float>)CornerRadiusProperty); }
+			set { SetValue((BindableProperty<float>)CornerRadiusProperty, value); }
 		}
 
 		int IBorderElement.CornerRadius => (int)CornerRadius;

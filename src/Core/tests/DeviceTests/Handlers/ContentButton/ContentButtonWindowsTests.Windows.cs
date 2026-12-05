@@ -17,7 +17,6 @@ using WButton = Microsoft.UI.Xaml.Controls.Button;
 using WCornerRadius = Microsoft.UI.Xaml.CornerRadius;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
-using WRect = Windows.Foundation.Rect;
 using WSize = Windows.Foundation.Size;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 using WStackPanel = Microsoft.UI.Xaml.Controls.StackPanel;
@@ -82,34 +81,40 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			var handler = await CreateHandlerAsync(first);
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var platformButton = Assert.IsType<MauiContentButton>(handler.PlatformView);
 				var panel = platformButton.ContentPanel;
-				panel.Measure(new WSize(400, 300));
-				Assert.Equal(new WSize(100, 50), panel.DesiredSize);
+				// Host the panel directly so its layout is independent of the Button's native template insets.
+				platformButton.Content = null;
+				panel.HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center;
+				panel.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
 
-				PressActivationKey(handler);
-				Assert.True(pressed);
-				handler.SetVirtualView(first);
-				Assert.True(pressed);
-				Assert.Equal(0, releases);
+				await panel.AttachAndRun(async () =>
+				{
+					panel.Measure(new WSize(400, 300));
+					Assert.Equal(new WSize(100, 50), panel.DesiredSize);
+					await AssertionExtensions.AssertEventually(() => firstContent.Frame == new Graphics.Rect(0, 0, 100, 50));
 
-				handler.SetVirtualView(second);
+					PressActivationKey(handler);
+					Assert.True(pressed);
+					handler.SetVirtualView(first);
+					Assert.True(pressed);
+					Assert.Equal(0, releases);
 
-				Assert.Same(platformButton, handler.PlatformView);
-				Assert.Same(second, panel.CrossPlatformLayout);
-				Assert.Same(secondContent.Handler.PlatformView, panel.Content);
-				Assert.False(pressed);
-				Assert.Equal(1, releases);
-				Assert.Equal(0, newReleases);
+					handler.SetVirtualView(second);
 
-				panel.Measure(new WSize(400, 300));
-				Assert.Equal(new WSize(180, 90), panel.DesiredSize);
-				// WinUI skips Arrange when the rect matches an earlier arrange that wasn't invalidated.
-				panel.InvalidateArrange();
-				panel.Arrange(new WRect(0, 0, 180, 90));
-				Assert.Equal(new Graphics.Rect(5, 5, 170, 80), secondContent.Frame);
+					Assert.Same(platformButton, handler.PlatformView);
+					Assert.Same(second, panel.CrossPlatformLayout);
+					Assert.Same(secondContent.Handler.PlatformView, panel.Content);
+					Assert.False(pressed);
+					Assert.Equal(1, releases);
+					Assert.Equal(0, newReleases);
+
+					panel.Measure(new WSize(400, 300));
+					Assert.Equal(new WSize(180, 90), panel.DesiredSize);
+					await AssertionExtensions.AssertEventually(() => secondContent.Frame == new Graphics.Rect(5, 5, 170, 80));
+				}, MauiContext);
 			});
 		}
 

@@ -11,9 +11,7 @@ using Microsoft.Maui.Controls.Xaml.Internals;
 namespace Microsoft.Maui.Controls.Xaml
 {
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 	class CreateValuesVisitor : IXamlNodeVisitor
 	{
 		public CreateValuesVisitor(HydrationContext context)
@@ -172,9 +170,7 @@ namespace Microsoft.Maui.Controls.Xaml
 				iElement.transientNamescope = node.NameScopeRef.NameScope;
 
 
-			var assemblyName = (Context.RootAssembly ?? Context.RootElement?.GetType().Assembly)?.GetName().Name;
-			if (assemblyName != null && value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(Context.RootElement) is string path)
-				VisualDiagnostics.RegisterSourceInfo(value, new Uri($"{path};assembly={assemblyName}", UriKind.Relative), ((IXmlLineInfo)node).LineNumber, ((IXmlLineInfo)node).LinePosition);
+			XamlSourceInfoRegistrar.Register(value, Context.RootElement, Context.RootAssembly, (IXmlLineInfo)node);
 
 		}
 
@@ -191,9 +187,7 @@ namespace Microsoft.Maui.Controls.Xaml
 					NameScope.SetNameScope(bindable, node.NameScopeRef?.NameScope);
 			}
 
-			var assemblyName = (Context.RootAssembly ?? Context.RootElement.GetType().Assembly)?.GetName().Name;
-			if (rnode.Root != null && !rnode.Root.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(Context.RootElement) is string path)
-				VisualDiagnostics.RegisterSourceInfo(rnode.Root, new Uri($"{path};assembly={assemblyName}", UriKind.Relative), ((IXmlLineInfo)node).LineNumber, ((IXmlLineInfo)node).LinePosition);
+			XamlSourceInfoRegistrar.Register(rnode.Root, Context.RootElement, Context.RootAssembly, (IXmlLineInfo)node);
 		}
 
 		public void Visit(ListNode node, INode parentNode)

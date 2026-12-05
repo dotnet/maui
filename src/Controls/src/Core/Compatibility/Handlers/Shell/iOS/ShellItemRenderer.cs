@@ -159,7 +159,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					CurrentRenderer = renderer;
 				}
 
-				if (ReferenceEquals(value, MoreNavigationController))
+				// UIKit also uses More when an overflow section is selected programmatically.
+				if (ReferenceEquals(value, MoreNavigationController)
+					|| (value is not null && ViewControllers is { Length: > 5 } controllers
+						&& Array.IndexOf(controllers, value) >= 4))
 				{
 					MoreNavigationController.WeakDelegate = this;
 					EnsureMoreTransitionDriver();
@@ -248,6 +251,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateMoreCellsEnabled();
 		}
 
+		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
+		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
+		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
 			// UITabBarController re-evaluates which tabs go into More here (on iOS 27, after a

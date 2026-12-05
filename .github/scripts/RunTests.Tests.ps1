@@ -186,15 +186,11 @@ Describe 'Dispatch request' {
             $statuses.Count | Should -Be 2
             @($statuses | Where-Object { ([string]$_.context).StartsWith('maui-pr-uitests (skipped)') }).Count | Should -Be 1
         } finally { Remove-Item function:gh }
-        $invoke = Get-Content "$PSScriptRoot/Invoke-RunTests.ps1" -Raw
-        $invoke | Should -Not -Match '@\(Get-RunTestsStatuses'
-        $invoke | Should -Match '\$existingStatuses = Get-RunTestsStatuses'
     }
 
     It 'reports through commit statuses, not check runs' {
         $invoke = Get-Content "$PSScriptRoot/Invoke-RunTests.ps1" -Raw
         $invoke | Should -Not -Match 'repos/\$Repository/check-runs'
-        $invoke | Should -Match 'Publish-RunTestsStatus .*-Context \$check\.name'
         $invoke | Should -Match 'Publish-RunTestsStatus .*-Context \$script:RunTestsSelectionCheckName'
         $invoke | Should -Match 'Publish-RunTestsStatus .*-Context \$script:RunTestsRunCheckName'
         foreach ($workflow in 'review-run-tests-dispatch.yml', 'review-run-tests-results.yml') {
@@ -285,7 +281,7 @@ Describe 'Pipeline support checks' {
         Set-RunTestsSuite ui
         $script:RunTestsTrustedPaths | Should -Be @('.github', 'eng/pipelines')
         Set-RunTestsSuite device
-        $script:RunTestsTrustedPaths | Should -Be @('.github', 'eng/pipelines', 'eng/devices', 'eng/helix_xharness.proj')
+        $script:RunTestsTrustedPaths | Should -Be @('.github', 'eng/pipelines', 'eng/devices')
         Set-RunTestsSuite ui
         $invoke | Should -Match 'parents = @\(\$parentSha\)'
         # A PR GitHub reports as conflicting is told so plainly.
@@ -330,24 +326,6 @@ Describe 'Changed-test context collection' {
     It 'keeps every AI-selected category when nothing is known to be runnable' {
         $s = Resolve-RunTestsSelection (New-Proposal @('android') @('Button', 'Window')) $inventory -Runnable $null
         $s.platformCategories['android'] | Should -Be @('Button', 'Window')
-    }
-}
-
-Describe 'New-RunTestsCheckPlan' {
-    It 'lists skipped platforms and categories' {
-        $s = Resolve-RunTestsSelection (New-Proposal @('android') @('Shell')) $inventory
-        $plan = New-RunTestsCheckPlan -Selection $s -Inventory $inventory
-        $names = $plan.name
-        $names | Should -Contain 'maui-pr-uitests (skipped) iOS UITests'
-        $names | Should -Contain 'maui-pr-uitests (skipped) Button'
-        $names | Should -Not -Contain 'maui-pr-uitests (skipped) Shell1'
-        $names | Should -Not -Contain 'maui-pr-uitests (skipped) Android UITests'
-    }
-
-    It 'has nothing to skip for a full run, and only platforms when nothing runs' {
-        (New-RunTestsCheckPlan -Selection (Resolve-RunTestsSelection (New-Proposal @() @() $true) $inventory) -Inventory $inventory).Count | Should -Be 0
-        $none = New-RunTestsCheckPlan -Selection (Resolve-RunTestsSelection (New-Proposal @() @()) $inventory) -Inventory $inventory
-        $none.Count | Should -Be 4
     }
 }
 
@@ -813,10 +791,6 @@ Describe '/review run-device-tests' {
         $yaml | Should -Not -Match "RunDeviceTestsControlsSkip\s+value: '[^']*\bLabel\b"
         $yaml | Should -Match "RunDeviceTestsCoreSkip\s+value: ''"
         $yaml | Should -Match "RunDeviceTestsCoreRun\s+value: ''"
-        $checks = @((New-RunTestsCheckPlan -Selection $selection -Inventory $deviceInventory).name)
-        $checks | Should -Contain 'maui-pr-devicetests (skipped) iOS DeviceTests'
-        $checks | Should -Contain 'maui-pr-devicetests (skipped) Core.DeviceTests'
-        $checks | Should -Not -Contain 'maui-pr-devicetests (skipped) Controls.DeviceTests'
     }
 
     It 'runs a whole project for its umbrella and everything for a full run' {
@@ -858,24 +832,8 @@ Describe '/review run-device-tests' {
         $ci = Get-Content (Join-Path $pipelines 'ci-device-tests.yml') -Raw
         Test-RunTestsPipelineSupportsDispatch $ci | Should -BeTrue
         $ci | Should -Match ([regex]::Escape("- `${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/run-devicetests/') }}:") + '\s+- template: /eng/pipelines/common/run-devicetests-request\.yml@self')
-        $stage = Get-Content (Join-Path $pipelines 'arcade/stage-device-tests.yml') -Raw
-        foreach ($name in 'devicetests_build_mono', 'devicetests_android_mono', 'devicetests_ios_mono') {
-            $stage | Should -Match ("- \$\{\{ if not\(parameters\.selectedRun\) \}\}:\s+(#[^\n]*\s+)?- stage: $name")
-        }
-        @([regex]::Matches($stage, 'HelixProjectArguments: [^\n]*\$\{\{ parameters\.extraHelixArguments \}\}')).Count | Should -Be 12
         $request = Get-Content (Join-Path $pipelines 'common/run-devicetests-request.yml') -Raw
         $request | Should -Match "RunTestsMode\s+value: 'none'"
-        $helix = Get-Content (Join-Path $PSScriptRoot '../../eng/helix_xharness.proj') -Raw
-        $helix | Should -Match ([regex]::Escape('<Target Name="ApplyRunDeviceTestsSelection" AfterTargets="DiscoverTestBundles" Condition="''$(RunDeviceTestsProjects)'' != ''''">'))
-        # Windows runs only the listed categories of both projects; the script loops categories when given a filter.
-        foreach ($project in 'Controls', 'Core') {
-            $helix | Should -Match ([regex]::Escape("StartsWith('$project.DeviceTests-'))"">") + '\s+' + [regex]::Escape("<Command>%(Command) ""`$(RunDeviceTests${project}Run)""</Command>"))
-            $ci | Should -Match ([regex]::Escape("/p:RunDeviceTests${project}Run=`${{ variables['RunDeviceTests${project}Run'] }}"))
-        }
-        $windows = Get-Content (Join-Path $PSScriptRoot '../../eng/devices/run-windows-devicetests.cmd') -Raw
-        $windows | Should -Match 'if defined CATEGORY_FILTER set USE_CATEGORY_RUNS=1'
-        ([regex]::Matches($windows, 'if %USE_CATEGORY_RUNS%==1 \(')).Count | Should -Be 2
-        $windows | Should -Not -Match 'if %IS_CONTROLS_TEST%==1'
         Test-RunTestsPipelineSupportsDispatch (Get-Content (Join-Path $pipelines 'ci-uitests.yml') -Raw) | Should -BeFalse
     }
 }

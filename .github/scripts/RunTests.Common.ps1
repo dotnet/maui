@@ -53,8 +53,8 @@ $script:RunTestsSuites = @{
         CommentMarker = '<!-- review-run-devicetests -->'; UnsupportedMarker = '<!-- review-run-devicetests-unsupported -->'
         DispatchBranchPrefix = 'run-devicetests/'; RequestPath = 'eng/pipelines/common/run-devicetests-request.yml'
         PipelinePath = 'eng/pipelines/ci-device-tests.yml'
-        # The Helix project and Windows runner apply the selection, so they come from the trusted side too.
-        TrustedPaths = @('.github', 'eng/pipelines', 'eng/devices', 'eng/helix_xharness.proj')
+        # The pipeline templates and device scripts apply the selection, so they come from the trusted side too.
+        TrustedPaths = @('.github', 'eng/pipelines', 'eng/devices')
     }
 }
 
@@ -193,7 +193,7 @@ function Get-RunTestsInventory {
     }
 }
 
-# Device test projects (eng/helix_xharness.proj MAUIScenario names) and their TestCategory sources.
+# Device test projects (eng/pipelines/arcade/stage-device-tests.yml scenario names) and their TestCategory sources.
 # Controls and Core filter by category (TestFilter=SkipCategories=...); the others run whole.
 $script:RunTestsDeviceProjects = [ordered]@{
     Controls      = @{ scenario = 'Controls'; categories = 'src/Controls/tests/DeviceTests/TestCategory.cs' }
@@ -252,8 +252,8 @@ function New-RunTestsDeviceRequestYaml {
     Content of eng/pipelines/common/run-devicetests-request.yml for a dispatch commit.
     .DESCRIPTION
     Turns a validated device selection into the variables eng/pipelines/ci-device-tests.yml and
-    eng/helix_xharness.proj read: platforms, the scenarios to run, and per filtered project the
-    categories to skip (or, on Windows, to run). Every value is checked again because it is
+    eng/pipelines/arcade/stage-device-tests.yml read: platforms, the scenarios to run, and per filtered
+    project the categories to skip (and, informationally, to run). Every value is checked again because it is
     written into pipeline YAML and MSBuild properties.
     #>
     param(
@@ -610,58 +610,6 @@ function Test-RunTestsPipelineSupportsDispatch {
     return ($Content -match "(?m)^\s*-\s*$($prefix)\*\s*$") -and $Content.Contains("/$($script:RunTestsRequestPath)")
 }
 
-function New-RunTestsCheckPlan {
-    <#
-    .SYNOPSIS
-    The GitHub check runs that describe what did NOT run.
-
-    .DESCRIPTION
-    Azure Pipelines only reports jobs that exist in the run, so anything filtered out by the
-    selection would otherwise be invisible. One check per platform that does not run at all,
-    and one per category that does not run on any selected platform, all with conclusion
-    'skipped' so they render as "Skipped" in the PR's checks list.
-    #>
-    param([Parameter(Mandatory)]$Selection, [Parameter(Mandatory)]$Inventory)
-
-    $checks = [System.Collections.Generic.List[object]]::new()
-    if ($Selection.mode -eq 'full') { return @() }
-
-    foreach ($platform in Get-RunTestsPlatformIds) {
-        if ($platform -in $Selection.platforms) { continue }
-        $name = Get-RunTestsPlatformName $platform
-        $checks.Add([pscustomobject]@{
-            name = "$($script:RunTestsSkippedCheckPrefix) $name $(if ($script:RunTestsSuite -eq 'device') { 'DeviceTests' } else { 'UITests' })"
-            title = "$name $($script:RunTestsKind) were not selected"
-            kind = 'platform'
-            key = $platform
-        })
-    }
-    if ($Selection.mode -eq 'selected' -and $script:RunTestsSuite -eq 'device') {
-        # One check per device test project that runs nothing (per-category checks would be ~100).
-        foreach ($project in $Inventory.projects.Keys) {
-            if (@($Inventory.projects[$project] | Where-Object { $_ -cin @($Selection.expandedCategories) }).Count) { continue }
-            $checks.Add([pscustomobject]@{
-                name = "$($script:RunTestsSkippedCheckPrefix) $project.DeviceTests"
-                title = "$project device tests were not selected"
-                kind = 'category'
-                key = $project
-            })
-        }
-    } elseif ($Selection.mode -eq 'selected') {
-        $running = $Selection.expandedCategories
-        foreach ($category in Get-RunTestsAllCategories $Inventory) {
-            if ($category -in $running) { continue }
-            $checks.Add([pscustomobject]@{
-                name = "$($script:RunTestsSkippedCheckPrefix) $category"
-                title = "$category $($script:RunTestsKind) were not selected"
-                kind = 'category'
-                key = $category
-            })
-        }
-    }
-    return @($checks)
-}
-
 function Get-RunTestsBadge {
     param([Parameter(Mandatory)][string]$Label, [Parameter(Mandatory)][string]$Message, [string]$Color = '1f6feb')
     $l = [uri]::EscapeDataString($Label).Replace('-', '--')
@@ -775,7 +723,7 @@ function Format-RunTestsSkipped {
         $lines.Add("**Categories not run:** $(Format-RunTestsCategoryList $skippedCategories)")
         $lines.Add('')
     }
-    $lines.Add("Each skipped platform and $(if ($script:RunTestsSuite -eq 'device') { 'project' } else { 'category' }) is listed as a ``$($script:RunTestsSkippedCheckPrefix) …`` status on this commit. Use ``/azp run $($script:RunTestsPipelineName)`` for the full suite.")
+    $lines.Add("Use ``/azp run $($script:RunTestsPipelineName)`` for the full suite.")
     return @{
         count = $skipCount
         summary = "$(Format-RunTestsCount $skipCount 'category' 'categories'), $(Format-RunTestsCount $skippedPlatforms.Count 'platform' 'platforms')"

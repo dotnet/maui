@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiPicker;
 using PlatformView = Microsoft.Maui.Platform.MauiPicker;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.ComboBox;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -12,13 +12,19 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class PickerHandler : IPickerHandler
 	{
-		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = new PropertyMapper<IPicker, PickerHandler>(ViewMapper)
+		static readonly PropertyMapper<IPicker, PickerHandler> DefaultMapper = new PropertyMapper<IPicker, PickerHandler>(ViewMapper)
 		{
 #if __ANDROID__ || WINDOWS
 			[nameof(IPicker.Background)] = MapBackground,
 #endif
 #if __ANDROID__
 			[nameof(IView.IsEnabled)] = MapIsEnabled,
+#endif
+#if IOS || MACCATALYST
+			[nameof(IView.IsEnabled)] = MapMenuIsEnabled,
+			[nameof(IView.Semantics)] = MapMenuSemantics,
+			[nameof(IView.AutomationId)] = MapMenuAutomationId,
+			[IsInAccessibleTreeKey] = MapMenuIsInAccessibleTree,
 #endif
 			[nameof(IPicker.CharacterSpacing)] = MapCharacterSpacing,
 			[nameof(IPicker.Font)] = MapFont,
@@ -29,18 +35,24 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ITextAlignment.HorizontalTextAlignment)] = MapHorizontalTextAlignment,
 			[nameof(ITextAlignment.VerticalTextAlignment)] = MapVerticalTextAlignment,
 			[nameof(IPicker.Items)] = MapItems,
+			[nameof(IPicker.PresentationMode)] = MapPresentationMode,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
-		};
+		}.WithFrameworkMappingsSealed();
 
-		public static CommandMapper<IPicker, IPickerHandler> CommandMapper = new(ViewCommandMapper)
+		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = DefaultMapper;
+
+		static readonly CommandMapper<IPicker, IPickerHandler> DefaultCommandMapper = new(ViewCommandMapper)
 		{
 #if ANDROID
 			[nameof(IPicker.Focus)] = MapFocus,
 			[nameof(IPicker.Unfocus)] = MapUnfocus
-#elif MACCATALYST
+#elif IOS || MACCATALYST
+			[nameof(IPicker.Focus)] = MapFocus,
 			[nameof(IPicker.Unfocus)] = MapUnfocus
 #endif
 		};
+
+		public static CommandMapper<IPicker, IPickerHandler> CommandMapper = DefaultCommandMapper;
 
 		public PickerHandler() : base(Mapper, CommandMapper)
 		{

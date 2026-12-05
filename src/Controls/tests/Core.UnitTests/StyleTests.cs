@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
@@ -390,6 +391,169 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(entry.IsPassword);
 			Assert.Equal(1d, entry.Scale);
 			Assert.True(behavior.detached);
+		}
+
+		[Fact]
+		public void ApplyingStyleWithoutTriggersOrBehaviorsDoesNotCreateThem()
+		{
+			var style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextProperty, Value = "foo" } }
+			};
+			var behaviors = typeof(Style).GetField("_behaviors", BindingFlags.Instance | BindingFlags.NonPublic);
+			var triggers = typeof(Style).GetField("_triggers", BindingFlags.Instance | BindingFlags.NonPublic);
+
+			var label = new Label { Style = style };
+			label.Style = null;
+
+			Assert.Null(behaviors.GetValue(style));
+			Assert.Null(triggers.GetValue(style));
+		}
+
+		[Fact]
+		public void TriggersAndBehaviorsAddedAfterStyleIsAppliedAttachToCurrentTargets()
+		{
+			var style = new Style(typeof(Label))
+			{
+				BasedOn = new Style(typeof(Label)),
+			};
+			var first = new Label { Style = style };
+			var removed = new Label { Style = style };
+			var implicitTarget = new Label();
+			var view = new ContentView { Resources = new ResourceDictionary { style }, Content = implicitTarget };
+			removed.Style = null;
+
+			var behavior = new CountingBehavior();
+			style.Behaviors.Add(behavior);
+			style.Triggers.Add(new Trigger(typeof(Label))
+			{
+				Property = Label.TextProperty,
+				Value = "on",
+				Setters = { new Setter { Property = VisualElement.ScaleProperty, Value = 2d } }
+			});
+
+			Assert.Equal(new BindableObject[] { first, implicitTarget }, behavior.Attached);
+			first.Text = removed.Text = implicitTarget.Text = "on";
+			Assert.Equal(2d, first.Scale);
+			Assert.Equal(1d, removed.Scale);
+			Assert.Equal(2d, implicitTarget.Scale);
+
+			first.Style = null;
+			Assert.Equal(new BindableObject[] { first }, behavior.Detached);
+			Assert.Equal(1d, first.Scale);
+
+			style.Triggers.Clear();
+			style.Behaviors.Remove(behavior);
+			Assert.Equal(new BindableObject[] { first, implicitTarget }, behavior.Detached);
+			Assert.Equal(1d, implicitTarget.Scale);
+			GC.KeepAlive(view);
+		}
+
+		[Fact]
+		public void BaseStyleBehaviorsFollowBasedOnChanges()
+		{
+			var oldBaseBehavior = new CountingBehavior();
+			var newBaseBehavior = new CountingBehavior();
+			var oldBase = new Style(typeof(Label)) { Behaviors = { oldBaseBehavior } };
+			var newBase = new Style(typeof(Label));
+			var style = new Style(typeof(Label)) { BasedOn = oldBase };
+			var label = new Label { Style = style };
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Attached);
+
+			style.BasedOn = newBase;
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Detached);
+
+			newBase.Behaviors.Add(newBaseBehavior);
+			oldBase.Behaviors.Remove(oldBaseBehavior);
+			Assert.Equal(new BindableObject[] { label }, newBaseBehavior.Attached);
+			Assert.Equal(new BindableObject[] { label }, oldBaseBehavior.Detached);
+
+			label.Style = null;
+			Assert.Equal(new BindableObject[] { label }, newBaseBehavior.Detached);
+		}
+
+		[Fact]
+		public void TriggerAddedWhenStyleBehaviorAttachesFiresOnce()
+		{
+			var style = new Style(typeof(Button));
+			var action = new CountClicksAction();
+			style.Behaviors.Add(new CallbackBehavior
+			{
+				Attached = () => style.Triggers.Add(new EventTrigger
+				{
+					Event = nameof(Button.Clicked),
+					Actions = { action }
+				})
+			});
+
+			var button = new Button { Style = style };
+			button.SendClicked();
+
+			Assert.Equal(1, action.Count);
+		}
+
+		[Fact]
+		public void TriggerAddedWhenStyleBehaviorDetachesOnlyFiresOnRemainingTarget()
+		{
+			var style = new Style(typeof(Button));
+			var button = new Button();
+			var action = new CountClicksAction();
+			style.Behaviors.Add(new CallbackBehavior
+			{
+				Detaching = target =>
+				{
+					if (target == button)
+						style.Triggers.Add(new EventTrigger
+						{
+							Event = nameof(Button.Clicked),
+							Actions = { action }
+						});
+				}
+			});
+			button.Style = style;
+			var remaining = new Button { Style = style };
+
+			button.Style = null;
+			button.SendClicked();
+			Assert.Equal(0, action.Count);
+
+			remaining.SendClicked();
+			Assert.Equal(1, action.Count);
+		}
+
+		class CallbackBehavior : Behavior<Button>
+		{
+			public Action Attached { get; set; }
+			public Action<Button> Detaching { get; set; }
+
+			protected override void OnAttachedTo(Button bindable) => Attached?.Invoke();
+
+			protected override void OnDetachingFrom(Button bindable) => Detaching?.Invoke(bindable);
+		}
+
+		class CountClicksAction : TriggerAction<Button>
+		{
+			public int Count { get; private set; }
+
+			protected override void Invoke(Button sender) => Count++;
+		}
+
+		class CountingBehavior : Behavior<Label>
+		{
+			public List<BindableObject> Attached { get; } = new();
+			public List<BindableObject> Detached { get; } = new();
+
+			protected override void OnAttachedTo(BindableObject bindable)
+			{
+				base.OnAttachedTo(bindable);
+				Attached.Add(bindable);
+			}
+
+			protected override void OnDetachingFrom(BindableObject bindable)
+			{
+				Detached.Add(bindable);
+				base.OnDetachingFrom(bindable);
+			}
 		}
 
 		[Fact]
@@ -851,6 +1015,1019 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(Colors.Pink, button.TextColor);
 			Assert.Equal(20d, button.FontSize);
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData("missing")]
+		public void EmptyOrUnresolvedClassDoesNotReapplyExplicitStyleTriggers(string className)
+		{
+			var enterAction = new CountingTriggerAction();
+			var exitAction = new CountingTriggerAction();
+			var label = new Label
+			{
+				Style = new Style(typeof(Label))
+				{
+					Triggers =
+					{
+						new Trigger(typeof(Label))
+						{
+							Property = VisualElement.IsEnabledProperty,
+							Value = true,
+							EnterActions = { enterAction },
+							ExitActions = { exitAction }
+						}
+					}
+				}
+			};
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			label.StyleClass = className.Length == 0 ? Array.Empty<string>() : new[] { className };
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			label.IsEnabled = false;
+			Assert.Equal(1, exitAction.InvokeCount);
+			label.IsEnabled = true;
+
+			Assert.Equal(2, enterAction.InvokeCount);
+			Assert.Equal(1, exitAction.InvokeCount);
+		}
+
+		[Fact]
+		public void ReplacingStyleClassWithSameResolvedClassDoesNotReapplyTriggers()
+		{
+			var enterAction = new CountingTriggerAction();
+			var exitAction = new CountingTriggerAction();
+			var label = new Label();
+			new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Triggers =
+						{
+							new Trigger(typeof(Label))
+							{
+								Property = VisualElement.IsEnabledProperty,
+								Value = true,
+								EnterActions = { enterAction },
+								ExitActions = { exitAction }
+							}
+						}
+					}
+				},
+				Content = label
+			};
+
+			label.StyleClass = new[] { "accent" };
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			label.StyleClass = new[] { "accent" };
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			label.IsEnabled = false;
+			Assert.Equal(1, exitAction.InvokeCount);
+			label.IsEnabled = true;
+
+			Assert.Equal(2, enterAction.InvokeCount);
+			Assert.Equal(1, exitAction.InvokeCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingApplicationClassResourcesBeforeCreatingWindowUpdatesLabelAndSpan(bool nestedScope)
+		{
+			var app = new MockApplication();
+			Application.Current = app;
+			app.Resources = CreateResources(Colors.Blue);
+			var span = new Span { StyleClass = new[] { "accent" } };
+			var label = new Label
+			{
+				StyleClass = new[] { "accent" },
+				FormattedText = new FormattedString { Spans = { span } }
+			};
+			if (nestedScope)
+			{
+				label.Resources.Add(new Style(typeof(Button)) { Class = "accent" });
+			}
+
+			var page = new ContentPage { Content = label };
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource subscription.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Empty(app.Windows);
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(Colors.Blue, span.TextColor);
+
+			app.Resources = CreateResources(Colors.Red);
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(Colors.Red, span.TextColor);
+
+			static ResourceDictionary CreateResources(Color color) => new ResourceDictionary
+			{
+				new Style(typeof(Label))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+				},
+				new Style(typeof(Span))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Span.TextColorProperty, Value = color } }
+				}
+			};
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AddingUnrelatedClassStyleDoesNotReapplyLabelTriggers(bool nestedScope)
+		{
+			var enterAction = new CountingTriggerAction();
+			var exitAction = new CountingTriggerAction();
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Triggers =
+						{
+							new Trigger(typeof(Label))
+							{
+								Property = VisualElement.IsEnabledProperty,
+								Value = true,
+								EnterActions = { enterAction },
+								ExitActions = { exitAction }
+							}
+						}
+					}
+				}
+			};
+			if (nestedScope)
+			{
+				label.Resources.Add(new Style(typeof(Span)) { Class = "accent" });
+			}
+
+			label.StyleClass = new[] { "accent" };
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			parent.Resources.Add(new Style(typeof(Button)) { Class = "accent" });
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+			label.IsEnabled = false;
+			Assert.Equal(1, exitAction.InvokeCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingBaseResourceRefreshesReusedClassStyle(bool replaceDictionary)
+		{
+			var classStyle = new Style(typeof(Label))
+			{
+				Class = "accent",
+				BaseResourceKey = "base"
+			};
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label))
+						{
+							Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+						}
+					},
+					classStyle
+				},
+				Content = label
+			};
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			var newBase = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+			};
+			if (replaceDictionary)
+				parent.Resources = new ResourceDictionary { { "base", newBase }, classStyle };
+			else
+				parent.Resources["base"] = newBase;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingClassBaseResourceDoesNotReplayUnchangedTrigger(bool replaceDictionary)
+		{
+			var enter = new CountingTriggerAction();
+			var exit = new CountingTriggerAction();
+			var trigger = new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				EnterActions = { enter },
+				ExitActions = { exit }
+			};
+			var accent = new Style(typeof(Label))
+			{
+				Class = "accent",
+				BaseResourceKey = "base",
+				Triggers = { trigger }
+			};
+			var baseStyle = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "base", baseStyle }, accent },
+				Content = label
+			};
+			var defaultColor = label.TextColor;
+			label.StyleClass = new[] { "accent" };
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(1, enter.InvokeCount);
+
+			if (replaceDictionary)
+				parent.Resources = new ResourceDictionary { { "base", null }, accent };
+			else
+				parent.Resources["base"] = null;
+
+			Assert.Equal(defaultColor, label.TextColor);
+			Assert.Equal(1, enter.InvokeCount);
+			Assert.Equal(0, exit.InvokeCount);
+
+			parent.Resources["base"] = baseStyle;
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(1, enter.InvokeCount);
+			Assert.Equal(0, exit.InvokeCount);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ReplacingBaseResourcePreservesComposedClassOrder(bool nestedBase, bool replaceDictionary)
+		{
+			var accent = new Style(typeof(Label))
+			{
+				Class = "accent",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var keyedStyle = nestedBase ? new Style(typeof(Label)) : accent;
+			keyedStyle.BaseResourceKey = "base";
+			if (nestedBase)
+				accent.BasedOn = keyedStyle;
+
+			var warningBase = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var warning = new Style(typeof(Label))
+			{
+				Class = "warning",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } },
+				BasedOn = nestedBase ? new Style(typeof(Label)) { BasedOn = warningBase } : warningBase
+			};
+			var explicitEnter = new CountingTriggerAction();
+			var explicitExit = new CountingTriggerAction();
+			var label = new Label
+			{
+				Style = new Style(typeof(Label))
+				{
+					Triggers =
+					{
+						new Trigger(typeof(Label))
+						{
+							Property = VisualElement.IsEnabledProperty,
+							Value = true,
+							EnterActions = { explicitEnter },
+							ExitActions = { explicitExit }
+						}
+					}
+				}
+			};
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label))
+						{
+							Setters = { new Setter { Property = Label.FontAttributesProperty, Value = FontAttributes.Bold } }
+						}
+					},
+					accent,
+					warning
+				}
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(FontAttributes.Bold, label.FontAttributes);
+			// Class assignment already applied the explicit style. Measure only resource refresh.
+			var enterCount = explicitEnter.InvokeCount;
+			var exitCount = explicitExit.InvokeCount;
+
+			var newBase = new Style(typeof(Label))
+			{
+				Setters =
+				{
+					new Setter { Property = Label.FontSizeProperty, Value = 20d },
+					new Setter { Property = Label.CharacterSpacingProperty, Value = 3d }
+				}
+			};
+			if (replaceDictionary)
+				parent.Resources = new ResourceDictionary { { "base", newBase }, accent, warning };
+			else
+				parent.Resources["base"] = newBase;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(FontAttributes.None, label.FontAttributes);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(3d, label.CharacterSpacing);
+			Assert.Equal(enterCount, explicitEnter.InvokeCount);
+			Assert.Equal(exitCount, explicitExit.InvokeCount);
+		}
+
+		[Fact]
+		public void NearbyStyleClassShadowsApplicationReplacementBeforeCreatingWindow()
+		{
+			var app = new MockApplication();
+			Application.Current = app;
+			app.Resources = CreateResources(Colors.Blue);
+
+			var span = new Span { StyleClass = new[] { "accent" } };
+			var label = new Label
+			{
+				StyleClass = new[] { "accent" },
+				FormattedText = new FormattedString { Spans = { span } }
+			};
+			var page = new ContentPage
+			{
+				Content = label,
+				Resources = CreateResources(Colors.Green)
+			};
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource subscription.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Empty(app.Windows);
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(Colors.Green, span.TextColor);
+
+			app.Resources = CreateResources(Colors.Red);
+
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(Colors.Green, span.TextColor);
+
+			static ResourceDictionary CreateResources(Color color) => new ResourceDictionary
+			{
+				new Style(typeof(Label))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+				},
+				new Style(typeof(Span))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = Span.TextColorProperty, Value = color } }
+				}
+			};
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingExplicitStyleBaseResourceWithComposedClassesUpdatesExplicitStyle(bool useTypeName)
+		{
+			var label = new Label { StyleClass = new[] { "large", "bold" } };
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", CreateBase(Colors.Blue) },
+					new Style(typeof(Label))
+					{
+						Class = "large",
+						Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+					},
+					new Style(typeof(Label))
+					{
+						Class = "bold",
+						Setters = { new Setter { Property = Label.FontAttributesProperty, Value = FontAttributes.Bold } }
+					}
+				}
+			};
+			var style = useTypeName ? new Style(typeof(Label).AssemblyQualifiedName!) : new Style(typeof(Label));
+			style.BaseResourceKey = "base";
+			label.Style = style;
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(FontAttributes.Bold, label.FontAttributes);
+
+			parent.Resources["base"] = CreateBase(Colors.Red);
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(FontAttributes.Bold, label.FontAttributes);
+
+			static Style CreateBase(Color color) => new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
+		[Theory]
+		[InlineData(ReplacementTriggerSource.Eager)]
+		[InlineData(ReplacementTriggerSource.Lazy)]
+		[InlineData(ReplacementTriggerSource.BaseResourceKey)]
+		public void ReplacingClassBaseWithTriggerKeepsLaterClassTriggerWinning(ReplacementTriggerSource source)
+		{
+			var accent = new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" };
+			var warning = new Style(typeof(Label))
+			{
+				Class = "warning",
+				Triggers = { CreateColorTrigger(Colors.Red) }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary { { "base", new Style(typeof(Label)) }, accent, warning }
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			var replacement = new Style(typeof(Label));
+			switch (source)
+			{
+				case ReplacementTriggerSource.Lazy:
+					replacement.LazyInitialization = static (style, target) =>
+					{
+						if (target is not Label)
+							return false;
+						if (style is not null)
+							AddReplacementTrigger(style);
+						return true;
+					};
+					break;
+				case ReplacementTriggerSource.BaseResourceKey:
+					var nested = new Style(typeof(Label));
+					AddReplacementTrigger(nested);
+					parent.Resources["nested"] = nested;
+					replacement.BaseResourceKey = "nested";
+					break;
+				default:
+					AddReplacementTrigger(replacement);
+					break;
+			}
+
+			parent.Resources["base"] = replacement;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+
+			static void AddReplacementTrigger(Style style)
+			{
+				var trigger = CreateColorTrigger(Colors.Blue);
+				trigger.Setters.Add(new Setter { Property = Label.FontSizeProperty, Value = 30d });
+				style.Triggers.Add(trigger);
+			}
+
+			static Trigger CreateColorTrigger(Color color) => new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
+		public enum ReplacementTriggerSource
+		{
+			Eager,
+			Lazy,
+			BaseResourceKey
+		}
+
+		[Fact]
+		public void ReplacingClassBaseWithSelectedClassPreservesItsSetterPrecedence()
+		{
+			var accent = new Style(typeof(Label))
+			{
+				Class = "accent",
+				BaseResourceKey = "base",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+			};
+			var warning = new Style(typeof(Label))
+			{
+				Class = "warning",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "base", new Style(typeof(Label)) }, accent, warning },
+				Content = label
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			parent.Resources["base"] = warning;
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
+		public void ReplacingClassBaseWithSetterOnlyStylePreservesExplicitTriggerPrecedence()
+		{
+			var explicitEnter = new CountingTriggerAction();
+			var explicitExit = new CountingTriggerAction();
+			var explicitTrigger = CreateTrigger(Colors.Green);
+			explicitTrigger.EnterActions.Add(explicitEnter);
+			explicitTrigger.ExitActions.Add(explicitExit);
+			var label = new Label
+			{
+				Style = new Style(typeof(Label)) { Triggers = { explicitTrigger } }
+			};
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label)) },
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "warning", Triggers = { CreateTrigger(Colors.Red) } }
+				}
+			};
+			label.StyleClass = new[] { "accent", "warning" };
+			Assert.Equal(Colors.Green, label.TextColor);
+			var enterCount = explicitEnter.InvokeCount;
+			var exitCount = explicitExit.InvokeCount;
+
+			var newBase = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			parent.Resources["base"] = newBase;
+
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(enterCount, explicitEnter.InvokeCount);
+			Assert.Equal(exitCount, explicitExit.InvokeCount);
+			label.Style = null;
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			static Trigger CreateTrigger(Color color) => new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingClassBasePreservesBaseSharedWithAnotherClass(bool wrapSharedBase)
+		{
+			var enterAction = new CountingTriggerAction();
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } },
+				Triggers = { new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					EnterActions = { enterAction }
+				} }
+			};
+			var oldBase = wrapSharedBase
+				? new Style(typeof(Label))
+				{
+					BasedOn = shared,
+					Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+				}
+				: shared;
+			var label = new Label { StyleClass = new[] { "accent", "warning" } };
+			var defaultColor = label.TextColor;
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", oldBase },
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "warning", BasedOn = shared }
+				},
+				Content = label
+			};
+			Assert.Equal(30d, label.FontSize);
+			if (wrapSharedBase)
+				Assert.Equal(Colors.Blue, label.TextColor);
+			var entersBeforeRefresh = enterAction.InvokeCount;
+
+			parent.Resources["base"] = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 2d } }
+			};
+
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(2d, label.CharacterSpacing);
+			Assert.Equal(defaultColor, label.TextColor);
+			Assert.Equal(entersBeforeRefresh, enterAction.InvokeCount);
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public void ReplacingClassBasePreservesBaseSharedWithExplicitOrImplicitStyle(bool implicitStyle, bool triggerBase, bool singleClass)
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var surviving = new Style(typeof(Label)) { BasedOn = shared };
+			var resources = new ResourceDictionary
+			{
+				{ "base", shared },
+				new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+				new Style(typeof(Label)) { Class = "other" }
+			};
+			if (implicitStyle)
+				resources.Add(surviving);
+			var label = new Label { StyleClass = singleClass ? new[] { "accent" } : new[] { "accent", "other" } };
+			if (!implicitStyle)
+				label.Style = surviving;
+			var parent = new ContentView { Resources = resources, Content = label };
+			Assert.Equal(30d, label.FontSize);
+
+			parent.Resources["base"] = triggerBase
+				? new Style(typeof(Label))
+				{
+					Triggers = { new Trigger(typeof(Label))
+					{
+						Property = VisualElement.IsEnabledProperty,
+						Value = true,
+						Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 2d } }
+					} }
+				}
+				: null;
+
+			Assert.Equal(30d, label.FontSize);
+			if (triggerBase)
+				Assert.Equal(2d, label.CharacterSpacing);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingClassBaseRestoresImplicitSetterPrecedence(bool keepDeeperBaseInAnotherClass)
+		{
+			var common = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var shared = new Style(typeof(Label))
+			{
+				BasedOn = common,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			var implicitStyle = new Style(typeof(Label))
+			{
+				BasedOn = shared,
+				Setters =
+				{
+					new Setter { Property = Label.TextColorProperty, Value = Colors.Red },
+					new Setter { Property = Label.FontSizeProperty, Value = 20d }
+				}
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Content = label,
+				Resources = new ResourceDictionary
+				{
+					{ "base", shared },
+					implicitStyle,
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "other", BasedOn = common }
+				}
+			};
+			label.StyleClass = keepDeeperBaseInAnotherClass ? new[] { "accent", "other" } : new[] { "accent" };
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+
+			parent.Resources["base"] = null;
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(keepDeeperBaseInAnotherClass ? 30d : 20d, label.FontSize);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingNestedImplicitBasePreservesReplacementAlreadyAppliedByClass(bool hasTriggers)
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+			};
+			if (hasTriggers)
+				shared.Triggers.Add(new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+				});
+			var implicitStyle = new Style(typeof(Label))
+			{
+				BasedOn = new Style(typeof(Label)) { BaseResourceKey = "base" },
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+			};
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label)) },
+					implicitStyle,
+					new Style(typeof(Label)) { Class = "accent", BasedOn = shared }
+				},
+				Content = label
+			};
+
+			Assert.Equal(Colors.Blue, label.TextColor);
+			parent.Resources["base"] = shared;
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
+		public void ReplacingImplicitBaseAppliesStylePreviouslyDetachedFromClass()
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label)) },
+					new Style(typeof(Label)) { BaseResourceKey = "base" },
+					new Style(typeof(Label)) { Class = "accent", BasedOn = shared }
+				},
+				Content = label
+			};
+
+			Assert.Equal(30d, label.FontSize);
+			label.StyleClass = Array.Empty<string>();
+			Assert.NotEqual(30d, label.FontSize);
+			parent.Resources["base"] = shared;
+			Assert.Equal(30d, label.FontSize);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingImplicitBasePreservesHigherTriggerAndClassAncestor(bool removeBase)
+		{
+			var shared = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } }
+			};
+			var label = new Label
+			{
+				StyleClass = new[] { "accent" },
+				Style = new Style(typeof(Label)) { Triggers = { ColorTrigger(Colors.Green) } }
+			};
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", shared },
+					new Style(typeof(Label)) { BaseResourceKey = "base", Triggers = { ColorTrigger(Colors.Red) } },
+					new Style(typeof(Label)) { Class = "accent", BasedOn = shared }
+				},
+				Content = label
+			};
+
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			parent.Resources["base"] = removeBase ? null : new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = 20d } }
+			};
+			Assert.Equal(Colors.Green, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+
+			static Trigger ColorTrigger(Color color) => new Trigger(typeof(Label))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = true,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+		}
+
+		[Fact]
+		public void ReplacingNestedImplicitBasePreservesOuterSetters()
+		{
+			var enterAction = new CountingTriggerAction();
+			var keyedEnterAction = new CountingTriggerAction();
+			var keyed = new Style(typeof(Label))
+			{
+				BaseResourceKey = "base",
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } },
+				Triggers = { new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					EnterActions = { keyedEnterAction },
+					Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 2d } }
+				} }
+			};
+			var derived = new Style(typeof(Label))
+			{
+				BasedOn = keyed,
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } },
+				Triggers = { new Trigger(typeof(Label))
+				{
+					Property = VisualElement.IsEnabledProperty,
+					Value = true,
+					EnterActions = { enterAction },
+					Setters = { new Setter { Property = Label.CharacterSpacingProperty, Value = 3d } }
+				} }
+			};
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "base", CreateBase(20d) }, derived },
+				Content = label
+			};
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(20d, label.FontSize);
+			Assert.Equal(3d, label.CharacterSpacing);
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(1, keyedEnterAction.InvokeCount);
+
+			parent.Resources["base"] = CreateBase(30d);
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+			Assert.Equal(3d, label.CharacterSpacing);
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(1, keyedEnterAction.InvokeCount);
+
+			static Style CreateBase(double size) => new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.FontSizeProperty, Value = size } }
+			};
+		}
+
+		[Fact]
+		public void ClassStyleWithBaseResourceRunsBaseTriggerActionsOnce()
+		{
+			var enterAction = new CountingTriggerAction();
+			var exitAction = new CountingTriggerAction();
+			var label = new Label();
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "base", new Style(typeof(Label))
+						{
+							Triggers =
+							{
+								new Trigger(typeof(Label))
+								{
+									Property = VisualElement.IsEnabledProperty,
+									Value = true,
+									EnterActions = { enterAction },
+									ExitActions = { exitAction }
+								}
+							}
+						}
+					},
+					new Style(typeof(Label)) { Class = "accent", BaseResourceKey = "base" }
+				},
+				Content = label
+			};
+
+			label.StyleClass = new[] { "accent" };
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			label.IsEnabled = false;
+			Assert.Equal(1, exitAction.InvokeCount);
+			label.IsEnabled = true;
+			Assert.Equal(2, enterAction.InvokeCount);
+
+			label.StyleClass = null;
+			Assert.Equal(2, exitAction.InvokeCount);
+			label.IsEnabled = false;
+			label.IsEnabled = true;
+			Assert.Equal(2, enterAction.InvokeCount);
+			Assert.Equal(2, exitAction.InvokeCount);
+		}
+
+		[Fact]
+		public void SettingStyleToNullUnappliesActiveTriggerOnce()
+		{
+			var enterAction = new CountingTriggerAction();
+			var exitAction = new CountingTriggerAction();
+			var label = new Label
+			{
+				Style = new Style(typeof(Label))
+				{
+					Triggers =
+					{
+						new Trigger(typeof(Label))
+						{
+							Property = VisualElement.IsEnabledProperty,
+							Value = true,
+							EnterActions = { enterAction },
+							ExitActions = { exitAction }
+						}
+					}
+				}
+			};
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(0, exitAction.InvokeCount);
+
+			label.Style = null;
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(1, exitAction.InvokeCount);
+
+			label.IsEnabled = false;
+			label.IsEnabled = true;
+
+			Assert.Equal(1, enterAction.InvokeCount);
+			Assert.Equal(1, exitAction.InvokeCount);
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData("")]
+		[InlineData("missing")]
+		public void RemovingClassStylesRestoresImplicitViewStyle(string replacement)
+		{
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Label))
+					{
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Black } }
+					},
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } }
+					}
+				},
+				Content = label
+			};
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			label.StyleClass = replacement == null ? null : replacement.Length == 0 ? Array.Empty<string>() : new[] { replacement };
+
+			Assert.Equal(Colors.Black, label.TextColor);
 		}
 
 		[Fact]
@@ -1797,5 +2974,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		#endregion
+
+		[Fact]
+		public void ElementWithoutStylesDoesNotCreateMergedStyle()
+		{
+			var label = new Label { Text = "unstyled" };
+			var layout = new StackLayout { Children = { label } };
+
+			Assert.Null(label._mergedStyle);
+			Assert.Null(layout._mergedStyle);
+			Assert.Null(label.StyleClass);
+			label.InvalidateStyle();
+			label.StyleClass = null;
+			Assert.Null(label._mergedStyle);
+		}
+
+		[Fact]
+		public void ImplicitStylesFallBackThroughTheTypeHierarchyOnEveryInstance()
+		{
+			var layoutStyle = new Style(typeof(Layout)) { ApplyToDerivedTypes = true, Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.25 } } };
+			var stackStyle = new Style(typeof(StackLayout)) { Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 } } };
+			var first = new StackLayout();
+			var second = new StackLayout();
+			var page = new ContentPage { Content = new Grid { Children = { first, second } } };
+			Assert.Null(first._mergedStyle);
+
+			page.Resources.Add(layoutStyle);
+			page.Resources.Add(stackStyle);
+
+			Assert.NotNull(first._mergedStyle);
+			Assert.Equal(0.5, first.Opacity);
+			Assert.Equal(0.5, second.Opacity);
+
+			page.Resources.Remove(typeof(StackLayout).FullName);
+
+			Assert.Equal(0.25, first.Opacity);
+			Assert.Equal(0.25, second.Opacity);
+
+			page.Resources.Remove(typeof(Layout).FullName);
+
+			Assert.Equal(1, first.Opacity);
+			Assert.Equal(1, second.Opacity);
+		}
 	}
 }

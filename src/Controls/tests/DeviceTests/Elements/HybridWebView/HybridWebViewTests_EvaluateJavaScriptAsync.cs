@@ -14,6 +14,19 @@ namespace Microsoft.Maui.DeviceTests;
 public partial class HybridWebViewTests_EvaluateJavaScriptAsync : HybridWebViewTestsBase
 {
 	[Fact]
+	public async Task PollingWaitIsBoundedWhenJavaScriptNeverCompletes()
+	{
+		var pendingEvaluation = new TaskCompletionSource<bool>();
+		var failure = new InvalidOperationException("HybridWebView JavaScript evaluation did not complete.");
+		var reported = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+			WebViewHelpers.Retry(
+				() => pendingEvaluation.Task,
+				_ => Task.FromResult<Exception>(failure),
+				maxWaitTimes: 1).WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.Same(failure, reported);
+	}
+
+	[Fact]
 	public async Task EvaluationWithoutPlatformViewIsCanceled()
 	{
 		var handler = new HybridWebViewHandler();

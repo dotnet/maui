@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiCheckBox;
 using PlatformView = AndroidX.AppCompat.Widget.AppCompatCheckBox;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.CheckBox;
-#elif (NETSTANDARD || !PLATFORM)
+#elif !PLATFORM
 using PlatformView = System.Object;
 #endif
 
@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Handlers
 #endif
 			[nameof(ICheckBox.IsChecked)] = MapIsChecked,
 			[nameof(ICheckBox.Foreground)] = MapForeground,
-		};
+		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<ICheckBox, CheckBoxHandler> CommandMapper = new(ViewCommandMapper)
 		{

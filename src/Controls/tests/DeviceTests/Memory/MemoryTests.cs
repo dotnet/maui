@@ -189,6 +189,46 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 #if ANDROID
+	[Fact("Closed Modal Stops Focus Tracking And Does Not Leak")]
+	public async Task ClosedModalStopsFocusTrackingAndDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var references = new List<WeakReference>();
+		var stillObserving = true;
+		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
+
+		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+		{
+			var focusable = new ContentView { HeightRequest = 50 };
+			var page = new ContentPage { Content = new VerticalStackLayout { focusable } };
+			await navPage.Navigation.PushModalAsync(page);
+			await OnLoadedAsync(focusable);
+
+			var platformView = (global::Android.Views.View)focusable.Handler!.PlatformView!;
+			platformView.Focusable = true;
+			platformView.FocusableInTouchMode = true;
+			Assert.True(focusable.Focus());
+			await AssertHelpers.AssertEventually(() => focusable.IsFocused, message: "The modal's view didn't get focus");
+
+			var observer = platformView.ViewTreeObserver!;
+			Assert.True(Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer));
+
+			references.Add(new(page));
+			references.Add(new(page.Handler));
+			references.Add(new(page.Handler.PlatformView));
+			references.Add(new(focusable.Handler));
+			references.Add(new(platformView));
+
+			await navPage.Navigation.PopModalAsync();
+			await AssertHelpers.Wait(() => !Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer));
+			stillObserving = Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer);
+		});
+
+		await AssertionExtensions.WaitForGC(references.ToArray());
+		Assert.False(stillObserving, "The closed modal's window is still observed");
+	}
+
 	[Fact("FlyoutPage Detail Navigation Does Not Leak")]
 	public async Task FlyoutPageDetailNavigationDoesNotLeak()
 	{
@@ -661,11 +701,7 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 	static Delegate[] GetPropertyChangedSubscribers(BindableObject bindable)
-	{
-		var eventField = typeof(BindableObject).GetField("PropertyChanged", BindingFlags.Instance | BindingFlags.NonPublic);
-		Assert.NotNull(eventField);
-		return (eventField.GetValue(bindable) as MulticastDelegate)?.GetInvocationList() ?? [];
-	}
+		=> bindable.GetPropertyChangedInvocationList();
 #endif
 
 	[Theory("CollectionView Header/Footer Doesn't Leak")]
@@ -732,6 +768,13 @@ public class MemoryTests : ControlsHandlerTestBase
 	[InlineData(typeof(PointerGestureRecognizer))]
 	[InlineData(typeof(SwipeGestureRecognizer))]
 	[InlineData(typeof(TapGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(DragGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(DropGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PanGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PinchGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PointerGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(SwipeGestureRecognizer))]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(TapGestureRecognizer))]
 	public async Task GestureDoesNotLeak([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
 	{
 		SetupBuilder();
@@ -772,6 +815,23 @@ public class MemoryTests : ControlsHandlerTestBase
 		});
 
 		await AssertionExtensions.WaitForGC(viewReference, handlerReference);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CollectionWaitKeepsRootedViewsAlive(bool useGenericReference)
+	{
+		SetupBuilder();
+		var view = new Label { Text = "Intentionally rooted" };
+		await CreateHandlerAsync<LabelHandler>(view);
+
+		var alive = useGenericReference
+			? await new WeakReference<object>(view).WaitForCollect()
+			: await new WeakReference(view).WaitForCollect();
+
+		Assert.True(alive);
+		GC.KeepAlive(view);
 	}
 
 	// https://github.com/dotnet/maui/issues/35472
@@ -824,9 +884,11 @@ public class MemoryTests : ControlsHandlerTestBase
 		});
 
 		// Post the orientation notification to exercise the observer-removal path that was broken.
-		Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
-			UIKit.UIDevice.OrientationDidChangeNotification,
-			UIKit.UIDevice.CurrentDevice);
+		// UIKit delivers it on the main thread, and its observers read UIKit state synchronously.
+		await InvokeOnMainThreadAsync(() =>
+			Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
+				UIKit.UIDevice.OrientationDidChangeNotification,
+				UIKit.UIDevice.CurrentDevice));
 
 		await AssertionExtensions.WaitForGC(viewReference, handlerReference, controllerReference);
 

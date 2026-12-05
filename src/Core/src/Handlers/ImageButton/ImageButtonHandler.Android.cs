@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(ShapeableImageView platformView)
 		{
-			platformView.FocusChange -= OnFocusChange;
 			platformView.Click -= OnClick;
 			platformView.Touch -= OnTouch;
 			platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
@@ -30,12 +29,14 @@ namespace Microsoft.Maui.Handlers
 
 			base.DisconnectHandler(platformView);
 
+			// A load into the view that has not finished (or has not started yet) must not show its image anymore.
+			if (platformView.IsAlive())
+				PlatformInterop.StopUnfinishedImageViewLoad(platformView);
 			SourceLoader.Reset();
 		}
 
 		protected override void ConnectHandler(ShapeableImageView platformView)
 		{
-			platformView.FocusChange += OnFocusChange;
 			platformView.Click += OnClick;
 			platformView.Touch += OnTouch;
 			platformView.ViewAttachedToWindow += OnPlatformViewAttachedToWindow;
@@ -74,12 +75,6 @@ namespace Microsoft.Maui.Handlers
 		public static void MapPadding(IImageButtonHandler handler, IImageButton imageButton)
 		{
 			handler.PlatformView?.UpdatePadding(imageButton);
-		}
-
-		void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
-		{
-			if (VirtualView != null)
-				VirtualView.IsFocused = e.HasFocus;
 		}
 
 		void OnPlatformViewLayoutChange(object? sender, View.LayoutChangeEventArgs e)

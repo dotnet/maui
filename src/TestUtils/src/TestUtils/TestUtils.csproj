@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <TargetFrameworks>netstandard2.0</TargetFrameworks>
     <RootNamespace>Microsoft.Maui.TestUtils</RootNamespace>
     <AssemblyName>Microsoft.Maui.TestUtils</AssemblyName>
@@ -11,11 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\TestShared\xUnitSharedAttributes.cs" Link="xUnitSharedAttributes.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="xunit" Version="$(XunitPackageVersion)" />
+    <PackageReference Include="xunit.v3.extensibility.core" Version="$(XunitPackageVersion)" />
+    <PackageReference Include="xunit.v3.assert" Version="$(XunitPackageVersion)" />
   </ItemGroup>
 
 </Project>

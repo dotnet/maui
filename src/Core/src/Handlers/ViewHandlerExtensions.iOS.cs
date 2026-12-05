@@ -164,7 +164,7 @@ namespace Microsoft.Maui
 			platformView.Center = new CGPoint(centerX, rect.Center.Y);
 			platformView.Bounds = new CGRect(platformView.Bounds.X, platformView.Bounds.Y, rect.Width, rect.Height);
 
-			viewHandler.Invoke(nameof(IView.Frame), rect);
+			Handlers.ViewHandler.InvokeFrame(viewHandler, rect);
 		}
 
 		internal static double ResolveConstraints(double measured, double exact, double min, double max)

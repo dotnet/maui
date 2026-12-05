@@ -100,23 +100,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					// Only apply bottom padding if the view's bottom actually extends into
 					// the bottom safe area zone. If the view is fully above the safe area
 					// boundary, there is no overlap and no padding is needed.
-					if (bottomInset > 0 && v.Height > 0)
+					if (bottomInset > 0 && v.Height > 0 && v.Display is { } display)
 					{
 						var location = new int[2];
 						v.GetLocationOnScreen(location);
 						var viewBottom = location[1] + v.Height;
 
-						var windowManager = v.Context?.GetSystemService(Context.WindowService) as IWindowManager;
-						if (windowManager?.DefaultDisplay is not null)
-						{
-							var realMetrics = new global::Android.Util.DisplayMetrics();
-							windowManager.DefaultDisplay.GetRealMetrics(realMetrics);
-							var screenHeight = realMetrics.HeightPixels;
+						using var realMetrics = new global::Android.Util.DisplayMetrics();
+#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
+						display.GetRealMetrics(realMetrics);
+#pragma warning restore CA1422
 
-							// View does not reach the bottom safe area zone — no bottom padding needed
-							if (viewBottom <= screenHeight - bottomInset)
-								bottomInset = 0;
-						}
+						// View does not reach the bottom safe area zone — no bottom padding needed
+						if (viewBottom <= realMetrics.HeightPixels - bottomInset)
+							bottomInset = 0;
 					}
 
 					v.SetPadding(leftInset, topInset, rightInset, bottomInset);

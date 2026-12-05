@@ -57,7 +57,7 @@ public record MemberAccess(
 				&& IsSetterAccessible == memberAccess.IsSetterAccessible;
 		}
 
-		return true;
+		return MemberType is null || memberAccess.MemberType is null || MemberType == memberAccess.MemberType;
 	}
 }
 
@@ -66,7 +66,8 @@ public record MemberAccess(
 /// value-type element can be assigned through directly. An indexer property instead returns a copy,
 /// which must be updated locally and assigned back through the indexer - see <see cref="Setter"/>.
 /// </param>
-public sealed record IndexAccess(string DefaultMemberName, object Index, bool IsValueType = false, bool IsArrayElement = false) : IPathPart
+/// <param name="ResultType">The type of the element, when known. Like the extended metadata of <see cref="MemberAccess"/>, it is only compared when both sides have it.</param>
+public sealed record IndexAccess(string DefaultMemberName, object Index, bool IsValueType = false, bool IsArrayElement = false, TypeDescription? ResultType = null) : IPathPart
 {
 	public string? PropertyName => $"{DefaultMemberName}[{Index}]";
 
@@ -76,7 +77,8 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 			&& DefaultMemberName == indexAccess.DefaultMemberName
 			&& Index.Equals(indexAccess.Index)
 			&& IsValueType == indexAccess.IsValueType
-			&& IsArrayElement == indexAccess.IsArrayElement;
+			&& IsArrayElement == indexAccess.IsArrayElement
+			&& (ResultType is null || indexAccess.ResultType is null || ResultType == indexAccess.ResultType);
 	}
 }
 
@@ -108,3 +110,17 @@ public sealed record Cast(TypeDescription TargetType) : IPathPart
 		return other is Cast cast && TargetType.Equals(cast.TargetType);
 	}
 }
+
+public sealed record MethodCall(
+	string MethodName,
+	TypeDescription ResultType,
+	string TypeArguments = "",
+	EquatableArray<MethodArgument> Arguments = default) : IPathPart
+{
+	// Like WinUI x:Bind function bindings, a notification named after the method (or a null/empty name) refreshes the result.
+	public string PropertyName => MethodName;
+
+	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
+}
+
+public sealed record MethodArgument(string ParameterType, EquatableArray<IPathPart> Path, string? Constant = null);

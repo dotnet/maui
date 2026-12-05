@@ -42,6 +42,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Update="Microsoft.Testing.Extensions.CodeCoverage" Version="$(MicrosoftTestingExtensionsCodeCoverageVersion)" />
+    <PackageReference Update="Microsoft.Testing.Platform.MSBuild" Version="$(MicrosoftTestingPlatformVersion)" />
+    <PackageReference Update="Microsoft.Testing.Extensions.TrxReport" Version="$(MicrosoftTestingPlatformVersion)" />
     <PackageReference
         Update="HarfBuzzSharp"
         Version="$(_HarfBuzzSharpVersion)"
@@ -399,6 +402,12 @@
         Update="Microsoft.Build.Utilities.Core"
         Version="$(MicrosoftBuildUtilitiesCorePackageVersion)"
         PrivateAssets="All"
+    />
+    <PackageReference
+        Update="Microsoft.Build.TaskAuthoring.Analyzer"
+        Version="$(MicrosoftBuildTaskAuthoringAnalyzerPackageVersion)"
+        PrivateAssets="All"
+        IncludeAssets="analyzers"
     />
 
     <PackageReference Update="Microsoft.DotNet.Build.Tasks.Workloads" Version="$(MicrosoftDotNetBuildTasksWorkloadsPackageVersion)" />

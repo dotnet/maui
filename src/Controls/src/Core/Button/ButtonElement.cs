@@ -23,8 +23,8 @@ namespace Microsoft.Maui.Controls
 				nameof(IButtonElement.CommandParameter), typeof(object), typeof(IButtonElement), null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
-			CommandProperty = BindableProperty.Create(
-				nameof(IButtonElement.Command), typeof(ICommand), typeof(IButtonElement), null,
+			CommandProperty = BindableProperty<ICommand>.CreateCompatible(
+				nameof(IButtonElement.Command), typeof(IButtonElement), null,
 				propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 			// Register dependency: Command depends on CommandParameter for CanExecute evaluation

@@ -1747,6 +1747,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var exception = Record.Exception(() => mock.BindingContext = new object());
 			Assert.Null(exception);
 		}
+
+		[Fact]
+		public void BindingAddedToExistingContextWhileApplyingBindingsIsAppliedInSamePass()
+		{
+			// ApplyBindings snapshots every existing property context before applying any binding, so
+			// an unbound context that gets a binding while an earlier binding applies is applied again.
+			int conversions = 0;
+			var converter = new CountingConverter(() => conversions++);
+			var second = BindableProperty.Create("Second", typeof(string), typeof(SingleBindingBindable), null);
+			var first = BindableProperty.Create("First", typeof(string), typeof(SingleBindingBindable), null,
+				propertyChanged: (bindable, oldValue, newValue) =>
+				{
+					if ((string)newValue == "go")
+						bindable.SetBinding(second, new Binding("Value", converter: converter));
+				});
+
+			var target = new SingleBindingBindable();
+			target.SetBinding(first, "Value");
+			target.SetValue(second, "unbound");
+
+			target.BindingContext = new ValueSource { Value = "go" };
+
+			Assert.Equal(2, conversions);
+			Assert.Equal("go", target.GetValue(second));
+		}
+
+		class SingleBindingBindable : BindableObject
+		{
+		}
+
+		class ValueSource
+		{
+			public string Value { get; set; }
+		}
+
+		class CountingConverter(Action onConvert) : IValueConverter
+		{
+			public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+			{
+				onConvert();
+				return value;
+			}
+
+			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => value;
+		}
 	}
 
 	internal class MockBindable36744 : BindableObject

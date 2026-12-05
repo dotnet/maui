@@ -11,10 +11,8 @@ namespace Microsoft.Maui.Controls
 	public abstract class GradientBrush : Brush
 	{
 		// Keyed by reference identity so distinct GradientStop instances that compare equal by value
-		// still get independent subscriptions. System.Collections.Generic.ReferenceEqualityComparer
-		// is .NET 5+ only, but Controls.Core also targets netstandard2.0/2.1, so use a small
-		// cross-TFM reference-equality comparer instead (avoids a netstandard build break).
-		Dictionary<GradientStop, (int Count, WeakNotifyPropertyChangedProxy Proxy)> _stopSubscriptions;
+		// still get independent subscriptions.
+		Dictionary<GradientStop, RefCountedNotifyPropertyChangedProxy> _stopSubscriptions;
 
 		// Cached delegates: WeakNotifyXProxy only holds a WeakReference to the handler, so an
 		// inline method-group delegate would have no other root and could be collected on its own.
@@ -30,33 +28,18 @@ namespace Microsoft.Maui.Controls
 			GradientStops = new GradientStopCollection();
 		}
 
-		~GradientBrush()
-		{
-			_collectionProxy.Unsubscribe();
-
-			if (_stopSubscriptions is null)
-			{
-				return;
-			}
-
-			foreach (var subscription in _stopSubscriptions.Values)
-			{
-				subscription.Proxy.Unsubscribe();
-			}
-		}
-
 		public event EventHandler InvalidateGradientBrushRequested;
 
 		/// <summary>Bindable property for <see cref="GradientStops"/>.</summary>
 		public static readonly BindableProperty GradientStopsProperty =
-			BindableProperty.Create(nameof(GradientStops), typeof(GradientStopCollection), typeof(GradientBrush), null,
+			BindableProperty<GradientStopCollection>.CreateCompatible(nameof(GradientStops), typeof(GradientBrush), null,
 				propertyChanged: OnGradientStopsChanged);
 
 		/// <summary>Gets or sets the collection of <see cref="GradientStop"/> objects that define the gradient colors. This is a bindable property.</summary>
 		public GradientStopCollection GradientStops
 		{
-			get => (GradientStopCollection)GetValue(GradientStopsProperty);
-			set => SetValue(GradientStopsProperty, value);
+			get => GetValue((BindableProperty<GradientStopCollection>)GradientStopsProperty);
+			set => SetValue((BindableProperty<GradientStopCollection>)GradientStopsProperty, value);
 		}
 
 		public override bool IsEmpty =>
@@ -91,6 +74,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			TrackWeakEventProxy(_collectionProxy);
 			_collectionProxy.Subscribe(collection, _collectionChangedHandler);
 
 			foreach (var stop in collection)
@@ -170,19 +154,20 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var subscriptions = _stopSubscriptions ??= new(GradientStopReferenceComparer.Instance);
+			var subscriptions = _stopSubscriptions ??= new(ReferenceEqualityComparer.Instance);
 
-			if (subscriptions.TryGetValue(stop, out var subscription))
+			if (subscriptions.TryGetValue(stop, out var existing))
 			{
-				subscriptions[stop] = (subscription.Count + 1, subscription.Proxy);
+				existing.Count++;
 				return;
 			}
 
 			stop.Parent = this;
-			var proxy = new WeakNotifyPropertyChangedProxy();
 			_stopChangedHandler ??= OnGradientStopPropertyChanged;
-			proxy.Subscribe(stop, _stopChangedHandler);
-			subscriptions[stop] = (1, proxy);
+			// Track only the proxy, never the dictionary: its keys are the stops, whose Parent is this brush.
+			var proxy = new RefCountedNotifyPropertyChangedProxy(stop, _stopChangedHandler);
+			TrackWeakEventProxy(proxy);
+			subscriptions[stop] = proxy;
 		}
 
 		void UnsubscribeFromGradientStop(GradientStop stop)
@@ -193,20 +178,21 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var subscriptions = _stopSubscriptions;
-			if (subscriptions is null || !subscriptions.TryGetValue(stop, out var subscription))
+			if (subscriptions is null || !subscriptions.TryGetValue(stop, out var proxy))
 			{
 				return;
 			}
 
-			if (subscription.Count > 1)
+			if (proxy.Count > 1)
 			{
-				subscriptions[stop] = (subscription.Count - 1, subscription.Proxy);
+				proxy.Count--;
 				return;
 			}
 
 			subscriptions.Remove(stop);
 			stop.Parent = null;
-			subscription.Proxy.Unsubscribe();
+			proxy.Unsubscribe();
+			UntrackWeakEventProxy(proxy);
 		}
 
 		void UnsubscribeFromAllGradientStops()
@@ -220,7 +206,8 @@ namespace Microsoft.Maui.Controls
 			foreach (var subscription in subscriptions)
 			{
 				subscription.Key.Parent = null;
-				subscription.Value.Proxy.Unsubscribe();
+				subscription.Value.Unsubscribe();
+				UntrackWeakEventProxy(subscription.Value);
 			}
 
 			subscriptions.Clear();
@@ -249,16 +236,6 @@ namespace Microsoft.Maui.Controls
 		void Invalidate()
 		{
 			InvalidateGradientBrushRequested?.Invoke(this, EventArgs.Empty);
-		}
-
-		// Reference-identity comparer usable on every Controls.Core TFM (netstandard2.0/2.1 lack the
-		// BCL System.Collections.Generic.ReferenceEqualityComparer). Matches its semantics: equality by
-		// object reference, hash from RuntimeHelpers.GetHashCode.
-		sealed class GradientStopReferenceComparer : IEqualityComparer<GradientStop>
-		{
-			public static readonly GradientStopReferenceComparer Instance = new();
-			public bool Equals(GradientStop x, GradientStop y) => ReferenceEquals(x, y);
-			public int GetHashCode(GradientStop obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
 		}
 	}
 }

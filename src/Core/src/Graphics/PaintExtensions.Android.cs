@@ -80,6 +80,25 @@ namespace Microsoft.Maui.Graphics
 		internal static bool IsValid(this GradientPaint? gradientPaint) =>
 			gradientPaint?.GradientStops?.Length > 0;
 
+		// Stable insertion sort instead of LINQ OrderBy, which keeps the ordered-iterator machinery alive.
+		static PaintGradientStop[] SortByOffset(PaintGradientStop[] stops)
+		{
+			var sorted = new PaintGradientStop[stops.Length];
+			for (int i = 0; i < stops.Length; i++)
+			{
+				var stop = stops[i];
+				var j = i - 1;
+				while (j >= 0 && sorted[j].Offset > stop.Offset)
+				{
+					sorted[j + 1] = sorted[j];
+					j--;
+				}
+				sorted[j + 1] = stop;
+			}
+
+			return sorted;
+		}
+
 		internal static GradientData GetGradientData(this GradientPaint gradientPaint, float? alphaOverride)
 		{
 			var orderStops = gradientPaint.GradientStops;
@@ -87,7 +106,7 @@ namespace Microsoft.Maui.Graphics
 			var data = new GradientData(orderStops.Length);
 
 			int count = 0;
-			foreach (var orderStop in orderStops.OrderBy(s => s.Offset))
+			foreach (var orderStop in SortByOffset(orderStops))
 			{
 				var color = orderStop.Color ?? Colors.Transparent;
 				if (alphaOverride.HasValue)

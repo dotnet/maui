@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		/// <summary>Bindable property for <see cref="IsFastScrollEnabled"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
-		public static readonly BindableProperty IsFastScrollEnabledProperty = BindableProperty.Create("IsFastScrollEnabled", typeof(bool), typeof(ListView), false);
+		public static readonly BindableProperty IsFastScrollEnabledProperty = BindableProperty<bool>.CreateCompatible("IsFastScrollEnabled", typeof(ListView), false);
 
 		/// <summary>Returns a Boolean value that tells whether fast scrolling is enabled.</summary>
 		/// <param name="element">The platform specific element on which to perform the operation.</param>
@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static bool GetIsFastScrollEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsFastScrollEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsFastScrollEnabledProperty);
 		}
 
 		/// <summary>Sets whether fast scrolling is enabled in the Android ListView.</summary>
@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
 		public static void SetIsFastScrollEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsFastScrollEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsFastScrollEnabledProperty, value);
 		}
 
 		/// <summary>Returns a Boolean value that tells whether fast scrolling is enabled.</summary>

@@ -1,4 +1,8 @@
 <Project>
+  <PropertyGroup>
+    <ExcludeMicrosoftNetTestSdk>true</ExcludeMicrosoftNetTestSdk>
+    <UsingToolXUnit>false</UsingToolXUnit>
+  </PropertyGroup>
   <Import Project="Sdk.props" Sdk="Microsoft.DotNet.Arcade.Sdk" />
   <Import Condition="'$(EnvironmentBuildPropsImported)' != 'True'" Project="$(MSBuildThisFileDirectory)eng\Environment.Build.props" />
 
@@ -24,8 +28,9 @@
     <MauiRootDirectory>$(MSBuildThisFileDirectory)</MauiRootDirectory>
     <MauiSrcDirectory>$(MSBuildThisFileDirectory)src/</MauiSrcDirectory>
     <IncludePreviousTfms>false</IncludePreviousTfms>
-    <IncludePreviousTfmsEssentials>false</IncludePreviousTfmsEssentials>
-    <IncludePreviousTfmsGraphics>false</IncludePreviousTfmsGraphics>
+    <!-- Essentials and Graphics no longer have netstandard assets, so previous-TFM Core/Controls builds need their previous TFMs. -->
+    <IncludePreviousTfmsEssentials>$(IncludePreviousTfms)</IncludePreviousTfmsEssentials>
+    <IncludePreviousTfmsGraphics>$(IncludePreviousTfms)</IncludePreviousTfmsGraphics>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -258,7 +263,6 @@
     <DotNetTemplatePacksDirectory>$(DotNetDirectory)template-packs/</DotNetTemplatePacksDirectory>
     <_MauiBuildTasksLocation>$(_MauiBuildTasksLocation)</_MauiBuildTasksLocation>
     <_MauiBuildTasksLocation Condition="'$(_MauiBuildTasksLocation)' == ''">$(MSBuildThisFileDirectory).buildtasks\</_MauiBuildTasksLocation>
-    <_MauiAOTProfileLocation>$(MauiSrcDirectory)Controls\src\Build.Tasks\nuget\buildTransitive\netstandard2.0\</_MauiAOTProfileLocation>
     <StrongNamerKeyFile>$(MauiRootDirectory)eng/microsoft.maui.controls.snk</StrongNamerKeyFile>
     <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.pdb</AllowedOutputExtensionsInPackageBuildOutputFolder>
     <ProduceReferenceAssembly Condition="'$(UsingMicrosoftNETSdk)' == 'True' AND '$(Configuration)' == 'Debug'">True</ProduceReferenceAssembly>

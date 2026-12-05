@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -53,6 +54,14 @@ namespace Microsoft.Maui
 		}
 
 		/// <summary>
+		/// Returns whether any handler is registered for the specified event, so callers can skip
+		/// building event arguments nobody receives. Handlers whose targets were collected but not yet
+		/// pruned still count.
+		/// </summary>
+		internal bool HasSubscriptions(string eventName)
+			=> _eventHandlers.TryGetValue(eventName, out List<Subscription>? target) && target.Count != 0;
+
+		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
 		/// </summary>
 		/// <param name="sender">The source of the event.</param>
@@ -60,42 +69,60 @@ namespace Microsoft.Maui
 		/// <param name="eventName">The name of the event to raise.</param>
 		public void HandleEvent(object? sender, object? args, string eventName)
 		{
-			var toRaise = new List<(object? subscriber, MethodInfo handler)>();
-			var toRemove = new List<Subscription>();
+			if (!_eventHandlers.TryGetValue(eventName, out List<Subscription>? target) || target.Count == 0)
+				return;
 
-			if (_eventHandlers.TryGetValue(eventName, out List<Subscription>? target))
+			int count = target.Count;
+
+			// Snapshot the live handlers before invoking any of them, so that handlers
+			// added or removed while the event is being raised don't affect this raise.
+			var toRaise = ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Rent(count);
+			int raiseCount = 0;
+
+			try
 			{
-				for (int i = 0; i < target.Count; i++)
+				int write = 0;
+				for (int i = 0; i < count; i++)
 				{
 					Subscription subscription = target[i];
-					bool isStatic = subscription.Subscriber == null;
-					if (isStatic)
+
+					if (subscription.Subscriber is null)
 					{
 						// For a static method, we'll just pass null as the first parameter of MethodInfo.Invoke
-						toRaise.Add((null, subscription.Handler));
+						toRaise[raiseCount++] = (null, subscription.Handler);
+					}
+					else if (subscription.Subscriber.Target is object subscriber)
+					{
+						toRaise[raiseCount++] = (subscriber, subscription.Handler);
+					}
+					else
+					{
+						// The subscriber was collected, so there's no need to keep this subscription around
 						continue;
 					}
 
-					object? subscriber = subscription.Subscriber?.Target;
-
-					if (subscriber == null)
-						// The subscriber was collected, so there's no need to keep this subscription around
-						toRemove.Add(subscription);
-					else
-						toRaise.Add((subscriber, subscription.Handler));
+					if (write != i)
+						target[write] = subscription;
+					write++;
 				}
 
-				for (int i = 0; i < toRemove.Count; i++)
+				if (write < count)
+					target.RemoveRange(write, count - write);
+
+				var parameters = new object?[2];
+				for (int i = 0; i < raiseCount; i++)
 				{
-					Subscription subscription = toRemove[i];
-					target.Remove(subscription);
+					(var subscriber, var handler) = toRaise[i];
+					parameters[0] = sender;
+					parameters[1] = args;
+					handler.Invoke(subscriber, parameters);
 				}
 			}
-
-			for (int i = 0; i < toRaise.Count; i++)
+			finally
 			{
-				(var subscriber, var handler) = toRaise[i];
-				handler.Invoke(subscriber, new[] { sender, args });
+				// Clear the snapshot so the pool doesn't keep the subscribers alive
+				toRaise.AsSpan(0, raiseCount).Clear();
+				ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Return(toRaise);
 			}
 		}
 

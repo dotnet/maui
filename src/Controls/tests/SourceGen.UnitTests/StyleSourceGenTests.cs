@@ -56,7 +56,7 @@ static string GetGeneratedCode(GeneratorDriverRunResult result)
 
 		// Find the actual generated code (the .xsg.cs file)
 		var generatedCode = GetGeneratedCode(result);
-		Assert.Contains("new global::Microsoft.Maui.Controls.Style(typeof(global::Microsoft.Maui.Controls.Label))", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Style(\"Microsoft.Maui.Controls.Label, Microsoft.Maui.Controls", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("Label.TextColorProperty", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("style.LazyInitialization = new global::System.Func<global::Microsoft.Maui.Controls.Style, global::Microsoft.Maui.Controls.BindableObject, bool>(lazyInitialization", generatedCode, StringComparison.Ordinal);
 	}
@@ -132,7 +132,7 @@ public class GenericLabel<T> : global::Microsoft.Maui.Controls.Label
 """;
 
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(target));
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(target, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 		var errors = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
 		Assert.Empty(errors);
@@ -178,7 +178,7 @@ public class StyleTargets
 """;
 
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(target));
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(target, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 
@@ -251,7 +251,7 @@ public static class StyleConstants
 """;
 
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(constants));
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(constants, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 
@@ -365,7 +365,7 @@ public static class StyleTypes
 """;
 
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(types));
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(types, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 
@@ -450,7 +450,7 @@ public static class StyleTypes
 		Assert.Empty(errors);
 
 		var generatedCode = GetGeneratedCode(result);
-		Assert.Contains("new global::Microsoft.Maui.Controls.Style(typeof(global::Microsoft.Maui.Controls.Label))", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Style(\"Microsoft.Maui.Controls.Label, Microsoft.Maui.Controls", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("Label.TextColorProperty", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("Label.FontSizeProperty", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("Label.FontAttributesProperty", generatedCode, StringComparison.Ordinal);
@@ -519,7 +519,7 @@ public static class StyleTypes
 		var generatedCode = GetGeneratedCode(result);
 
 		// Verify key elements exist
-		Assert.Contains("new global::Microsoft.Maui.Controls.Style(typeof(global::Microsoft.Maui.Controls.Label))", generatedCode, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Style(\"Microsoft.Maui.Controls.Label, Microsoft.Maui.Controls", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("style.LazyInitialization = new global::System.Func<global::Microsoft.Maui.Controls.Style, global::Microsoft.Maui.Controls.BindableObject, bool>(lazyInitialization", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("label.SetValue(global::Microsoft.Maui.Controls.VisualElement.StyleProperty, style)", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("Label.TextColorProperty", generatedCode, StringComparison.Ordinal);
@@ -646,7 +646,7 @@ public static class StyleTypes
 """;
 
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(types));
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(types, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2024");

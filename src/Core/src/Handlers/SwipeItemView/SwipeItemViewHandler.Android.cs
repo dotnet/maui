@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapVisibility(ISwipeItemViewHandler handler, ISwipeItemView view)
 		{
-			var swipeView = handler.PlatformView?.Parent.GetParentOfType<MauiSwipeView>();
+			var swipeView = handler.PlatformView?.Parent.GetParentOfType<IMauiSwipeView>();
 			swipeView?.UpdateIsVisibleSwipeItem(view);
 		}
 

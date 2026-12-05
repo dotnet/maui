@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Maui.Resizetizer.Tests
 {
@@ -55,6 +54,10 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				yield return new object[] { "foo.mp3", ProjectDirectory + @"\foo.mp3", "foo.mp3", null };
 				yield return new object[] { @"\Resources\Assets\foo.mp3", @"Resources\Assets\foo.mp3", @"Resources\Assets\foo.mp3", null };
 				yield return new object[] { @"/Resources/Assets/foo.mp3", @"Resources\Assets\foo.mp3", @"Resources\Assets\foo.mp3", null };
+				// Rooted but not fully qualified links must not throw
+				yield return new object[] { "foo.mp3", @"\Assets\foo.mp3", "foo.mp3", null };
+				yield return new object[] { "foo.mp3", "/Assets/foo.mp3", "foo.mp3", null };
+				yield return new object[] { "foo.mp3", "C:foo.mp3", "foo.mp3", null };
 				yield return new object[] { @"C:\Program Files\foo.mp3", "foo.mp3", @"Assets\foo.mp3", "Assets" };
 				yield return new object[] { @"C:/Program Files/foo.mp3", "foo.mp3", @"Assets\foo.mp3", "Assets" };
 				yield return new object[] { "foo.mp3", ProjectDirectory + @"\foo.mp3", @"Assets\foo.mp3", "Assets" };

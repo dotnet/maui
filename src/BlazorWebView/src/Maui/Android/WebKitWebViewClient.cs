@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.Versioning;
 using Android.Content;
 using Android.Runtime;
 using Android.Webkit;
@@ -12,7 +11,6 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
-	[SupportedOSPlatform("android23.0")]
 	internal class WebKitWebViewClient : WebViewClient
 	{
 		// Using an IP address means that WebView doesn't wait for any DNS resolution,
@@ -87,7 +85,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			ActivityFlags.ExcludeStoppedPackages |
 			ActivityFlags.ClearTop |
 			ActivityFlags.SingleTop |
-			ActivityFlags.MatchExternal |
 			ActivityFlags.NewTask |
 			ActivityFlags.MultipleTask |
 			ActivityFlags.NewDocument |
@@ -113,9 +110,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		}
 
 		public override bool ShouldOverrideUrlLoading(AWebView? view, IWebResourceRequest? request)
-#pragma warning disable CA1416 // TODO: base.ShouldOverrideUrlLoading(,) is supported from Android 24.0
 			=> ShouldOverrideUrlLoadingCore(request) || base.ShouldOverrideUrlLoading(view, request);
-#pragma warning restore CA1416
 
 		private bool ShouldOverrideUrlLoadingCore(IWebResourceRequest? request)
 		{
@@ -138,12 +133,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					var intent = CreateIntentForExternalUri(uri);
 					_webViewHandler.Context.StartActivity(intent);
 				}
-				catch (URISyntaxException)
+				catch (Java.Lang.Throwable ex) when (IsJavaException<URISyntaxException>(ex, "java.net.URISyntaxException"))
 				{
 					// This can occur if there is a problem with the URI formatting given its specified scheme.
 					// Other platforms will silently ignore formatting issues, so we do the same here.
 				}
-				catch (ActivityNotFoundException)
+				catch (Java.Lang.Throwable ex) when (IsJavaException<ActivityNotFoundException>(ex, "android.content.ActivityNotFoundException"))
 				{
 					// Do nothing if there is no activity to handle the intent. This is consistent with the
 					// behavior on other platforms when a URL with an unknown scheme is clicked.
@@ -153,6 +148,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			return callbackArgs.UrlLoadingStrategy != UrlLoadingStrategy.OpenInWebView;
 		}
+
+		// The runtime can surface a Java exception through a base wrapper type (for example
+		// Java.Lang.RuntimeException for android.content.ActivityNotFoundException), so also match the Java class.
+		private static bool IsJavaException<TException>(Java.Lang.Throwable exception, string javaClassName)
+			where TException : Java.Lang.Throwable
+			=> exception is TException || string.Equals(exception.Class?.Name, javaClassName, StringComparison.Ordinal);
 
 		internal static Intent CreateIntentForExternalUri(Uri uri)
 		{
@@ -166,7 +167,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				intent.AddCategory(Intent.CategoryBrowsable);
 				intent.SetComponent(null);
 				intent.Selector = null;
-				intent.SetFlags(intent.Flags & AllowedIntentFlags);
+				var allowedFlags = AllowedIntentFlags;
+				if (OperatingSystem.IsAndroidVersionAtLeast(28))
+					allowedFlags |= ActivityFlags.MatchExternal;
+				intent.SetFlags(intent.Flags & allowedFlags);
 			}
 
 			return intent;
