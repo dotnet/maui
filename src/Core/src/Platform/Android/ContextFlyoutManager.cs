@@ -381,11 +381,10 @@ namespace Microsoft.Maui.Platform
 		static AView FindTouchTarget(AView view, AView root, float x, float y) =>
 			view is ViewGroup group ? FindTouchTargetAt(root, group, x, y) ?? view : view;
 
-		// Used for the accessibility long-click action and the long-click fallback, which act on the view itself.
 		// Text keeps its own long click (selecting text); its menus show the flyout items instead.
-		bool DefersLongPress() =>
-			!_view.TryGetTarget(out var view) || !view.IsAlive() || HasLongPressHandler(view, this) || ContainerHandlesLongPress(view) ||
-			ContextFlyoutTextMenus.IsText(view);
+		bool DefersLongPress(bool isAccessibilityAction = false) =>
+			!_view.TryGetTarget(out var view) || !view.IsAlive() || HasLongPressHandler(view, this) ||
+			ContextFlyoutTextMenus.IsText(view) || (!isAccessibilityAction && ContainerHandlesLongPress(view));
 
 		// Android opens the context menu right after the long-click listener, so the items are added until then
 		void PrepareNativeLongClick()
@@ -1152,7 +1151,7 @@ namespace Microsoft.Maui.Platform
 
 			// Returning false lets the view's own long-click behavior run, as it does without a context flyout
 			public bool Perform(AView? view, AccessibilityViewCommandCommandArguments? arguments) =>
-				_manager.TryGetTarget(out var manager) && !manager.DefersLongPress() && manager.Show();
+				_manager.TryGetTarget(out var manager) && !manager.DefersLongPress(isAccessibilityAction: true) && manager.Show();
 		}
 	}
 }

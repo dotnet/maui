@@ -488,8 +488,13 @@ namespace Microsoft.Maui.DeviceTests
 				manager.Dismiss();
 
 				// The accessibility long-click action acts on the view with the menu itself; text keeps its own
-				var sameViewHandler = behavior is "LongPressGesture" or "DragGesture" or "Entry" or "ClippedLongPressGesture";
-				menuView.PerformAccessibilityAction(global::Android.Views.Accessibility.Action.LongClick, null);
+				var sameViewHandler = behavior is "LongPressGesture" or "DragGesture" or "Entry";
+				var accessibilityHandled = menuView.PerformAccessibilityAction(global::Android.Views.Accessibility.Action.LongClick, null);
+				if (behavior == "ClippedLongPressGesture")
+				{
+					Assert.True(accessibilityHandled);
+					Assert.Equal(1, longPresses);
+				}
 				Assert.Equal(!sameViewHandler, manager.Menu is not null);
 				manager.Dismiss();
 
