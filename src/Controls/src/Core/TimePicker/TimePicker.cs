@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="Format"/>.</summary>
-		public static readonly BindableProperty FormatProperty = BindableProperty.Create(nameof(Format), typeof(string), typeof(TimePicker), "t");
+		public static readonly BindableProperty FormatProperty = BindableProperty<string>.CreateCompatible(nameof(Format), typeof(TimePicker), "t");
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
@@ -49,10 +49,10 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Bindable property for <see cref="Time"/>.</summary>
-		public static readonly BindableProperty TimeProperty = BindableProperty.Create(nameof(Time), typeof(TimeSpan?), typeof(TimePicker), new TimeSpan(0), BindingMode.TwoWay,
+		public static readonly BindableProperty TimeProperty = BindableProperty<TimeSpan?>.CreateCompatible(nameof(Time), typeof(TimePicker), new TimeSpan(0), BindingMode.TwoWay,
 			validateValue: (bindable, value) =>
 			{
-				var time = (TimeSpan?)value;
+				var time = value;
 				return time is null || (time?.TotalHours < 24 && time?.TotalMilliseconds >= 0);
 			},
 			propertyChanged: TimePropertyChanged);
@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsOpen"/>.</summary>
 		public static readonly BindableProperty IsOpenProperty =
-			BindableProperty.Create(nameof(ITimePicker.IsOpen), typeof(bool), typeof(TimePicker), default, BindingMode.TwoWay,
+			BindableProperty<bool>.CreateCompatible(nameof(ITimePicker.IsOpen), typeof(TimePicker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<TimePicker>> _platformConfigurationRegistry;
@@ -86,48 +86,48 @@ namespace Microsoft.Maui.Controls
 		/// <value>A format string compatible with <see cref="TimeSpan.ToString(string)"/>. The default is "t" (short time pattern).</value>
 		public string Format
 		{
-			get { return (string)GetValue(FormatProperty); }
-			set { SetValue(FormatProperty, value); }
+			get { return GetValue((BindableProperty<string>)FormatProperty); }
+			set { SetValue((BindableProperty<string>)FormatProperty, value); }
 		}
 
 		/// <summary>Gets or sets the text color for the time picker. This is a bindable property.</summary>
 		/// <value>The <see cref="Color"/> of the text.</value>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextElement.TextColorProperty); }
-			set { SetValue(TextElement.TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextElement.TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextElement.TextColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the character spacing for the time picker text. This is a bindable property.</summary>
 		/// <value>A <see cref="double"/> representing the spacing between characters.</value>
 		public double CharacterSpacing
 		{
-			get { return (double)GetValue(TextElement.CharacterSpacingProperty); }
-			set { SetValue(TextElement.CharacterSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty); }
+			set { SetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty, value); }
 		}
 
 		/// <summary>Gets or sets the selected time. This is a bindable property.</summary>
 		/// <value>A <see cref="Nullable{TimeSpan}"/> representing the selected time. Valid values are between 0 and 24 hours.</value>
 		public TimeSpan? Time
 		{
-			get { return (TimeSpan?)GetValue(TimeProperty); }
-			set { SetValue(TimeProperty, value); }
+			get { return GetValue((BindableProperty<TimeSpan?>)TimeProperty); }
+			set { SetValue((BindableProperty<TimeSpan?>)TimeProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that indicates whether the font for the time picker text is bold, italic, or neither. This is a bindable property.</summary>
 		/// <value>A <see cref="Microsoft.Maui.Controls.FontAttributes"/> value.</value>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family for the time picker text. This is a bindable property.</summary>
 		/// <value>The name of the font family.</value>
 		public string FontFamily
 		{
-			get { return (string)GetValue(FontFamilyProperty); }
-			set { SetValue(FontFamilyProperty, value); }
+			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
+			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
 		}
 
 		/// <summary>Gets or sets the size of the font for the text in the time picker. This is a bindable property.</summary>
@@ -135,29 +135,29 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value indicating whether font auto-scaling is enabled. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if font auto-scaling is enabled; otherwise, <see langword="false"/>.</value>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets a value indicating whether the time picker is open. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if the time picker is open; otherwise, <see langword="false"/>.</value>
 		public bool IsOpen
 		{
-			get => (bool)GetValue(IsOpenProperty);
-			set => SetValue(IsOpenProperty, value);
+			get => GetValue((BindableProperty<bool>)IsOpenProperty);
+			set => SetValue((BindableProperty<bool>)IsOpenProperty, value);
 		}
 
-		static void OnIsOpenPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIsOpenPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			((TimePicker)bindable).OnIsOpenPropertyChanged((bool)oldValue, (bool)newValue);
+			((TimePicker)bindable).OnIsOpenPropertyChanged(oldValue, newValue);
 		}
 
 		TextTransform ITextElement.TextTransform
@@ -261,10 +261,10 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(TimeProperty, value, SetterSpecificity.FromHandler);
 		}
 
-		static void TimePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void TimePropertyChanged(BindableObject bindable, TimeSpan? oldValue, TimeSpan? newValue)
 		{
 			if (bindable is TimePicker timePicker)
-				timePicker.TimeSelected?.Invoke(timePicker, new TimeChangedEventArgs((TimeSpan?)oldValue, (TimeSpan?)newValue));
+				timePicker.TimeSelected?.Invoke(timePicker, new TimeChangedEventArgs(oldValue, newValue));
 		}
 
 		private protected override string GetDebuggerDisplay()

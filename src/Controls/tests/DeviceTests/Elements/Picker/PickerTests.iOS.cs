@@ -1,16 +1,214 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
+using UIKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		// UIKit can visibly present the menu before its animation completion raises Opened.
+		const int MenuPresentationTimeout = 5000;
+
+#if MACCATALYST
+		[Fact]
+		public Task DefaultAlertUnfocusRaisesClosedBeforeUnfocused() => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new Picker { ItemsSource = new[] { "One" } };
+			var notifications = new List<string>();
+			bool? openWhenUnfocused = null;
+			picker.Closed += (_, _) => notifications.Add(nameof(Picker.Closed));
+			picker.Unfocused += (_, _) =>
+			{
+				openWhenUnfocused = picker.IsOpen;
+				notifications.Add(nameof(Picker.Unfocused));
+			};
+
+			var handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var field = handler.PlatformView;
+				await field.AttachAndRun(async () =>
+				{
+					var presenter = field.Window.RootViewController;
+					while (presenter.PresentedViewController is { } presented)
+						presenter = presented;
+
+					picker.Focus();
+					await AssertHelpers.AssertEventually(() =>
+						picker.IsOpen && picker.IsFocused && presenter.PresentedViewController is UIAlertController);
+
+					picker.Unfocus();
+					await AssertHelpers.AssertEventually(() => !picker.IsOpen && !picker.IsFocused &&
+						presenter.PresentedViewController is null);
+
+					Assert.Equal(new[] { nameof(Picker.Closed), nameof(Picker.Unfocused) }, notifications);
+					Assert.False(openWhenUnfocused);
+				});
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+#endif
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task OpenMenuCanDisconnect(bool changeMode) => InvokeOnMainThreadAsync(async () =>
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+				return;
+
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" }, IsOpen = changeMode };
+			IViewHandler handler = CreateHandler<PickerHandler>(picker);
+			var field = (UIView)handler.PlatformView;
+			// Give UIKit a menu anchor before the pending open runs on attachment.
+			field.Frame = new CGRect(20, 20, 160, 44);
+			try
+			{
+				await field.AttachAndRun(async () =>
+				{
+					var button = Assert.Single(field.Subviews.OfType<UIButton>());
+					if (!changeMode)
+						picker.IsOpen = true;
+					await AssertHelpers.AssertEventually(() => button.Held && picker.IsFocused && picker.IsOpen,
+						timeout: MenuPresentationTimeout, message: "The Picker menu did not finish opening after attachment.");
+					if (changeMode)
+					{
+						picker.Closed += (_, _) => handler.DisconnectHandler();
+						picker.PresentationMode = PickerPresentationMode.Default;
+					}
+					else
+					{
+						handler.DisconnectHandler();
+					}
+					Assert.Null(handler.PlatformView);
+					Assert.False(picker.IsOpen);
+					Assert.False(picker.IsFocused);
+				});
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task MenuReflectsAccessibleTreeMembership() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" } };
+			AutomationProperties.SetIsInAccessibleTree(picker, false);
+			var handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var field = handler.PlatformView;
+				var button = Assert.Single(field.Subviews.OfType<UIButton>());
+				Assert.False(button.IsAccessibilityElement);
+				AutomationProperties.SetIsInAccessibleTree(picker, true);
+				Assert.True(button.IsAccessibilityElement);
+				Assert.False(field.IsAccessibilityElement);
+				AutomationProperties.SetIsInAccessibleTree(picker, false);
+				picker.PresentationMode = PickerPresentationMode.Default;
+				Assert.False(field.IsAccessibilityElement);
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task DefaultFocusHonorsFocusChangeRequested() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker();
+			var called = false;
+#pragma warning disable CS0618 // The legacy callback must continue to work in Default mode.
+			picker.FocusChangeRequested += (_, args) =>
+			{
+				called = true;
+				args.Result = true;
+			};
+#pragma warning restore CS0618
+
+			var handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				Assert.True(picker.Focus());
+				Assert.True(called);
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task MenuReflectsHeadingChanges() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One" } };
+			var handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+				var originalTraits = button.AccessibilityTraits;
+				SemanticProperties.SetHeadingLevel(picker, SemanticHeadingLevel.Level1);
+				Assert.Equal(originalTraits | UIAccessibilityTrait.Header, button.AccessibilityTraits);
+				SemanticProperties.SetHeadingLevel(picker, SemanticHeadingLevel.None);
+				Assert.Equal(originalTraits, button.AccessibilityTraits);
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task MenuCanUnfocusFromOpened() => InvokeOnMainThreadAsync(async () =>
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+				return;
+
+			var picker = new Picker { PresentationMode = PickerPresentationMode.Menu, ItemsSource = new[] { "One", "Two" } };
+			bool? focusedWhenOpened = null;
+			picker.Opened += (_, _) =>
+			{
+				focusedWhenOpened = picker.IsFocused;
+				picker.Unfocus();
+			};
+
+			var handler = CreateHandler<PickerHandler>(picker);
+			handler.PlatformView.Frame = new CGRect(20, 20, 160, 44);
+			try
+			{
+				await handler.PlatformView.AttachAndRun(async () =>
+				{
+					var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+					button.PerformPrimaryAction();
+					await AssertHelpers.AssertEventually(() => focusedWhenOpened.HasValue && !picker.IsOpen,
+						timeout: MenuPresentationTimeout, message: "The Picker menu did not open and close from the Opened callback.");
+#if MACCATALYST
+					await AssertHelpers.AssertEventually(() => !button.Held,
+						message: "The native Picker button still holds the menu after Unfocus from Opened.");
+#endif
+					Assert.True(focusedWhenOpened == true);
+					Assert.False(picker.IsFocused);
+				});
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
 		protected Task<string> GetPlatformControlText(MauiPicker platformView)
 		{
 			return InvokeOnMainThreadAsync(() => platformView.Text);

@@ -134,7 +134,7 @@ public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPa
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml, TrimmableStyles: trimmableStyles));
 
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 		var generatedCode = GetGeneratedCode(result);
 		Assert.Contains("EventTrigger.Create<global::Test.EventTarget, global::Test.ComplexEventHandler>", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("ref readonly long __eventArg1", generatedCode, StringComparison.Ordinal);
@@ -175,7 +175,7 @@ public sealed partial class TestPage : global::Microsoft.Maui.Controls.ContentPa
 </ContentPage>
 """;
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("Test.xaml", xaml));
-		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 		var generatedCode = GetGeneratedCode(result);
 		Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
 		Assert.DoesNotContain("EventTrigger.Create<", generatedCode, StringComparison.Ordinal);
@@ -214,7 +214,7 @@ public class EventTarget : global::Microsoft.Maui.Controls.View
 			ImmutableDictionary<string, ReportDiagnostic>.Empty.Add("CS8622", ReportDiagnostic.Error)));
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 
-		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 		Assert.Contains(
 			"EventTrigger.Create<global::Test.EventTarget, global::System.Action<global::System.Collections.Generic.List<string?>?>>",
 			GetGeneratedCode(result), StringComparison.Ordinal);
@@ -270,7 +270,7 @@ public sealed class TestAction : global::Microsoft.Maui.Controls.TriggerAction<g
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 		var generatedCode = GetGeneratedCode(result);
 		Assert.Contains("var eventTrigger = new global::Microsoft.Maui.Controls.EventTrigger();", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("eventTrigger.Event = \"StaticChanged\";", generatedCode, StringComparison.Ordinal);
@@ -299,7 +299,7 @@ $$"""
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("Test.xaml", xaml, TrimmableStyles: trimmableStyles));
 
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 		var generatedCode = GetGeneratedCode(result);
 		Assert.Contains("EventTrigger.Create<global::Microsoft.Maui.Controls.Button, global::System.EventHandler>", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("target.Clicked += handler", generatedCode, StringComparison.Ordinal);
@@ -349,7 +349,7 @@ public class ExplicitEventTarget : global::Microsoft.Maui.Controls.View, IChange
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
 
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 		var generatedCode = GetGeneratedCode(result);
 		Assert.DoesNotContain("EventTrigger.Create<global::Test.ExplicitEventTarget", generatedCode, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
@@ -397,14 +397,14 @@ public class EventTarget : global::Microsoft.Maui.Controls.View
 		var generatedCode = GetGeneratedCode(result);
 		if (expectsFallback)
 		{
-			Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+			Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 			Assert.Contains("new global::Microsoft.Maui.Controls.EventTrigger()", generatedCode, StringComparison.Ordinal);
 			Assert.Contains("eventTrigger.Event = \"Changed\";", generatedCode, StringComparison.Ordinal);
 			Assert.DoesNotContain("EventTrigger.Create<", generatedCode, StringComparison.Ordinal);
 		}
 		else
 		{
-			Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2026");
+			Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2030");
 			Assert.Contains("EventTrigger.Create<global::Test.EventTarget, global::Test.ChangedHandler>", generatedCode, StringComparison.Ordinal);
 		}
 	}

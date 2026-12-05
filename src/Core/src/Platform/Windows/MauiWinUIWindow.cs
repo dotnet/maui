@@ -109,7 +109,12 @@ namespace Microsoft.Maui
 
 			if (_windowIcon != IntPtr.Zero)
 			{
-				_ = DestroyIcon(_windowIcon);
+				unsafe
+				{
+					// SAFETY: _windowIcon was returned by ExtractAssociatedIcon, is owned by this window
+					// and is cleared below, so it is destroyed exactly once.
+					_ = DestroyIcon(_windowIcon);
+				}
 				_windowIcon = IntPtr.Zero;
 			}
 
@@ -149,7 +154,13 @@ namespace Microsoft.Maui
 
 				if (changedMinSize || changedMaxSize)
 				{
-					var rect = Marshal.PtrToStructure<PlatformMethods.MinMaxInfo>(e.LParam);
+					PlatformMethods.MinMaxInfo rect;
+					unsafe
+					{
+						// SAFETY: For WM_GETMINMAXINFO, Windows passes in LParam a pointer to a writable
+						// MINMAXINFO that stays valid while the message is being handled.
+						rect = Marshal.PtrToStructure<PlatformMethods.MinMaxInfo>(e.LParam);
+					}
 
 					if (changedMinSize)
 					{
@@ -171,14 +182,25 @@ namespace Microsoft.Maui
 						rect.MaxTrackSize = newMaxSize;
 					}
 
-					Marshal.StructureToPtr(rect, e.LParam, true);
+					unsafe
+					{
+						// SAFETY: LParam is the same MINMAXINFO buffer read above, still valid and writable
+						// during this message. MinMaxInfo is blittable, so fDeleteOld frees nothing.
+						Marshal.StructureToPtr(rect, e.LParam, true);
+					}
 				}
 			}
 			else if (e.MessageId == PlatformMethods.MessageIds.WM_STYLECHANGING)
 			{
 				if (e.WParam == (int)PlatformMethods.WindowLongFlags.GWL_STYLE)
 				{
-					var styleChange = Marshal.PtrToStructure<PlatformMethods.STYLESTRUCT>(e.LParam);
+					PlatformMethods.STYLESTRUCT styleChange;
+					unsafe
+					{
+						// SAFETY: For WM_STYLECHANGING, Windows passes in LParam a pointer to a STYLESTRUCT
+						// that stays valid while the message is being handled.
+						styleChange = Marshal.PtrToStructure<PlatformMethods.STYLESTRUCT>(e.LParam);
+					}
 					bool hasTitleBar = PlatformMethods.HasStyle(styleChange.StyleNew, PlatformMethods.WindowStyles.WS_CAPTIONANDSYSTEMMENU);
 
 					var rootManager = Window?.Handler?.MauiContext?.GetNavigationRootManager();
@@ -201,10 +223,21 @@ namespace Microsoft.Maui
 		void SetIcon()
 		{
 			var processPath = Environment.ProcessPath;
-			if (!string.IsNullOrEmpty(processPath))
+			// ExtractAssociatedIcon may write back to the path buffer, which must hold MAX_PATH characters
+			// including the null terminator, so longer paths cannot be passed to it.
+			if (!string.IsNullOrEmpty(processPath) && processPath.Length < MaxPath)
 			{
-				var index = IntPtr.Zero; // 0 = first icon in resources
-				_windowIcon = ExtractAssociatedIcon(IntPtr.Zero, processPath, ref index);
+				var iconPath = new char[MaxPath];
+				processPath.CopyTo(0, iconPath, 0, processPath.Length);
+				ushort index = 0; // 0 = first icon in resources
+
+				unsafe
+				{
+					// SAFETY: iconPath is a zero-initialized, null-terminated buffer of exactly MAX_PATH
+					// characters, as ExtractAssociatedIconW requires for its in/out path parameter, and it
+					// is pinned for the duration of the call. index is a WORD, matching the native WORD*.
+					_windowIcon = ExtractAssociatedIcon(IntPtr.Zero, iconPath, ref index);
+				}
 				if (_windowIcon != IntPtr.Zero)
 				{
 					var appWindow = AppWindow.GetFromWindowId(Win32Interop.GetWindowIdFromWindow(WindowHandle));
@@ -248,11 +281,24 @@ namespace Microsoft.Maui
 			Window?.Handler?.GetServiceProvider() ??
 			IPlatformApplication.Current?.Services;
 
-		[DllImport("shell32.dll", CharSet = CharSet.Auto)]
-		static extern IntPtr ExtractAssociatedIcon(IntPtr hInst, string iconPath, ref IntPtr index);
+		const int MaxPath = 260;
 
+		/// <summary>
+		/// HICON ExtractAssociatedIconW(HINSTANCE hInst, LPWSTR pszIconPath, WORD* piIcon).
+		/// </summary>
+		/// <safety>
+		/// <paramref name="iconPath"/> must be a null-terminated buffer of at least MAX_PATH
+		/// characters, because the function may overwrite it with the path of the file containing the icon.
+		/// </safety>
+		[DllImport("shell32.dll", EntryPoint = "ExtractAssociatedIconW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+		static unsafe extern IntPtr ExtractAssociatedIcon(IntPtr hInst, [In, Out] char[] iconPath, ref ushort index);
+
+		/// <summary>BOOL DestroyIcon(HICON hIcon).</summary>
+		/// <safety>
+		/// <paramref name="hIcon"/> must be an icon handle owned by the caller that has not already been destroyed.
+		/// </safety>
 		[DllImport("user32.dll", SetLastError = true)]
-		static extern int DestroyIcon(IntPtr hIcon);
+		static unsafe extern int DestroyIcon(IntPtr hIcon);
 
 		internal void SetWindow(IWindow window)
 		{

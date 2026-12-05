@@ -49,6 +49,9 @@ public sealed partial class PromptDialog : ContentDialog
 		set => TextBoxInput.InputScope = value;
 	}
 
+	/// <summary>Gets or sets the selection to apply each time the dialog opens, or null to keep native selection behavior.</summary>
+	public PromptTextSelection InitialSelection { get; set; }
+
 	void Initialize()
 	{
 		var layout = new StackPanel();
@@ -63,5 +66,16 @@ public sealed partial class PromptDialog : ContentDialog
 		children.Add(TextBoxInput);
 
 		Content = layout;
+
+		Opened += OnOpened;
+	}
+
+	void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+	{
+		if (InitialSelection is PromptTextSelection selection)
+		{
+			var (start, length) = selection.GetRange(TextBoxInput.Text?.Length ?? 0);
+			TextBoxInput.Select(start, length);
+		}
 	}
 }

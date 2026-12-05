@@ -12,16 +12,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public new bool IsActive
 		{
-			get => (bool)GetValue(IsActiveProperty);
-			set => SetValue(IsActiveProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsActiveProperty);
+			set => SetValue((BindableProperty<bool>)IsActiveProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="IsActive"/>.</summary>
 		public static readonly BindableProperty IsActiveProperty =
-			BindableProperty.Create(nameof(IsActive), typeof(bool), typeof(StateTrigger), BooleanBoxes.FalseBox,
+			BindableProperty<bool>.CreateCompatible(nameof(IsActive), typeof(StateTrigger), false,
 				propertyChanged: OnIsActiveChanged);
 
-		static void OnIsActiveChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnIsActiveChanged(BindableObject bindable, bool oldvalue, bool newvalue)
 		{
 			if (newvalue is bool b)
 			{
