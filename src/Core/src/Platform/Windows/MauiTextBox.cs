@@ -122,15 +122,25 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var enabled = GetIsDeleteButtonEnabled(element);
-			var isSearchBox = element is AutoSuggestBox;
-			// WinUI hides the disabled button using opacity; collapse its reserved space as well.
 			var grid = deleteButton.Parent as Grid;
 			var columns = grid?.ColumnDefinitions;
 			var index = columns is { Count: > 1 } ? Grid.GetColumn(deleteButton) : -1;
+			if (element is not AutoSuggestBox)
+			{
+				// Preserve the native TextBox behavior used by Entry.
+				if (columns is not null && index >= 0 && index < columns.Count)
+				{
+					columns[index].Width = enabled ? new(1, UI.Xaml.GridUnitType.Auto) : new(0);
+					deleteButton.IsEnabled = enabled;
+				}
+
+				return;
+			}
+
 			if (grid is not null && columns is not null && index >= 0 && index < columns.Count)
 			{
 				var column = columns[index];
-				if (enabled || isSearchBox && !IsDedicatedDeleteButtonColumn(grid, deleteButton, index))
+				if (enabled || !IsDedicatedDeleteButtonColumn(grid, deleteButton, index))
 				{
 					if (s_deleteButtonColumns.TryGetValue(column, out var saved))
 					{
@@ -154,16 +164,7 @@ namespace Microsoft.Maui.Platform
 					column.Width = new UI.Xaml.GridLength(0);
 				}
 			}
-			else if (!isSearchBox)
-			{
-				return;
-			}
-
-			if (!isSearchBox)
-			{
-				deleteButton.IsEnabled = enabled;
-			}
-			else if (enabled)
+			if (enabled)
 			{
 				if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedEnabled))
 				{
