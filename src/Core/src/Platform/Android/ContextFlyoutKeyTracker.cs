@@ -271,7 +271,8 @@ namespace Microsoft.Maui.Platform
 			internal void Update(AView? focused)
 			{
 				if (!RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled ||
-					focused is { Clickable: true } or { LongClickable: true } || !ContextFlyoutManager.HasFlyoutFor(focused))
+					!ContextFlyoutManager.HasFlyoutFor(focused) || ContextFlyoutManager.HasNativeFlyoutLongClick(focused) ||
+					ContextFlyoutTextMenus.IsTextView(focused))
 					focused = null;
 
 				if (_listenedView is not null && _listenedView.TryGetTarget(out var listened))

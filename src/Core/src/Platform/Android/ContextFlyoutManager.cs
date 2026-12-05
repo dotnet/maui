@@ -114,6 +114,9 @@ namespace Microsoft.Maui.Platform
 		internal static ContextFlyoutManager? Get(AView view) =>
 			s_managersByView.TryGetValue(view, out var manager) ? manager : null;
 
+		internal static bool HasNativeFlyoutLongClick(AView view) =>
+			view.LongClickable && Get(view)?._longClickListener is not null;
+
 		/// <summary>
 		/// The context flyout of the element the view belongs to: its own, or the one of the view it wraps.
 		/// </summary>

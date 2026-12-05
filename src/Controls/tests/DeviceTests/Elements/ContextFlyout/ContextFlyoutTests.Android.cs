@@ -1281,6 +1281,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task EmbeddedKeyboardOpensAncestorFlyoutFromClickableChild()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var button = new Button { Text = "Target" };
+				var grid = new Grid { Children = { button } };
+				var root = CreateHandler<LayoutHandler>(grid).PlatformView;
+				var view = (AView)button.Handler!.PlatformView!;
+				using var dialog = new global::Android.App.Dialog(root.Context!.GetActivity()!);
+				dialog.SetContentView(root);
+				dialog.Show();
+				try
+				{
+					Assert.True(view.Clickable);
+					view.FocusableInTouchMode = true;
+					Assert.True(view.RequestFocus());
+					await AssertHelpers.AssertEventually(() => view.HasWindowFocus);
+
+					FlyoutBase.SetContextFlyout(grid, CreateFlyout(out _));
+					var manager = ContextFlyoutManager.Get(root)!;
+					var downTime = SystemClock.UptimeMillis();
+					using var down = new KeyEvent(downTime, downTime, KeyEventActions.Down, Keycode.Enter, 0);
+					view.DispatchKeyEvent(down);
+					await AssertHelpers.AssertEventually(() => manager.Menu is not null);
+					using var up = new KeyEvent(downTime, SystemClock.UptimeMillis(), KeyEventActions.Up, Keycode.Enter, 0);
+					Assert.True(view.DispatchKeyEvent(up));
+				}
+				finally
+				{
+					FlyoutBase.SetContextFlyout(grid, null);
+					dialog.Dismiss();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Outside a MauiAppCompatActivity a long click opens the native context menu with the flyout items")]
 		public async Task LongClickFallbackOpensNativeContextMenu()
 		{
