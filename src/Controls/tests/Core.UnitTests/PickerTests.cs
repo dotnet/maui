@@ -1917,6 +1917,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesUnboundSelectionBeforeCollectionObservers(bool bindIndex)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var source = new PickerSelectionContext(items);
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), source: source));
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			else
+				picker.SelectedIndex = 1;
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			var observed = new List<(string Notification, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			items.CollectionChanged += (_, _) => observed.Add(("Items", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+
+			Assert.Equal(bindIndex
+				? new[] { ("Items", 1, (object)"B"), ("Index", 0, (object)"B") }
+				: new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+		}
+
 		[Fact]
 		public void DirectItemsRemovalDoesNotWriteIndexToPreviousBindingContext()
 		{

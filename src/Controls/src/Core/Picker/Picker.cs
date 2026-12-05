@@ -290,10 +290,20 @@ namespace Microsoft.Maui.Controls
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
 			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
 
-		bool ShouldDeferItemsForBindingContext => IsApplyingBindingContext &&
-			(ShouldDeferSelectionForBindingContext ||
-			 GetContext(SelectedIndexProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty)
-				is not (null or BindingMode.OneWay or BindingMode.OneTime));
+		bool ShouldDeferItemsForBindingContext
+		{
+			get
+			{
+				if (!IsApplyingBindingContext)
+					return false;
+
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				return GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
+					(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null &&
+					 (indexBinding is not null || !HasExplicitItemsSourceBinding)) ||
+					indexBinding?.GetRealizedMode(SelectedIndexProperty) is not (null or BindingMode.OneWay or BindingMode.OneTime);
+			}
+		}
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
