@@ -1327,9 +1327,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		// https://github.com/dotnet/maui/issues/41308
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ChangingBindingContextDoesNotWriteSelectionIntoViewModels(bool bindSelectedItemFirst)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void ChangingBindingContextDoesNotWriteSelectionIntoViewModels(bool bindSelectedItemFirst, bool inheritContext)
 		{
 			var apple = new PickerChoicesViewModel("Apple");
 			var banana = new PickerChoicesViewModel("Banana");
@@ -1342,9 +1344,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (!bindSelectedItemFirst)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerChoicesViewModel.SelectedItem), BindingMode.TwoWay);
 
+			BindableObject contextOwner = inheritContext ? new ContentView { Content = picker } : picker;
 			foreach (var context in new[] { apple, banana, none, apple, banana, none, banana, apple })
 			{
-				picker.BindingContext = context;
+				contextOwner.BindingContext = context;
 
 				Assert.Same(context.SelectedItem, picker.SelectedItem);
 				Assert.Equal(context.SelectedItem is null ? -1 : context.Items.IndexOf(context.SelectedItem), picker.SelectedIndex);
