@@ -24,6 +24,7 @@ public class TargetTypedBindingGenerationTests
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Gauge), 0d, BindingMode.TwoWay);
 			static readonly BindablePropertyKey MaximumPropertyKey = BindableProperty.CreateReadOnly(nameof(Maximum), typeof(double), typeof(Gauge), 0d, BindingMode.OneWay);
 			public static readonly BindableProperty MaximumProperty = MaximumPropertyKey.BindableProperty;
+			public static BindableProperty MutableProperty = BindableProperty.Create("Mutable", typeof(double), typeof(Gauge), 0d);
 			public double Level { get => (double)GetValue(LevelProperty); set => SetValue(LevelProperty, value); }
 			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 			public double Maximum => (double)GetValue(MaximumProperty);
@@ -129,6 +130,8 @@ public class TargetTypedBindingGenerationTests
 	[InlineData("target.SetBinding(Label.TextProperty, static (Vm vm) => vm.Count, stringFormat: \"{0}\")")]
 	// The property is only known at runtime.
 	[InlineData("target.SetBinding(property, static (Vm vm) => vm.Count)")]
+	// The field can be assigned another property at runtime.
+	[InlineData("target.SetBinding(Gauge.MutableProperty, static (Vm vm) => vm.Count)")]
 	// The runtime doesn't convert a nullable value to double.
 	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.MaybeCount)")]
 	// An implicit operator other than Color to Brush: a trimmed app uses type converters instead.
