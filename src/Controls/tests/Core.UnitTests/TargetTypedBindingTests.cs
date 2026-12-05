@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Color _tint = Colors.Red;
 
 			public long LargeCount => 9007199254740993L;
+			public HiddenToken Hidden { get; } = new();
 
 			public int Count
 			{
@@ -39,6 +40,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public event PropertyChangedEventHandler PropertyChanged;
 
 			void OnPropertyChanged([CallerMemberName] string name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+		}
+
+		internal sealed class HiddenToken
+		{
+			public new string ToString() => "hidden";
 		}
 
 		internal sealed class Target : BindableObject
@@ -92,6 +98,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.IsType<TypedBinding<Item, long>>(AppliedBinding(target, Target.ReassignedProperty));
 			Assert.Equal(item.LargeCount, Assert.IsType<long>(target.GetValue(Target.ReassignedProperty)));
+		}
+
+		[Fact]
+		public void CustomFormattingUsesObjectVirtualDispatch()
+		{
+			var item = new Item();
+			var label = new Label { BindingContext = item };
+			label.SetBinding(Label.TextProperty, static (Item i) => i.Hidden);
+
+			Assert.Equal(((object)item.Hidden).ToString(), label.Text);
 		}
 
 		[Fact]
