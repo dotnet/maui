@@ -387,15 +387,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchor?.AdapterReplaced();
 		}
 
-		// Whether a long press on the view (an item or one of its children) starts dragging the item
-		bool CanStartReorderAt(AView pressed)
+		// Whether a long press starts dragging an item: on the view it goes to (an item or one of its children), or
+		// where it is when no item takes the press (x and y are relative to this view)
+		bool CanStartReorderAt(AView pressed, float x, float y)
 		{
-			if (_itemTouchHelperCallback is null)
+			// The empty view isn't an item that can be dragged
+			if (_itemTouchHelperCallback is null || ItemsViewAdapter is null || GetAdapter() != ItemsViewAdapter)
 				return false;
 
 			var itemView = pressed;
 			while (itemView is not null && itemView.Parent != this)
 				itemView = itemView.Parent as AView;
+
+			itemView ??= FindChildViewUnder(x, y);
 
 			return itemView is not null && GetChildViewHolder(itemView) is { } holder &&
 				_itemTouchHelperCallback.GetMovementFlags(this, holder) != 0;
