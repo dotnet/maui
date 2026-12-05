@@ -181,22 +181,23 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var wasEnabled = MauiTextBox.GetIsDeleteButtonEnabled(platformView);
 			var showCancelButton = visibility is ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
 				!string.IsNullOrEmpty(platformView.Text);
-			if (showCancelButton != wasEnabled)
+			if (!s_deleteButtonStates.TryGetValue(platformView, out _))
 			{
-				if (!s_deleteButtonStates.TryGetValue(platformView, out _))
-				{
-					var property = MauiTextBox.IsDeleteButtonEnabledProperty;
-					var binding = platformView.GetBindingExpression(property)?.ParentBinding;
-					s_deleteButtonStates.Add(platformView, new(platformView.ReadLocalValue(property), binding));
-					if (binding is not null)
-						platformView.ClearValue(property);
-				}
-
-				MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
+				// An equal effective value can still come from a binding or style.
+				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				var binding = platformView.GetBindingExpression(property)?.ParentBinding;
+				s_deleteButtonStates.Add(platformView, new(platformView.ReadLocalValue(property), binding));
+				if (binding is not null)
+					platformView.ClearValue(property);
 			}
+			else if (showCancelButton == MauiTextBox.GetIsDeleteButtonEnabled(platformView))
+			{
+				return;
+			}
+
+			MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
 		}
 
 		static void RestoreDeleteButtonEnabled(AutoSuggestBox platformView)

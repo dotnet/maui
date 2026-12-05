@@ -127,8 +127,10 @@ namespace Microsoft.Maui.DeviceTests
 			};
 		}
 
-		[Fact]
-		public async Task LegacySearchBarRetainsDeleteButtonBindingOnHandlerReuse()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacySearchBarRetainsDeleteButtonBindingOnHandlerReuse(bool initiallyEnabled)
 		{
 			var legacy = new SearchBarStub { Text = "legacy" };
 			await AttachAndRun(legacy, async handler =>
@@ -136,16 +138,27 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => handler.PlatformView.IsLoaded);
 				var platformView = handler.PlatformView;
 				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
-				platformView.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding { Source = true });
-				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				var source = new Button { IsEnabled = initiallyEnabled };
+				platformView.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platformView) == initiallyEnabled);
 				Assert.NotNull(platformView.GetBindingExpression(property));
 
 				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				Assert.Null(platformView.GetBindingExpression(property));
+				source.IsEnabled = true;
 				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
 				handler.SetVirtualView(legacy);
 
 				Assert.NotNull(platformView.GetBindingExpression(property));
 				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				source.IsEnabled = false;
+				await AssertEventually(() => !MauiTextBox.GetIsDeleteButtonEnabled(platformView));
 			});
 		}
 
