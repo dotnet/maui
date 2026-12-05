@@ -1440,5 +1440,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, previous.ChangedItemWrites);
 			Assert.Equal(0, next.ChangedItemWrites);
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextClearsUnavailableBoundSelectedItem(bool bindSelectionFirst)
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst);
+			var context = new PickerSelectionContext(new[] { "John" }, "Ringo");
+			picker.BindingContext = context;
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.Null(context.SelectedItem);
+		}
 	}
 }
