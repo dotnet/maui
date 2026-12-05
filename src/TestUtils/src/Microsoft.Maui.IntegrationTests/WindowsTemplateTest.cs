@@ -36,7 +36,7 @@ public class WindowsTemplateTest : BaseTemplateTests
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 	}
 
-	[Theory]
+	[WindowsTheory]
 	[InlineData("maui", true, true, "None")]
 	[InlineData("maui", true, true, "MSIX")]
 	[InlineData("maui", true, false, "None")]
@@ -48,11 +48,6 @@ public class WindowsTemplateTest : BaseTemplateTests
 	public void BuildWindowsAppSDKSelfContained(string id, bool wasdkself, bool netself, string packageType)
 	{
 		SetTestIdentifier(id, wasdkself, netself, packageType);
-		if (TestEnvironment.IsMacOS)
-		{
-			if (true) return; // Skip: "This test is designed for testing a windows build."
-		}
-
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
@@ -74,7 +69,7 @@ public class WindowsTemplateTest : BaseTemplateTests
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 	}
 
-	[Theory]
+	[WindowsTheory]
 	[InlineData("maui", true, "None")]
 	[InlineData("maui", true, "MSIX")]
 	[InlineData("maui", false, "None")]
@@ -82,11 +77,6 @@ public class WindowsTemplateTest : BaseTemplateTests
 	public void BuildWindowsRidGraph(string id, bool useRidGraph, string packageType)
 	{
 		SetTestIdentifier(id, useRidGraph, packageType);
-		if (TestEnvironment.IsMacOS)
-		{
-			if (true) return; // Skip: "This test is designed for testing a windows build."
-		}
-
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
@@ -107,7 +97,7 @@ public class WindowsTemplateTest : BaseTemplateTests
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 	}
 
-	[Theory]
+	[WindowsTheory]
 	[InlineData("maui", DotNetCurrent, "Release", false)]
 	[InlineData("maui", DotNetPrevious, "Release", false)]
 	[InlineData("maui-blazor", DotNetCurrent, "Release", false)]
@@ -115,11 +105,6 @@ public class WindowsTemplateTest : BaseTemplateTests
 	public void PublishUnpackaged(string id, string framework, string config, bool usesRidGraph)
 	{
 		SetTestIdentifier(id, framework, config, usesRidGraph);
-		if (!TestEnvironment.IsWindows)
-		{
-			if (true) return; // Skip: "Running Windows templates is only supported on Windows."
-		}
-
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
@@ -154,7 +139,7 @@ public class WindowsTemplateTest : BaseTemplateTests
 		}
 	}
 
-	[Theory]
+	[WindowsTheory]
 	[InlineData("maui", DotNetCurrent, "Release")]
 	[InlineData("maui", DotNetPrevious, "Release")]
 	[InlineData("maui-blazor", DotNetCurrent, "Release")]
@@ -162,11 +147,6 @@ public class WindowsTemplateTest : BaseTemplateTests
 	public void PublishPackaged(string id, string framework, string config)
 	{
 		SetTestIdentifier(id, framework, config);
-		if (!TestEnvironment.IsWindows)
-		{
-			if (true) return; // Skip: "Running Windows templates is only supported on Windows."
-		}
-
 		var projectDir = TestDirectory;
 		var name = Path.GetFileName(projectDir);
 		var projectFile = Path.Combine(projectDir, $"{name}.csproj");
@@ -219,17 +199,12 @@ public class WindowsTemplateTest : BaseTemplateTests
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 	}
 
-	[Theory]
+	[WindowsTheory]
 	[InlineData("None")]
 	[InlineData("MSIX")]
 	public void ApplicationArtifactsAreAvailableForMauiBuildAndPublish(string packageType)
 	{
 		SetTestIdentifier(packageType);
-		if (!TestEnvironment.IsWindows)
-		{
-			if (true) return; // Skip: "Running Windows templates is only supported on Windows."
-		}
-
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 		var buildArtifactsFile = Path.Combine(projectDir, "build-application-artifacts.txt");
@@ -274,15 +249,10 @@ public class WindowsTemplateTest : BaseTemplateTests
 		AssertApplicationArtifacts(File.ReadAllLines(publishArtifactsFile), packageType, published: true);
 	}
 
-	[Fact]
+	[WindowsFact]
 	public void ApplicationArtifactsIncludeBundleStoreUploadAndAppInstaller()
 	{
 		SetTestIdentifier(nameof(ApplicationArtifactsIncludeBundleStoreUploadAndAppInstaller));
-		if (!TestEnvironment.IsWindows)
-		{
-			if (true) return; // Skip: "Running Windows templates is only supported on Windows."
-		}
-
 		const string certificatePassword = "application-artifacts-test";
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
@@ -386,6 +356,24 @@ public class WindowsTemplateTest : BaseTemplateTests
 			Assert.Equal("false", package.IsDirectory, ignoreCase: true);
 			Assert.Equal("true", package.Signed, ignoreCase: true);
 			Assert.All(artifacts, artifact => Assert.Contains(artifact.Format, new[] { "msix", "msixbundle", "msixupload", "appinstaller" }));
+		}
+	}
+
+	sealed class WindowsFactAttribute : FactAttribute
+	{
+		public WindowsFactAttribute()
+		{
+			if (!TestEnvironment.IsWindows)
+				Skip = "Running Windows templates is only supported on Windows.";
+		}
+	}
+
+	sealed class WindowsTheoryAttribute : TheoryAttribute
+	{
+		public WindowsTheoryAttribute()
+		{
+			if (!TestEnvironment.IsWindows)
+				Skip = "Running Windows templates is only supported on Windows.";
 		}
 	}
 
