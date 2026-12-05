@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A Flexbox-like layout that lays out child elements in optionally wrappable rows or columns of child elements.</summary>
 	[ContentProperty(nameof(Children))]
-	public class FlexLayout : Layout, IFlexLayout
+	public class FlexLayout : Layout, IFlexLayout, IFlexLayoutItemBounds
 	{
 		Flex.Item _root;
 
@@ -448,6 +448,11 @@ namespace Microsoft.Maui.Controls
 			};
 		}
 
+		// Clamp an explicit size by the view's minimum and maximum, as its own measure does, so
+		// the engine sizes the item at the size the view is actually arranged at
+		static double ResolveExplicitSize(double explicitSize, double minimum, double maximum) =>
+			LayoutManager.ResolveConstraints(double.PositiveInfinity, explicitSize, explicitSize, minimum, maximum);
+
 		bool GetIsVisible(IView view)
 		{
 			return view switch
@@ -470,9 +475,9 @@ namespace Microsoft.Maui.Controls
 			item.MarginRight = (float)mright;
 			item.MarginBottom = (float)mbottom;
 			var width = GetWidth(view);
-			item.Width = width < 0 ? float.NaN : (float)width;
+			item.Width = width < 0 ? float.NaN : (float)ResolveExplicitSize(width, view.MinimumWidth, view.MaximumWidth);
 			var height = GetHeight(view);
-			item.Height = height < 0 ? float.NaN : (float)height;
+			item.Height = height < 0 ? float.NaN : (float)ResolveExplicitSize(height, view.MinimumHeight, view.MaximumHeight);
 			item.IsVisible = GetIsVisible(view);
 
 			if (view is IPadding viewWithPadding)
@@ -532,10 +537,8 @@ namespace Microsoft.Maui.Controls
 						sizeConstraints.Height = (inMeasureMode && sizeConstraints.Height == 0) ? double.PositiveInfinity : sizeConstraints.Height;
 						// An explicit request already reserves the child's size. Reducing its measure
 						// constraint by the margin would make the platform content smaller (#41519).
-						double requestedWidth = GetWidth(child);
-						double requestedHeight = GetHeight(child);
-						bool hasExplicitWidth = requestedWidth >= 0;
-						bool hasExplicitHeight = requestedHeight >= 0;
+						bool hasExplicitWidth = !float.IsNaN(it.Width);
+						bool hasExplicitHeight = !float.IsNaN(it.Height);
 
 						// Fix for #27520: GetConstraints() returns the whole container size, but an
 						// auto-sized item can never be arranged larger than that container minus its
@@ -560,22 +563,23 @@ namespace Microsoft.Maui.Controls
 						}
 
 						// Only cap the cross axis: the main-axis basis can still grow or shrink.
-						// Explicit requests are content sizes, so include the margin that the
-						// child's measure pass will remove. Auto-sized items use the engine's
-						// cross-axis size (w/h), which already accounts for the margin.
+						// Explicit requests are content sizes (the item's resolved size, clamped by
+						// its minimum and maximum), so include the margin that the child's measure
+						// pass will remove. Auto-sized items use the engine's cross-axis size (w/h),
+						// which already accounts for the margin.
 						bool mainAxisIsHorizontal = Direction == FlexDirection.Row || Direction == FlexDirection.RowReverse;
 
 						if (mainAxisIsHorizontal)
 						{
 							if (hasExplicitHeight)
-								sizeConstraints.Height = Math.Min(sizeConstraints.Height, requestedHeight + child.Margin.VerticalThickness);
+								sizeConstraints.Height = Math.Min(sizeConstraints.Height, it.Height + child.Margin.VerticalThickness);
 							else if (!float.IsNaN(h) && h > 0 && h < sizeConstraints.Height)
 								sizeConstraints.Height = h;
 						}
 						else
 						{
 							if (hasExplicitWidth)
-								sizeConstraints.Width = Math.Min(sizeConstraints.Width, requestedWidth + child.Margin.HorizontalThickness);
+								sizeConstraints.Width = Math.Min(sizeConstraints.Width, it.Width + child.Margin.HorizontalThickness);
 							else if (!float.IsNaN(w) && w > 0 && w < sizeConstraints.Width)
 								sizeConstraints.Width = w;
 						}
@@ -595,15 +599,18 @@ namespace Microsoft.Maui.Controls
 					else
 					{
 						// Arrange pass, do not ever run a measure here!
-						// When WidthRequest/HeightRequest is explicitly set, the Flex.Item already
-						// has the correct value from EnsureFlexItemPropertiesUpdated(). Return NaN
-						// so layout_item preserves that value instead of overwriting it with a
-						// potentially stale DesiredSize from a previous measure pass. This fixes
-						// dynamic WidthRequest not updating on Android (see #31109).
 						request = child.DesiredSize;
 					}
-					w = (!inMeasureMode && !float.IsNaN(it.Width)) ? float.NaN : (float)request.Width;
-					h = (!inMeasureMode && !float.IsNaN(it.Height)) ? float.NaN : (float)request.Height;
+
+					// When WidthRequest/HeightRequest is explicitly set, the Flex.Item already has
+					// the correct value from EnsureFlexItemPropertiesUpdated(). Return NaN so
+					// layout_item preserves it in both passes. In the arrange pass DesiredSize can
+					// be stale (dynamic WidthRequest not updating on Android, see #31109). And both
+					// passes must size the item the same way: DesiredSize includes the margin, which
+					// the engine adds again, so a wrapping layout measured with it fits fewer items
+					// per line and is measured taller than it is arranged.
+					w = !float.IsNaN(it.Width) ? float.NaN : (float)request.Width;
+					h = !float.IsNaN(it.Height) ? float.NaN : (float)request.Height;
 				};
 			}
 
@@ -637,6 +644,40 @@ namespace Microsoft.Maui.Controls
 
 		public Graphics.Rect GetFlexFrame(IView view) =>
 			GetFlexItem(view)?.GetFrame() ?? Graphics.Rect.Zero;
+
+		Graphics.Rect IFlexLayoutItemBounds.GetFlexItemBounds(IView view)
+		{
+			var item = GetFlexItem(view);
+			if (item is null)
+			{
+				return Graphics.Rect.Zero;
+			}
+
+			// Through the interface, so a subclass that re-implements GetFlexFrame is still honored
+			var bounds = ((IFlexLayout)this).GetFlexFrame(view);
+
+			// An absolutely positioned item is placed without its margins
+			if (item.Position == Flex.Position.Absolute)
+			{
+				return bounds;
+			}
+
+			// For an explicitly sized dimension the engine frame is that size, placed after the
+			// leading margin. IView.Arrange expects bounds that include the margins.
+			if (!float.IsNaN(item.Width))
+			{
+				bounds.X -= item.MarginLeft;
+				bounds.Width += item.MarginLeft + item.MarginRight;
+			}
+
+			if (!float.IsNaN(item.Height))
+			{
+				bounds.Y -= item.MarginTop;
+				bounds.Height += item.MarginTop + item.MarginBottom;
+			}
+
+			return bounds;
+		}
 
 		void EnsureFlexItemPropertiesUpdated()
 		{

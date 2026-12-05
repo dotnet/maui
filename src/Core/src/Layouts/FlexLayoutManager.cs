@@ -8,9 +8,12 @@ namespace Microsoft.Maui.Layouts
 	{
 		IFlexLayout FlexLayout { get; }
 
+		readonly IFlexLayoutItemBounds? _itemBounds;
+
 		public FlexLayoutManager(IFlexLayout flexLayout)
 		{
 			FlexLayout = flexLayout;
+			_itemBounds = flexLayout as IFlexLayoutItemBounds;
 		}
 
 		public Size ArrangeChildren(Rect bounds)
@@ -26,7 +29,7 @@ namespace Microsoft.Maui.Layouts
 
 			foreach (var child in FlexLayout)
 			{
-				var frame = FlexLayout.GetFlexFrame(child);
+				var frame = GetItemBounds(child);
 				if (double.IsNaN(frame.X)
 					|| double.IsNaN(frame.Y)
 					|| double.IsNaN(frame.Width)
@@ -39,6 +42,9 @@ namespace Microsoft.Maui.Layouts
 
 			return bounds.Size;
 		}
+
+		Rect GetItemBounds(IView child) =>
+			_itemBounds?.GetFlexItemBounds(child) ?? FlexLayout.GetFlexFrame(child);
 
 		public Size Measure(double widthConstraint, double heightConstraint)
 		{
@@ -59,7 +65,7 @@ namespace Microsoft.Maui.Layouts
 					continue;
 				}
 
-				var frame = FlexLayout.GetFlexFrame(child);
+				var frame = GetItemBounds(child);
 				measuredHeight = Math.Max(measuredHeight, frame.Bottom);
 				measuredWidth = Math.Max(measuredWidth, frame.Right);
 			}

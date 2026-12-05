@@ -2,6 +2,7 @@
 using System.Transactions;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
+using Microsoft.Maui.Primitives;
 using NSubstitute;
 using Xunit;
 
@@ -107,6 +108,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		 * depending on the target platform.
 		 */
 
+		// A pure Core view without an explicit size, which measures to the given size
+		static IView CreateCoreView(Size size)
+		{
+			var view = Substitute.For<IView>();
+			view.Width.Returns(Dimension.Unset);
+			view.Height.Returns(Dimension.Unset);
+			view.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(size);
+			return view;
+		}
+
 		(IFlexLayout, IView) SetUpUnconstrainedTest(Action<FlexLayout> configure = null)
 		{
 			var root = new Grid(); // FlexLayout requires a parent, at least for now
@@ -116,9 +127,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 
-			var view = Substitute.For<IView>();
-			var size = new Size(100, 100);
-			view.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(size);
+			var view = CreateCoreView(new Size(100, 100));
 
 			root.Add(flexLayout);
 			flexLayout.Add(view);
@@ -689,6 +698,172 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(requestedSize, requestWidth ? measured.Width : measured.Height);
 			Assert.Equal(requestWidth ? border.Frame.Height : border.Frame.Width,
 				requestWidth ? measured.Height : measured.Width);
+		}
+
+		static View CreateHandlerBackedView(Size measuredSize)
+		{
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(measuredSize);
+			return new View { Handler = handler };
+		}
+
+		// A wrapping FlexLayout whose items have an explicit size and a margin was measured
+		// taller than it is arranged: the measure pass counted each item's margin twice
+		// (DesiredSize already includes it), so fewer items fit per line and the extra height
+		// was then spread between the lines by AlignContent=Stretch.
+		[Theory]
+		[InlineData(FlexDirection.Row)]
+		[InlineData(FlexDirection.Column)]
+		public void WrappedItemsWithExplicitSizeAndMarginMeasureToArrangedSize(FlexDirection direction)
+		{
+			const int itemCount = 100;
+			const double itemSize = 60;
+			const double margin = 2;
+			const double slot = itemSize + 2 * margin;
+			const double containerSize = 10 * slot;
+
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = direction, Wrap = FlexWrap.Wrap };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			var items = new View[itemCount];
+			for (int i = 0; i < itemCount; i++)
+			{
+				items[i] = CreateHandlerBackedView(new Size(itemSize, itemSize));
+				items[i].WidthRequest = itemSize;
+				items[i].HeightRequest = itemSize;
+				items[i].Margin = new Thickness(margin);
+				flexLayout.Add(items[i]);
+			}
+
+			bool isRow = direction == FlexDirection.Row;
+
+			// Measured with the container's explicit main-axis size and an unconstrained cross
+			// axis, as a ScrollView with Orientation=Both does
+			var measured = isRow
+				? flexLayout.CrossPlatformMeasure(containerSize, double.PositiveInfinity)
+				: flexLayout.CrossPlatformMeasure(double.PositiveInfinity, containerSize);
+
+			Assert.Equal(new Size(containerSize, containerSize), measured);
+
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			for (int i = 0; i < itemCount; i++)
+			{
+				var line = i / 10;
+				var position = i % 10;
+				var (x, y) = isRow ? (position, line) : (line, position);
+
+				Assert.Equal(new Rect(x * slot + margin, y * slot + margin, itemSize, itemSize), items[i].Frame);
+			}
+		}
+
+		[Fact]
+		public void ExplicitlySizedItemWithAsymmetricMarginIsArrangedWithinMeasuredSize()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout();
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			var view = CreateHandlerBackedView(new Size(40, 20));
+			view.WidthRequest = 40;
+			view.HeightRequest = 20;
+			view.Margin = new Thickness(20, 10, 0, 0);
+			flexLayout.Add(view);
+
+			var measured = flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			Assert.Equal(new Size(60, 30), measured);
+			Assert.Equal(new Rect(20, 10, 40, 20), view.Frame);
+		}
+
+		[Fact]
+		public void ExplicitSizeIsClampedByMinimumSize()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Wrap = FlexWrap.Wrap };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			var views = new View[2];
+			for (int i = 0; i < views.Length; i++)
+			{
+				views[i] = CreateHandlerBackedView(new Size(60, 40));
+				views[i].WidthRequest = 60;
+				views[i].HeightRequest = 20;
+				views[i].MinimumHeightRequest = 40;
+				views[i].VerticalOptions = LayoutOptions.Start;
+				flexLayout.Add(views[i]);
+			}
+
+			var measured = flexLayout.CrossPlatformMeasure(60, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			Assert.Equal(80, measured.Height);
+			Assert.Equal(new Rect(0, 0, 60, 40), views[0].Frame);
+			Assert.Equal(new Rect(0, 40, 60, 40), views[1].Frame);
+		}
+
+		[Fact]
+		public void ExplicitCrossAxisSizeIsMeasuredAtArrangedSize()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			double handlerMeasuredWidth = double.NaN;
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					handlerMeasuredWidth = args.ArgAt<double>(0);
+					return new Size(80, 20);
+				});
+
+			var view = new View
+			{
+				WidthRequest = 100,
+				MaximumWidthRequest = 80,
+				Margin = new Thickness(10, 0),
+				Handler = handler
+			};
+			flexLayout.Add(view);
+
+			var measured = flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			Assert.Equal(80, handlerMeasuredWidth);
+			Assert.Equal(new Rect(10, 0, 80, 20), view.Frame);
+		}
+
+		[Fact]
+		public void AbsoluteNestedFlexLayoutKeepsItsLeadingMargin()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout();
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			var nested = new FlexLayout
+			{
+				WidthRequest = 40,
+				HeightRequest = 20,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				Margin = new Thickness(20, 10, 0, 0)
+			};
+			flexLayout.Add(nested);
+			nested.Position = FlexPosition.Absolute;
+
+			_ = flexLayout.CrossPlatformMeasure(200, 200);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 200, 200));
+
+			// A nested FlexLayout is not measured by its parent, so only check its position
+			Assert.Equal(new Point(20, 10), nested.Frame.Location);
 		}
 	}
 }
