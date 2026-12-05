@@ -82,6 +82,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ClearingSourceDuringInitializationCancelsPendingLoad()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string url = "https://example.test/obsolete";
+				var webView = new WebViewStub();
+				var handler = CreateHandler(webView);
+				var platformView = (MauiWebView)handler.PlatformView;
+
+				await AttachAndRun(webView, async _ =>
+				{
+					Assert.Null(platformView.CoreWebView2);
+					var source = new AwaitableRequestSource(url);
+					webView.Source = source;
+					var initialized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					var attemptedNavigation = false;
+					platformView.CoreWebView2Initialized += (_, args) =>
+					{
+						if (args.Exception is not null)
+						{
+							initialized.TrySetException(args.Exception);
+							return;
+						}
+
+						platformView.CoreWebView2.NavigationStarting += (_, navigation) =>
+						{
+							if (navigation.Uri == url)
+							{
+								attemptedNavigation = true;
+								navigation.Cancel = true;
+							}
+						};
+
+						webView.Source = null;
+						handler.UpdateValue(nameof(IWebView.Source));
+						initialized.TrySetResult();
+					};
+
+					handler.UpdateValue(nameof(IWebView.Source));
+					await initialized.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					await source.LoadTask.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.False(attemptedNavigation);
+					Assert.Null(handler.RequestHeaders.PendingScope);
+				});
+			});
+		}
+
+		sealed class AwaitableRequestSource(string url) : IWebViewSource
+		{
+			public Task LoadTask { get; private set; } = Task.CompletedTask;
+
+			public void Load(IWebViewDelegate webViewDelegate) =>
+				LoadTask = ((MauiWebView)webViewDelegate).LoadUrlAsync(url, new Dictionary<string, string> { ["X-Maui-Test"] = "value" });
+		}
+
 		[Fact(DisplayName = "Local sub-resource from appdir host loads")]
 		public async Task LocalSubResourceFromAppDirLoads()
 		{

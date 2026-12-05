@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 		readonly WeakReference<WebViewHandler> _handler;
 		int _loadVersion;
 		bool _disconnected;
+		bool _hasMappedSource;
 
 		[Obsolete("Constructor is no longer used, please use an overloaded version.")]
 #pragma warning disable CS8618
@@ -181,7 +182,17 @@ namespace Microsoft.Maui.Platform
 		internal void Disconnect()
 		{
 			_disconnected = true;
+			_hasMappedSource = false;
 			++_loadVersion;
+		}
+
+		internal void OnSourceMapped(bool hasSource)
+		{
+			// The initial null mapping must not cancel navigation started by a custom handler during creation.
+			if (!hasSource && _hasMappedSource)
+				++_loadVersion;
+
+			_hasMappedSource = hasSource;
 		}
 
 		/// <summary>

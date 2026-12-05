@@ -91,6 +91,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
 
+			(webViewDelegate as MauiWebView)?.OnSourceMapped(webView.Source is not null);
 			handler.PlatformView?.UpdateSource(webView, webViewDelegate);
 		}
 
