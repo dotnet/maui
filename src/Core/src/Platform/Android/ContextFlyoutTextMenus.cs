@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Android.Views;
 using Android.Widget;
 using AMenu = Android.Views.IMenu;
@@ -28,8 +29,8 @@ namespace Microsoft.Maui.Platform
 		/// <inheritdoc cref="IsText(AView?)"/>
 		/// <remarks>
 		/// Also when the text is currently disabled. Like Android decides whether text can be selected: it must be
-		/// long-clickable, take focus and move a selection. Text that can't (a read-only Entry, a DatePicker) opens
-		/// the context flyout like other views.
+		/// long-clickable, take focus and move a selection. Read-only inputs can still be selected; text-based
+		/// controls that can't (a DatePicker, a Picker) open the context flyout like other views.
 		/// </remarks>
 		internal static bool IsTextView(AView? view) =>
 			view is TextView { Focusable: true, LongClickable: true } textView &&
@@ -40,9 +41,13 @@ namespace Microsoft.Maui.Platform
 		/// Makes the selection and insertion toolbars of the text show the items of the context flyouts that apply
 		/// to it. The app's own toolbar callbacks keep working.
 		/// </summary>
+		/// <remarks>
+		/// The callbacks are installed while a flyout applies, even one without items yet: they read the flyouts
+		/// every time a toolbar is shown, so items added later show up too.
+		/// </remarks>
 		internal static void Prepare(AView? view)
 		{
-			if (!IsText(view) || view is not TextView textView || ContextFlyoutManager.CollectFlyouts(textView).Count == 0)
+			if (!IsText(view) || view is not TextView textView || !ContextFlyoutManager.HasFlyoutFor(textView))
 				return;
 
 			if (textView.CustomSelectionActionModeCallback is not ToolbarCallback)
@@ -80,10 +85,18 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		sealed class ToolbarCallback : Java.Lang.Object, ActionMode.ICallback
 		{
+			// The floating toolbar can send an item's IDs after that item has been removed or rebuilt.
+			static int s_nextItemId = FirstGroupId;
+
 			readonly WeakReference<TextView> _textView;
 			readonly ActionMode.ICallback? _inner;
-			Dictionary<int, WeakReference<IMenuElement>>? _items;
-			List<int>? _groupIds;
+
+			Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>? _items;
+			ConditionalWeakTable<AMenuItem, WeakReference<IMenuElement>>? _issuedItems;
+
+			// The items this callback added to the toolbar itself (sub menus go with their item). They're removed by
+			// identity: the app's callback may have replaced them with items that reuse their ids.
+			List<AMenuItem>? _rootItems;
 
 			public ToolbarCallback(TextView textView, ActionMode.ICallback? inner)
 			{
@@ -109,13 +122,31 @@ namespace Microsoft.Maui.Platform
 
 			public bool OnActionItemClicked(ActionMode? mode, AMenuItem? item)
 			{
-				if (item is not null && _groupIds is not null && _groupIds.Contains(item.GroupId) &&
-					_items is not null && _items.TryGetValue(item.ItemId, out var reference))
+				if (item is not null && _items is not null && _items.TryGetValue(item.ItemId, out var owned) && item.GroupId == owned.Item.GroupId)
 				{
-					if (reference.TryGetTarget(out var element) && element.IsEnabled)
+					if (owned.Element.TryGetTarget(out var element) && element.IsEnabled)
 						element.Clicked();
 
 					mode?.Finish();
+					return true;
+				}
+
+				// A retained native item can only activate its original, still-present element.
+				if (item is not null && _issuedItems?.TryGetValue(item, out var obsolete) == true)
+				{
+					if (_items is not null && obsolete.TryGetTarget(out var original) && original.IsEnabled)
+					{
+						foreach (var current in _items.Values)
+						{
+							if (current.Element.TryGetTarget(out var element) && ReferenceEquals(element, original))
+							{
+								original.Clicked();
+								mode?.Finish();
+								break;
+							}
+						}
+					}
+
 					return true;
 				}
 
@@ -125,7 +156,8 @@ namespace Microsoft.Maui.Platform
 			public void OnDestroyActionMode(ActionMode? mode)
 			{
 				_items = null;
-				_groupIds = null;
+				_issuedItems = null;
+				_rootItems = null;
 				_inner?.OnDestroyActionMode(mode);
 			}
 
@@ -136,30 +168,63 @@ namespace Microsoft.Maui.Platform
 					(textView.CustomSelectionActionModeCallback != this && textView.CustomInsertionActionModeCallback != this))
 					return false;
 
+				// Only the items this callback added are removed, not others with the same ids or groups
 				var changed = false;
-				if (_groupIds is not null)
+				if (_rootItems is not null)
 				{
-					foreach (var groupId in _groupIds)
-						menu.RemoveGroup(groupId);
-
-					changed = _groupIds.Count > 0;
+					foreach (var owned in _rootItems)
+					{
+						var itemId = owned.ItemId;
+						if (menu.FindItem(itemId) is AMenuItem found && found.Equals(owned))
+						{
+							menu.RemoveItem(itemId);
+							changed = true;
+						}
+					}
 				}
 
-				var items = new Dictionary<int, WeakReference<IMenuElement>>();
+				var items = new Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>();
 				var flyouts = ContextFlyoutManager.CollectFlyouts(textView);
 
-				var writer = new ContextFlyoutManager.MenuWriter((menuItem, element) => items[menuItem.ItemId] = new WeakReference<IMenuElement>(element))
+				// Keep the IDs of surviving actions so clicks queued by the floating toolbar still reach them.
+				Dictionary<IMenuElement, Queue<int>>? reusableIds = null;
+				if (_items is not null)
+				{
+					foreach (var (id, owned) in _items)
+					{
+						if (!owned.Element.TryGetTarget(out var element))
+							continue;
+
+						reusableIds ??= new(ReferenceEqualityComparer.Instance);
+						if (!reusableIds.TryGetValue(element, out var ids))
+							reusableIds.Add(element, ids = new Queue<int>());
+						ids.Enqueue(id);
+					}
+				}
+
+				var writer = new ContextFlyoutManager.MenuWriter((menuItem, element) =>
+				{
+					var target = new WeakReference<IMenuElement>(element);
+					items[menuItem.ItemId] = (menuItem, target);
+					(_issuedItems ??= new()).Add(menuItem, target);
+				})
 				{
 					FirstGroupId = FirstGroupId,
-					FirstItemId = FirstGroupId,
+					FirstItemId = s_nextItemId,
+					ReuseItemId = element => reusableIds?.TryGetValue(element, out var ids) == true &&
+						ids.TryDequeue(out var id) ? id : null,
 				};
 
+				// The text's and the app's items are already there: the flyout items get ids they don't use
+				writer.AvoidIdsOf(menu);
 				writer.Write(menu, flyouts);
+				s_nextItemId = writer.NextItemId;
 
 				_items = items;
-				_groupIds = writer.GroupIds;
+				_rootItems = writer.RootItems;
 				return changed || items.Count > 0;
 			}
+
 		}
 	}
 }

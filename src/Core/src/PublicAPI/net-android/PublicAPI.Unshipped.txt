@@ -83,3 +83,4 @@ override Microsoft.Maui.Platform.MauiMaterialButton.OnDraw(Android.Graphics.Canv
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
 override Microsoft.Maui.Platform.MauiMaterialButton.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 override Microsoft.Maui.Platform.MauiShapeableImageView.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
+override Microsoft.Maui.MauiAppCompatActivity.DispatchKeyEvent(Android.Views.KeyEvent? e) -> bool
