@@ -1675,11 +1675,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(0, next.IndexWrites);
 		}
 
-		[Fact]
-		public void ChangingBindingContextWithFixedItemsUpdatesItemBeforeLaterBindings()
+		[Theory]
+		[InlineData(BindingMode.OneWay)]
+		[InlineData(BindingMode.TwoWay)]
+		public void ChangingBindingContextWithFixedItemsUpdatesItemBeforeLaterBindings(BindingMode mode)
 		{
 			var picker = new Picker { Items = { "A", "B" } };
-			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), mode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = new PickerSelectionContext(null, "A") { Caption = "First" };
 
