@@ -281,6 +281,7 @@ namespace Microsoft.Maui.Controls
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		bool _itemsSourceReappliedUnchanged;
+		bool _manualIndexAfterBindingRequest;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately, BindingBase DeferredWriteBinding)? _indexRequest;
 
@@ -307,7 +308,16 @@ namespace Microsoft.Maui.Controls
 				_indexRequestedAfterItemBinding = false;
 			}
 
-			if (property != SelectedIndexProperty || _settingSelectedIndexInternally || !ShouldDeferSelectionForBindingContext)
+			if (property != SelectedIndexProperty || _settingSelectedIndexInternally)
+				return false;
+
+			if (specificity == SetterSpecificity.ManualValueSetter)
+			{
+				_manualIndexAfterBindingRequest = _indexRequest is { AppliedImmediately: false };
+				return false;
+			}
+
+			if (!ShouldDeferSelectionForBindingContext)
 				return false;
 
 			var context = GetContext(SelectedIndexProperty);
@@ -337,6 +347,7 @@ namespace Microsoft.Maui.Controls
 			}
 			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
+			_manualIndexAfterBindingRequest = false;
 			_reconcileCollectionAfterAppliedIndex = false;
 			_indexRequestedAfterItemBinding = _itemBindingApplied;
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
@@ -709,6 +720,7 @@ namespace Microsoft.Maui.Controls
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
 			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
 			var request = _indexRequest;
+			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_itemsResetWhileApplyingBindingContext = false;
 			_reconcileCollectionAfterAppliedIndex = false;
@@ -717,9 +729,22 @@ namespace Microsoft.Maui.Controls
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
 			_itemsSourceReappliedUnchanged = false;
+			_manualIndexAfterBindingRequest = false;
 			_indexRequest = null;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
+			if (manualIndexAfterBindingRequest && request is { } superseded &&
+				GetContext(SelectedIndexProperty) is { } manualIndexContext &&
+				manualIndexContext.Values.GetValue(SetterSpecificity.ManualValueSetter) is not null &&
+				(superseded.Specificity == SetterSpecificity.FromHandler ||
+				 IsIndexBindingOverridden(manualIndexContext, superseded.Specificity)))
+			{
+				// Keep the incoming binding as a fallback, without replaying it over the manual selection.
+				if (superseded.Specificity != SetterSpecificity.FromHandler)
+					manualIndexContext.Values.SetValue(superseded.Specificity, superseded.Index.Clamp(-1, Items.Count - 1));
+				request = null;
+			}
+
 			bool keepPendingIndex = (!selectedItemChanged || indexRequestedAfterItemChange) &&
 				request is { Index: >= 0 } pending && (Items.Count == 0 ||
 					(pending.WasPending && !itemsReset && pending.Index >= Items.Count));

@@ -2184,6 +2184,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(-1)]
+		public void ExplicitIndexSetDuringRebindingSupersedesDeferredIndex(int manualIndex)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = manualIndex;
+			};
+
+			var next = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: 2) { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal(manualIndex, picker.SelectedIndex);
+			Assert.Equal(manualIndex == 0 ? "B" : null, picker.SelectedItem);
+			Assert.Equal(manualIndex == 0 ? 2 : -1, next.SelectedIndex);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void ChangingBindingContextDoesNotClampBoundIndexToPreviousItems(bool attachHandler)
