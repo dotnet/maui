@@ -105,6 +105,14 @@ namespace Microsoft.Maui.Handlers
 			_navigationUrl = null;
 		}
 
+		public void Clear()
+		{
+			ClearPending();
+			_current = null;
+			_otherNavigation = false;
+			_scopes.Clear();
+		}
+
 		// The URL as it is requested: absolute, without the fragment, which is not sent.
 		static string? NormalizeUrl(string? url) =>
 			Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Query) : url;

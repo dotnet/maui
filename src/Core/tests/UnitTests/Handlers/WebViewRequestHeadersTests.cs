@@ -367,6 +367,28 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void ClearingStateDropsCommittedAndPendingHeaders()
+		{
+			const string first = "https://a.example.com/first";
+			const string second = "https://a.example.com/second";
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest(first, Headers("first"));
+			state.OnNavigationStarting(7, first, isRedirected: false, canceled: false);
+			state.OnWindowsContentLoading(7, first);
+			state.BeginRequest(second, Headers("second"));
+			state.OnNavigationStarting(8, second, isRedirected: false, canceled: false);
+			Assert.NotNull(state.GetReloadHeaders(first));
+			Assert.NotNull(state.GetPendingHeaders(second));
+			Assert.Contains("Authorization", state.FindLeakedHeaders("https://third.example.com/", Sent("first")));
+
+			state.Clear();
+
+			Assert.Null(state.GetReloadHeaders(first));
+			Assert.Null(state.GetPendingHeaders(second));
+			Assert.Empty(state.FindLeakedHeaders("https://third.example.com/", Sent("first")));
+		}
+
+		[Fact]
 		public void AnIframeOfThePageStillDisplayedDoesNotGetTheHeaders()
 		{
 			var state = new WebViewRequestHeaders();

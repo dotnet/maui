@@ -11,6 +11,43 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Fact]
+		public async Task DisconnectDiscardsRequestHeadersBeforeHandlerReuse()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/page";
+				var handler = CreateHandler(new WebViewStub());
+				var platformView = handler.PlatformView;
+				var state = handler.RequestHeaders;
+				var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "first" };
+				state.BeginRequest(url, headers);
+				state.OnNavigationStarting(1, url, isRedirected: false, canceled: false);
+				state.OnWindowsContentLoading(1, url);
+				state.BeginRequest(url, headers);
+				state.OnNavigationStarting(2, url, isRedirected: false, canceled: false);
+
+				try
+				{
+					Assert.NotNull(state.GetReloadHeaders(url));
+					Assert.NotNull(state.GetPendingHeaders(url));
+
+					((IElementHandler)handler).DisconnectHandler();
+					handler.SetVirtualView(new WebViewStub());
+
+					Assert.Null(handler.RequestHeaders.GetReloadHeaders(url));
+					Assert.Null(handler.RequestHeaders.GetPendingHeaders(url));
+				}
+				finally
+				{
+					var currentPlatformView = ((IElementHandler)handler).PlatformView as Microsoft.UI.Xaml.Controls.WebView2;
+					((IElementHandler)handler).DisconnectHandler();
+					currentPlatformView?.Close();
+					platformView.Close();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

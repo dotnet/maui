@@ -52,6 +52,7 @@ namespace Microsoft.Maui.Handlers
 		void Disconnect(WebView2 platformView)
 		{
 			(platformView as MauiWebView)?.Disconnect();
+			RequestHeaders.Clear();
 			platformView.Loaded -= OnWebViewLoaded;
 			_proxy.Disconnect(platformView);
 			if (platformView.CoreWebView2 is not null)
