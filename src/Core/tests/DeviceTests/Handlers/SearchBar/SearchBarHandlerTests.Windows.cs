@@ -654,6 +654,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task NativeEditorTextChangePropagatesTheQueryAfterVisibilityMapping() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const string typedQuery = "typed query";
+				const string clearedQuery = "query to clear";
+				var searchBar = new SearchBarVisibilityStub();
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				bool clearQuery = false;
+				mapper.PrependToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (handler, _) =>
+				{
+					if (clearQuery && handler.PlatformView.Text == clearedQuery)
+					{
+						clearQuery = false;
+						handler.PlatformView.Text = string.Empty;
+					}
+				});
+
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+				var platform = handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+					Assert.True(editor.Focus(FocusState.Programmatic));
+					await AssertEventually(() => searchBar.IsFocused);
+					var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+
+					int userEdits = 0;
+					platform.TextChanged += OnTextChanged;
+					try
+					{
+						// Write to WinUI's inner editor, rather than AutoSuggestBox.Text.
+						editor.Text = typedQuery;
+						await AssertEventually(() => userEdits == 1);
+						Assert.Equal(typedQuery, searchBar.Text);
+						Assert.True(button.IsEnabled);
+
+						clearQuery = true;
+						editor.Text = clearedQuery;
+						await AssertEventually(() => userEdits == 2);
+						Assert.False(clearQuery);
+						Assert.Equal(string.Empty, platform.Text);
+						Assert.Equal(platform.Text, searchBar.Text);
+						Assert.False(button.IsEnabled);
+					}
+					finally
+					{
+						platform.TextChanged -= OnTextChanged;
+					}
+
+					void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+					{
+						if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
+							userEdits++;
+					}
+				}, MauiContext);
+			});
+
+		[Fact]
 		public async Task CoreTextMappingUpdatesDeleteButtonImmediately()
 		{
 			var searchBar = new SearchBarVisibilityStub { Text = "search" };
