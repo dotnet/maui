@@ -782,17 +782,29 @@ namespace Microsoft.Maui.Controls
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				if (binding != null && !currentlyApplying && !skipSourceUpdate)
-				{
-					_applying = true;
-					binding.Apply(true);
-					_applying = false;
-				}
+					ApplyBindingFromTarget(binding);
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);
 			}
 			else
 			{
 				OnBindablePropertySet(property, original, value, !sameValue, false);
+			}
+		}
+
+		private protected void ApplyBindingFromTarget(BindingBase binding)
+		{
+			if (_applying)
+				return;
+
+			_applying = true;
+			try
+			{
+				binding.Apply(true);
+			}
+			finally
+			{
+				_applying = false;
 			}
 		}
 
