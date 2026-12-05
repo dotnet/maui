@@ -384,14 +384,17 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void UnpackagedPublishReportsItsOutputDirectoryAndExtensionMetadata(bool buildFirst)
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(true, true, true)]
+	public void UnpackagedPublishReportsItsOutputDirectoryAndExtensionMetadata(bool buildFirst, bool sharedBuildPath, bool seedStaleArtifact)
 	{
-		SetTestIdentifier(buildFirst);
+		SetTestIdentifier(buildFirst, sharedBuildPath, seedStaleArtifact);
 		var targetDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "bin")).FullName;
 		var publishDir = Path.Combine(targetDir, "publish");
-		var externalArtifactPath = CreateFile(TestDirectory, "ExternalArtifact.zip");
+		var externalArtifactPath = sharedBuildPath ? targetDir : CreateFile(TestDirectory, "ExternalArtifact.zip");
+		var externalArtifactFormat = sharedBuildPath ? "external-directory" : "zip";
 		_ = CreateFile(targetDir, "UnpackagedApp.exe");
 		var buildArtifactsFile = Path.Combine(TestDirectory, "build-application-artifacts.txt");
 		var publishArtifactsFile = Path.Combine(TestDirectory, "publish-application-artifacts.txt");
@@ -417,8 +420,12 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			    <GetApplicationArtifactsDependsOn>ExtendCollectedArtifacts</GetApplicationArtifactsDependsOn>
 			  </PropertyGroup>
 			  <ItemGroup>
-			    <ApplicationArtifact Include="{Escape(externalArtifactPath)}" PackageFormat="zip"
+			    <ApplicationArtifact Include="{Escape(externalArtifactPath)}" PackageFormat="{externalArtifactFormat}"
 			                         ApplicationTitle="External Artifact" Extended="external-producer" />
+			    <ApplicationArtifact Include="{Escape(targetDir)}" PackageFormat="stale"
+			                         Condition="'{seedStaleArtifact}' == 'true'">
+			      <_MauiWindowsApplicationArtifact>true</_MauiWindowsApplicationArtifact>
+			    </ApplicationArtifact>
 			  </ItemGroup>
 			  <Target Name="Build" />
 			  <Target Name="PreparePublishOutput">
@@ -454,8 +461,8 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 		void AssertDirectoryArtifact(string artifactsFile, string expectedDirectory, string extensionDirectory)
 		{
 			var artifacts = File.ReadAllLines(artifactsFile).Select(ArtifactRecord.Parse).ToArray();
-			var externalArtifact = Assert.Single(artifacts, candidate => SamePath(externalArtifactPath, candidate.Path));
-			Assert.Equal("zip", externalArtifact.PackageFormat);
+			var externalArtifact = Assert.Single(artifacts, candidate => candidate.PackageFormat == externalArtifactFormat);
+			Assert.True(SamePath(externalArtifactPath, externalArtifact.Path));
 			Assert.Equal("External Artifact", externalArtifact.ApplicationTitle);
 			Assert.Equal("external-producer", externalArtifact.Extended);
 

@@ -86,7 +86,8 @@
     <ItemGroup>
       <_MauiWindowsArtifactPrevious Include="@(ApplicationArtifact)"
           Condition="'%(ApplicationArtifact._MauiWindowsApplicationArtifact)' == 'true'" />
-      <ApplicationArtifact Remove="@(_MauiWindowsArtifactPrevious)" />
+      <ApplicationArtifact Remove="@(_MauiWindowsArtifactPrevious)"
+          MatchOnMetadata="_MauiWindowsApplicationArtifact" MatchOnMetadataOptions="CaseInsensitive" />
       <ApplicationArtifact Include="@(_MauiWindowsArtifactPrevious->'$(_MauiWindowsArtifactUnpackagedDirectory)')" />
       <_MauiWindowsArtifactPrevious Remove="@(_MauiWindowsArtifactPrevious)" />
     </ItemGroup>
@@ -101,7 +102,8 @@
     <ItemGroup>
       <_MauiWindowsArtifactPrevious Include="@(ApplicationArtifact)"
           Condition="'%(ApplicationArtifact._MauiWindowsApplicationArtifact)' == 'true'" />
-      <ApplicationArtifact Remove="@(_MauiWindowsArtifactPrevious)" />
+      <ApplicationArtifact Remove="@(_MauiWindowsArtifactPrevious)"
+          MatchOnMetadata="_MauiWindowsApplicationArtifact" MatchOnMetadataOptions="CaseInsensitive" />
       <_MauiWindowsArtifactPrevious Remove="@(_MauiWindowsArtifactPrevious)" />
       <_MauiWindowsArtifactRaw Remove="@(_MauiWindowsArtifactRaw)" />
       <_MauiWindowsArtifactReportedOutput Remove="@(_MauiWindowsArtifactReportedOutput)" />
