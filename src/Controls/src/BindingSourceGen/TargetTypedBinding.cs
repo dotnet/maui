@@ -75,7 +75,9 @@ static class TargetTypedBinding
 		}
 
 		var compilation = semanticModel.Compilation;
-		if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, t).Symbol is not IFieldSymbol { IsStatic: true, IsReadOnly: true } property
+		if (compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBindingBase") is not { } typedBindingBase
+			|| typedBindingBase.GetMembers("CanUseGeneratedConversion").Length == 0
+			|| semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, t).Symbol is not IFieldSymbol { IsStatic: true, IsReadOnly: true } property
 			|| GetTargetPropertyType(property, compilation, t) is not var (targetType, source)
 			|| !compilation.IsSymbolAccessibleWithin(targetType, compilation.Assembly))
 			return null;
@@ -90,6 +92,7 @@ static class TargetTypedBinding
 		// A nongeneric readonly field can still be reassigned in its declaring type's static constructor.
 		if (source is TargetPropertyTypeSource.Initializer or TargetPropertyTypeSource.Guessed)
 			guards.Add($"bindableProperty.ReturnType == typeof({targetTypeName})");
+		guards.Add("global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty)");
 
 		// Keep runtime write-back conversion so it reports rejected values with the binding's diagnostic context.
 		if (mode is not (Mode.OneWay or Mode.OneTime))

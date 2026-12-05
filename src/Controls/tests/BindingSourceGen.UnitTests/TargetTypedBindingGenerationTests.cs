@@ -85,7 +85,7 @@ public class TargetTypedBindingGenerationTests
 
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
-		Assert.Contains("if (bindableProperty.ReturnType == typeof(double))", generated, StringComparison.Ordinal);
+		Assert.Contains("if (bindableProperty.ReturnType == typeof(double) &&", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
 	}
 
@@ -95,7 +95,7 @@ public class TargetTypedBindingGenerationTests
 		var generated = Generate("target.SetBinding(VisualElement.RotationProperty, static (Vm vm) => vm.Count, BindingMode.OneWay)");
 
 		// The guess is checked at runtime, and the call falls back to the binding of the type of the getter.
-		Assert.Contains("if (bindableProperty.ReturnType == typeof(double))", generated, StringComparison.Ordinal);
+		Assert.Contains("if (bindableProperty.ReturnType == typeof(double) &&", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
@@ -160,7 +160,7 @@ public class TargetTypedBindingGenerationTests
 			loadContext.Unload();
 		}
 
-		Assert.Contains("if (bindableProperty.ReturnType == typeof(string))",
+		Assert.Contains("if (bindableProperty.ReturnType == typeof(string) &&",
 			driver.GetRunResult().GeneratedTrees.Single(tree => tree.FilePath.Contains("BindingSourceGen-", StringComparison.Ordinal)).ToString(),
 			StringComparison.Ordinal);
 
@@ -200,7 +200,8 @@ public class TargetTypedBindingGenerationTests
 	{
 		var generated = Generate("target.SetBinding(Label.TextProperty, static (Vm vm) => vm.Price)");
 
-		Assert.Contains("if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))", generated, StringComparison.Ordinal);
+		Assert.Contains("if (bindableProperty.ReturnType == typeof(string) &&", generated, StringComparison.Ordinal);
+		Assert.Contains("&& !ShouldUseSetter(mode, bindableProperty))", generated, StringComparison.Ordinal);
 		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("targetTypedSetter", generated, StringComparison.Ordinal);
 	}

@@ -72,7 +72,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
+                        if (bindableProperty.ReturnType == typeof(double) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<string, double>(
                                 getter: source => ((double)getter(source), true),
@@ -420,7 +420,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
+                        if (bindableProperty.ReturnType == typeof(double) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
                                 getter: source => ((double)getter(source), true),
@@ -570,7 +570,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(double) && !ShouldUseSetter(mode, bindableProperty))
+                        if (bindableProperty.ReturnType == typeof(double) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A?, double>(
                                 getter: source => ((double)getter(source), true),
@@ -1408,7 +1408,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))
+                        if (bindableProperty.ReturnType == typeof(string) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, string?>(
                                 getter: source => (getter(source).ToString(), true),
@@ -2095,7 +2095,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string) && !ShouldUseSetter(mode, bindableProperty))
+                        if (bindableProperty.ReturnType == typeof(string) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string?>(
                                 getter: source => (getter(source).ToString(), true),

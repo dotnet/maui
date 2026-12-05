@@ -24,6 +24,11 @@ namespace Microsoft.Maui.Controls.Internals
 		object _source;
 		string _updateSourceEventName;
 
+#nullable enable
+		/// <summary>Returns whether binding source generators may preconvert a value for this target property.</summary>
+		public static bool CanUseGeneratedConversion(BindableProperty property) => !property.IsStrict;
+#nullable disable
+
 		/// <summary>Gets or sets the converter used to convert values between source and target.</summary>
 		public IValueConverter Converter
 		{

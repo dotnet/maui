@@ -84,8 +84,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Target), -1d, BindingMode.TwoWay);
 			public static readonly BindableProperty ReassignedProperty = BindableProperty.Create("Reassigned", typeof(double), typeof(Target), -1d);
 			public static readonly BindableProperty ObjectProperty = BindableProperty.Create("Object", typeof(object), typeof(Target));
+			public static readonly BindableProperty StrictBrushProperty = BindableProperty<Brush>.Create("StrictBrush", typeof(Target));
+			public static readonly BindableProperty ReassignedBrushProperty = BindableProperty<Brush>.CreateCompatible("ReassignedBrush", typeof(Target));
 
-			static Target() => ReassignedProperty = BindableProperty.Create("Reassigned", typeof(long), typeof(Target), -1L);
+			static Target()
+			{
+				ReassignedProperty = BindableProperty.Create("Reassigned", typeof(long), typeof(Target), -1L);
+				ReassignedBrushProperty = BindableProperty<Brush>.Create("ReassignedBrush", typeof(Target));
+			}
 
 			public double Level => (double)GetValue(LevelProperty);
 			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
@@ -157,6 +163,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			target.SetBinding(Target.ObjectProperty, static (Item i) => i.BaseValue, BindingMode.OneWay);
 
 			Assert.Equal("base caption", target.GetValue(Target.ObjectProperty));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void StrictBrushPropertyRejectsColor(bool reassigned)
+		{
+			var target = new Target { BindingContext = new Item() };
+			if (reassigned)
+				target.SetBinding(Target.ReassignedBrushProperty, static (Item i) => i.Tint, BindingMode.OneWay);
+			else
+				target.SetBinding(Target.StrictBrushProperty, static (Item i) => i.Tint, BindingMode.OneWay);
+
+			var property = reassigned ? Target.ReassignedBrushProperty : Target.StrictBrushProperty;
+			Assert.IsType<TypedBinding<Item, Color>>(AppliedBinding(target, property));
+			Assert.Null(target.GetValue(property));
 		}
 
 		[Fact]
