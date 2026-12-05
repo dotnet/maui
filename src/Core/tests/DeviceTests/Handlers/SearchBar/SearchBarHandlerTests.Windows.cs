@@ -57,7 +57,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(legacy.IsFocused);
 				Assert.Equal(enabled, deleteButton.IsEnabled);
 
-				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", IsFocused = !enabled });
+				var replacement = new SearchBarVisibilityStub
+				{
+					Text = "opt-in",
+					ClearButtonVisibility = enabled ? ClearButtonVisibility.Never : ClearButtonVisibility.WhileEditing,
+				};
+				if (!enabled)
+				{
+					var editor = Assert.IsAssignableFrom<TextBox>(platformView.GetFirstDescendant<TextBox>());
+					Assert.True(editor.Focus(FocusState.Programmatic));
+					await AssertEventually(() => legacy.IsFocused);
+				}
+
+				handler.SetVirtualView(replacement);
 				Assert.Equal(!enabled, deleteButton.IsEnabled);
 				handler.SetVirtualView(legacy);
 				Assert.Equal(enabled, MauiTextBox.GetIsDeleteButtonEnabled(platformView));
