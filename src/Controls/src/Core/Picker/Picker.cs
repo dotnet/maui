@@ -691,7 +691,8 @@ namespace Microsoft.Maui.Controls
 
 			// Every binding points at the new context now: select what the new context selects, in its items
 			bool keepPendingIndex = (!selectedItemChanged || indexRequestedAfterItemChange) &&
-				request is { Index: >= 0 } && Items.Count == 0;
+				request is { Index: >= 0 } pending && (Items.Count == 0 ||
+					(pending.WasPending && !itemsReset && pending.Index >= Items.Count));
 			var itemBinding = itemsChanged && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;

@@ -1819,25 +1819,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(items[index], picker.SelectedItem);
 		}
 
-		[Fact]
-		public void InlineItemsAddedDuringBindingContextChangeKeepIndexPending()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void InlineItemsAddedDuringBindingContextChangeKeepIndexPending(bool bindIndex, bool populateAllDuringRebind)
 		{
-			var picker = new Picker { SelectedIndex = 2 };
+			var picker = new Picker();
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			else
+				picker.SelectedIndex = 2;
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (bindIndex)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
+				{
 					picker.Items.Add("John");
+					if (populateAllDuringRebind)
+					{
+						picker.Items.Add("Paul");
+						picker.Items.Add("George");
+					}
+				}
 			};
 			int notifications = 0;
 			picker.SelectedIndexChanged += (_, _) => notifications++;
 
-			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 2) { Caption = "First" };
 
-			Assert.Equal(-1, picker.SelectedIndex);
-			picker.Items.Add("Paul");
-			Assert.Equal(-1, picker.SelectedIndex);
-			picker.Items.Add("George");
+			if (!populateAllDuringRebind)
+			{
+				Assert.Equal(-1, picker.SelectedIndex);
+				picker.Items.Add("Paul");
+				Assert.Equal(-1, picker.SelectedIndex);
+				picker.Items.Add("George");
+			}
 
 			Assert.Equal(2, picker.SelectedIndex);
 			Assert.Equal("George", picker.SelectedItem);
