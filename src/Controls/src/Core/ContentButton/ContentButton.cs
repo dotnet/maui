@@ -26,19 +26,19 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="BorderColor"/>.</summary>
 		public static readonly BindableProperty BorderColorProperty =
-			BindableProperty.Create(nameof(BorderColor), typeof(Color), typeof(ContentButton), null);
+			BindableProperty<Color?>.CreateCompatible(nameof(BorderColor), typeof(ContentButton), null);
 
 		/// <summary>Bindable property for <see cref="BorderWidth"/>.</summary>
 		public static readonly BindableProperty BorderWidthProperty =
-			BindableProperty.Create(nameof(BorderWidth), typeof(double), typeof(ContentButton), -1d,
+			BindableProperty<double>.CreateCompatible(nameof(BorderWidth), typeof(ContentButton), -1d,
 				propertyChanged: OnBorderWidthChanged);
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
 		public static readonly BindableProperty CornerRadiusProperty =
-			BindableProperty.Create(nameof(CornerRadius), typeof(int), typeof(ContentButton), BorderElement.DefaultCornerRadius);
+			BindableProperty<int>.CreateCompatible(nameof(CornerRadius), typeof(ContentButton), BorderElement.DefaultCornerRadius);
 
 		static readonly BindablePropertyKey IsPressedPropertyKey =
-			BindableProperty.CreateReadOnly(nameof(IsPressed), typeof(bool), typeof(ContentButton), false);
+			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsPressed), typeof(ContentButton), false);
 
 		/// <summary>Bindable property for the read-only <see cref="IsPressed"/> property.</summary>
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
@@ -55,8 +55,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the command invoked when the button is activated.</summary>
 		public ICommand? Command
 		{
-			get => (ICommand?)GetValue(CommandProperty);
-			set => SetValue(CommandProperty, value);
+			get => GetValue((BindableProperty<ICommand?>)CommandProperty);
+			set => SetValue((BindableProperty<ICommand?>)CommandProperty, value);
 		}
 
 		/// <summary>Gets or sets the parameter supplied to the command.</summary>
@@ -69,26 +69,26 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the border color.</summary>
 		public Color? BorderColor
 		{
-			get => (Color?)GetValue(BorderColorProperty);
-			set => SetValue(BorderColorProperty, value);
+			get => GetValue((BindableProperty<Color?>)BorderColorProperty);
+			set => SetValue((BindableProperty<Color?>)BorderColorProperty, value);
 		}
 
 		/// <summary>Gets or sets the border width in device-independent units. The default is -1.</summary>
 		public double BorderWidth
 		{
-			get => (double)GetValue(BorderWidthProperty);
-			set => SetValue(BorderWidthProperty, value);
+			get => GetValue((BindableProperty<double>)BorderWidthProperty);
+			set => SetValue((BindableProperty<double>)BorderWidthProperty, value);
 		}
 
 		/// <summary>Gets or sets the corner radius in device-independent units. The default uses the native radius.</summary>
 		public int CornerRadius
 		{
-			get => (int)GetValue(CornerRadiusProperty);
-			set => SetValue(CornerRadiusProperty, value);
+			get => GetValue((BindableProperty<int>)CornerRadiusProperty);
+			set => SetValue((BindableProperty<int>)CornerRadiusProperty, value);
 		}
 
 		/// <summary>Gets whether the button is pressed.</summary>
-		public bool IsPressed => (bool)GetValue(IsPressedProperty);
+		public bool IsPressed => GetValue((BindableProperty<bool>)IsPressedProperty);
 
 		/// <summary>Occurs after the command executes when the button is activated.</summary>
 		public event EventHandler? Clicked;
@@ -125,7 +125,7 @@ namespace Microsoft.Maui.Controls
 				Handler?.UpdateValue(nameof(IButtonStroke.StrokeThickness));
 		}
 
-		static void OnBorderWidthChanged(BindableObject bindable, object oldValue, object newValue) =>
+		static void OnBorderWidthChanged(BindableObject bindable, double oldValue, double newValue) =>
 			((ContentButton)bindable).InvalidateMeasure();
 
 		WeakCommandSubscription? ICommandElement.CleanupTracker
@@ -135,7 +135,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		void ICommandElement.CanExecuteChanged(object? sender, EventArgs e) => RefreshIsEnabledProperty();
-		void IButtonElement.SetIsPressed(bool isPressed) => SetValue(IsPressedPropertyKey, isPressed);
+		void IButtonElement.SetIsPressed(bool isPressed) => SetValueTyped<bool>(IsPressedPropertyKey, isPressed);
 		void IButtonElement.PropagateUpClicked() => Clicked?.Invoke(this, EventArgs.Empty);
 		void IButtonElement.PropagateUpPressed() => Pressed?.Invoke(this, EventArgs.Empty);
 		void IButtonElement.PropagateUpReleased() => Released?.Invoke(this, EventArgs.Empty);

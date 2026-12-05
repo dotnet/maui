@@ -12,18 +12,108 @@ namespace Microsoft.Maui.Controls
 	[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 	public abstract partial class ImageSource : Element
 	{
-		readonly SemaphoreSlim _cancellationTokenSourceLock = new(1, 1);
-		CancellationTokenSource _cancellationTokenSource;
+		readonly object _loadLock = new();
+		ImageSourceLoad _load;
 
-		TaskCompletionSource<bool> _completionSource;
+		private protected sealed class ImageSourceLoad
+		{
+			readonly object _lock = new();
+			readonly CancellationTokenSource _cancellation = new();
+			readonly CancellationToken _token;
+			TaskCompletionSource<bool> _cancellationCompletion;
+			bool _cancellationRequested;
+			bool _cancelling;
+			bool _completed;
+			bool _disposed;
+
+			public ImageSourceLoad()
+			{
+				_token = _cancellation.Token;
+			}
+
+			public CancellationToken Token => _token;
+
+			public void Cancel()
+			{
+				lock (_lock)
+				{
+					if (_cancellationRequested || _completed || _disposed)
+						return;
+
+					_cancellationRequested = true;
+					_cancelling = true;
+				}
+
+				try
+				{
+					_cancellation.Cancel();
+				}
+				finally
+				{
+					bool dispose;
+					lock (_lock)
+					{
+						_cancelling = false;
+						dispose = _completed && !_disposed;
+						_disposed |= dispose;
+					}
+
+					if (dispose)
+						_cancellation.Dispose();
+				}
+			}
+
+			public Task<bool> CancelAndWait()
+			{
+				TaskCompletionSource<bool> completion;
+				lock (_lock)
+				{
+					if (_completed)
+						return Task.FromResult(false);
+
+					completion = _cancellationCompletion;
+					if (completion is not null)
+						return completion.Task;
+
+					_cancellationCompletion = completion =
+						new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				}
+
+				Cancel();
+				return Task.FromResult(false);
+			}
+
+			public void Complete(bool cancelled)
+			{
+				TaskCompletionSource<bool> completion;
+				bool dispose;
+				lock (_lock)
+				{
+					if (_completed)
+						return;
+
+					_completed = true;
+					completion = _cancellationCompletion;
+					dispose = !_cancelling && !_disposed;
+					_disposed |= dispose;
+				}
+
+				completion?.TrySetResult(cancelled);
+				if (dispose)
+					_cancellation.Dispose();
+			}
+		}
 
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
 
-		internal readonly MergedStyle _mergedStyle;
+		// Created on first use: most image sources never get an implicit style.
+		internal MergedStyle _mergedStyle;
+
+		internal MergedStyle MergedStyle => _mergedStyle ??= new MergedStyle(this);
 
 		protected ImageSource()
 		{
-			_mergedStyle = new MergedStyle(GetType(), this);
+			MergedStyle.RegisterImplicitStyles(this);
 		}
 
 		/// <summary>
@@ -31,7 +121,7 @@ namespace Microsoft.Maui.Controls
 		/// This method is intended for infrastructure use (e.g., Hot Reload) and should not be used in application code.
 		/// </summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public void InvalidateStyle() => _mergedStyle.Reapply();
+		public void InvalidateStyle() => _mergedStyle?.Reapply();
 
 		/// <summary>Gets a value indicating whether this image source is empty.</summary>
 		public virtual bool IsEmpty => false;
@@ -39,38 +129,20 @@ namespace Microsoft.Maui.Controls
 		public static bool IsNullOrEmpty(ImageSource imageSource) =>
 			imageSource == null || imageSource.IsEmpty;
 
-		private protected CancellationTokenSource CancellationTokenSource
-		{
-			get { return _cancellationTokenSource; }
-			private set
-			{
-				if (_cancellationTokenSource == value)
-					return;
-				_cancellationTokenSource?.Cancel();
-				_cancellationTokenSource = value;
-			}
-		}
-
 		bool IsLoading
 		{
-			get { return _cancellationTokenSource != null; }
+			get { return Volatile.Read(ref _load) != null; }
 		}
 
 		/// <summary>Cancels the pending image load operation, if any.</summary>
 		/// <returns>A task that returns <see langword="true"/> if the cancel succeeded.</returns>
 		public virtual Task<bool> Cancel()
 		{
-			if (!IsLoading)
+			var load = Volatile.Read(ref _load);
+			if (load == null)
 				return Task.FromResult(false);
 
-			TaskCompletionSource<bool> original = Interlocked.CompareExchange(ref _completionSource, new TaskCompletionSource<bool>(), null);
-			if (original is null)
-			{
-				_cancellationTokenSource.Cancel();
-				return Task.FromResult(false);
-			}
-
-			return original.Task;
+			return load.CancelAndWait();
 		}
 
 		/// <summary>Creates an <see cref="ImageSource"/> from the specified file path.</summary>
@@ -143,36 +215,35 @@ namespace Microsoft.Maui.Controls
 			return FromUri(uri);
 		}
 
-		private protected async Task OnLoadingCompleted(bool cancelled)
+		private protected Task OnLoadingCompleted(ImageSourceLoad load, bool cancelled)
 		{
-			if (!IsLoading || _completionSource == null)
-				return;
-
-			TaskCompletionSource<bool> tcs = Interlocked.Exchange(ref _completionSource, null);
-			tcs?.SetResult(cancelled);
-
-			await _cancellationTokenSourceLock.WaitAsync();
-			try
+			lock (_loadLock)
 			{
-				CancellationTokenSource = null;
+				if (ReferenceEquals(_load, load))
+					_load = null;
 			}
-			finally
-			{
-				_cancellationTokenSourceLock.Release();
-			}
+
+			load.Complete(cancelled);
+			return Task.CompletedTask;
 		}
 
-		private protected async Task OnLoadingStarted()
+		private protected Task<ImageSourceLoad> OnLoadingStarted()
 		{
-			await _cancellationTokenSourceLock.WaitAsync();
-			try
+			var load = new ImageSourceLoad();
+			ImageSourceLoad previous;
+			lock (_loadLock)
 			{
-				CancellationTokenSource = new CancellationTokenSource();
+				previous = _load;
+				_load = load;
 			}
-			finally
-			{
-				_cancellationTokenSourceLock.Release();
-			}
+
+			previous?.Cancel();
+			return Task.FromResult(load);
+		}
+
+		private protected void CancelLoading()
+		{
+			Volatile.Read(ref _load)?.Cancel();
 		}
 
 		protected void OnSourceChanged()

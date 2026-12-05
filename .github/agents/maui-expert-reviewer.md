@@ -63,6 +63,12 @@ Avoiding expensive operations on hot paths: measure/arrange, scrolling, binding 
 - CHECK: Allocate early, check cheap conditions first — test boolean flags and null checks before allocating strings or doing I/O in mapper callbacks
 - CHECK: Don't remove caches without benchmarks — replacements must prove equivalent or better performance via `dotnet-trace`/`speedscope.app`
 - CHECK: Flatten nested LINQ into single-level iteration when possible, but benchmark to verify improvement
+- CHECK: Per-element code (constructors, `OnParentSet`, handler attach) doesn't eagerly create rarely used state or `Lazy<T>`; see `controls-core-performance.instructions.md`
+- CHECK: No `GetValue` as an existence check on creator-backed properties, and no per-element writes of default values
+- CHECK: Getters handlers read on every map (`IView.Background` etc.) don't create `Element`s (brushes, shapes)
+- CHECK: No new finalizers on `Element`, `Brush` or `Geometry` types; no per-item subscriptions to shared ancestors (O(n²))
+- CHECK: Android code doesn't create Java peers per view or per frame (`FocusChange +=` per view, `AnimatedValue`, `new Rect`/`Paint` per draw); see `android.instructions.md`
+- CHECK: Removing an allocation comes with a test that fails without the fix; see `docs/design/MeasuringAllocations.md`
 
 ### 3. Handler Mapper and Property Patterns `[major]`
 
@@ -125,7 +131,7 @@ Every bug fix needs a regression test. Modified code must be checked against git
 - CHECK: Use `VerifyScreenshot(retryTimeout:)` instead of `Task.Delay` — built-in retry handles animations
 - CHECK: Test labels are visible even when content is clipped — position a sentinel element inside the clip boundary to prove content was drawn
 - CHECK: Android memory tests use `GetMemoryInfo()` with threshold assertions
-- CHECK: Test types match project infrastructure — source-gen tests in `SourceGen.UnitTests.csproj`, not `Xaml.UnitTests.csproj`; tests that don't need `[Values] XamlInflator` shouldn't use it
+- CHECK: Test types match project infrastructure — isolated generator tests belong in `SourceGen.UnitTests.csproj`; XAML inflation and generator-diagnostic tests can use `Xaml.UnitTests.csproj`. Use `[XamlInflatorData]` when both inflators apply.
 - CHECK: A new guard or branch has a test exercising the NEGATIVE case — the input that must NOT trip it — not only the positive. A passing test proves nothing if its fixture CONFLATES two signals (a sample that matches both the true-positive marker and a benign marker that *also* satisfies the condition): such a test cannot discriminate, so the missing discriminating test is itself a coverage gap. Verify green tests COVER the dangerous case, don't just confirm they pass.
 
 #### Frequently Regressed Components
@@ -417,6 +423,7 @@ Compiled bindings, source generation, and XAML compilation correctness.
 - CHECK: Remove dead code from source generation — when `SkipProperties` is used, `CreateValuesVisitor` should also skip `new` instantiations for those properties
 - CHECK: Markup extension recognition should be semantic — query the compilation for `IMarkupExtension` types, not just suffix matching
 - CHECK: Auto-escape XML-unfriendly characters (`<`, `>`, `&&`, `||`) in XAML expression contexts — users should not need to type `&gt;`
+- CHECK: On the optimized path, generated XAML code doesn't allocate per-instance service providers, reflection or markup-extension objects (fallbacks for version skew and Incremental Hot Reload are expected); see `sourcegen-performance.instructions.md`
 
 ### 27. Image Handling `[moderate]`
 

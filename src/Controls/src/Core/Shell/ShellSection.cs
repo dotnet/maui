@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Controls
 		#region PropertyKeys
 
 		static readonly BindablePropertyKey ItemsPropertyKey =
-			BindableProperty.CreateReadOnly(nameof(Items), typeof(ShellContentCollection), typeof(ShellSection), null,
+			BindableProperty<ShellContentCollection>.CreateReadOnlyCompatible(nameof(Items), typeof(ShellSection), null,
 				defaultValueCreator: bo => new ShellContentCollection() { Inner = new ElementCollection<ShellContent>(((ShellSection)bo).DeclaredChildren) });
 
 		#endregion PropertyKeys
@@ -225,7 +225,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
 		public static readonly BindableProperty CurrentItemProperty =
-			BindableProperty.Create(nameof(CurrentItem), typeof(ShellContent), typeof(ShellSection), null, BindingMode.TwoWay,
+			BindableProperty<ShellContent>.CreateCompatible(nameof(CurrentItem), typeof(ShellSection), null, BindingMode.TwoWay,
 				propertyChanged: OnCurrentItemChanged);
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
@@ -270,8 +270,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ShellContent CurrentItem
 		{
-			get { return (ShellContent)GetValue(CurrentItemProperty); }
-			set { SetValue(CurrentItemProperty, value); }
+			get { return GetValue((BindableProperty<ShellContent>)CurrentItemProperty); }
+			set { SetValue((BindableProperty<ShellContent>)CurrentItemProperty, value); }
 		}
 
 		/// <summary>

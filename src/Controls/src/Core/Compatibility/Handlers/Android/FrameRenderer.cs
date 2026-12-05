@@ -7,8 +7,8 @@ using Android.Views;
 using AndroidX.CardView.Widget;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
-using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
 
@@ -36,7 +36,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		float _defaultElevation = -1f;
 		float _defaultCornerRadius = -1f;
 
-		readonly ARect _clipRect = new();
 		int _height;
 		int _width;
 		readonly Controls.Compatibility.Platform.Android.MotionEventHelper2 _motionEventHelper = new Controls.Compatibility.Platform.Android.MotionEventHelper2();
@@ -182,9 +181,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			if (Element.IsClippedToBounds)
 			{
-				_clipRect.Right = r - l;
-				_clipRect.Bottom = b - t;
-				ClipBounds = _clipRect;
+				// One JNI call, without a Rect peer per view
+				PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
 			}
 			else
 			{
@@ -420,6 +418,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void IElementHandler.DisconnectHandler()
 		{
+			MauiContextMenu.Remove(this);
 			_viewHandlerWrapper.DisconnectHandler();
 		}
 

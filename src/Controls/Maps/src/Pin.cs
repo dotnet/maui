@@ -16,44 +16,44 @@ namespace Microsoft.Maui.Controls.Maps
 		public const string DefaultClusteringIdentifier = "maui_default_cluster";
 
 		/// <summary>Bindable property for <see cref="Type"/>.</summary>
-		public static readonly BindableProperty TypeProperty = BindableProperty.Create(nameof(Type), typeof(PinType), typeof(Pin), default(PinType));
+		public static readonly BindableProperty TypeProperty = BindableProperty<PinType>.CreateCompatible(nameof(Type), typeof(Pin), default(PinType));
 
 		/// <summary>Bindable property for <see cref="Location"/>.</summary>
-		public static readonly BindableProperty LocationProperty = BindableProperty.Create(nameof(Location), typeof(Location), typeof(Pin), default(Location));
+		public static readonly BindableProperty LocationProperty = BindableProperty<Location?>.CreateCompatible(nameof(Location), typeof(Pin), default(Location));
 
 		/// <summary>Bindable property for <see cref="Address"/>.</summary>
-		public static readonly BindableProperty AddressProperty = BindableProperty.Create(nameof(Address), typeof(string), typeof(Pin), default(string));
+		public static readonly BindableProperty AddressProperty = BindableProperty<string?>.CreateCompatible(nameof(Address), typeof(Pin), default(string));
 
 		/// <summary>Bindable property for <see cref="Label"/>.</summary>
-		public static readonly BindableProperty LabelProperty = BindableProperty.Create(nameof(Label), typeof(string), typeof(Pin), default(string));
+		public static readonly BindableProperty LabelProperty = BindableProperty<string?>.CreateCompatible(nameof(Label), typeof(Pin), default(string));
 
 		/// <summary>Bindable property for <see cref="ClusteringIdentifier"/>.</summary>
-		public static readonly BindableProperty ClusteringIdentifierProperty = BindableProperty.Create(nameof(ClusteringIdentifier), typeof(string), typeof(Pin), DefaultClusteringIdentifier);
+		public static readonly BindableProperty ClusteringIdentifierProperty = BindableProperty<string>.CreateCompatible(nameof(ClusteringIdentifier), typeof(Pin), DefaultClusteringIdentifier);
 
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
-		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(Pin), default(ImageSource));
+		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource?>.CreateCompatible(nameof(ImageSource), typeof(Pin), default(ImageSource));
 
 		private object? _markerId;
 
 		/// <inheritdoc />
 		public string Address
 		{
-			get { return (string)GetValue(AddressProperty); }
-			set { SetValue(AddressProperty, value); }
+			get { return GetValue((BindableProperty<string>)AddressProperty); }
+			set { SetValue((BindableProperty<string?>)AddressProperty, value); }
 		}
 
 		/// <inheritdoc />
 		public string Label
 		{
-			get { return (string)GetValue(LabelProperty); }
-			set { SetValue(LabelProperty, value); }
+			get { return GetValue((BindableProperty<string>)LabelProperty); }
+			set { SetValue((BindableProperty<string?>)LabelProperty, value); }
 		}
 
 		/// <inheritdoc />
 		public Location Location
 		{
-			get { return (Location)GetValue(LocationProperty); }
-			set { SetValue(LocationProperty, value); }
+			get { return GetValue((BindableProperty<Location>)LocationProperty); }
+			set { SetValue((BindableProperty<Location?>)LocationProperty, value); }
 		}
 
 		/// <summary>
@@ -69,8 +69,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </remarks>
 		public string ClusteringIdentifier
 		{
-			get { return (string)GetValue(ClusteringIdentifierProperty); }
-			set { SetValue(ClusteringIdentifierProperty, value); }
+			get { return GetValue((BindableProperty<string>)ClusteringIdentifierProperty); }
+			set { SetValue((BindableProperty<string?>)ClusteringIdentifierProperty, value); }
 		}
 
 		/// <summary>
@@ -80,8 +80,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// <remarks>Depending on the platform, and versions of the platform, this might change the visual representation. This varies between the different platforms.</remarks>
 		public PinType Type
 		{
-			get { return (PinType)GetValue(TypeProperty); }
-			set { SetValue(TypeProperty, value); }
+			get { return GetValue((BindableProperty<PinType>)TypeProperty); }
+			set { SetValue((BindableProperty<PinType>)TypeProperty, value); }
 		}
 
 		/// <summary>
@@ -96,8 +96,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </remarks>
 		public ImageSource? ImageSource
 		{
-			get { return (ImageSource?)GetValue(ImageSourceProperty); }
-			set { SetValue(ImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource?>)ImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource?>)ImageSourceProperty, value); }
 		}
 
 		/// <summary>

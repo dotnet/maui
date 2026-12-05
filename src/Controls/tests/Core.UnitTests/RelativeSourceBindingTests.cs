@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -601,6 +602,256 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(label0.Text);
 			Assert.Null(label1.Text);
 			Assert.Null(label2.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AncestorBindingInTreeBuiltBottomUpFollowsReparenting(bool typed)
+		{
+			var label = new Label();
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage));
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (ContentPage page) => page.Title, source: source);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(ContentPage.Title), source: source));
+
+			// As XAML builds trees: the label first, then each of its ancestors.
+			var inner = new Grid { label };
+			var middle = new Grid { inner };
+			var outer = new VerticalStackLayout { middle };
+			Assert.Null(label.Text);
+
+			var page1 = new ContentPage { Title = "Page 1", Content = outer };
+			Assert.Equal("Page 1", label.Text);
+
+			outer.Remove(middle);
+			Assert.Null(label.Text);
+
+			var page2 = new ContentPage { Title = "Page 2", Content = new Grid { middle } };
+			Assert.Equal("Page 2", label.Text);
+
+			// The chain still tracks the ancestors that were added to it.
+			page1.Title = "Changed";
+			page2.Title = "Page 2 changed";
+			Assert.Equal("Page 2 changed", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(true, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(false, RelativeBindingSourceMode.FindAncestorBindingContext)]
+		[InlineData(true, RelativeBindingSourceMode.FindAncestorBindingContext)]
+		public void UnmatchedAncestorAttachmentRestoresFallback(bool typed, RelativeBindingSourceMode mode)
+		{
+			var source = new RelativeBindingSource(mode, typeof(StackLayout));
+			var label = new Label();
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (StackLayout stack) => stack.StyleId, BindingMode.TwoWay, source: source, fallbackValue: "empty");
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), BindingMode.TwoWay, source: source) { FallbackValue = "empty" });
+
+			var textChanges = new List<string>();
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					textChanges.Add(label.Text);
+			};
+
+			Assert.Equal("empty", label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "draft");
+			Assert.Equal("draft", label.Text);
+
+			var host = new Grid { label };
+			Assert.Equal("empty", label.Text);
+			Assert.Equal(new[] { "draft", "empty" }, textChanges);
+
+			// A deeper unmatched extension still must not raise a Text change when the value is unchanged.
+			_ = new Grid { host };
+			Assert.Equal(new[] { "draft", "empty" }, textChanges);
+		}
+
+		[Fact]
+		public void UnmatchedAncestorAttachmentReevaluatesTypedBindingDefault()
+		{
+			var property = BindableProperty.Create("ParentAwareValue", typeof(string), typeof(Label),
+				defaultValueCreator: static bindable => ((Label)bindable).Parent is null ? "detached" : "attached");
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(StackLayout));
+			var label = new Label();
+			label.SetBinding(property, static (StackLayout stack) => stack.StyleId, source: source);
+			Assert.Equal("detached", label.GetValue(property));
+
+			_ = new Grid { label };
+			Assert.Equal("attached", label.GetValue(property));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DetachedAncestorBindingIgnoresSourceChangesAndTargetEdits(bool typed)
+		{
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(StackLayout));
+			var label = new Label();
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (StackLayout stack) => stack.StyleId, BindingMode.TwoWay, source: source);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), BindingMode.TwoWay, source: source));
+
+			var host = new Grid { label };
+			var formerAncestor = new StackLayout { StyleId = "former", Children = { host } };
+			Assert.Equal("former", label.Text);
+
+			formerAncestor.Remove(host);
+			formerAncestor.StyleId = "detached";
+			Assert.Null(label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "detached edit");
+			Assert.Equal("detached", formerAncestor.StyleId);
+
+			var newRoot = new Grid { host };
+			formerAncestor.StyleId = "changed";
+			Assert.Null(label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "unmatched edit");
+			Assert.Equal("changed", formerAncestor.StyleId);
+
+			var newAncestor = new StackLayout { StyleId = "new", Children = { newRoot } };
+			Assert.Equal("new", label.Text);
+			((IElementController)label).SetValueFromRenderer(Label.TextProperty, "new edit");
+			Assert.Equal("new edit", newAncestor.StyleId);
+		}
+
+		[Fact]
+		public void AncestorBindingWithLevelInTreeBuiltBottomUp()
+		{
+			var label = new Label();
+			label.SetBinding(Label.TextProperty, new Binding(nameof(StackLayout.StyleId), source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(StackLayout), ancestorLevel: 2)));
+
+			var inner = new StackLayout { StyleId = "inner" };
+			inner.Add(label);
+			var grid = new Grid { inner };
+			Assert.Null(label.Text);
+
+			var outer = new StackLayout { StyleId = "outer" };
+			outer.Add(grid);
+			Assert.Equal("outer", label.Text);
+
+			var outermost = new StackLayout { StyleId = "outermost" };
+			outermost.Add(outer);
+			Assert.Equal("outer", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AncestorBindingContextBindingInTreeBuiltBottomUp(bool typed)
+		{
+			var unrelatedContext = new object();
+			var label = new Label { BindingContext = unrelatedContext };
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PersonViewModel));
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (PersonViewModel person) => person.Name, source: source);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(PersonViewModel.Name), source: source));
+
+			// Block context propagation so only the stack's own notification can reapply the binding.
+			var grid = new Grid { BindingContext = unrelatedContext, Children = { new Grid { label } } };
+			var stack = new StackLayout { grid };
+			Assert.Null(label.Text);
+
+			stack.BindingContext = new PersonViewModel { Name = "Person" };
+			Assert.Equal("Person", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void OneTimeTemplatedParentEvaluatesAfterFactoryReturns(bool typed)
+		{
+			var view = new ContentView { StyleId = "before" };
+			var label = new Label();
+			view.ControlTemplate = new ControlTemplate(() =>
+			{
+				BindTemplatedParentStyleId(label, typed, BindingMode.OneTime);
+				view.StyleId = "ready";
+				return label;
+			});
+
+			Assert.Equal("ready", label.Text);
+			view.StyleId = "after";
+			Assert.Equal("ready", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TemplatedParentUsesOwnerOfTemplateThatAttachesElement(bool typed)
+		{
+			var label = new Label();
+			var outer = new ContentView { StyleId = "outer" };
+			outer.ControlTemplate = new ControlTemplate(() =>
+			{
+				BindTemplatedParentStyleId(label, typed);
+				return new ContentView { StyleId = "inner", ControlTemplate = new ControlTemplate(() => label) };
+			});
+
+			Assert.Equal("inner", label.Text);
+		}
+
+		static void BindTemplatedParentStyleId(Label label, bool typed, BindingMode mode = BindingMode.Default)
+		{
+			if (typed)
+				label.SetBinding(Label.TextProperty, static (Element element) => element.StyleId, mode, source: RelativeBindingSource.TemplatedParent);
+			else
+				label.SetBinding(Label.TextProperty, new Binding(nameof(Element.StyleId), mode, source: RelativeBindingSource.TemplatedParent));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TemplatedParentBindingsInNestedTemplatesResolveToTheirTemplatedViews(bool typed)
+		{
+			Label inOuterTemplate = null, presentedByInner = null, inInnerTemplate = null;
+			var innerTemplate = new ControlTemplate(() =>
+			{
+				inInnerTemplate = new Label();
+				BindTemplatedParentStyleId(inInnerTemplate, typed);
+				return new VerticalStackLayout { inInnerTemplate, new ContentPresenter() };
+			});
+			var outerTemplate = new ControlTemplate(() =>
+			{
+				inOuterTemplate = new Label();
+				BindTemplatedParentStyleId(inOuterTemplate, typed);
+				presentedByInner = new Label();
+				var inner = new ContentView { StyleId = "inner", ControlTemplate = innerTemplate, Content = presentedByInner };
+				return new Grid { new VerticalStackLayout { inOuterTemplate, inner } };
+			});
+
+			var outer = new ContentView { StyleId = "outer", ControlTemplate = outerTemplate };
+
+			// Bind after attachment so the synchronous walk sees and skips the inner presenter owner.
+			Assert.IsType<ContentPresenter>(presentedByInner.RealParent);
+			BindTemplatedParentStyleId(presentedByInner, typed);
+
+			Assert.Equal("outer", inOuterTemplate.Text);
+			Assert.Equal("outer", presentedByInner.Text);
+			Assert.Equal("inner", inInnerTemplate.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RelativeSourceBindingOnRowDefinitionThrowsWithWorkaroundHint(bool typed)
+		{
+			var row = new RowDefinition();
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage));
+
+			var ex = Assert.Throws<InvalidOperationException>(() =>
+			{
+				if (typed)
+					row.SetBinding(RowDefinition.HeightProperty, static (ContentPage page) => page.BindingContext, source: source);
+				else
+					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(ContentPage.BindingContext), source: source));
+			});
+			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
 		}
 
 		internal class PersonViewModel

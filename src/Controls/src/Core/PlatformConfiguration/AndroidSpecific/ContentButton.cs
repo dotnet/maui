@@ -9,19 +9,19 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		/// <summary>Bindable property for the Android ripple color.</summary>
 		public static readonly BindableProperty RippleColorProperty =
-			BindableProperty.Create("RippleColor", typeof(Color), typeof(ContentButton), default(Color));
+			BindableProperty<Color?>.CreateCompatible("RippleColor", typeof(ContentButton), default(Color));
 
 		/// <summary>Gets the Android ripple color.</summary>
 		/// <param name="element">The content button.</param>
 		/// <returns>The ripple color, or <see langword="null"/> to use the native theme color.</returns>
 		public static Color? GetRippleColor(BindableObject element) =>
-			(Color?)element.GetValue(RippleColorProperty);
+			element.GetValue((BindableProperty<Color?>)RippleColorProperty);
 
 		/// <summary>Sets the Android ripple color.</summary>
 		/// <param name="element">The content button.</param>
 		/// <param name="value">The ripple color, or <see langword="null"/> to use the native theme color.</param>
 		public static void SetRippleColor(BindableObject element, Color? value) =>
-			element.SetValue(RippleColorProperty, value);
+			element.SetValue((BindableProperty<Color?>)RippleColorProperty, value);
 
 		/// <summary>Gets the Android ripple color.</summary>
 		/// <param name="config">The Android platform configuration.</param>

@@ -73,7 +73,7 @@ handling depend on that view, so connecting a replacement platform view throws.
 
 Shared command/content tests are in `ContentButtonTests`, layout tests in
 `ContentButtonLayoutTests`, and XAML inflation tests in `ContentButtonPage.Tests`
-(runtime, XamlC and source generation). Native tests use the existing Button
+(runtime and source generation). Native tests use the existing Button
 device-test category. The TestCases host includes **ContentButton Feature Matrix**
 and corresponding `ContentButtonFeatureTests` in the Button UI-test category.
 The feature page exposes content replacement/removal, handler replacement,

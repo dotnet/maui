@@ -1,5 +1,6 @@
 ﻿using System;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using NSubstitute;
 using Xunit;
 
@@ -574,6 +575,96 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Equal("previous;", log);
 		}
 
+		[Fact]
+		public void BuiltInFrameCommandIsInvokedWithoutBoxingTheFrame()
+		{
+			// Chained to the view command mapper like the command mappers of the handlers.
+			var mapper = new CommandMapper<ILabel, Microsoft.Maui.Handlers.ILabelHandler>(Microsoft.Maui.Handlers.ViewHandler.ViewCommandMapper);
+			var view = new Label();
+			var frame = new Rect(1, 2, 3, 4);
+
+			var allocated = MinimumAllocatedBytes(() => mapper.InvokeBoxingArgsIfRead(
+				null!, view, nameof(IView.Frame), frame, Microsoft.Maui.Handlers.ViewHandler.BuiltInFrameCommand));
+
+			Assert.Equal(0, allocated);
+		}
+
+		[Fact]
+		public void UnmodifiedArgsIgnoringCommandGetsNoArgs()
+		{
+			object builtInArgs = "not invoked";
+			var parentMapper = new CommandMapper<IView, IViewHandler>
+			{
+				[nameof(IView.Frame)] = (_, _, args) => builtInArgs = args
+			}.WithFrameworkMappingsSealed();
+			var mapper = new CommandMapper<IView, IViewHandler>(parentMapper);
+
+			mapper.InvokeBoxingArgsIfRead(null!, new Button(), nameof(IView.Frame), new Rect(1, 2, 3, 4), parentMapper.GetFrameworkCell(nameof(IView.Frame)));
+
+			Assert.Null(builtInArgs);
+		}
+
+		[Theory]
+		[InlineData("AppendToMapping")]
+		[InlineData("PrependToMapping")]
+		[InlineData("ModifyMapping")]
+		[InlineData("ReplaceMapping")]
+		[InlineData("indexer")]
+		[InlineData("AppendToMapping on the chained mapper")]
+		[InlineData("framework remap")]
+		[InlineData("framework remap on the chained mapper")]
+		[InlineData("GetCommand override")]
+		public void FrameMappingThatReadsArgsGetsTheBoxedFrame(string customization)
+		{
+			object customizedArgs = "not invoked";
+			Action<IViewHandler, IView, object> read = (_, _, args) => customizedArgs = args;
+			// Stands in for the view command mapper: its framework command for Frame ignores the args.
+			var parentMapper = new CommandMapper<IView, IViewHandler>
+			{
+				[nameof(IView.Frame)] = (_, _, _) => { }
+			}.WithFrameworkMappingsSealed();
+			var mapper = customization == "GetCommand override"
+				? new FrameCommandMapper(parentMapper, (handler, view, args) => read((IViewHandler)handler, (IView)view, args))
+				: new CommandMapper<IView, IViewHandler>(parentMapper);
+
+			switch (customization)
+			{
+				case "AppendToMapping":
+					mapper.AppendToMapping(nameof(IView.Frame), read);
+					break;
+				case "PrependToMapping":
+					mapper.PrependToMapping(nameof(IView.Frame), read);
+					break;
+				case "ModifyMapping":
+					mapper.ModifyMapping(nameof(IView.Frame), (handler, view, args, previous) =>
+					{
+						previous?.Invoke(handler, view, args);
+						read(handler, view, args);
+					});
+					break;
+				case "ReplaceMapping":
+					((ICommandMapper<IElement, IElementHandler>)mapper).ReplaceMapping(nameof(IView.Frame), read);
+					break;
+				case "indexer":
+					mapper[nameof(IView.Frame)] = read;
+					break;
+				case "AppendToMapping on the chained mapper":
+					parentMapper.AppendToMapping(nameof(IView.Frame), read);
+					break;
+				case "framework remap":
+					mapper.PrependToMappingForControls(nameof(IView.Frame), read);
+					break;
+				case "framework remap on the chained mapper":
+					parentMapper.PrependToMappingForControls(nameof(IView.Frame), read);
+					break;
+			}
+
+			var frame = new Rect(1, 2, 3, 4);
+			mapper.InvokeBoxingArgsIfRead(null!, new Button(), nameof(IView.Frame), frame, parentMapper.GetFrameworkCell(nameof(IView.Frame)));
+
+			Assert.Equal(frame, customizedArgs);
+		}
+
 		// An inherited mapping is cached until any mapper records a customization, which tests running in parallel
 		// may do between two reads, so a few attempts are allowed.
 		static bool ReturnsSameInstance(Func<object> lookup)
@@ -630,6 +721,17 @@ namespace Microsoft.Maui.UnitTests
 
 			public override Action<IElementHandler, IElement, object> GetCommand(string key) =>
 				base.GetCommand(key) ?? (key == nameof(IView.Focus) ? _command : null);
+		}
+
+		sealed class FrameCommandMapper : CommandMapper<IView, IViewHandler>
+		{
+			readonly Action<IElementHandler, IElement, object> _frameCommand;
+
+			public FrameCommandMapper(CommandMapper chained, Action<IElementHandler, IElement, object> frameCommand)
+				: base(chained) => _frameCommand = frameCommand;
+
+			public override Action<IElementHandler, IElement, object> GetCommand(string key) =>
+				key == nameof(IView.Frame) ? _frameCommand : base.GetCommand(key);
 		}
 	}
 }

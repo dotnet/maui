@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Specialized;
 using Microsoft.Maui.Controls.Platform;
 using NSubstitute;
 using Xunit;
@@ -278,6 +279,169 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Throws<InvalidOperationException>(() => new GestureManager(view));
 			factory.Received(1).CreateGesturePlatformManager(handler);
+		}
+
+		[Fact]
+		public void ViewWithoutGesturesDoesNotCreateGestureManager()
+		{
+			var view = new View { Handler = new HandlerStub() };
+			((IWindowController)view).Window = new Window();
+
+			Assert.Null(view.GestureManagerForTesting);
+		}
+
+		[Fact]
+		public void GestureAddedAfterHandlerConnectsCreatesConnectedGestureManager()
+		{
+			var view = new View { Handler = new HandlerStub() };
+
+			view.GestureRecognizers.Add(new TapGestureRecognizer());
+
+			Assert.NotNull(view.GestureManagerForTesting);
+			Assert.True(view.GestureManagerForTesting.IsConnected);
+		}
+
+		[Fact]
+		public void GestureAddedBeforeHandlerConnectsWhenHandlerIsSet()
+		{
+			var view = new View();
+			view.GestureRecognizers.Add(new DropGestureRecognizer());
+
+			Assert.False(view.GestureManagerForTesting.IsConnected);
+
+			view.Handler = new HandlerStub();
+
+			Assert.True(view.GestureManagerForTesting.IsConnected);
+		}
+
+		[Fact]
+		public void GestureManagerFollowsHandlerChangesAfterGesturesAreRemoved()
+		{
+			var view = new View { Handler = new HandlerStub() };
+			var tap = new TapGestureRecognizer();
+			view.GestureRecognizers.Add(tap);
+			view.GestureRecognizers.Remove(tap);
+			var gestureManager = view.GestureManagerForTesting;
+			var platformManager = gestureManager.GesturePlatformManager;
+
+			view.Handler = new HandlerStub();
+
+			Assert.Same(gestureManager, view.GestureManagerForTesting);
+			Assert.True(gestureManager.IsConnected);
+			Assert.NotSame(platformManager, gestureManager.GesturePlatformManager);
+
+			view.Handler = null;
+
+			Assert.False(gestureManager.IsConnected);
+		}
+
+		[Fact]
+		public void PointerOverVisualStateCreatesGestureManager()
+		{
+			var view = new View { Handler = new HandlerStub() };
+
+			VisualStateManager.SetVisualStateGroups(view, new VisualStateGroupList
+			{
+				new VisualStateGroup
+				{
+					Name = "CommonStates",
+					States = { new VisualState { Name = VisualStateManager.CommonStates.PointerOver } }
+				}
+			});
+
+			Assert.True(view.GestureManagerForTesting?.IsConnected);
+		}
+
+		[Fact]
+		public void SpanGestureCreatesGestureManager()
+		{
+			var span = new Span { Text = "tap" };
+			span.GestureRecognizers.Add(new TapGestureRecognizer());
+			var label = new Label { Handler = new HandlerStub() };
+
+			label.FormattedText = new FormattedString { Spans = { span } };
+
+			Assert.True(label.GestureManagerForTesting?.IsConnected);
+		}
+
+		[Fact]
+		public void HandlerProvidedManagerIsCreatedForViewWithoutGestures()
+		{
+			var customManager = Substitute.For<IGesturePlatformManager>();
+			var view = new View { Handler = new GestureProviderHandlerStub(customManager) };
+
+			Assert.Same(customManager, view.GestureManagerForTesting?.GesturePlatformManager);
+		}
+
+		[Fact]
+		public void FactoryRegisteredInServicesIsUsedForViewWithoutGestures()
+		{
+			var customManager = Substitute.For<IGesturePlatformManager>();
+			var factory = Substitute.For<IGesturePlatformManagerFactory>();
+			factory.CreateGesturePlatformManager(Arg.Any<IViewHandler>()).Returns(customManager);
+			var services = Substitute.For<IServiceProvider>();
+			services.GetService(typeof(IGesturePlatformManagerFactory)).Returns(factory);
+			var handler = new HandlerStub();
+			handler.SetMauiContext(new MauiContext(services));
+
+			var view = new View { Handler = handler };
+
+			Assert.Same(customManager, view.GestureManagerForTesting?.GesturePlatformManager);
+		}
+
+		[Fact]
+		public void GestureManagerExistsWhenFirstGestureChangeIsNotified()
+		{
+			var view = new View { Handler = new HandlerStub() };
+			bool? hadManager = null;
+			((INotifyCollectionChanged)view.GestureController.CompositeGestureRecognizers).CollectionChanged +=
+				(s, e) => hadManager ??= view.GestureManagerForTesting is not null;
+
+			view.GestureRecognizers.Add(new TapGestureRecognizer());
+
+			Assert.True(hadManager);
+		}
+
+		[Fact]
+		public void FactoryAddingGestureCreatesSingleManager()
+		{
+			var view = new View();
+			int created = 0;
+			var handler = new GestureProviderHandlerStub(() =>
+			{
+				created++;
+				view.GestureRecognizers.Add(new TapGestureRecognizer());
+				return Substitute.For<IGesturePlatformManager>();
+			});
+
+			view.Handler = handler;
+
+			Assert.Equal(1, created);
+			Assert.True(view.GestureManagerForTesting?.IsConnected);
+		}
+
+		[Fact]
+		public void HandlerProvidedManagerExistsWhenHandlerChangedIsRaised()
+		{
+			var customManager = Substitute.For<IGesturePlatformManager>();
+			var view = new View();
+			IGesturePlatformManager managerInHandlerChanged = null;
+			view.HandlerChanged += (s, e) => managerInHandlerChanged = view.GestureManagerForTesting?.GesturePlatformManager;
+
+			view.Handler = new GestureProviderHandlerStub(customManager);
+
+			Assert.Same(customManager, managerInHandlerChanged);
+		}
+
+		class GestureProviderHandlerStub : HandlerStub, IGesturePlatformManagerProvider
+		{
+			readonly Func<IGesturePlatformManager> _createManager;
+
+			public GestureProviderHandlerStub(IGesturePlatformManager manager) => _createManager = () => manager;
+
+			public GestureProviderHandlerStub(Func<IGesturePlatformManager> createManager) => _createManager = createManager;
+
+			public IGesturePlatformManager CreateGesturePlatformManager() => _createManager();
 		}
 	}
 }

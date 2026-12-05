@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
 	public static class ResourceDictionaryHelpers
 	{
-		// Called from XamlC and SourceGen generated code when the ResourceDictionary is not compiled
+		// Called from generated XAML code when the ResourceDictionary is not compiled.
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public static void LoadFromSource(ResourceDictionary rd, Uri source, string resourcePath, Assembly assembly, IXmlLineInfo lineInfo)
 		{
@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls.Xaml
 		internal static void Init()
 		{
 			// This code will be trimmed in production builds
-			if (HotReload.MauiHotReloadHelper.IsSupported)
+			if (RuntimeFeature.IsHotReloadEnabled && HotReload.MauiHotReloadHelper.IsSupported)
 			{
 #pragma warning disable IL2026, IL3050
 				ResourceDictionary.s_setAndLoadSource = ResourceDictionaryHelpers.SetAndLoadSource;

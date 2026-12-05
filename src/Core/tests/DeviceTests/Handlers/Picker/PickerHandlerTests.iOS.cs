@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Linq;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -11,6 +13,220 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+		[Fact]
+		public Task WrappedCommandMapperDoesNotRecurse() => InvokeOnMainThreadAsync(() =>
+		{
+			var original = PickerHandler.CommandMapper;
+			PickerHandler.CommandMapper = new CommandMapper<IPicker, IPickerHandler>(original);
+			PickerHandler handler = null;
+			try
+			{
+				handler = CreateHandler(new PickerStub { Items = new[] { "One" } });
+				handler.Invoke(nameof(IPicker.Focus), new FocusRequest());
+				handler.Invoke(nameof(IPicker.Unfocus), null);
+			}
+			finally
+			{
+				PickerHandler.CommandMapper = original;
+				((IElementHandler)handler)?.DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task DefaultEditingVetoSurvivesMenuRoundTrip() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new PickerStub { Items = new[] { "One" } };
+			var handler = new EditingVetoPickerHandler();
+			handler.SetMauiContext(MauiContext);
+			handler.SetVirtualView(picker);
+			try
+			{
+				var field = handler.PlatformView;
+				Assert.False(field.ShouldBeginEditing(field));
+				picker.PresentationMode = PickerPresentationMode.Menu;
+				handler.UpdateValue(nameof(IPicker.PresentationMode));
+				picker.PresentationMode = PickerPresentationMode.Default;
+				handler.UpdateValue(nameof(IPicker.PresentationMode));
+				Assert.False(field.ShouldBeginEditing(field));
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		sealed class EditingVetoPickerHandler : PickerHandler
+		{
+			protected override MauiPicker CreatePlatformView()
+			{
+				var field = base.CreatePlatformView();
+				field.ShouldBeginEditing = _ => false;
+				return field;
+			}
+		}
+
+#if MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DefaultPresentationWithoutIsOpenStorage(bool switchMode) => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new LegacyPickerStub { Items = new[] { "One" } };
+			var handler = CreateHandler(picker);
+			var field = handler.PlatformView;
+			try
+			{
+				await field.AttachAndRun(async () =>
+				{
+					var presenter = field.Window.RootViewController;
+					while (presenter.PresentedViewController is { } presented)
+						presenter = presented;
+
+					handler.Invoke(nameof(IPicker.Focus), new FocusRequest());
+					if (switchMode)
+					{
+						picker.PresentationMode = PickerPresentationMode.Menu;
+						handler.UpdateValue(nameof(IPicker.PresentationMode));
+						await Task.Yield();
+						Assert.Null(presenter.PresentedViewController);
+					}
+					else
+					{
+						await AssertHelpers.AssertEventually(() => presenter.PresentedViewController is UIAlertController);
+						handler.Invoke(nameof(IPicker.Unfocus), null);
+						await AssertHelpers.AssertEventually(() => presenter.PresentedViewController is null);
+					}
+				});
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		sealed class LegacyPickerStub : PickerStub, IPicker
+		{
+			bool IPicker.IsOpen { get => false; set { } }
+		}
+#endif
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MenuPresentationOpensAndDismissesWithoutChangingSelection(bool openWithFocus)
+		{
+			bool supportsProgrammaticOpen = OperatingSystem.IsIOSVersionAtLeast(17, 4) ||
+				OperatingSystem.IsMacCatalystVersionAtLeast(17, 4);
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var picker = new PickerStub
+				{
+					PresentationMode = PickerPresentationMode.Menu,
+					Items = new[] { "One", "Two" },
+					SelectedIndex = 1
+				};
+				var handler = CreateHandler(picker);
+				// AttachAndRun lays out the wrapper, not the native menu anchor.
+				handler.PlatformView.Frame = new CGRect(20, 20, 160, 44);
+				try
+				{
+					await handler.PlatformView.AttachAndRun(async () =>
+					{
+						if (openWithFocus)
+						{
+							var request = new FocusRequest();
+							handler.Invoke(nameof(IPicker.Focus), request);
+							Assert.Equal(supportsProgrammaticOpen, request.Result);
+						}
+						else
+						{
+							picker.IsOpen = true;
+							handler.UpdateValue(nameof(IPicker.IsOpen));
+						}
+
+						if (!supportsProgrammaticOpen)
+						{
+							Assert.False(picker.IsOpen);
+							Assert.False(picker.IsFocused);
+							return;
+						}
+
+						var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+						// UIKit can visibly present the menu before its animation completion publishes the Picker state.
+						await AssertHelpers.AssertEventually(() => button.Held && picker.IsOpen && picker.IsFocused,
+							timeout: 5000, message: "The native Picker menu did not finish opening.");
+						handler.Invoke(nameof(IPicker.Unfocus), null);
+						await AssertHelpers.AssertEventually(() => !picker.IsOpen,
+							message: "The native Picker menu did not close on Unfocus.");
+#if MACCATALYST
+						await AssertHelpers.AssertEventually(() => !button.Held,
+							message: "The native Picker button still holds the menu after Unfocus.");
+#endif
+						Assert.False(picker.IsFocused);
+						Assert.Equal(1, picker.SelectedIndex);
+					});
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task MenuPresentationTracksItemsSelectionAndAccessibility()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new PickerStub
+				{
+					PresentationMode = PickerPresentationMode.Menu,
+					Title = "Choose",
+					Items = new[] { "One", "Two" },
+					SelectedIndex = 1
+				};
+				var handler = CreateHandler(picker);
+				try
+				{
+					var button = Assert.Single(handler.PlatformView.Subviews.OfType<UIButton>());
+					Assert.True(button.ShowsMenuAsPrimaryAction);
+					Assert.False(handler.PlatformView.IsAccessibilityElement);
+					Assert.False(handler.PlatformView.ShouldBeginEditing(handler.PlatformView));
+					Assert.Equal("Two", button.AccessibilityValue);
+					Assert.Equal(UIMenuElementState.On, Assert.IsType<UIAction>(button.Menu.Children[1]).State);
+
+					picker.AutomationId = "picker-menu";
+					handler.UpdateValue(nameof(IView.AutomationId));
+					Assert.Equal("picker-menu", button.AccessibilityIdentifier);
+
+					picker.SelectedIndex = 0;
+					handler.UpdateValue(nameof(IPicker.SelectedIndex));
+					Assert.Equal("One", button.AccessibilityValue);
+					Assert.Equal("One", handler.PlatformView.Text);
+					Assert.Equal(UIMenuElementState.On, Assert.IsType<UIAction>(button.Menu.Children[0]).State);
+					Assert.Equal(UIMenuElementState.Off, Assert.IsType<UIAction>(button.Menu.Children[1]).State);
+
+					picker.Items = new[] { "Replacement" };
+					handler.UpdateValue(nameof(IPicker.Items));
+					Assert.Equal("Replacement", Assert.IsType<UIAction>(Assert.Single(button.Menu.Children)).Title);
+
+					picker.IsEnabled = false;
+					handler.UpdateValue(nameof(IPicker.IsEnabled));
+					Assert.False(button.Enabled);
+
+					picker.PresentationMode = PickerPresentationMode.Default;
+					handler.UpdateValue(nameof(IPicker.PresentationMode));
+					Assert.Empty(handler.PlatformView.Subviews.OfType<UIButton>());
+					Assert.True(handler.PlatformView.IsAccessibilityElement);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Title Color Initializes Correctly")]
 		public async Task TitleColorInitializesCorrectly()
 		{
@@ -64,8 +280,8 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(xplatTitleColor, values.ViewValue);
 			Assert.Equal(expectedValue, values.PlatformViewValue);
 		}
-    
-    [Fact(DisplayName = "CharacterSpacing Initializes Correctly")]
+
+		[Fact(DisplayName = "CharacterSpacing Initializes Correctly")]
 		public async Task CharacterSpacingInitializesCorrectly()
 		{
 			const double xplatCharacterSpacing = 4;

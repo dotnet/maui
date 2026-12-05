@@ -16,13 +16,13 @@ namespace Microsoft.Maui.Controls
 			ImageSource?.IsEmpty ?? true;
 
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
-		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(
-			nameof(ImageSource), typeof(ImageSource), typeof(ImageBrush), default(ImageSource));
+		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource?>.CreateCompatible(
+			nameof(ImageSource), typeof(ImageBrush), default(ImageSource));
 
 		public virtual ImageSource? ImageSource
 		{
-			get => (ImageSource?)GetValue(ImageSourceProperty);
-			set => SetValue(ImageSourceProperty, value);
+			get => GetValue((BindableProperty<ImageSource?>)ImageSourceProperty);
+			set => SetValue((BindableProperty<ImageSource?>)ImageSourceProperty, value);
 		}
 
 		public override bool Equals(object? obj) =>
