@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
 				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
-				!view.IsFocused && QueryEditor is { HasFocus: true })
+				!view.IsFocused && retainedPlatformView is MauiSearchView { IsNativeQueryEditorFocused: true })
 			{
 				RestoreRetainedFocus(handler, view, retainedPlatformView);
 			}

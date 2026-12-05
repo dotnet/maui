@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Platform
 		internal EditText? _queryEditor;
 		bool _showCancelButton = true;
 
+		internal bool IsNativeQueryEditorFocused =>
+			(_nativeQueryEditor ?? _queryEditor) is { HasFocus: true };
+
 		public MauiSearchView(Context context) : base(context)
 		{
 			// A custom SearchView layout may have other EditText descendants.

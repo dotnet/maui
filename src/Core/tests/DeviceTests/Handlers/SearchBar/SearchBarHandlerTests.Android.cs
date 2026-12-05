@@ -40,6 +40,36 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(ViewStates.Visible, cancel.Visibility);
 			});
 
+		[Fact]
+		public Task ReusedMaterial2HandlerRestoresFocusFromTheNativeQueryEditor() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var context = new ContextThemeWrapper(MauiContext.Context, Resource.Style.MauiSearchBarTwoEditorTheme);
+				var mauiContext = new MauiContext(MauiContext.Services, context);
+				var original = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = new SearchBarHandler();
+				InitializeViewHandler(original, handler, mauiContext);
+				var native = handler.PlatformView;
+				var query = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.search_src_text));
+				var auxiliary = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.auxiliary_search_editor));
+				Assert.Same(auxiliary, handler.QueryEditor);
+
+				await native.AttachAndRun(async () =>
+				{
+					Assert.True(query.RequestFocus());
+					await AssertEventually(() => original.IsFocused && IsClearButtonVisible(handler));
+					Assert.False(auxiliary.HasFocus);
+					Assert.False(replacement.IsFocused);
+
+					handler.SetVirtualView(replacement);
+
+					Assert.True(query.HasFocus);
+					Assert.True(replacement.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+				});
+			});
+
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
 		{
