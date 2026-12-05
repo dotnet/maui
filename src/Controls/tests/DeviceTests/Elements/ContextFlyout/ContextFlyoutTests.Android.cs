@@ -21,6 +21,41 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ContextFlyoutTests
 	{
+		[Fact]
+		public Task MappingToTransformedViewReusesScratchStorage() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var context = global::Android.App.Application.Context;
+				using var root = new global::Android.Widget.FrameLayout(context);
+				using var target = new AView(context) { TranslationX = 8 };
+				root.AddView(target);
+				root.Layout(0, 0, 100, 100);
+				target.Layout(16, 20, 64, 68);
+
+				var matrix = target.Matrix!;
+				Assert.False(matrix.IsIdentity);
+				const int iterations = 128;
+				for (int i = 0; i < iterations; i++)
+					Assert.True(ContextFlyoutManager.TryMapToLocal(root, target, 32, 28, out _, out _));
+
+				var peersBefore = Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count;
+				var bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+				var allMapped = true;
+				for (int i = 0; i < iterations; i++)
+				{
+					allMapped &= ContextFlyoutManager.TryMapToLocal(root, target, 32, 28, out var x, out var y) &&
+						x == 8 && y == 8;
+				}
+				var bytesAllocated = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+				var peerGrowth = Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count - peersBefore;
+				GC.KeepAlive(matrix);
+
+				Assert.True(allMapped);
+				Assert.InRange(bytesAllocated, 0L, 1024L);
+				// The registry is process-wide, so allow a few peers from unrelated runtime activity.
+				Assert.True(peerGrowth <= 4, $"Surfaced {peerGrowth} additional Java peers.");
+			});
+
 		[Fact(DisplayName = "Context flyout manager is only attached when a ContextFlyout is set and doesn't change touch handling")]
 		public async Task ManagerIsAttachedOnlyWithContextFlyout()
 		{
