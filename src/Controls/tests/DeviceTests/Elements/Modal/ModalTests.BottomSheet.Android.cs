@@ -2,6 +2,8 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.OS;
+using Android.Views;
 using AndroidX.Activity;
 using Google.Android.Material.BottomSheet;
 using Microsoft.Maui.Controls;
@@ -10,6 +12,8 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AView = Android.Views.View;
+using Window = Microsoft.Maui.Controls.Window;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -21,6 +25,63 @@ namespace Microsoft.Maui.DeviceTests
 				.Select(fragment => fragment.Dialog)
 				.OfType<BottomSheetDialog>()
 				.LastOrDefault(dialog => dialog.IsShowing);
+
+		[Fact]
+		public async Task BottomSheetDispatchesContextFlyoutSecondaryClick()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
+			var label = Assert.IsType<Label>(sheet.Content);
+			label.HorizontalOptions = LayoutOptions.Center;
+			label.VerticalOptions = LayoutOptions.Center;
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout { new MenuFlyoutItem { Text = "Sheet action" } });
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				var useTouchTracker = ContextFlyoutManager.UseTouchTrackerOverride;
+				ContextFlyoutManager.UseTouchTrackerOverride = true;
+				try
+				{
+					await page.Navigation.PushModalAsync(sheet, false);
+					await OnLoadedAsync(label);
+					var dialog = RequireSheetDialog(sheet);
+					var view = Assert.IsAssignableFrom<AView>(label.Handler?.PlatformView);
+					await AssertEventually(() => view.Width > 0 && view.Height > 0);
+					var manager = ContextFlyoutManager.Get(view);
+					Assert.NotNull(manager);
+					Assert.False(manager.UsesLongClickFallback);
+
+					var location = new int[2];
+					view.GetLocationInWindow(location);
+					var properties = new[] { new MotionEvent.PointerProperties { Id = 0, ToolType = MotionEventToolType.Mouse } };
+					var coords = new[] { new MotionEvent.PointerCoords { X = location[0] + view.Width / 2f, Y = location[1] + view.Height / 2f, Pressure = 1, Size = 1 } };
+					var downTime = SystemClock.UptimeMillis();
+					using var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, 1, properties, coords, 0,
+						MotionEventButtonState.Secondary, 1, 1, 0, 0, InputSourceType.Mouse, 0)!;
+					using var up = MotionEvent.Obtain(downTime, SystemClock.UptimeMillis(), MotionEventActions.Up, 1, properties, coords, 0,
+						0, 1, 1, 0, 0, InputSourceType.Mouse, 0)!;
+
+					try
+					{
+						dialog.DispatchTouchEvent(down);
+						Assert.NotNull(manager.Menu);
+					}
+					finally
+					{
+						dialog.DispatchTouchEvent(up);
+						manager.Dismiss();
+					}
+				}
+				finally
+				{
+					ContextFlyoutManager.UseTouchTrackerOverride = useTouchTracker;
+					if (page.Navigation.ModalStack.LastOrDefault() == sheet)
+						await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
 
 		[Theory]
 		[InlineData(false)]

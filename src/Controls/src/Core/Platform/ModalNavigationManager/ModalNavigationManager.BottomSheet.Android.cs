@@ -850,6 +850,10 @@ namespace Microsoft.Maui.Controls.Platform
 					if (e is null)
 						return false;
 
+					// Observe touches before native dispatch, as in a regular modal dialog.
+					if (ContextFlyoutTouchTracker.OnDispatchTouchEvent(Window, e))
+						return true;
+
 					bool handled = base.DispatchTouchEvent(e);
 					return ModalDialogEvents.DispatchTouchEvent(this, e) || handled;
 				}
