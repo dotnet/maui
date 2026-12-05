@@ -365,8 +365,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SharedEditorColumnIsNotCollapsedWhenDeleteButtonIsSuppressed()
+		[Theory]
+		[InlineData(1)]
+		[InlineData(2)]
+		public async Task SharedEditorColumnIsNotCollapsedWhenDeleteButtonIsSuppressed(int span)
 		{
 			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
 			await AttachAndRun(searchBar, async handler =>
@@ -392,6 +394,8 @@ namespace Microsoft.Maui.DeviceTests
 					</ControlTemplate>
 					""");
 				editor.ApplyTemplate();
+				var content = Assert.IsAssignableFrom<ScrollViewer>(editor.GetDescendantByName<ScrollViewer>("ContentElement"));
+				Grid.SetColumnSpan(content, span);
 				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				await AssertEventually(() => !button.IsEnabled);
 				var grid = Assert.IsAssignableFrom<Grid>(button.Parent);
@@ -399,7 +403,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(column.Width.IsStar);
 				Assert.Equal(32d, grid.ColumnDefinitions[1].Width.Value);
 
-				var content = Assert.IsAssignableFrom<ScrollViewer>(editor.GetDescendantByName<ScrollViewer>("ContentElement"));
 				Grid.SetColumn(content, 1);
 				MauiTextBox.InvalidateAttachedProperties(platform);
 				Assert.Equal(0d, column.Width.Value);

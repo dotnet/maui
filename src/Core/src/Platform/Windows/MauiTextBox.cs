@@ -199,8 +199,8 @@ namespace Microsoft.Maui.Platform
 
 			var columnCount = grid.ColumnDefinitions.Count;
 			var children = grid.Children;
-			// WinUI spans the background and placeholder across the button column.
-			// Only siblings laid out entirely in this column would lose their space.
+			// WinUI's spanning background and placeholder can share a dedicated button column,
+			// but a spanning editor needs the space in every column it occupies.
 			for (int i = 0; i < children.Count; i++)
 			{
 				var child = children[i];
@@ -208,7 +208,9 @@ namespace Microsoft.Maui.Platform
 					continue;
 
 				var first = Math.Min(Grid.GetColumn(child), columnCount - 1);
-				if (first == index && Math.Min(Grid.GetColumnSpan(child), columnCount - first) == 1)
+				var span = Math.Min(Grid.GetColumnSpan(child), columnCount - first);
+				if (index >= first && index < first + span &&
+					(span == 1 || child is FrameworkElement { Name: ContentElementName }))
 					return false;
 			}
 
