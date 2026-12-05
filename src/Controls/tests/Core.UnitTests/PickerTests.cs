@@ -1982,7 +1982,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesUnboundSelectionBeforeCollectionObservers(bool bindIndex)
 		{
-			var items = new ObservableCollection<string> { "A", "B" };
+			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var source = new PickerSelectionContext(items);
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), source: source));
@@ -2003,9 +2003,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
 
-			Assert.Equal(bindIndex
-				? new[] { ("Items", 1, (object)"B"), ("Index", 0, (object)"B") }
-				: new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
 		}
 
 		[Fact]

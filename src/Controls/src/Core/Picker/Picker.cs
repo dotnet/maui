@@ -306,6 +306,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		bool CanReconcileExplicitCollectionInOrder =>
+			!_itemsChangedWhileApplyingBindingContext && _indexRequest is { AppliedImmediately: true } &&
+			HasExplicitItemsSourceBinding && IsInputOnlySelectionBinding(SelectedIndexProperty) &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null;
+
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
@@ -584,7 +589,7 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			if (!ShouldDeferItemsForBindingContext)
+			if (!ShouldDeferItemsForBindingContext || CanReconcileExplicitCollectionInOrder)
 				Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
@@ -701,7 +706,7 @@ namespace Microsoft.Maui.Controls
 
 		bool DeferItemsUpdateForBindingContext(bool reset = false)
 		{
-			if (!ShouldDeferItemsForBindingContext)
+			if (!ShouldDeferItemsForBindingContext || (!reset && CanReconcileExplicitCollectionInOrder))
 				return false;
 
 			_itemsChangedWhileApplyingBindingContext = true;
