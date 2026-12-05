@@ -691,7 +691,6 @@ namespace Microsoft.Maui.Controls
 			BindablePropertyContext context = GetOrCreateContext(property);
 
 			bool currentlyApplying = _applying;
-			bool skipSourceUpdate = (privateAttributes & SetValuePrivateFlags.SkipSourceUpdate) != 0;
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
 			{
@@ -699,13 +698,13 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, skipSourceUpdate));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, privateAttributes));
 			}
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, skipSourceUpdate);
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, privateAttributes);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -714,7 +713,7 @@ namespace Microsoft.Maui.Controls
 					{
 						SetValueArgs s = delayQueue.Dequeue();
 						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.SkipSourceUpdate);
+							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.PrivateAttributes);
 					}
 
 					context.DelayedSetters = null;
@@ -724,7 +723,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool skipSourceUpdate)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValuePrivateFlags privateAttributes)
 		{
 			var specificityAndValue = context.Values.GetSpecificityAndValue();
 			var original = specificityAndValue.Value;
@@ -781,8 +780,8 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				if (binding != null && !currentlyApplying && !skipSourceUpdate)
-					ApplyBindingFromTarget(binding);
+				if (binding != null && !currentlyApplying && (privateAttributes & SetValuePrivateFlags.SkipSourceUpdate) == 0)
+					ApplyBindingFromTarget(binding, (privateAttributes & SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates) != 0);
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);
 			}
@@ -792,7 +791,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		private protected void ApplyBindingFromTarget(BindingBase binding)
+		private protected void ApplyBindingFromTarget(BindingBase binding, bool skipImplicitMultiBindingSources = false)
 		{
 			if (_applying)
 				return;
@@ -800,7 +799,10 @@ namespace Microsoft.Maui.Controls
 			_applying = true;
 			try
 			{
-				binding.Apply(true);
+				if (skipImplicitMultiBindingSources && binding is MultiBinding multiBinding)
+					multiBinding.Apply(fromTarget: true, skipImplicitSources: true);
+				else
+					binding.Apply(true);
 			}
 			finally
 			{
@@ -854,6 +856,8 @@ namespace Microsoft.Maui.Controls
 			var specificity = kvp.Key;
 			binding.Unapply(fromBindingContextChanged);
 			binding.Apply(BindingContext, this, context.Property, fromBindingContextChanged, specificity);
+			if (fromBindingContextChanged)
+				OnBindingContextBindingApplied(context.Property, binding);
 		}
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)
@@ -900,6 +904,10 @@ namespace Microsoft.Maui.Controls
 
 		private protected virtual bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity) => false;
+
+		private protected virtual void OnBindingContextBindingApplied(BindableProperty property, BindingBase binding)
+		{
+		}
 
 		/// <summary>
 		/// Called after all the bindings of this object have been re-applied to a new binding context, before
@@ -1045,6 +1053,7 @@ namespace Microsoft.Maui.Controls
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
 			SkipSourceUpdate = 1 << 5,
+			SkipImplicitMultiBindingSourceUpdates = 1 << 6,
 			Default = None
 		}
 
@@ -1053,18 +1062,18 @@ namespace Microsoft.Maui.Controls
 			public readonly SetValueFlags Attributes;
 			public readonly BindablePropertyContext Context;
 			public readonly bool CurrentlyApplying;
-			public readonly bool SkipSourceUpdate;
+			public readonly SetValuePrivateFlags PrivateAttributes;
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool skipSourceUpdate)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, SetValuePrivateFlags privateAttributes)
 			{
 				Property = property;
 				Context = context;
 				Value = value;
 				CurrentlyApplying = currentlyApplying;
-				SkipSourceUpdate = skipSourceUpdate;
+				PrivateAttributes = privateAttributes;
 				Attributes = attributes;
 				Specificity = specificity;
 			}

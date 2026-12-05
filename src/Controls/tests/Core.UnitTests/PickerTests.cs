@@ -2519,6 +2519,98 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(BindingMode.OneWayToSource, false, false, false)]
+		[InlineData(BindingMode.TwoWay, true, false, false)]
+		[InlineData(BindingMode.TwoWay, true, true, false)]
+		[InlineData(BindingMode.TwoWay, true, false, true)]
+		[InlineData(BindingMode.TwoWay, true, true, true)]
+		public void ManualIndexDuringRebindingDoesNotWriteToOutgoingItemSource(BindingMode mode, bool multiBinding, bool nested, bool includeExplicitSource)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			BindingBase itemBinding = new Binding(nameof(PickerSelectionContext.SelectedItem),
+				mode: multiBinding ? BindingMode.Default : mode);
+			var explicitSource = new PickerSelectionContext(null, "Y");
+			if (multiBinding)
+			{
+				itemBinding = includeExplicitSource
+					? WrapItemBinding(itemBinding, new Binding(nameof(PickerSelectionContext.SelectedItem), source: explicitSource))
+					: WrapItemBinding(itemBinding);
+				if (nested)
+					itemBinding = WrapItemBinding(itemBinding);
+			}
+			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
+			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y") { Caption = "First" };
+			picker.BindingContext = previous;
+			if (mode == BindingMode.OneWayToSource)
+				picker.SelectedIndex = 2;
+			Assert.Equal("Y", picker.SelectedItem);
+			var previousWrites = previous.ChangedItemWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 0;
+			};
+
+			var next = new PickerSelectionContext(new[] { "B", "C" }, multiBinding ? "B" : "C") { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal("Y", previous.SelectedItem);
+			Assert.Equal(previousWrites, previous.ChangedItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+			if (includeExplicitSource)
+				Assert.Equal("B", explicitSource.SelectedItem);
+			Assert.Equal("B", picker.SelectedItem);
+
+			static MultiBinding WrapItemBinding(params BindingBase[] children) => new()
+			{
+				Bindings = children,
+				Mode = BindingMode.TwoWay,
+				Converter = new PickerItemConverter()
+			};
+		}
+
+		sealed class PickerItemConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[0];
+
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+				Enumerable.Repeat(value, targetTypes.Length).ToArray();
+		}
+
+		[Fact]
+		public void ManualIndexDuringRebindingWritesToAlreadyAttachedTwoWayItemBinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y") { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal("Y", picker.SelectedItem);
+			var next = new PickerSelectionContext(new[] { "B", "C" }, "C") { Caption = "Second" };
+			int writesInCallback = 0;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					picker.SelectedIndex = 0;
+					writesInCallback = next.ChangedItemWrites;
+				}
+			};
+
+			picker.BindingContext = next;
+
+			Assert.Equal("Y", previous.SelectedItem);
+			Assert.Equal(0, previous.ChangedItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(1, writesInCallback);
+			Assert.Equal(1, next.ChangedItemWrites);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void ChangingBindingContextDoesNotClampBoundIndexToPreviousItems(bool attachHandler)
