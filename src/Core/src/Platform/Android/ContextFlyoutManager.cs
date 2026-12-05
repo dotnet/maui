@@ -181,6 +181,8 @@ namespace Microsoft.Maui.Platform
 				manager._longClickListener?.Dispose();
 				manager._longClickListener = null;
 			}
+
+			ContextFlyoutKeyTracker.Refresh(view);
 		}
 
 		/// <summary>

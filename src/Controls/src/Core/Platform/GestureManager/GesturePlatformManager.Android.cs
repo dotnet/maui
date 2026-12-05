@@ -367,6 +367,12 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
+			if (RuntimeFeature.AreMobileContextFlyoutsEnabled && ContextFlyoutKeyTracker.IsEmbeddedFlyoutKeyUp(e.Event))
+			{
+				e.Handled = true;
+				return;
+			}
+
 			if (View is null || sender is not AView platformView)
 			{
 				e.Handled = false;

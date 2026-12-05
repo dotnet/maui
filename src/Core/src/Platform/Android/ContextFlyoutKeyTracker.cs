@@ -16,10 +16,13 @@ namespace Microsoft.Maui.Platform
 	/// <see cref="AView.KeyPress"/> subscribers) keep working as they do without a context flyout. Keys aren't consumed unless a menu was opened: the view still shows its pressed state and clicks
 	/// when the key is released early. Once the menu opened, the view gets a cancelled release, like it does when
 	/// another window takes the keyboard, and the rest of the key press is swallowed, so it doesn't click.
+	/// Embedded windows without a MAUI dispatch hook instead listen on the focused view when it cannot open the
+	/// flyout through a native long click.
 	/// </remarks>
 	internal static class ContextFlyoutKeyTracker
 	{
 		static readonly ConditionalWeakTable<AView, object> s_observedRoots = new();
+		static readonly ConditionalWeakTable<AView, EmbeddedFocus> s_embeddedRoots = new();
 
 		static WeakReference<AView>? s_pendingView;
 
@@ -32,6 +35,7 @@ namespace Microsoft.Maui.Platform
 
 		// The key press that opened a menu: the rest of it (repeats, release) is swallowed
 		static PressedKey? s_consumedKey;
+		static PressedKey? s_embeddedConsumedKey;
 
 		/// <summary>
 		/// Starts following the focus in the window of the given root view, so the text toolbars of focused text
@@ -44,7 +48,15 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			s_observedRoots.Add(root, s_observedRoots);
-			observer.GlobalFocusChange += OnGlobalFocusChange;
+			if (s_embeddedRoots.TryGetValue(root, out var embedded))
+			{
+				embedded.Update(null);
+				s_embeddedRoots.Remove(root);
+			}
+			else
+			{
+				observer.GlobalFocusChange += OnGlobalFocusChange;
+			}
 		}
 
 		/// <summary>
@@ -52,9 +64,30 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal static void Refresh(AView view)
 		{
-			if (view.IsAttachedToWindow && view.RootView is AView root && root.FindFocus() is AView focused)
-				ContextFlyoutTextMenus.Prepare(focused);
+			if (!view.IsAttachedToWindow || view.RootView is not AView root)
+				return;
+
+			var focused = root.FindFocus();
+			ContextFlyoutTextMenus.Prepare(focused);
+
+			if (s_observedRoots.TryGetValue(root, out _))
+				return;
+
+			if (!s_embeddedRoots.TryGetValue(root, out var embedded))
+			{
+				if (!ContextFlyoutManager.HasFlyoutFor(focused) || root.ViewTreeObserver is not ViewTreeObserver observer)
+					return;
+
+				embedded = new EmbeddedFocus();
+				s_embeddedRoots.Add(root, embedded);
+				observer.GlobalFocusChange += OnGlobalFocusChange;
+			}
+
+			embedded.Update(focused);
 		}
+
+		internal static bool IsEmbeddedFlyoutKeyUp(KeyEvent e) =>
+			e.Action == KeyEventActions.Up && s_embeddedConsumedKey is { } consumed && consumed.Matches(e);
 
 		/// <summary>
 		/// Observes a key event before the window dispatches it to its views.
@@ -72,7 +105,7 @@ namespace Microsoft.Maui.Platform
 					if (e.RepeatCount != 0)
 						return s_consumedKey is { } held && held.Matches(e);
 
-					OnKeyDown(window, e);
+					OnKeyDown(window.CurrentFocus, window, e);
 					return false;
 
 				case KeyEventActions.Up:
@@ -102,9 +135,37 @@ namespace Microsoft.Maui.Platform
 			// Text can also be selected with the keyboard, which shows its toolbars
 			if (ContextFlyoutManager.HasAny)
 				ContextFlyoutTextMenus.Prepare(e.NewFocus);
+
+			if ((e.NewFocus ?? e.OldFocus)?.RootView is AView root && s_embeddedRoots.TryGetValue(root, out var embedded))
+				embedded.Update(e.NewFocus);
 		}
 
-		static void OnKeyDown(Window window, KeyEvent e)
+		static void OnEmbeddedKeyPress(object? sender, AView.KeyEventArgs e)
+		{
+			if (sender is not AView view || e.Event is not KeyEvent key)
+				return;
+
+			// KeyPress defaults to handled. Keep the original embedded fallback behavior for keys it doesn't own.
+			e.Handled = false;
+			if (key.Action == KeyEventActions.Down && key.RepeatCount == 0)
+			{
+				s_embeddedConsumedKey = null;
+				OnKeyDown(view, null, key);
+			}
+			else if (key.Action == KeyEventActions.Up)
+			{
+				if (s_pendingLongPress is not null && s_pendingKey.Matches(key))
+					Cancel();
+
+				if (IsEmbeddedFlyoutKeyUp(key))
+				{
+					view.Pressed = false;
+					e.Handled = true;
+				}
+			}
+		}
+
+		static void OnKeyDown(AView? focused, Window? window, KeyEvent e)
 		{
 			Cancel();
 
@@ -115,7 +176,7 @@ namespace Microsoft.Maui.Platform
 			// Like views do natively: from Android 13 only without modifiers (Shift+Enter isn't a long click).
 			// Whether a menu opens is decided when the key is pressed, so flyouts that get items later work too.
 			if (!e.KeyCode.IsConfirmKey() || (OperatingSystem.IsAndroidVersionAtLeast(33) && !e.HasNoModifiers) ||
-				window.CurrentFocus is not AView focused || ContextFlyoutManager.FindForFocusedView(focused) is null)
+				focused is null || ContextFlyoutManager.FindForFocusedView(focused) is null)
 				return;
 
 			s_pendingKey = new PressedKey(e);
@@ -159,12 +220,18 @@ namespace Microsoft.Maui.Platform
 			if (ContextFlyoutManager.FindForFocusedView(focused) is not { } manager || !manager.ShowForKey(focused))
 				return;
 
-			s_consumedKey = key;
 			manager.PerformHapticFeedback();
 
+			if (window is null)
+			{
+				s_embeddedConsumedKey = key;
+				return;
+			}
+
+			s_consumedKey = key;
 			// Release the view without a click, like when another window takes the keyboard. This goes straight to
 			// the views: key listeners and gestures see a cancelled release.
-			if (window is not null && window.IsAlive())
+			if (window.IsAlive())
 			{
 				using var cancel = key.CreateCancelledRelease();
 				window.SuperDispatchKeyEvent(cancel);
@@ -195,6 +262,36 @@ namespace Microsoft.Maui.Platform
 			s_pendingHandler = null;
 			s_pendingView = null;
 			s_pendingWindow = null;
+		}
+
+		sealed class EmbeddedFocus
+		{
+			WeakReference<AView>? _listenedView;
+
+			internal void Update(AView? focused)
+			{
+				if (focused is { Clickable: true } or { LongClickable: true } || !ContextFlyoutManager.HasFlyoutFor(focused))
+					focused = null;
+
+				if (_listenedView is not null && _listenedView.TryGetTarget(out var listened))
+				{
+					if (listened == focused)
+						return;
+
+					if (listened.IsAlive())
+						listened.KeyPress -= OnEmbeddedKeyPress;
+
+					if (s_pendingView is not null && s_pendingView.TryGetTarget(out var pending) && pending == listened)
+						Cancel();
+				}
+
+				_listenedView = null;
+				if (focused is not null)
+				{
+					focused.KeyPress += OnEmbeddedKeyPress;
+					_listenedView = new WeakReference<AView>(focused);
+				}
+			}
 		}
 
 		readonly struct PressedKey

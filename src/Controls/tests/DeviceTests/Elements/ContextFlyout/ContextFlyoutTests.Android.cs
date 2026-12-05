@@ -1148,6 +1148,64 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "A window without MAUI key dispatch can open a nonclickable Label's flyout with Enter")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmbeddedKeyboardOpensNonclickableLabelFlyout(bool withTapGesture)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var label = new Label { Text = "Target" };
+				var taps = 0;
+				if (withTapGesture)
+				{
+					var tap = new TapGestureRecognizer();
+					tap.Tapped += (_, _) => taps++;
+					label.GestureRecognizers.Add(tap);
+				}
+
+				var view = CreateHandler<LabelHandler>(label).PlatformView;
+				using var dialog = new global::Android.App.Dialog(view.Context!.GetActivity()!);
+				dialog.SetContentView(view);
+				dialog.Show();
+				try
+				{
+					view.FocusableInTouchMode = true;
+					Assert.True(view.RequestFocus());
+					await AssertHelpers.AssertEventually(() => view.HasWindowFocus);
+					Assert.False(view.Clickable);
+					Assert.False(view.LongClickable);
+
+					FlyoutBase.SetContextFlyout(label, CreateFlyout(out _));
+					var manager = ContextFlyoutManager.Get(view)!;
+
+					var downTime = SystemClock.UptimeMillis();
+					SendToView(KeyEventActions.Down, downTime);
+					SendToView(KeyEventActions.Up, downTime);
+					Assert.Null(manager.Menu);
+					Assert.Equal(withTapGesture ? 1 : 0, taps);
+
+					downTime = SystemClock.UptimeMillis();
+					SendToView(KeyEventActions.Down, downTime);
+					await AssertHelpers.AssertEventually(() => manager.Menu is not null);
+					Assert.True(SendToView(KeyEventActions.Up, downTime));
+					Assert.Equal(withTapGesture ? 1 : 0, taps);
+				}
+				finally
+				{
+					FlyoutBase.SetContextFlyout(label, null);
+					dialog.Dismiss();
+				}
+
+				bool SendToView(KeyEventActions action, long downTime)
+				{
+					using var key = new KeyEvent(downTime, SystemClock.UptimeMillis(), action, Keycode.Enter, 0);
+					return view.DispatchKeyEvent(key);
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Outside a MauiAppCompatActivity a long click opens the native context menu with the flyout items")]
 		public async Task LongClickFallbackOpensNativeContextMenu()
 		{
