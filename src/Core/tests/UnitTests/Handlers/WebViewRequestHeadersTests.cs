@@ -306,6 +306,21 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Equal("Bearer second", state.GetPendingHeaders("https://a.example.com/second")!["Authorization"]);
 		}
 
+		[Fact]
+		public void CanceledNavigationDoesNotDropReentrantSameUrlReplacement()
+		{
+			const string url = "https://a.example.com/page";
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest(url, Headers("first"));
+			var initialScope = state.PendingScope;
+
+			state.BeginRequest(url, Headers("replacement"));
+			state.OnWindowsNavigationStarting(initialScope, 7, url, isRedirected: false, canceled: true);
+			state.OnWindowsNavigationStarting(state.PendingScope, 8, url, isRedirected: false, canceled: false);
+
+			Assert.Equal("replacement", state.GetPendingHeaders(url)?["Authorization"]);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

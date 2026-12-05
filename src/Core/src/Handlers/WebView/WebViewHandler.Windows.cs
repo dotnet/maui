@@ -522,10 +522,11 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (Handler is WebViewHandler handler)
 				{
+					var pendingScope = handler.RequestHeaders.PendingScope;
 					handler.OnNavigationStarting(sender, args);
 
-					// After Navigating has had its say: a canceled navigation must not leave its headers pending.
-					handler.RequestHeaders.OnNavigationStarting(args.NavigationId, args.Uri, args.IsRedirected, args.Cancel);
+					if (ReferenceEquals(Handler, handler))
+						handler.RequestHeaders.OnWindowsNavigationStarting(pendingScope, args.NavigationId, args.Uri, args.IsRedirected, args.Cancel);
 				}
 			}
 

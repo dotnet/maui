@@ -72,6 +72,15 @@ namespace Microsoft.Maui.Handlers
 		WebViewRequestHeaderScope? _current;
 		bool _otherNavigation;
 
+		public WebViewRequestHeaderScope? PendingScope => _pending;
+
+		public void OnWindowsNavigationStarting(WebViewRequestHeaderScope? pendingScope, ulong navigationId, string? url, bool isRedirected, bool canceled)
+		{
+			// Navigating can synchronously start a replacement even when its URL is unchanged.
+			if (ReferenceEquals(pendingScope, _pending))
+				OnNavigationStarting(navigationId, url, isRedirected, canceled);
+		}
+
 		/// <summary>A request from <see cref="IWebViewRequestDelegate.LoadUrl"/> is about to be loaded.</summary>
 		public void BeginRequest(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
