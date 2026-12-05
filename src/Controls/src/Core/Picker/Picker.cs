@@ -275,12 +275,27 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _selectedItemChangedWhileApplyingBindingContext;
-		int? _selectedIndexWhileApplyingBindingContext;
-		bool _selectedIndexWasPendingWhileApplyingBindingContext;
+		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
+			bool WasPending)? _indexRequest;
 
 		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
 			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
+
+		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
+			SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
+			if (property != SelectedIndexProperty || _settingSelectedIndexInternally || !ShouldDeferSelectionForBindingContext)
+				return false;
+
+			var context = GetContext(SelectedIndexProperty);
+			if (context is null || context.Bindings.Count == 0 || context.Bindings.GetSpecificity() != specificity)
+				return false;
+
+			var index = (int)value;
+			_indexRequest = (index, attributes, privateAttributes, specificity, index >= 0 && Items.Count == 0);
+			return true;
+		}
 
 		string GetDisplayMember(object item)
 		{
@@ -302,13 +317,6 @@ namespace Microsoft.Maui.Controls
 
 			if (!picker._settingSelectedIndexInternally)
 			{
-				if (picker.ShouldDeferSelectionForBindingContext)
-				{
-					picker._selectedIndexWhileApplyingBindingContext = selectedIndex;
-					picker._selectedIndexWasPendingWhileApplyingBindingContext = selectedIndex >= 0 && picker.Items.Count == 0;
-					return picker.SelectedIndex;
-				}
-
 				if (picker.Items.Count == 0)
 				{
 					if (selectedIndex >= 0)
@@ -605,15 +613,13 @@ namespace Microsoft.Maui.Controls
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
-			var requestedIndex = _selectedIndexWhileApplyingBindingContext;
-			var indexWasPending = _selectedIndexWasPendingWhileApplyingBindingContext;
+			var request = _indexRequest;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
-			_selectedIndexWhileApplyingBindingContext = null;
-			_selectedIndexWasPendingWhileApplyingBindingContext = false;
+			_indexRequest = null;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
-			var itemBinding = itemsChanged && (requestedIndex is null || requestedIndex == SelectedIndex)
+			var itemBinding = itemsChanged && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
 			if (selectedItemChanged || (SelectedItem is not null && itemBinding is not null &&
@@ -623,19 +629,27 @@ namespace Microsoft.Maui.Controls
 				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
 					UpdateSelectedItem(-1);
 			}
-			else if (requestedIndex is int index)
+			else if (request is { } indexRequest)
 			{
-				if (indexWasPending && itemsChanged && Items.Count > 0)
+				var previousIndex = SelectedIndex;
+				var wasSuppressing = _suppressSelectedIndexChanged;
+				_suppressSelectedIndexChanged |= indexRequest.WasPending && itemsChanged && Items.Count > 0;
+				try
 				{
-					SetPendingSelectedIndex(index);
-					TryApplyPendingSelectedIndex(forceClamp: true);
+					SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
+						indexRequest.PrivateAttributes, indexRequest.Specificity);
 				}
-				else
+				finally
 				{
-					var previousIndex = SelectedIndex;
-					SetValue(SelectedIndexProperty, index, SetterSpecificity.FromHandler);
-					if (itemsChanged && SelectedIndex == previousIndex)
-						UpdateSelectedItem(SelectedIndex);
+					_suppressSelectedIndexChanged = wasSuppressing;
+				}
+
+				if (itemsChanged && SelectedIndex == previousIndex)
+				{
+					if (previousIndex < Items.Count)
+						UpdateSelectedItem(previousIndex);
+					else
+						ClampSelectedIndex(previousIndex);
 				}
 			}
 			else if (itemsChanged)
