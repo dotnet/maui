@@ -275,6 +275,7 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _itemsResetWhileApplyingBindingContext;
+		bool _reconcileCollectionAfterAppliedIndex;
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		bool _itemBindingApplied;
 		bool _indexRequestedAfterItemBinding;
@@ -326,6 +327,7 @@ namespace Microsoft.Maui.Controls
 			}
 			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
+			_reconcileCollectionAfterAppliedIndex = false;
 			_indexRequestedAfterItemBinding = _itemBindingApplied;
 			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 			return !applyImmediately;
@@ -400,6 +402,8 @@ namespace Microsoft.Maui.Controls
 				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null))
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
+				_reconcileCollectionAfterAppliedIndex =
+					!_itemsResetWhileApplyingBindingContext && _indexRequest is { AppliedImmediately: true };
 				_itemsResetWhileApplyingBindingContext = false;
 				return;
 			}
@@ -442,6 +446,7 @@ namespace Microsoft.Maui.Controls
 				// Unlock, then clear, so OnItemsCollectionChanged executes
 				((LockableObservableListWrapper)Items).IsLocked = false;
 				((LockableObservableListWrapper)Items).InternalClear();
+				_reconcileCollectionAfterAppliedIndex = false;
 			}
 		}
 
@@ -662,6 +667,8 @@ namespace Microsoft.Maui.Controls
 
 			_itemsChangedWhileApplyingBindingContext = true;
 			_itemsResetWhileApplyingBindingContext |= reset;
+			_reconcileCollectionAfterAppliedIndex =
+				!_itemsResetWhileApplyingBindingContext && _indexRequest is { AppliedImmediately: true };
 			return true;
 		}
 
@@ -686,12 +693,14 @@ namespace Microsoft.Maui.Controls
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
 			var itemsReset = _itemsResetWhileApplyingBindingContext;
+			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
 			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
 			var request = _indexRequest;
 			_itemsChangedWhileApplyingBindingContext = false;
 			_itemsResetWhileApplyingBindingContext = false;
+			_reconcileCollectionAfterAppliedIndex = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
 			_itemBindingApplied = false;
 			_indexRequestedAfterItemBinding = false;
@@ -733,6 +742,14 @@ namespace Microsoft.Maui.Controls
 							indexRequest.PrivateAttributes | SetValuePrivateFlags.SkipSourceUpdate, indexRequest.Specificity);
 						SetPendingSelectedIndex(indexRequest.Index);
 					}
+					else if (reconcileCollectionAfterAppliedIndex)
+					{
+						// A mutation of the current list follows the selection; it is not a new list for the request.
+						if (ItemsSource is { } mutatedItems)
+							ClampSelectedIndex(SelectedItem is null ? SelectedIndex : mutatedItems.IndexOf(SelectedItem));
+						else
+							ReconcileSelectionWithInlineItems();
+					}
 					else if (!indexRequest.AppliedImmediately || itemsChanged)
 					{
 						SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
@@ -750,7 +767,8 @@ namespace Microsoft.Maui.Controls
 					_suppressSelectedIndexChanged = wasSuppressing;
 				}
 
-				if (!keepPendingIndex && (itemsChanged || useLaterIndex) && SelectedIndex == previousIndex)
+				if (!keepPendingIndex && !reconcileCollectionAfterAppliedIndex &&
+					(itemsChanged || useLaterIndex) && SelectedIndex == previousIndex)
 				{
 					if (previousIndex < Items.Count)
 						UpdateSelectedItem(previousIndex);
