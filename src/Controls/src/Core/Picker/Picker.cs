@@ -501,7 +501,8 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
+			if (!IsApplyingBindingContext)
+				Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		void AddItems(NotifyCollectionChangedEventArgs e)
@@ -511,6 +512,9 @@ namespace Microsoft.Maui.Controls
 
 			foreach (object newItem in e.NewItems)
 				((LockableObservableListWrapper)Items).InternalInsert(index++, GetDisplayMember(newItem));
+
+			if (DeferItemsUpdateForBindingContext())
+				return;
 
 			if (TryApplyPendingSelectedIndex(forceClamp: false))
 				return;
@@ -542,6 +546,9 @@ namespace Microsoft.Maui.Controls
 			foreach (object _ in e.OldItems)
 				((LockableObservableListWrapper)Items).InternalRemoveAt(index--);
 
+			if (DeferItemsUpdateForBindingContext())
+				return;
+
 			if (SelectedItem is not null)
 			{
 				ClampSelectedIndex(ItemsSource?.IndexOf(SelectedItem) ?? -1);
@@ -566,6 +573,9 @@ namespace Microsoft.Maui.Controls
 
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+
+			if (DeferItemsUpdateForBindingContext())
+				return;
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 
@@ -599,15 +609,21 @@ namespace Microsoft.Maui.Controls
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
-			if (IsApplyingBindingContext)
-			{
-				_itemsChangedWhileApplyingBindingContext = true;
-				_itemsResetWhileApplyingBindingContext = true;
+			if (DeferItemsUpdateForBindingContext(reset: true))
 				return;
-			}
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 			ReconcileSelectionWithItems();
+		}
+
+		bool DeferItemsUpdateForBindingContext(bool reset = false)
+		{
+			if (!IsApplyingBindingContext)
+				return false;
+
+			_itemsChangedWhileApplyingBindingContext = true;
+			_itemsResetWhileApplyingBindingContext |= reset;
+			return true;
 		}
 
 		void ReconcileSelectionWithItems()
@@ -684,6 +700,11 @@ namespace Microsoft.Maui.Controls
 			{
 				if (itemsReset)
 					ReconcileSelectionWithItems();
+				else if (ItemsSource is { } itemsSource)
+				{
+					if (!TryApplyPendingSelectedIndex(forceClamp: false))
+						ClampSelectedIndex(SelectedItem is null ? SelectedIndex : itemsSource.IndexOf(SelectedItem));
+				}
 				else
 					ReconcileSelectionWithInlineItems();
 			}
