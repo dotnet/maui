@@ -237,14 +237,15 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 		Assert.Equal("Windows", artifact.PlatformName);
 	}
 
-	[Fact]
-	public void UnpackagedBuildAndPublishReportTheirOutputDirectory()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void UnpackagedPublishReportsItsOutputDirectoryAndExtensionMetadata(bool buildFirst)
 	{
-		SetTestIdentifier(nameof(UnpackagedBuildAndPublishReportTheirOutputDirectory));
+		SetTestIdentifier(buildFirst);
 		var targetDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "bin")).FullName;
-		var publishDir = Directory.CreateDirectory(Path.Combine(targetDir, "publish")).FullName;
+		var publishDir = Path.Combine(targetDir, "publish");
 		_ = CreateFile(targetDir, "UnpackagedApp.exe");
-		_ = CreateFile(publishDir, "UnpackagedApp.exe");
 		var buildArtifactsFile = Path.Combine(TestDirectory, "build-application-artifacts.txt");
 		var publishArtifactsFile = Path.Combine(TestDirectory, "publish-application-artifacts.txt");
 		var projectFile = Path.Combine(TestDirectory, "Unpackaged.proj");
@@ -266,10 +267,21 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			    <ApplicationTitle>Unpackaged App</ApplicationTitle>
 			    <ApplicationDisplayVersion>1.2.3</ApplicationDisplayVersion>
 			    <ApplicationVersion>4</ApplicationVersion>
+			    <GetApplicationArtifactsDependsOn>ExtendCollectedArtifacts</GetApplicationArtifactsDependsOn>
 			  </PropertyGroup>
 			  <Target Name="Build" />
-			  <Target Name="PreparePublishOutput" />
+			  <Target Name="PreparePublishOutput">
+			    <MakeDir Directories="$(PublishDir)" />
+			    <Copy SourceFiles="$(TargetDir)UnpackagedApp.exe" DestinationFolder="$(PublishDir)" />
+			  </Target>
 			  <Import Project="{Escape(TargetsFile)}" />
+			  <Target Name="ExtendCollectedArtifacts">
+			    <ItemGroup>
+			      <ApplicationArtifact Update="@(ApplicationArtifact)" ApplicationTitle="Extended Title">
+			        <Extended>%(ApplicationArtifact.FullPath)</Extended>
+			      </ApplicationArtifact>
+			    </ItemGroup>
+			  </Target>
 			  <Target Name="Publish" DependsOnTargets="PreparePublishOutput" />
 			  <Target Name="WriteBuildApplicationArtifacts" DependsOnTargets="GetApplicationArtifacts">
 			    <WriteLinesToFile File="{Escape(buildArtifactsFile)}" Lines="@(ApplicationArtifact->'{ArtifactFormat}')" Overwrite="true" />
@@ -280,25 +292,15 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			</Project>
 			""");
 
+		var targets = buildFirst ? "WriteBuildApplicationArtifacts;Publish" : "Publish";
 		Assert.True(
-			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:WriteBuildApplicationArtifacts;Publish -v:minimal", output: _output),
-			"Unable to collect unpackaged build and publish artifacts in one MSBuild invocation.");
-		AssertDirectoryArtifact(publishArtifactsFile, publishDir);
-
-		File.Delete(buildArtifactsFile);
-		File.Delete(publishArtifactsFile);
-
-		Assert.True(
-			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:WriteBuildApplicationArtifacts -v:minimal", output: _output),
-			"Unable to collect unpackaged build artifacts.");
-		AssertDirectoryArtifact(buildArtifactsFile, targetDir);
-
-		Assert.True(
-			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:Publish -v:minimal", output: _output),
+			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:{targets} -v:minimal", output: _output),
 			"Unable to collect unpackaged publish artifacts.");
-		AssertDirectoryArtifact(publishArtifactsFile, publishDir);
+		if (buildFirst)
+			AssertDirectoryArtifact(buildArtifactsFile, targetDir, targetDir);
+		AssertDirectoryArtifact(publishArtifactsFile, publishDir, buildFirst ? targetDir : publishDir);
 
-		static void AssertDirectoryArtifact(string artifactsFile, string expectedDirectory)
+		static void AssertDirectoryArtifact(string artifactsFile, string expectedDirectory, string extensionDirectory)
 		{
 			var artifact = ArtifactRecord.Parse(Assert.Single(File.ReadAllLines(artifactsFile)));
 			Assert.True(SamePath(expectedDirectory, artifact.Path), $"Expected '{expectedDirectory}' but got '{artifact.Path}'.");
@@ -309,7 +311,8 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 			Assert.Equal("win-arm64", artifact.RuntimeIdentifier);
 			Assert.Equal("Windows", artifact.PlatformName);
 			Assert.Equal("com.example.unpackaged", artifact.ApplicationId);
-			Assert.Equal("Unpackaged App", artifact.ApplicationTitle);
+			Assert.Equal("Extended Title", artifact.ApplicationTitle);
+			Assert.True(SamePath(extensionDirectory, artifact.Extended));
 			Assert.Equal("1.2.3", artifact.ApplicationDisplayVersion);
 			Assert.Equal("4", artifact.ApplicationVersion);
 		}

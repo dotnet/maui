@@ -48,7 +48,7 @@
             and '$(DesignTimeBuild)' != 'true'
             and '$(BuildingProject)' == 'true'"
           BeforeTargets="Publish"
-          DependsOnTargets="_PrepareMauiWindowsApplicationArtifactsForPublish;_CollectMauiWindowsApplicationArtifacts;_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish" />
+          DependsOnTargets="_PrepareMauiWindowsApplicationArtifactsForPublish;_CollectMauiWindowsApplicationArtifacts;_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish;$(GetApplicationArtifactsDependsOn)" />
 
   <Target Name="_PrepareMauiWindowsApplicationArtifactsForPublish"
           DependsOnTargets="_GenerateMsixPackageForMauiWindowsApplicationArtifacts">
@@ -83,20 +83,7 @@
       <_MauiWindowsArtifactPrevious Include="@(ApplicationArtifact)"
           Condition="'%(ApplicationArtifact._MauiWindowsApplicationArtifact)' == 'true'" />
       <ApplicationArtifact Remove="@(_MauiWindowsArtifactPrevious)" />
-      <ApplicationArtifact Include="$(_MauiWindowsArtifactUnpackagedDirectory)">
-        <PackageFormat>directory</PackageFormat>
-        <IsDirectory>true</IsDirectory>
-        <Signed>false</Signed>
-        <EntryPoint>$(_MauiWindowsArtifactEntryPoint)</EntryPoint>
-        <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
-        <PlatformName>Windows</PlatformName>
-        <ApplicationId>$(_MauiWindowsArtifactApplicationId)</ApplicationId>
-        <ApplicationTitle>$(_MauiWindowsArtifactApplicationTitle)</ApplicationTitle>
-        <ApplicationName>$(_MauiWindowsArtifactApplicationName)</ApplicationName>
-        <ApplicationDisplayVersion>$(_MauiWindowsArtifactApplicationDisplayVersion)</ApplicationDisplayVersion>
-        <ApplicationVersion>$(_MauiWindowsArtifactApplicationVersion)</ApplicationVersion>
-        <_MauiWindowsApplicationArtifact>true</_MauiWindowsApplicationArtifact>
-      </ApplicationArtifact>
+      <ApplicationArtifact Include="@(_MauiWindowsArtifactPrevious->'$(_MauiWindowsArtifactUnpackagedDirectory)')" />
       <_MauiWindowsArtifactPrevious Remove="@(_MauiWindowsArtifactPrevious)" />
     </ItemGroup>
   </Target>
