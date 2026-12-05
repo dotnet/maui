@@ -327,6 +327,65 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SupersededEditorLayoutKeepsLatestDeleteButtonSuppressed()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var original = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				Assert.False(original.IsEnabled);
+				var initialReplacement = CreateTemplate("FirstReplacement");
+				var latestReplacement = CreateTemplate("LatestReplacement");
+				var latestScheduled = false;
+
+				void SupersedeTemplate(object? sender, object args)
+				{
+					if (editor.GetDescendantByName<Grid>("FirstReplacement") is null)
+						return;
+
+					editor.LayoutUpdated -= SupersedeTemplate;
+					editor.Template = latestReplacement;
+					latestScheduled = true;
+				}
+
+				editor.LayoutUpdated += SupersedeTemplate;
+				try
+				{
+					editor.Template = initialReplacement;
+					await AssertEventually(() => latestScheduled &&
+						editor.GetDescendantByName<Grid>("LatestReplacement")
+							?.GetDescendantByName<Button>("DeleteButton") is { IsEnabled: false, Visibility: NativeVisibility.Collapsed });
+					var latest = Assert.IsAssignableFrom<Grid>(editor.GetDescendantByName<Grid>("LatestReplacement"));
+					Assert.Equal(0d, latest.ColumnDefinitions[1].Width.Value);
+				}
+				finally
+				{
+					editor.LayoutUpdated -= SupersedeTemplate;
+				}
+			});
+
+			static ControlTemplate CreateTemplate(string rootName) => (ControlTemplate)XamlReader.Load(
+				$$"""
+				<ControlTemplate
+					xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					TargetType="TextBox">
+					<Grid x:Name="{{rootName}}">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="*" />
+							<ColumnDefinition Width="32" />
+						</Grid.ColumnDefinitions>
+						<ScrollViewer x:Name="ContentElement" />
+						<Button x:Name="DeleteButton" Grid.Column="1" />
+					</Grid>
+				</ControlTemplate>
+				""");
+		}
+
+		[Fact]
 		public async Task SingleColumnEditorTemplateSuppressesDeleteButtonWithoutCollapsingContent()
 		{
 			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };

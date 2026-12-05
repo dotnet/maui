@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Handlers
 		long _searchTemplateCallback;
 		long _textPropertyCallback;
 		EventHandler<object>? _searchTemplateLayout;
+		EventHandler<object>? _queryTemplateLayout;
 		bool? _nativeQueryHasText;
 		int _nativeQueryVersion;
 
@@ -318,7 +319,7 @@ namespace Microsoft.Maui.Handlers
 			if (_queryTextBox is { } previous)
 			{
 				previous.SelectionChanged -= OnPlatformSelectionChanged;
-				previous.LayoutUpdated -= OnQueryTemplateLayout;
+				CancelQueryTemplateLayout(previous);
 				previous.UnregisterPropertyChangedCallback(Control.TemplateProperty, _queryTemplateCallback);
 			}
 
@@ -335,18 +336,29 @@ namespace Microsoft.Maui.Handlers
 			if (sender is TextBox editor && ReferenceEquals(editor, _queryTextBox))
 			{
 				// TemplateProperty changes before the replacement visual tree is ready.
-				editor.LayoutUpdated -= OnQueryTemplateLayout;
-				editor.LayoutUpdated += OnQueryTemplateLayout;
+				CancelQueryTemplateLayout(editor);
+				_queryTemplateLayout = OnQueryTemplateLayout;
+				editor.LayoutUpdated += _queryTemplateLayout;
+
+				void OnQueryTemplateLayout(object? sender, object args)
+				{
+					if (_queryTemplateLayout != OnQueryTemplateLayout ||
+						!ReferenceEquals(editor, _queryTextBox) || !editor.IsLoaded)
+						return;
+
+					CancelQueryTemplateLayout(editor);
+					RefreshClearButtonVisibility();
+				}
 			}
 		}
 
-		void OnQueryTemplateLayout(object? sender, object e)
+		void CancelQueryTemplateLayout(TextBox editor)
 		{
-			if (_queryTextBox is not { IsLoaded: true } editor)
-				return;
-
-			editor.LayoutUpdated -= OnQueryTemplateLayout;
-			RefreshClearButtonVisibility();
+			if (_queryTemplateLayout is { } callback)
+			{
+				_queryTemplateLayout = null;
+				editor.LayoutUpdated -= callback;
+			}
 		}
 
 		void OnQuerySubmitted(AutoSuggestBox? sender, AutoSuggestBoxQuerySubmittedEventArgs e)
