@@ -35,6 +35,7 @@ namespace Microsoft.Maui.Controls.Platform
 		double _available;
 		double _measuredWidth = -1;
 		double _contentHeight = -1;
+		double _appliedContentHeight = -1;
 		bool _cornerRadiusSet;
 		bool _updatingFromPlatform;
 		bool _contentRemeasurePending;
@@ -160,7 +161,7 @@ namespace Microsoft.Maui.Controls.Platform
 			controller.BeginInvokeOnMainThread(() =>
 			{
 				_contentRemeasurePending = false;
-				if (_page is not null && MeasureContent(force: true))
+				if (MeasureContent(force: true))
 					Apply(animated: true);
 			});
 		}
@@ -238,9 +239,10 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			_available = EstimateAvailableHeight(controller);
 			MeasureContent(force: false);
+			_appliedContentHeight = HasFitContent ? _contentHeight : -1;
 
 			var detents = BottomSheet.GetDetents(page);
-			Func<double>? measure = _contentHeight >= 0 ? () => _contentHeight : null;
+			Func<double>? measure = _appliedContentHeight >= 0 ? () => _appliedContentHeight : null;
 
 			List<BottomSheetStop> stops;
 			if (SupportsCustomDetents)
@@ -293,7 +295,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				// Resolvers run inside UIKit's layout: they only read the cached content height, never measure.
 				double max = context.MaximumDetentValue;
-				double contentHeight = weakThis.TryGetTarget(out var presentation) ? presentation._contentHeight : -1;
+				double contentHeight = weakThis.TryGetTarget(out var presentation) ? presentation._appliedContentHeight : -1;
 				Func<double>? measure = contentHeight >= 0 ? () => contentHeight : null;
 				return (nfloat)BottomSheetDetentResolver.ResolveHeight(detent, max, measure);
 			});
@@ -350,10 +352,9 @@ namespace Microsoft.Maui.Controls.Platform
 			if (double.IsNaN(height) || double.IsInfinity(height))
 				height = double.PositiveInfinity;
 
-			height = Math.Max(0, height);
-			bool changed = Math.Abs(height - _contentHeight) > Tolerance || (_contentHeight < 0);
-			_contentHeight = height;
-			return changed;
+			_contentHeight = Math.Max(0, height);
+			// Compare against the height published to UIKit, so sub-tolerance changes accumulate.
+			return _appliedContentHeight < 0 || Math.Abs(_contentHeight - _appliedContentHeight) > Tolerance;
 		}
 
 		static double GetContentBottomSafeArea(Page page)

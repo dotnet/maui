@@ -165,6 +165,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if IOS
+		[Fact]
+		public async Task FitContentSheetResizesAfterCumulativeOnePointChanges()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(16))
+				return;
+
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.FitContent);
+			var content = new BoxView { HeightRequest = 100 };
+			sheet.Content = content;
+			BottomSheet.SetHasDragHandle(sheet, false);
+			BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.FitContent);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				try
+				{
+					await OnLoadedAsync(content);
+					await AssertEventually(() => GetNativeBottomSheetSize(sheet) is { Width: > 0, Height: >= 99 and < 160 });
+					var initial = GetNativeBottomSheetSize(sheet);
+					var wrapper = GetSheetWrapper(sheet);
+
+					content.HeightRequest = 101;
+					await DispatchAfterRemeasure();
+					Assert.Equal(initial.Height, GetNativeBottomSheetSize(sheet).Height);
+
+					for (int height = 102; height <= 120; height++)
+					{
+						content.HeightRequest = height;
+						await DispatchAfterRemeasure();
+					}
+
+					await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height - 20) <= 2);
+					Assert.Equal(initial.Width, GetNativeBottomSheetSize(sheet).Width);
+					Assert.Equal(BottomSheetDetent.FitContent, BottomSheet.GetSelectedDetent(sheet));
+
+					Task DispatchAfterRemeasure()
+					{
+						// Let the queued remeasure run before changing the request again.
+						var measured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+						wrapper.BeginInvokeOnMainThread(() => measured.SetResult());
+						return measured.Task;
+					}
+				}
+				finally
+				{
+					await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
 		static (double Width, double Height) GetNativeBottomSheetSize(Page sheet)
 		{
 			var size = GetSheetWrapper(sheet).View!.Frame.Size;
