@@ -160,11 +160,8 @@ public static class TargetTypeConversion
 	// The runtime's ToStringValueConverter applies when none of the conversions before it does.
 	static bool IsToStringValueConverterSource(ITypeSymbol type, Compilation compilation)
 	{
-		// A derived runtime type can declare an operator or a type converter.
-		if (type.TypeKind is TypeKind.Error or TypeKind.TypeParameter or TypeKind.Dynamic or TypeKind.Interface or TypeKind.Pointer or TypeKind.FunctionPointer
-			|| (!type.IsValueType && !type.IsSealed)
-			|| type.SpecialType is SpecialType.System_Object or SpecialType.System_String
-			|| IsNullableValueType(type) || IsWrappedValue(type) || type.TypeKind == TypeKind.Delegate)
+		// User formatting must run in the runtime conversion path, not in the binding getter.
+		if (type.TypeKind != TypeKind.Enum && type.SpecialType is not (SpecialType.System_Decimal or SpecialType.System_DateTime))
 			return false;
 
 		var stringType = compilation.GetSpecialType(SpecialType.System_String);
