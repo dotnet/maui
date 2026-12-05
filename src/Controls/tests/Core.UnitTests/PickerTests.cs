@@ -1886,6 +1886,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void ChangingBindingContextUpdatesIndexFallbackWhenLaterItemBindingWins(bool visualState)
+		{
+			var items = new[] { "A", "B", "C" };
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: true, BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(items, "A", selectedIndex: 0);
+			OverridePickerIndex(picker, visualState);
+			Assert.Equal(2, picker.SelectedIndex);
+
+			picker.BindingContext = new PickerSelectionContext(items, "B", selectedIndex: 1);
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			ClearPickerIndexOverride(picker, visualState);
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void ChangingBindingContextPreservesIndexOverrideAndUpdatesBindingFallback(bool visualState)
 		{
 			var items = new[] { "A", "B", "C" };
@@ -1893,6 +1914,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource);
 			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 0);
 
+			OverridePickerIndex(picker, visualState);
+			Assert.Equal(2, picker.SelectedIndex);
+
+			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1);
+
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("C", picker.SelectedItem);
+			ClearPickerIndexOverride(picker, visualState);
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		static void OverridePickerIndex(Picker picker, bool visualState)
+		{
 			if (visualState)
 			{
 				VisualStateManager.SetVisualStateGroups(picker, new VisualStateGroupList
@@ -1914,18 +1949,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			else
 				picker.SelectedIndex = 2;
-			Assert.Equal(2, picker.SelectedIndex);
+		}
 
-			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1);
-
-			Assert.Equal(2, picker.SelectedIndex);
-			Assert.Equal("C", picker.SelectedItem);
+		static void ClearPickerIndexOverride(Picker picker, bool visualState)
+		{
 			if (visualState)
 				Assert.True(VisualStateManager.GoToState(picker, "Normal"));
 			else
 				picker.ClearValue(Picker.SelectedIndexProperty);
-			Assert.Equal(1, picker.SelectedIndex);
-			Assert.Equal("B", picker.SelectedItem);
 		}
 
 		[Fact]
