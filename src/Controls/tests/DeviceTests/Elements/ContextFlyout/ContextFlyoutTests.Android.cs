@@ -9,6 +9,7 @@ using AndroidX.Core.View.Accessibility;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -895,6 +896,65 @@ namespace Microsoft.Maui.DeviceTests
 
 				focusable.FocusableInTouchMode = false;
 			})));
+		}
+
+		[Fact(DisplayName = "Holding Enter in a MAUI modal opens the context flyout without tapping the label")]
+		public async Task HoldingConfirmKeyInModalOpensContextMenu()
+		{
+			SetupBuilder();
+			var clicks = 0;
+			var tap = new TapGestureRecognizer();
+			tap.Tapped += (_, _) => clicks++;
+			var label = new Label { Text = "Target", WidthRequest = 200, HeightRequest = 100, GestureRecognizers = { tap } };
+			FlyoutBase.SetContextFlyout(label, CreateFlyout(out _));
+			var page = new ContentPage();
+			var modalPage = new ContentPage { Content = label };
+			var window = new Microsoft.Maui.Controls.Window(page);
+
+			await WithTouchTrackerAsync(() => CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				await page.Navigation.PushModalAsync(modalPage, animated: false);
+				try
+				{
+					await OnLoadedAsync(modalPage);
+					var modalWindow = handler.MauiContext!.GetFragmentManager().Fragments
+						.OfType<global::AndroidX.Fragment.App.DialogFragment>()
+						.Select(fragment => fragment.Dialog?.Window)
+						.OfType<global::Android.Views.Window>()
+						.Single();
+					var view = (AView)label.Handler!.PlatformView!;
+					var manager = ContextFlyoutManager.Get(view)!;
+					Assert.NotEqual(handler.PlatformView.Window, modalWindow);
+					Assert.Equal(modalWindow.DecorView, view.RootView);
+					view.FocusableInTouchMode = true;
+					Assert.True(view.RequestFocus());
+					await AssertHelpers.AssertEventually(() => view.HasWindowFocus && view.IsFocused,
+						message: "The label has focus in the modal window");
+
+					try
+					{
+						var downTime = SendKey(modalWindow, KeyEventActions.Down);
+						SendKey(modalWindow, KeyEventActions.Up, downTime);
+						await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+						Assert.Equal(1, clicks);
+						Assert.Null(manager.Menu);
+
+						downTime = SendKey(modalWindow, KeyEventActions.Down);
+						await AssertHelpers.AssertEventually(() => manager.Menu is not null,
+							timeout: ViewConfiguration.LongPressTimeout + 1000, message: "Holding Enter opens the context flyout");
+						SendKey(modalWindow, KeyEventActions.Up, downTime);
+						Assert.Equal(1, clicks);
+					}
+					finally
+					{
+						manager.Dismiss();
+					}
+				}
+				finally
+				{
+					await page.Navigation.PopModalAsync(animated: false);
+				}
+			}));
 		}
 
 		[Fact(DisplayName = "An activity that handles a confirm key itself keeps it from context flyouts")]
