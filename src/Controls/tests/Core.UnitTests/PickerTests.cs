@@ -1454,14 +1454,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		static Picker CreatePickerWithSelectionBindings(BindableProperty selectionProperty, bool bindSelectionFirst)
+		static Picker CreatePickerWithSelectionBindings(BindableProperty selectionProperty, bool bindSelectionFirst, BindingMode mode = BindingMode.TwoWay)
 		{
 			var picker = new Picker();
 			if (bindSelectionFirst)
-				picker.SetBinding(selectionProperty, selectionProperty.PropertyName, BindingMode.TwoWay);
+				picker.SetBinding(selectionProperty, selectionProperty.PropertyName, mode);
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			if (!bindSelectionFirst)
-				picker.SetBinding(selectionProperty, selectionProperty.PropertyName, BindingMode.TwoWay);
+				picker.SetBinding(selectionProperty, selectionProperty.PropertyName, mode);
 			return picker;
 		}
 
@@ -1497,6 +1497,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(-1, picker.SelectedIndex);
 			Assert.Null(picker.SelectedItem);
 			Assert.Null(context.SelectedItem);
+		}
+
+		[Fact]
+		public void InitialBindingContextAppliesPendingIndexWithoutNotification()
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, true, BindingMode.OneWay);
+			var notifications = 0;
+			picker.SelectedIndexChanged += (_, _) => notifications++;
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, selectedIndex: 1);
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(0, notifications);
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, selectedIndex: 0);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("A", picker.SelectedItem);
+			Assert.Equal(1, notifications);
 		}
 
 		[Fact]
