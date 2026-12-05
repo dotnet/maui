@@ -240,6 +240,35 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 #if WINDOWS
+		[Fact]
+		public async Task BackDismissesBottomSheetFallbackEvenWhenMarkedNonDismissible()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var modal = CreateBottomSheet();
+			BottomSheet.SetIsDismissible(modal, false);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				try
+				{
+					await page.Navigation.PushModalAsync(modal, false);
+					await OnLoadedAsync(modal.Content);
+					Assert.Same(modal, Assert.Single(page.Navigation.ModalStack));
+
+					Assert.True(((IWindow)window).BackButtonClicked());
+					await AssertEventually(() => page.Navigation.ModalStack.Count == 0);
+					await OnUnloadedAsync(modal.Content);
+				}
+				finally
+				{
+					if (page.Navigation.ModalStack.Count > 0 && page.Navigation.ModalStack[^1] == modal)
+						await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
 		// Windows has no native sheet, so the page is presented as a regular modal page.
 		static void AssertPresentedAsBottomSheet(Page sheet)
 		{
