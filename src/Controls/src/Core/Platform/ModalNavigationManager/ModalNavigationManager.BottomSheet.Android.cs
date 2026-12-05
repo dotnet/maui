@@ -692,12 +692,16 @@ namespace Microsoft.Maui.Controls.Platform
 				if (_modal is null || !BottomSheet.GetIsDismissible(_modal))
 					return false;
 
-				Page? page = _modal;
-				while (page is MultiPage<Page> multiPage)
-					page = multiPage.CurrentPage;
-
-				return page is not NavigationPage navigationPage || ((INavigationPageController)navigationPage).StackDepth <= 1;
+				return !HasBackNavigation(_modal);
 			}
+
+			static bool HasBackNavigation(Page? page) => page switch
+			{
+				MultiPage<Page> multiPage => HasBackNavigation(multiPage.CurrentPage),
+				FlyoutPage flyoutPage => HasBackNavigation(flyoutPage.Detail),
+				NavigationPage navigationPage => ((INavigationPageController)navigationPage).StackDepth > 1,
+				_ => false,
+			};
 
 			void OnBackStarted(BackEventCompat backEvent)
 			{

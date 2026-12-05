@@ -22,8 +22,10 @@ namespace Microsoft.Maui.DeviceTests
 				.OfType<BottomSheetDialog>()
 				.LastOrDefault(dialog => dialog.IsShowing);
 
-		[Fact]
-		public async Task PredictiveBackDoesNotPreviewDismissalForSelectedTabWithDetail()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PredictiveBackDoesNotPreviewDismissalForContainerWithDetail(bool useFlyout)
 		{
 			if (!OperatingSystem.IsAndroidVersionAtLeast(34))
 				return;
@@ -31,11 +33,13 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var page = new ContentPage();
 			var window = new Window(page);
-			var otherTab = new ContentPage { Title = "Other tab" };
+			var otherPage = new ContentPage { Title = "Other page" };
 			var root = new ContentPage();
 			var detail = new ContentPage();
-			var tab = new NavigationPage(root) { Title = "Navigation tab" };
-			var sheet = new TabbedPage { Children = { otherTab, tab }, CurrentPage = tab };
+			var navigation = new NavigationPage(root) { Title = "Navigation" };
+			Page sheet = useFlyout
+				? new FlyoutPage { Flyout = otherPage, Detail = navigation, FlyoutLayoutBehavior = FlyoutLayoutBehavior.Popover }
+				: new TabbedPage { Children = { otherPage, navigation }, CurrentPage = navigation };
 			BottomSheet.SetIsEnabled(sheet, true);
 			BottomSheet.SetIsDismissible(sheet, true);
 
@@ -45,9 +49,12 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					await OnLoadedAsync(root);
-					await tab.PushAsync(detail, false);
+					await navigation.PushAsync(detail, false);
 					await OnLoadedAsync(detail);
-					Assert.Same(tab, sheet.CurrentPage);
+					if (sheet is FlyoutPage flyout)
+						Assert.False(flyout.IsPresented);
+					else
+						Assert.Same(navigation, Assert.IsType<TabbedPage>(sheet).CurrentPage);
 
 					var dialog = RequireSheetDialog(sheet);
 					var dispatcher = dialog.OnBackPressedDispatcher;
@@ -63,7 +70,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					// The native dialog forwards committed Back to the activity window, not this test window.
 					Assert.True(((IWindow)window).BackButtonClicked());
-					await AssertEventually(() => tab.Navigation.NavigationStack.Count == 1);
+					await AssertEventually(() => navigation.Navigation.NavigationStack.Count == 1);
 					await OnLoadedAsync(root);
 					Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
 
