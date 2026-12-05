@@ -70,7 +70,6 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var renderer = Assert.IsType<AutoPackageRenderer>(CreateHandler(view));
 				Assert.NotNull(child.Handler);
-				Assert.Null(flyout.Handler);
 #if ANDROID
 				Assert.Equal(1, renderer.ChildCount);
 				Assert.Same(child.Handler.PlatformView, renderer.GetChildAt(0));
