@@ -86,6 +86,19 @@ namespace Microsoft.Maui.Handlers
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			handler.PlatformView?.UpdateText(searchBar);
+			UpdateClearButtonVisibilityAfterTextMapping(handler, searchBar);
+		}
+
+		internal static void UpdateClearButtonVisibilityAfterTextMapping(ISearchBarHandler handler, ISearchBar searchBar)
+		{
+			if (handler is SearchBarHandler searchBarHandler &&
+				searchBar is ISearchBarClearButtonVisibility &&
+				ReferenceEquals(((IViewHandler)handler).VirtualView, searchBar) &&
+				((IElementHandler)handler).PlatformView is AutoSuggestBox { IsLoaded: true } platformView)
+			{
+				searchBarHandler._isPlatformTextEmpty = string.IsNullOrEmpty(platformView.Text);
+			}
+
 			handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 

@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Handlers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
@@ -394,6 +395,65 @@ namespace Microsoft.Maui.DeviceTests
 				platformView.Text = "native";
 				await AssertEventually(() => deleteButton.IsEnabled);
 				Assert.Equal("virtual", searchBar.Text);
+			});
+		}
+
+		[Fact]
+		public async Task CoreTextMappingUpdatesDeleteButtonImmediately()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				Assert.True(editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic));
+				await AssertEventually(() => searchBar.IsFocused && button.IsEnabled);
+
+				searchBar.Text = string.Empty;
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.False(button.IsEnabled);
+
+				searchBar.Text = "again";
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.True(button.IsEnabled);
+			});
+		}
+
+		[Fact]
+		public async Task LegacyProgrammaticTextChangePreservesVisibilityMapping()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var legacy = new SearchBarStub();
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				var calls = 0;
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (_, _) => calls++);
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(legacy, handler);
+				var platform = handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var callsBeforeTextChange = calls;
+					var programmaticChange = false;
+					platform.TextChanged += OnTextChanged;
+					try
+					{
+						platform.Text = "native";
+						await AssertEventually(() => programmaticChange);
+						Assert.True(calls > callsBeforeTextChange);
+						Assert.True(string.IsNullOrEmpty(legacy.Text));
+					}
+					finally
+					{
+						platform.TextChanged -= OnTextChanged;
+					}
+
+					void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+						programmaticChange |= args.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange;
+				}, MauiContext);
 			});
 		}
 
