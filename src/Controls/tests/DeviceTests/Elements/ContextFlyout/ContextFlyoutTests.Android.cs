@@ -341,7 +341,7 @@ namespace Microsoft.Maui.DeviceTests
 			{ "ParentLongPressGesture", true },
 			{ "Entry", false },
 			{ "EntryInParent", false },
-			{ "ReadOnlyEntry", false },
+			{ "ReadOnlyEntry", true },
 			{ "DatePicker", true },
 			{ "Picker", true },
 			{ "ToolTip", true },
@@ -364,11 +364,11 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			// Text keeps its own long press (selecting text) and shows the flyout items in its toolbars instead
-			var isText = behavior is "Entry" or "EntryInParent" or "ReadOnlyEntry";
+			var isText = behavior is "Entry" or "EntryInParent";
 			Microsoft.Maui.Controls.View pressed = behavior switch
 			{
 				"Entry" or "EntryInParent" => new Entry { Text = "Text" },
-				// Read-only text can still be selected, like native read-only text
+				// A standard read-only Entry is not text-selectable on Android.
 				"ReadOnlyEntry" => new Entry { Text = "Text", IsReadOnly = true },
 				"Picker" => new Picker { Title = "Picker" },
 				// Text-based, but it doesn't select text
@@ -488,7 +488,7 @@ namespace Microsoft.Maui.DeviceTests
 				manager.Dismiss();
 
 				// The accessibility long-click action acts on the view with the menu itself; text keeps its own
-				var sameViewHandler = behavior is "LongPressGesture" or "DragGesture" or "Entry" or "ReadOnlyEntry" or "ClippedLongPressGesture";
+				var sameViewHandler = behavior is "LongPressGesture" or "DragGesture" or "Entry" or "ClippedLongPressGesture";
 				menuView.PerformAccessibilityAction(global::Android.Views.Accessibility.Action.LongClick, null);
 				Assert.Equal(!sameViewHandler, manager.Menu is not null);
 				manager.Dismiss();
