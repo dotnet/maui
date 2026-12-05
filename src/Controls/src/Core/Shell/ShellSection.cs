@@ -349,7 +349,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping)
+		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Func<bool> dismissalStillApplies)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -460,34 +460,37 @@ namespace Microsoft.Maui.Controls
 						// We use this inside ModalNavigationManager to indicate that we're going to be popping multiple
 						// modal pages so we don't want it to fire any appearing events
 						IsPoppingModalStack = true;
-
-						while (navStack.Count > popCount && Navigation.ModalStack.Count > 0)
+						try
 						{
-							bool isAnimated = animate ?? IsNavigationAnimated(navStack[navStack.Count - 1]);
-
-							var nextModalPageToPopIndex = navStack.Count - 2;
-							// Check if we've reached the last modal page to pop before revealing the target modal page.
-							// The IsPoppingModalStack flag instructs ModalNavigationManager to suppress lifecycle events
-							// during a bulk pop operation.
-							// This approach is required because the standard modal APIs do not support popping multiple
-							// pages at once, while Shell URI navigation does.
-							// Ideally, this logic would be refactored into ModalNavigationManager to expose batch popping
-							// via the INavigation APIs.
-							if (nextModalPageToPopIndex >= 0 && navStack[nextModalPageToPopIndex] == navPage)
+							while (navStack.Count > popCount && Navigation.ModalStack.Count > 0)
 							{
-								IsPoppingModalStack = false;
-							}
+								if (dismissalStillApplies?.Invoke() == false)
+									return false;
 
-							if (Navigation.ModalStack.Contains(navStack[navStack.Count - 1]))
-							{
-								await PopModalAsync(isAnimated);
-							}
-							else if (Navigation.ModalStack.Count > 0)
-							{
-								await Navigation.ModalStack[Navigation.ModalStack.Count - 1].Navigation.PopAsync(isAnimated);
-							}
+								bool isAnimated = animate ?? IsNavigationAnimated(navStack[navStack.Count - 1]);
 
-							navStack = ShellNavigationManager.BuildFlattenedNavigationStack(_navStack, Navigation?.ModalStack);
+								// Allow appearing events when the next page is the requested destination.
+								if (navStack.Count >= 2 && navStack[navStack.Count - 2] == navPage)
+									IsPoppingModalStack = false;
+
+								if (Navigation.ModalStack.Contains(navStack[navStack.Count - 1]))
+								{
+									if (await PopModalAsync(isAnimated) is null)
+										return false;
+								}
+								else
+								{
+									await Navigation.ModalStack[Navigation.ModalStack.Count - 1].Navigation.PopAsync(isAnimated);
+									if (dismissalStillApplies?.Invoke() == false)
+										return false;
+								}
+
+								navStack = ShellNavigationManager.BuildFlattenedNavigationStack(_navStack, Navigation?.ModalStack);
+							}
+						}
+						finally
+						{
+							IsPoppingModalStack = false;
 						}
 
 						while (_navStack.Count > popCount)
@@ -507,12 +510,12 @@ namespace Microsoft.Maui.Controls
 
 						navStack = ShellNavigationManager.BuildFlattenedNavigationStack(_navStack, Navigation?.ModalStack);
 
-						IsPoppingModalStack = false;
-
 						break;
 					}
 				}
 			}
+
+			return true;
 
 			void RemoveExcessPathsWithinTheRoute()
 			{
@@ -562,8 +565,11 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping)
+		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Func<bool> dismissalStillApplies = null)
 		{
+			if (dismissalStillApplies?.Invoke() == false)
+				return false;
+
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
 			if (globalRoutes == null || globalRoutes.Count == 0)
@@ -573,10 +579,11 @@ namespace Microsoft.Maui.Controls
 				else
 					await OnPopToRootAsync(animate ?? true);
 
-				return;
+				return true;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping);
+			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, dismissalStillApplies))
+				return false;
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();
@@ -624,6 +631,10 @@ namespace Microsoft.Maui.Controls
 					activeModalNavigationPage = np;
 					break;
 				}
+
+				// Pages pushed now must not go into a navigation stack hidden under a bottom sheet.
+				if (BottomSheet.GetIsEnabled(Navigation.ModalStack[i]))
+					break;
 			}
 
 			for (int i = 0; i < modalPageStacks.Count; i++)
@@ -638,6 +649,12 @@ namespace Microsoft.Maui.Controls
 					await PushModalAsync(modalPage, isAnimated);
 					activeModalNavigationPage = np;
 				}
+				else if (BottomSheet.GetIsEnabled(modalPage))
+				{
+					// A bottom sheet is always its own modal presentation.
+					await PushModalAsync(modalPage, isAnimated);
+					activeModalNavigationPage = null;
+				}
 				else
 				{
 					if (activeModalNavigationPage != null)
@@ -648,9 +665,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			await PushStackOfPages(nonModalPageStacks, animate);
+			return true;
 		}
 
-		Task PopModalAsync(bool isAnimated)
+		Task<Page> PopModalAsync(bool isAnimated)
 		{
 			if (Navigation is NavigationImpl shellSectionProxy)
 				return shellSectionProxy.PopModalInnerAsync(isAnimated);
@@ -684,7 +702,8 @@ namespace Microsoft.Maui.Controls
 
 		bool IsModal(BindableObject bo)
 		{
-			return (Shell.GetPresentationMode(bo) & PresentationMode.Modal) == PresentationMode.Modal;
+			return (Shell.GetPresentationMode(bo) & PresentationMode.Modal) == PresentationMode.Modal
+				|| BottomSheet.GetIsEnabled(bo);
 		}
 
 		bool IsNavigationAnimated(BindableObject bo)
@@ -979,7 +998,7 @@ namespace Microsoft.Maui.Controls
 				Task.CompletedTask;
 		}
 
-		internal async Task PopModalStackToPage(Page page, bool? animated)
+		internal async Task<bool> PopModalStackToPage(Page page, bool? animated, Func<bool> dismissalStillApplies = null)
 		{
 			try
 			{
@@ -987,6 +1006,12 @@ namespace Microsoft.Maui.Controls
 				int modalStackCount = Navigation.ModalStack.Count;
 				for (int i = 0; i < modalStackCount; i++)
 				{
+					if (dismissalStillApplies?.Invoke() == false)
+						return false;
+
+					if (Navigation.ModalStack.Count == 0)
+						break;
+
 					var pageToPop = Navigation.ModalStack[Navigation.ModalStack.Count - 1];
 					if (pageToPop == page)
 						break;
@@ -1003,8 +1028,11 @@ namespace Microsoft.Maui.Controls
 					}
 
 					bool isAnimated = animated ?? (Shell.GetPresentationMode(pageToPop) & PresentationMode.NotAnimated) != PresentationMode.NotAnimated;
-					await PopModalAsync(isAnimated);
+					if (await PopModalAsync(isAnimated) is null)
+						return false;
 				}
+
+				return true;
 			}
 			finally
 			{
