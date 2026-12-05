@@ -94,9 +94,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 				var fragmentManager = WindowMauiContext.GetFragmentManager();
 
-				foreach (var dialogFragmentId in dialogFragmentIds)
+				for (int i = dialogFragmentIds.Length - 1; i >= 0; i--)
 				{
-					var dialogFragment = (DialogFragment?)fragmentManager.FindFragmentByTag(dialogFragmentId);
+					var dialogFragment = (DialogFragment?)fragmentManager.FindFragmentByTag(dialogFragmentIds[i]);
 					dialogFragment?.Dismiss();
 				}
 				_modals.Clear();
