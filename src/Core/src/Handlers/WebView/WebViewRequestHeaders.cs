@@ -180,6 +180,14 @@ namespace Microsoft.Maui.Handlers
 		public void OnCommitted(string? url, WebViewRequestHeaderScope? scope) =>
 			_current = scope is not null && scope.IsAllowed(url) ? scope : null;
 
+		public void OnWindowsContentLoading(ulong navigationId, string? url)
+		{
+			if (_pendingNavigationId == navigationId)
+				OnCommitted(url);
+			else
+				OnCommitted(url, null);
+		}
+
 		/// <summary>
 		/// The headers to add to a top-level document request for <paramref name="url"/> while the LoadUrl navigation is
 		/// in progress (same-origin redirects included); null for any other request. For engines where the headers are

@@ -455,7 +455,7 @@ namespace Microsoft.Maui.Handlers
 			void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
 			{
 				if (ReferenceEquals(sender, RequestHeaderEventsSource))
-					Handler?.RequestHeaders.OnCommitted(sender.Source);
+					Handler?.RequestHeaders.OnWindowsContentLoading(args.NavigationId, sender.Source);
 			}
 
 			void OnWindowClosed(object sender, WindowEventArgs args)

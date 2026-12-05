@@ -306,6 +306,47 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Equal("Bearer second", state.GetPendingHeaders("https://a.example.com/second")!["Authorization"]);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContentLoadingDoesNotConsumeHeadersForANewerNavigation(bool newerNavigationStarted)
+		{
+			const string first = "https://a.example.com/first";
+			const string second = "https://a.example.com/second";
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest(first, Headers("first"));
+			state.OnNavigationStarting(7, first, isRedirected: false, canceled: false);
+			state.BeginRequest(second, Headers("second"));
+			if (newerNavigationStarted)
+				state.OnNavigationStarting(8, second, isRedirected: false, canceled: false);
+
+			state.OnWindowsContentLoading(7, first);
+
+			Assert.Null(state.GetReloadHeaders(first));
+			if (!newerNavigationStarted)
+				state.OnNavigationStarting(8, second, isRedirected: false, canceled: false);
+			Assert.Equal("second", state.GetPendingHeaders(second)!["Authorization"]);
+
+			state.OnWindowsContentLoading(8, second);
+			Assert.Equal("second", state.GetReloadHeaders(second)!["Authorization"]);
+		}
+
+		[Fact]
+		public void OrdinaryContentLoadingClearsThePreviousReloadScope()
+		{
+			const string first = "https://a.example.com/first";
+			const string second = "https://a.example.com/second";
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest(first, Headers());
+			state.OnNavigationStarting(7, first, isRedirected: false, canceled: false);
+			state.OnWindowsContentLoading(7, first);
+			Assert.NotNull(state.GetReloadHeaders(first));
+
+			state.OnWindowsContentLoading(8, second);
+
+			Assert.Null(state.GetReloadHeaders(second));
+		}
+
 		[Fact]
 		public void AnIframeOfThePageStillDisplayedDoesNotGetTheHeaders()
 		{
