@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ISearchBar.CursorPosition)] = MapCursorPosition,
 			[nameof(ISearchBar.SelectionLength)] = MapSelectionLength,
 			[nameof(ISearchBar.CancelButtonColor)] = MapCancelButtonColor,
+			[nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility)] = MapClearButtonVisibility,
 			[nameof(ISearchBar.SearchIconColor)] = MapSearchIconColor,
 			[nameof(ISearchBar.Keyboard)] = MapKeyboard,
 			[nameof(ISearchBar.ReturnType)] = MapReturnType,
@@ -61,6 +62,14 @@ namespace Microsoft.Maui.Handlers
 		public SearchBarHandler(IPropertyMapper? mapper, CommandMapper? commandMapper)
 			: base(mapper ?? Mapper, commandMapper ?? CommandMapper)
 		{
+		}
+
+		internal static void RestoreRetainedFocus(IElementHandler handler, IView view, object retainedPlatformView)
+		{
+			// The Focused callback can disconnect the handler or attach it to another view.
+			view.IsFocused = true;
+			if (ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, retainedPlatformView))
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		ISearchBar ISearchBarHandler.VirtualView => VirtualView;

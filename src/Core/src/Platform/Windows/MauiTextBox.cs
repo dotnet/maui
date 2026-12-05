@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Platform
@@ -12,6 +13,16 @@ namespace Microsoft.Maui.Platform
 		const string PlaceholderTextContentPresenterName = "PlaceholderTextContentPresenter";
 		const string DeleteButtonElementName = "DeleteButton";
 		static readonly ConditionalWeakTable<FrameworkElement, TextBoxTemplateCache> s_templateCaches = new();
+		static readonly ConditionalWeakTable<ColumnDefinition, DeleteButtonColumnState> s_deleteButtonColumns = new();
+		static readonly ConditionalWeakTable<Button, DeleteButtonEnabledState> s_searchDeleteButtons = new();
+
+		sealed record DeleteButtonEnabledState(object LocalValue, Binding? Binding);
+
+		sealed class DeleteButtonColumnState(object localValue, Binding? binding)
+		{
+			public object LocalValue { get; } = localValue;
+			public Binding? Binding { get; } = binding;
+		}
 
 		sealed class TextBoxTemplateCache
 		{
@@ -102,7 +113,7 @@ namespace Microsoft.Maui.Platform
 			"IsDeleteButtonEnabled", typeof(bool), typeof(MauiTextBox),
 			new PropertyMetadata(true, OnIsDeleteButtonEnabledPropertyChanged));
 
-		static void OnIsDeleteButtonEnabledPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs? e = null)
+		internal static void OnIsDeleteButtonEnabledPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs? e = null)
 		{
 			if (d is not FrameworkElement element)
 			{
@@ -111,23 +122,73 @@ namespace Microsoft.Maui.Platform
 
 			Button? deleteButton = element.GetDescendantByName<Button>(DeleteButtonElementName);
 
-			// Adjust the second column's width to 'Auto' when the delete button is enabled, and set it to zero when disabled.
-			// Disables the delete button when ClearButtonVisibility is set to Never, and enables it otherwise.
-			// In WinUI, they set the opacity to '0' when the button is disabled. Here, we use IsEnabled to manage visibility.
+			// WinUI hides the disabled button using opacity; collapse its reserved space as well.
 			if (deleteButton?.Parent is Grid rootGrid && rootGrid.ColumnDefinitions.Count > 1)
 			{
-				int deleteButtonColumnIndex = Grid.GetColumn(deleteButton);
+				var index = Grid.GetColumn(deleteButton);
+				if (index >= rootGrid.ColumnDefinitions.Count)
+					return;
+
+				var column = rootGrid.ColumnDefinitions[index];
 				if (GetIsDeleteButtonEnabled(element))
 				{
-					rootGrid.ColumnDefinitions[deleteButtonColumnIndex].Width = new UI.Xaml.GridLength(1, UI.Xaml.GridUnitType.Auto);
-					deleteButton.IsEnabled = true;
+					if (s_deleteButtonColumns.TryGetValue(column, out var saved))
+					{
+						s_deleteButtonColumns.Remove(column);
+						RestoreColumnWidth(column, saved);
+					}
+
+					if (element is not AutoSuggestBox)
+						deleteButton.IsEnabled = true;
+					else if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedEnabled))
+					{
+						s_searchDeleteButtons.Remove(deleteButton);
+						var property = Control.IsEnabledProperty;
+						if (savedEnabled.Binding is not null)
+							deleteButton.SetBinding(property, savedEnabled.Binding);
+						else if (savedEnabled.LocalValue is bool enabled)
+							deleteButton.IsEnabled = enabled;
+						else
+							deleteButton.ClearValue(property);
+					}
 				}
 				else
 				{
-					rootGrid.ColumnDefinitions[deleteButtonColumnIndex].Width = new UI.Xaml.GridLength(0);
+					if (!s_deleteButtonColumns.TryGetValue(column, out _))
+					{
+						var property = ColumnDefinition.WidthProperty;
+						var localValue = column.ReadLocalValue(property);
+						var binding = (localValue as BindingExpression)?.ParentBinding;
+						s_deleteButtonColumns.Add(column, new DeleteButtonColumnState(
+							localValue, binding));
+						if (binding is not null)
+							column.ClearValue(property);
+					}
+
+					column.Width = new UI.Xaml.GridLength(0);
+					if (element is AutoSuggestBox && !s_searchDeleteButtons.TryGetValue(deleteButton, out _))
+					{
+						var property = Control.IsEnabledProperty;
+						var binding = deleteButton.GetBindingExpression(property)?.ParentBinding;
+						s_searchDeleteButtons.Add(deleteButton, new(deleteButton.ReadLocalValue(property), binding));
+						if (binding is not null)
+							deleteButton.ClearValue(property);
+					}
+
 					deleteButton.IsEnabled = false;
 				}
 			}
+		}
+
+		static void RestoreColumnWidth(ColumnDefinition column, DeleteButtonColumnState state)
+		{
+			var property = ColumnDefinition.WidthProperty;
+			if (state.Binding is not null)
+				BindingOperations.SetBinding(column, property, state.Binding);
+			else if (state.LocalValue is UI.Xaml.GridLength width)
+				column.Width = width;
+			else
+				column.ClearValue(property);
 		}
 	}
 }

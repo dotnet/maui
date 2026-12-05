@@ -28,6 +28,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         [nameof(ISearchBar.Text)] = MapText,
         [nameof(ISearchBar.TextColor)] = MapTextColor,
         [nameof(ISearchBar.CancelButtonColor)] = MapCancelButtonColor,
+        [nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility)] = MapClearButtonVisibility,
         [nameof(ISearchBar.SearchIconColor)] = MapSearchIconColor,
         [nameof(ISearchBar.Keyboard)] = MapKeyboard,
         [nameof(ISearchBar.ReturnType)] = MapReturnType,
@@ -44,6 +45,22 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
             };
 
     public EditText? QueryEditor => PlatformView?.EditText;
+
+    /// <inheritdoc/>
+    public override void SetVirtualView(IView view)
+    {
+        var handler = (IElementHandler)this;
+        var retainedPlatformView = handler.PlatformView;
+        var replacing = !ReferenceEquals(handler.VirtualView, view);
+        base.SetVirtualView(view);
+
+        if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
+            ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
+            !view.IsFocused && QueryEditor is { HasFocus: true })
+        {
+            SearchBarHandler.RestoreRetainedFocus(handler, view, retainedPlatformView);
+        }
+    }
 
     public SearchBarHandler2() : base(Mapper, CommandMapper)
     {
@@ -152,7 +169,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     public static void MapText(SearchBarHandler2 handler, ISearchBar searchBar)
     {
         handler.PlatformView?.EditText?.UpdateText(searchBar);
-        handler.PlatformView?.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(searchBar.Text));
+        handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
     }
 
     public static void MapTextColor(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -163,6 +180,18 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     public static void MapCancelButtonColor(SearchBarHandler2 handler, ISearchBar searchBar)
     {
         handler.PlatformView?.UpdateCancelButtonColor(searchBar);
+    }
+
+    /// <summary>Maps the search bar's cancel and clear button visibility.</summary>
+    /// <param name="handler">The search bar handler.</param>
+    /// <param name="searchBar">The search bar.</param>
+    public static void MapClearButtonVisibility(SearchBarHandler2 handler, ISearchBar searchBar)
+    {
+        if (handler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView)
+        {
+            platformView.UpdateCloseButtonVisibility(
+                searchBar.AllowsCancelButton() && platformView.EditText?.Length() > 0);
+        }
     }
 
     public static void MapSearchIconColor(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -229,16 +258,14 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (VirtualView is null || sender is not EditText editText)
+        if (((IViewHandler)this).VirtualView is not ISearchBar searchBar || sender is not EditText editText)
         {
             return;
         }
 
         var newText = editText.Text ?? string.Empty;
-        VirtualView.UpdateText(newText);
-
-        // Update clear button visibility based on text content
-        PlatformView?.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(newText));
+        searchBar.UpdateText(newText);
+        UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
     }
 
     void OnEditorAction(object? sender, TextView.EditorActionEventArgs e)
@@ -316,9 +343,11 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
     {
-        VirtualView?.IsFocused = e.HasFocus;
+        if (((IViewHandler)this).VirtualView is not ISearchBar searchBar)
+            return;
 
-        if (VirtualView is not null)
-            PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
+        searchBar.IsFocused = e.HasFocus;
+        PlatformView?.HideSoftInputIfReadOnly(searchBar, e.HasFocus);
+        UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
     }
 }

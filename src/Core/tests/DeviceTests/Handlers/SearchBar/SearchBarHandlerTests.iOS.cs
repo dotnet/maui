@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -8,6 +9,7 @@ using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -214,9 +216,10 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var searchBarStub = new SearchBarStub();
 
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(searchBarStub, handler =>
 			{
-				var searchBar = CreateHandler(searchBarStub).PlatformView;
+				var searchBar = handler.PlatformView;
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
 
 				Assert.False(searchBar.ShowsCancelButton);
 
@@ -228,6 +231,588 @@ namespace Microsoft.Maui.DeviceTests
 				searchBarStub.Handler.UpdateValue(nameof(ISearchBar.Text));
 				Assert.False(searchBar.ShowsCancelButton);
 			});
+		}
+
+		[Theory]
+		[InlineData(ClearButtonVisibility.WhileEditing)]
+		[InlineData(ClearButtonVisibility.Never)]
+		public async Task ClearButtonVisibilityUpdatesAtRuntime(ClearButtonVisibility visibility)
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = visibility };
+
+			await AttachAndRun(searchBar, handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				Assert.Equal(visibility == ClearButtonVisibility.WhileEditing, handler.PlatformView.ShowsCancelButton);
+
+				searchBar.ClearButtonVisibility = visibility == ClearButtonVisibility.Never
+					? ClearButtonVisibility.WhileEditing : ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(visibility == ClearButtonVisibility.Never, handler.PlatformView.ShowsCancelButton);
+
+				searchBar.ClearButtonVisibility = visibility;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(visibility == ClearButtonVisibility.WhileEditing, handler.PlatformView.ShowsCancelButton);
+				Assert.Equal("search", handler.PlatformView.Text);
+
+				Assert.True(handler.QueryEditor.ResignFirstResponder());
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+#if MACCATALYST
+				Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+#endif
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				Assert.Equal(visibility == ClearButtonVisibility.WhileEditing, handler.PlatformView.ShowsCancelButton);
+
+				searchBar.Text = null;
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+			});
+		}
+
+		[Fact]
+		public async Task ClearButtonModeFollowsVisibilityChanges()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+
+			await AttachAndRun(searchBar, handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				editor.ClearButtonMode = UITextFieldViewMode.Always;
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+				Assert.Equal(UITextFieldViewMode.Never, editor.ClearButtonMode);
+#if MACCATALYST
+				Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+#endif
+
+				searchBar.Text = "changed";
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.Equal(UITextFieldViewMode.Never, editor.ClearButtonMode);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.True(handler.PlatformView.ShowsCancelButton);
+				Assert.Equal(UITextFieldViewMode.WhileEditing, editor.ClearButtonMode);
+#if MACCATALYST
+				Assert.False(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+#endif
+
+				searchBar.Text = string.Empty;
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+#if MACCATALYST
+				Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+#endif
+			});
+		}
+
+		[Fact]
+		public async Task ClearButtonIsHiddenWhenInitializedWithoutCancelButton()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+
+			await AttachAndRun(searchBar, handler =>
+			{
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+				Assert.Equal(UITextFieldViewMode.Never, handler.QueryEditor.ClearButtonMode);
+#if MACCATALYST
+				Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+#endif
+			});
+		}
+
+		[Theory]
+		[InlineData(ClearButtonVisibility.WhileEditing, true, UITextFieldViewMode.WhileEditing)]
+		[InlineData(ClearButtonVisibility.Never, false, UITextFieldViewMode.Never)]
+		public async Task ReusedHandlerTracksTheCurrentSearchBarVisibility(
+			ClearButtonVisibility visibility, bool showsCancelButton, UITextFieldViewMode clearButtonMode)
+		{
+			var original = new SearchBarVisibilityStub { Text = "original" };
+			var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = visibility };
+
+			await AttachAndRun(original, handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(original.IsFocused);
+				handler.SetVirtualView(replacement);
+				Assert.True(editor.IsFirstResponder);
+				Assert.True(replacement.IsFocused);
+				Assert.Equal(showsCancelButton, handler.PlatformView.ShowsCancelButton);
+				Assert.Equal(clearButtonMode, editor.ClearButtonMode);
+#if MACCATALYST
+				Assert.Equal(!showsCancelButton, Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+#endif
+
+				editor.Text = "typed";
+				editor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+				Assert.Equal("typed", replacement.Text);
+				Assert.Equal("original", original.Text);
+				Assert.Equal(showsCancelButton, handler.PlatformView.ShowsCancelButton);
+				Assert.Equal(clearButtonMode, editor.ClearButtonMode);
+
+				replacement.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.True(handler.PlatformView.ShowsCancelButton);
+
+				Assert.True(editor.ResignFirstResponder());
+				Assert.False(replacement.IsFocused);
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReusedHandlerIgnoresTheOutgoingSearchBarsQueuedSelection(bool reattachOriginal)
+		{
+			var original = new SearchBarVisibilityStub { Text = "Hello" };
+			var replacement = new SearchBarVisibilityStub { Text = original.Text };
+
+			await AttachAndRun(original, async handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(original.IsFocused);
+
+				var start = editor.GetPosition(editor.BeginningOfDocument, 1);
+				editor.SelectedTextRange = editor.GetTextRange(start, start);
+				original.CursorPosition = 2;
+				handler.UpdateValue(nameof(ISearchBar.CursorPosition));
+				Assert.Equal(1, editor.GetCursorPosition());
+
+				handler.SetVirtualView(replacement);
+				Assert.True(replacement.IsFocused);
+				Assert.Equal(0, editor.GetCursorPosition());
+
+				if (reattachOriginal)
+				{
+					original.CursorPosition = 0;
+					handler.SetVirtualView(original);
+					Assert.Same(original, handler.VirtualView);
+				}
+
+				await DrainSearchBarMainQueue();
+
+				Assert.Equal(0, editor.GetCursorPosition());
+				Assert.Equal(0, replacement.CursorPosition);
+				if (reattachOriginal)
+					Assert.Equal(0, original.CursorPosition);
+			});
+		}
+
+		[Fact]
+		public async Task FocusedSearchBarAppliesQueuedSelectionAfterSettingTheSameView()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(searchBar.IsFocused);
+				await DrainSearchBarMainQueue();
+
+				var start = editor.GetPosition(editor.BeginningOfDocument, 1);
+				editor.SelectedTextRange = editor.GetTextRange(start, start);
+				searchBar.CursorPosition = 2;
+				searchBar.SelectionLength = 3;
+				handler.UpdateValue(nameof(ISearchBar.CursorPosition));
+				handler.UpdateValue(nameof(ISearchBar.SelectionLength));
+				Assert.Equal(1, editor.GetCursorPosition());
+				Assert.Equal(0, editor.GetSelectedTextLength());
+
+				handler.SetVirtualView(searchBar);
+				await DrainSearchBarMainQueue();
+
+				Assert.True(editor.IsFirstResponder);
+				Assert.Equal(2, editor.GetCursorPosition());
+				Assert.Equal(3, editor.GetSelectedTextLength());
+			});
+		}
+
+		[Fact]
+		public async Task ReusedUnfocusedHandlerKeepsTheCancelButtonHidden()
+		{
+			var original = new SearchBarVisibilityStub { Text = "original", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+			var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+
+			await AttachAndRun(original, handler =>
+			{
+				var platformView = handler.PlatformView;
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.False(editor.IsFirstResponder);
+				Assert.False(original.IsFocused);
+				Assert.False(platformView.ShowsCancelButton);
+
+				handler.SetVirtualView(replacement);
+
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Same(platformView, handler.PlatformView);
+				Assert.Same(editor, handler.QueryEditor);
+				Assert.Equal("replacement", editor.Text);
+				Assert.False(editor.IsFirstResponder);
+				Assert.False(original.IsFocused);
+				Assert.False(replacement.IsFocused);
+				Assert.False(platformView.ShowsCancelButton);
+#if MACCATALYST
+				Assert.False(platformView.GetClearButton() is { Hidden: false });
+#endif
+			});
+		}
+
+		[Theory]
+		[InlineData("original")]
+		[InlineData("replacement")]
+		public async Task RetainedFocusCanDisconnectTheReplacementSearchBar(string replacementText)
+		{
+			var original = new SearchBarVisibilityStub { Text = "original" };
+			var replacement = new Controls.SearchBar { Text = replacementText, Placeholder = "replacement prompt" };
+
+			await AttachAndRun(original, handler =>
+			{
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(original.IsFocused);
+
+				var elementHandler = (IElementHandler)handler;
+				var focused = false;
+				replacement.Focused += (_, _) =>
+				{
+					focused = true;
+					elementHandler.DisconnectHandler();
+				};
+
+				handler.SetVirtualView(replacement);
+
+				Assert.True(focused);
+				Assert.Null(elementHandler.PlatformView);
+				Assert.Null(elementHandler.VirtualView);
+			});
+		}
+
+		[Fact]
+		public async Task VisibilityDoesNotDependOnTheCancelButtonColorMapper()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper)
+				{
+					[nameof(ISearchBar.CancelButtonColor)] = (_, _) => { }
+				};
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					Assert.True(handler.QueryEditor.BecomeFirstResponder());
+					Assert.True(handler.PlatformView.ShowsCancelButton);
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+					Assert.False(handler.PlatformView.ShowsCancelButton);
+					Assert.Equal(UITextFieldViewMode.Never, handler.QueryEditor.ClearButtonMode);
+				});
+			});
+		}
+
+		[Fact]
+		public async Task CancelButtonColorMappingCanDisconnectDuringVisibilityUpdate()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBar.CancelButtonColor), (handler, view) =>
+				{
+					if (view.IsFocused)
+						handler.DisconnectHandler();
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+				searchBar.IsFocused = true;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+				Assert.Null(((IElementHandler)handler).PlatformView);
+				Assert.Null(((IElementHandler)handler).VirtualView);
+			});
+		}
+
+		[Fact]
+		public async Task ReusedHandlerRestoresLegacyClearButtonMode()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, handler =>
+			{
+				Assert.False(legacy.IsFocused);
+				Assert.True(handler.PlatformView.ShowsCancelButton);
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				editor.ClearButtonMode = UITextFieldViewMode.Always;
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.Equal(UITextFieldViewMode.Never, editor.ClearButtonMode);
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+
+				handler.SetVirtualView(legacy);
+				Assert.Equal(UITextFieldViewMode.Always, editor.ClearButtonMode);
+				Assert.True(handler.PlatformView.ShowsCancelButton);
+			});
+		}
+
+#if MACCATALYST
+		[Fact]
+		public async Task CancelButtonColorMappingCanReplaceViewDuringVisibilityUpdate()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.Never };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBar.CancelButtonColor), (handler, view) =>
+				{
+					if (ReferenceEquals(view, searchBar) && view.IsFocused)
+						handler.SetVirtualView(replacement);
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					searchBar.IsFocused = true;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+					Assert.Same(replacement, ((IElementHandler)handler).VirtualView);
+					Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+				});
+			});
+		}
+
+		[Fact]
+		public async Task EditingRespectsAppendedClearButtonVisibilityMapping()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility),
+					(handler, _) =>
+					{
+						if (handler.PlatformView.GetClearButton() is UIButton button)
+							button.Hidden = true;
+					});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					Assert.True(handler.QueryEditor.BecomeFirstResponder());
+					var clearButton = Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton());
+					Assert.True(clearButton.Hidden);
+					handler.QueryEditor.Text = "typed";
+					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					Assert.True(clearButton.Hidden);
+					searchBar.CancelButtonColor = Colors.Red;
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+					Assert.True(Assert.IsAssignableFrom<UIButton>(handler.PlatformView.GetClearButton()).Hidden);
+				});
+			});
+		}
+#endif
+
+		[Fact]
+		public async Task HidingCancelButtonSuppressesQueuedColorOverlay()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platformView = handler.PlatformView;
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				platformView.LayoutIfNeeded();
+				Assert.True(platformView.ShowsCancelButton);
+				searchBar.CancelButtonColor = Colors.Red;
+				handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+				// UIKit may remove its button immediately. Leave a laid-out candidate so
+				// the queued work still has a target if it ignores the hidden state.
+				using (var button = new UIButton(new CoreGraphics.CGRect(0, 0, 24, 24)))
+				using (var icon = new UIImageView(new CoreGraphics.CGRect(0, 0, 16, 16)))
+				{
+					button.AddSubview(icon);
+					platformView.AddSubview(button);
+					await DrainSearchBarMainQueue();
+					Assert.Null(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+					button.RemoveFromSuperview();
+				}
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				await AssertEventually(() => platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				var overlay = platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag);
+				handler.QueryEditor.Text = "typed";
+				handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+				await DrainSearchBarMainQueue();
+				Assert.Equal(overlay?.Handle, platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag)?.Handle);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.False(platformView.ShowsCancelButton);
+				Assert.Null(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+
+				// A tagged view makes an otherwise redundant subtree search observable.
+				using var untracked = new UIView { Tag = SearchBarExtensions.CancelButtonColorOverlayTag };
+				platformView.AddSubview(untracked);
+				try
+				{
+					handler.QueryEditor.Text = "still typing";
+					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					await DrainSearchBarMainQueue();
+					Assert.Equal("still typing", searchBar.Text);
+					Assert.False(platformView.ShowsCancelButton);
+					Assert.Equal(untracked.Handle, platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag)?.Handle);
+				}
+				finally
+				{
+					untracked.RemoveFromSuperview();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task CancelButtonOverlayDetectsSameSizeIconReplacement()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				Assert.False(platform.HasStaleCancelButtonOverlay());
+
+				var button = Assert.IsAssignableFrom<UIButton>(platform.FindDescendantView<UIButton>(
+					candidate => candidate.FindParent(view => view is UITextField) is null));
+				var icon = Assert.IsAssignableFrom<UIImageView>(button.FindDescendantView<UIImageView>());
+				var parent = Assert.IsAssignableFrom<UIView>(icon.Superview);
+				using var replacement = new UIImageView(icon.Frame);
+				icon.RemoveFromSuperview();
+				parent.AddSubview(replacement);
+				try
+				{
+					Assert.True(platform.HasStaleCancelButtonOverlay());
+				}
+				finally
+				{
+					replacement.RemoveFromSuperview();
+					parent.AddSubview(icon);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task CancelButtonOverlayFollowsIconSizeChangeDuringEditing()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				var original = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+				var button = Assert.IsAssignableFrom<UIButton>(platform.FindDescendantView<UIButton>(
+					candidate => candidate.FindParent(view => view is UITextField) is null));
+				var icon = Assert.IsAssignableFrom<UIImageView>(button.FindDescendantView<UIImageView>());
+				var transform = icon.Transform;
+				try
+				{
+					icon.Transform = CGAffineTransform.MakeScale(1.5f, 1.5f);
+					Assert.True(platform.HasStaleCancelButtonOverlay());
+					handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					await DrainSearchBarMainQueue();
+					var resized = Assert.IsType<UIImageView>(platform.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+					Assert.NotEqual(original.Handle, resized.Handle);
+					var expectedSize = button.Superview!.ConvertRectFromView(icon.Frame, icon.Superview).Size;
+					var width = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Width);
+					var height = Assert.Single(resized.Constraints, constraint => constraint.FirstAttribute == NSLayoutAttribute.Height);
+					Assert.Equal((double)expectedSize.Width, (double)width.Constant, 0.01);
+					Assert.Equal((double)expectedSize.Height, (double)height.Constant, 0.01);
+				}
+				finally
+				{
+					icon.Transform = transform;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task VisibleCancelButtonOverlayRendersUpdatedColor()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			var searchBar = new SearchBarVisibilityStub { Text = "search", CancelButtonColor = Colors.Red };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				Assert.True(handler.QueryEditor.BecomeFirstResponder());
+				var platformView = handler.PlatformView;
+				await AssertEventually(() => platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView);
+				var red = Assert.IsType<UIImageView>(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+				AssertOverlayColor(red, 0);
+
+				searchBar.CancelButtonColor = Colors.Blue;
+				handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+				await AssertEventually(() =>
+					platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) is UIImageView current &&
+					current.Handle != red.Handle);
+				Assert.True(platformView.ShowsCancelButton);
+				var blue = Assert.IsType<UIImageView>(platformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+				AssertOverlayColor(blue, 2);
+			});
+		}
+
+		static void AssertOverlayColor(UIImageView overlay, int channel)
+		{
+			var image = overlay.Image?.CGImage;
+			Assert.NotNull(image);
+			var width = (int)image.Width;
+			var height = (int)image.Height;
+			var pixels = new byte[width * height * 4];
+			using var colorSpace = CGColorSpace.CreateDeviceRGB();
+			using (var context = new CGBitmapContext(pixels, width, height, 8, width * 4, colorSpace, CGImageAlphaInfo.PremultipliedLast))
+				context.DrawImage(new CGRect(0, 0, width, height), image);
+
+			for (var i = 0; i < pixels.Length; i += 4)
+			{
+				if (pixels[i + 3] < 128)
+					continue;
+
+				Assert.InRange((int)pixels[i + channel], 128, 255);
+				Assert.InRange((int)pixels[i + (2 - channel)], 0, 8);
+				return;
+			}
+
+			Assert.Fail("The cancel button overlay did not contain a visible glyph.");
+		}
+
+		static async Task DrainSearchBarMainQueue()
+		{
+			var dispatched = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => dispatched.SetResult(true));
+			await dispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
 		[Fact(DisplayName = "Horizontal TextAlignment Updates Correctly")]

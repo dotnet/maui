@@ -1,4 +1,5 @@
-﻿using Android.Content;
+﻿using System;
+using Android.Content;
 using Android.Views;
 using Android.Views.InputMethods;
 using Android.Widget;
@@ -9,10 +10,17 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiSearchView : SearchView
 	{
+		readonly EditText? _nativeQueryEditor;
 		internal EditText? _queryEditor;
+		bool _showCancelButton = true;
+
+		internal bool IsNativeQueryEditorFocused =>
+			(_nativeQueryEditor ?? _queryEditor) is { HasFocus: true };
 
 		public MauiSearchView(Context context) : base(context)
 		{
+			// A custom SearchView layout may have other EditText descendants.
+			_nativeQueryEditor = FindViewById<EditText>(Resource.Id.search_src_text);
 			Initialize();
 		}
 
@@ -47,6 +55,36 @@ namespace Microsoft.Maui.Platform
 
 				image?.SetMinimumWidth((int?)Context?.ToPixels(44) ?? 0);
 			}
+		}
+
+		internal void UpdateCancelButtonVisibility(bool showCancelButton)
+		{
+			_showCancelButton = showCancelButton;
+
+			if (this.GetCancelButton() is not ImageView cancelButton)
+				return;
+
+			if (!showCancelButton)
+				cancelButton.Visibility = ViewStates.Gone;
+			else
+			{
+				bool hasQuery = _nativeQueryEditor is EditText editor ? editor.Length() > 0 : !string.IsNullOrEmpty(Query);
+				cancelButton.Visibility = hasQuery ? ViewStates.Visible : ViewStates.Gone;
+			}
+		}
+
+		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
+		{
+			var cancelButton = _showCancelButton ? null : this.GetCancelButton();
+			var visibility = cancelButton?.Visibility;
+
+			base.OnLayout(changed, left, top, right, bottom);
+
+			// SearchView may reapply its default visibility while laying out. Preserve
+			// the value produced by the complete mapper chain, including app customizations.
+			if (!_showCancelButton && visibility is ViewStates desiredVisibility && cancelButton is not null &&
+				cancelButton.Visibility != desiredVisibility)
+				cancelButton.Visibility = desiredVisibility;
 		}
 	}
 }

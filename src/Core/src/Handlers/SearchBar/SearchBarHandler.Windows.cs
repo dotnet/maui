@@ -1,5 +1,9 @@
 #nullable enable
+using System;
+using System.Runtime.CompilerServices;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -8,6 +12,13 @@ namespace Microsoft.Maui.Handlers
 		public AutoSuggestBox? QueryEditor => null;
 
 		TextBox? _queryTextBox;
+		long _queryTemplateCallback;
+		long _searchTemplateCallback;
+		EventHandler<object>? _searchTemplateLayout;
+
+		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
+
+		sealed record DeleteButtonState(object LocalValue, Binding? Binding);
 
 		protected override AutoSuggestBox CreatePlatformView() => new AutoSuggestBox
 		{
@@ -18,6 +29,7 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(AutoSuggestBox platformView)
 		{
 			platformView.Loaded += OnLoaded;
+			_searchTemplateCallback = platformView.RegisterPropertyChangedCallback(Control.TemplateProperty, OnSearchTemplateChanged);
 			platformView.QuerySubmitted += OnQuerySubmitted;
 			platformView.TextChanged += OnTextChanged;
 			//In ViewHandler.Windows, FocusManager.GotFocus and LostFocus are handled for other controls. 
@@ -31,15 +43,32 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(AutoSuggestBox platformView)
 		{
 			platformView.Loaded -= OnLoaded;
+			platformView.UnregisterPropertyChangedCallback(Control.TemplateProperty, _searchTemplateCallback);
+			CancelSearchTemplateLayout(platformView);
 			platformView.QuerySubmitted -= OnQuerySubmitted;
 			platformView.TextChanged -= OnTextChanged;
 			platformView.GotFocus -= OnGotFocus;
 			platformView.LostFocus -= OnLostFocus;
+			RestoreDeleteButtonEnabled(platformView);
 
-			if (_queryTextBox is not null)
+			SetQueryTextBox(null);
+		}
+
+		/// <inheritdoc/>
+		public override void SetVirtualView(IView view)
+		{
+			var handler = (IElementHandler)this;
+			var retainedPlatformView = handler.PlatformView as AutoSuggestBox;
+			var replacing = !ReferenceEquals(handler.VirtualView, view);
+			base.SetVirtualView(view);
+
+			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
+				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
+				!view.IsFocused &&
+				(retainedPlatformView is { FocusState: not FocusState.Unfocused } ||
+					retainedPlatformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused }))
 			{
-				_queryTextBox.SelectionChanged -= OnPlatformSelectionChanged;
-				_queryTextBox = null;
+				RestoreRetainedFocus(handler, view, retainedPlatformView);
 			}
 		}
 
@@ -56,6 +85,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			handler.PlatformView?.UpdateText(searchBar);
+			handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		public static void MapPlaceholder(ISearchBarHandler handler, ISearchBar searchBar)
@@ -136,6 +166,54 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateCancelButtonColor(searchBar);
 		}
 
+		/// <summary>Maps the search bar's cancel and clear button visibility.</summary>
+		/// <param name="handler">The search bar handler.</param>
+		/// <param name="searchBar">The search bar.</param>
+		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
+		{
+			if (handler.PlatformView is not { IsLoaded: true } platformView)
+				return;
+
+			var visibility = searchBar.GetClearButtonVisibilityOverride();
+			if (visibility is null)
+			{
+				RestoreDeleteButtonEnabled(platformView);
+				return;
+			}
+
+			var wasEnabled = MauiTextBox.GetIsDeleteButtonEnabled(platformView);
+			var showCancelButton = visibility is ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
+				!string.IsNullOrEmpty(platformView.Text);
+			if (showCancelButton != wasEnabled)
+			{
+				if (!s_deleteButtonStates.TryGetValue(platformView, out _))
+				{
+					var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+					var binding = platformView.GetBindingExpression(property)?.ParentBinding;
+					s_deleteButtonStates.Add(platformView, new(platformView.ReadLocalValue(property), binding));
+					if (binding is not null)
+						platformView.ClearValue(property);
+				}
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
+			}
+		}
+
+		static void RestoreDeleteButtonEnabled(AutoSuggestBox platformView)
+		{
+			if (!s_deleteButtonStates.TryGetValue(platformView, out var state))
+				return;
+
+			s_deleteButtonStates.Remove(platformView);
+			var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+			if (state.Binding is not null)
+				platformView.SetBinding(property, state.Binding);
+			else if (state.LocalValue is bool enabled)
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, enabled);
+			else
+				platformView.ClearValue(property);
+		}
+
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			handler.PlatformView?.UpdateSearchIconColor(searchBar);
@@ -168,16 +246,97 @@ namespace Microsoft.Maui.Handlers
 				PlatformView?.UpdateReturnType(VirtualView);
 			}
 
-			if (PlatformView?.GetFirstDescendant<TextBox>() is TextBox queryTextBox)
-			{
-				if (_queryTextBox is not null)
-				{
-					_queryTextBox.SelectionChanged -= OnPlatformSelectionChanged;
-				}
+			RefreshQueryTextBox();
+		}
 
-				_queryTextBox = queryTextBox;
-				_queryTextBox.SelectionChanged += OnPlatformSelectionChanged;
+		void RefreshQueryTextBox()
+		{
+			SetQueryTextBox(PlatformView?.GetFirstDescendant<TextBox>());
+			RefreshClearButtonVisibility();
+		}
+
+		void RefreshClearButtonVisibility()
+		{
+			if (((IViewHandler)this).VirtualView is ISearchBar searchBar &&
+				searchBar.GetClearButtonVisibilityOverride() is not null &&
+				((IElementHandler)this).PlatformView is AutoSuggestBox { IsLoaded: true } platformView &&
+				!MauiTextBox.GetIsDeleteButtonEnabled(platformView))
+			{
+				// New template parts have not received an already-false attached value.
+				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
 			}
+
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+		}
+
+		void OnSearchTemplateChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (sender is AutoSuggestBox platformView && ReferenceEquals(platformView, ((IElementHandler)this).PlatformView))
+			{
+				// TemplateProperty changes before the replacement visual tree is ready.
+				CancelSearchTemplateLayout(platformView);
+				_searchTemplateLayout = OnSearchTemplateLayout;
+				platformView.LayoutUpdated += _searchTemplateLayout;
+
+				void OnSearchTemplateLayout(object? sender, object args)
+				{
+					if (_searchTemplateLayout != OnSearchTemplateLayout ||
+						!ReferenceEquals(platformView, ((IElementHandler)this).PlatformView) ||
+						!platformView.IsLoaded)
+						return;
+
+					CancelSearchTemplateLayout(platformView);
+					RefreshQueryTextBox();
+				}
+			}
+		}
+
+		void CancelSearchTemplateLayout(AutoSuggestBox platformView)
+		{
+			if (_searchTemplateLayout is { } callback)
+			{
+				_searchTemplateLayout = null;
+				platformView.LayoutUpdated -= callback;
+			}
+		}
+
+		void SetQueryTextBox(TextBox? queryTextBox)
+		{
+			if (ReferenceEquals(_queryTextBox, queryTextBox))
+				return;
+
+			if (_queryTextBox is { } previous)
+			{
+				previous.SelectionChanged -= OnPlatformSelectionChanged;
+				previous.LayoutUpdated -= OnQueryTemplateLayout;
+				previous.UnregisterPropertyChangedCallback(Control.TemplateProperty, _queryTemplateCallback);
+			}
+
+			_queryTextBox = queryTextBox;
+			if (queryTextBox is not null)
+			{
+				queryTextBox.SelectionChanged += OnPlatformSelectionChanged;
+				_queryTemplateCallback = queryTextBox.RegisterPropertyChangedCallback(Control.TemplateProperty, OnQueryTemplateChanged);
+			}
+		}
+
+		void OnQueryTemplateChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (sender is TextBox editor && ReferenceEquals(editor, _queryTextBox))
+			{
+				// TemplateProperty changes before the replacement visual tree is ready.
+				editor.LayoutUpdated -= OnQueryTemplateLayout;
+				editor.LayoutUpdated += OnQueryTemplateLayout;
+			}
+		}
+
+		void OnQueryTemplateLayout(object? sender, object e)
+		{
+			if (_queryTextBox is not { IsLoaded: true } editor)
+				return;
+
+			editor.LayoutUpdated -= OnQueryTemplateLayout;
+			RefreshClearButtonVisibility();
 		}
 
 		void OnQuerySubmitted(AutoSuggestBox? sender, AutoSuggestBoxQuerySubmittedEventArgs e)
@@ -195,23 +354,31 @@ namespace Microsoft.Maui.Handlers
 
 		void OnTextChanged(AutoSuggestBox? sender, AutoSuggestBoxTextChangedEventArgs e)
 		{
+			if (sender is null || !ReferenceEquals(sender, ((IElementHandler)this).PlatformView))
+				return;
+
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
 			if (e.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange)
 				return;
 
-			if (VirtualView == null || sender == null)
-				return;
-
-			VirtualView.Text = sender.Text;
+			if (ReferenceEquals(sender, ((IElementHandler)this).PlatformView) &&
+				((IViewHandler)this).VirtualView is ISearchBar searchBar)
+			{
+				searchBar.Text = sender.Text;
+			}
 		}
 
 		void OnGotFocus(object sender, UI.Xaml.RoutedEventArgs e)
 		{
 			UpdateIsFocused(true);
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		void OnLostFocus(object sender, UI.Xaml.RoutedEventArgs e)
 		{
 			UpdateIsFocused(false);
+			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		void OnPlatformSelectionChanged(object sender, UI.Xaml.RoutedEventArgs e)

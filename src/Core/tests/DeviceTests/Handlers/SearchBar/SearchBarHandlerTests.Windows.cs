@@ -1,6 +1,11 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Handlers;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -9,6 +14,536 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarHandlerTests
 	{
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task FocusCallbacksCanDisconnectTheHandler(bool disconnectOnFocus)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(handler.PlatformView.GetFirstDescendant<TextBox>());
+				if (disconnectOnFocus)
+					searchBar.Focused += (_, _) => handler.DisconnectHandler();
+
+				editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+				if (!disconnectOnFocus)
+				{
+					await AssertEventually(() => searchBar.IsFocused);
+					searchBar.Unfocused += (_, _) => handler.DisconnectHandler();
+					searchBar.Unfocus();
+				}
+
+				await AssertEventually(() => ((IViewHandler)handler).VirtualView is null);
+			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task LegacySearchBarRetainsDeleteButtonSettingOnHandlerReuse(bool enabled)
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(platformView.GetDescendantByName<Button>("DeleteButton"));
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, enabled);
+
+				legacy.Text = "updated";
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.False(legacy.IsFocused);
+				Assert.Equal(enabled, deleteButton.IsEnabled);
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", IsFocused = !enabled });
+				Assert.Equal(!enabled, deleteButton.IsEnabled);
+				handler.SetVirtualView(legacy);
+				Assert.Equal(enabled, MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				Assert.Equal(enabled, deleteButton.IsEnabled);
+			});
+		}
+
+		[Fact]
+		public async Task SearchTemplateLayoutCanDisconnectTheHandler()
+		{
+			await AttachAndRun(new SearchBarVisibilityStub(), async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var replacement = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="AutoSuggestBox">
+						<TextBox x:Name="TextBox" />
+					</ControlTemplate>
+					""");
+
+				platform.LayoutUpdated += Disconnect;
+				try
+				{
+					platform.Template = replacement;
+					await AssertEventually(() => ((IElementHandler)handler).PlatformView is null);
+				}
+				finally
+				{
+					platform.LayoutUpdated -= Disconnect;
+				}
+
+				void Disconnect(object sender, object args)
+				{
+					platform.LayoutUpdated -= Disconnect;
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task LegacySearchBarRetainsStyleValueSourceOnHandlerReuse()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				platformView.Style = DeleteButtonStyle(true);
+				Assert.True(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				handler.SetVirtualView(legacy);
+				Assert.Equal(DependencyProperty.UnsetValue, platformView.ReadLocalValue(property));
+				Assert.True(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+
+				platformView.Style = DeleteButtonStyle(false);
+				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+			});
+
+			static Microsoft.UI.Xaml.Style DeleteButtonStyle(bool enabled) => new(typeof(AutoSuggestBox))
+			{
+				Setters = { new Setter(MauiTextBox.IsDeleteButtonEnabledProperty, enabled) }
+			};
+		}
+
+		[Fact]
+		public async Task LegacySearchBarRetainsDeleteButtonBindingOnHandlerReuse()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				platformView.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding { Source = true });
+				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				Assert.NotNull(platformView.GetBindingExpression(property));
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+				handler.SetVirtualView(legacy);
+
+				Assert.NotNull(platformView.GetBindingExpression(property));
+				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platformView));
+			});
+		}
+
+		[Fact]
+		public async Task LegacySearchBarRetainsNativeDeleteButtonStyleOnHandlerReuse()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var button = Assert.IsAssignableFrom<Button>(handler.PlatformView.GetDescendantByName<Button>("DeleteButton"));
+				var property = Control.IsEnabledProperty;
+				button.Style = new Microsoft.UI.Xaml.Style(typeof(Button))
+				{
+					Setters = { new Setter(property, false) }
+				};
+				Assert.False(button.IsEnabled);
+				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.False(Assert.IsType<bool>(button.ReadLocalValue(property)));
+				handler.SetVirtualView(legacy);
+
+				Assert.Equal(DependencyProperty.UnsetValue, button.ReadLocalValue(property));
+				Assert.False(button.IsEnabled);
+			});
+		}
+
+		[Fact]
+		public async Task LegacySearchBarRetainsNativeDeleteButtonBindingOnHandlerReuse()
+		{
+			var legacy = new SearchBarStub { Text = "legacy" };
+			await AttachAndRun(legacy, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var button = Assert.IsAssignableFrom<Button>(handler.PlatformView.GetDescendantByName<Button>("DeleteButton"));
+				var property = Control.IsEnabledProperty;
+				var source = new Button { IsEnabled = true };
+				button.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				await AssertEventually(() => button.IsEnabled);
+				Assert.NotNull(button.GetBindingExpression(property));
+
+				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
+				Assert.False(button.IsEnabled);
+				handler.SetVirtualView(legacy);
+				Assert.NotNull(button.GetBindingExpression(property));
+				await AssertEventually(() => button.IsEnabled);
+
+				source.IsEnabled = false;
+				await AssertEventually(() => !button.IsEnabled);
+				source.IsEnabled = true;
+				await AssertEventually(() => button.IsEnabled);
+			});
+		}
+
+		[Fact]
+		public async Task ReenablingDeleteButtonRestoresCustomColumnWidth()
+		{
+			var searchBar = new SearchBarStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(platformView.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(deleteButton.Parent).ColumnDefinitions[Grid.GetColumn(deleteButton)];
+				var customWidth = new Microsoft.UI.Xaml.GridLength(32);
+				column.Width = customWidth;
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, false);
+				MauiTextBox.InvalidateAttachedProperties(platformView);
+				Assert.Equal(0d, column.Width.Value);
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, true);
+				Assert.Equal(customWidth, column.Width);
+			});
+		}
+
+		[Fact]
+		public async Task ReenablingDeleteButtonRestoresColumnWidthBinding()
+		{
+			var searchBar = new SearchBarStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platform = handler.PlatformView;
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[Grid.GetColumn(button)];
+				var source = new ColumnDefinition { Width = new Microsoft.UI.Xaml.GridLength(32) };
+				BindingOperations.SetBinding(column, ColumnDefinition.WidthProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(ColumnDefinition.Width)),
+				});
+				await AssertEventually(() => column.Width.Value == 32);
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platform, false);
+				source.Width = new Microsoft.UI.Xaml.GridLength(40);
+				Assert.Equal(0d, column.Width.Value);
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platform, true);
+				await AssertEventually(() => column.Width.Value == 40);
+				source.Width = new Microsoft.UI.Xaml.GridLength(48);
+				await AssertEventually(() => column.Width.Value == 48);
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingLoadedEditorTemplateKeepsDeleteButtonSuppressed()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var original = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				Assert.False(original.IsEnabled);
+
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*" />
+								<ColumnDefinition Width="32" />
+							</Grid.ColumnDefinitions>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" Grid.Column="1" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var current = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				Assert.NotSame(original, current);
+				await AssertEventually(() => !current.IsEnabled);
+				Assert.Equal(0d, Assert.IsAssignableFrom<Grid>(current.Parent).ColumnDefinitions[1].Width.Value);
+				Assert.Equal("search", searchBar.Text);
+				Assert.False(searchBar.IsFocused);
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingLoadedSearchTemplateKeepsDeleteButtonSuppressed()
+		{
+			var searchBar = new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.Never };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var original = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				platform.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="AutoSuggestBox">
+						<TextBox x:Name="TextBox">
+							<TextBox.Template>
+								<ControlTemplate TargetType="TextBox">
+									<Grid>
+										<Grid.ColumnDefinitions>
+											<ColumnDefinition Width="*" />
+											<ColumnDefinition Width="32" />
+										</Grid.ColumnDefinitions>
+										<ScrollViewer x:Name="ContentElement" />
+										<Button x:Name="DeleteButton" Grid.Column="1" />
+									</Grid>
+								</ControlTemplate>
+							</TextBox.Template>
+						</TextBox>
+					</ControlTemplate>
+					""");
+				platform.ApplyTemplate();
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.NotSame(original, editor);
+				editor.ApplyTemplate();
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[1];
+				await AssertEventually(() => !button.IsEnabled && column.Width.Value == 0);
+				Assert.False(searchBar.IsFocused);
+			});
+		}
+
+		[Fact]
+		public async Task ReusedHandlerKeepsTheDeleteButtonEnabledWithRetainedFocus()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "original" };
+			var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var deleteButton = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.True(editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic));
+				await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
+				Assert.False(replacement.IsFocused);
+
+				handler.SetVirtualView(replacement);
+
+				Assert.NotEqual(Microsoft.UI.Xaml.FocusState.Unfocused, editor.FocusState);
+				Assert.True(replacement.IsFocused);
+				Assert.True(deleteButton.IsEnabled);
+			});
+		}
+
+		[Theory]
+		[InlineData(ClearButtonVisibility.WhileEditing)]
+		[InlineData(ClearButtonVisibility.Never)]
+		public async Task CancelButtonVisibilityFollowsRuntimeChanges(ClearButtonVisibility visibility)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = visibility };
+
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+
+				var platformView = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(platformView.GetDescendantByName<Button>("DeleteButton"));
+				var grid = Assert.IsAssignableFrom<Grid>(deleteButton.Parent);
+				var column = grid.ColumnDefinitions[Grid.GetColumn(deleteButton)];
+
+				var editor = Assert.IsAssignableFrom<TextBox>(platformView.GetFirstDescendant<TextBox>());
+				editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+				await AssertEventually(() => searchBar.IsFocused);
+				Assert.Equal(visibility == ClearButtonVisibility.WhileEditing, deleteButton.IsEnabled);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				var customWidth = new Microsoft.UI.Xaml.GridLength(32);
+				column.Width = customWidth;
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				Assert.False(deleteButton.IsEnabled);
+				Assert.Equal(0d, column.Width.Value);
+
+				editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+				searchBar.Text = "typed";
+				Assert.False(deleteButton.IsEnabled);
+				Assert.Equal(0d, column.Width.Value);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+				Assert.True(deleteButton.IsEnabled);
+				Assert.Equal(customWidth, column.Width);
+
+				searchBar.Text = string.Empty;
+				Assert.False(deleteButton.IsEnabled);
+				Assert.Equal(0d, column.Width.Value);
+
+				searchBar.Text = null;
+				Assert.False(deleteButton.IsEnabled);
+				searchBar.Text = "again";
+				Assert.True(deleteButton.IsEnabled);
+
+				searchBar.Unfocus();
+				await AssertEventually(() => !searchBar.IsFocused);
+				Assert.False(deleteButton.IsEnabled);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				Assert.Equal(customWidth, column.Width);
+				searchBar.Text = string.Empty;
+				Assert.Equal(customWidth, column.Width);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CancelButtonVisibilityUsesNativeTextWhenItDiffersFromVirtualText(bool remapImmediately)
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "virtual", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var platformView = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(platformView.GetDescendantByName<Button>("DeleteButton"));
+				var editor = Assert.IsAssignableFrom<TextBox>(platformView.GetFirstDescendant<TextBox>());
+				editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+				await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
+
+				platformView.Text = string.Empty;
+				await VerifyVisibility(false);
+				Assert.Equal("virtual", searchBar.Text);
+
+				platformView.Text = "native";
+				await VerifyVisibility(true);
+				Assert.Equal("virtual", searchBar.Text);
+
+				async Task VerifyVisibility(bool enabled)
+				{
+					if (remapImmediately)
+					{
+						handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+						Assert.Equal(enabled, deleteButton.IsEnabled);
+					}
+					else
+					{
+						await AssertEventually(() => enabled == deleteButton.IsEnabled);
+					}
+				}
+			});
+		}
+
+		[Fact]
+		public async Task NeverVisibilityDoesNotReadBackTheNativeQueryDuringTextMapping()
+		{
+			var query = new string('a', 8192);
+			var searchBar = new SearchBarVisibilityStub { Text = query, ClearButtonVisibility = ClearButtonVisibility.Never };
+
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				Assert.Equal(query, platform.Text);
+
+				const int iterations = 20;
+				static long Measure(Action action, int iterations)
+				{
+					action();
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < iterations; i++)
+						action();
+					return GC.GetAllocatedBytesForCurrentThread() - before;
+				}
+
+				long direct = Measure(() => platform.Text = query, iterations);
+				long mapped = Measure(() => handler.UpdateValue(nameof(ISearchBar.Text)), iterations);
+				// Allow fixed mapper/WinUI overhead, but not a managed copy of the query per update.
+				Assert.True(mapped - direct < iterations * query.Length,
+					$"Text mapping allocated {mapped} bytes versus {direct} for native writes.");
+			});
+		}
+
+		[Fact]
+		public async Task CoreTextMappingUpdatesDeleteButtonImmediately()
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				Assert.True(editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic));
+				await AssertEventually(() => searchBar.IsFocused && button.IsEnabled);
+
+				searchBar.Text = string.Empty;
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.False(button.IsEnabled);
+
+				searchBar.Text = "again";
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.True(button.IsEnabled);
+			});
+		}
+
+		[Fact]
+		public async Task LegacyProgrammaticTextChangePreservesVisibilityMapping()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var legacy = new SearchBarStub();
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				var calls = 0;
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (_, _) => calls++);
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(legacy, handler);
+				var platform = handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var callsBeforeTextChange = calls;
+					var programmaticChange = false;
+					platform.TextChanged += OnTextChanged;
+					try
+					{
+						platform.Text = "native";
+						await AssertEventually(() => programmaticChange);
+						Assert.True(calls > callsBeforeTextChange);
+						Assert.True(string.IsNullOrEmpty(legacy.Text));
+					}
+					finally
+					{
+						platform.TextChanged -= OnTextChanged;
+					}
+
+					void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+						programmaticChange |= args.Reason == AutoSuggestionBoxTextChangeReason.ProgrammaticChange;
+				}, MauiContext);
+			});
+		}
+
 		// Regression tests for https://github.com/dotnet/maui/issues/30779
 		// SearchBar.CursorPosition and SelectionLength were not updated when the user typed
 
