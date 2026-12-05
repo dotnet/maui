@@ -8,15 +8,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 	{
 		/// <summary>Bindable property for attached property <c>HasCornerRadius</c>.</summary>
 		public static readonly BindableProperty HasCornerRadiusProperty =
-			BindableProperty.Create("HasCornerRadius", typeof(bool),
-				typeof(BoxView), default(bool));
+			BindableProperty<bool>.CreateCompatible("HasCornerRadius", typeof(BoxView), default(bool));
 
 		/// <summary>Gets the value that controls whether the box view has a corner radius.</summary>
 		/// <param name="element">The platform-specific element.</param>
 		/// <returns><see langword="true"/> if the box view has a corner radius; otherwise, <see langword="false"/>.</returns>
 		public static bool GetHasCornerRadius(BindableObject element)
 		{
-			return (bool)element.GetValue(HasCornerRadiusProperty);
+			return element.GetValue((BindableProperty<bool>)HasCornerRadiusProperty);
 		}
 
 		/// <summary>Sets a value that controls whether the box view has a corner radius.</summary>
@@ -24,7 +23,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 		/// <param name="tabPosition">The new property value to assign.</param>
 		public static void SetHasCornerRadius(BindableObject element, bool tabPosition)
 		{
-			element.SetValue(HasCornerRadiusProperty, tabPosition);
+			element.SetValue((BindableProperty<bool>)HasCornerRadiusProperty, tabPosition);
 		}
 
 		/// <summary>Gets the value that controls whether the box view has a corner radius.</summary>

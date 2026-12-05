@@ -11,13 +11,12 @@ namespace Microsoft.Maui.Controls
 	public partial class MenuBar : Element, IMenuBar
 	{
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool),
-			typeof(MenuBar), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(MenuBar), true);
 
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
-			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
 		}
 
 		readonly ObservableCollection<IMenuBarItem> _menus = new ObservableCollection<IMenuBarItem>();

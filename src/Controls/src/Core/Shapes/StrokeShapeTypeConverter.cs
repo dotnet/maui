@@ -7,7 +7,6 @@ using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.Shapes;
 
-[ProvideCompiled("Microsoft.Maui.Controls.XamlC.StrokeShapeTypeConverter")]
 public class StrokeShapeTypeConverter : TypeConverter
 {
 	public const string Ellipse = nameof(Ellipse);

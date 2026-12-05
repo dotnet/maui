@@ -180,8 +180,12 @@ jobs:
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
               const status = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->'));
               const ping = /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(requester || '') ? `@${requester} ` : '';
-              const details = errors?.text ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${errors.text}\n\`\`\`\n\n</details>` : '';
-              const body = `## MAUI Autopilot — ${title}\n\n${ping}${message} [Run](${runUrlForErrors}).${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              // Wrap long error lines so the block doesn't scroll sideways.
+              const wrapped = (errors?.text || '').split('\n').map(l => l.length > 100 ? l.replace(/(.{1,100})(?:\s+|$)/g, '$1\n').trimEnd() : l).join('\n');
+              const details = wrapped ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${wrapped}\n\`\`\`\n\n</details>` : '';
+              // The Run link goes on the headline: after a <details> block GitHub shows it as raw markdown.
+              const [headline, ...more] = message.split('\n\n');
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${headline} [Run](${runUrlForErrors}).${more.length ? `\n\n${more.join('\n\n')}` : ''}${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
@@ -216,12 +220,12 @@ jobs:
             await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
               description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
             await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
-  # If this model fails, MAI Code 2 still selects. An agent can emit its proposal and then
-  # exit non-zero; the proposal is still handed over in that case, so only hand over without one
-  # when nothing was dispatched.
+  # If this model fails, or finishes without proposing, MAI Code 2 still selects. An agent can emit its
+  # proposal and then exit non-zero; the proposal is still handed over in that case, so only hand over
+  # without one when nothing was dispatched.
   run-tests-fallback:
     needs: [pre_activation, activation, agent, run_selected_ui_tests]
-    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && needs.agent.result == 'failure' && needs.run_selected_ui_tests.result != 'success' }}
+    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && (needs.agent.result == 'failure' || needs.agent.result == 'success') && needs.run_selected_ui_tests.result != 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -12,14 +12,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class SearchBar
 	{
 		/// <summary>Bindable property for attached property <c>SearchBarStyle</c>.</summary>
-		public static readonly BindableProperty SearchBarStyleProperty = BindableProperty.Create("SearchBarStyle", typeof(UISearchBarStyle), typeof(SearchBar), UISearchBarStyle.Default);
+		public static readonly BindableProperty SearchBarStyleProperty = BindableProperty<UISearchBarStyle>.CreateCompatible("SearchBarStyle", typeof(SearchBar), UISearchBarStyle.Default);
 
 		/// <summary>Gets the iOS UISearchBarStyle for the SearchBar.</summary>
 		/// <param name="element">The element to get the value from.</param>
 		/// <returns>The search bar style.</returns>
 		public static UISearchBarStyle GetSearchBarStyle(BindableObject element)
 		{
-			return (UISearchBarStyle)element.GetValue(SearchBarStyleProperty);
+			return element.GetValue((BindableProperty<UISearchBarStyle>)SearchBarStyleProperty);
 		}
 
 		/// <summary>Sets the iOS UISearchBarStyle for the SearchBar.</summary>
@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="style">The search bar style to apply.</param>
 		public static void SetSearchBarStyle(BindableObject element, UISearchBarStyle style)
 		{
-			element.SetValue(SearchBarStyleProperty, style);
+			element.SetValue((BindableProperty<UISearchBarStyle>)SearchBarStyleProperty, style);
 		}
 
 		/// <summary>Gets the iOS UISearchBarStyle for the SearchBar.</summary>

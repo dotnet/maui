@@ -10,14 +10,14 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IBorderElement.BorderColor"/>.</summary>
 		public static readonly BindableProperty BorderColorProperty =
-			BindableProperty.Create(nameof(IBorderElement.BorderColor), typeof(Color), typeof(IBorderElement), null,
+			BindableProperty<Color>.CreateCompatible(nameof(IBorderElement.BorderColor), typeof(IBorderElement), null,
 									propertyChanged: OnBorderColorPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="IBorderElement.BorderWidth"/>.</summary>
-		public static readonly BindableProperty BorderWidthProperty = BindableProperty.Create(nameof(IBorderElement.BorderWidth), typeof(double), typeof(IBorderElement), -1d);
+		public static readonly BindableProperty BorderWidthProperty = BindableProperty<double>.CreateCompatible(nameof(IBorderElement.BorderWidth), typeof(IBorderElement), -1d);
 
 		/// <summary>Bindable property for <see cref="IBorderElement.CornerRadius"/>.</summary>
-		public static readonly BindableProperty CornerRadiusProperty = BindableProperty.Create(nameof(IBorderElement.CornerRadius), typeof(int), typeof(IBorderElement), defaultValue: DefaultCornerRadius);
+		public static readonly BindableProperty CornerRadiusProperty = BindableProperty<int>.CreateCompatible(nameof(IBorderElement.CornerRadius), typeof(IBorderElement), defaultValue: DefaultCornerRadius);
 
 		static void OnBorderColorPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{

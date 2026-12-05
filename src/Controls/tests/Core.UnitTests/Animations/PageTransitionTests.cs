@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Animations;
 using Xunit;
@@ -839,7 +840,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 				Assert.True(PageTransitionResolver.HasPending(pushed));
 				platform.SetResult(true);
 				await navigation.WaitAsync(TimeSpan.FromSeconds(5));
-				await Task.Yield();
+
+				// Cleanup awaits the platform task independently of GoToAsync; neither continuation is guaranteed to run first.
+				var cleanup = Stopwatch.StartNew();
+				while (PageTransitionResolver.HasPending(pushed) && cleanup.Elapsed < TimeSpan.FromSeconds(5))
+				{
+					await Task.Delay(10);
+				}
 
 				Assert.False(PageTransitionResolver.HasPending(pushed));
 			}

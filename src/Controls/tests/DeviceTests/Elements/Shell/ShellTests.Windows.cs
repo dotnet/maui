@@ -109,7 +109,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
 			{
 				var diagnostics = Assert.IsAssignableFrom<WindowOverlay>(shell.Window.VisualDiagnosticsOverlay);
-				Assert.Null(WVisualTreeHelper.GetParent(diagnostics.GraphicsView));
+				Assert.Null(diagnostics.GraphicsView?.Parent);
 
 				var itemHandler = Assert.IsType<ShellItemHandler>(shell.CurrentItem.Handler);
 				var navigationView = Assert.IsType<MauiNavigationView>(itemHandler.PlatformView);

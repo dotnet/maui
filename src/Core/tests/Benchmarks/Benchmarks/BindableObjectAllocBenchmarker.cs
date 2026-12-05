@@ -6,6 +6,26 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 	[MemoryDiagnoser]
 	public class BindableObjectAllocBenchmarker
 	{
+		const int BindingContextChangePairs = 10;
+
+		VerticalStackLayout _flatBindingContextTree;
+		VerticalStackLayout _deepBindingContextTree;
+		ApplyBindingsBenchmarkTarget _compactBindingContextTarget;
+		ApplyBindingsBenchmarkTarget _largeBindingContextTarget;
+		SimpleViewModel _bindingContextA;
+		SimpleViewModel _bindingContextB;
+
+		[GlobalSetup]
+		public void SetupBindingContextTrees()
+		{
+			_flatBindingContextTree = CreateFlatBindingContextTree();
+			_deepBindingContextTree = CreateDeepBindingContextTree();
+			_compactBindingContextTarget = CreateBindingContextTarget(16);
+			_largeBindingContextTarget = CreateBindingContextTarget(64);
+			_bindingContextA = new SimpleViewModel { Name = "A" };
+			_bindingContextB = new SimpleViewModel { Name = "B" };
+		}
+
 		// --- #34092: Cached PropertyChangedEventArgs / PropertyChangingEventArgs ---
 
 		/// <summary>
@@ -104,37 +124,53 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		}
 
 		/// <summary>
-		/// Sets BindingContext on a flat layout with many children.
-		/// Before: new WeakReference per child + .ToArray() on each child's _properties.
-		/// After: reuse WeakReference.Target + foreach on dictionary directly.
+		/// Repeatedly changes BindingContext on a prebuilt flat layout.
+		/// Tree construction and child setup are outside the measured region.
 		/// </summary>
-		[Benchmark]
+		[Benchmark(OperationsPerInvoke = BindingContextChangePairs * 2)]
 		public void SetBindingContext_FlatTree()
 		{
-			var layout = new VerticalStackLayout();
-			for (int i = 0; i < 200; i++)
-			{
-				layout.Add(new Label());
-			}
-
-			var vm = new SimpleViewModel();
-			for (int i = 0; i < 10; i++)
-			{
-				layout.BindingContext = vm;
-				layout.BindingContext = null;
-			}
+			ChangeBindingContextRepeatedly(_flatBindingContextTree);
 		}
 
 		/// <summary>
-		/// Sets BindingContext on a deep tree where children have bindings.
-		/// This is the worst-case hot path: ApplyBindings + WeakReference for every descendant.
+		/// Repeatedly changes BindingContext on a prebuilt deep tree with bound leaves.
+		/// Each context change applies every descendant's existing property bindings.
 		/// </summary>
-		[Benchmark]
+		[Benchmark(OperationsPerInvoke = BindingContextChangePairs * 2)]
 		public void SetBindingContext_DeepTreeWithBindings()
+		{
+			ChangeBindingContextRepeatedly(_deepBindingContextTree);
+		}
+
+		[Benchmark(OperationsPerInvoke = BindingContextChangePairs * 2)]
+		public void SetBindingContext_CompactPropertyStore()
+		{
+			ChangeBindingContextRepeatedly(_compactBindingContextTarget);
+		}
+
+		[Benchmark(OperationsPerInvoke = BindingContextChangePairs * 2)]
+		public void SetBindingContext_LargePropertyStore()
+		{
+			ChangeBindingContextRepeatedly(_largeBindingContextTarget);
+		}
+
+		static VerticalStackLayout CreateFlatBindingContextTree()
+		{
+			var root = new VerticalStackLayout();
+
+			for (int i = 0; i < 200; i++)
+			{
+				root.Add(new Label());
+			}
+
+			return root;
+		}
+
+		static VerticalStackLayout CreateDeepBindingContextTree()
 		{
 			var root = new VerticalStackLayout();
 			var current = root;
-
 			for (int depth = 0; depth < 5; depth++)
 			{
 				var child = new VerticalStackLayout();
@@ -149,12 +185,32 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 				current.Add(label);
 			}
 
-			var vm = new SimpleViewModel();
-			for (int i = 0; i < 20; i++)
+			return root;
+		}
+
+		static ApplyBindingsBenchmarkTarget CreateBindingContextTarget(int propertyCount)
+		{
+			var target = new ApplyBindingsBenchmarkTarget();
+			for (int i = 0; i < propertyCount; i++)
 			{
-				root.BindingContext = vm;
-				root.BindingContext = null;
+				var property = BindableProperty.Create($"Property{i}", typeof(object), typeof(ApplyBindingsBenchmarkTarget), null);
+				target.SetBinding(property, new Binding("."));
 			}
+
+			return target;
+		}
+
+		void ChangeBindingContextRepeatedly(BindableObject target)
+		{
+			for (int i = 0; i < BindingContextChangePairs; i++)
+			{
+				target.BindingContext = _bindingContextA;
+				target.BindingContext = _bindingContextB;
+			}
+		}
+
+		sealed class ApplyBindingsBenchmarkTarget : BindableObject
+		{
 		}
 
 		// --- #34131: Lazy _triggerSpecificity dictionary ---

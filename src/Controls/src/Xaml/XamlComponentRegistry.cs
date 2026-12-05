@@ -43,6 +43,9 @@ public static class XamlComponentRegistry
 		if (component is null)
 			throw new ArgumentNullException(nameof(component));
 
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
+
 		var map = s_table.GetOrCreateValue(page);
 		lock (map)
 		{
@@ -62,6 +65,9 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(nodeId));
 		if (component is null)
 			throw new ArgumentNullException(nameof(component));
+
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
 
 		var map = s_table.GetOrCreateValue(page);
 		lock (map)
@@ -166,6 +172,9 @@ public static class XamlComponentRegistry
 		if (page is null)
 			throw new ArgumentNullException(nameof(page));
 
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
+
 		s_table.Remove(page);
 	}
 
@@ -187,6 +196,9 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(oldPrefix));
 		if (newPrefix is null)
 			throw new ArgumentNullException(nameof(newPrefix));
+
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
 
 		if (string.Equals(oldPrefix, newPrefix, StringComparison.Ordinal))
 			return;
@@ -210,6 +222,9 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(page));
 		if (nodeId is null)
 			throw new ArgumentNullException(nameof(nodeId));
+
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
 
 		if (s_table.TryGetValue(page, out var map))
 		{
@@ -239,6 +254,9 @@ public static class XamlComponentRegistry
 		if (nodeIdPrefix is null)
 			throw new ArgumentNullException(nameof(nodeIdPrefix));
 
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
+
 		if (s_table.TryGetValue(page, out var map))
 		{
 			lock (map)
@@ -262,6 +280,9 @@ public static class XamlComponentRegistry
 			throw new ArgumentNullException(nameof(page));
 		if (keys is null)
 			throw new ArgumentNullException(nameof(keys));
+
+		if (!RuntimeFeature.IsHotReloadEnabled)
+			return;
 
 		// Remove+Add on ConditionalWeakTable is not atomic; serialize concurrent calls
 		// on the same instance to avoid an ArgumentException ("key already present").

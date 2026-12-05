@@ -56,6 +56,15 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		if (Skips.Contains(propertyName))
 			return;
 
+		// A trailing ", BindBack=Method" clause is not part of the C# expression
+		string? bindBack = null;
+		if (CSharpExpressionHelpers.TrySplitBindBack(trimmed, out var withoutBindBack, out var splitBindBack)
+			&& CSharpExpressionHelpers.IsExpression(withoutBindBack, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
+		{
+			trimmed = withoutBindBack;
+			bindBack = splitBindBack;
+		}
+
 		// Check if it's a C# expression
 		if (CSharpExpressionHelpers.IsExpression(trimmed, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
 		{
@@ -75,7 +84,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			if (ReportStandaloneAttachedProperty(node, expressionCode))
 				return;
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-			node.Value = new Expression(expressionCode);
+			node.Value = new Expression(expressionCode, bindBack);
 		}
 	}
 
@@ -96,17 +105,33 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 
 		// Check if this is a C# expression (consolidates all detection logic)
 		var classification = CSharpExpressionHelpers.ClassifyExpression(
-			markupString, 
+			markupString,
 			name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
 			name => CanResolveAsProperty(name, thisType, dataType));
+
+		// A trailing ", BindBack=Method" clause is not part of the C# expression
+		string? bindBack = null;
+		if (CSharpExpressionHelpers.TrySplitBindBack(markupString, out var withoutBindBack, out var splitBindBack))
+		{
+			var bindBackClassification = CSharpExpressionHelpers.ClassifyExpression(
+				withoutBindBack,
+				name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
+				name => CanResolveAsProperty(name, thisType, dataType));
+			if (bindBackClassification.IsExpression)
+			{
+				classification = bindBackClassification;
+				markupString = withoutBindBack;
+				bindBack = splitBindBack;
+			}
+		}
 
 		// Report ambiguity warning if both markup extension and property exist
 		if (classification.IsAmbiguous && classification.Name != null)
 		{
 			var location = LocationHelpers.LocationCreate(Context.ProjectItem.RelativePath!, markupnode, markupString);
 			Context.ReportDiagnostic(Diagnostic.Create(
-				Descriptors.AmbiguousExpressionOrMarkup, 
-				location, 
+				Descriptors.AmbiguousExpressionOrMarkup,
+				location,
 				classification.Name));
 		}
 
@@ -128,7 +153,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 				if (ReportStandaloneAttachedProperty(markupnode, expressionCode))
 					return;
 				expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-				node = new ValueNode(new Expression(expressionCode), markupnode.NamespaceResolver, markupnode.LineNumber, markupnode.LinePosition);
+				node = new ValueNode(new Expression(expressionCode, bindBack), markupnode.NamespaceResolver, markupnode.LineNumber, markupnode.LinePosition);
 			}
 		}
 
@@ -213,16 +238,19 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 	}
 
 	bool TryResolveMarkupExtensionType(string name, IXmlNamespaceResolver nsResolver)
+		=> TryResolveMarkupExtensionType(name, nsResolver, Context);
+
+	internal static bool TryResolveMarkupExtensionType(string name, IXmlNamespaceResolver nsResolver, SourceGenContext context)
 	{
 		// Try to resolve FooExtension first, then Foo
 		var namespaceUri = nsResolver.LookupNamespace("") ?? "";
-		
+
 		var xmlTypeExt = new XmlType(namespaceUri, name + "Extension", null);
-		if (xmlTypeExt.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out _))
+		if (xmlTypeExt.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out _))
 			return true;
 
 		var xmlType = new XmlType(namespaceUri, name, null);
-		if (xmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out _))
+		if (xmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out _))
 			return true;
 
 		return false;
@@ -240,7 +268,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 	{
 	}
 
-	INode? ParseExpression(ref string expression, IXmlNamespaceResolver nsResolver, IXmlLineInfo xmlLineInfo, INode node, INode parentNode)
+	internal INode? ParseExpression(ref string expression, IXmlNamespaceResolver nsResolver, IXmlLineInfo xmlLineInfo, INode node, INode parentNode)
 	{
 		// Capture the original expression so diagnostics point at the full markup, even after `expression` is consumed below.
 		var originalExpression = expression;

@@ -1,6 +1,39 @@
 <Project>
 
+  <PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'android' and ('$(PublishAot)' == 'true' or ('$(PublishTrimmed)' == 'true' and '$(TrimMode)' == 'full'))">
+    <!-- Root Java peers from the retained typemap (NativeAOT or CoreCLR) instead of keeping every ACW.
+         Preserve an explicit false so apps can opt out of the Android SDK's private pipeline. -->
+    <_AndroidEnableTypemapR8Trimming Condition="'$(_AndroidEnableTypemapR8Trimming)' == ''">true</_AndroidEnableTypemapR8Trimming>
+  </PropertyGroup>
+
+  <!-- Resolve after Directory.Build.targets so late development overrides also reach the runtime switch. -->
+  <PropertyGroup>
+    <MauiEnableHotReload Condition="'$(MauiEnableHotReload)' == '' and '$(Configuration)' != 'Release' and '$(Optimize)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full'">true</MauiEnableHotReload>
+    <MauiEnableHotReload Condition="'$(MauiEnableHotReload)' == ''">false</MauiEnableHotReload>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled"
+                                    Value="$(MauiEnableHotReload)"
+                                    Trim="true" />
+  </ItemGroup>
+
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.Maui.Core.BundledVersions.targets" />
+
+  <PropertyGroup>
+    <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == ''">$(EnableDiagnostics)</EnableMauiDiagnostics>
+    <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == '' and '$(Optimize)' != 'true'">true</EnableMauiDiagnostics>
+    <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == ''">false</EnableMauiDiagnostics>
+  </PropertyGroup>
+
+  <Target Name="_MauiConfigureDiagnostics" BeforeTargets="_PrepareTrimConfiguration;_GenerateRuntimeConfigurationFilesInputCache">
+    <ItemGroup>
+      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics"
+                                      Condition="'$(EnableMauiDiagnostics)' != ''"
+                                      Value="$(EnableMauiDiagnostics)"
+                                      Trim="true" />
+    </ItemGroup>
+  </Target>
 
   <!-- 
     Check to make sure that .NET MAUI packages are not installed as .NET Standard
