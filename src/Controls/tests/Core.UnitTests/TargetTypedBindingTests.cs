@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	{
 		internal sealed class Item : INotifyPropertyChanged
 		{
+			static readonly PropertyChangedEventArgs s_countChanged = new(nameof(Count));
 			int _count = 5;
 			double _size = 2.5;
 			Color _tint = Colors.Red;
@@ -37,7 +38,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public int Count
 			{
 				get => _count;
-				set { _count = value; OnPropertyChanged(); }
+				set { _count = value; PropertyChanged?.Invoke(this, s_countChanged); }
 			}
 
 			public double Size
@@ -133,6 +134,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void InterceptedRotationUpdatesDoNotAllocate()
+		{
+			var item = new Item();
+			var label = new Label { BindingContext = item };
+			label.SetBinding(VisualElement.RotationProperty, static (Item i) => i.Count);
+			item.Count = 6;
+			Assert.Equal(6d, label.Rotation);
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var value = 7; value <= 106; value++)
+				item.Count = value;
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(106d, label.Rotation);
+			Assert.Equal(0, allocated);
+			GC.KeepAlive(label);
+		}
+
+		[Fact]
 		public void ReassignedPropertyUsesItsActualTypeWithoutRounding()
 		{
 			var item = new Item();
@@ -141,24 +161,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.IsType<TypedBinding<Item, long>>(AppliedBinding(target, Target.ReassignedProperty));
 			Assert.Equal(item.LargeCount, Assert.IsType<long>(target.GetValue(Target.ReassignedProperty)));
-		}
-
-		[Fact]
-		public void InterfaceTypedWrapperIsUnwrappedByTheRuntime()
-		{
-			var target = new Target { BindingContext = new Item() };
-			target.SetBinding(Target.ObjectProperty, static (Item i) => i.PlatformValue, BindingMode.OneWay);
-
-			Assert.Equal("caption", target.GetValue(Target.ObjectProperty));
-		}
-
-		[Fact]
-		public void SealedWrapperIsUnwrappedByTheRuntime()
-		{
-			var target = new Target { BindingContext = new Item() };
-			target.SetBinding(Target.ObjectProperty, static (Item i) => i.WrappedValue, BindingMode.OneWay);
-
-			Assert.Equal("base caption", target.GetValue(Target.ObjectProperty));
 		}
 
 		[Theory]
@@ -184,6 +186,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			target.BindingContext = new Item();
 			Assert.Equal("ready", target.GetValue(property));
+		}
+
+		[Fact]
+		public void InterfaceTypedWrapperIsUnwrappedByTheRuntime()
+		{
+			var target = new Target { BindingContext = new Item() };
+			target.SetBinding(Target.ObjectProperty, static (Item i) => i.PlatformValue, BindingMode.OneWay);
+
+			Assert.Equal("caption", target.GetValue(Target.ObjectProperty));
+		}
+
+		[Fact]
+		public void SealedWrapperIsUnwrappedByTheRuntime()
+		{
+			var target = new Target { BindingContext = new Item() };
+			target.SetBinding(Target.ObjectProperty, static (Item i) => i.WrappedValue, BindingMode.OneWay);
+
+			Assert.Equal("base caption", target.GetValue(Target.ObjectProperty));
 		}
 
 		[Fact]
