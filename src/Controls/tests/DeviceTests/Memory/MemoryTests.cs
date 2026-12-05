@@ -272,8 +272,48 @@ public class MemoryTests : ControlsHandlerTestBase
 				}
 			}
 		}
+
+		try
+		{
+			sb.Append(Environment.NewLine).Append("  runLoopMode=").Append(Foundation.NSRunLoop.Current.CurrentMode ?? "null");
+			// SAFETY: NSApplication is the process-lifetime singleton; windows returns an NSArray owned by AppKit,
+			// and each selector's signature matches the declared objc_msgSend overload.
+			unsafe
+			{
+				var application = Diag_IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
+				var windows = ObjCRuntime.Runtime.GetNSObject<Foundation.NSArray>(Diag_IntPtr_objc_msgSend(application, ObjCRuntime.Selector.GetHandle("windows")));
+				var isVisible = ObjCRuntime.Selector.GetHandle("isVisible");
+				for (nuint i = 0; windows is not null && i < windows.Count; i++)
+				{
+					var nsWindow = windows.ValueAt(i);
+					sb.Append(Environment.NewLine).Append("  nswindow ").Append(new ObjCRuntime.Class(Diag_object_getClass(nsWindow)).Name)
+						.Append(" visible=").Append(Diag_bool_objc_msgSend(nsWindow, isVisible));
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			sb.Append(" appKitDiagFailed=").Append(e.GetType().Name).Append(':').Append(e.Message);
+		}
+
+		for (int i = 0; i < 3; i++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+		sb.Append(Environment.NewLine).Append("  aliveAfterExtraGC=").Append(references.Count(r => r.IsAlive));
 		return sb.ToString();
 	}
+
+	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+	static unsafe extern IntPtr Diag_IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
+
+	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+	[return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)]
+	static unsafe extern bool Diag_bool_objc_msgSend(IntPtr receiver, IntPtr selector);
+
+	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "object_getClass")]
+	static unsafe extern IntPtr Diag_object_getClass(IntPtr obj);
 #endif
 
 #if ANDROID
