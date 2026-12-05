@@ -465,27 +465,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task ReusedHandlerKeepsTheDeleteButtonEnabledWithRetainedFocus()
-		{
-			var searchBar = new SearchBarVisibilityStub { Text = "original" };
-			var replacement = new SearchBarVisibilityStub { Text = "replacement" };
-			await AttachAndRun(searchBar, async handler =>
+		public Task ReusedHandlerSynchronizesTheDeleteButtonWithNativeFocus() =>
+			InvokeOnMainThreadAsync(async () =>
 			{
+				var searchBar = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = new SearchBarHandler();
+				InitializeViewHandler(searchBar, handler);
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.IsLoaded);
-				var deleteButton = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
-				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
-				Assert.True(editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic));
-				await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
-				Assert.False(replacement.IsFocused);
+				var focusTarget = new Button { Content = "Move focus" };
+				var layout = new StackPanel { Children = { focusTarget, platform } };
+				await layout.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var deleteButton = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+					var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+					Assert.True(editor.Focus(FocusState.Programmatic));
+					await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled);
+					Assert.False(replacement.IsFocused);
 
-				handler.SetVirtualView(replacement);
+					handler.SetVirtualView(replacement);
 
-				Assert.NotEqual(Microsoft.UI.Xaml.FocusState.Unfocused, editor.FocusState);
-				Assert.True(replacement.IsFocused);
-				Assert.True(deleteButton.IsEnabled);
+					Assert.NotEqual(FocusState.Unfocused, editor.FocusState);
+					Assert.True(replacement.IsFocused);
+					Assert.True(deleteButton.IsEnabled);
+
+					Assert.True(focusTarget.Focus(FocusState.Programmatic));
+					await AssertEventually(() => editor.FocusState == FocusState.Unfocused &&
+						!replacement.IsFocused && !deleteButton.IsEnabled);
+					Assert.True(searchBar.IsFocused);
+
+					handler.SetVirtualView(searchBar);
+
+					Assert.NotEqual(FocusState.Unfocused, focusTarget.FocusState);
+					Assert.Equal(FocusState.Unfocused, editor.FocusState);
+					Assert.False(searchBar.IsFocused);
+					Assert.False(deleteButton.IsEnabled);
+				}, MauiContext);
 			});
-		}
 
 		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]

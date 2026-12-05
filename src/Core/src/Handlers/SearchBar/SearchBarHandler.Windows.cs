@@ -71,12 +71,11 @@ namespace Microsoft.Maui.Handlers
 			base.SetVirtualView(view);
 
 			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
-				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
-				!view.IsFocused &&
-				(retainedPlatformView is { FocusState: not FocusState.Unfocused } ||
-					retainedPlatformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused }))
+				ReferenceEquals(handler.PlatformView, retainedPlatformView))
 			{
-				RestoreRetainedFocus(handler, view, retainedPlatformView);
+				var isFocused = retainedPlatformView.FocusState != FocusState.Unfocused ||
+					retainedPlatformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused };
+				SynchronizeRetainedFocus(handler, view, retainedPlatformView, isFocused);
 			}
 		}
 

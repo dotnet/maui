@@ -402,7 +402,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task ReusedHandlerKeepsTheClearButtonVisibleWithRetainedFocus(bool material3)
+		public async Task ReusedHandlerSynchronizesTheClearButtonWithNativeFocus(bool material3)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -410,8 +410,13 @@ namespace Microsoft.Maui.DeviceTests
 				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
 				var handler = CreateSearchBarHandler(searchBar, material3);
 				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
+				layout.AddView(Assert.IsAssignableFrom<View>(handler.PlatformView),
+					new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
 
-				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				await layout.AttachAndRun(async () =>
 				{
 					Assert.True(editor.RequestFocus());
 					await AssertEventually(() => searchBar.IsFocused && IsClearButtonVisible(handler));
@@ -422,6 +427,17 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(editor.HasFocus);
 					Assert.True(replacement.IsFocused);
 					Assert.True(IsClearButtonVisible(handler));
+
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !editor.HasFocus && !replacement.IsFocused && !IsClearButtonVisible(handler));
+					Assert.True(searchBar.IsFocused);
+
+					handler.SetVirtualView(searchBar);
+
+					Assert.True(focusTarget.HasFocus);
+					Assert.False(editor.HasFocus);
+					Assert.False(searchBar.IsFocused);
+					Assert.False(IsClearButtonVisible(handler));
 				});
 			});
 		}

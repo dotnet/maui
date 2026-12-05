@@ -24,26 +24,20 @@ namespace Microsoft.Maui.Handlers
 
 			base.SetVirtualView(view);
 
-			// Raising Focused can disconnect the handler. Wait until bulk mapping has completed.
+			// Focus callbacks can disconnect the handler. Wait until bulk mapping has completed.
 			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
 				ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
-				!view.IsFocused && QueryEditor is { IsFirstResponder: true })
+				QueryEditor is UITextField editor)
 			{
-				RestoreRetainedFocus(handler, view, retainedPlatformView);
+				SynchronizeRetainedFocus(handler, view, retainedPlatformView, editor.IsFirstResponder);
 			}
 		}
 
-		protected override MauiSearchBar CreatePlatformView()
-		{
-			var searchBar = new MauiSearchBar() { BarStyle = UIBarStyle.Default };
-
-			_editor = searchBar.GetSearchTextField();
-
-			return searchBar;
-		}
+		protected override MauiSearchBar CreatePlatformView() => new() { BarStyle = UIBarStyle.Default };
 
 		protected override void ConnectHandler(MauiSearchBar platformView)
 		{
+			_editor = platformView.GetSearchTextField();
 			_proxy.Connect(this, platformView);
 
 			base.ConnectHandler(platformView);
@@ -56,6 +50,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			platformView.SelectionAttachmentVersion++;
 			_proxy.Disconnect(platformView, _editor);
+			_editor = null;
 
 			base.DisconnectHandler(platformView);
 		}

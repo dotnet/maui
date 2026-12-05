@@ -361,8 +361,62 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(editor.ResignFirstResponder());
 				Assert.False(replacement.IsFocused);
 				Assert.False(handler.PlatformView.ShowsCancelButton);
+				Assert.True(original.IsFocused);
+
+				handler.SetVirtualView(original);
+
+				Assert.False(editor.IsFirstResponder);
+				Assert.False(original.IsFocused);
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+#if MACCATALYST
+				Assert.False(handler.PlatformView.GetClearButton() is { Hidden: false });
+#endif
 			});
 		}
+
+		[Fact]
+		public Task ReusedHandlerSynchronizesFocusForFactorySearchBar() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = original.Text };
+				var handler = new SearchBarHandler();
+				using var platformView = new MauiSearchBar();
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => platformView;
+					InitializeViewHandler(original, handler);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+				}
+
+				var editor = Assert.IsAssignableFrom<UITextField>(platformView.GetSearchTextField());
+				await platformView.AttachAndRun(() =>
+				{
+					Assert.True(editor.BecomeFirstResponder());
+					Assert.True(original.IsFocused);
+					Assert.False(replacement.IsFocused);
+
+					handler.SetVirtualView(replacement);
+
+					Assert.True(editor.IsFirstResponder);
+					Assert.True(replacement.IsFocused);
+					Assert.True(platformView.ShowsCancelButton);
+
+					Assert.True(editor.ResignFirstResponder());
+					Assert.False(replacement.IsFocused);
+					Assert.True(original.IsFocused);
+
+					handler.SetVirtualView(original);
+
+					Assert.False(editor.IsFirstResponder);
+					Assert.False(original.IsFocused);
+					Assert.False(platformView.ShowsCancelButton);
+				});
+			});
 
 		[Theory]
 		[InlineData(false)]
