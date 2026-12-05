@@ -1685,13 +1685,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.OneWay, BindingMode.OneTime)]
 		[InlineData(BindingMode.OneTime, BindingMode.OneWay)]
 		[InlineData(BindingMode.OneTime, BindingMode.OneTime)]
-		public void ChangingBindingContextWithTwoInputOnlySelectionsUpdatesIndexBeforeTitle(BindingMode itemMode, BindingMode indexMode)
+		[InlineData(BindingMode.OneWay, BindingMode.OneWay, true)]
+		public void ChangingBindingContextWithTwoInputOnlySelectionsUpdatesIndexBeforeTitle(BindingMode itemMode, BindingMode indexMode,
+			bool bindSharedItems = false)
 		{
-			var picker = new Picker { Items = { "A", "B" } };
+			var items = new[] { "A", "B" };
+			var picker = new Picker();
+			if (bindSharedItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			else
+				foreach (var item in items)
+					picker.Items.Add(item);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
-			picker.BindingContext = new PickerSelectionContext(null, "A", 0) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(items, "A", 0) { Caption = "First" };
 
 			var notifications = new List<(string Property, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
@@ -1701,7 +1709,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
 			};
 
-			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(items, "B", 1) { Caption = "Second" };
 
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}

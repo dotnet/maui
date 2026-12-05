@@ -280,6 +280,7 @@ namespace Microsoft.Maui.Controls
 		bool _itemBindingApplied;
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
+		bool _itemsSourceReappliedUnchanged;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately, BindingBase DeferredWriteBinding)? _indexRequest;
 
@@ -290,6 +291,12 @@ namespace Microsoft.Maui.Controls
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
+			if (property == ItemsSourceProperty)
+			{
+				_itemsSourceReappliedUnchanged = (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
+					GetContext(property)?.Bindings.GetSpecificity() == specificity && ReferenceEquals(value, ItemsSource);
+			}
+
 			if (property == SelectedItemProperty && (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
 				GetContext(property)?.Bindings.GetSpecificity() == specificity)
 			{
@@ -337,7 +344,9 @@ namespace Microsoft.Maui.Controls
 			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
 
 		bool CanApplyInputOnlySelectionInOrder =>
-			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding) &&
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
+			 (_itemsSourceReappliedUnchanged && !_itemsChangedWhileApplyingBindingContext &&
+			  _indexRequest is not { AppliedImmediately: false })) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
@@ -705,6 +714,7 @@ namespace Microsoft.Maui.Controls
 			_itemBindingApplied = false;
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
+			_itemsSourceReappliedUnchanged = false;
 			_indexRequest = null;
 
 			// Every binding points at the new context now: select what the new context selects, in its items
