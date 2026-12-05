@@ -21,7 +21,8 @@ public class Issue40498 : _IssuesUITest
 		App.WaitForMoreButton();
 		App.TapMoreButton();
 		App.WaitForElement("Info");
-		VerifyScreenshot();
+		// The iOS 26 overflow menu popover lands at slightly different x offsets between runs (0.79%-1.26% diffs).
+		VerifyScreenshot(tolerance: 2.0, retryTimeout: TimeSpan.FromSeconds(2));
 	}
 }
 #endif
