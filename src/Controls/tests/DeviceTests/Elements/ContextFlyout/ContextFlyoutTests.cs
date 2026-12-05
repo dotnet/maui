@@ -51,24 +51,58 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 		[Fact(DisplayName = "A compatibility renderer with a context flyout only packages its child views")]
 		public async Task CompatibilityRendererWithContextFlyoutIsCreated()
 		{
-			SetupBuilder(handlers => handlers.AddHandler<ContextFlyoutRendererTarget, ContextFlyoutTargetRenderer>());
-			var view = new ContextFlyoutRendererTarget { WidthRequest = 150, HeightRequest = 50 };
-			FlyoutBase.SetContextFlyout(view, new MenuFlyout { new MenuFlyoutItem { Text = "Item" } });
-
-			// The flyout is a logical child of the view, but it isn't a view
-			await CreateHandlerAndAddToWindow<ContextFlyoutTargetRenderer>(view, renderer =>
+			SetupBuilder(handlers =>
 			{
-				Assert.Same(view, renderer.Element);
+				handlers.AddHandler<AutoPackageTarget, AutoPackageRenderer>();
+				handlers.AddHandler<VisualFlyout, LabelHandler>();
+			});
+			var child = new Label { Text = "Ordinary child" };
+			var flyout = new VisualFlyout();
+			var view = new AutoPackageTarget(flyout) { WidthRequest = 150, HeightRequest = 50 };
+			view.AddLogicalChild(child);
+			view.AddLogicalChild(flyout);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var renderer = Assert.IsType<AutoPackageRenderer>(CreateHandler(view));
+				Assert.NotNull(child.Handler);
+				Assert.Null(flyout.Handler);
 #if ANDROID
-				Assert.Equal(0, renderer.ChildCount);
+				Assert.Equal(1, renderer.ChildCount);
+				Assert.Same(child.Handler.PlatformView, renderer.GetChildAt(0));
+#elif WINDOWS
+				Assert.Same(child.Handler.PlatformView, Assert.Single(renderer.CachedChildren));
 #else
-				Assert.Empty(renderer.Subviews);
+				Assert.Same(child.Handler.PlatformView, Assert.Single(renderer.Subviews));
 #endif
 			});
+		}
+
+		// A standard MenuFlyout isn't an IView and never reaches the renderer's conversion.
+		class VisualFlyout : Label, IFlyout
+		{
+		}
+
+		class AutoPackageTarget(VisualFlyout flyout) : View, IContextFlyoutElement
+		{
+			IFlyout IContextFlyoutElement.ContextFlyout => flyout;
+		}
+
+#if WINDOWS
+		class AutoPackageRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<AutoPackageTarget, Microsoft.UI.Xaml.FrameworkElement>
+#else
+		class AutoPackageRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<AutoPackageTarget>
+#endif
+		{
+#if ANDROID
+			public AutoPackageRenderer(global::Android.Content.Context context) : base(context)
+			{
+			}
+#endif
 		}
 #endif
 
