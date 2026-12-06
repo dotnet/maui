@@ -63,6 +63,20 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => tabbedPage.CurrentPage == overflow);
 				Assert.Equal(1, navigatedTo);
+
+				if (overflow is NavigationPage navigationPage)
+				{
+					var detail = new ContentPage { Title = "Detail" };
+					var detailNavigatedTo = 0;
+					detail.NavigatedTo += (_, _) => detailNavigatedTo++;
+
+					await navigationPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(10));
+
+					Assert.Same(detail, navigationPage.CurrentPage);
+					Assert.Same(navigationPage, tabbedPage.CurrentPage);
+					Assert.Equal(1, detailNavigatedTo);
+					Assert.Equal(1, navigatedTo);
+				}
 			});
 		}
 
