@@ -91,7 +91,7 @@ namespace Microsoft.Maui.Platform
 			readonly WeakReference<TextView> _textView;
 			readonly ActionMode.ICallback? _inner;
 
-			Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>? _items;
+			Dictionary<int, (int GroupId, HashSet<int>? EarlierGroups, WeakReference<IMenuElement> Element)>? _items;
 			ConditionalWeakTable<AMenuItem, WeakReference<IMenuElement>>? _issuedItems;
 
 			// The items this callback added to the toolbar itself (sub menus go with their item). They're removed by
@@ -122,7 +122,8 @@ namespace Microsoft.Maui.Platform
 
 			public bool OnActionItemClicked(ActionMode? mode, AMenuItem? item)
 			{
-				if (item is not null && _items is not null && _items.TryGetValue(item.ItemId, out var owned) && item.GroupId == owned.Item.GroupId)
+				if (item is not null && _items is not null && _items.TryGetValue(item.ItemId, out var owned) &&
+					(item.GroupId == owned.GroupId || owned.EarlierGroups?.Contains(item.GroupId) == true))
 				{
 					if (owned.Element.TryGetTarget(out var element) && element.IsEnabled)
 						element.Clicked();
@@ -183,7 +184,7 @@ namespace Microsoft.Maui.Platform
 					}
 				}
 
-				var items = new Dictionary<int, (AMenuItem Item, WeakReference<IMenuElement> Element)>();
+				var items = new Dictionary<int, (int GroupId, HashSet<int>? EarlierGroups, WeakReference<IMenuElement> Element)>();
 				var flyouts = ContextFlyoutManager.CollectFlyouts(textView);
 
 				// Keep the IDs of surviving actions so clicks queued by the floating toolbar still reach them.
@@ -205,7 +206,18 @@ namespace Microsoft.Maui.Platform
 				var writer = new ContextFlyoutManager.MenuWriter((menuItem, element) =>
 				{
 					var target = new WeakReference<IMenuElement>(element);
-					items[menuItem.ItemId] = (menuItem, target);
+					var itemId = menuItem.ItemId;
+					var groupId = menuItem.GroupId;
+					HashSet<int>? earlierGroups = null;
+					if (_items?.TryGetValue(itemId, out var previous) == true)
+					{
+						// An issued ID is reused only for its original action, and never when the app claims it.
+						earlierGroups = previous.EarlierGroups;
+						if (previous.GroupId != groupId)
+							(earlierGroups ??= new()).Add(previous.GroupId);
+					}
+
+					items[itemId] = (groupId, earlierGroups, target);
 					(_issuedItems ??= new()).Add(menuItem, target);
 				})
 				{

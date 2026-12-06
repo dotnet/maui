@@ -734,8 +734,10 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
-		[Fact]
-		public async Task QueuedTextToolbarActionActivatesItsOriginalItem()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedTextToolbarActionActivatesItsOriginalItem(bool changeGroup)
 		{
 			SetupBuilder();
 			var entry = new Entry { Text = "Text" };
@@ -756,10 +758,16 @@ namespace Microsoft.Maui.DeviceTests
 				var queued = queuedToolbar.Menu.Add(original.GroupId, original.ItemId, 0, "Action")!;
 				Assert.NotSame(original, queued);
 
+				if (changeGroup)
+					flyout.Insert(0, new MenuFlyoutSeparator());
+
 				Assert.True(callback.OnPrepareActionMode(null, toolbar.Menu));
 				var current = FindItem(toolbar.Menu, "Action");
 				Assert.Equal(queued.ItemId, current.ItemId);
-				Assert.Equal(queued.GroupId, current.GroupId);
+				if (changeGroup)
+					Assert.NotEqual(queued.GroupId, current.GroupId);
+				else
+					Assert.Equal(queued.GroupId, current.GroupId);
 
 				Assert.True(callback.OnActionItemClicked(null, queued));
 				Assert.Equal(1, clicks);
