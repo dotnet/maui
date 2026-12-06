@@ -479,6 +479,89 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(StackOrientation.Vertical)]
 		[InlineData(StackOrientation.Horizontal)]
+		public async Task AutomaticStackClipPreservesTranslationOnOtherAxis(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var overflowing = new Grid
+			{
+				WidthRequest = vertical ? 120 : 40,
+				HeightRequest = vertical ? 40 : 120,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var translated = new Grid
+			{
+				WidthRequest = 20,
+				HeightRequest = 20,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				TranslationX = vertical ? 0 : 40,
+				TranslationY = vertical ? 40 : 0
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				WidthRequest = vertical ? 80 : -1,
+				HeightRequest = vertical ? -1 : 80,
+				Children = { overflowing, translated }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 80 : 60, vertical ? 60 : 80);
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+
+				var frame = translated.Frame;
+				Assert.Equal(60d, vertical ? frame.Bottom : frame.Right);
+				var nativeChild = Assert.IsType<LayoutPanel>(translated.Handler!.PlatformView);
+				double NativeStart()
+				{
+					var origin = nativeChild.TransformToVisual(panel).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+					return vertical ? origin.Y : origin.X;
+				}
+
+				Assert.Equal(80d, NativeStart());
+				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
+				Assert.Equal(vertical
+					? new global::Windows.Foundation.Rect(0, 0, 80, 100)
+					: new global::Windows.Foundation.Rect(0, 0, 100, 80), clip.Rect);
+
+				if (vertical)
+					translated.TranslationY = -60;
+				else
+					translated.TranslationX = -60;
+
+				Assert.Equal(frame, translated.Frame);
+				Assert.Equal(-20d, NativeStart());
+				Assert.Equal(vertical
+					? new global::Windows.Foundation.Rect(0, -20, 80, 80)
+					: new global::Windows.Foundation.Rect(-20, 0, 80, 80), clip.Rect);
+
+				translated.TranslationX = 0;
+				translated.TranslationY = 0;
+				Assert.Equal(40d, NativeStart());
+				Assert.Equal(slot, clip.Rect);
+
+				stack.IsClippedToBounds = true;
+				panel.Arrange(slot);
+				if (vertical)
+					translated.TranslationY = 40;
+				else
+					translated.TranslationX = 40;
+
+				Assert.Equal(80d, NativeStart());
+				Assert.Equal(slot, Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip).Rect);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
 		public async Task ExplicitlySizedStackDoesNotClipNegativeMarginOverlap(StackOrientation orientation)
 		{
 			SetupLayoutBuilder();

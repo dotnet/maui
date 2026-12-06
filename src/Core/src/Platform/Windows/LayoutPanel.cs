@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using Microsoft.Maui.Primitives;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -15,6 +16,8 @@ namespace Microsoft.Maui.Platform
 		const int BackgroundLayerZIndex = int.MinValue;
 		Canvas? _backgroundLayer;
 		RectangleGeometry? _boundsClip;
+		WSize? _singleAxisClipSize;
+		bool _clipWidth;
 		public bool ClipsToBounds { get; set; }
 
 		// Creates a MauiLayoutAutomationPeer so a Layout's AutomationId is visible to UI Automation
@@ -30,6 +33,7 @@ namespace Microsoft.Maui.Platform
 		// apply to ViewHandlerExtensions.LayoutVirtualView
 		protected override WSize ArrangeOverride(WSize finalSize)
 		{
+			_singleAxisClipSize = null;
 			var actual = base.ArrangeOverride(finalSize);
 
 			if (_backgroundLayer is not null)
@@ -40,41 +44,67 @@ namespace Microsoft.Maui.Platform
 
 			// Border shape clipping is applied to ContentPanel's stationary clip host.
 			// This rectangular clip handles explicit clipping and constrained stack overflow.
-			WRect? clipBounds = ClipsToBounds
-				? new WRect(0, 0, finalSize.Width, finalSize.Height)
-				: GetConstrainedStackClip(finalSize);
-			if (clipBounds is { } bounds)
+			if (ClipsToBounds)
 			{
-				_boundsClip ??= new RectangleGeometry();
-				_boundsClip.Rect = bounds;
-				Clip = _boundsClip;
+				SetBoundsClip(new WRect(0, 0, finalSize.Width, finalSize.Height));
 			}
 			else
 			{
-				Clip = null;
+				var (clipWidth, clipHeight) = GetConstrainedStackClipAxes(finalSize);
+				if (clipWidth != clipHeight)
+				{
+					_singleAxisClipSize = finalSize;
+					_clipWidth = clipWidth;
+					UpdateConstrainedStackClip();
+				}
+				else
+				{
+					SetBoundsClip(clipWidth ? new WRect(0, 0, finalSize.Width, finalSize.Height) : null);
+				}
 			}
 
 			return actual;
 		}
 
-		WRect? GetConstrainedStackClip(WSize finalSize)
+		void SetBoundsClip(WRect? clipBounds)
+		{
+			if (clipBounds is { } bounds)
+			{
+				_boundsClip ??= new RectangleGeometry();
+				if (!_boundsClip.Rect.Equals(bounds))
+				{
+					_boundsClip.Rect = bounds;
+				}
+
+				if (Clip != _boundsClip)
+				{
+					Clip = _boundsClip;
+				}
+			}
+			else if (Clip is not null)
+			{
+				Clip = null;
+			}
+		}
+
+		(bool Width, bool Height) GetConstrainedStackClipAxes(WSize finalSize)
 		{
 			// A custom stack or manager may arrange children differently.
 			if (CrossPlatformLayout is not IStackLayout stack || stack is not IStackLayoutOrientation orientation)
 			{
-				return null;
+				return default;
 			}
 
 			bool constrainWidth = Dimension.IsExplicitSet(stack.Width);
 			bool constrainHeight = Dimension.IsExplicitSet(stack.Height);
 			if (!constrainWidth && !constrainHeight)
 			{
-				return null;
+				return default;
 			}
 
 			if (orientation.IsHorizontal is not bool horizontal)
 			{
-				return null;
+				return default;
 			}
 
 			bool usesStandardSlots = orientation.UsesStandardSlots;
@@ -90,7 +120,7 @@ namespace Microsoft.Maui.Platform
 
 			if (!constrainWidth && !constrainHeight)
 			{
-				return null;
+				return default;
 			}
 
 			var padding = stack.Padding;
@@ -101,7 +131,6 @@ namespace Microsoft.Maui.Platform
 			bool trackStackSlots = usesStandardSlots && (horizontal ? constrainWidth : constrainHeight);
 			double slotStart = horizontal ? padding.Left : padding.Top;
 			bool clipWidth = false, clipHeight = false;
-			double minX = 0, minY = 0, maxX = finalSize.Width, maxY = finalSize.Height;
 
 			for (int i = 0; i < stack.Count; i++)
 			{
@@ -133,20 +162,7 @@ namespace Microsoft.Maui.Platform
 
 					if (clipWidth && clipHeight)
 					{
-						return new WRect(0, 0, finalSize.Width, finalSize.Height);
-					}
-
-					// A clip on one axis must still contain overlap on the other axis.
-					if (!clipWidth)
-					{
-						minX = Math.Min(minX, frame.Left);
-						maxX = Math.Max(maxX, frame.Right);
-					}
-
-					if (!clipHeight)
-					{
-						minY = Math.Min(minY, frame.Top);
-						maxY = Math.Max(maxY, frame.Bottom);
+						return (true, true);
 					}
 				}
 
@@ -165,17 +181,54 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			if (clipWidth)
+			return (clipWidth, clipHeight);
+		}
+
+		internal void UpdateConstrainedStackClip()
+		{
+			if (_singleAxisClipSize is not { } finalSize || ClipsToBounds || CrossPlatformLayout is not IStackLayout stack)
 			{
-				return new WRect(0, minY, finalSize.Width, maxY - minY);
+				return;
 			}
 
-			if (clipHeight)
+			double min = 0;
+			double max = _clipWidth ? finalSize.Height : finalSize.Width;
+			for (int i = 0; i < stack.Count; i++)
 			{
-				return new WRect(minX, 0, maxX - minX, finalSize.Height);
+				var child = stack[i];
+				if (child.Visibility != Maui.Visibility.Visible)
+				{
+					continue;
+				}
+
+				var frame = child.Frame;
+				min = Math.Min(min, _clipWidth ? frame.Top : frame.Left);
+				max = Math.Max(max, _clipWidth ? frame.Bottom : frame.Right);
 			}
 
-			return null;
+			var children = CachedChildren;
+			for (int i = 0; i < children.Count; i++)
+			{
+				if (children[i] is not FrameworkElement child || child.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
+					(child.RenderTransform is null && child.Projection is null))
+				{
+					continue;
+				}
+
+				var bounds = child.TransformToVisual(this).TransformBounds(
+					new WRect(0, 0, child.ActualWidth, child.ActualHeight));
+				double start = _clipWidth ? bounds.Top : bounds.Left;
+				double end = _clipWidth ? bounds.Bottom : bounds.Right;
+				if (double.IsFinite(start) && double.IsFinite(end))
+				{
+					min = Math.Min(min, start);
+					max = Math.Max(max, end);
+				}
+			}
+
+			SetBoundsClip(_clipWidth
+				? new WRect(0, min, finalSize.Width, max - min)
+				: new WRect(min, 0, max - min, finalSize.Height));
 		}
 
 		static bool StackContentFitsWithOverlap(IStackLayout stack, bool horizontal, double available)
