@@ -280,14 +280,24 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	void OnFocusedChange(object? sender, FocusChangeEventArgs e)
 	{
-		if (VirtualView is null || PlatformView is null)
-		{
+		IElementHandler handler = this;
+		if (PlatformViewWithoutUpdateBarrier is not MauiMaterialTextInputLayout layout ||
+			layout.EditText is not { } editText || !ReferenceEquals(editText, sender) ||
+			handler.VirtualView is not IEntry entry ||
+			!ReferenceEquals(handler.PlatformView, layout) ||
+			!ReferenceEquals(layout.EditText, editText) ||
+			!ReferenceEquals(handler.VirtualView, entry))
 			return;
-		}
 
-		VirtualView.IsFocused = e.HasFocus;
-		MapClearButtonVisibility(this, VirtualView);
-		PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
+		entry.IsFocused = e.HasFocus;
+		if (!ReferenceEquals(handler.PlatformView, layout) || !ReferenceEquals(layout.EditText, editText) ||
+			!ReferenceEquals(handler.VirtualView, entry))
+			return;
+
+		MapClearButtonVisibility(this, entry);
+		if (ReferenceEquals(PlatformViewWithoutUpdateBarrier, layout) && ReferenceEquals(layout.EditText, editText) &&
+			ReferenceEquals(handler.VirtualView, entry))
+			layout.HideSoftInputIfReadOnly(entry, e.HasFocus);
 	}
 
 	void OnEditorAction(object? sender, EditorActionEventArgs e)

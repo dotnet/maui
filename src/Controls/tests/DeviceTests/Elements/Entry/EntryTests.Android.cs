@@ -73,6 +73,45 @@ namespace Microsoft.Maui.DeviceTests
 				: GetPlatformControl(CreateHandler<EntryHandler>(entry));
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task FocusCallbackStopsWhenPendingMappingDisconnectsEntry(bool material3)
+		{
+			var entry = new BatchingEntry
+			{
+				Text = "original",
+				ClearButtonVisibility = ClearButtonVisibility.WhileEditing,
+				TestMapper = new()
+				{
+					[nameof(Entry.Opacity)] = (handler, view) =>
+					{
+						if (view.Opacity == 0.5)
+							handler.DisconnectHandler();
+					}
+				}
+			};
+
+			return material3
+				? AttachAndRun<EntryHandler2>(entry, handler =>
+					ClearFocusAsync(Assert.IsAssignableFrom<AppCompatEditText>(handler.PlatformView.EditText)))
+				: AttachAndRun<EntryHandler>(entry, handler => ClearFocusAsync(handler.PlatformView));
+
+			async Task ClearFocusAsync(AppCompatEditText nativeEntry)
+			{
+				nativeEntry.RequestFocus();
+				await nativeEntry.WaitForFocused();
+				Assert.True(entry.IsFocused);
+
+				entry.BatchBegin();
+				entry.Opacity = 0.5;
+				Assert.NotNull(entry.Handler);
+				nativeEntry.ClearFocus();
+				Assert.Null(entry.Handler);
+				entry.BatchCommit();
+			}
+		}
+
+		[Theory]
 		[InlineData(false, "old", 3, 12, "abcdef")]
 		[InlineData(true, "old", 3, 12, "abcdef")]
 		[InlineData(false, "original", 20, 3, "new")]

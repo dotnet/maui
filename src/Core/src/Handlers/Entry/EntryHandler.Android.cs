@@ -169,15 +169,22 @@ namespace Microsoft.Maui.Handlers
 
 		void OnFocusedChange(object? sender, FocusChangeEventArgs e)
 		{
-			if (VirtualView == null)
-			{
+			IElementHandler handler = this;
+			if (sender is not MauiAppCompatEditText editText ||
+				!ReferenceEquals(PlatformViewWithoutUpdateBarrier, editText) ||
+				handler.VirtualView is not IEntry entry ||
+				!ReferenceEquals(handler.PlatformView, editText) ||
+				!ReferenceEquals(handler.VirtualView, entry))
 				return;
-			}
 
 			// Synced before the rest of the focus handling, as handlers and listeners expect
-			VirtualView.IsFocused = e.HasFocus;
-			MapClearButtonVisibility(this, VirtualView);
-			PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
+			entry.IsFocused = e.HasFocus;
+			if (!ReferenceEquals(handler.PlatformView, editText) || !ReferenceEquals(handler.VirtualView, entry))
+				return;
+
+			MapClearButtonVisibility(this, entry);
+			if (ReferenceEquals(PlatformViewWithoutUpdateBarrier, editText) && ReferenceEquals(handler.VirtualView, entry))
+				editText.HideSoftInputIfReadOnly(entry, e.HasFocus);
 		}
 
 		// Check whether the touched position inbounds with clear button.
