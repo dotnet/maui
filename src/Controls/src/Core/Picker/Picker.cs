@@ -443,7 +443,7 @@ namespace Microsoft.Maui.Controls
 		// The incoming TwoWay item can update an input-only index on the current inline list.
 		bool CanApplyTwoWayItemBeforeIndex =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
-			Handler is null && ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			IsInputOnlySelectionBinding(SelectedIndexProperty);
 

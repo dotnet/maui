@@ -1755,7 +1755,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void ChangingBindingContextWithTwoWayItemAndInputOnlyIndexPreservesSelectionOrder(bool bindIndexFirst)
+		[InlineData(false, true)]
+		public void ChangingBindingContextWithTwoWayItemAndInputOnlyIndexPreservesSelectionOrder(bool bindIndexFirst, bool attachHandler = false)
 		{
 			var picker = new Picker();
 			if (bindIndexFirst)
@@ -1768,6 +1769,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.Items.Add("B");
 			var previous = new PickerSelectionContext(null, "A", 0) { Caption = "First" };
 			picker.BindingContext = previous;
+			if (attachHandler)
+				AttachPickerReloadHandler(picker);
 
 			var notifications = new List<(string Property, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
