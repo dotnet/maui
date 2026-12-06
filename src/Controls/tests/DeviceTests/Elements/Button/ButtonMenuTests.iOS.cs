@@ -1,5 +1,8 @@
+using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using UIKit;
@@ -48,6 +51,63 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(UIMenuElementAttributes.Disabled, disabled.Attributes);
 					});
 			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AppleMenuSnapshotIsCollectedAfterTeardown(bool imageButton)
+		{
+			var references = await InvokeOnMainThreadAsync(() => CreateAndDetachAppleMenuSnapshot(imageButton));
+			await AssertionExtensions.WaitForGC(references);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		WeakReference[] CreateAndDetachAppleMenuSnapshot(bool imageButton)
+		{
+			using var pool = new NSAutoreleasePool();
+			View button = imageButton ? new ImageButton() : new Button();
+			var menu = new MenuFlyout { new MenuFlyoutItem { Text = "Open" } };
+			FlyoutBase.SetMenu(button, menu);
+			IViewHandler handler = imageButton
+				? CreateHandler<ImageButtonHandler>(button)
+				: CreateHandler<ButtonHandler>(button);
+			var native = Assert.IsAssignableFrom<UIButton>(handler.PlatformView);
+			WeakReference[] references;
+			try
+			{
+				// The callback target stays alive as long as the native action retains its block,
+				// even if the managed wrapper for the action is collected first.
+				var callbackTarget = new object();
+				var elements = ButtonMenu.CreateElements(menu, MauiContext, true, _ => GC.KeepAlive(callbackTarget));
+				var section = Assert.IsType<UIMenu>(Assert.Single(elements));
+				var action = Assert.IsType<UIAction>(Assert.Single(section.Children));
+				var snapshot = UIMenu.Create(children: elements);
+				native.Menu = snapshot;
+				Assert.NotNull(native.Menu);
+
+				references =
+				[
+					new WeakReference(snapshot),
+					new WeakReference(section),
+					new WeakReference(action),
+					new WeakReference(callbackTarget),
+				];
+			}
+			finally
+			{
+				try
+				{
+					button.ClearValue(FlyoutBase.MenuProperty);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			}
+
+			Assert.Null(native.Menu);
+			return references;
+		}
 
 		[Theory]
 		[InlineData(false)]
