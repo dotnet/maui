@@ -455,7 +455,8 @@ namespace Microsoft.Maui.Handlers
 			if (_emptySelectionClearButton is not null && platformView.RightView == _emptySelectionClearButton)
 			{
 				platformView.RightView = _originalRightView;
-				platformView.RightViewMode = _originalRightViewMode;
+				if (platformView.RightViewMode == UITextFieldViewMode.Always)
+					platformView.RightViewMode = _originalRightViewMode;
 			}
 			_originalRightView = null;
 		}

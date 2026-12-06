@@ -472,8 +472,10 @@ namespace Microsoft.Maui.DeviceTests
 				picker.PresentationMode = PickerPresentationMode.Default;
 				picker.SelectedIndex = 0;
 				AssertClearTarget();
+				native.RightViewMode = UITextFieldViewMode.Never;
 				picker.IsClearButtonVisible = false;
 				Assert.Same(originalRightView, native.RightView);
+				Assert.Equal(UITextFieldViewMode.Never, native.RightViewMode);
 				native.RightView = null;
 				return Task.CompletedTask;
 
