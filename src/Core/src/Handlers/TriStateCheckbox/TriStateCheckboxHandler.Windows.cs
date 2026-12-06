@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapForeground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			handler.PlatformView?.UpdateCheckBoxForeground(checkbox.Foreground, CheckBoxExtensions.TriStateTintColorResourceKeys);
+			handler.PlatformView?.UpdateTriStateCheckBoxForeground(checkbox.Foreground);
 		}
 
 		void OnCheckedStateChanged(object sender, RoutedEventArgs e)

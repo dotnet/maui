@@ -256,6 +256,57 @@ namespace Microsoft.Maui.DeviceTests
 			((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)peer).Toggle();
 #endif
 		}
+
+#if WINDOWS
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearingTintRestoresNativeResourcesAndKeepsAppReplacements(bool retint) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string fill = "CheckBoxCheckBackgroundFillIndeterminate";
+				const string pressedFill = "CheckBoxCheckBackgroundFillIndeterminatePressed";
+				const string disabledFill = "CheckBoxCheckBackgroundFillIndeterminateDisabled";
+				var original = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+				var replacement = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Green);
+				var native = new NativeCheckBox();
+				native.Resources[fill] = original;
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				var checkbox = new TriStateCheckbox();
+				TriStateCheckboxHandler handler;
+				try
+				{
+					handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				try
+				{
+					Assert.Same(original, native.Resources[fill]);
+					checkbox.Color = Graphics.Colors.Blue;
+					Assert.NotSame(original, native.Resources[fill]);
+					Assert.True(native.Resources.ContainsKey(pressedFill));
+					native.Resources[pressedFill] = replacement;
+					if (retint)
+					{
+						checkbox.Color = Graphics.Colors.Yellow;
+						Assert.NotSame(replacement, native.Resources[pressedFill]);
+					}
+					checkbox.Color = null;
+					Assert.Same(original, native.Resources[fill]);
+					Assert.Same(replacement, native.Resources[pressedFill]);
+					Assert.False(native.Resources.ContainsKey(disabledFill));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+#endif
 	}
 }
 #endif
