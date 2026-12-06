@@ -13,6 +13,7 @@ using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
+using AView = Android.Views.View;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
@@ -247,7 +248,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				await recyclerView.WaitForLayoutOrNonZeroSize();
 
-				Android.Views.View CenteredCell() => recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f);
+				AView CenteredCell() => recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f);
 				bool Shows(string value)
 				{
 					var label = (CenteredCell() as ItemContentView)?.View as Label;

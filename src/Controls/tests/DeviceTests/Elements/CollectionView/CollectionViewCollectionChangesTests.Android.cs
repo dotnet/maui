@@ -1009,7 +1009,7 @@ namespace Microsoft.Maui.DeviceTests
 					groups.RemoveRange(groups.Count, 0);
 					Layout(handler.PlatformView);
 					Assert.Empty(observer.Events);
-					Assert.Equal(groups.Count, source.GroupCount);
+					Assert.Equal(groups.Count, Assert.IsType<ObservableGroupedSource>(source).GroupCount);
 					AssertItems(source, hasGroup ? new[] { "a" } : Array.Empty<string>());
 				}
 				finally
