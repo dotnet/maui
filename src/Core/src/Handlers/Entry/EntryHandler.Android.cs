@@ -235,14 +235,24 @@ namespace Microsoft.Maui.Handlers
 
 		private void OnSelectionChanged(object? sender, EventArgs e)
 		{
-			var cursorPosition = PlatformView.GetCursorPosition();
-			var selectedTextLength = PlatformView.GetSelectedTextLength();
+			IElementHandler handler = this;
+			if (sender is not MauiAppCompatEditText editText || handler.VirtualView is not IEntry entry)
+				return;
 
-			if (VirtualView.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
-				VirtualView.CursorPosition = cursorPosition;
+			// The untyped getter flushes pending mappings, which may detach this input.
+			var attachedView = handler.PlatformView;
+			if (!ReferenceEquals(attachedView, editText) || !ReferenceEquals(handler.VirtualView, entry))
+				return;
 
-			if (VirtualView.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
-				VirtualView.SelectionLength = selectedTextLength;
+			var cursorPosition = editText.GetCursorPosition();
+			var selectedTextLength = editText.GetSelectedTextLength();
+
+			if (entry.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
+				entry.CursorPosition = cursorPosition;
+
+			if (ReferenceEquals(handler.VirtualView, entry) &&
+				entry.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
+				entry.SelectionLength = selectedTextLength;
 		}
 
 		internal void ShowClearButton()

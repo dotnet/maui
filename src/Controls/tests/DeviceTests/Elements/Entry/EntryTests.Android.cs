@@ -36,6 +36,43 @@ namespace Microsoft.Maui.DeviceTests
 			handler.PlatformView;
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SelectionCallbackStopsWhenPendingMappingDisconnectsEntry(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry
+				{
+					Text = "original",
+					TestMapper = new()
+					{
+						[nameof(Entry.Opacity)] = (handler, view) =>
+						{
+							if (view.Opacity == 0.5)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var nativeEntry = CreateBatchingEntryControl(entry, material3);
+				nativeEntry.SetSelection(0);
+				Assert.Equal(0, entry.CursorPosition);
+
+				entry.BatchBegin();
+				entry.Opacity = 0.5;
+				Assert.NotNull(entry.Handler);
+				nativeEntry.SetSelection(1);
+				Assert.Null(entry.Handler);
+				entry.BatchCommit();
+
+				Assert.Equal(0, entry.CursorPosition);
+			});
+
+		AppCompatEditText CreateBatchingEntryControl(BatchingEntry entry, bool material3) =>
+			material3
+				? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
+				: GetPlatformControl(CreateHandler<EntryHandler>(entry));
+
+		[Theory]
 		[InlineData(false, "old", 3, 12, "abcdef")]
 		[InlineData(true, "old", 3, 12, "abcdef")]
 		[InlineData(false, "original", 20, 3, "new")]

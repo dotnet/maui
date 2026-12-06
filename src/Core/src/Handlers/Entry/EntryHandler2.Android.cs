@@ -338,23 +338,24 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	void OnSelectionChanged(object? sender, EventArgs e)
 	{
-		if (VirtualView is null)
-		{
+		IElementHandler handler = this;
+		if (sender is not MauiMaterialEditText editText || handler.VirtualView is not IEntry entry)
 			return;
-		}
 
-		var cursorPosition = PlatformView.EditText?.GetCursorPosition() ?? 0;
-		var selectedTextLength = PlatformView.EditText?.GetSelectedTextLength() ?? 0;
+		// The untyped getter flushes pending mappings, which may detach this input.
+		if (handler.PlatformView is not MauiMaterialTextInputLayout layout ||
+			!ReferenceEquals(layout.EditText, editText) || !ReferenceEquals(handler.VirtualView, entry))
+			return;
 
-		if (VirtualView.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
-		{
-			VirtualView.CursorPosition = cursorPosition;
-		}
+		var cursorPosition = editText.GetCursorPosition();
+		var selectedTextLength = editText.GetSelectedTextLength();
 
-		if (VirtualView.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
-		{
-			VirtualView.SelectionLength = selectedTextLength;
-		}
+		if (entry.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
+			entry.CursorPosition = cursorPosition;
+
+		if (ReferenceEquals(handler.VirtualView, entry) &&
+			entry.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
+			entry.SelectionLength = selectedTextLength;
 	}
 
 	class ClearButtonClickListener : Java.Lang.Object, IOnClickListener
