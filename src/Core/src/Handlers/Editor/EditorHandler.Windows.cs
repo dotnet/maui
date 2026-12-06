@@ -104,14 +104,17 @@ namespace Microsoft.Maui.Handlers
 
 		private void OnSelectionChanged(object sender, RoutedEventArgs e)
 		{
-			var cursorPosition = PlatformView.GetCursorPosition();
-			var selectedTextLength = PlatformView.SelectionLength;
+			if (sender is not TextBox platformView || VirtualView is not IEditor editor)
+				return;
 
-			if (VirtualView.CursorPosition != cursorPosition)
-				VirtualView.CursorPosition = cursorPosition;
+			var cursorPosition = platformView.GetCursorPosition();
+			var selectedTextLength = platformView.SelectionLength;
 
-			if (VirtualView.SelectionLength != selectedTextLength)
-				VirtualView.SelectionLength = selectedTextLength;
+			if (editor.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.CursorPosition)))
+				editor.CursorPosition = cursorPosition;
+
+			if (editor.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.SelectionLength)))
+				editor.SelectionLength = selectedTextLength;
 		}
 	}
 }

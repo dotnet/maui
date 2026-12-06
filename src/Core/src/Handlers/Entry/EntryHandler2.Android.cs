@@ -263,7 +263,7 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	void OnTextChanged(object? sender, TextChangedEventArgs e)
 	{
-		if (VirtualView is null)
+		if (VirtualView is not IEntry view || HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)))
 		{
 			return;
 		}
@@ -271,12 +271,13 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		// Let the mapping know that the update is coming from changes to the platform control
 		DataFlowDirection = DataFlowDirection.FromPlatform;
 
-		VirtualView.UpdateText(e);
+		view.UpdateText(e);
 
 		// Reset to the default direction
 		DataFlowDirection = DataFlowDirection.ToPlatform;
 
-		MapClearButtonVisibility(this, VirtualView);
+		if (ReferenceEquals(VirtualView, view))
+			MapClearButtonVisibility(this, view);
 	}
 
 	void OnFocusedChange(object? sender, FocusChangeEventArgs e)

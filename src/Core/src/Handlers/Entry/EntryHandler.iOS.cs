@@ -249,9 +249,10 @@ namespace Microsoft.Maui.Handlers
 
 			void OnTextPropertySet(object? sender, EventArgs e)
 			{
-				if (sender is MauiTextField platformView)
+				if (sender is MauiTextField platformView && VirtualView is IEntry virtualView &&
+					(virtualView.Handler as EntryHandler)?.HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)) != true)
 				{
-					VirtualView?.UpdateText(platformView.Text);
+					virtualView.UpdateText(platformView.Text);
 				}
 			}
 

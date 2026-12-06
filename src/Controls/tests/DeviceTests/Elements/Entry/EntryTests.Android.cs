@@ -136,6 +136,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task Material3MaxLengthMappingPreservesPendingEntryText() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var handler = CreateHandler<EntryHandler2>(entry);
+				var nativeEntry = Assert.IsAssignableFrom<AppCompatEditText>(handler.PlatformView.EditText);
+
+				CommitMaxLengthAndTextBatch(entry, () => nativeEntry.Text);
+			});
+
+		[Fact]
 		public async Task Material3ClearButtonFollowsIsReadOnly()
 		{
 			var entry = new Entry

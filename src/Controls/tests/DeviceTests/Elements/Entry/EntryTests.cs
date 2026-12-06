@@ -31,6 +31,31 @@ namespace Microsoft.Maui.DeviceTests
 			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
 		}
 
+#if ANDROID || IOS || MACCATALYST
+		[Fact]
+		public Task MaxLengthMappingPreservesPendingEntryText() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+
+				CommitMaxLengthAndTextBatch(entry, () => nativeEntry.Text);
+			});
+
+		static void CommitMaxLengthAndTextBatch(Entry entry, Func<string> nativeText)
+		{
+			entry.BatchBegin();
+			entry.MaxLength = 3;
+			entry.Text = "new";
+			Assert.Equal("original", nativeText());
+			entry.BatchCommit();
+
+			Assert.Equal("new", entry.Text);
+			Assert.Equal("new", nativeText());
+		}
+#endif
+
 		[Fact]
 		public Task TextMappingPreservesPendingEntrySelection() =>
 			InvokeOnMainThreadAsync(() =>
