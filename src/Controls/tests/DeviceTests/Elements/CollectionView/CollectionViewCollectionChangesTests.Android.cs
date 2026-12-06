@@ -1305,6 +1305,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ScrollToEndWinsOverQueuedAppendAdjustment() =>
+			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
+				(view, _) => view.ScrollToEnd(animate: false), reachesAppend: true);
+
+		[Fact]
+		public Task ScrollToStartSupersedesQueuedScrollToEnd() =>
+			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView, (view, _) =>
+			{
+				view.ScrollToEnd(animate: false);
+				view.ScrollToStart(animate: false);
+			}, reachesAppend: false, expectedFirst: 0);
+
+		[Fact]
 		public Task ScrollToStartSupersedesDeferredScrollToQueuedAppend() =>
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset, (view, appended) =>
 			{
