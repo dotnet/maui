@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
@@ -87,6 +88,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		IShellToolbarTracker _toolbarTracker;
 		ViewPager2 _viewPager;
 		bool _disposed;
+		readonly List<ShellContent> _subscribedContent = new();
 		readonly NativeElementRegistrationSet _nativeTabRegistrations = new NativeElementRegistrationSet();
 		IShellController ShellController => _shellContext.Shell;
 		public event EventHandler AnimationFinished;
@@ -185,23 +187,30 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void OnShellContentPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
 		{
-			if (e.PropertyName == ShellContent.TitleProperty.PropertyName && sender is ShellContent shellContent)
+			if (sender is not ShellContent shellContent)
+				return;
+
+			if (e.PropertyName == ShellContent.TitleProperty.PropertyName)
 			{
 				UpdateTabTitle(shellContent);
 			}
-			else if (e.PropertyName == ShellContent.ContentProperty.PropertyName && sender is ShellContent changedContent)
+			else if (AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+			{
+				shellContent.Dispatcher.DispatchIfRequired(() => UpdateTabAccessibility(shellContent));
+			}
+			else if (e.PropertyName == ShellContent.ContentProperty.PropertyName)
 			{
 				// The page inside this ShellContent changed — force ViewPager2 to recreate the
 				// fragment so it picks up the new content.
 				if (_viewPager?.Adapter is ShellFragmentStateAdapter adapter)
 				{
-					adapter.InvalidateShellContent(changedContent);
+					adapter.InvalidateShellContent(shellContent);
 					SafeNotifyDataSetChanged();
 
 					// Keep toolbar state in sync when the active tab's content page is replaced.
-					if (ShellSection?.CurrentItem == changedContent && _toolbarTracker is not null)
+					if (ShellSection?.CurrentItem == shellContent && _toolbarTracker is not null)
 					{
-						var page = ((IShellContentController)changedContent).GetOrCreateContent();
+						var page = ((IShellContentController)shellContent).GetOrCreateContent();
 						if (page is not null)
 						{
 							_toolbarTracker.Page = page;
@@ -222,6 +231,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var tab = _tablayout.GetTabAt(index);
 				tab?.SetText(new string(shellContent.Title));
 			}
+		}
+
+		void UpdateTabAccessibility(ShellContent shellContent)
+		{
+			if (_disposed || _tablayout is null)
+				return;
+
+			var index = SectionController.GetItems().IndexOf(shellContent);
+			if (index >= 0 && _tablayout.GetTabAt(index)?.View is AView tabView)
+				AutomationPropertiesProvider.SetBasicContentDescription(tabView, shellContent, string.Empty);
 		}
 
 		void OnTabLayoutChange(object sender, AView.LayoutChangeEventArgs e)
@@ -329,6 +348,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			UpdateTabSubscriptions();
+
 			if (e.Action == NotifyCollectionChangedAction.Reset)
 			{
 				_nativeTabRegistrations.Clear();
@@ -469,10 +490,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged += OnItemsCollectionChanged;
 			((IShellController)_shellContext.Shell).AddAppearanceObserver(this, ShellSection);
 			ShellSection.PropertyChanged += OnShellItemPropertyChanged;
-			foreach (var item in SectionController.GetItems())
-			{
-				item.PropertyChanged += OnShellContentPropertyChanged;
-			}
+			UpdateTabSubscriptions();
 		}
 
 		void UnhookEvents()
@@ -480,9 +498,33 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged -= OnItemsCollectionChanged;
 			((IShellController)_shellContext?.Shell)?.RemoveAppearanceObserver(this);
 			ShellSection.PropertyChanged -= OnShellItemPropertyChanged;
-			foreach (var item in SectionController.GetItems())
+			foreach (var item in _subscribedContent)
 			{
 				item.PropertyChanged -= OnShellContentPropertyChanged;
+			}
+			_subscribedContent.Clear();
+		}
+
+		void UpdateTabSubscriptions()
+		{
+			var items = SectionController.GetItems();
+			for (var i = _subscribedContent.Count - 1; i >= 0; i--)
+			{
+				var item = _subscribedContent[i];
+				if (!items.Contains(item))
+				{
+					item.PropertyChanged -= OnShellContentPropertyChanged;
+					_subscribedContent.RemoveAt(i);
+				}
+			}
+
+			foreach (var item in items)
+			{
+				if (!_subscribedContent.Contains(item))
+				{
+					item.PropertyChanged += OnShellContentPropertyChanged;
+					_subscribedContent.Add(item);
+				}
 			}
 		}
 

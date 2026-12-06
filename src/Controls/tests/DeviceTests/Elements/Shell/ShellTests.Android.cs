@@ -34,8 +34,10 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTransitionTests : ControlsHandlerTestBase
 	{
-		[Fact]
-		public async Task AttachedShellContentTabUsesSemanticText()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AttachedShellContentTabUsesSemanticText(bool addAfterAttachment)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -44,23 +46,52 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 
 			var page = new ContentPage();
-			var first = new ShellContent { Title = "First", Content = page };
-			var second = new ShellContent { Title = "Second", Content = new ContentPage() };
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Title = "First", Content = page, AutomationId = "FirstTab" };
+			var second = new ShellContent { Title = "Second", Content = secondPage };
 			SemanticProperties.SetDescription(first, "Home tab");
 			SemanticProperties.SetHint(first, "Shows home");
+			var section = new ShellSection();
+			if (!addAfterAttachment)
+				section.Items.Add(first);
+			section.Items.Add(second);
 			var shell = await InvokeOnMainThreadAsync(() =>
 			{
 				var value = new Shell();
-				value.Items.Add(new ShellSection { Items = { first, second } });
+				value.Items.Add(section);
 				return value;
 			});
 
 			await CreateHandlerAndAddToWindow(shell, async () =>
 			{
-				await OnLoadedAsync(page);
+				await OnLoadedAsync(addAfterAttachment ? secondPage : page);
+				if (addAfterAttachment)
+					section.Items.Insert(0, first);
 				var drawer = ((IShellContext)shell.Handler).CurrentDrawerLayout;
 				await AssertEventually(() =>
 					drawer.GetFirstChildOfType<TabLayout>()?.GetTabAt(0)?.View?.ContentDescription == "Home tab. Shows home");
+
+				var tabView = drawer.GetFirstChildOfType<TabLayout>().GetTabAt(0).View;
+				SemanticProperties.SetDescription(first, "Updated home tab");
+				Assert.Equal("Updated home tab. Shows home", tabView.ContentDescription);
+				SemanticProperties.SetHint(first, "Shows updated home");
+				Assert.Equal("Updated home tab. Shows updated home", tabView.ContentDescription);
+				first.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal("Shows updated home", tabView.ContentDescription);
+				first.ClearValue(SemanticProperties.HintProperty);
+				Assert.Equal("FirstTab", tabView.ContentDescription);
+
+				if (addAfterAttachment)
+				{
+					section.Items.Remove(first);
+					await AssertEventually(() => drawer.GetFirstChildOfType<TabLayout>()?.TabCount == 1);
+					section.Items.Insert(0, first);
+					await AssertEventually(() =>
+						drawer.GetFirstChildOfType<TabLayout>()?.GetTabAt(0)?.View?.ContentDescription == "FirstTab");
+					var reattachedTabView = drawer.GetFirstChildOfType<TabLayout>().GetTabAt(0).View;
+					SemanticProperties.SetDescription(first, "Reattached home tab");
+					Assert.Equal("Reattached home tab", reattachedTabView.ContentDescription);
+				}
 			});
 		}
 
