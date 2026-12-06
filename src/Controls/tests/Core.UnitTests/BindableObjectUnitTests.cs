@@ -1736,14 +1736,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		// Regression test for https://github.com/dotnet/maui/issues/36744
-		[Fact]
-		public void DefaultValueCreatorThatMutatesOtherPropertiesDoesNotCorruptPropertyStore()
+		[Theory]
+		[InlineData(0)]
+		[InlineData(2)]
+		[InlineData(17)]
+		[InlineData(30)]
+		public void DefaultValueCreatorThatMutatesOtherPropertiesDoesNotCorruptPropertyStore(int existingPropertyCount)
 		{
 			var mock = new MockBindable36744();
+			for (int i = 0; i < existingPropertyCount; i++)
+				mock.SetValue(ManyProperties[i], i);
 
 			var triggerValue = mock.GetValue(MockBindable36744.TriggerProperty);
 			Assert.NotNull(triggerValue);
 			Assert.Same(triggerValue, mock.GetValue(MockBindable36744.TriggerProperty));
+			Assert.Equal(1, mock.GetValue(MockBindable36744.P0));
+			Assert.Equal(15, mock.GetValue(MockBindable36744.P14));
+			for (int i = 0; i < existingPropertyCount; i++)
+				Assert.Equal(i, mock.GetValue(ManyProperties[i]));
 
 			var exception = Record.Exception(() => mock.BindingContext = new object());
 			Assert.Null(exception);
