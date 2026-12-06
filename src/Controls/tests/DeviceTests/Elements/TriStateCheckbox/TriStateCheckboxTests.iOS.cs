@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -215,6 +216,55 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
+		public Task TransparentFactoryTintDoesNotPoisonSharedMixedImage() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				// Exercise first use independently of the order in which device tests run.
+				var cache = typeof(MauiCheckBox).GetField("Indeterminate", BindingFlags.Static | BindingFlags.NonPublic)!;
+				var previous = cache.GetValue(null);
+				cache.SetValue(null, null);
+				try
+				{
+					using var transparent = new MauiCheckBox { CheckBoxTintColor = Colors.Transparent };
+					using var opaque = new MauiCheckBox { CheckBoxTintColor = Colors.Red };
+					opaque.LayoutSubviews();
+					var first = CreateFactoryHandler(new TriStateCheckbox { IsChecked = null }, transparent);
+					try
+					{
+						transparent.LayoutSubviews();
+						Assert.Equal(UIImageRenderingMode.AlwaysTemplate, transparent.ImageForState(UIControlState.Normal).RenderingMode);
+
+						var checkbox = new TriStateCheckbox { IsChecked = null };
+						var second = CreateFactoryHandler(checkbox, opaque);
+						try
+						{
+							Assert.Equal(UIImageRenderingMode.AlwaysTemplate, opaque.ImageForState(UIControlState.Normal).RenderingMode);
+							var sharedMask = ReadImage(opaque);
+							checkbox.Color = Colors.White;
+							var opaqueMask = ReadImage(opaque);
+							Assert.Equal(opaqueMask, sharedMask);
+
+							checkbox.Color = null;
+							Assert.Equal(UIImageRenderingMode.AlwaysTemplate, opaque.ImageForState(UIControlState.Normal).RenderingMode);
+							Assert.Equal(opaqueMask, ReadImage(opaque));
+						}
+						finally
+						{
+							((IElementHandler)second).DisconnectHandler();
+						}
+					}
+					finally
+					{
+						((IElementHandler)first).DisconnectHandler();
+					}
+				}
+				finally
+				{
+					cache.SetValue(null, previous);
 				}
 			});
 

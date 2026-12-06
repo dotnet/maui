@@ -213,7 +213,8 @@ namespace Microsoft.Maui.Platform
 
 			if (IsIndeterminate)
 			{
-				return Indeterminate ??= CreateCheckBox(CreateDashMark()).ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
+				return Indeterminate ??= CreateCheckBox(CreateDashMark(), UIColor.White)
+					.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
 			}
 			return IsChecked ? Checked : Unchecked;
 		}
@@ -233,26 +234,21 @@ namespace Microsoft.Maui.Platform
 			path.AddLineTo(new CGPoint(0.15f, 0.42f));
 		}
 
-		UIImage CreateCheckBox(UIImage? check)
+		UIImage CreateCheckBox(UIImage? check, UIColor? color = null)
 		{
 			var renderer = new UIGraphicsImageRenderer(new CGSize(DefaultSize, DefaultSize));
 			var image = renderer.CreateImage((UIGraphicsImageRendererContext ctx) =>
 			{
 				var context = ctx.CGContext;
-				RenderCheckMark(context, check);
+				RenderCheckMark(context, check, color ?? CheckBoxTintUIColor ?? UIColor.White);
 			});
 			return image;
 		}
 
-		void RenderCheckMark(CGContext context, UIImage? check)
+		static void RenderCheckMark(CGContext context, UIImage? check, UIColor color)
 		{
-			var checkedColor = CheckBoxTintUIColor;
-
-			if (checkedColor != null)
-			{
-				checkedColor.SetFill();
-				checkedColor.SetStroke();
-			}
+			color.SetFill();
+			color.SetStroke();
 
 			var vPadding = LineWidth / 2;
 			var hPadding = LineWidth / 2;
