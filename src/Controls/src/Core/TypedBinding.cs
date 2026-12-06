@@ -506,6 +506,9 @@ namespace Microsoft.Maui.Controls.Internals
 			return -1;
 		}
 
+		internal override bool HasAppliedSource(object source) =>
+			_weakSource.TryGetTarget(out var appliedSource) && ReferenceEquals(appliedSource, source);
+
 		bool RefreshAncestorSourceForPicker(BindableObject target)
 		{
 			if (Source is not RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } relativeSource)

@@ -106,12 +106,23 @@ namespace Microsoft.Maui.Controls
 
 		internal bool IsApplied { get; private set; }
 
-		internal bool UsesBindingContextSource => this switch
+		internal bool HasOutgoingBindingContextSource(Element target) => this switch
 		{
-			Binding { Source: null or RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } => true,
-			TypedBindingBase { Source: null or RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } => true,
+			Binding binding => IsOutgoingContextSource(binding.Source, target),
+			TypedBindingBase binding => IsOutgoingContextSource(binding.Source, target),
 			_ => false
 		};
+
+		bool IsOutgoingContextSource(object source, Element target) => source switch
+		{
+			null => true,
+			RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } relativeSource =>
+				(RelativeSourceTargetOverride ?? target) is not { } relativeTarget ||
+				!HasAppliedSource(relativeSource.ResolveAncestorBindingContext(relativeTarget)),
+			_ => false
+		};
+
+		internal virtual bool HasAppliedSource(object source) => false;
 
 		internal Element RelativeSourceTargetOverride
 		{

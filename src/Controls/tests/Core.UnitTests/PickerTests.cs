@@ -2790,6 +2790,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(expectedSourceIndex, next.SelectedIndex);
 		}
 
+		[Theory]
+		[InlineData(BindingMode.OneWayToSource, false)]
+		[InlineData(BindingMode.TwoWay, false)]
+		[InlineData(BindingMode.OneWayToSource, true)]
+		[InlineData(BindingMode.TwoWay, true)]
+		[InlineData(BindingMode.OneWayToSource, false, true)]
+		[InlineData(BindingMode.TwoWay, false, true)]
+		public void ManualIndexDuringLocalRebindingWritesToUnchangedAncestor(BindingMode mode, bool typed, bool mixed = false)
+		{
+			var owner = new PickerSelectionContext(null, "A");
+			var picker = new Picker();
+			_ = new ContentView { BindingContext = owner, Content = picker };
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext));
+			BindingBase itemBinding = typed
+				? new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+					(model, item) => model.SelectedItem = item, null) { Mode = mode, Source = source }
+				: new Binding(nameof(PickerSelectionContext.SelectedItem), mode, source: source);
+			if (mixed)
+			{
+				itemBinding = new MultiBinding
+				{
+					Bindings = new[] { itemBinding, new Binding(nameof(PickerSelectionContext.SelectedItem)) },
+					Mode = mode,
+					Converter = new PickerItemConverter()
+				};
+			}
+			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
+			picker.BindingContext = previous;
+			picker.SelectedIndex = 0;
+			string choiceAtTitle = null;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					picker.SelectedIndex = 1;
+					choiceAtTitle = owner.SelectedItem;
+				}
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null, "A") { Caption = "Second" };
+
+			Assert.Equal("B", choiceAtTitle);
+			Assert.Equal("B", owner.SelectedItem);
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
 		[Fact]
 		public void ClearingExplicitIndexSetDuringRebindingRevealsBoundIndex()
 		{

@@ -43,6 +43,9 @@ namespace Microsoft.Maui.Controls
 
 		internal string Path { get; }
 
+		internal bool HasAppliedSource(object source) =>
+			_weakSource?.TryGetTarget(out var appliedSource) == true && ReferenceEquals(appliedSource, source);
+
 		/// <summary>
 		///     Applies the binding expression to a previously set source and target.
 		/// </summary>

@@ -151,6 +151,8 @@ namespace Microsoft.Maui.Controls
 
 		internal Type DataType { get; set; }
 
+		internal override bool HasAppliedSource(object source) => _expression?.HasAppliedSource(source) == true;
+
 		internal override void Apply(bool fromTarget)
 		{
 			base.Apply(fromTarget);

@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls
 		BindableProperty _targetProperty;
 		WeakReference<BindableObject> _weakTarget;
 		SetterSpecificity _specificity;
-		BindableObject _proxyObject;
+		ProxyElement _proxyObject;
 		BindableProperty[] _bpProxies;
 		bool _applying;
 
@@ -162,7 +162,7 @@ namespace Microsoft.Maui.Controls
 							continue;
 						if (!skipImplicitSources)
 							_proxyObject.SetValue(_bpProxies[i], values[i]);
-						else if (!Bindings[i].UsesBindingContextSource)
+						else if (!Bindings[i].HasOutgoingBindingContextSource(_proxyObject))
 							_proxyObject.SetValueCore(_bpProxies[i], values[i],
 								SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
 								BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates,

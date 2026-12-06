@@ -413,7 +413,7 @@ namespace Microsoft.Maui.Controls
 				_reattachedItemsSourceBinding = binding;
 		}
 
-		static (bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
+		(bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
 		{
 			var mode = binding.Mode == BindingMode.Default ? defaultMode : binding.Mode;
 			if (mode is not (BindingMode.TwoWay or BindingMode.OneWayToSource))
@@ -431,7 +431,7 @@ namespace Microsoft.Maui.Controls
 				return (implicitWrite, independentWrite);
 			}
 
-			return binding.UsesBindingContextSource ? (true, false) : (false, true);
+			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
 		}
 
 		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
