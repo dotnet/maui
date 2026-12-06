@@ -203,15 +203,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				? HorizontalSupplementaryView2.ReuseId
 				: VerticalSupplementaryView2.ReuseId;
 		}
+
+		LayoutFactory2.CustomUICollectionViewCompositionalLayout HorizontalEmptyViewLayout =>
+			IsHorizontal
+			&& ItemsView is not GroupableItemsView { IsGrouped: true }
+			&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout
+			&& layout.Configuration.ScrollDirection == UICollectionViewScrollDirection.Horizontal
+				? layout
+				: null;
+
 		internal override CGRect LayoutEmptyView()
 		{
 			var emptyViewFrame = base.LayoutEmptyView();
 
-			// Only the footer this controller binds is tagged, so without a footer there's nothing to find.
-			// The search would go through every visible cell, and this runs on every layout pass.
-			if (ItemsView is not { } itemsView || (itemsView.Footer is null && itemsView.FooterTemplate is null))
+			if (HorizontalEmptyViewLayout is { } layout)
 			{
-				return emptyViewFrame;
+				layout.SetEmptyView(emptyViewFrame, IsEmptyViewAttached);
+				if (layout.IsEmptyViewAttached)
+				{
+					return emptyViewFrame;
+				}
 			}
 
 			var footerView = CollectionView.ViewWithTag(FooterTag);
@@ -229,6 +240,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override CGRect DetermineEmptyViewFrame()
 		{
+			if (HorizontalEmptyViewLayout is { } layout)
+			{
+				return DetermineHorizontalEmptyViewFrame(layout);
+			}
+
 			nfloat headerHeight = 0;
 			var headerView = CollectionView.ViewWithTag(HeaderTag);
 
@@ -243,6 +259,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			return new CGRect(CollectionView.Frame.X, CollectionView.Frame.Y + headerHeight, CollectionView.Frame.Width,
 							Math.Abs(CollectionView.Frame.Height - (headerHeight + footerHeight)));
+		}
+
+		CGRect DetermineHorizontalEmptyViewFrame(LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
+		{
+			var bounds = CollectionView.Bounds;
+
+			// Keep the EmptyView's desired width when the header and footer fill the viewport.
+			var desiredWidth = MeasureEmptyViewWidth(bounds.Size);
+			var width = Math.Max(0, Math.Max(bounds.Width - layout.HeaderWidth - layout.FooterWidth, desiredWidth));
+
+			return new CGRect(layout.HeaderWidth, 0, width, bounds.Height);
 		}
 
 		public override void ViewWillLayoutSubviews()
