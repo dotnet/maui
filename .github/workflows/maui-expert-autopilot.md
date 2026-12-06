@@ -1057,6 +1057,10 @@ steps:
                comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}' \
         | jq -s . > /tmp/gh-aw/autopilot/threads.json
       jq 'length' /tmp/gh-aw/autopilot/threads.json
+      # The latest expert review: findings it could not attach inline are only in its body.
+      gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" --paginate \
+        --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## Expert Review"))) | .body' \
+        | awk '/^## Expert Review/{n++} {b[n]=b[n] $0 "\n"} END{printf "%s", b[n]}' > /tmp/gh-aw/autopilot/expert-review.md || true
       git status --short | sed -n 1,20p
 
   - name: Install the repository's .NET SDK
@@ -1318,7 +1322,10 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
 ## Steps
 
 1. **Collect the items.**
-   - `expert`: every `critical`/`major` finding; `moderate`/`minor` only when the fix is small and safe.
+   - `expert`: every `critical`/`major` finding; `moderate`/`minor` only when the fix is small and safe. Findings
+     are in the review's inline threads (`threads.json`) and, when they had no inline anchor, in the
+     "without an inline anchor" list of `/tmp/gh-aw/autopilot/expert-review.md` (the latest review's body). Fix
+     those too; there is no thread to reply in, so describe them in the round's comment.
    - `tests`: every failing test or job in the run-tests comment. `/tmp/gh-aw/autopilot/test-failures.md` has each
      failed job, task, and its error lines. **Triage them with two models before fixing anything:**
      - List the failures in `/tmp/gh-aw/autopilot/failures.md`.
