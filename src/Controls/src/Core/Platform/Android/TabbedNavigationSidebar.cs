@@ -1,10 +1,14 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using Android.Content.Res;
+using Android.Graphics.Drawables;
 using Android.Views;
+using Android.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using Google.Android.Material.AppBar;
+using Google.Android.Material.Badge;
 using Google.Android.Material.Navigation;
 using Microsoft.Maui.Controls.Platform;
 using AColor = Android.Graphics.Color;
@@ -21,6 +25,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	readonly IMauiContext _context;
 	readonly Func<ITabbedViewSource?> _getSource;
 	readonly Action<int> _selected;
+	readonly List<BindableObject?> _badgeSources = new();
 	NavigationView? _view;
 	AView? _content;
 	VisualElement? _flowOwner;
@@ -125,6 +130,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	internal void Detach()
 	{
 		_generation++;
+		ClearBadgeSources();
 		if (_flowOwner is not null)
 			_flowOwner.PropertyChanged -= OnOwnerPropertyChanged;
 		_flowOwner = null;
@@ -160,6 +166,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			return;
 
 		_generation++;
+		ClearBadgeSources();
 		var menu = _view.Menu;
 		menu.Clear();
 		var tabs = source.Tabs;
@@ -171,12 +178,107 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			item?.SetEnabled(tab.IsEnabled);
 			if (source.Owner is TabbedPage page)
 				item?.SetVisible(page.Children[i].IsVisible);
+			var badgeSource = tab switch
+			{
+				TabbedPage.PageTabAdapter pageTab => (BindableObject)pageTab.Page,
+				ShellSectionTab sectionTab => sectionTab.Section,
+				_ => null,
+			};
+			_badgeSources.Add(badgeSource);
+			if (badgeSource is not null)
+				badgeSource.PropertyChanged += OnBadgeSourceChanged;
+
 			if (item is not null)
+			{
 				UpdateIcon(item, tab.Icon as ImageSource, source.Owner);
+				UpdateBadge(item, badgeSource);
+			}
 		}
 		menu.SetGroupCheckable(0, true, true);
 		SetSelectedTab(source.CurrentTabIndex);
 	}
+
+	void ClearBadgeSources()
+	{
+		foreach (var source in _badgeSources)
+		{
+			if (source is not null)
+				source.PropertyChanged -= OnBadgeSourceChanged;
+		}
+		_badgeSources.Clear();
+	}
+
+	void OnBadgeSourceChanged(object? sender, PropertyChangedEventArgs e)
+	{
+		if (sender is BindableObject source && e.PropertyName is
+			nameof(ShellSection.BadgeText) or nameof(ShellSection.BadgeColor) or nameof(ShellSection.BadgeTextColor))
+		{
+			int index = _badgeSources.IndexOf(source);
+			if (index >= 0 && _view?.Menu.FindItem(index) is { } item)
+				UpdateBadge(item, source);
+		}
+	}
+
+	void UpdateBadge(IMenuItem item, BindableObject? source)
+	{
+		var (text, background, foreground) = source switch
+		{
+			Page page => (TabbedPage.GetBadgeText(page), TabbedPage.GetBadgeColor(page), TabbedPage.GetBadgeTextColor(page)),
+			ShellSection section => (section.BadgeText, section.BadgeColor, section.BadgeTextColor),
+			_ => (null, null, null),
+		};
+		if (text is null)
+		{
+			RemoveBadge(item);
+			return;
+		}
+
+		var actionView = item.ActionView;
+		if (actionView is not null and not SidebarBadgeView)
+			return;
+
+		var context = _view!.Context ?? throw new InvalidOperationException("Android context is unavailable.");
+		using var nativeBadge = BadgeDrawable.Create(context);
+		bool isDot = text.Length == 0;
+
+		var badge = actionView as SidebarBadgeView ?? new SidebarBadgeView(context)
+		{
+			Gravity = GravityFlags.Center,
+			TextSize = 12,
+			Ellipsize = global::Android.Text.TextUtils.TruncateAt.End,
+		};
+		badge.SetSingleLine();
+		badge.Text = text;
+		badge.ContentDescription = isDot ? nativeBadge.ContentDescription : text;
+		badge.SetTextColor(foreground?.ToPlatform() ?? new AColor(nativeBadge.BadgeTextColor));
+		int size = (int)context.ToPixels(isDot ? 8 : 16);
+		int padding = isDot ? 0 : (int)context.ToPixels(4);
+		badge.SetPadding(padding, 0, padding, 0);
+		badge.SetMinimumWidth(size);
+		badge.SetMinimumHeight(size);
+		badge.SetMaxWidth((int)context.ToPixels(80));
+		int extent = isDot ? size : ViewGroup.LayoutParams.WrapContent;
+		badge.LayoutParameters = new FrameLayout.LayoutParams(extent, extent);
+		using var shape = new GradientDrawable();
+		shape.SetCornerRadius(size / 2f);
+		shape.SetColor(background?.ToPlatform() ?? new AColor(nativeBadge.BackgroundColor));
+		badge.Background = shape;
+		if (actionView is null)
+			item.SetActionView(badge);
+	}
+
+	static void RemoveBadge(IMenuItem item)
+	{
+		if (item.ActionView is not SidebarBadgeView badge)
+			return;
+
+		if (badge.Parent is ViewGroup parent)
+			parent.RemoveView(badge);
+		item.SetActionView((AView?)null);
+		badge.Dispose();
+	}
+
+	sealed class SidebarBadgeView(global::Android.Content.Context context) : TextView(context);
 
 	internal void SetSelectedTab(int index)
 	{

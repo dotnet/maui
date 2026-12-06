@@ -79,6 +79,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(SidebarCustomizationHandler.Description, sidebar.ContentDescription);
 				Assert.Equal(7, sidebar.Menu.Size());
 
+				var badgedTab = tabs.Items[6];
+				var badgedItem = Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(6));
+				badgedTab.BadgeText = "7";
+				Assert.Equal("7", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
+				badgedTab.BadgeText = null;
+				Assert.Null(badgedItem.ActionView);
+
 				bool IsChecked(int id) =>
 					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(id)).IsChecked;
 

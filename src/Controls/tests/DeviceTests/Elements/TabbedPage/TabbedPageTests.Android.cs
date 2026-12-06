@@ -105,6 +105,8 @@ namespace Microsoft.Maui.DeviceTests
 			var pages = Enumerable.Range(0, 7).Select(i => new ContentPage { Title = $"Page {i}" }).ToArray();
 			pages[1].IsEnabled = false;
 			pages[2].IsVisible = false;
+			TabbedPage.SetBadgeText(pages[1], "2");
+			TabbedPage.SetBadgeText(pages[6], "3");
 			var tabbedPage = CreateBasicTabbedPage(bottomTabs, pages: pages);
 			tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 			tabbedPage.CurrentPage = pages[6];
@@ -118,6 +120,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(sidebar.Menu.FindItem(6).IsChecked);
 				Assert.False(sidebar.Menu.FindItem(1).IsEnabled);
 				Assert.False(sidebar.Menu.FindItem(2).IsVisible);
+				var visibleBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(1).ActionView);
+				await AssertEventually(() => visibleBadge.IsShown && visibleBadge.Width > 0);
+				Assert.Equal("2", visibleBadge.ContentDescription);
+
+				var badgedItem = sidebar.Menu.FindItem(6);
+				Assert.Equal("3", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
+				TabbedPage.SetBadgeText(pages[6], "");
+				Assert.Equal("", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
+				TabbedPage.SetBadgeTextColor(pages[6], Colors.Yellow);
+				Assert.Equal(Colors.Yellow.ToPlatform().ToArgb(),
+					Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).TextColors.DefaultColor);
+				TabbedPage.SetBadgeText(pages[6], null);
+				Assert.Null(badgedItem.ActionView);
 
 				tabbedPage.FlowDirection = FlowDirection.RightToLeft;
 				await AssertEventually(() => sidebar.LayoutDirection == global::Android.Views.LayoutDirection.Rtl &&
@@ -142,6 +157,10 @@ namespace Microsoft.Maui.DeviceTests
 				tabbedPage.Children.Remove(pages[0]);
 				Assert.Equal(6, sidebar.Menu.Size());
 				Assert.True(sidebar.Menu.FindItem(4).IsChecked);
+				var movedBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(0).ActionView);
+				Assert.Equal("2", movedBadge.Text);
+				TabbedPage.SetBadgeText(pages[1], "4");
+				Assert.Equal("4", movedBadge.Text);
 				tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Default;
 				Assert.Null(layout.GetFirstChildOfType<NavigationView>());
 				Assert.Same(pages[5], tabbedPage.CurrentPage);
