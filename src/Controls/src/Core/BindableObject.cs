@@ -880,7 +880,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -889,7 +889,7 @@ namespace Microsoft.Maui.Controls
 					{
 						SetValueArgs s = delayQueue.Dequeue();
 						if (s != null && s.TryPrepareWrite())
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
+							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.OnlyIfNull);
 					}
 
 					context.DelayedSetters = null;
@@ -899,16 +899,16 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, bool onlyIfNull = false)
 		{
 			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
 			if (context.IsTyped)
-				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
 			else
-				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, onlyIfNull);
 		}
 
-		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent)
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool onlyIfNull)
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
@@ -1015,6 +1015,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (normalizingAnimation && !context.StillHoldsAnimationFrame(animationVersion))
+				return;
+
+			// PropertyChanging can clear or hide the slot while a conditional write is in progress.
+			if (onlyIfNull && !PrepareNullSlotWrite(context, specificity, value))
 				return;
 
 			if (!sameValue && property.RecoerceAfterPropertyChanging)
@@ -1929,10 +1933,30 @@ namespace Microsoft.Maui.Controls
 			Default = None
 		}
 
+		static bool PrepareNullSlotWrite(BindablePropertyContext context, SetterSpecificity specificity, object value)
+		{
+			ref var values = ref context.ObjectValues;
+			for (int i = values.Count - 1; i >= 0; i--)
+			{
+				if (values.GetSpecificityAt(i) != specificity)
+					continue;
+				if (values.GetValueAt(i) is not null)
+					return false;
+				if (i == values.Count - 1)
+					return true;
+
+				// Normalize the hidden value without evicting the effective value.
+				values.SetValue(specificity, value);
+				return false;
+			}
+
+			return false;
+		}
+
 		internal sealed class SetValueArgs
 		{
 			readonly int _animationVersion;
-			readonly bool _onlyIfNull;
+			public readonly bool OnlyIfNull;
 			public readonly SetValueFlags Attributes;
 			public readonly BindablePropertyContext Context;
 			public readonly bool CurrentlyApplying;
@@ -1940,30 +1964,9 @@ namespace Microsoft.Maui.Controls
 			public object Value { get; set; }
 			public readonly SetterSpecificity Specificity;
 
-			public bool TryPrepareWrite()
-			{
-				if (Specificity == SetterSpecificity.Animation && !Context.StillHoldsAnimationFrame(_animationVersion))
-					return false;
-				if (!_onlyIfNull)
-					return true;
-
-				ref var values = ref Context.ObjectValues;
-				for (int i = values.Count - 1; i >= 0; i--)
-				{
-					if (values.GetSpecificityAt(i) != Specificity)
-						continue;
-					if (values.GetValueAt(i) is not null)
-						return false;
-					if (i == values.Count - 1)
-						return true;
-
-					// Normalize the hidden value without evicting a newer handler write.
-					values.SetValue(Specificity, Value);
-					return false;
-				}
-
-				return false;
-			}
+			public bool TryPrepareWrite() =>
+				(Specificity != SetterSpecificity.Animation || Context.StillHoldsAnimationFrame(_animationVersion))
+				&& (!OnlyIfNull || PrepareNullSlotWrite(Context, Specificity, Value));
 
 			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool onlyIfNull = false)
 			{
@@ -1973,7 +1976,7 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
-				_onlyIfNull = onlyIfNull;
+				OnlyIfNull = onlyIfNull;
 				if (specificity == SetterSpecificity.Animation)
 					_animationVersion = context.AnimationVersion;
 			}

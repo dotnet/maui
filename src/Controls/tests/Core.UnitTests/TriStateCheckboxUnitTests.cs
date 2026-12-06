@@ -123,6 +123,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearDuringNormalizationDoesNotRestoreLocalValueOrNotifyTwice(bool queued)
+		{
+			var checkbox = new TriStateCheckbox();
+			if (!queued)
+				checkbox.IsChecked = null;
+
+			var values = new List<bool?>();
+			int executions = 0;
+			bool cleared = false;
+			checkbox.Command = new Command(() => executions++);
+			checkbox.CheckedChanged += (_, e) =>
+			{
+				values.Add(e.Value);
+				if (queued && e.Value is null)
+					checkbox.TriState = false;
+			};
+			checkbox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(TriStateCheckbox.IsChecked) && !checkbox.TriState && !cleared)
+				{
+					cleared = true;
+					checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
+				}
+			};
+
+			if (queued)
+				checkbox.IsChecked = null;
+			else
+				checkbox.TriState = false;
+
+			Assert.False(checkbox.IsChecked);
+			Assert.Equal(queued ? [null, false] : new bool?[] { false }, values);
+			Assert.Equal(queued ? 2 : 1, executions);
+			Assert.False(checkbox.IsSet(TriStateCheckbox.IsCheckedProperty));
+		}
+
+		[Theory]
 		[InlineData(null, true, true)]
 		[InlineData(true, null, false)]
 		[InlineData(false, null, false)]
