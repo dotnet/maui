@@ -18,15 +18,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ContextFlyoutTests
 	{
-#if MACCATALYST
-		// TEMPORARY CI bisection: skip the programmatic context-flyout tests to see whether the Catalyst leak tests pass.
-		public ContextFlyoutTests()
-		{
-			if (TestContext.Current.Test?.TestDisplayName?.Contains("Programmatic", StringComparison.Ordinal) == true)
-				Assert.Skip("TEMPORARY Catalyst leak bisection");
-		}
-
-#endif
 		[Theory]
 		[InlineData("big_white_horizontal.png")]
 		[InlineData("blue.png")]
