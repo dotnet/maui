@@ -1278,6 +1278,79 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShortensRetainedMoreStackBeforeSelection(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "shorten-more-detail";
+			const string subRoute = "shorten-more-sub";
+			const string detailPath = "//MoreTabs/Tab6/" + detailRoute;
+			Routing.RegisterRoute(detailRoute, typeof(ContentPage));
+			Routing.RegisterRoute(subRoute, typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync(detailRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var detail = shell.CurrentPage;
+					await shell.GoToAsync(subRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+					var subController = ((IPlatformViewHandler)shell.CurrentPage.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == subController && more.GetTransitionCoordinator() is null);
+
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.CurrentItem;
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0);
+					int? countAtSelection = null;
+					Page? pageAtSelection = null;
+					tabs.PropertyChanged += OnSelectionChanged;
+					try
+					{
+						await shell.GoToAsync(detailPath, false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Equal(2, countAtSelection);
+						Assert.Same(detail, pageAtSelection);
+						Assert.Same(detail, shell.CurrentPage);
+						var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+						await AssertEventually(() => more.TopViewController == detailController);
+					}
+					finally
+					{
+						tabs.PropertyChanged -= OnSelectionChanged;
+					}
+
+					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+						{
+							countAtSelection = moreTab.Stack.Count;
+							pageAtSelection = shell.CurrentPage;
+						}
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(subRoute);
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
 		[Fact]
 		public async Task ShellHandlerBacksThroughInsertedPageOnMoreStack()
 		{

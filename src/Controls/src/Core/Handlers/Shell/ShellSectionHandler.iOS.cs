@@ -895,7 +895,18 @@ namespace Microsoft.Maui.Controls.Handlers
 
             Task<bool> popTask;
             var navigationController = ActiveNavigationController();
-            if (!ReferenceEquals(navigationController, _navigationController))
+            if (_isInMoreTab && !VirtualView.IsVisibleSection)
+            {
+                // The shared More controller can be showing another section.
+                var viewController = (page.Handler as IPlatformViewHandler)?.ViewController;
+                if (viewController is null && _trackers.TryGetValue(page, out var tracker))
+                    viewController = tracker.ViewController;
+                if (viewController is not null)
+                    RemoveViewController(viewController);
+
+                popTask = Task.FromResult(true);
+            }
+            else if (!ReferenceEquals(navigationController, _navigationController))
             {
                 var poppedViewController = navigationController.PopViewController(animated);
                 if (poppedViewController is not null)
@@ -1814,9 +1825,8 @@ namespace Microsoft.Maui.Controls.Handlers
                     var updatedViewControllers = viewControllers.Remove(viewController);
                     SetMoreNavigationViewControllers(navigationController, updatedViewControllers);
                     navigationController.ViewControllers = updatedViewControllers;
+                    return;
                 }
-
-                return;
             }
 
             _navManager?.RemoveViewController(viewController);
