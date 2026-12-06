@@ -1169,7 +1169,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.Equal(string.Empty, platform.Text);
 					Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
-				});
+				}, MauiContext);
 			});
 
 		[Fact]
