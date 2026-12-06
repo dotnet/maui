@@ -59,6 +59,7 @@ namespace Microsoft.Maui.Controls.Handlers
             [nameof(ShellItem.CurrentItem)] = MapCurrentItem,
             [nameof(Element.AutomationId)] = MapAutomationId,
             [Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible,
+            [Shell.TabBarDisplayModeProperty.PropertyName] = MapTabBarDisplayMode,
         };
 
         /// <summary>
@@ -758,6 +759,11 @@ namespace Microsoft.Maui.Controls.Handlers
             handler.UpdateTabBarVisibility();
         }
 
+        static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem item)
+        {
+            handler._tabbedViewManager?.UpdateTabBarDisplayMode();
+        }
+
         /// <summary>
         /// Called when ViewPager2 settles on a page (section).
         /// Re-applies toolbar properties (title, back button behavior, custom icons)
@@ -1023,6 +1029,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 ResetAppearance();
                 ResetToolbarAppearance();
             }
+            _tabbedViewManager?.UpdateSidebarAppearance();
         }
 
         /// <summary>

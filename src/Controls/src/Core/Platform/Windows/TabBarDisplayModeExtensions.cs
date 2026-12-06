@@ -1,0 +1,63 @@
+using Microsoft.Maui.Platform;
+using Microsoft.Maui.Graphics;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Microsoft.Maui.Controls.Platform
+{
+	internal static class TabBarDisplayModeExtensions
+	{
+		internal static NavigationViewPaneDisplayMode GetTabPaneDisplayMode(TabBarDisplayMode mode, double width, bool visible = true) =>
+			!visible ? NavigationViewPaneDisplayMode.LeftMinimal :
+			mode == TabBarDisplayMode.Sidebar || (mode == TabBarDisplayMode.Automatic && width >= 840)
+				? NavigationViewPaneDisplayMode.Left
+				: NavigationViewPaneDisplayMode.Top;
+
+		internal static void UpdateTabBarDisplayMode(this MauiNavigationView navigationView,
+			TabBarDisplayMode mode, bool visible = true, bool pinDefault = true)
+		{
+			var displayMode = GetTabPaneDisplayMode(mode, navigationView.ActualWidth, visible);
+
+			if (navigationView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
+				displayMode != NavigationViewPaneDisplayMode.Left)
+				navigationView.UpdateTabSidebarAppearance(null, null, null, null);
+
+			// Change the pin before the mode; the root view can otherwise restore its old mode.
+			navigationView.PinPaneDisplayModeTo = mode == TabBarDisplayMode.Default && !pinDefault ? null : displayMode;
+			if (navigationView.PaneDisplayMode != displayMode)
+				navigationView.PaneDisplayMode = displayMode;
+			if (mode != TabBarDisplayMode.Default || pinDefault)
+			{
+				navigationView.IsPaneToggleButtonVisible = false;
+				if (navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))
+					navigationView.IsPaneOpen = displayMode == NavigationViewPaneDisplayMode.Left;
+			}
+		}
+
+		internal static void UpdateTabSidebarAppearance(this MauiNavigationView navigationView,
+			Paint? background, Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null)
+		{
+			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Left ||
+				navigationView.PaneContentGrid is not { } pane)
+				return;
+
+			navigationView.UpdatePaneBackground(background);
+			SetBrush("NavigationViewItemForeground", unselectedText);
+			SetBrush("NavigationViewItemForegroundPointerOver", unselectedText);
+			SetBrush("NavigationViewItemForegroundPressed", unselectedText);
+			SetBrush("NavigationViewItemForegroundSelected", selectedText);
+			SetBrush("NavigationViewItemForegroundSelectedPointerOver", selectedText);
+			SetBrush("NavigationViewItemForegroundSelectedPressed", selectedText);
+			SetBrush("NavigationViewItemForegroundDisabled", disabledText ?? unselectedText);
+			SetBrush("NavigationViewSelectionIndicatorForeground", indicator);
+			pane.RefreshThemeResources();
+
+			void SetBrush(string key, Paint? paint)
+			{
+				if (paint is null)
+					pane.Resources.Remove(key);
+				else
+					pane.Resources[key] = paint.ToPlatform();
+			}
+		}
+	}
+}

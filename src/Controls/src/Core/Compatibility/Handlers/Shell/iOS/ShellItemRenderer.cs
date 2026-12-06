@@ -67,6 +67,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		readonly TabSwitchBackgroundState _tabSwitchBackground = new TabSwitchBackgroundState();
 		bool _disposed;
 		bool _disconnected;
+		readonly TabBarControllerDisplayMode _displayMode = new();
 		ShellItem _shellItem;
 		static UIColor _defaultMoreTextLabelTextColor;
 		readonly NativeElementRegistrationSet _nativeTabBarRegistrations = new NativeElementRegistrationSet();
@@ -136,7 +137,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public ShellItemRenderer(IShellContext context)
 		{
-			this.DisableiOS18ToolbarTabs();
+			_displayMode.Initialize(this);
 			_context = context;
 			_nativeSubscriptionWatcher = NativeElementSubscriptionWatcher<ShellItemRenderer>.Attach(
 				this,
@@ -444,6 +445,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (_context?.Shell is IShellController shellController)
 				shellController.RemoveAppearanceObserver(this);
+			if (_context?.Shell is Shell shell)
+				shell.PropertyChanged -= OnShellPropertyChanged;
 
 			if (ShellItemController != null)
 				ShellItemController.ItemsCollectionChanged -= OnItemsCollectionChanged;
@@ -503,6 +506,24 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				GoTo(ShellItem.CurrentItem);
 			}
+			else if (e.PropertyName == Shell.TabBarDisplayModeProperty.PropertyName)
+				UpdateTabBarDisplayMode();
+		}
+
+		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The Shell.PropertyChanged subscription is removed in Disconnect before the shell context is released.")]
+		void OnShellPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName == Shell.TabBarDisplayModeProperty.PropertyName)
+				UpdateTabBarDisplayMode();
+		}
+
+		void UpdateTabBarDisplayMode()
+		{
+			if (_disposed || _disconnected || ShellItem is null)
+				return;
+
+			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode);
+			UpdateTabBarHidden();
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The ShellItemController.ItemsCollectionChanged subscription is removed in Disconnect before the shell item is released.")]
@@ -582,9 +603,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			shellItem.PropertyChanged += OnElementPropertyChanged;
+			_context.Shell.PropertyChanged -= OnShellPropertyChanged;
+			_context.Shell.PropertyChanged += OnShellPropertyChanged;
 			TabBar.AccessibilityIdentifier = shellItem.AutomationId;
 			((IShellController)_context.Shell).AddAppearanceObserver(this, shellItem);
 			ShellItemController.ItemsCollectionChanged += OnItemsCollectionChanged;
+			UpdateTabBarDisplayMode();
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Each ShellSection.PropertyChanged subscription is removed in Disconnect and RemoveRenderer.")]
@@ -1048,6 +1072,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			if (ShellItemController == null)
 				return;
+
+			if (_displayMode.UsingAdaptiveTabs)
+			{
+				_displayMode.UpdateVisibility(this, ShellItemController.ShowTabs);
+				return;
+			}
 
 			if (OperatingSystem.IsMacCatalystVersionAtLeast(18) || OperatingSystem.IsIOSVersionAtLeast(18))
 			{

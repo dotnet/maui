@@ -1,7 +1,9 @@
 #nullable enable
 using System.Linq;
 using System.Threading.Tasks;
+using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Lifecycle;
+using Google.Android.Material.Navigation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform.Compatibility;
@@ -16,13 +18,16 @@ namespace Microsoft.Maui.DeviceTests
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	public class ShellLazyStartupTests : ControlsHandlerTestBase
 	{
-		void SetupBuilder()
+		void SetupBuilder(bool customizeSidebar = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				SetupShellHandlers(handlers);
 				handlers.AddHandler<Shell, ShellHandler>();
-				handlers.AddHandler<ShellItem, ShellItemHandler>();
+				if (customizeSidebar)
+					handlers.AddHandler<ShellItem>(_ => new SidebarCustomizationHandler());
+				else
+					handlers.AddHandler<ShellItem, ShellItemHandler>();
 				handlers.AddHandler<ShellSection, ShellSectionHandler>();
 			}));
 		}
@@ -55,6 +60,79 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(1, selected.CreatedPage!.AppearingCount);
 			});
+		}
+
+		[Fact]
+		public async Task SidebarSelectsOverflowAndHonorsCancelledNavigation()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(7, 1));
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				var manager = handler._tabbedViewManager!;
+				await AssertEventually(() => manager.IsSidebarVisible);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				Assert.Equal(SidebarCustomizationHandler.Description, sidebar.ContentDescription);
+				Assert.Equal(7, sidebar.Menu.Size());
+
+				bool IsChecked(int id) =>
+					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(id)).IsChecked;
+
+				void CancelNavigation(object? sender, ShellNavigatingEventArgs args) => args.Cancel();
+				shell.Navigating += CancelNavigation;
+				try
+				{
+					sidebar.Menu.PerformIdentifierAction(6, 0);
+					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+					Assert.True(IsChecked(0));
+					Assert.False(IsChecked(6));
+				}
+				finally
+				{
+					shell.Navigating -= CancelNavigation;
+				}
+
+				sidebar.Menu.PerformIdentifierAction(6, 0);
+				await AssertEventually(() => tabs.CurrentItem == tabs.Items[6]);
+				Assert.True(IsChecked(6));
+				Assert.False(IsChecked(0));
+				tabs.Items[5].IsVisible = false;
+				Assert.Equal(6, sidebar.Menu.Size());
+				Assert.True(IsChecked(5));
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				await AssertEventually(() => !manager.IsSidebarVisible);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				await AssertEventually(() => manager.IsSidebarVisible);
+				var restoredSidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				Assert.NotSame(sidebar, restoredSidebar);
+				Assert.Equal(SidebarCustomizationHandler.Description, restoredSidebar.ContentDescription);
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Default);
+				Assert.False(manager.IsSidebarVisible);
+				tabs.ClearValue(Shell.TabBarDisplayModeProperty);
+				Assert.True(manager.IsSidebarVisible);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+				Assert.False(manager.IsSidebarVisible);
+				Assert.Same(tabs.Items[6], tabs.CurrentItem);
+			});
+		}
+
+		sealed class SidebarCustomizationHandler : ShellItemHandler
+		{
+			internal const string Description = "Custom Shell sidebar";
+
+			internal NavigationView? Sidebar => MauiContext?.GetNavigationRootManager().RootView?
+				.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout)?.GetFirstChildOfType<NavigationView>();
+
+			public override void UpdateValue(string property)
+			{
+				base.UpdateValue(property);
+				if (property == Shell.TabBarDisplayModeProperty.PropertyName && Sidebar is { } sidebar)
+					sidebar.ContentDescription = Description;
+			}
 		}
 
 		[Fact]

@@ -25,7 +25,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		#region IShellContentRenderer
 
-		public bool IsInMoreTab { get; set; }
+		bool _isInMoreTab;
+		public bool IsInMoreTab
+		{
+			get => _isInMoreTab && (ParentViewController is not UITabBarController controller
+				|| controller.UsesLegacyMoreNavigation(ShellSection?.Parent as ShellItem));
+			set => _isInMoreTab = value;
+		}
 
 		public ShellSection ShellSection
 		{

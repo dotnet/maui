@@ -1039,7 +1039,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _trackers[page] = tracker;
 
-            if (_isInMoreTab && _navigationController.ParentViewController is UITabBarController tabBarController)
+            if (IsInMoreTab && _navigationController.ParentViewController is UITabBarController tabBarController)
             {
                 var moreNavigationController = tabBarController.MoreNavigationController;
                 NavigateInMore(
@@ -1638,7 +1638,8 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         internal bool IsInMoreTab
         {
-            get => _isInMoreTab;
+            get => _isInMoreTab && (_navigationController?.ParentViewController is not UITabBarController controller
+                || controller.UsesLegacyMoreNavigation(VirtualView?.Parent as ShellItem));
             set => _isInMoreTab = value;
         }
 
@@ -1845,7 +1846,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         UINavigationController ActiveNavigationController()
         {
-            if (_isInMoreTab &&
+            if (IsInMoreTab &&
                 _navigationController.ParentViewController is UITabBarController tabBarController)
             {
                 return tabBarController.MoreNavigationController;
