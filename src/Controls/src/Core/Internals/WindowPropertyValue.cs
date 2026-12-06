@@ -25,14 +25,14 @@ namespace Microsoft.Maui.Controls.Internals
 			IsSet = false;
 		}
 
-		void ClearContextFallback(BindableObject owner, BindableProperty property)
+		void ClearContextFallback(BindableObject.BindablePropertyContext<Window> context)
 		{
-			if (!_hasContextFallback)
+			// A notification can install a binding and demote the new Window back into FromBinding.
+			// Only remove the fallback when it isn't the effective value.
+			if (!_hasContextFallback || context.GetSpecificity() <= SetterSpecificity.FromBinding)
 				return;
 
-			if (owner.GetContext(property) is BindableObject.BindablePropertyContext<Window> context)
-				context.Remove(SetterSpecificity.FromBinding);
-
+			context.Remove(SetterSpecificity.FromBinding);
 			_hasContextFallback = false;
 		}
 
@@ -61,10 +61,16 @@ namespace Microsoft.Maui.Controls.Internals
 		void SetCore(BindableObject owner, BindablePropertyKey key, Window value)
 		{
 			var property = (BindableProperty<Window>)key.BindableProperty;
-			if (owner.GetContext(property) is not null)
+			if (owner.GetContext(property) is BindableObject.BindablePropertyContext<Window> stored)
 			{
-				ClearContextFallback(owner, property);
-				owner.SetValueTyped(key, value);
+				try
+				{
+					owner.SetValueTyped(key, value);
+				}
+				finally
+				{
+					ClearContextFallback(stored);
+				}
 				Value = null;
 				return;
 			}
@@ -83,8 +89,8 @@ namespace Microsoft.Maui.Controls.Internals
 			// A changing notification can install a binding, creating a context with the old value.
 			if (owner.GetContext(property) is BindableObject.BindablePropertyContext<Window> context)
 			{
-				ClearContextFallback(owner, property);
 				context.SetValue(SetterSpecificity.ManualValueSetter, value);
+				ClearContextFallback(context);
 				context.Attributes &= ~BindableObject.BindableContextAttributes.IsDefaultValueCreated;
 				Value = null;
 			}

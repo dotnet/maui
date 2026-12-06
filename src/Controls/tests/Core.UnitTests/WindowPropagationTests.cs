@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
@@ -101,6 +102,139 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(second, controller.Window);
 		}
 
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		public void FirstPropagationAfterLateBindingNotifiesWithPreviousWindow(bool shellItem, bool detach)
+		{
+			BindableObject element = shellItem ? new ShellContent() : new Label();
+			var property = shellItem ? BaseShellItem.WindowProperty : VisualElement.WindowProperty;
+			var controller = (IWindowController)element;
+			var target = new Label();
+			var first = new Window();
+			var next = detach ? null : new Window();
+			controller.Window = first;
+			element.SetBinding(property, new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target));
+			Assert.Same(first, target.BindingContext);
+
+			var notifications = new List<(bool Changing, Window Value)>();
+			element.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == property.PropertyName)
+					notifications.Add((true, controller.Window));
+			};
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == property.PropertyName)
+					notifications.Add((false, controller.Window));
+			};
+
+			controller.Window = next;
+			Assert.Equal(new[] { (true, first), (false, next) }, notifications);
+			Assert.Same(next, target.BindingContext);
+			Assert.Null(GetWindowContext(element, property).GetClearedValue());
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SameWindowPropagationAfterLateBindingDoesNotNotify(bool shellItem)
+		{
+			BindableObject element = shellItem ? new ShellContent() : new Label();
+			var property = shellItem ? BaseShellItem.WindowProperty : VisualElement.WindowProperty;
+			var controller = (IWindowController)element;
+			var target = new Label();
+			var window = new Window();
+			controller.Window = window;
+			element.SetBinding(property, new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target));
+
+			var notifications = 0;
+			element.PropertyChanging += (_, e) => notifications += e.PropertyName == property.PropertyName ? 1 : 0;
+			element.PropertyChanged += (_, e) => notifications += e.PropertyName == property.PropertyName ? 1 : 0;
+			controller.Window = window;
+
+			Assert.Equal(0, notifications);
+			Assert.Same(window, controller.Window);
+			Assert.Same(window, target.BindingContext);
+			Assert.Null(GetWindowContext(element, property).GetClearedValue());
+		}
+
+		[Fact]
+		public void RebindingDuringPropertyChangedKeepsThePublishedWindow()
+		{
+			var element = new Label();
+			var controller = (IWindowController)element;
+			var property = VisualElement.WindowProperty;
+			var firstTarget = new Label();
+			var secondTarget = new Label();
+			var next = new Window();
+			controller.Window = new Window();
+			element.SetBinding(property, new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: firstTarget));
+
+			void Rebind(object sender, PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName != property.PropertyName)
+					return;
+				element.PropertyChanged -= Rebind;
+				element.SetBinding(property, new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: secondTarget));
+			}
+
+			element.PropertyChanged += Rebind;
+			controller.Window = next;
+			Assert.Same(next, controller.Window);
+			Assert.Same(next, secondTarget.BindingContext);
+
+			controller.Window = null;
+			Assert.Null(secondTarget.BindingContext);
+			Assert.Null(GetWindowContext(element, property).GetClearedValue());
+		}
+
+		[Fact]
+		public void ThrowingPropertyChangedStillClearsTheReplacedWindow()
+		{
+			var element = new Label();
+			var controller = (IWindowController)element;
+			var property = VisualElement.WindowProperty;
+			var target = new Label();
+			var next = new Window();
+			controller.Window = new Window();
+			element.SetBinding(property, new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target));
+
+			void ThrowOnChange(object sender, PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName != property.PropertyName)
+					return;
+				element.PropertyChanged -= ThrowOnChange;
+				throw new InvalidOperationException();
+			}
+
+			element.PropertyChanged += ThrowOnChange;
+			Assert.Throws<InvalidOperationException>(() => { controller.Window = next; });
+
+			Assert.Same(next, controller.Window);
+			Assert.Same(next, target.BindingContext);
+			Assert.Null(GetWindowContext(element, property).GetClearedValue());
+		}
+
+		[Fact]
+		public void DetachingShellClearsLateBoundShellContentWindow()
+		{
+			var content = new ShellContent { Content = new ContentPage() };
+			var shell = new Shell();
+			shell.Items.Add(content);
+			var window = new Window(shell);
+			var target = new Label();
+			content.SetBinding(BaseShellItem.WindowProperty,
+				new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target));
+			Assert.Same(window, target.BindingContext);
+
+			window.Page = null;
+			Assert.Null(((IWindowController)content).Window);
+			Assert.Null(target.BindingContext);
+		}
+
 		[Fact]
 		public void BindingInstalledDuringChangingReceivesNewValue()
 		{
@@ -123,19 +257,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		static BindableObject.BindablePropertyContext<Window> GetWindowContext(BindableObject element, BindableProperty property)
 			=> Assert.IsType<BindableObject.BindablePropertyContext<Window>>(element.GetContext(property));
 
-		[Fact]
-		public void BoundWindowKeepsLoadedAndUnloadedNotifications()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BoundWindowKeepsLoadedAndUnloadedNotifications(bool bindAfterAttach)
 		{
 			var label = new Label();
 			var target = new Label();
-			label.SetBinding(VisualElement.WindowProperty,
-				new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target));
+			var binding = new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target);
+			if (!bindAfterAttach)
+				label.SetBinding(VisualElement.WindowProperty, binding);
 			var loaded = 0;
 			var unloaded = 0;
 			label.Loaded += (_, _) => loaded++;
 			label.Unloaded += (_, _) => unloaded++;
 
 			var window = new Window(new ContentPage { Content = label });
+			if (bindAfterAttach)
+				label.SetBinding(VisualElement.WindowProperty, binding);
 			Assert.Same(window, label.Window);
 			Assert.Same(window, target.BindingContext);
 			Assert.Equal(1, loaded);
