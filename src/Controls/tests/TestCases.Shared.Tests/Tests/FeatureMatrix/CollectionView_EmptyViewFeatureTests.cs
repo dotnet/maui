@@ -32,11 +32,29 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("Apply");
 		}
 
-		void VerifyFlowDirectionScreenshot()
+		void VerifyFlowDirection(bool rightToLeft, string containerId = "EmptyViewDirectionContainer")
 		{
-			// Windows has no baselines for this fixture; keep running its element assertions.
 			if (App.GetTestDevice() != TestDevice.Windows)
+			{
 				VerifyScreenshot();
+				return;
+			}
+
+			var container = App.WaitForElementAndGetRect(containerId);
+			var caption = App.WaitForElementAndGetRect("EmptyViewDirectionCaption");
+			var leftInset = caption.X - container.X;
+			var rightInset = container.Right - caption.Right;
+			Assert.That(leftInset, rightToLeft ? Is.GreaterThan(rightInset) : Is.LessThan(rightInset),
+				"The EmptyView caption should align with the leading edge.");
+		}
+
+		void ApplyFlowDirectionOptions(string emptyViewOption, bool rightToLeft)
+		{
+			// The LTR radio starts checked; switch away first so it raises CheckedChanged.
+			if (!rightToLeft && App.GetTestDevice() == TestDevice.Windows)
+				ApplyOptions(emptyViewOption, "FlowDirectionRightToLeft", "FlowDirectionLeftToRight");
+			else
+				ApplyOptions(emptyViewOption, rightToLeft ? "FlowDirectionRightToLeft" : "FlowDirectionLeftToRight");
 		}
 
 		void AssertEmptyViewSize(string automationId, int expectedWidth, int expectedHeight)
@@ -195,36 +213,36 @@ namespace Microsoft.Maui.TestCases.Tests
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void VerifyCustomEmptyViewDisplaysCorrectly_WithLeftToRightFlowDirection()
 		{
-			ApplyOptions("EmptyViewGrid", "FlowDirectionLeftToRight");
+			ApplyFlowDirectionOptions("EmptyViewGrid", rightToLeft: false);
 			App.WaitForElement("No Items Available(Grid View)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: false);
 		}
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 5)]
 		public void VerifyCustomEmptyViewDisplaysCorrectly_WithRightToLeftFlowDirection()
 		{
-			ApplyOptions("EmptyViewGrid", "FlowDirectionRightToLeft");
+			ApplyFlowDirectionOptions("EmptyViewGrid", rightToLeft: true);
 			App.WaitForElement("No Items Available(Grid View)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: true);
 		}
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void VerifyCustomSizedEmptyViewDisplaysCorrectly_WithLeftToRightFlowDirection()
 		{
-			ApplyOptions("EmptyViewCustomSize", "FlowDirectionLeftToRight");
+			ApplyFlowDirectionOptions("EmptyViewCustomSize", rightToLeft: false);
 			App.WaitForElement("Custom Empty View (Sized)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: false, "EmptyViewLabel");
 		}
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 7)]
 		public void VerifyCustomSizedEmptyViewDisplaysCorrectly_WithRightToLeftFlowDirection()
 		{
-			ApplyOptions("EmptyViewCustomSize", "FlowDirectionRightToLeft");
+			ApplyFlowDirectionOptions("EmptyViewCustomSize", rightToLeft: true);
 			App.WaitForElement("Custom Empty View (Sized)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: true, "EmptyViewLabel");
 		}
 
 		[Test]
@@ -475,18 +493,18 @@ namespace Microsoft.Maui.TestCases.Tests
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 7)]
 		public void VerifyEmptyViewTemplateDisplaysCorrectly_WithLeftToRightFlowDirection()
 		{
-			ApplyOptions("EmptyViewTemplateGrid", "FlowDirectionLeftToRight");
+			ApplyFlowDirectionOptions("EmptyViewTemplateGrid", rightToLeft: false);
 			App.WaitForElement("No Template Items Available(Grid View)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: false);
 		}
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void VerifyEmptyViewTemplateDisplaysCorrectly_WithRightToLeftFlowDirection()
 		{
-			ApplyOptions("EmptyViewTemplateGrid", "FlowDirectionRightToLeft");
+			ApplyFlowDirectionOptions("EmptyViewTemplateGrid", rightToLeft: true);
 			App.WaitForElement("No Template Items Available(Grid View)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: true);
 		}
 
 		[Test]
@@ -508,18 +526,18 @@ namespace Microsoft.Maui.TestCases.Tests
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 6)]
 		public void VerifyCustomSizedEmptyViewTemplateDisplaysCorrectly_WithLeftToRightFlowDirection()
 		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "FlowDirectionLeftToRight");
+			ApplyFlowDirectionOptions("EmptyViewTemplateCustomSize", rightToLeft: false);
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: false, "EmptyViewTemplateLabel");
 		}
 
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void VerifyCustomSizedEmptyViewTemplateDisplaysCorrectly_WithRightToLeftFlowDirection()
 		{
-			ApplyOptions("EmptyViewTemplateCustomSize", "FlowDirectionRightToLeft");
+			ApplyFlowDirectionOptions("EmptyViewTemplateCustomSize", rightToLeft: true);
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			VerifyFlowDirectionScreenshot();
+			VerifyFlowDirection(rightToLeft: true, "EmptyViewTemplateLabel");
 		}
 #endif
 		[Test]

@@ -32,12 +32,7 @@ public partial class EmptyViewOptionsPage : ContentPage
 		}
 		else if (sender == EmptyViewGrid)
 		{
-			_viewModel.EmptyView = CreateView(new Label
-			{
-				Text = "No Items Available(Grid View)",
-				VerticalOptions = LayoutOptions.Center,
-				TextColor = Colors.Blue
-			});
+			_viewModel.EmptyView = CreateGridEmptyView("No Items Available(Grid View)");
 		}
 		else if (sender == EmptyViewCustomSize)
 		{
@@ -94,12 +89,7 @@ public partial class EmptyViewOptionsPage : ContentPage
 		}
 		else if (sender == EmptyViewTemplateGrid)
 		{
-			_viewModel.EmptyViewTemplate = new DataTemplate(() => CreateView(new Label
-			{
-				Text = "No Template Items Available(Grid View)",
-				VerticalOptions = LayoutOptions.Center,
-				TextColor = Colors.Blue
-			}));
+			_viewModel.EmptyViewTemplate = new DataTemplate(() => CreateGridEmptyView("No Template Items Available(Grid View)"));
 		}
 		else if (sender == EmptyViewTemplateCustomSize)
 		{
@@ -237,6 +227,19 @@ public partial class EmptyViewOptionsPage : ContentPage
 		});
 	}
 
+	private static Grid CreateGridEmptyView(string text)
+	{
+		var label = new Label
+		{
+			Text = text,
+			VerticalOptions = LayoutOptions.Center,
+			TextColor = Colors.Blue
+		};
+		var view = CreateView(label);
+		ConfigureEmptyViewDirectionProbe(view, label);
+		return view;
+	}
+
 	private static Grid CreateView(Label label)
 	{
 		var grid = new Grid
@@ -250,6 +253,11 @@ public partial class EmptyViewOptionsPage : ContentPage
 
 	private static Frame CreateSizedView(string text, string automationId, Color borderColor = null)
 	{
+		var label = new Label
+		{
+			Text = text,
+			VerticalOptions = LayoutOptions.Center
+		};
 		var view = new Frame
 		{
 			BackgroundColor = Colors.LightBlue,
@@ -258,12 +266,9 @@ public partial class EmptyViewOptionsPage : ContentPage
 			AutomationId = automationId,
 			HorizontalOptions = LayoutOptions.Center,
 			VerticalOptions = LayoutOptions.Center,
-			Content = new Label
-			{
-				Text = text,
-				VerticalOptions = LayoutOptions.Center
-			}
+			Content = label
 		};
+		ConfigureEmptyViewDirectionProbe(view, label);
 
 		if (borderColor is not null)
 		{
@@ -271,6 +276,18 @@ public partial class EmptyViewOptionsPage : ContentPage
 		}
 
 		return view;
+	}
+
+	private static void ConfigureEmptyViewDirectionProbe(View view, Label label)
+	{
+		// Keep the existing screenshot layouts unchanged on platforms with baselines.
+		if (DeviceInfo.Platform == DevicePlatform.WinUI)
+		{
+			label.HorizontalOptions = LayoutOptions.Start;
+			label.AutomationId = "EmptyViewDirectionCaption";
+			if (view.AutomationId is null)
+				view.AutomationId = "EmptyViewDirectionContainer";
+		}
 	}
 
 	private static Label CreateItemLabel()
