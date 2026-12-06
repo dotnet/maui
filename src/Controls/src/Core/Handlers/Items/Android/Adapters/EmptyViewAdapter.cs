@@ -368,11 +368,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (viewType == _headerViewType && !_headerWidth.HasValue)
+			if (viewType == _headerViewType && _headerWidth != width)
 			{
 				_headerWidth = width;
 			}
-			else if (viewType == _footerViewType && !_footerWidth.HasValue)
+			else if (viewType == _footerViewType && _footerWidth != width)
 			{
 				_footerWidth = width;
 			}

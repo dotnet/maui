@@ -246,8 +246,8 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			else
 			{
-				collectionView.Header = 45d;
-				collectionView.Footer = 65d;
+				collectionView.Header = contentKind == 1 ? 45d : new HeaderFooterWidth(45);
+				collectionView.Footer = contentKind == 1 ? 65d : new HeaderFooterWidth(65);
 				collectionView.HeaderTemplate = contentKind == 1 ? CreateWidthRequestTemplate() : new WidthRequestTemplateSelector();
 				collectionView.FooterTemplate = contentKind == 1 ? CreateWidthRequestTemplate() : new WidthRequestTemplateSelector();
 			}
@@ -267,7 +267,15 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (contentKind == 1 || contentKind == 3)
 				{
-					collectionView.Footer = 95d;
+					if (collectionView.Footer is HeaderFooterWidth footerWidth)
+					{
+						footerWidth.SetWidth(80);
+						await AssertEventually(() =>
+							recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(80));
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, spacing);
+					}
+
+					collectionView.Footer = contentKind == 1 ? 95d : new HeaderFooterWidth(95);
 					await AssertEventually(() =>
 						recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(95));
 					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, spacing);
@@ -348,6 +356,13 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 12);
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
 
+				header.WidthRequest = 60;
+				footer.WidthRequest = 70;
+				await AssertEventually(() =>
+					recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Width == (int)recyclerView.Context.ToPixels(60) &&
+					recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(70));
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+
 				header = new Grid { WidthRequest = 80, HeightRequest = 35 };
 				footer = new Grid { WidthRequest = 90, HeightRequest = 50 };
 				collectionView.Header = header;
@@ -394,18 +409,29 @@ namespace Microsoft.Maui.DeviceTests
 				? new GridItemsLayout(2, orientation) { HorizontalItemSpacing = spacing, VerticalItemSpacing = spacing }
 				: new LinearItemsLayout(orientation) { ItemSpacing = spacing };
 
-		static DataTemplate CreateWidthRequestTemplate() => new DataTemplate(() =>
+		static DataTemplate CreateWidthRequestTemplate(string path = ".") => new DataTemplate(() =>
 		{
 			var view = new Grid { HeightRequest = 40 };
-			view.SetBinding(VisualElement.WidthRequestProperty, ".");
+			view.SetBinding(VisualElement.WidthRequestProperty, path);
 			return view;
 		});
 
 		sealed class WidthRequestTemplateSelector : DataTemplateSelector
 		{
-			readonly DataTemplate _template = CreateWidthRequestTemplate();
+			readonly DataTemplate _template = CreateWidthRequestTemplate(nameof(HeaderFooterWidth.Width));
 
 			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => _template;
+		}
+
+		sealed class HeaderFooterWidth(double width) : BindableObject
+		{
+			public double Width { get; private set; } = width;
+
+			public void SetWidth(double value)
+			{
+				Width = value;
+				OnPropertyChanged(nameof(Width));
+			}
 		}
 
 		static Task AssertHorizontalEmptyViewLayout(RecyclerView recyclerView, bool hasHeader, bool hasFooter, double spacing)
