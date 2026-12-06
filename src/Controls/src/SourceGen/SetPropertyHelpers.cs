@@ -1761,6 +1761,16 @@ static class SetPropertyHelpers
 		}
 		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten);
 		var contextualSetterType = (legacySetter ?? tokenSetter)?.Parameters[0].Type;
+		if (isAsync && resultType is null && bindBack is not null)
+		{
+			var contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation,
+				passToken: false, getter: analysis, getterIsAsync: true);
+			if (contextualSetter is not { Parameters.Length: 1 } && tokenSetter is not null)
+				contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation,
+					passToken: true, getter: analysis, getterIsAsync: true);
+			if (contextualSetter?.Parameters[0].Type is { } expectedType)
+				resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewritten, expectedType);
+		}
 		if (!isAsync && bindBack is not null && contextualSetterType is not null)
 		{
 			var interpolation = HasInterpolationResult(SyntaxFactory.ParseExpression(analysis.TransformedExpression));

@@ -265,6 +265,19 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("{= Active ? await Value : Count, BindBack=SaveObject}")]
+	[InlineData("{Binding Path=Active ? await Value : Count, BindBack=SaveObject}")]
+	public void AsyncBindBackProvidesContextualTypeForMixedConditional(string expression)
+	{
+		var (page, output, model) = Compile(expression);
+		Assert.Contains("TypedBinding<global::Test.VM, object>", output, StringComparison.Ordinal);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+	}
+
+	[Theory]
 	[InlineData("{Binding Path=(await GetPendingUserDataAsync(ct)).Name, FallbackValue=pending}")]
 	[InlineData("{= (await GetPendingUserDataAsync(ct)).Name}")]
 	public async Task PendingAwaitTracksResultPropertiesAndCancelsSupersededEvaluation(string expression)

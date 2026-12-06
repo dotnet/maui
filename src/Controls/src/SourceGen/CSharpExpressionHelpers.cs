@@ -4179,21 +4179,22 @@ static class CSharpExpressionHelpers
 		return GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
 	}
 
-	internal static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation, bool isAsync, out string rewrittenExpression)
-		=> ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewrittenExpression, out _);
+	internal static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation, bool isAsync, out string rewrittenExpression, ITypeSymbol? contextualType = null)
+		=> ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewrittenExpression, out _, contextualType);
 
 	internal static IMethodSymbol? ResolveBindingSetter(string name, ITypeSymbol sourceType, ITypeSymbol? valueType, ITypeSymbol? rootType, Compilation compilation, bool passToken,
-		ExpressionAnalysisResult getter = default)
+		ExpressionAnalysisResult getter = default, bool getterIsAsync = false)
 	{
 		var value = valueType is null ? getter.TransformedExpression : $"default({valueType.ToFQDisplayString()})!";
 		var analysis = new ExpressionAnalysisResult([], valueType is null ? getter.Captures : [],
 			$"__source.{name}({value}{(passToken ? ", ct" : "")})");
-		ResolveBindingExpression(analysis, sourceType, rootType, compilation, false, out _, out var method);
+		ResolveBindingExpression(analysis, sourceType, rootType, compilation, getterIsAsync, out _, out var method, rewrite: false);
 		return method;
 	}
 
 	static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType,
-		Compilation compilation, bool isAsync, out string rewrittenExpression, out IMethodSymbol? methodSymbol)
+		Compilation compilation, bool isAsync, out string rewrittenExpression, out IMethodSymbol? methodSymbol,
+		ITypeSymbol? contextualType = null, bool rewrite = true)
 	{
 		rewrittenExpression = analysis.TransformedExpression;
 		methodSymbol = null;
@@ -4213,7 +4214,7 @@ static class CSharpExpressionHelpers
 			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source, global::System.Threading.CancellationToken ct{{rootParameter}})
 			{
 				{{captures}}
-				var __result = {{analysis.TransformedExpression}};
+				{{contextualType?.ToFQDisplayString() ?? "var"}} __result = {{analysis.TransformedExpression}};
 			}
 			""";
 		if (pageDeclaration is not null && compilation.ContainsSyntaxTree(pageDeclaration.SyntaxTree)
@@ -4231,10 +4232,10 @@ static class CSharpExpressionHelpers
 			var model = scopedCompilation.GetSemanticModel(scopedTree);
 			if (expression is InvocationExpressionSyntax invocation)
 				methodSymbol = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
-			var scopedType = expression is null ? null : model.GetTypeInfo(expression).Type;
+			var scopedType = expression is null ? null : GetProbeType(model, expression);
 			if (expression is not null && isAsync && model.GetDiagnostics(expression.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 				return null;
-			if (expression is not null && isAsync)
+			if (expression is not null && isAsync && rewrite)
 				rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(expression, model, "__context").NormalizeWhitespace().ToFullString();
 			return scopedType?.TypeKind == TypeKind.Error ? null : scopedType;
 		}
@@ -4288,12 +4289,18 @@ static class CSharpExpressionHelpers
 		var semanticModel = fallbackCompilation.GetSemanticModel(tree);
 		if (body is InvocationExpressionSyntax invocationExpression)
 			methodSymbol = semanticModel.GetSymbolInfo(invocationExpression).Symbol as IMethodSymbol;
-		var type = semanticModel.GetTypeInfo(body).Type;
+		var type = GetProbeType(semanticModel, body);
 		if (isAsync && semanticModel.GetDiagnostics(body.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 			return null;
-		if (isAsync)
+		if (isAsync && rewrite)
 			rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(body, semanticModel, "__context").NormalizeWhitespace().ToFullString();
 		return type?.TypeKind == TypeKind.Error ? null : type;
+
+		ITypeSymbol? GetProbeType(SemanticModel model, ExpressionSyntax expression)
+		{
+			var type = model.GetTypeInfo(expression);
+			return contextualType is null ? type.Type : type.ConvertedType;
+		}
 
 		static MethodDeclarationSyntax? FindProbe(SyntaxNode root) =>
 			root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
