@@ -4205,8 +4205,9 @@ static class CSharpExpressionHelpers
 		var namespaceEnd = namespaceName is null ? string.Empty : "}";
 		var hasCaptures = rootType is not null && analysis.HasLocalCaptures;
 		var rootParameter = hasCaptures ? $", {rootType!.ToFQDisplayString()} __root" : string.Empty;
+		var localCaptures = analysis.Captures.Where(static capture => !capture.UsesCancellationToken).ToList();
 		var captures = hasCaptures
-			? string.Join("\n", analysis.Captures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
+			? string.Join("\n", localCaptures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
 			: string.Empty;
 		var probe = $$"""
 			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source, global::System.Threading.CancellationToken ct{{rootParameter}})
@@ -4249,13 +4250,13 @@ static class CSharpExpressionHelpers
 			{{namespaceEnd}}
 			""";
 		var tree = CSharpSyntaxTree.ParseText(source, rootSyntax?.SyntaxTree.Options as CSharpParseOptions);
-		if (hasCaptures)
+		if (hasCaptures && localCaptures.Count > 0)
 		{
 			// Bind private page captures first, but respect accessibility for the binding source.
 			var root = tree.GetRoot();
 			var captureModel = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree, ignoreAccessibility: true);
-			var declarations = FindProbe(root)?.Body?.Statements.OfType<LocalDeclarationStatementSyntax>().ToArray();
-			if (declarations is null || declarations.Length != analysis.Captures.Count)
+			var declarations = FindProbe(root)?.Body?.Statements.Take(localCaptures.Count).OfType<LocalDeclarationStatementSyntax>().ToArray();
+			if (declarations is null || declarations.Length != localCaptures.Count)
 				return null;
 			var types = new Dictionary<LocalDeclarationStatementSyntax, TypeSyntax>();
 			foreach (var declaration in declarations)

@@ -1799,14 +1799,12 @@ static class SetPropertyHelpers
 		var sourceTypeName = dataType.ToFQDisplayString();
 		if (isAsync && analysis.Captures.Any(static capture => capture.UsesCancellationToken))
 		{
-			var deferred = analysis.Captures.Where(static capture => capture.UsesCancellationToken)
-				.ToDictionary(static capture => capture.CaptureVariable, StringComparer.Ordinal);
 			var expressionSyntax = ParseBindingExpression(rewritten);
 			var references = expressionSyntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-				.Where(identifier => deferred.ContainsKey(identifier.Identifier.ValueText));
-			rewritten = expressionSyntax.ReplaceNodes(references, (identifier, _) =>
-				SyntaxFactory.ParseExpression($"this.{deferred[identifier.Identifier.ValueText].InvocationExpression}")
-					.WithTriviaFrom(identifier)).ToFullString();
+				.Where(static identifier => identifier.Identifier.ValueText == "__root"
+					&& !(identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier));
+			rewritten = expressionSyntax.ReplaceNodes(references, static (identifier, _) =>
+				SyntaxFactory.ThisExpression().WithTriviaFrom(identifier)).ToFullString();
 		}
 		var getter = isAsync
 			? $"asyncGetter: async (__source, __context, ct) => {rewritten}"

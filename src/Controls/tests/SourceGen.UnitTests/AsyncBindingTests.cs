@@ -115,6 +115,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				Loads++;
 				return Task.FromResult(token.CanBeCanceled ? "loaded " : "missing token ");
 			}
+			Task<string> LoadAsync(string request, CancellationToken token)
+				=> Task.FromResult(token.CanBeCanceled ? request + "ready" : "missing token");
 			Task<string> LoadCallback(Func<string, string> callback)
 			{
 				Loads++;

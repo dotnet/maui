@@ -350,7 +350,8 @@ internal static class ExpressionAnalyzer
 		// Replace this.X(...) or this.X with __capture_X in the expression
 		foreach (var capture in captures)
 		{
-			transformedExpression = transformedExpression.Replace(capture.OriginalExpression, capture.CaptureVariable);
+			transformedExpression = transformedExpression.Replace(capture.OriginalExpression,
+				capture.UsesCancellationToken ? $"__root.{capture.InvocationExpression}" : capture.CaptureVariable);
 		}
 
 		// Capture bare local method calls (without 'this.' prefix) that exist on rootType but not on dataType
@@ -360,12 +361,16 @@ internal static class ExpressionAnalyzer
 			foreach (var capture in localMethodCaptures)
 			{
 				captures.Add(capture);
-				transformedExpression = transformedExpression.Replace(capture.OriginalExpression, capture.CaptureVariable);
+				transformedExpression = transformedExpression.Replace(capture.OriginalExpression,
+					capture.UsesCancellationToken ? $"__root.{capture.InvocationExpression}" : capture.CaptureVariable);
 			}
 		}
 
 		if (hasCancellationToken)
+		{
 			seenCaptures.Add("ct");
+			seenCaptures.Add("__root");
+		}
 
 		// Extract handlers from the transformed expression (which no longer has this.X)
 		var handlers = ExtractHandlers(transformedExpression, sourceParameterName, dataType is null ? null : chain =>
