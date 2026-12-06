@@ -7,9 +7,6 @@ using System.Collections.ObjectModel;
 namespace Microsoft.Maui.Controls
 {
 
-#if WINDOWS || IOS || MACCATALYST
-	[ElementHandler(typeof(MenuFlyoutHandler))]
-#endif
 	public class MenuFlyout : FlyoutBase, IMenuFlyout // Same pattern as MenuBarItem
 	{
 		readonly List<IMenuElement> _menus = new List<IMenuElement>();
