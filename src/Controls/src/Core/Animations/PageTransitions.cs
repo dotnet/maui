@@ -31,11 +31,11 @@ namespace Microsoft.Maui.Controls.Animations
 	{
 		/// <summary>Bindable property for the attached <c>Transition</c> property: the push and pop transition.</summary>
 		public static readonly BindableProperty TransitionProperty =
-			BindableProperty.CreateAttached("Transition", typeof(PageTransition), typeof(PageTransitions), null);
+			BindableProperty<PageTransition?>.CreateCompatible("Transition", typeof(PageTransitions), null);
 
 		/// <summary>Bindable property for the attached <c>ModalTransition</c> property: the modal present and dismiss transition.</summary>
 		public static readonly BindableProperty ModalTransitionProperty =
-			BindableProperty.CreateAttached("ModalTransition", typeof(PageTransition), typeof(PageTransitions), null);
+			BindableProperty<PageTransition?>.CreateCompatible("ModalTransition", typeof(PageTransitions), null);
 
 		/// <summary>
 		/// Bindable property for the attached <c>TabTransition</c> property: the transition used to switch to a
@@ -43,31 +43,31 @@ namespace Microsoft.Maui.Controls.Animations
 		/// <see cref="ShellSection"/>, <see cref="ShellItem"/>, <see cref="Shell"/> or <see cref="TabbedPage"/>.
 		/// </summary>
 		public static readonly BindableProperty TabTransitionProperty =
-			BindableProperty.CreateAttached("TabTransition", typeof(PageTransition), typeof(PageTransitions), null);
+			BindableProperty<PageTransition?>.CreateCompatible("TabTransition", typeof(PageTransitions), null);
 
 		/// <summary>Gets the push and pop transition set on <paramref name="bindable"/>.</summary>
 		public static PageTransition? GetTransition(BindableObject bindable)
-			=> (PageTransition?)(bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue(TransitionProperty);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue((BindableProperty<PageTransition?>)TransitionProperty);
 
 		/// <summary>Sets the push and pop transition on <paramref name="bindable"/>.</summary>
 		public static void SetTransition(BindableObject bindable, PageTransition? value)
-			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue(TransitionProperty, value);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue((BindableProperty<PageTransition?>)TransitionProperty, value);
 
 		/// <summary>Gets the modal transition set on <paramref name="bindable"/>.</summary>
 		public static PageTransition? GetModalTransition(BindableObject bindable)
-			=> (PageTransition?)(bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue(ModalTransitionProperty);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue((BindableProperty<PageTransition?>)ModalTransitionProperty);
 
 		/// <summary>Sets the modal transition on <paramref name="bindable"/>.</summary>
 		public static void SetModalTransition(BindableObject bindable, PageTransition? value)
-			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue(ModalTransitionProperty, value);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue((BindableProperty<PageTransition?>)ModalTransitionProperty, value);
 
 		/// <summary>Gets the tab transition set on <paramref name="bindable"/>.</summary>
 		public static PageTransition? GetTabTransition(BindableObject bindable)
-			=> (PageTransition?)(bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue(TabTransitionProperty);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).GetValue((BindableProperty<PageTransition?>)TabTransitionProperty);
 
 		/// <summary>Sets the tab transition on <paramref name="bindable"/>.</summary>
 		public static void SetTabTransition(BindableObject bindable, PageTransition? value)
-			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue(TabTransitionProperty, value);
+			=> (bindable ?? throw new ArgumentNullException(nameof(bindable))).SetValue((BindableProperty<PageTransition?>)TabTransitionProperty, value);
 
 		/// <summary>Pushes <paramref name="page"/> with <paramref name="transition"/>, ahead of anything the page or app sets.</summary>
 		public static Task PushAsync(this INavigation navigation, Page page, PageTransition transition)

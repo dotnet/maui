@@ -20,7 +20,6 @@ namespace Microsoft.Maui
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
 		const bool IsImplicitCastOperatorsUsageViaReflectionSupportedByDefault = true;
 		const bool AreBindingInterceptorsSupportedByDefault = true;
-		const bool IsXamlCBindingWithSourceCompilationEnabledByDefault = false;
 		const bool SupportNamescopesByDefault = true;
 		const bool EnableDiagnosticsByDefault = false;
 		const bool IsMeterSupportedByDefault = true;
@@ -32,7 +31,9 @@ namespace Microsoft.Maui
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
 		const bool IsHotReloadEnabledByDefault = true;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
+		const bool AreMobileContextFlyoutsEnabledByDefault = true;
 		const bool IsImageDownsamplingEnabledByDefault = true;
+		const bool IsDependencyServiceAssemblyScanningEnabledByDefault = true;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsIVisualAssemblyScanningEnabled)}")]
@@ -41,6 +42,13 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsIVisualAssemblyScanningEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsIVisualAssemblyScanningEnabledByDefault;
+
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsDependencyServiceAssemblyScanningEnabled)}")]
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+		public static bool IsDependencyServiceAssemblyScanningEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsDependencyServiceAssemblyScanningEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsDependencyServiceAssemblyScanningEnabledByDefault;
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsShellSearchResultsRendererDisplayMemberNameSupported)}")]
 		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
@@ -62,22 +70,11 @@ namespace Microsoft.Maui
 				? areSupported
 				: AreBindingInterceptorsSupportedByDefault;
 
-		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsXamlCBindingWithSourceCompilationEnabled)}")]
-		public static bool IsXamlCBindingWithSourceCompilationEnabled =>
-			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsXamlCBindingWithSourceCompilationEnabled)}", out bool areSupported)
-				? areSupported
-				: IsXamlCBindingWithSourceCompilationEnabledByDefault;
-
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}")]
-		public static bool AreNamescopesSupported
-		{
-			get => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", out bool isSupported)
+		public static bool AreNamescopesSupported =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", out bool isSupported)
 				? isSupported
 				: SupportNamescopesByDefault;
-			//for testing purposes only
-			internal set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(AreNamescopesSupported)}", value);
-
-		}
 
 		// https://github.com/dotnet/runtime/blob/8c7de742a77ed3919a3f3fe8c4475fce689f5e83/src/libraries/System.Private.CoreLib/src/System/Diagnostics/Tracing/EventSource.cs#L291-L295
 		[FeatureSwitchDefinition($"System.Diagnostics.Metrics.Meter.IsSupported")]
@@ -93,21 +90,10 @@ namespace Microsoft.Maui
 
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}")]
-		public static bool EnableMauiDiagnostics
-		{
-			get
-			{
-				return AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", out bool isEnabled)
+		public static bool EnableMauiDiagnostics =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", out bool isEnabled)
 				? isEnabled
 				: EnableDiagnostics;
-			}
-			internal set
-			{
-				// This property is internal settable to allow tests to enable diagnostics.
-				// It should not be set in production code.
-				AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiDiagnostics)}", value);
-			}
-		}
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}")]
 		public static bool EnableMauiAspire => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(EnableMauiAspire)}", out bool isEnabled)
@@ -154,6 +140,16 @@ namespace Microsoft.Maui
 
 #pragma warning restore IL4000
 
+		/// <summary>
+		/// Context flyouts on iOS and Android, and context flyout items in the system's text menus of text inputs
+		/// (also on Mac Catalyst). When disabled, context flyouts work like before: only on Windows and Mac Catalyst.
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(AreMobileContextFlyoutsEnabled)}")]
+		internal static bool AreMobileContextFlyoutsEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(AreMobileContextFlyoutsEnabled)}", out bool isEnabled)
+				? isEnabled
+				: AreMobileContextFlyoutsEnabledByDefault;
+
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}")]
 		internal static bool IsCssEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}", out bool isEnabled)
@@ -163,6 +159,7 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Whether large images shown by an <see cref="IImage"/> are decoded at the size they are displayed at (iOS and Mac Catalyst).
 		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}")]
 		internal static bool IsImageDownsamplingEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}", out bool isEnabled)
 				? isEnabled

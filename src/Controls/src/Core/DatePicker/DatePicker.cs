@@ -39,20 +39,20 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="Format"/>.</summary>
-		public static readonly BindableProperty FormatProperty = BindableProperty.Create(nameof(Format), typeof(string), typeof(DatePicker), "d");
+		public static readonly BindableProperty FormatProperty = BindableProperty<string>.CreateCompatible(nameof(Format), typeof(DatePicker), "d");
 
 		/// <summary>Bindable property for <see cref="Date"/>.</summary>
-		public static readonly BindableProperty DateProperty = BindableProperty.Create(nameof(Date), typeof(DateTime?), typeof(DatePicker), null, BindingMode.TwoWay,
+		public static readonly BindableProperty DateProperty = BindableProperty<DateTime?>.CreateCompatible(nameof(Date), typeof(DatePicker), default, BindingMode.TwoWay,
 			coerceValue: CoerceDate,
 			propertyChanged: DatePropertyChanged,
 			defaultValueCreator: (bindable) => DateTime.Today);
 
 		/// <summary>Bindable property for <see cref="MinimumDate"/>.</summary>
-		public static readonly BindableProperty MinimumDateProperty = BindableProperty.Create(nameof(MinimumDate), typeof(DateTime?), typeof(DatePicker), new DateTime(1900, 1, 1),
+		public static readonly BindableProperty MinimumDateProperty = BindableProperty<DateTime?>.CreateCompatible(nameof(MinimumDate), typeof(DatePicker), new DateTime(1900, 1, 1),
 			validateValue: ValidateMinimumDate, coerceValue: CoerceMinimumDate);
 
 		/// <summary>Bindable property for <see cref="MaximumDate"/>.</summary>
-		public static readonly BindableProperty MaximumDateProperty = BindableProperty.Create(nameof(MaximumDate), typeof(DateTime?), typeof(DatePicker), new DateTime(2100, 12, 31),
+		public static readonly BindableProperty MaximumDateProperty = BindableProperty<DateTime?>.CreateCompatible(nameof(MaximumDate), typeof(DatePicker), new DateTime(2100, 12, 31),
 			validateValue: ValidateMaximumDate, coerceValue: CoerceMaximumDate);
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
@@ -75,7 +75,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsOpen"/>.</summary>
 		public static readonly BindableProperty IsOpenProperty =
-			BindableProperty.Create(nameof(IDatePicker.IsOpen), typeof(bool), typeof(DatePicker), default, BindingMode.TwoWay,
+			BindableProperty<bool>.CreateCompatible(nameof(IDatePicker.IsOpen), typeof(DatePicker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<DatePicker>> _platformConfigurationRegistry;
@@ -89,16 +89,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the displayed date. This is a bindable property.</summary>
 		public DateTime? Date
 		{
-			get { return (DateTime?)GetValue(DateProperty); }
-			set { SetValue(DateProperty, value); }
+			get { return GetValue((BindableProperty<DateTime?>)DateProperty); }
+			set { SetValue((BindableProperty<DateTime?>)DateProperty, value); }
 		}
 
 		/// <summary>The format of the date to display to the user. This is a dependency property.</summary>
 		/// <remarks>Format string is the same is passed to DateTime.ToString (string format).</remarks>
 		public string Format
 		{
-			get { return (string)GetValue(FormatProperty); }
-			set { SetValue(FormatProperty, value); }
+			get { return GetValue((BindableProperty<string>)FormatProperty); }
+			set { SetValue((BindableProperty<string>)FormatProperty, value); }
 		}
 
 		TextTransform ITextElement.TextTransform
@@ -110,44 +110,44 @@ namespace Microsoft.Maui.Controls
 		/// <summary>The highest date selectable for this DatePicker. This is a bindable property.</summary>
 		public DateTime? MaximumDate
 		{
-			get { return (DateTime?)GetValue(MaximumDateProperty); }
-			set { SetValue(MaximumDateProperty, value); }
+			get { return GetValue((BindableProperty<DateTime?>)MaximumDateProperty); }
+			set { SetValue((BindableProperty<DateTime?>)MaximumDateProperty, value); }
 		}
 
 		/// <summary>The lowest date selectable for this DatePicker. This is a bindable property.</summary>
 		public DateTime? MinimumDate
 		{
-			get { return (DateTime?)GetValue(MinimumDateProperty); }
-			set { SetValue(MinimumDateProperty, value); }
+			get { return GetValue((BindableProperty<DateTime?>)MinimumDateProperty); }
+			set { SetValue((BindableProperty<DateTime?>)MinimumDateProperty, value); }
 		}
 
 		/// <summary>Gets or sets the text color for the date picker. This is a bindable property.</summary>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextElement.TextColorProperty); }
-			set { SetValue(TextElement.TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextElement.TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextElement.TextColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the character spacing for the date picker text. This is a bindable property.</summary>
 		/// <value>A <see cref="double"/> representing the spacing between characters.</value>
 		public double CharacterSpacing
 		{
-			get { return (double)GetValue(TextElement.CharacterSpacingProperty); }
-			set { SetValue(TextElement.CharacterSpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty); }
+			set { SetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty, value); }
 		}
 
 		/// <summary>Gets a value that indicates whether the font for the date picker text is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>Gets or sets the font family for the picker text. This is a bindable property.</summary>
 		public string FontFamily
 		{
-			get { return (string)GetValue(FontFamilyProperty); }
-			set { SetValue(FontFamilyProperty, value); }
+			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
+			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
 		}
 
 		/// <summary>Gets or sets the size of the font for the text in the picker. This is a bindable property.</summary>
@@ -155,8 +155,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>
@@ -165,21 +165,21 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets a value indicating whether the date picker is open. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if the date picker is open; otherwise, <see langword="false"/>.</value>
 		public bool IsOpen
 		{
-			get => (bool)GetValue(IsOpenProperty);
-			set => SetValue(IsOpenProperty, value);
+			get => GetValue((BindableProperty<bool>)IsOpenProperty);
+			set => SetValue((BindableProperty<bool>)IsOpenProperty, value);
 		}
 
-		static void OnIsOpenPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIsOpenPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
-			((DatePicker)bindable).OnIsOpenPropertyChanged((bool)oldValue, (bool)newValue);
+			((DatePicker)bindable).OnIsOpenPropertyChanged(oldValue, newValue);
 		}
 
 		void IFontElement.OnFontFamilyChanged(string oldValue, string newValue) =>
@@ -253,10 +253,10 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<DatePickerOpenedEventArgs> Opened;
 		public event EventHandler<DatePickerClosedEventArgs> Closed;
 
-		static object CoerceDate(BindableObject bindable, object value)
+		static DateTime? CoerceDate(BindableObject bindable, DateTime? value)
 		{
 			var picker = (DatePicker)bindable;
-			DateTime? dateValue = ((DateTime?)value)?.Date;
+			DateTime? dateValue = value?.Date;
 
 			if (dateValue > picker.MaximumDate)
 			{
@@ -271,9 +271,9 @@ namespace Microsoft.Maui.Controls
 			return dateValue;
 		}
 
-		static object CoerceMaximumDate(BindableObject bindable, object value)
+		static DateTime? CoerceMaximumDate(BindableObject bindable, DateTime? value)
 		{
-			DateTime? dateValue = ((DateTime?)value)?.Date;
+			DateTime? dateValue = value?.Date;
 			var picker = (DatePicker)bindable;
 
 			if (picker.Date > dateValue)
@@ -284,9 +284,9 @@ namespace Microsoft.Maui.Controls
 			return dateValue;
 		}
 
-		static object CoerceMinimumDate(BindableObject bindable, object value)
+		static DateTime? CoerceMinimumDate(BindableObject bindable, DateTime? value)
 		{
-			DateTime? dateValue = ((DateTime?)value)?.Date;
+			DateTime? dateValue = value?.Date;
 			var picker = (DatePicker)bindable;
 
 			if (picker.Date < dateValue)
@@ -297,20 +297,20 @@ namespace Microsoft.Maui.Controls
 			return dateValue;
 		}
 
-		static void DatePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void DatePropertyChanged(BindableObject bindable, DateTime? oldValue, DateTime? newValue)
 		{
 			var datePicker = (DatePicker)bindable;
 			EventHandler<DateChangedEventArgs> selected = datePicker.DateSelected;
 
 			if (selected is not null)
 			{
-				selected(datePicker, new DateChangedEventArgs((DateTime?)oldValue, (DateTime?)newValue));
+				selected(datePicker, new DateChangedEventArgs(oldValue, newValue));
 			}
 		}
 
-		static bool ValidateMaximumDate(BindableObject bindable, object value)
+		static bool ValidateMaximumDate(BindableObject bindable, DateTime? value)
 		{
-			var newDate = (DateTime?)value;
+			var newDate = value;
 			var minimumDate = ((DatePicker)bindable).MinimumDate?.Date;
 
 			if (newDate is null || minimumDate is null)
@@ -321,9 +321,9 @@ namespace Microsoft.Maui.Controls
 			return newDate.Value.Date >= minimumDate;
 		}
 
-		static bool ValidateMinimumDate(BindableObject bindable, object value)
+		static bool ValidateMinimumDate(BindableObject bindable, DateTime? value)
 		{
-			var newDate = (DateTime?)value;
+			var newDate = value;
 			var maximumDate = ((DatePicker)bindable).MaximumDate?.Date;
 
 			if (newDate is null || maximumDate is null)

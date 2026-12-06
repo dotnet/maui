@@ -7,7 +7,6 @@
          intentionally uses deprecated APIs. XC0619 uses raw LogError (not the warning-promotion path),
          so WarningsNotAsErrors is defensive only. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);XC0022;XC0023;XC0618;XC0619;MAUIX2025</WarningsNotAsErrors>
-    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
   </PropertyGroup>
   <Import Project="../../../../Directory.Build.props" />
 </Project>

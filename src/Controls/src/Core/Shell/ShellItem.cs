@@ -38,11 +38,11 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets the value of the attached <c>IsVisible</c> property for the specified <paramref name="obj"/>.</summary>
 		/// <param name="obj">The object from which to read the property value.</param>
 		/// <returns><see langword="true"/> if the object is visible; otherwise, <see langword="false"/>.</returns>
-		public static bool GetIsVisible(BindableObject obj) => (bool)obj.GetValue(IsVisibleProperty);
+		public static bool GetIsVisible(BindableObject obj) => obj.GetValue((BindableProperty<bool>)IsVisibleProperty);
 		/// <summary>Sets the value of the attached <c>IsVisible</c> property on the specified <paramref name="obj"/>.</summary>
 		/// <param name="obj">The object on which to set the property value.</param>
 		/// <param name="isVisible">The visibility value to set.</param>
-		public static void SetIsVisible(BindableObject obj, bool isVisible) => obj.SetValue(IsVisibleProperty, isVisible);
+		public static void SetIsVisible(BindableObject obj, bool isVisible) => obj.SetValue((BindableProperty<bool>)IsVisibleProperty, isVisible);
 	}
 
 	/// <summary>
@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls
 
 		#region PropertyKeys
 
-		static readonly BindablePropertyKey ItemsPropertyKey = BindableProperty.CreateReadOnly(nameof(Items), typeof(ShellSectionCollection), typeof(ShellItem), null,
+		static readonly BindablePropertyKey ItemsPropertyKey = BindableProperty<ShellSectionCollection>.CreateReadOnlyCompatible(nameof(Items), typeof(ShellItem), null,
 				defaultValueCreator: bo => new ShellSectionCollection { Inner = new ElementCollection<ShellSection>(((ShellItem)bo).DeclaredChildren) });
 
 		#endregion PropertyKeys
@@ -181,7 +181,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
 		public static readonly BindableProperty CurrentItemProperty =
-			BindableProperty.Create(nameof(CurrentItem), typeof(ShellSection), typeof(ShellItem), null, BindingMode.TwoWay,
+			BindableProperty<ShellSection>.CreateCompatible(nameof(CurrentItem), typeof(ShellItem), null, BindingMode.TwoWay,
 				propertyChanged: OnCurrentItemChanged);
 
 
@@ -222,8 +222,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the currently selected <see cref="ShellSection"/>. This is a bindable property.</summary>
 		public ShellSection CurrentItem
 		{
-			get { return (ShellSection)GetValue(CurrentItemProperty); }
-			set { SetValue(CurrentItemProperty, value); }
+			get { return GetValue((BindableProperty<ShellSection>)CurrentItemProperty); }
+			set { SetValue((BindableProperty<ShellSection>)CurrentItemProperty, value); }
 		}
 
 		/// <summary>Gets the collection of <see cref="ShellSection"/> items. This is a bindable property.</summary>
@@ -282,10 +282,7 @@ namespace Microsoft.Maui.Controls
 
 		public static implicit operator ShellItem(TemplatedPage page) => (ShellSection)(ShellContent)page;
 
-		[DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(MenuShellItem))]
-		[UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
-		[UnconditionalSuppressMessage("Trimming", "IL2111:ReflectionToDynamicallyAccessedMembers", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
-		[UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "ShellItemConverter only overrides CanConvertFrom/To and ConvertFrom/To; the annotated TypeConverter base members are never called.")]
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MenuShellItem))]
 		public static implicit operator ShellItem(MenuItem menuItem) => new MenuShellItem(menuItem);
 
 		/// <inheritdoc/>
@@ -349,7 +346,7 @@ namespace Microsoft.Maui.Controls
 			var existing = (ShellRouteParameters)currentShellContent?.GetValue(ShellContent.QueryAttributesProperty);
 			if (oldValue is not null && newValue is not null && existing is null)
 			{
-				currentShellContent?.SetValue(ShellContent.QueryAttributesProperty, new ShellRouteParameters());
+				currentShellContent?.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, new ShellRouteParameters());
 			}
 			currentShellContent?.ApplyQueryAttributesFromSelection();
 

@@ -1,6 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- iOS and Mac Catalyst are excluded until dotnet/macios bgen emits ObjC binding code compatible with
+         the updated memory safety rules (CS9377/CS9389). Windows is excluded globally in Directory.Build.targets.
+         The hand-written code compiled for these TFMs builds under both rule sets, so re-enabling only requires
+         removing this condition. -->
+    <_MauiCoreTargetPlatform>$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_MauiCoreTargetPlatform>
+    <MemorySafetyRulesVersion Condition="'$(_MauiCoreTargetPlatform)' != 'ios' and '$(_MauiCoreTargetPlatform)' != 'maccatalyst'">2</MemorySafetyRulesVersion>
     <TargetFrameworks>$(_MauiDotNetTfm);$(MauiPlatforms)</TargetFrameworks>
     <TargetFrameworks Condition="'$(IncludePreviousTfms)' == 'true'">$(TargetFrameworks);$(_MauiPreviousDotNetTfm);$(MauiPreviousPlatforms)</TargetFrameworks>
     <RootNamespace>Microsoft.Maui</RootNamespace>

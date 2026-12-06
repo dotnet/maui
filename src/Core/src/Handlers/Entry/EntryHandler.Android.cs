@@ -178,6 +178,8 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			// Synced before the rest of the focus handling, as handlers and listeners expect
+			VirtualView.IsFocused = e.HasFocus;
 			MapClearButtonVisibility(this, VirtualView);
 			PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
 		}

@@ -15,9 +15,9 @@ All five suites are required: Controls, Core, Graphics, Essentials and
 MauiBlazorWebView. The explicit minimum matrix is in
 `eng/pipelines/arcade/stage-device-tests.yml`:
 
-- Release Android API 33 on Linux x64: CoreCLR and Mono.
+- Release Android API 33 on Linux x64: CoreCLR.
 - Release iOS simulator on the configured macOS 27 arm64 execution image:
-  CoreCLR and Mono. The former macOS 15/26 host coverage is an explicit gap,
+  CoreCLR. The former macOS 15/26 host coverage is an explicit gap,
   not equivalent coverage under a different label.
 - Release Catalyst on the same Apple OS/architecture rows: CoreCLR.
 - Release interactive Windows x64: packaged and unpackaged, each suite. Packaged rows use

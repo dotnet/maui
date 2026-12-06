@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls
 	public partial class SwipeItemView : ContentView, Controls.ISwipeItem, Maui.ISwipeItemView, ICommandElement
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
-		public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(SwipeItemView), null,
+		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(SwipeItemView), null,
 			propertyChanging: CommandElement.OnCommandChanging,
 			propertyChanged: CommandElement.OnCommandChanged);
 
@@ -35,8 +35,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand Command
 		{
-			get => (ICommand)GetValue(CommandProperty);
-			set => SetValue(CommandProperty, value);
+			get => GetValue((BindableProperty<ICommand>)CommandProperty);
+			set => SetValue((BindableProperty<ICommand>)CommandProperty, value);
 		}
 
 		/// <summary>

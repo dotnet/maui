@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="IsRunning"/>.</summary>
-		public static readonly BindableProperty IsRunningProperty = BindableProperty.Create(nameof(IsRunning), typeof(bool), typeof(ActivityIndicator), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty IsRunningProperty = BindableProperty<bool>.CreateCompatible(nameof(IsRunning), typeof(ActivityIndicator), false);
 
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
 		public static readonly BindableProperty ColorProperty = ColorElement.ColorProperty;
@@ -59,8 +59,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="Graphics.Color"/> used to display the ActivityIndicator.</value>
 		public Color Color
 		{
-			get { return (Color)GetValue(ColorElement.ColorProperty); }
-			set { SetValue(ColorElement.ColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)ColorElement.ColorProperty); }
+			set { SetValue((BindableProperty<Color>)ColorElement.ColorProperty, value); }
 		}
 
 		/// <summary>
@@ -69,8 +69,8 @@ namespace Microsoft.Maui.Controls
 		/// <value><see langword="true"/> if the indicator is running; otherwise, <see langword="false"/>. The default is <see langword="false"/>.</value>
 		public bool IsRunning
 		{
-			get { return (bool)GetValue(IsRunningProperty); }
-			set { SetValue(IsRunningProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsRunningProperty); }
+			set { SetValue((BindableProperty<bool>)IsRunningProperty, value); }
 		}
 
 		/// <inheritdoc/>

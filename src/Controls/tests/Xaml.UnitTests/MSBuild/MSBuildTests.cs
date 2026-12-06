@@ -337,6 +337,17 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			project.Add(NewElement("Import").WithAttribute("Project", targetsPath));
 		}
 
+		void AddCoreAfterTargetsImport(XElement project)
+		{
+			var source = AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine("src", "Core", "src", "nuget", "buildTransitive", "Microsoft.Maui.Core.After.targets"));
+			var targetsDirectory = IOPath.Combine(tempDirectory, "core-targets");
+			Directory.CreateDirectory(targetsDirectory);
+			var targetsPath = IOPath.Combine(targetsDirectory, "Microsoft.Maui.Core.After.targets");
+			File.Copy(source, targetsPath);
+			File.WriteAllText(IOPath.Combine(targetsDirectory, "Microsoft.Maui.Core.BundledVersions.targets"), "<Project />");
+			project.Add(NewElement("Import").WithAttribute("Project", targetsPath));
+		}
+
 		void AddMauiReferences(XElement project)
 		{
 			var itemGroup = NewElement("ItemGroup");
@@ -459,6 +470,79 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 		}
 
 		[Theory]
+		[InlineData(null, null, null, "SourceGen")]
+		[InlineData("SourceGen", null, null, "SourceGen")]
+		[InlineData("Runtime", null, null, "Legacy")]
+		[InlineData("SourceGen,Runtime", null, null, "Legacy")]
+		[InlineData("Runtime", "SourceGen", null, "SourceGen")]
+		[InlineData("SourceGen", "Runtime", null, "Legacy")]
+		[InlineData("SourceGen", "SourceGen;Runtime", null, "Legacy")]
+		[InlineData("SourceGen", "Unrecognized", null, "Legacy")]
+		[InlineData("Runtime", null, "SourceGen", "SourceGen")]
+		[InlineData("Runtime", "SourceGen", "Legacy", "Legacy")]
+		public void MauiXamlHotReloadUsesEffectiveInflators(string inflator, string itemInflator, string explicitHotReload, string expected)
+		{
+			SetUp();
+			var project = NewElement("Project");
+			var propertyGroup = NewElement("PropertyGroup");
+			propertyGroup.Add(NewElement("Configuration").WithValue("Debug"));
+			if (inflator is not null)
+				propertyGroup.Add(NewElement("MauiXamlInflator").WithValue(inflator));
+			if (explicitHotReload is not null)
+				propertyGroup.Add(NewElement("MauiXamlHotReload").WithValue(explicitHotReload));
+			project.Add(propertyGroup);
+
+			AddControlsTargetsImport(project);
+			if (itemInflator is not null)
+			{
+				var items = AddFile("MainPage.xaml", "MauiXaml", Xaml.MainPage);
+				items.Add(NewElement("MauiXaml").WithAttribute("Update", "**/*.xaml").WithAttribute("Inflator", itemInflator));
+				project.Add(items);
+			}
+
+			var target = NewElement("Target").WithAttribute("Name", "ReportMauiXamlHotReload").WithAttribute("DependsOnTargets", "_MauiXamlComputeInflator");
+			target.Add(NewElement("Message").WithAttribute("Importance", "High").WithAttribute("Text", "MauiXamlHotReload=$(MauiXamlHotReload);"));
+			project.Add(target);
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.proj");
+			project.Save(projectFile);
+			var log = Build(projectFile, target: "ReportMauiXamlHotReload", command: "msbuild");
+
+			Assert.Contains($"MauiXamlHotReload={expected};", log, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void GeneratedHotReloadMatchesEffectiveInflators(bool includeRuntimePage)
+		{
+			SetUp();
+			var project = NewProject();
+			var page = AddFile("MainPage.xaml", "MauiXaml", Xaml.MainPage);
+			page.Elements().Single().SetAttributeValue("Inflator", "SourceGen");
+			project.Add(page);
+			if (includeRuntimePage)
+				project.Add(AddFile("CustomView.xaml", "MauiXaml", Xaml.CustomView));
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+			Build(projectFile, additionalArgs: "-c Debug -p:MauiXamlInflator=Runtime -p:EmitCompilerGeneratedFiles=True -p:CompilerGeneratedFilesOutputPath=Generated");
+
+			var generated = File.ReadAllText(IOPath.Combine(tempDirectory, "Generated", "Microsoft.Maui.Controls.SourceGen",
+				"Microsoft.Maui.Controls.SourceGen.XamlGenerator", "MainPage.xaml.xsg.cs"));
+			if (includeRuntimePage)
+			{
+				Assert.Contains("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.DoesNotContain("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+			}
+			else
+			{
+				Assert.DoesNotContain("ResourceProvider2", generated, StringComparison.Ordinal);
+				Assert.Contains("XamlComponentRegistry.Register", generated, StringComparison.Ordinal);
+			}
+		}
+
+		[Theory]
 		[InlineData(true, null, "false")]
 		[InlineData(false, null, "true")]
 		[InlineData(true, "true", "true")]
@@ -493,6 +577,60 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 
 			Assert.Contains($"MauiAspireFeatureSwitch={expected};", log, StringComparison.Ordinal);
 			Assert.Contains($"Microsoft.Maui.RuntimeFeature.EnableMauiAspire={expected},Trim=true", log, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData(false, false, false, null, null, null, "true", null)]
+		[InlineData(false, true, false, null, null, null, "false", null)]
+		[InlineData(false, true, false, "true", null, null, "true", null)]
+		[InlineData(false, false, false, "false", null, null, "false", null)]
+		[InlineData(false, true, false, null, "true", null, "true", null)]
+		[InlineData(false, false, false, null, "false", null, "false", null)]
+		[InlineData(false, true, true, null, "true", null, "true", null)]
+		[InlineData(true, false, false, null, null, null, "true", "true")]
+		[InlineData(true, true, false, null, null, null, "false", "false")]
+		[InlineData(true, true, false, "true", "false", null, "true", "true")]
+		[InlineData(true, false, false, "false", "true", "true", "false", "true")]
+		[InlineData(true, true, true, "true", null, null, "true", "true")]
+		public void MauiDiagnosticsFeatureSwitch(bool controls, bool optimize, bool lateProperties, string explicitValue, string generalValue, string xamlValue, string expected, string expectedXaml)
+		{
+			SetUp();
+			var project = NewElement("Project");
+			var properties = NewElement("PropertyGroup");
+			properties.Add(NewElement("Optimize").WithValue(optimize.ToString().ToLowerInvariant()));
+			project.Add(properties);
+
+			AddCoreBeforeTargetsImport(project);
+			if (lateProperties)
+			{
+				properties = NewElement("PropertyGroup");
+				project.Add(properties);
+			}
+			if (explicitValue is not null)
+				properties.Add(NewElement("EnableMauiDiagnostics").WithValue(explicitValue));
+			if (generalValue is not null)
+				properties.Add(NewElement("EnableDiagnostics").WithValue(generalValue));
+			if (xamlValue is not null)
+				properties.Add(NewElement("EnableMauiXamlDiagnostics").WithValue(xamlValue));
+			AddCoreAfterTargetsImport(project);
+			if (controls)
+				AddControlsTargetsImport(project);
+
+			var target = NewElement("Target").WithAttribute("Name", "ReportMauiDiagnostics");
+			target.WithAttribute("DependsOnTargets", controls ? "_MauiConfigureDiagnostics;_MauiPrepareForILLink" : "_MauiConfigureDiagnostics");
+			target.Add(NewElement("Message")
+				.WithAttribute("Text", "MauiDiagnostics=$(EnableMauiDiagnostics);XamlDiagnostics=$(EnableMauiXamlDiagnostics);@(RuntimeHostConfigurationOption->'%(Identity)=%(Value),Trim=%(Trim)')")
+				.WithAttribute("Importance", "high"));
+			project.Add(target);
+
+			var projectFile = IOPath.Combine(tempDirectory, "test.proj");
+			project.Save(projectFile);
+			var log = Build(projectFile, target: "ReportMauiDiagnostics", verbosity: "minimal", command: "msbuild");
+
+			Assert.Contains($"MauiDiagnostics={expected};XamlDiagnostics={expectedXaml};", log, StringComparison.Ordinal);
+			const string switchName = "Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics=";
+			Assert.Equal(1, log.Split(switchName, StringSplitOptions.None).Length - 1);
+			Assert.Contains($"{switchName}{expected},Trim=true", log, StringComparison.Ordinal);
 		}
 
 		[Theory]

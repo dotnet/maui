@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Handlers
 				// duplicate that call here.
 				return (TPlatformView?)base.PlatformView ?? throw new InvalidOperationException($"PlatformView cannot be null here");
 			}
-			private set => base.PlatformView = value;
+			private protected set => base.PlatformView = value;
 		}
 
 		public new TVirtualView VirtualView
