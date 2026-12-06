@@ -150,11 +150,23 @@ namespace Microsoft.Maui.Platform
 		void LoadUrlCore(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			IElementHandler handler = _handler;
-			if (!ReferenceEquals(handler.PlatformView, this))
-				return;
-
 			var view = handler.VirtualView;
+			var platformView = handler.PlatformView;
 			var version = _handler.SourceVersion;
+			if (!ReferenceEquals(platformView, this))
+			{
+				if (headers is not { Count: > 0 } && view is IWebView { Cookies: null } nativeManagedView &&
+					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url) &&
+					!nativeManagedView.Navigating(_handler.CurrentNavigationEvent, url) &&
+					ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
+					_handler.SourceVersion == version && attachedView.IsAlive() && this.IsAlive())
+				{
+					LoadUrl(ResolveUrl(url));
+				}
+
+				return;
+			}
+
 			var navigationVersion = _handler.BeginNavigation();
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
 			if (!_handler.NavigatingCanceled(url) &&
@@ -163,27 +175,26 @@ namespace Microsoft.Maui.Platform
 				(_handler.SourceVersion == version || (headerSnapshot is null && view is IWebView { Source: null })))
 			{
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
-
-				if (url is not null && !url.StartsWith("/", StringComparison.InvariantCultureIgnoreCase) && !Uri.TryCreate(url, UriKind.Absolute, out _))
-				{
-					// URLs like "index.html" can't possibly load, so try "file:///android_asset/index.html"
-					url = AssetBaseUrl + url;
-				}
+				var requestUrl = ResolveUrl(url);
 
 				if (headerSnapshot is not null)
 				{
 					// Android itself sends the headers to the target of any redirect: MauiWebViewClient.ShouldOverrideUrlLoading
 					// keeps them on the origin of url.
-					_handler.GetOrCreateRequestHeaders().BeginRequest(url, headerSnapshot);
-					LoadUrl(url ?? string.Empty, headerSnapshot);
+					_handler.GetOrCreateRequestHeaders().BeginRequest(requestUrl, headerSnapshot);
+					LoadUrl(requestUrl, headerSnapshot);
 				}
 				else
 				{
 					_handler.RequestHeaders?.BeginOtherNavigation();
-					LoadUrl(url ?? string.Empty);
+					LoadUrl(requestUrl);
 				}
 			}
 		}
+
+		static string ResolveUrl(string? url) =>
+			url is not null && !url.StartsWith("/", StringComparison.InvariantCultureIgnoreCase) &&
+			!Uri.TryCreate(url, UriKind.Absolute, out _) ? AssetBaseUrl + url : url ?? string.Empty;
 
 		protected override void Dispose(bool disposing)
 		{

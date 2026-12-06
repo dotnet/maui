@@ -114,6 +114,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "about:blank#second";
+				string navigatingUrl = null;
+				var stub = new WebViewStub
+				{
+					NavigatingDelegate = (_, requestedUrl) =>
+					{
+						navigatingUrl = requestedUrl;
+						return false;
+					}
+				};
+				var handler = CreateHandler(stub);
+
+				try
+				{
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+
+					((IWebViewDelegate)view).LoadUrl(url);
+
+					Assert.Equal(url, navigatingUrl);
+					Assert.Equal(url, view.RequestedUrl);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class DelegateLoadTrackingMauiWebView(WebViewHandler handler, Context context) : MauiWebView(handler, context)
+		{
+			public string RequestedUrl { get; private set; }
+
+			public override void LoadUrl(string url) => RequestedUrl = url;
+		}
+
+		[Fact]
 		public async Task SourceAssignedDuringOnPageStartedKeepsItsNavigationMarker()
 		{
 			await InvokeOnMainThreadAsync(() =>
