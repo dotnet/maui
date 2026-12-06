@@ -164,6 +164,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[Theory]
 	[InlineData("await", """public string @await => "ready";""")]
 	[InlineData("await[0]", """public string[] @await => ["ready"];""")]
+	[InlineData("await.Name", "public User @await => User;")]
 	public void AwaitPropertyNameRemainsAStringBinding(string path, string property)
 	{
 		var model = ModelCode.Replace("public string Name => User.Name;", property, StringComparison.Ordinal);

@@ -1705,6 +1705,8 @@ static class SetPropertyHelpers
 
 	internal static bool HasAwaitOperand(ExpressionSyntax expression)
 		=> expression.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax { Expression.IsMissing: false } awaitExpression
+			// "await.Name" is a string path, not an await of a member access with a missing receiver.
+			&& !awaitExpression.Expression.GetFirstToken(includeZeroWidth: true).IsMissing
 			// An untyped collection expression cannot be awaited, but "await[0]" is a valid string path.
 			&& !awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenBracketToken));
 
