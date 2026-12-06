@@ -260,7 +260,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
 		{
-			if (VirtualView is not { CurrentItem: { } currentSection } shellItem ||
+			if (((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { } currentSection } shellItem ||
 				args.InvokedItemContainer is not NavigationViewItem { SelectsOnInvoked: true, DataContext: NavigationViewItemViewModel invokedItem })
 			{
 				return;
