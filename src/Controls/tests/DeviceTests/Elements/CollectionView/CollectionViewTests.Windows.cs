@@ -96,6 +96,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task GroupProjectionKeepsSubscriptionsForSurvivingOccurrences() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var repeatedItems = new SubscriptionTrackingGroup { "A" };
+				object repeated = new BoxedObservableGroup(repeatedItems);
+				var removed = new SubscriptionTrackingGroup { "B" };
+				var added = new SubscriptionTrackingGroup { "C" };
+				var owner = new CollectionView();
+				var groups = new ObservableCollection<object> { repeated, removed, repeated };
+				var projection = new GroupedItemTemplateCollection2(groups, new Controls.DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					groups.Move(0, 2);
+					groups.RemoveAt(0);
+					groups.RemoveAt(0);
+					groups.Add(added);
+
+					Assert.Equal(1, repeatedItems.SubscriptionCount);
+					Assert.Equal(0, repeatedItems.UnsubscriptionCount);
+					Assert.Equal(1, removed.UnsubscriptionCount);
+					Assert.Equal(1, added.SubscriptionCount);
+					repeatedItems.Add("D");
+					removed.Add("Ignored");
+					added.Add("E");
+					Assert.Equal(new object[] { "A", "D", "C", "E" }, projection.Select(row => row.Item));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+
+				Assert.Equal(1, repeatedItems.UnsubscriptionCount);
+				Assert.Equal(1, added.UnsubscriptionCount);
+			});
+
+		sealed class SubscriptionTrackingGroup : ObservableCollection<string>
+		{
+			public int SubscriptionCount { get; private set; }
+			public int UnsubscriptionCount { get; private set; }
+
+			public override event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add
+				{
+					SubscriptionCount++;
+					base.CollectionChanged += value;
+				}
+				remove
+				{
+					UnsubscriptionCount++;
+					base.CollectionChanged -= value;
+				}
+			}
+		}
+
+		[Fact]
 		public async Task QueuedItemTappedDoesNotReachReplacementWindowsHandler()
 		{
 			SetupBuilderCollectionView2();

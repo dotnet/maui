@@ -49,8 +49,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		_mauiContext = mauiContext;
 		_groupsChanged = OnGroupsChanged;
 
-		RebuildFlatList();
-		SubscribeToGroups();
+		UpdateGroupSubscriptions(RebuildFlatList());
 
 		if (_itemsSource is INotifyCollectionChanged incc)
 		{
@@ -79,11 +78,20 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			? new(_groupFooterTemplate, group, _container, null, null, null, isHeader: false, isFooter: true, mauiContext: _mauiContext)
 			: null;
 
-	void SubscribeToGroups()
+	void UpdateGroupSubscriptions(Dictionary<object, int> currentGroups)
 	{
-		foreach (var entry in _groupEntries)
+		foreach (var (group, subscription) in _groupSubscriptions)
 		{
-			SubscribeToGroup(entry.Group);
+			if (!currentGroups.ContainsKey(group))
+			{
+				subscription.Proxy.Unsubscribe();
+				_groupSubscriptions.Remove(group);
+			}
+		}
+
+		foreach (var group in currentGroups.Keys)
+		{
+			SubscribeToGroup(group);
 		}
 	}
 
@@ -115,7 +123,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		_groupSubscriptions.Clear();
 	}
 
-	void RebuildFlatList()
+	Dictionary<object, int> RebuildFlatList()
 	{
 		Items.Clear();
 		_groupEntries = new();
@@ -133,6 +141,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 				valueOccurrences ??= new();
 				valueOccurrences.TryGetValue(group, out occurrence);
 				valueOccurrences[group] = occurrence + 1;
+				// A boxed observable group still needs a subscription keyed by its reference.
+				if (group is INotifyCollectionChanged)
+					referenceOccurrences.TryAdd(group, 0);
 			}
 			else
 			{
@@ -165,6 +176,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 				Items.Add(footer);
 			}
 		}
+
+		return referenceOccurrences;
 	}
 
 	void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs args)
@@ -360,13 +373,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		if (_isCleanedUp)
 			return;
 
-		UnsubscribeFromAllGroups();
-
 		_suppressNotifications = true;
-		RebuildFlatList();
+		var currentGroups = RebuildFlatList();
 		_suppressNotifications = false;
 
-		SubscribeToGroups();
+		UpdateGroupSubscriptions(currentGroups);
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 	}
 
