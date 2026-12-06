@@ -8,6 +8,7 @@ using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Handlers;
 using UIKit;
 using Xunit;
+using NavigationPage = Microsoft.Maui.Controls.NavigationPage;
 using Page = Microsoft.Maui.Controls.Page;
 using UIModalPresentationStyle = UIKit.UIModalPresentationStyle;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
