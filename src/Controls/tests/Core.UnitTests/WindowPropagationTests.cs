@@ -254,6 +254,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(GetWindowContext(element, VisualElement.WindowProperty).GetClearedValue());
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void DynamicResourceRegisteredDuringNotificationPreservesOrdering(bool shellItem, bool duringChanging)
+		{
+			Element element = shellItem ? new ShellContent() : new Label();
+			var property = shellItem ? BaseShellItem.WindowProperty : VisualElement.WindowProperty;
+			var controller = (IWindowController)element;
+			ResourceDictionary resources;
+			if (shellItem)
+			{
+				var shell = new Shell();
+				shell.Items.Add((ShellContent)element);
+				resources = shell.Resources;
+			}
+			else
+			{
+				resources = ((VisualElement)element).Resources;
+			}
+			var propagated = new Window();
+			var resourceWindow = new Window();
+			const string key = "window";
+			var registered = false;
+			void RegisterResource(string propertyName)
+			{
+				if (registered || propertyName != property.PropertyName)
+					return;
+
+				registered = true;
+				element.SetDynamicResource(property, key);
+			}
+
+			if (duringChanging)
+				element.PropertyChanging += (_, e) => RegisterResource(e.PropertyName);
+			else
+				element.PropertyChanged += (_, e) => RegisterResource(e.PropertyName);
+
+			controller.Window = propagated;
+			Assert.True(registered);
+			Assert.Same(propagated, element.GetValue(property));
+
+			resources[key] = resourceWindow;
+			Assert.Same(duringChanging ? propagated : resourceWindow, element.GetValue(property));
+		}
+
 		static BindableObject.BindablePropertyContext<Window> GetWindowContext(BindableObject element, BindableProperty property)
 			=> Assert.IsType<BindableObject.BindablePropertyContext<Window>>(element.GetContext(property));
 

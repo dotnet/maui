@@ -115,6 +115,8 @@ namespace Microsoft.Maui.Controls.Internals
 					context.SetValue(SetterSpecificity.ManualValueSetter, value);
 					ClearContextFallback(context);
 					context.Attributes &= ~BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+					if ((context.Attributes & BindableObject.BindableContextAttributes.IsDynamicResource) != 0)
+						owner.RemoveDynamicResource(property);
 				}
 				else
 				{
