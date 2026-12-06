@@ -2,6 +2,7 @@
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Geometry;
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using WRect = Windows.Foundation.Rect;
 #if NETFX_CORE
@@ -49,6 +50,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private CanvasGeometry _layerClipBounds;
 		private CanvasGeometry _layerMask;
 		private CanvasActiveLayer _layer;
+		private Matrix3x2 _clipTransform;
 		private bool _needsStrokeStyle;
 		private float _scale;
 
@@ -70,6 +72,8 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		private int _layerCount = 0;
 		private readonly float _dpi = 96;
+
+		internal BlendMode BlendMode { get; set; }
 
 		public IFont Font { get; set; }
 
@@ -138,6 +142,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_alpha = prototype._alpha;
 			_scale = prototype._scale;
+			BlendMode = prototype.BlendMode;
 
 			IsBlurred = prototype.IsBlurred;
 			BlurRadius = prototype.BlurRadius;
@@ -172,6 +177,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_alpha = 1;
 			_scale = 1;
+			BlendMode = BlendMode.Normal;
 
 			IsBlurred = false;
 			BlurRadius = 0;
@@ -497,6 +503,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_layerMask = _layerBounds.CombineWith(clipGeometry, Matrix3x2.Identity, CanvasGeometryCombine.Intersect);
 
+			_clipTransform = _owner.Session.Transform;
 			_layer = _owner.Session.CreateLayer(1, _layerMask);
 			_layerCount++;
 		}
@@ -535,9 +542,30 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_layerMask = _layerBounds.CombineWith(_layerClipBounds, Matrix3x2.Identity, CanvasGeometryCombine.Exclude);
 
+			_clipTransform = _owner.Session.Transform;
 			_layer = _owner.Session.CreateLayer(1, _layerMask);
 			_layerCount++;
 		}
+
+		internal void ApplyClipLayers(CanvasDrawingSession session, List<CanvasActiveLayer> layers)
+		{
+			_parentState?.ApplyClipLayers(session, layers);
+			if (_layerMask is not null)
+			{
+				var transform = session.Transform;
+				session.Transform = _clipTransform;
+				layers.Add(session.CreateLayer(1, _layerMask));
+				session.Transform = transform;
+			}
+		}
+
+		internal void SuspendClipLayers()
+		{
+			_layer?.Dispose();
+			_layer = null;
+			_parentState?.SuspendClipLayers();
+		}
+
 		public void SaveRenderTargetState()
 		{
 
