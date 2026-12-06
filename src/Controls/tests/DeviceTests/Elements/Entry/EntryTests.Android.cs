@@ -149,6 +149,30 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task Material3TextMappingKeepsFeedbackForUnqueuedSelectionProperties(bool queueCursorPosition) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var nativeEntry = Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText);
+				nativeEntry.SetSelection(1, 3);
+				Assert.Equal(1, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+
+				entry.BatchBegin();
+				entry.Text = "abcdef";
+				if (queueCursorPosition)
+					entry.CursorPosition = 2;
+				entry.BatchCommit();
+
+				Assert.Equal(queueCursorPosition ? 2 : 6, nativeEntry.SelectionStart);
+				Assert.Equal(nativeEntry.SelectionStart, entry.CursorPosition);
+				Assert.Equal(0, nativeEntry.GetSelectedTextLength());
+				Assert.Equal(0, entry.SelectionLength);
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task TransformedNativeTextPreservesCursorWithAutomaticBatching(bool material3) =>
 			InvokeOnMainThreadAsync(() =>
 			{
