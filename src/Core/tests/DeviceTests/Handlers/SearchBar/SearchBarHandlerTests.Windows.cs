@@ -41,6 +41,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task QuerySubmissionDoesNotNotifyAfterAttachmentChanges(bool replace) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string query = "native";
+				var searchBar = new Controls.SearchBar { Text = "virtual" };
+				var replacement = new Controls.SearchBar { Text = "replacement" };
+				int submissions = 0;
+				searchBar.SearchButtonPressed += (_, _) => submissions++;
+				replacement.SearchButtonPressed += (_, _) => submissions++;
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				var handler = new SearchBarHandler(mapper);
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (_, view) =>
+				{
+					if (!ReferenceEquals(view, searchBar) || view.Text != query)
+						return;
+
+					if (replace)
+						handler.SetVirtualView(replacement);
+					else
+						handler.DisconnectHandler();
+				});
+				InitializeViewHandler(searchBar, handler);
+				try
+				{
+					var platform = handler.PlatformView;
+					platform.Text = query;
+					Assert.Equal("virtual", searchBar.Text);
+
+					handler.SubmitQuery(platform, platform.Text);
+
+					Assert.Equal(query, searchBar.Text);
+					Assert.Equal("replacement", replacement.Text);
+					Assert.Equal(0, submissions);
+					Assert.Same(replace ? replacement : null, ((IElementHandler)handler).VirtualView);
+
+					handler.SetVirtualView(replacement);
+					handler.SubmitQuery(handler.PlatformView, "next");
+					Assert.Equal("next", replacement.Text);
+					Assert.Equal(1, submissions);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task LegacySearchBarRetainsDeleteButtonSettingOnHandlerReuse(bool enabled)

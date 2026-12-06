@@ -375,17 +375,23 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		void OnQuerySubmitted(AutoSuggestBox? sender, AutoSuggestBoxQuerySubmittedEventArgs e)
+		void OnQuerySubmitted(AutoSuggestBox? sender, AutoSuggestBoxQuerySubmittedEventArgs e) =>
+			SubmitQuery(sender, e.QueryText);
+
+		internal void SubmitQuery(AutoSuggestBox? sender, string queryText)
 		{
-			if (VirtualView == null)
+			var handler = (IElementHandler)this;
+			if (sender is null || !ReferenceEquals(sender, handler.PlatformView) ||
+				handler.VirtualView is not ISearchBar searchBar)
 				return;
 
 			// Modifies the text of the control if it does not match the query.
 			// This is possible because OnTextChanged is fired with a delay
-			if (e.QueryText != VirtualView.Text)
-				VirtualView.Text = e.QueryText;
+			if (queryText != searchBar.Text)
+				searchBar.Text = queryText;
 
-			VirtualView.SearchButtonPressed();
+			if (ReferenceEquals(sender, handler.PlatformView) && ReferenceEquals(searchBar, handler.VirtualView))
+				searchBar.SearchButtonPressed();
 		}
 
 		void OnTextChanged(AutoSuggestBox? sender, AutoSuggestBoxTextChangedEventArgs e)
