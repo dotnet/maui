@@ -21,6 +21,8 @@ namespace Microsoft.Maui.Platform
 		Drawable? _drawable;
 		Drawable?[]? _originalDrawables;
 		IPicker? _picker;
+		int _selectedIndex;
+		Graphics.Color? _textColor;
 		AppCompatAlertDialog? _dialog;
 		bool _visible;
 		bool _trackingTouch;
@@ -38,8 +40,12 @@ namespace Microsoft.Maui.Platform
 
 		internal void Update(IPicker picker)
 		{
+			var selectedIndex = picker.SelectedIndex;
+			var selectionChanged = ReferenceEquals(_picker, picker) && selectedIndex != _selectedIndex;
 			_picker = picker;
-			var visible = picker.ShouldShowClearButton();
+			_selectedIndex = selectedIndex;
+			var clearButtonEnabled = picker is IPickerClearButton { IsClearButtonVisible: true };
+			var visible = clearButtonEnabled && selectedIndex >= 0;
 
 			if (visible)
 			{
@@ -54,7 +60,11 @@ namespace Microsoft.Maui.Platform
 				// Keep the icon within the text line so toggling it cannot increase the field height.
 				var size = Math.Max(1, (int)Math.Min(20 * density, _view.LineHeight));
 				_drawable.SetBounds(0, 0, size, size);
-				_view.UpdateClearButtonColor(picker.TextColor, _drawable);
+				var textColor = picker.TextColor;
+				// A selection-only change need not resolve the same tint again.
+				if (!_visible || !selectionChanged || !Equals(_textColor, textColor))
+					_view.UpdateClearButtonColor(textColor, _drawable);
+				_textColor = textColor;
 				_view.SetCompoundDrawablesRelative(
 					_originalDrawables?[0], _originalDrawables?[1], _drawable, _originalDrawables?[3]);
 			}
@@ -79,12 +89,12 @@ namespace Microsoft.Maui.Platform
 				button.Enabled = picker.IsEnabled;
 			}
 
-			if (picker is IPickerClearButton { IsClearButtonVisible: true } &&
-				_dialog?.ListView is { } list && list.CheckedItemPosition != picker.SelectedIndex)
+			if (clearButtonEnabled &&
+				_dialog?.ListView is { } list && list.CheckedItemPosition != selectedIndex)
 			{
 				list.ClearChoices();
-				if (picker.SelectedIndex >= 0)
-					list.SetItemChecked(picker.SelectedIndex, true);
+				if (selectedIndex >= 0)
+					list.SetItemChecked(selectedIndex, true);
 				list.InvalidateViews();
 			}
 		}
