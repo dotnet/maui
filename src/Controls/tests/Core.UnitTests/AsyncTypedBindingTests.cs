@@ -620,8 +620,11 @@ public class AsyncTypedBindingTests : IDisposable
 		}
 	}
 
-	[Fact]
-	public async Task SuccessfulSetterNotificationsRefreshWithoutRestartingTheWrite()
+	[Theory]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	public async Task ContextGetterObservesNotificationsDuringAndAfterSetter(bool fault, bool notifyDuringWrite)
 	{
 		var completion = new TaskCompletionSource();
 		var writes = 0;
@@ -630,27 +633,62 @@ public class AsyncTypedBindingTests : IDisposable
 		{
 			writes++;
 			writeToken = token;
-			source.Name = value.ToUpperInvariant();
-			source.Raise(nameof(Model.Name));
+			if (notifyDuringWrite)
+			{
+				source.Name = value.ToUpperInvariant();
+				source.Raise(nameof(Model.Name));
+			}
 			return completion.Task;
 		}
-		TypedBindingSubscriber<Model> subscriber = static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name));
-		var binding = new TypedBinding<Model, string>((source, context, token) => Task.FromResult(source.Name), 1, subscriber, Setter);
-		var target = new MockBindable { BindingContext = new Model { Name = "initial" } };
+		var binding = new TypedBinding<Model, string>(
+			(source, context, token) => Task.FromResult(context.Listen(source, nameof(Model.Name)).Name), 1, null, Setter);
+		var model = new Model { Name = "initial" };
+		var target = new MockBindable { BindingContext = model };
 		target.SetBinding(ValueProperty, binding);
 		_dispatcher.Drain();
 		Assert.Equal(0, writes);
 		target.SetValue(ValueProperty, "edit");
 		_dispatcher.Drain();
 		Assert.False(writeToken.IsCancellationRequested);
-		Assert.Equal("EDIT", target.GetValue(ValueProperty));
+		Assert.Equal(notifyDuringWrite ? "EDIT" : "edit", target.GetValue(ValueProperty));
 		Assert.Equal(1, writes);
 
-		completion.SetResult();
+		if (fault)
+			completion.SetException(new InvalidOperationException("setter fault"));
+		else
+			completion.SetResult();
 		await _dispatcher.WaitForDelivery();
 		_dispatcher.Drain();
-		Assert.Equal("EDIT", target.GetValue(ValueProperty));
+		Assert.Equal(notifyDuringWrite ? "EDIT" : "edit", target.GetValue(ValueProperty));
 		Assert.Equal(1, writes);
+
+		model.Name = "later";
+		model.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal("later", target.GetValue(ValueProperty));
+		Assert.Equal(1, writes);
+	}
+
+	[Fact]
+	public async Task SetterDoesNotPublishAnOlderQueuedContextGetterResult()
+	{
+		var read = new TaskCompletionSource<string>();
+		var write = new TaskCompletionSource();
+		var source = new Model { Value = read.Task };
+		var binding = new TypedBinding<Model, string>(
+			(model, context, _) => context.Listen(model, nameof(Model.Value)).Value, 1, null,
+			(_, _, _) => write.Task);
+		var target = new MockBindable { BindingContext = source };
+		target.SetBinding(ValueProperty, binding);
+
+		read.SetResult("stale");
+		await _dispatcher.WaitForDelivery();
+		target.SetValue(ValueProperty, "edit");
+		_dispatcher.Drain();
+		Assert.Equal("edit", target.GetValue(ValueProperty));
+
+		target.RemoveBinding(ValueProperty);
+		write.SetResult();
 	}
 
 	[Theory]

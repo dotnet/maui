@@ -1060,7 +1060,8 @@ namespace Microsoft.Maui.Controls.Internals
 						if (RuntimeFeature.EnableMauiDiagnostics)
 							BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown while observing an asynchronous binding: {error.Message}");
 					}
-					else if (!pending.IsStopped && binding._version == version && binding._refresh == refresh && currentSource != null)
+					else if (!pending.IsStopped && binding._version == version
+						&& ReferenceEquals(binding._pendingValue, pending) && currentSource != null)
 						binding.ApplyCore(currentSource, currentTarget, property, false, specificity);
 				});
 			}
@@ -1156,7 +1157,9 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			++_refresh;
-			CancelPendingGetter();
+			// Invalidate the previous result without detaching dependencies that can report source changes during the write.
+			if (_pendingValue?.Context == null)
+				CancelPendingGetter();
 			if (version != _version || write != _write)
 				return;
 
