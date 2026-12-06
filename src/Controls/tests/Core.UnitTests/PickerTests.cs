@@ -3016,6 +3016,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedAncestorTitleRetainsBindingContextChangedOrder(bool useMultiBinding)
+		{
+			var picker = new Picker();
+			var parent = new ContentView
+			{
+				BindingContext = new PickerSelectionContext(null) { Caption = "First" },
+				Content = picker
+			};
+			string titleAtContextChange = null;
+			picker.BindingContextChanged += (_, _) => titleAtContextChange = picker.Title;
+			BindingBase titleBinding = new TypedBinding<PickerSelectionContext, string>(
+				model => (model.Caption, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			};
+			if (useMultiBinding)
+				titleBinding = new MultiBinding { Bindings = new[] { titleBinding }, Converter = new PickerItemConverter() };
+			picker.SetBinding(Picker.TitleProperty, titleBinding);
+			Assert.Equal("First", picker.Title);
+
+			parent.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal("First", titleAtContextChange);
+			Assert.Equal("Second", picker.Title);
+		}
+
+		[Theory]
 		[InlineData(BindingMode.OneWayToSource, false)]
 		[InlineData(BindingMode.TwoWay, false)]
 		[InlineData(BindingMode.OneWayToSource, true)]

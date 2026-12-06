@@ -193,7 +193,7 @@ namespace Microsoft.Maui.Controls
 			if (!ReferenceEquals(currentTarget, targetObject))
 			{
 				_weakTarget = new WeakReference<BindableObject>(targetObject);
-				_proxyObject = new ProxyElement() { Parent = targetObject as Element };
+				_proxyObject = new ProxyElement(targetProperty) { Parent = targetObject as Element };
 				_targetProperty = targetProperty;
 
 				if (_bpProxies == null)
@@ -253,8 +253,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal class ProxyElement : Element
+		internal class ProxyElement(BindableProperty targetProperty) : Element
 		{
+			internal BindableProperty TargetProperty { get; } = targetProperty;
 		}
 
 		object[] GetValueArray()

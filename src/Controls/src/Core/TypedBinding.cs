@@ -515,10 +515,16 @@ namespace Microsoft.Maui.Controls.Internals
 				return false;
 
 			var relativeTarget = RelativeSourceTargetOverride ?? target as Element;
+			var targetProperty = _targetProperty;
 			while (target is MultiBinding.ProxyElement proxy)
+			{
+				targetProperty = proxy.TargetProperty;
 				target = proxy.Parent;
+			}
 
-			if (target is not Picker || relativeTarget is null)
+			if (target is not Picker || relativeTarget is null ||
+				(targetProperty != Picker.ItemsSourceProperty && targetProperty != Picker.SelectedIndexProperty &&
+				 targetProperty != Picker.SelectedItemProperty))
 				return false;
 
 			_weakSource.TryGetTarget(out var currentSource);
