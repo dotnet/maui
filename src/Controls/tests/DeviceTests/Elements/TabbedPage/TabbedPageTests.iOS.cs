@@ -50,15 +50,27 @@ namespace Microsoft.Maui.DeviceTests
 
 				var selectionDelegate = Assert.IsAssignableFrom<NSObject>(table.WeakDelegate);
 				using var row = NSIndexPath.FromRowSection(1, 0);
-				SelectNativeMoreRow(selectionDelegate.Handle, Selector.GetHandle("tableView:didSelectRowAtIndexPath:"), table.Handle, row.Handle);
+				const string selectRow = "tableView:didSelectRowAtIndexPath:";
+				Assert.True(selectionDelegate.RespondsToSelector(new Selector(selectRow)));
+				// SAFETY: UIKit supplied the live delegate and table; the checked selector takes two objects and returns void.
+				unsafe
+				{
+					SelectNativeMoreRow(selectionDelegate.Handle, Selector.GetHandle(selectRow), table.Handle, row.Handle);
+				}
+				GC.KeepAlive(selectionDelegate);
+				GC.KeepAlive(table);
+				GC.KeepAlive(row);
 
 				await AssertEventually(() => tabbedPage.CurrentPage == overflow);
 				Assert.Equal(1, navigatedTo);
 			});
 		}
 
+		/// <safety>
+		/// The receiver must implement the selector with two live Objective-C object arguments and a void return.
+		/// </safety>
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static extern void SelectNativeMoreRow(NativeHandle receiver, IntPtr selector, NativeHandle table, NativeHandle row);
+		static unsafe extern void SelectNativeMoreRow(NativeHandle receiver, IntPtr selector, NativeHandle table, NativeHandle row);
 
 		[Fact]
 		public async Task InactiveMorePageAppearanceDoesNotChangeCurrentPage()
