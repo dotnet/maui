@@ -1098,6 +1098,46 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task ShellHandlerInsertsPageIntoPreloadedInactiveMoreTab()
+		{
+			SetupShellHandlerHierarchy();
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var tabs = shell.Items[0];
+			var firstTab = tabs.Items[0];
+			var moreTab = tabs.Items[5];
+			var detail = new ContentPage();
+			await InvokeOnMainThreadAsync(() => moreTab.Navigation.PushAsync(detail, false));
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				Assert.Same(firstTab, tabs.CurrentItem);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+				var more = tabBar.MoreNavigationController;
+				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(moreTab.Handler);
+				var sectionController = sectionHandler._navigationController;
+				var controllers = sectionController.ViewControllers;
+				var moreControllers = more.ViewControllers;
+				var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+
+				Assert.True(sectionHandler.IsInMoreTab);
+				Assert.Same(tabBar, sectionController.ParentViewController);
+				Assert.DoesNotContain(controllers[0], moreControllers);
+				Assert.Equal(new[] { controllers[0], detailController }, controllers);
+
+				var inserted = new ContentPage();
+				moreTab.Navigation.InsertPageBefore(inserted, detail);
+
+				Assert.Same(firstTab, tabs.CurrentItem);
+				Assert.Equal(new Page[] { null, inserted, detail }, moreTab.Navigation.NavigationStack);
+				var insertedController = ((IPlatformViewHandler)inserted.Handler).ViewController;
+				await AssertEventually(() => sectionController.ViewControllers.Length == 3);
+				Assert.Equal(new[] { controllers[0], insertedController, detailController }, sectionController.ViewControllers);
+				Assert.Equal(moreControllers, more.ViewControllers);
+			});
+		}
+
 		static void AddMoreTabs(Shell shell)
 		{
 			var tabs = new TabBar { Route = "MoreTabs" };
