@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly IDispatcher _dispatcher;
 		readonly bool _disposeGroupSource;
 		readonly HashSet<Dictionary<IEnumerable, Queue<ObservableItemsSource>>> _pendingGroupSnapshots = new();
+		bool _dispatchStopped;
 		Dictionary<IEnumerable, Queue<ObservableItemsSource>> _deliveringGroupSnapshots;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
 		readonly bool _hasGroupHeaders;
@@ -62,6 +63,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					PrepareDeferredChange = PrepareDeferredGroupChange
 				};
+				if (dispatcher is ItemsViewCollectionChangedDispatcher collectionDispatcher)
+					collectionDispatcher.Disposed += ReleasePendingGroupSnapshots;
 				_disposeGroupSource = true;
 			}
 			else
@@ -255,12 +258,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_disposeGroupSource)
 				{
 					((MarshalingObservableCollection)_groupSource).Dispose();
-					lock (_pendingGroupSnapshots)
-					{
-						foreach (var snapshots in _pendingGroupSnapshots)
-							DisposeUnusedGroupSnapshots(snapshots);
-						_pendingGroupSnapshots.Clear();
-					}
+					if (_dispatcher is ItemsViewCollectionChangedDispatcher collectionDispatcher)
+						collectionDispatcher.Disposed -= ReleasePendingGroupSnapshots;
+					ReleasePendingGroupSnapshots();
 				}
 			}
 		}
@@ -301,6 +301,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return source;
 		}
 
+		void ReleasePendingGroupSnapshots()
+		{
+			lock (_pendingGroupSnapshots)
+			{
+				_dispatchStopped = true;
+				foreach (var snapshots in _pendingGroupSnapshots)
+					DisposeUnusedGroupSnapshots(snapshots);
+				_pendingGroupSnapshots.Clear();
+			}
+		}
+
 		Action PrepareDeferredGroupChange(NotifyCollectionChangedEventArgs args, Action deliver)
 		{
 			var incoming = args is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs reset
@@ -320,7 +331,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			lock (_pendingGroupSnapshots)
 			{
-				if (_disposed)
+				if (_disposed || _dispatchStopped)
 					return deliver;
 
 				Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots = null;

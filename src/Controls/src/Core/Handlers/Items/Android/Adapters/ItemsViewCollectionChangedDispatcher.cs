@@ -19,7 +19,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile int _pendingMainThreadChangeCount;
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
-		bool _disposed;
+		volatile bool _disposed;
+		internal event Action? Disposed;
 
 		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher)
 		{
@@ -28,7 +29,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		// Once Drain takes the last queued change, observer-triggered changes can run inline again.
-		public bool IsDispatchRequired => _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 || _recyclerView?.IsComputingLayout == true;
+		public bool IsDispatchRequired => _disposed || _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 ||
+			_recyclerView?.IsComputingLayout == true;
 
 		internal bool HasPendingChanges => _pendingChangeCount > 0;
 		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
@@ -82,59 +84,66 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_scheduled = true;
 			}
 
-			if (_dispatcher.Dispatch(_drain))
+			try
+			{
+				ScheduleDrain();
 				return true;
+			}
+			catch
+			{
+				Dispose();
+				throw;
+			}
+		}
 
-			Dispose();
-			throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
+		void ScheduleDrain()
+		{
+			if (!_dispatcher.Dispatch(_drain))
+				throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
 		}
 
 		void Drain()
 		{
-			while (true)
+			try
 			{
-				(Action Action, PendingKind Kind) pending;
-				lock (_pending)
+				while (true)
 				{
-					if (_pending.Count == 0)
+					(Action Action, PendingKind Kind) pending;
+					lock (_pending)
 					{
-						_scheduled = false;
-						return;
-					}
-
-					if (_recyclerView?.IsComputingLayout == true)
-					{
-						if (!_dispatcher.Dispatch(_drain))
+						if (_pending.Count == 0)
 						{
-							Dispose();
-							throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
+							_scheduled = false;
+							return;
 						}
-						return;
+						if (_recyclerView?.IsComputingLayout == true)
+							break;
+
+						pending = _pending.Dequeue();
+						if (pending.Kind != PendingKind.FollowUp)
+							_pendingChangeCount--;
+						if (pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement)
+							_pendingMainThreadChangeCount--;
+						if (pending.Kind == PendingKind.ReentrantReplacement)
+							_pendingReentrantReplacementCount--;
 					}
 
-					pending = _pending.Dequeue();
-					if (pending.Kind != PendingKind.FollowUp)
-						_pendingChangeCount--;
-					if (pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement)
-						_pendingMainThreadChangeCount--;
-					if (pending.Kind == PendingKind.ReentrantReplacement)
-						_pendingReentrantReplacementCount--;
+					try
+					{
+						_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
+						pending.Action();
+					}
+					finally
+					{
+						_deliveringBackgroundChange = false;
+					}
 				}
-
-				try
-				{
-					_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
-					pending.Action();
-				}
-				catch
-				{
-					Dispose();
-					throw;
-				}
-				finally
-				{
-					_deliveringBackgroundChange = false;
-				}
+				ScheduleDrain();
+			}
+			catch
+			{
+				Dispose();
+				throw;
 			}
 		}
 
@@ -144,8 +153,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void Dispose()
 		{
+			Action? disposed;
 			lock (_pending)
 			{
+				if (_disposed)
+					return;
+
 				_disposed = true;
 				_pending.Clear();
 				_pendingChangeCount = 0;
@@ -154,7 +167,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_recyclerView = null;
 				NotifyItemsInsertedWithReset = null;
 				_scheduled = false;
+				disposed = Disposed;
+				Disposed = null;
 			}
+			disposed?.Invoke();
 		}
 	}
 }

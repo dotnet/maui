@@ -1859,6 +1859,69 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RejectedDispatchReleasesPreparedGroupSubscriptions(bool throws)
+		{
+			var groups = new ObservableCollection<ObservableCollection<string>>();
+			var added = new SubscriptionTrackingGroup { "b" };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			var scheduler = new CollectionChangeTestDispatcher(
+				_ => throws ? throw new InvalidOperationException("Scheduling failed.") : false);
+			using var dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler);
+			using var source = new ObservableGroupedSource(view, null, dispatcher);
+
+			Assert.Throws<InvalidOperationException>(() => groups.Add(added));
+			Assert.Equal(0, added.SubscriberCount);
+			groups.Remove(added);
+			groups.Add(added);
+			Assert.Equal(0, added.SubscriberCount);
+			scheduler.IsDispatchRequired = false;
+			groups.Remove(added);
+			Assert.Equal(0, source.Count);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AbandonedDispatchReleasesQueuedGroupSubscriptions(bool failWhileDraining)
+		{
+			var groups = new ObservableCollection<ObservableCollection<string>>();
+			var added = new SubscriptionTrackingGroup { "b" };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			Action drain = null;
+			using var dispatcher = new ItemsViewCollectionChangedDispatcher(new CollectionChangeTestDispatcher(action =>
+			{
+				drain = action;
+				return true;
+			}));
+			using var source = new ObservableGroupedSource(view, null, dispatcher);
+
+			if (failWhileDraining)
+				Assert.True(dispatcher.Dispatch(() => throw new InvalidOperationException("Delivery failed.")));
+			groups.Add(added);
+			Assert.Equal(1, added.SubscriberCount);
+
+			if (failWhileDraining)
+				Assert.Throws<InvalidOperationException>(drain);
+			else
+				dispatcher.Dispose();
+
+			Assert.Equal(0, added.SubscriberCount);
+			Assert.Equal(0, source.Count);
+		}
+
+		sealed class CollectionChangeTestDispatcher(Func<Action, bool> schedule) : Dispatching.IDispatcher
+		{
+			public bool IsDispatchRequired { get; set; } = true;
+			public bool Dispatch(Action action) => schedule(action);
+			public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+			public Dispatching.IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+		}
+
 		sealed class SubscriptionTrackingGroup : ObservableCollection<string>, INotifyCollectionChanged
 		{
 			public int SubscriberCount { get; private set; }
