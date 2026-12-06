@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -173,7 +174,14 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ManagedColorTintsFactoryTemplateImageWithoutChangingNativeTint() =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				using var template = UIImage.GetSystemImage("checkmark").ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
+				var bounds = new CGRect(0, 0, 8, 8);
+				using var renderer = new UIGraphicsImageRenderer(bounds.Size);
+				using var source = renderer.CreateImage(context =>
+				{
+					UIColor.White.SetFill();
+					context.CGContext.FillRect(bounds);
+				});
+				using var template = source.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
 				using var native = new TemplateCheckBox(template) { TintColor = UIColor.Red };
 				var checkbox = new TriStateCheckbox { Color = Colors.Blue };
 				var handler = CreateFactoryHandler(checkbox, native);
@@ -181,9 +189,17 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var tinted = native.ImageForState(UIControlState.Normal);
 					Assert.Equal(UIImageRenderingMode.AlwaysOriginal, tinted.RenderingMode);
+					tinted.AssertColorAtPoint(Colors.Blue.ToPlatform(), 4, 4);
 					Assert.Equal(UIColor.Red, native.TintColor);
+
+					checkbox.Color = Colors.Lime;
+					tinted = native.ImageForState(UIControlState.Normal);
+					Assert.Equal(UIImageRenderingMode.AlwaysOriginal, tinted.RenderingMode);
+					tinted.AssertColorAtPoint(Colors.Lime.ToPlatform(), 4, 4);
+
 					checkbox.Color = null;
 					Assert.Equal(UIImageRenderingMode.AlwaysTemplate, native.ImageForState(UIControlState.Normal).RenderingMode);
+					Assert.Equal(UIColor.Red, native.TintColor);
 				}
 				finally
 				{
