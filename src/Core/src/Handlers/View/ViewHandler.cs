@@ -796,6 +796,9 @@ namespace Microsoft.Maui.Handlers
 			if (args is not FocusRequest request)
 				return;
 
+#if ANDROID
+			RememberForFocusTracking(handler);
+#endif
 			((PlatformView?)handler.PlatformView)?.Focus(request);
 		}
 
@@ -847,6 +850,9 @@ namespace Microsoft.Maui.Handlers
 		/// <param name="args">The arguments passed associated to this event.</param>
 		public static void MapUnfocus(IViewHandler handler, IView view, object? args)
 		{
+#if ANDROID
+			RememberForFocusTracking(handler);
+#endif
 			((PlatformView?)handler.PlatformView)?.Unfocus(view);
 		}
 

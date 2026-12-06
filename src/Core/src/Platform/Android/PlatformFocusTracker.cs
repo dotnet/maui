@@ -10,6 +10,13 @@ namespace Microsoft.Maui.Platform
 	/// instead of an <see cref="AView.IOnFocusChangeListener"/> (a Java object with a peer and a GC handle) per view.
 	/// </summary>
 	/// <remarks>
+	/// <para>
+	/// The handler of a focused platform view is resolved when the focus changes, by walking up the platform hierarchy to
+	/// the nearest MAUI layout and back down the visual tree (see <see cref="VisualTreeElementExtensions.GetVisualTreeElement(AView, bool)"/>).
+	/// Views aren't registered when their handler connects: few views are ever focused, and a global table of every
+	/// view would cost a dependent GC handle per view. Views that are outside any MAUI layout are only found after
+	/// <see cref="IView.Focus"/> or <see cref="IView.Unfocus"/> is called on them, which remembers them.
+	/// </para>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
 	/// after the view's own listener when the focus is lost, so platform views that MAUI owns call
@@ -17,16 +24,21 @@ namespace Microsoft.Maui.Platform
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
-		static readonly ConditionalWeakTable<AView, IViewHandler> s_handlers = new();
+		// Only views that Focus() or Unfocus() was called on, for views that can't be found through a MAUI layout
+		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
 
-		internal static void Register(AView platformView, IViewHandler handler) =>
-			s_handlers.AddOrUpdate(platformView, handler);
+		/// <summary>
+		/// Remembers the handler of a view that is focused or unfocused programmatically, so that it is found even when
+		/// it isn't hosted in a MAUI layout.
+		/// </summary>
+		internal static void Remember(AView platformView, IViewHandler handler) =>
+			s_remembered.AddOrUpdate(platformView, handler);
 
-		internal static void Unregister(AView platformView, IViewHandler handler)
+		internal static void Forget(AView platformView, IViewHandler handler)
 		{
-			if (s_handlers.TryGetValue(platformView, out var registered) && ReferenceEquals(registered, handler))
-				s_handlers.Remove(platformView);
+			if (s_remembered.TryGetValue(platformView, out var remembered) && ReferenceEquals(remembered, handler))
+				s_remembered.Remove(platformView);
 		}
 
 		/// <summary>
@@ -56,8 +68,22 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool IsObserving(ViewTreeObserver observer) => s_windows.TryGetValue(observer, out _);
 
-		static IViewHandler? GetHandler(AView? view) =>
-			view is not null && s_handlers.TryGetValue(view, out var handler) ? handler : null;
+		static IViewHandler? GetHandler(AView? view)
+		{
+			if (view is null)
+				return null;
+
+			if (view.GetVisualTreeElement(searchAncestors: false) is IElement { Handler: IViewHandler handler } &&
+				IsHandlerOf(handler, view))
+			{
+				return handler;
+			}
+
+			return s_remembered.TryGetValue(view, out var remembered) && IsHandlerOf(remembered, view) ? remembered : null;
+		}
+
+		static bool IsHandlerOf(IViewHandler handler, AView view) =>
+			ReferenceEquals(handler.PlatformView, view) && handler.VirtualView is not null;
 
 		static void SetIsFocused(IViewHandler handler, bool isFocused)
 		{
@@ -96,10 +122,13 @@ namespace Microsoft.Maui.Platform
 				// Android doesn't always report the view that lost focus: when a cleared focus moves to another view the
 				// old focus is null, and when a focused view is removed it's its parent. The last focused view is tracked
 				// for these cases.
-				if (_focused.TryGetTarget(out var focused) && focused is not null && !ReferenceEquals(focused, newHandler))
-					SetIsFocused(focused, false);
+				var hasFocused = _focused.TryGetTarget(out var focused) && focused is not null;
+				if (hasFocused && !ReferenceEquals(focused, newHandler))
+					SetIsFocused(focused!, false);
 
-				if (GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
+				// The old focus usually is the last focused view, which doesn't need to be looked up again
+				if ((!hasFocused || !ReferenceEquals(focused!.PlatformView, e.OldFocus)) &&
+					GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
 					SetIsFocused(oldHandler, false);
 
 				_focused.SetTarget(newHandler);
