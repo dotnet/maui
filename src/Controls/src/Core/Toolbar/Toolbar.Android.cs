@@ -145,7 +145,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			titleView.ToPlatform(MauiContext);
+			titleView.ToPlatformForHandler(MauiContext);
 			_platformTitleViewHandler = titleView.Handler;
 
 			if (_platformTitleView == null || _platformTitleView.Context != MauiContext.Context)

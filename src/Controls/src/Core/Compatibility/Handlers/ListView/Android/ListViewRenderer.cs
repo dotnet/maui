@@ -438,7 +438,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_footerRenderer.SetVirtualView(footer);
 			else
 			{
-				_ = footer.ToPlatform(Element.FindMauiContext());
+				_ = footer.ToPlatformForHandler(Element.FindMauiContext());
 				if (_footerView != null)
 					_footerView.Child = (IPlatformViewHandler)footer.Handler;
 			}
@@ -467,7 +467,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_headerRenderer.SetVirtualView(header);
 			else
 			{
-				_ = header.ToPlatform(Element.FindMauiContext());
+				_ = header.ToPlatformForHandler(Element.FindMauiContext());
 				if (_headerView != null)
 					_headerView.Child = (IPlatformViewHandler)header.Handler;
 			}

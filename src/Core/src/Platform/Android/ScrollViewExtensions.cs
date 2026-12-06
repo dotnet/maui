@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateContent(this MauiScrollView scrollView, IView? content, IMauiContext context)
 		{
-			var nativeContent = content?.ToPlatform(context);
+			var nativeContent = content?.ToPlatformForHandler(context);
 
 			scrollView.RemoveAllViews();
 

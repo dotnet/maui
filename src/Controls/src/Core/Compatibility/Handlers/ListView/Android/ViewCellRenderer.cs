@@ -246,7 +246,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				_viewCell = cell;
 
-				var platformView = _viewCell.View.ToPlatform(Element.FindMauiContext());
+				var platformView = _viewCell.View.ToPlatformForHandler(Element.FindMauiContext());
 				_viewHandler = (IPlatformViewHandler)_viewCell.View.Handler;
 				platformView.RemoveFromParent();
 				AddView(platformView);

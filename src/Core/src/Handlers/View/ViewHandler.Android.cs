@@ -8,6 +8,16 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class ViewHandler
 	{
+		partial void ConnectingHandler(PlatformView? platformView)
+		{
+			// An app-supplied view can already be attached when an initial mapper requests focus.
+			if (platformView is { IsAttachedToWindow: true })
+			{
+				PlatformFocusTracker.Remember(platformView, this);
+				PlatformFocusTracker.Observe(platformView);
+			}
+		}
+
 		internal static void RememberFocusableForFocusTracking(IViewHandler handler)
 		{
 			if (handler.VirtualView is not null &&

@@ -105,7 +105,7 @@ namespace Microsoft.Maui.Platform
 
 			if (content != null && mauiContext != null)
 			{
-				_contentView = content.ToPlatform(mauiContext);
+				_contentView = content.ToPlatformForHandler(mauiContext);
 				var layoutParams = new LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent);
 				AddView(_contentView, layoutParams);
 			}

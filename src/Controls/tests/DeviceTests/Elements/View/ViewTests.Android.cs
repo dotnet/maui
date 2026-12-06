@@ -20,6 +20,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using Xunit.Sdk;
+using AppCompatTextView = AndroidX.AppCompat.Widget.AppCompatTextView;
 using LinearLayout = Android.Widget.LinearLayout;
 
 namespace Microsoft.Maui.DeviceTests
@@ -133,8 +134,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task NativeFocusTracksEmbeddedLabelMadeFocusableByMapper()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task NativeFocusTracksNativeHostedLabelMadeFocusableByMapper(bool useEmbeddingExtensions)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -153,8 +156,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var entry = new Entry { Text = "Entry" };
 				var label = new Label { Text = string.Empty, IsTextSelectable = false };
-				var nativeEntry = entry.ToPlatformEmbedded(MauiContext);
-				var nativeLabel = label.ToPlatformEmbedded(MauiContext);
+				var nativeEntry = useEmbeddingExtensions ? entry.ToPlatformEmbedded(MauiContext) : entry.ToPlatform(MauiContext);
+				var nativeLabel = useEmbeddingExtensions ? label.ToPlatformEmbedded(MauiContext) : label.ToPlatform(MauiContext);
 
 				using var host = new LinearLayout(nativeEntry.Context)
 				{
@@ -198,6 +201,75 @@ namespace Microsoft.Maui.DeviceTests
 					entry.Handler?.DisconnectHandler();
 				}
 			});
+		}
+
+		[Fact]
+		public Task NativeFocusTracksAlreadyAttachedLabelDuringInitialMapping()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, EntryHandler>()));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var entry = new Entry { Text = "Entry" };
+				var nativeEntry = entry.ToPlatform(MauiContext);
+				using var nativeLabel = new AppCompatTextView(nativeEntry.Context);
+				using var host = new LinearLayout(nativeEntry.Context)
+				{
+					Orientation = global::Android.Widget.Orientation.Vertical,
+					FocusableInTouchMode = true
+				};
+				host.AddView(nativeEntry);
+				host.AddView(nativeLabel);
+
+				var label = new Label { Text = "Label", IsTextSelectable = false };
+				var focusedCount = 0;
+				var unfocusedCount = 0;
+				label.Focused += (_, _) => focusedCount++;
+				label.Unfocused += (_, _) => unfocusedCount++;
+				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) =>
+				{
+					handler.PlatformView.Focusable = true;
+					handler.PlatformView.FocusableInTouchMode = true;
+					Assert.True(handler.PlatformView.RequestFocus());
+					Assert.True(label.IsFocused);
+					Assert.Equal(1, focusedCount);
+				});
+
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						Assert.True(nativeLabel.IsAttachedToWindow);
+						Assert.Null(nativeLabel.GetVisualTreeElement(searchAncestors: false));
+						Assert.True(host.RequestFocus());
+						Assert.True(entry.Focus());
+						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused);
+
+						var handler = new AlreadyAttachedLabelHandler(nativeLabel, mapper);
+						handler.SetMauiContext(MauiContext);
+						handler.SetVirtualView(label);
+						Assert.True(nativeLabel.IsFocused);
+						Assert.False(entry.IsFocused);
+						Assert.Equal(1, focusedCount);
+
+						Assert.True(nativeEntry.RequestFocus());
+						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused && !label.IsFocused);
+						Assert.Equal(1, unfocusedCount);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					label.Handler?.DisconnectHandler();
+					entry.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class AlreadyAttachedLabelHandler(AppCompatTextView platformView, IPropertyMapper mapper) : LabelHandler(mapper)
+		{
+			protected override AppCompatTextView CreatePlatformView() => platformView;
 		}
 
 #pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls

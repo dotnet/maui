@@ -121,7 +121,7 @@ namespace Microsoft.Maui.Platform
 			if (layout == null || _indicatorView?.Handler?.MauiContext == null)
 				return;
 
-			AView? handler = layout.ToPlatform(_indicatorView.Handler.MauiContext);
+			AView? handler = layout.ToPlatformForHandler(_indicatorView.Handler.MauiContext);
 			_isTemplateIndicator = true;
 
 			RemoveAllViews();

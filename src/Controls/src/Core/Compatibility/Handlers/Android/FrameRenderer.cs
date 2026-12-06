@@ -348,7 +348,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (content == null || _mauiContext == null)
 				return;
 
-			var platformView = content.ToPlatform(_mauiContext);
+			var platformView = content.ToPlatformForHandler(_mauiContext);
 			AddView(platformView);
 		}
 

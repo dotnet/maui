@@ -84,7 +84,21 @@ namespace Microsoft.Maui.Platform
 
 		public static PlatformView ToPlatform(this IElement view, IMauiContext context)
 		{
-			var handler = view.ToHandler(context);
+			var platformView = ToPlatform(view, context, out var handler);
+#if ANDROID
+			// The caller may insert this view into a native-only host.
+			if (handler is IViewHandler viewHandler)
+				Handlers.ViewHandler.RememberForFocusTracking(viewHandler);
+#endif
+			return platformView;
+		}
+
+		internal static PlatformView ToPlatformForHandler(this IElement view, IMauiContext context) =>
+			ToPlatform(view, context, out _);
+
+		static PlatformView ToPlatform(IElement view, IMauiContext context, out IElementHandler handler)
+		{
+			handler = view.ToHandler(context);
 
 			if (handler.PlatformView is not PlatformView result)
 			{
