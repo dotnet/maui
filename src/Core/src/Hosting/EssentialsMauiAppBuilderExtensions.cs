@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Hosting
 		// Serializes the shared map-token assignment graph and per-implementation state.
 		// It is intentionally NOT held across user code, facade reads, or user-implementable
 		// IPlatformGeocoding token accessors. Facade ownership bookkeeping is serialized per
-		// type by FacadeBridgeState.SyncRoot instead. See EssentialsInitializer.InitializeCore.
+		// type by FacadeBridgeState<T>.SyncRoot instead. See EssentialsInitializer.InitializeCore.
 #if WINDOWS
 		static readonly object s_mapTokenLock = new();
 #endif
@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Hosting
 
 		internal static void RestoreFacadeCleanups(List<Action> facadeCleanups)
 		{
-			// No global lock: each cleanup action acquires the per-type FacadeBridgeState.SyncRoot
+			// No global lock: each cleanup action acquires the per-type FacadeBridgeState<T>.SyncRoot
 			// (map-token cleanups use s_mapTokenLock) so restoration stays serialized with concurrent
 			// bridging without holding a process-global lock across the whole batch.
 			List<Exception>? exceptions = null;
@@ -260,7 +260,7 @@ namespace Microsoft.Maui.Hosting
 				// (ConfigureEssentials delegates and DI factory resolution) that could reentrantly
 				// build/dispose another MauiApp or read a facade on another thread; holding a global
 				// lock here previously risked deadlock. Facade ownership is serialized per type by
-				// FacadeBridgeState.SyncRoot; map-token bookkeeping uses s_mapTokenLock.
+				// FacadeBridgeState<T>.SyncRoot; map-token bookkeeping uses s_mapTokenLock.
 				InitializeCore(services);
 			}
 
@@ -357,10 +357,34 @@ namespace Microsoft.Maui.Hosting
 					// subscription would otherwise pin this initializer instance for the app's
 					// lifetime (and across repeated MauiApp.Build() calls in tests / hosting scenarios)
 					// even when the handler is a no-op.
-					// Set only by AddAppAction/OnAppAction, so apps without app actions do not keep them.
-					_essentialsBuilder.InitializeAppActions?.Invoke(this, services, preProviderCleanups);
+					if (_essentialsBuilder.AppActionHandlers is not null || _essentialsBuilder.AppActions is not null)
+					{
+						var appActions = AppActions.Current;
 
-					_essentialsBuilder.TrackVersions?.Invoke(versionTrackingOwnedByApp, facadeCleanups);
+						if (_essentialsBuilder.AppActionHandlers is not null)
+							Subscribe(appActions, HandleOnAppAction, preProviderCleanups);
+
+						if (_essentialsBuilder.AppActions is not null)
+						{
+							var logger = services.GetService<ILoggerFactory>()?.CreateLogger<IEssentialsBuilder>();
+							SetAppActions(appActions, logger, _essentialsBuilder.AppActions, preProviderCleanups);
+						}
+					}
+
+					if (_essentialsBuilder.TrackVersions)
+					{
+						var versionTrackingBeforeTrack = VersionTracking.GetDefault();
+						VersionTracking.Track();
+						if (!versionTrackingOwnedByApp && VersionTracking.GetDefault() is { } initializedVersionTracking)
+						{
+							TrackInitializedOrOwned(
+								initializedVersionTracking,
+								versionTrackingBeforeTrack,
+								VersionTracking.GetDefault,
+								VersionTracking.SetDefault,
+								facadeCleanups);
+						}
+					}
 
 					cleanup.SetCleanups(preProviderCleanups, facadeCleanups);
 				}
@@ -393,23 +417,6 @@ namespace Microsoft.Maui.Hosting
 					}
 
 					throw;
-				}
-			}
-
-			// Only reachable through EssentialsBuilder.UseVersionTracking, so apps that never call it
-			// do not keep VersionTracking.
-			internal static void TrackVersions(bool versionTrackingOwnedByApp, List<Action> facadeCleanups)
-			{
-				var versionTrackingBeforeTrack = VersionTracking.GetDefault();
-				VersionTracking.Track();
-				if (!versionTrackingOwnedByApp && VersionTracking.GetDefault() is { } initializedVersionTracking)
-				{
-					TrackInitializedOrOwned(
-						initializedVersionTracking,
-						versionTrackingBeforeTrack,
-						VersionTracking.GetDefault,
-						VersionTracking.SetDefault,
-						facadeCleanups);
 				}
 			}
 
@@ -477,8 +484,8 @@ namespace Microsoft.Maui.Hosting
 				IGeocoding? Geocoding,
 				ISecureStorage? SecureStorage,
 				IFileSystem? FileSystem,
-				FacadeAssignment? AppInfoOwner,
-				FacadeAssignment? FileSystemOwner,
+				FacadeAssignment<IAppInfo>? AppInfoOwner,
+				FacadeAssignment<IFileSystem>? FileSystemOwner,
 				AppInfoSecureStoragePredecessor AppInfoSecureStoragePredecessor) BridgeEssentialsFromDI(
 				IServiceProvider services,
 				List<Action> facadeCleanups,
@@ -490,47 +497,47 @@ namespace Microsoft.Maui.Hosting
 				IGeocoding? geocoding = null;
 				ISecureStorage? secureStorage = null;
 				IFileSystem? fileSystem = null;
-				FacadeAssignment? appInfoOwner = null;
-				FacadeAssignment? fileSystemOwner = null;
+				FacadeAssignment<IAppInfo>? appInfoOwner = null;
+				FacadeAssignment<IFileSystem>? fileSystemOwner = null;
 				AppInfoSecureStoragePredecessor appInfoSecureStoragePredecessor = default;
 
 				// SetDefault pattern types
-				BridgeIfRegistered(services, typeof(IAccelerometer), EssentialsImplementation.GetSyncRoot<IAccelerometer>(), static () => GetFacadeBackingField(typeof(Accelerometer), "defaultImplementation"), static value => Accelerometer.SetDefault((IAccelerometer?)value), facadeCleanups);
+				BridgeIfRegistered<IAccelerometer>(services, () => GetFacadeBackingField<IAccelerometer>(typeof(Accelerometer), "defaultImplementation"), Accelerometer.SetDefault, facadeCleanups);
 				// IActivityStateManager is intentionally not bridged. Init(Application) registers
 				// Android lifecycle callbacks, and the interface has no way to unregister them.
-				BridgeIfRegistered(services, typeof(IBarometer), EssentialsImplementation.GetSyncRoot<IBarometer>(), static () => GetFacadeBackingField(typeof(Barometer), "defaultImplementation"), static value => Barometer.SetDefault((IBarometer?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IBattery), EssentialsImplementation.GetSyncRoot<IBattery>(), static () => GetFacadeBackingField(typeof(Battery), "defaultImplementation"), static value => Battery.SetDefault((IBattery?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IBrowser), EssentialsImplementation.GetSyncRoot<IBrowser>(), static () => GetFacadeBackingField(typeof(Browser), "defaultImplementation"), static value => Browser.SetDefault((IBrowser?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IClipboard), EssentialsImplementation.GetSyncRoot<IClipboard>(), static () => GetFacadeBackingField(typeof(Clipboard), "defaultImplementation"), static value => Clipboard.SetDefault((IClipboard?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ICompass), EssentialsImplementation.GetSyncRoot<ICompass>(), static () => GetFacadeBackingField(typeof(Compass), "defaultImplementation"), static value => Compass.SetDefault((ICompass?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IContacts), EssentialsImplementation.GetSyncRoot<IContacts>(), static () => GetFacadeBackingField(typeof(MauiContacts), "defaultImplementation"), static value => MauiContacts.SetDefault((IContacts?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IEmail), EssentialsImplementation.GetSyncRoot<IEmail>(), static () => GetFacadeBackingField(typeof(Email), "defaultImplementation"), static value => Email.SetDefault((IEmail?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IFilePicker), EssentialsImplementation.GetSyncRoot<IFilePicker>(), static () => GetFacadeBackingField(typeof(FilePicker), "defaultImplementation"), static value => FilePicker.SetDefault((IFilePicker?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IFlashlight), EssentialsImplementation.GetSyncRoot<IFlashlight>(), static () => GetFacadeBackingField(typeof(Flashlight), "defaultImplementation"), static value => Flashlight.SetDefault((IFlashlight?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IGeolocation), EssentialsImplementation.GetSyncRoot<IGeolocation>(), static () => GetFacadeBackingField(typeof(Geolocation), "defaultImplementation"), static value => Geolocation.SetDefault((IGeolocation?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IGyroscope), EssentialsImplementation.GetSyncRoot<IGyroscope>(), static () => GetFacadeBackingField(typeof(Gyroscope), "defaultImplementation"), static value => Gyroscope.SetDefault((IGyroscope?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IHapticFeedback), EssentialsImplementation.GetSyncRoot<IHapticFeedback>(), static () => GetFacadeBackingField(typeof(HapticFeedback), "defaultImplementation"), static value => HapticFeedback.SetDefault((IHapticFeedback?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ILauncher), EssentialsImplementation.GetSyncRoot<ILauncher>(), static () => GetFacadeBackingField(typeof(Launcher), "defaultImplementation"), static value => Launcher.SetDefault((ILauncher?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IMagnetometer), EssentialsImplementation.GetSyncRoot<IMagnetometer>(), static () => GetFacadeBackingField(typeof(Magnetometer), "defaultImplementation"), static value => Magnetometer.SetDefault((IMagnetometer?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IMap), EssentialsImplementation.GetSyncRoot<IMap>(), static () => GetFacadeBackingField(typeof(Map), "defaultImplementation"), static value => Map.SetDefault((IMap?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IMediaPicker), EssentialsImplementation.GetSyncRoot<IMediaPicker>(), static () => GetFacadeBackingField(typeof(MediaPicker), "defaultImplementation"), static value => MediaPicker.SetDefault((IMediaPicker?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IOrientationSensor), EssentialsImplementation.GetSyncRoot<IOrientationSensor>(), static () => GetFacadeBackingField(typeof(OrientationSensor), "defaultImplementation"), static value => OrientationSensor.SetDefault((IOrientationSensor?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IPhoneDialer), EssentialsImplementation.GetSyncRoot<IPhoneDialer>(), static () => GetFacadeBackingField(typeof(PhoneDialer), "defaultImplementation"), static value => PhoneDialer.SetDefault((IPhoneDialer?)value), facadeCleanups);
+				BridgeIfRegistered<IBarometer>(services, () => GetFacadeBackingField<IBarometer>(typeof(Barometer), "defaultImplementation"), Barometer.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IBattery>(services, () => GetFacadeBackingField<IBattery>(typeof(Battery), "defaultImplementation"), Battery.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IBrowser>(services, () => GetFacadeBackingField<IBrowser>(typeof(Browser), "defaultImplementation"), Browser.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IClipboard>(services, () => GetFacadeBackingField<IClipboard>(typeof(Clipboard), "defaultImplementation"), Clipboard.SetDefault, facadeCleanups);
+				BridgeIfRegistered<ICompass>(services, () => GetFacadeBackingField<ICompass>(typeof(Compass), "defaultImplementation"), Compass.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IContacts>(services, () => GetFacadeBackingField<IContacts>(typeof(MauiContacts), "defaultImplementation"), MauiContacts.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IEmail>(services, () => GetFacadeBackingField<IEmail>(typeof(Email), "defaultImplementation"), Email.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IFilePicker>(services, () => GetFacadeBackingField<IFilePicker>(typeof(FilePicker), "defaultImplementation"), FilePicker.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IFlashlight>(services, () => GetFacadeBackingField<IFlashlight>(typeof(Flashlight), "defaultImplementation"), Flashlight.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IGeolocation>(services, () => GetFacadeBackingField<IGeolocation>(typeof(Geolocation), "defaultImplementation"), Geolocation.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IGyroscope>(services, () => GetFacadeBackingField<IGyroscope>(typeof(Gyroscope), "defaultImplementation"), Gyroscope.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IHapticFeedback>(services, () => GetFacadeBackingField<IHapticFeedback>(typeof(HapticFeedback), "defaultImplementation"), HapticFeedback.SetDefault, facadeCleanups);
+				BridgeIfRegistered<ILauncher>(services, () => GetFacadeBackingField<ILauncher>(typeof(Launcher), "defaultImplementation"), Launcher.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IMagnetometer>(services, () => GetFacadeBackingField<IMagnetometer>(typeof(Magnetometer), "defaultImplementation"), Magnetometer.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IMap>(services, () => GetFacadeBackingField<IMap>(typeof(Map), "defaultImplementation"), Map.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IMediaPicker>(services, () => GetFacadeBackingField<IMediaPicker>(typeof(MediaPicker), "defaultImplementation"), MediaPicker.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IOrientationSensor>(services, () => GetFacadeBackingField<IOrientationSensor>(typeof(OrientationSensor), "defaultImplementation"), OrientationSensor.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IPhoneDialer>(services, () => GetFacadeBackingField<IPhoneDialer>(typeof(PhoneDialer), "defaultImplementation"), PhoneDialer.SetDefault, facadeCleanups);
 				preferences = services.GetService<IPreferences>();
 				if (preferences is not null)
 					TrackAndSet(preferences, () => GetFacadeBackingField<IPreferences>(typeof(Preferences), "defaultImplementation"), Preferences.SetDefault, facadeCleanups);
-				BridgeIfRegistered(services, typeof(IScreenshot), EssentialsImplementation.GetSyncRoot<IScreenshot>(), static () => GetFacadeBackingField(typeof(Screenshot), "defaultImplementation"), static value => Screenshot.SetDefault((IScreenshot?)value), facadeCleanups);
+				BridgeIfRegistered<IScreenshot>(services, () => GetFacadeBackingField<IScreenshot>(typeof(Screenshot), "defaultImplementation"), Screenshot.SetDefault, facadeCleanups);
 				secureStorage = services.GetService<ISecureStorage>();
 				if (secureStorage is not null)
 					TrackAndSet(secureStorage, () => GetFacadeBackingField<ISecureStorage>(typeof(SecureStorage), "defaultImplementation"), SecureStorage.SetDefault, facadeCleanups);
-				BridgeIfRegistered(services, typeof(ISemanticScreenReader), EssentialsImplementation.GetSyncRoot<ISemanticScreenReader>(), static () => GetFacadeBackingField(typeof(SemanticScreenReader), "defaultImplementation"), static value => SemanticScreenReader.SetDefault((ISemanticScreenReader?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IShare), EssentialsImplementation.GetSyncRoot<IShare>(), static () => GetFacadeBackingField(typeof(Share), "defaultImplementation"), static value => Share.SetDefault((IShare?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ISms), EssentialsImplementation.GetSyncRoot<ISms>(), static () => GetFacadeBackingField(typeof(Sms), "defaultImplementation"), static value => Sms.SetDefault((ISms?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ITextToSpeech), EssentialsImplementation.GetSyncRoot<ITextToSpeech>(), static () => GetFacadeBackingField(typeof(TextToSpeech), "defaultImplementation"), static value => TextToSpeech.SetDefault((ITextToSpeech?)value), facadeCleanups);
+				BridgeIfRegistered<ISemanticScreenReader>(services, () => GetFacadeBackingField<ISemanticScreenReader>(typeof(SemanticScreenReader), "defaultImplementation"), SemanticScreenReader.SetDefault, facadeCleanups);
+				BridgeIfRegistered<IShare>(services, () => GetFacadeBackingField<IShare>(typeof(Share), "defaultImplementation"), Share.SetDefault, facadeCleanups);
+				BridgeIfRegistered<ISms>(services, () => GetFacadeBackingField<ISms>(typeof(Sms), "defaultImplementation"), Sms.SetDefault, facadeCleanups);
+				BridgeIfRegistered<ITextToSpeech>(services, () => GetFacadeBackingField<ITextToSpeech>(typeof(TextToSpeech), "defaultImplementation"), TextToSpeech.SetDefault, facadeCleanups);
 				versionTracking = services.GetService<IVersionTracking>();
 				if (versionTracking is not null)
 					TrackAndSet(versionTracking, VersionTracking.GetDefault, VersionTracking.SetDefault, facadeCleanups);
-				BridgeIfRegistered(services, typeof(IVibration), EssentialsImplementation.GetSyncRoot<IVibration>(), static () => GetFacadeBackingField(typeof(Vibration), "defaultImplementation"), static value => Vibration.SetDefault((IVibration?)value), facadeCleanups);
+				BridgeIfRegistered<IVibration>(services, () => GetFacadeBackingField<IVibration>(typeof(Vibration), "defaultImplementation"), Vibration.SetDefault, facadeCleanups);
 				// IWebAuthenticator: native callback activities and lifecycle hooks
 				// (WebAuthenticatorCallbackActivity.OnResume, Platform.OpenUrl,
 				// ContinueUserActivity, Platform.OnAppInstanceActivated) cast
@@ -550,11 +557,11 @@ namespace Microsoft.Maui.Hosting
 					TrackAndSet(webAuthenticator, () => GetFacadeBackingField<IWebAuthenticator>(typeof(WebAuthenticator), "defaultImplementation"), WebAuthenticator.SetDefault, facadeCleanups);
 #endif
 				}
-				BridgeIfRegistered(services, typeof(IPasskeys), EssentialsImplementation.GetSyncRoot<IPasskeys>(), static () => GetFacadeBackingField(typeof(Passkeys), "defaultImplementation"), static value => Passkeys.SetDefault((IPasskeys?)value), facadeCleanups);
+				BridgeIfRegistered<IPasskeys>(services, () => GetFacadeBackingField<IPasskeys>(typeof(Passkeys), "defaultImplementation"), Passkeys.SetDefault, facadeCleanups);
 #if WINDOWS || __IOS__ || __MACCATALYST__
-				BridgeIfRegistered(services, typeof(IWindowStateManager), EssentialsImplementation.GetSyncRoot<IWindowStateManager>(), static () => GetFacadeBackingField(typeof(WindowStateManager), "defaultImplementation"), static value => WindowStateManager.SetDefault((IWindowStateManager?)value), facadeCleanups);
+				BridgeIfRegistered<IWindowStateManager>(services, () => GetFacadeBackingField<IWindowStateManager>(typeof(WindowStateManager), "defaultImplementation"), WindowStateManager.SetDefault, facadeCleanups);
 #endif
-				BridgeIfRegistered(services, typeof(IAppleSignInAuthenticator), EssentialsImplementation.GetSyncRoot<IAppleSignInAuthenticator>(), static () => GetFacadeBackingField(typeof(AppleSignInAuthenticator), "defaultImplementation"), static value => AppleSignInAuthenticator.SetDefault((IAppleSignInAuthenticator?)value), facadeCleanups);
+				BridgeIfRegistered<IAppleSignInAuthenticator>(services, () => GetFacadeBackingField<IAppleSignInAuthenticator>(typeof(AppleSignInAuthenticator), "defaultImplementation"), AppleSignInAuthenticator.SetDefault, facadeCleanups);
 
 				// SetCurrent pattern types
 				// IAppActions: On native platforms, lifecycle hooks cast AppActions.Current to
@@ -614,13 +621,13 @@ namespace Microsoft.Maui.Hosting
 							fileSystemOwner = trackedFileSystemOwner;
 					}
 				}
-				BridgeIfRegistered(services, typeof(IConnectivity), EssentialsImplementation.GetSyncRoot<IConnectivity>(), static () => GetFacadeBackingField(typeof(Connectivity), "currentImplementation"), static value => Connectivity.SetCurrent((IConnectivity?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IDeviceDisplay), EssentialsImplementation.GetSyncRoot<IDeviceDisplay>(), static () => GetFacadeBackingField(typeof(DeviceDisplay), "currentImplementation"), static value => DeviceDisplay.SetCurrent((IDeviceDisplay?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IDeviceInfo), EssentialsImplementation.GetSyncRoot<IDeviceInfo>(), static () => GetFacadeBackingField(typeof(DeviceInfo), "currentImplementation"), static value => DeviceInfo.SetCurrent((IDeviceInfo?)value), facadeCleanups);
+				BridgeIfRegistered<IConnectivity>(services, () => GetFacadeBackingField<IConnectivity>(typeof(Connectivity), "currentImplementation"), Connectivity.SetCurrent, facadeCleanups);
+				BridgeIfRegistered<IDeviceDisplay>(services, () => GetFacadeBackingField<IDeviceDisplay>(typeof(DeviceDisplay), "currentImplementation"), DeviceDisplay.SetCurrent, facadeCleanups);
+				BridgeIfRegistered<IDeviceInfo>(services, () => GetFacadeBackingField<IDeviceInfo>(typeof(DeviceInfo), "currentImplementation"), DeviceInfo.SetCurrent, facadeCleanups);
 				geocoding = preResolvedGeocoding ?? services.GetService<IGeocoding>();
 				if (geocoding is not null)
 					TrackAndSet(geocoding, () => GetFacadeBackingField<IGeocoding>(typeof(Geocoding), "defaultImplementation"), Geocoding.SetCurrent, facadeCleanups);
-				BridgeIfRegistered(services, typeof(IPermissions), EssentialsImplementation.GetSyncRoot<IPermissions>(), static () => GetFacadeBackingField(typeof(Permissions), "currentImplementation"), static value => Permissions.SetCurrent((IPermissions?)value), facadeCleanups);
+				BridgeIfRegistered<IPermissions>(services, () => GetFacadeBackingField<IPermissions>(typeof(Permissions), "currentImplementation"), Permissions.SetCurrent, facadeCleanups);
 
 				return (
 					preferences,
@@ -642,8 +649,8 @@ namespace Microsoft.Maui.Hosting
 					IGeocoding? Geocoding,
 					ISecureStorage? SecureStorage,
 					IFileSystem? FileSystem,
-					FacadeAssignment? AppInfoOwner,
-					FacadeAssignment? FileSystemOwner,
+					FacadeAssignment<IAppInfo>? AppInfoOwner,
+					FacadeAssignment<IFileSystem>? FileSystemOwner,
 					AppInfoSecureStoragePredecessor AppInfoSecureStoragePredecessor) dependencies,
 				List<Action> facadeCleanups)
 			{
@@ -674,8 +681,8 @@ namespace Microsoft.Maui.Hosting
 			static void BridgeAppInfoSecureStorageFromDI(
 				ISecureStorage? secureStorage,
 				IFileSystem? fileSystem,
-				FacadeAssignment? appInfoOwner,
-				FacadeAssignment? fileSystemOwner,
+				FacadeAssignment<IAppInfo>? appInfoOwner,
+				FacadeAssignment<IFileSystem>? fileSystemOwner,
 				AppInfoSecureStoragePredecessor predecessor,
 				List<Action> facadeCleanups)
 			{
@@ -749,7 +756,7 @@ namespace Microsoft.Maui.Hosting
 					return TryInstallAppInfoSecureStorageWithFileSystemOwner(installation);
 
 				var appInfoFacadeSyncRoot = EssentialsImplementation.GetSyncRoot<IAppInfo>();
-				lock (FacadeBridgeState.Of(typeof(IAppInfo)).SyncRoot)
+				lock (FacadeBridgeState<IAppInfo>.SyncRoot)
 				{
 					lock (appInfoFacadeSyncRoot)
 					{
@@ -757,7 +764,7 @@ namespace Microsoft.Maui.Hosting
 							typeof(AppInfo),
 							"currentImplementation");
 						if (!ReferenceEquals(
-							FacadeBridgeState.Of(typeof(IAppInfo)).FindOwner(current),
+							FacadeBridgeState<IAppInfo>.FindOwner(current),
 							installation.AppInfoOwner))
 						{
 							return false;
@@ -775,7 +782,7 @@ namespace Microsoft.Maui.Hosting
 				if (installation.FileSystemOwner is not null)
 				{
 					var fileSystemFacadeSyncRoot = EssentialsImplementation.GetSyncRoot<IFileSystem>();
-					lock (FacadeBridgeState.Of(typeof(IFileSystem)).SyncRoot)
+					lock (FacadeBridgeState<IFileSystem>.SyncRoot)
 					{
 						lock (fileSystemFacadeSyncRoot)
 						{
@@ -783,7 +790,7 @@ namespace Microsoft.Maui.Hosting
 								typeof(FileSystem),
 								"currentImplementation");
 							if (!ReferenceEquals(
-								FacadeBridgeState.Of(typeof(IFileSystem)).FindOwner(current),
+								FacadeBridgeState<IFileSystem>.FindOwner(current),
 								installation.FileSystemOwner))
 							{
 								return false;
@@ -833,10 +840,10 @@ namespace Microsoft.Maui.Hosting
 			static void NormalizeDeferredAppInfoSecureStoragePredecessor(
 				DeferredAppInfoSecureStorageInstallation installation)
 			{
-				lock (FacadeBridgeState.Of(typeof(ISecureStorage)).SyncRoot)
+				lock (FacadeBridgeState<ISecureStorage>.SyncRoot)
 				{
 					while (installation.PredecessorBeforeAppInfo.Owner is { } owner &&
-						!FacadeBridgeState.Of(typeof(ISecureStorage)).Assignments.Contains(owner))
+						!FacadeBridgeState<ISecureStorage>.Assignments.Contains(owner))
 					{
 						installation.RebasePredecessor(owner);
 					}
@@ -871,17 +878,17 @@ namespace Microsoft.Maui.Hosting
 				, bool preserveNewerAssignments = false
 				)
 			{
-				FacadeAssignment assignment;
+				FacadeAssignment<ISecureStorage> assignment;
 				var facadeSyncRoot = EssentialsImplementation.GetSyncRoot<ISecureStorage>();
 
-				lock (FacadeBridgeState.Of(typeof(ISecureStorage)).SyncRoot)
+				lock (FacadeBridgeState<ISecureStorage>.SyncRoot)
 				{
 					lock (facadeSyncRoot)
 					{
 						var current = GetFacadeBackingField<ISecureStorage>(
 							typeof(SecureStorage),
 							"defaultImplementation");
-						var currentOwner = FacadeBridgeState.Of(typeof(ISecureStorage)).FindOwner(current);
+						var currentOwner = FacadeBridgeState<ISecureStorage>.FindOwner(current);
 						var expectedAlias = Preferences.GetPrivatePreferencesSharedName(
 							packageName,
 							"preferences");
@@ -921,12 +928,12 @@ namespace Microsoft.Maui.Hosting
 #endif
 							);
 
-						assignment = new FacadeAssignment(
+						assignment = new FacadeAssignment<ISecureStorage>(
 							appInfoSecureStorage,
 							previous,
 							previousOwner,
 							allowsSharedOwnership: false);
-						FacadeBridgeState.Of(typeof(ISecureStorage)).Assignments.Add(assignment);
+						FacadeBridgeState<ISecureStorage>.Assignments.Add(assignment);
 						SetFacade<ISecureStorage>(SecureStorage.SetDefault, appInfoSecureStorage);
 					}
 				}
@@ -944,7 +951,7 @@ namespace Microsoft.Maui.Hosting
 
 			static bool IsAtOrBeforeFacadePredecessor<T>(
 				T? current,
-				FacadeAssignment? currentOwner,
+				FacadeAssignment<T>? currentOwner,
 				FacadePredecessor<T> predecessor)
 				where T : class
 			{
@@ -1004,7 +1011,7 @@ namespace Microsoft.Maui.Hosting
 				CaptureAppInfoSecureStorageFacadeSnapshot()
 			{
 				var facadeSyncRoot = EssentialsImplementation.GetSyncRoot<ISecureStorage>();
-				lock (FacadeBridgeState.Of(typeof(ISecureStorage)).SyncRoot)
+				lock (FacadeBridgeState<ISecureStorage>.SyncRoot)
 				{
 					lock (facadeSyncRoot)
 					{
@@ -1013,7 +1020,7 @@ namespace Microsoft.Maui.Hosting
 							"defaultImplementation");
 						var facade = new FacadePredecessor<ISecureStorage>(
 							current,
-							FacadeBridgeState.Of(typeof(ISecureStorage)).FindOwner(current));
+							FacadeBridgeState<ISecureStorage>.FindOwner(current));
 						return (
 							facade,
 							FindUnownedCustomPlatformSecureStoragePredecessor(facade));
@@ -1024,7 +1031,7 @@ namespace Microsoft.Maui.Hosting
 			static ISecureStorage? FindUnownedCustomPlatformSecureStoragePredecessor(
 				FacadePredecessor<ISecureStorage> predecessor)
 			{
-				Debug.Assert(Monitor.IsEntered(FacadeBridgeState.Of(typeof(ISecureStorage)).SyncRoot));
+				Debug.Assert(Monitor.IsEntered(FacadeBridgeState<ISecureStorage>.SyncRoot));
 
 				ISecureStorage? implementation;
 				if (predecessor.Owner is null)
@@ -1037,7 +1044,7 @@ namespace Microsoft.Maui.Hosting
 					while (rootOwner.PreviousOwner is not null)
 						rootOwner = rootOwner.PreviousOwner;
 
-					implementation = (ISecureStorage?)rootOwner.Previous;
+					implementation = rootOwner.Previous;
 				}
 
 				return implementation is IPlatformSecureStorage &&
@@ -1055,8 +1062,8 @@ namespace Microsoft.Maui.Hosting
 #endif
 
 			static (
-				FacadeAssignment? AppInfoOwner,
-				FacadeAssignment? FileSystemOwner,
+				FacadeAssignment<IAppInfo>? AppInfoOwner,
+				FacadeAssignment<IFileSystem>? FileSystemOwner,
 				AppInfoSecureStoragePredecessor SecureStoragePredecessor)
 				TrackAndSetSecureStorageDependencies(
 					IAppInfo? appInfo,
@@ -1075,18 +1082,18 @@ namespace Microsoft.Maui.Hosting
 					{
 						// The bridge gate serializes this SecureStorage -> dependencies acquisition
 						// with the dependency -> SecureStorage order used by deferred installation.
-						lock (FacadeBridgeState.Of(typeof(ISecureStorage)).SyncRoot)
+						lock (FacadeBridgeState<ISecureStorage>.SyncRoot)
 						{
 							lock (secureStorageFacadeSyncRoot)
 							{
 								var current = GetFacadeBackingField<ISecureStorage>(
 									typeof(SecureStorage),
 									"defaultImplementation");
-								var currentOwner = FacadeBridgeState.Of(typeof(ISecureStorage)).FindOwner(current);
+								var currentOwner = FacadeBridgeState<ISecureStorage>.FindOwner(current);
 								if (!predecessor.Matches(current, currentOwner))
 									continue;
 
-								FacadeAssignment? appInfoOwner = null;
+								FacadeAssignment<IAppInfo>? appInfoOwner = null;
 								if (appInfo is not null)
 								{
 									appInfoOwner = TrackAndSet(
@@ -1098,7 +1105,7 @@ namespace Microsoft.Maui.Hosting
 										facadeCleanups);
 								}
 
-								FacadeAssignment? fileSystemOwner = null;
+								FacadeAssignment<IFileSystem>? fileSystemOwner = null;
 								if (fileSystem is not null)
 								{
 									var trackedFileSystemOwner = TrackAndSet(
@@ -1124,26 +1131,43 @@ namespace Microsoft.Maui.Hosting
 				implementation is IPlatformSecureStorage &&
 				implementation is not AppInfoSecureStorage &&
 				implementation is not SecureStorageImplementation &&
-				FacadeBridgeState.Of(typeof(ISecureStorage)).FindOwner(implementation) is null;
+				FacadeBridgeState<ISecureStorage>.FindOwner(implementation) is null;
 #endif
+
+			/// <summary>
+			/// Resolves a DI-registered implementation and assigns it to the corresponding static facade.
+			/// The prior facade value is restored when the owning app is disposed, unless another app or
+			/// internal caller replaced the facade in the meantime.
+			/// </summary>
+			static void BridgeIfRegistered<T>(
+				IServiceProvider services,
+				Func<T?> currentGetter,
+				Action<T?> setter,
+				List<Action> facadeCleanups)
+				where T : class
+			{
+				var impl = services.GetService<T>();
+				if (impl is not null)
+					TrackAndSet(impl, currentGetter, setter, facadeCleanups);
+			}
 
 			static FacadePredecessor<T> CaptureFacadePredecessor<T>(Func<T?> getter)
 				where T : class
 			{
 				var facadeSyncRoot = EssentialsImplementation.GetSyncRoot<T>();
-				lock (FacadeBridgeState.Of(typeof(T)).SyncRoot)
+				lock (FacadeBridgeState<T>.SyncRoot)
 				{
 					lock (facadeSyncRoot)
 					{
 						var implementation = getter();
 						return new(
 							implementation,
-							FacadeBridgeState.Of(typeof(T)).FindOwner(implementation));
+							FacadeBridgeState<T>.FindOwner(implementation));
 					}
 				}
 			}
 
-			static FacadeAssignment TrackAndSet<T>(
+			static FacadeAssignment<T> TrackAndSet<T>(
 				T impl,
 				Func<T?> currentGetter,
 				Action<T?> setter,
@@ -1154,7 +1178,7 @@ namespace Microsoft.Maui.Hosting
 				return TrackAndSet(_ => impl, currentGetter, setter, facadeCleanups, allowsSharedOwnership);
 			}
 
-			static FacadeAssignment TrackAndSet<T>(
+			static FacadeAssignment<T> TrackAndSet<T>(
 				Func<T?, T> implementationFactory,
 				Func<T?> currentGetter,
 				Action<T?> setter,
@@ -1162,96 +1186,41 @@ namespace Microsoft.Maui.Hosting
 				bool allowsSharedOwnership = false)
 				where T : class
 			{
-				return TrackAndSet(
-					typeof(T),
-					EssentialsImplementation.GetSyncRoot<T>(),
-					previous => implementationFactory((T?)previous),
-					currentGetter,
-					value => setter((T?)value),
-					facadeCleanups,
-					allowsSharedOwnership);
-			}
+				FacadeAssignment<T> assignment;
+				var facadeSyncRoot = EssentialsImplementation.GetSyncRoot<T>();
 
-			/// <summary>
-			/// Resolves a DI-registered implementation and assigns it to the corresponding static facade.
-			/// The prior facade value is restored when the owning app is disposed, unless another app or
-			/// internal caller replaced the facade in the meantime.
-			/// </summary>
-			static void BridgeIfRegistered(
-				IServiceProvider services,
-				Type facadeType,
-				object facadeSyncRoot,
-				Func<object?> currentGetter,
-				Action<object?> setter,
-				List<Action> facadeCleanups)
-			{
-				var impl = services.GetService(facadeType);
-				if (impl is not null)
-					TrackAndSet(facadeType, facadeSyncRoot, _ => impl, currentGetter, setter, facadeCleanups, allowsSharedOwnership: false);
-			}
-
-			static FacadeAssignment TrackAndSet(
-				Type facadeType,
-				object facadeSyncRoot,
-				Func<object?, object> implementationFactory,
-				Func<object?> currentGetter,
-				Action<object?> setter,
-				List<Action> facadeCleanups,
-				bool allowsSharedOwnership)
-			{
-				FacadeAssignment assignment;
-				var state = FacadeBridgeState.Of(facadeType);
-
-				lock (state.SyncRoot)
+				lock (FacadeBridgeState<T>.SyncRoot)
 				{
 					lock (facadeSyncRoot)
 					{
 						var previous = currentGetter();
-						var previousOwner = state.FindOwner(previous);
+						var previousOwner = FacadeBridgeState<T>.FindOwner(previous);
 						var impl = implementationFactory(previous);
-						assignment = new FacadeAssignment(
+						assignment = new FacadeAssignment<T>(
 							impl,
 							previous,
 							previousOwner,
 							allowsSharedOwnership);
-						state.Assignments.Add(assignment);
-						SetFacade(facadeType, setter, impl);
+						FacadeBridgeState<T>.Assignments.Add(assignment);
+						SetFacade(setter, impl);
 					}
 				}
 
-				AddFacadeCleanup(facadeType, assignment, currentGetter, setter, facadeCleanups, facadeSyncRoot);
+				AddFacadeCleanup(assignment, currentGetter, setter, facadeCleanups, facadeSyncRoot);
 				return assignment;
 			}
 
 			// Invariant: every bridge-owned get-current-owner -> set/restore sequence MUST hold
-			// FacadeBridgeState.SyncRoot. Facade setters are independently atomic so lazy fallback
+			// FacadeBridgeState<T>.SyncRoot. Facade setters are independently atomic so lazy fallback
 			// initialization cannot overwrite a concurrent DI assignment, while this lock serializes
 			// the ownership graph and predecessor restoration across overlapping MauiApp instances.
 			static void SetFacade<T>(Action<T?> setter, T? value)
 				where T : class
 			{
 				Debug.Assert(
-					Monitor.IsEntered(FacadeBridgeState.Of(typeof(T)).SyncRoot),
-					"Bridged facade writes (SetDefault/SetCurrent) must hold FacadeBridgeState.SyncRoot.");
+					Monitor.IsEntered(FacadeBridgeState<T>.SyncRoot),
+					"Bridged facade writes (SetDefault/SetCurrent) must hold FacadeBridgeState<T>.SyncRoot.");
 				setter(value);
-			}
-
-			static void SetFacade(Type facadeType, Action<object?> setter, object? value)
-			{
-				Debug.Assert(
-					Monitor.IsEntered(FacadeBridgeState.Of(facadeType).SyncRoot),
-					"Bridged facade writes (SetDefault/SetCurrent) must hold FacadeBridgeState.SyncRoot.");
-				setter(value);
-			}
-
-			static object? GetFacadeBackingField(
-				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.NonPublicFields)] Type facadeType,
-				string fieldName)
-			{
-				var field = facadeType.GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static)
-					?? throw new InvalidOperationException($"Field '{fieldName}' not found on '{facadeType.Name}'.");
-
-				return field.GetValue(null);
 			}
 
 			static T? GetFacadeBackingField<T>(
@@ -1269,7 +1238,7 @@ namespace Microsoft.Maui.Hosting
 			static IGeocoding? CaptureGeocodingDefaultForMapServiceToken(bool createIfMissing)
 			{
 				var facadeSyncRoot = EssentialsImplementation.GetSyncRoot<IGeocoding>();
-				lock (FacadeBridgeState.Of(typeof(IGeocoding)).SyncRoot)
+				lock (FacadeBridgeState<IGeocoding>.SyncRoot)
 				{
 					lock (facadeSyncRoot)
 					{
@@ -1328,8 +1297,8 @@ namespace Microsoft.Maui.Hosting
 				if (implementation is not IGeocoding geocoding)
 					return false;
 
-				lock (FacadeBridgeState.Of(typeof(IGeocoding)).SyncRoot)
-					return FacadeBridgeState.Of(typeof(IGeocoding)).FindOwner(geocoding) is not null;
+				lock (FacadeBridgeState<IGeocoding>.SyncRoot)
+					return FacadeBridgeState<IGeocoding>.FindOwner(geocoding) is not null;
 			}
 
 			static void TrackAndSetMapServiceToken(
@@ -1692,19 +1661,19 @@ namespace Microsoft.Maui.Hosting
 				List<Action> facadeCleanups)
 				where T : class
 			{
-				FacadeAssignment assignment;
+				FacadeAssignment<T> assignment;
 				var facadeSyncRoot = EssentialsImplementation.GetSyncRoot<T>();
 
-				lock (FacadeBridgeState.Of(typeof(T)).SyncRoot)
+				lock (FacadeBridgeState<T>.SyncRoot)
 				{
 					lock (facadeSyncRoot)
 					{
 						if (!ReferenceEquals(getter(), impl))
 							return;
 
-						var currentOwner = FacadeBridgeState.Of(typeof(T)).FindOwner(impl);
+						var currentOwner = FacadeBridgeState<T>.FindOwner(impl);
 						T? previous;
-						FacadeAssignment? previousOwner;
+						FacadeAssignment<T>? previousOwner;
 						if (currentOwner is null)
 						{
 							if (original is not null)
@@ -1724,12 +1693,12 @@ namespace Microsoft.Maui.Hosting
 							previousOwner = currentOwner;
 						}
 
-						assignment = new FacadeAssignment(
+						assignment = new FacadeAssignment<T>(
 							impl,
 							previous,
 							previousOwner,
 							allowsSharedOwnership: true);
-						FacadeBridgeState.Of(typeof(T)).Assignments.Add(assignment);
+						FacadeBridgeState<T>.Assignments.Add(assignment);
 					}
 				}
 
@@ -1744,16 +1713,16 @@ namespace Microsoft.Maui.Hosting
 				var reference = new WeakReference<T>(implementation);
 				return () =>
 				{
-					lock (FacadeBridgeState.Of(typeof(T)).SyncRoot)
+					lock (FacadeBridgeState<T>.SyncRoot)
 					{
 						if (reference.TryGetTarget(out var target) &&
-							FacadeBridgeState.Of(typeof(T)).FindOwner(target) is { } owner)
+							FacadeBridgeState<T>.FindOwner(target) is { } owner)
 						{
 							return new(target, owner);
 						}
 
 						var fallback = fallbackGetter();
-						return new(fallback, FacadeBridgeState.Of(typeof(T)).FindOwner(fallback));
+						return new(fallback, FacadeBridgeState<T>.FindOwner(fallback));
 					}
 				};
 			}
@@ -1761,42 +1730,32 @@ namespace Microsoft.Maui.Hosting
 			static VersionTrackingDependency<T> CaptureVersionTrackingDependency<T>(Func<T> getter)
 				where T : class
 			{
-				lock (FacadeBridgeState.Of(typeof(T)).SyncRoot)
+				lock (FacadeBridgeState<T>.SyncRoot)
 				{
 					var implementation = getter();
-					return new(implementation, FacadeBridgeState.Of(typeof(T)).FindOwner(implementation));
+					return new(implementation, FacadeBridgeState<T>.FindOwner(implementation));
 				}
 			}
 
 			static void AddFacadeCleanup<T>(
-				FacadeAssignment assignment,
+				FacadeAssignment<T> assignment,
 				Func<T?> getter,
 				Action<T?> setter,
 				List<Action> facadeCleanups,
 				object facadeSyncRoot)
-				where T : class =>
-				AddFacadeCleanup(typeof(T), assignment, getter, value => setter((T?)value), facadeCleanups, facadeSyncRoot);
-
-			static void AddFacadeCleanup(
-				Type facadeType,
-				FacadeAssignment assignment,
-				Func<object?> getter,
-				Action<object?> setter,
-				List<Action> facadeCleanups,
-				object facadeSyncRoot)
+				where T : class
 			{
 				facadeCleanups.Add(() =>
 				{
 					// Any dependency or SecureStorage ownership change can make a deferred
 					// derived SecureStorage assignment eligible for installation.
-					if (facadeType == typeof(IAppInfo) ||
-						facadeType == typeof(IFileSystem) ||
-						facadeType == typeof(ISecureStorage))
+					if (typeof(T) == typeof(IAppInfo) ||
+						typeof(T) == typeof(IFileSystem) ||
+						typeof(T) == typeof(ISecureStorage))
 					{
 						lock (s_appInfoSecureStorageBridgeLock)
 						{
 							CleanupFacadeAssignment(
-								facadeType,
 								assignment,
 								getter,
 								setter,
@@ -1807,29 +1766,28 @@ namespace Microsoft.Maui.Hosting
 					else
 					{
 						CleanupFacadeAssignment(
-							facadeType,
 							assignment,
 							getter,
 							setter,
 							facadeSyncRoot);
 					}
 
-					if (facadeType == typeof(IPreferences) ||
-						facadeType == typeof(IAppInfo))
+					if (typeof(T) == typeof(IPreferences) ||
+						typeof(T) == typeof(IAppInfo))
 					{
 						InvalidateLazyVersionTrackingStates();
 					}
 				});
 			}
 
-			static void CleanupFacadeAssignment(
-				Type facadeType,
-				FacadeAssignment assignment,
-				Func<object?> getter,
-				Action<object?> setter,
+			static void CleanupFacadeAssignment<T>(
+				FacadeAssignment<T> assignment,
+				Func<T?> getter,
+				Action<T?> setter,
 				object facadeSyncRoot)
+				where T : class
 			{
-				lock (FacadeBridgeState.Of(facadeType).SyncRoot)
+				lock (FacadeBridgeState<T>.SyncRoot)
 				{
 					lock (facadeSyncRoot)
 					{
@@ -1837,35 +1795,35 @@ namespace Microsoft.Maui.Hosting
 						// capture and installation. Hold it again across current-owner verification
 						// and restoration so neither a lazy fallback nor an external setter can be
 						// overwritten by a stale predecessor.
-						var index = FacadeBridgeState.Of(facadeType).Assignments.IndexOf(assignment);
+						var index = FacadeBridgeState<T>.Assignments.IndexOf(assignment);
 						if (index < 0)
 							return;
 
 						var current = getter();
 						var ownsCurrent = ReferenceEquals(
-							FacadeBridgeState.Of(facadeType).FindOwner(current),
+							FacadeBridgeState<T>.FindOwner(current),
 							assignment);
 
-						foreach (var dependent in FacadeBridgeState.Of(facadeType).Assignments)
+						foreach (var dependent in FacadeBridgeState<T>.Assignments)
 						{
 							if (ReferenceEquals(dependent.PreviousOwner, assignment))
 								dependent.RebasePreviousOwner(assignment);
 						}
 
-						if (facadeType == typeof(ISecureStorage))
+						if (typeof(T) == typeof(ISecureStorage))
 						{
 							RebaseDeferredAppInfoSecureStoragePredecessors(
-								(FacadeAssignment)(object)assignment);
+								(FacadeAssignment<ISecureStorage>)(object)assignment);
 						}
 
-						FacadeBridgeState.Of(facadeType).Assignments.RemoveAt(index);
+						FacadeBridgeState<T>.Assignments.RemoveAt(index);
 						if (ownsCurrent)
-							SetFacade(facadeType, setter, assignment.Previous);
+							SetFacade(setter, assignment.Previous);
 					}
 				}
 
 				static void RebaseDeferredAppInfoSecureStoragePredecessors(
-					FacadeAssignment previousOwner)
+					FacadeAssignment<ISecureStorage> previousOwner)
 				{
 					Debug.Assert(Monitor.IsEntered(s_appInfoSecureStorageBridgeLock));
 
@@ -1876,9 +1834,9 @@ namespace Microsoft.Maui.Hosting
 
 			static void InvalidateLazyVersionTrackingStates()
 			{
-				lock (FacadeBridgeState.Of(typeof(IVersionTracking)).SyncRoot)
+				lock (FacadeBridgeState<IVersionTracking>.SyncRoot)
 				{
-					foreach (var assignment in FacadeBridgeState.Of(typeof(IVersionTracking)).Assignments)
+					foreach (var assignment in FacadeBridgeState<IVersionTracking>.Assignments)
 					{
 						if (assignment.Implementation is LazyVersionTracking lazyVersionTracking)
 							lazyVersionTracking.Invalidate();
@@ -1886,14 +1844,12 @@ namespace Microsoft.Maui.Hosting
 				}
 			}
 
-			// Non-generic so that bridging dozens of facade interfaces does not instantiate
-			// per-interface assignment lists, arrays, enumerators and statics.
-			sealed class FacadeAssignment
+			sealed class FacadeAssignment<T> where T : class
 			{
 				public FacadeAssignment(
-					object implementation,
-					object? previous,
-					FacadeAssignment? previousOwner,
+					T implementation,
+					T? previous,
+					FacadeAssignment<T>? previousOwner,
 					bool allowsSharedOwnership)
 				{
 					Implementation = implementation;
@@ -1901,21 +1857,21 @@ namespace Microsoft.Maui.Hosting
 					SetPrevious(previous, previousOwner);
 				}
 
-				public object Implementation { get; }
+				public T Implementation { get; }
 
 				public bool AllowsSharedOwnership { get; }
 
-				public object? Previous { get; private set; }
+				public T? Previous { get; private set; }
 
-				public FacadeAssignment? PreviousOwner { get; private set; }
+				public FacadeAssignment<T>? PreviousOwner { get; private set; }
 
-				public void RebasePreviousOwner(FacadeAssignment previousOwner)
+				public void RebasePreviousOwner(FacadeAssignment<T> previousOwner)
 				{
 					Debug.Assert(ReferenceEquals(PreviousOwner, previousOwner));
 					SetPrevious(previousOwner.Previous, previousOwner.PreviousOwner);
 				}
 
-				void SetPrevious(object? previous, FacadeAssignment? previousOwner)
+				void SetPrevious(T? previous, FacadeAssignment<T>? previousOwner)
 				{
 					Debug.Assert(previousOwner is null || ReferenceEquals(previous, previousOwner.Implementation));
 					Previous = previous;
@@ -1923,28 +1879,16 @@ namespace Microsoft.Maui.Hosting
 				}
 			}
 
-			sealed class FacadeBridgeState
+			static class FacadeBridgeState<T> where T : class
 			{
-				static readonly Dictionary<Type, FacadeBridgeState> s_states = new();
-
 				// SyncRoot serializes the ownership bookkeeping and every bridge-owned facade
 				// replacement/restoration. Facade lazy initialization and setters are independently
 				// atomic, so external/internal writers cannot clobber a DI assignment with a stale
 				// fallback while this lock preserves the overlapping-app predecessor graph.
-				internal readonly object SyncRoot = new();
-				internal readonly List<FacadeAssignment> Assignments = new();
+				internal static readonly object SyncRoot = new();
+				internal static readonly List<FacadeAssignment<T>> Assignments = new();
 
-				internal static FacadeBridgeState Of(Type facadeInterface)
-				{
-					lock (s_states)
-					{
-						if (!s_states.TryGetValue(facadeInterface, out var state))
-							s_states[facadeInterface] = state = new FacadeBridgeState();
-						return state;
-					}
-				}
-
-				internal FacadeAssignment? FindOwner(object? implementation)
+				internal static FacadeAssignment<T>? FindOwner(T? implementation)
 				{
 					for (int i = Assignments.Count - 1; i >= 0; i--)
 					{
@@ -1978,7 +1922,7 @@ namespace Microsoft.Maui.Hosting
 						// Intentionally does NOT take a process-global lock: doing so previously
 						// deadlocked when a facade read raced an in-flight EssentialsInitializer that
 						// held the global lock across user code. _sync guards this instance's cached
-						// state; the dependency getters take the per-type FacadeBridgeState.SyncRoot.
+						// state; the dependency getters take the per-type FacadeBridgeState<T>.SyncRoot.
 						lock (_sync)
 						{
 							var preferences = _getPreferences();
@@ -2076,7 +2020,7 @@ namespace Microsoft.Maui.Hosting
 
 			readonly struct FacadePredecessor<T> where T : class
 			{
-				public FacadePredecessor(T? implementation, FacadeAssignment? owner)
+				public FacadePredecessor(T? implementation, FacadeAssignment<T>? owner)
 				{
 					Implementation = implementation;
 					Owner = owner;
@@ -2084,7 +2028,7 @@ namespace Microsoft.Maui.Hosting
 
 				public T? Implementation { get; }
 
-				public FacadeAssignment? Owner { get; }
+				public FacadeAssignment<T>? Owner { get; }
 			}
 
 			readonly struct AppInfoSecureStoragePredecessor
@@ -2108,7 +2052,7 @@ namespace Microsoft.Maui.Hosting
 
 				public bool Matches(
 					ISecureStorage? implementation,
-					FacadeAssignment? owner)
+					FacadeAssignment<ISecureStorage>? owner)
 				{
 					if (!ReferenceEquals(Facade.Implementation, implementation) ||
 						!ReferenceEquals(Facade.Owner, owner))
@@ -2136,8 +2080,8 @@ namespace Microsoft.Maui.Hosting
 			sealed class DeferredAppInfoSecureStorageInstallation
 			{
 				public DeferredAppInfoSecureStorageInstallation(
-					FacadeAssignment? appInfoOwner,
-					FacadeAssignment? fileSystemOwner,
+					FacadeAssignment<IAppInfo>? appInfoOwner,
+					FacadeAssignment<IFileSystem>? fileSystemOwner,
 					string packageName,
 					FacadePredecessor<ISecureStorage> predecessorBeforeAppInfo
 #if WINDOWS
@@ -2162,9 +2106,9 @@ namespace Microsoft.Maui.Hosting
 #endif
 				}
 
-				public FacadeAssignment? AppInfoOwner { get; }
+				public FacadeAssignment<IAppInfo>? AppInfoOwner { get; }
 
-				public FacadeAssignment? FileSystemOwner { get; }
+				public FacadeAssignment<IFileSystem>? FileSystemOwner { get; }
 
 				public string PackageName { get; }
 
@@ -2183,13 +2127,13 @@ namespace Microsoft.Maui.Hosting
 				public Action? SecureStorageCleanup { get; set; }
 
 				public void RebasePredecessor(
-					FacadeAssignment previousOwner)
+					FacadeAssignment<ISecureStorage> previousOwner)
 				{
 					if (!ReferenceEquals(PredecessorBeforeAppInfo.Owner, previousOwner))
 						return;
 
 					PredecessorBeforeAppInfo = new(
-						(ISecureStorage?)previousOwner.Previous,
+						previousOwner.Previous,
 						previousOwner.PreviousOwner);
 				}
 
@@ -2364,21 +2308,6 @@ namespace Microsoft.Maui.Hosting
 				preProviderCleanups.Add(() => appActions.AppActionActivated -= handler);
 			}
 
-			internal void InitializeAppActions(IServiceProvider services, List<Action> preProviderCleanups)
-			{
-				var essentialsBuilder = _essentialsBuilder!;
-				var appActions = AppActions.Current;
-
-				if (essentialsBuilder.AppActionHandlers is not null)
-					Subscribe(appActions, HandleOnAppAction, preProviderCleanups);
-
-				if (essentialsBuilder.AppActions is not null)
-				{
-					var logger = services.GetService<ILoggerFactory>()?.CreateLogger<IEssentialsBuilder>();
-					SetAppActions(appActions, logger, essentialsBuilder.AppActions, preProviderCleanups);
-				}
-			}
-
 			void HandleOnAppAction(object? sender, AppActionEventArgs e)
 			{
 				_essentialsBuilder?.AppActionHandlers?.Invoke(e.AppAction);
@@ -2518,16 +2447,11 @@ namespace Microsoft.Maui.Hosting
 
 		class EssentialsBuilder : IEssentialsBuilder
 		{
-			static readonly Action<EssentialsInitializer, IServiceProvider, List<Action>> s_initializeAppActions =
-				static (initializer, services, preProviderCleanups) => initializer.InitializeAppActions(services, preProviderCleanups);
-
 			List<AppAction>? _appActions;
 			internal Action<AppAction>? AppActionHandlers;
-			internal Action<bool, List<Action>>? TrackVersions;
+			internal bool TrackVersions;
 
 			internal List<AppAction>? AppActions => _appActions;
-
-			internal Action<EssentialsInitializer, IServiceProvider, List<Action>>? InitializeAppActions;
 
 #pragma warning disable CS0414 // Remove unread private members
 			internal bool HasMapServiceToken;
@@ -2545,21 +2469,18 @@ namespace Microsoft.Maui.Hosting
 			{
 				_appActions ??= new List<AppAction>();
 				_appActions.Add(appAction);
-				InitializeAppActions = s_initializeAppActions;
 				return this;
 			}
 
 			public IEssentialsBuilder OnAppAction(Action<AppAction> action)
 			{
 				AppActionHandlers += action;
-				InitializeAppActions = s_initializeAppActions;
 				return this;
 			}
 
 			public IEssentialsBuilder UseVersionTracking()
 			{
-				TrackVersions = static (versionTrackingOwnedByApp, facadeCleanups) =>
-					EssentialsInitializer.TrackVersions(versionTrackingOwnedByApp, facadeCleanups);
+				TrackVersions = true;
 				return this;
 			}
 		}
