@@ -146,6 +146,34 @@ namespace Microsoft.Maui.DeviceTests
 				CommitMaxLengthAndTextBatch(entry, () => nativeEntry.Text);
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TransformedNativeTextPreservesCursorWithAutomaticBatching(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry
+				{
+					AutomaticBatching = true,
+					Text = "TET",
+					TextTransform = TextTransform.Uppercase
+				};
+				var nativeEntry = material3
+					? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
+					: GetPlatformControl(CreateHandler<EntryHandler>(entry));
+
+				nativeEntry.SetSelection(2);
+				// TextChanged runs before the Text notification reaches the mapper.
+				entry.TextChanged += (_, _) => entry.TextColor = Graphics.Colors.Red;
+				using var inserted = new Java.Lang.String("s");
+				nativeEntry.EditableText.Replace(2, 2, inserted);
+
+				Assert.Equal("TEST", nativeEntry.Text);
+				Assert.Equal("TEST", entry.Text);
+				Assert.Equal(3, nativeEntry.SelectionStart);
+				Assert.Equal(3, nativeEntry.SelectionEnd);
+			});
+
 		[Fact]
 		public async Task Material3ClearButtonFollowsIsReadOnly()
 		{

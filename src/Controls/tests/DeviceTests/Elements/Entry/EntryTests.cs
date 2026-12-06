@@ -27,8 +27,10 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class BatchingEntry : Entry, IPropertyUpdateBatchingElement
 		{
 			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
-			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => AutomaticBatching;
 			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+
+			public bool AutomaticBatching { get; init; }
 		}
 
 #if ANDROID || IOS || MACCATALYST

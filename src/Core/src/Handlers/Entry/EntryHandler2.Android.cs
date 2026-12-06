@@ -269,12 +269,19 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		}
 
 		// Let the mapping know that the update is coming from changes to the platform control
+		var previousDirection = DataFlowDirection;
 		DataFlowDirection = DataFlowDirection.FromPlatform;
-
-		view.UpdateText(e);
-
-		// Reset to the default direction
-		DataFlowDirection = DataFlowDirection.ToPlatform;
+		try
+		{
+			view.UpdateText(e);
+			// Drain at the existing platform-read barrier while Text still has its native origin.
+			if (ReferenceEquals(VirtualView, view))
+				FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+		}
+		finally
+		{
+			DataFlowDirection = previousDirection;
+		}
 
 		if (ReferenceEquals(VirtualView, view))
 			MapClearButtonVisibility(this, view);
