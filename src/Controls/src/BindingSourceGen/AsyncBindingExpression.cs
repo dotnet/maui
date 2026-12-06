@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 public static class AsyncBindingExpression
 {
 	public const string ContextParameterName = "__mauiAsyncContext";
+	public const string GeneratedPropertyRead = "MauiGeneratedPropertyRead";
 
 	public static ExpressionSyntax Rewrite(ExpressionSyntax expression, SemanticModel semanticModel, string contextName)
 		=> (ExpressionSyntax)new DependencyRewriter(semanticModel, contextName).Visit(expression)!;
@@ -119,6 +120,12 @@ public static class AsyncBindingExpression
 
 		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
 		{
+			if (node.GetAnnotations(GeneratedPropertyRead).FirstOrDefault()?.Data is { } propertyName)
+			{
+				var receiver = (ExpressionSyntax)Visit(node.ArgumentList.Arguments[0].Expression)!;
+				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, Track(receiver, propertyName, required: true),
+					SyntaxFactory.IdentifierName("@" + propertyName));
+			}
 			return node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
 				&& model.GetConstantValue(node) is { HasValue: true, Value: string name }
 				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(name)).WithTriviaFrom(node)

@@ -109,15 +109,21 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		</ContentPage>
 		""";
 
-	static (ContentPage Page, string Output, object Model) Compile(string expression, bool raw = false)
+	static (ContentPage Page, string Output, object Model) Compile(string expression, bool raw = false,
+		string modelCode = ModelCode, string? attribute = null, string? sibling = null)
 	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ExplicitAsyncXaml_{Guid.NewGuid():N}")
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(ModelCode, cancellationToken: TestContext.Current.CancellationToken));
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(modelCode, cancellationToken: TestContext.Current.CancellationToken));
+		if (attribute is not null)
+			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(attribute, cancellationToken: TestContext.Current.CancellationToken));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
-			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), PageXaml(expression, raw)));
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), PageXaml(expression, raw)),
+			assertNoCompilationErrors: sibling is null);
 		Assert.Empty(result.Diagnostics);
 		var output = result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
 		using var image = new MemoryStream();
+		if (sibling is not null)
+			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(sibling, cancellationToken: TestContext.Current.CancellationToken));
 		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(image, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics) + Environment.NewLine + output);
 		var assembly = Assembly.Load(image.ToArray());
@@ -263,6 +269,50 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				entry.Text = "edited";
 				Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
 			}
+		});
+	}
+
+	[MetadataUpdateTheory]
+	[InlineData("{Binding Path=await NameTask}")]
+	[InlineData("{= await NameTask}")]
+	public void ExplicitAwaitSupportsSiblingGeneratedPropertiesInInitializationAndHotReload(string expression)
+	{
+		var code = ModelCode.Replace("class VM :", "partial class VM :", StringComparison.Ordinal)
+			.Replace("public Task<string> Value", "[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] Task<string> _nameTask = Task.FromResult(\"initial\");\n\tpublic Task<string> Value", StringComparison.Ordinal);
+		const string attribute = """
+			namespace CommunityToolkit.Mvvm.ComponentModel;
+			public sealed class ObservablePropertyAttribute : System.Attribute { }
+			""";
+		const string sibling = """
+				namespace Test;
+				public partial class VM
+				{
+					public System.Threading.Tasks.Task<string> NameTask => _nameTask;
+					public void ChangeNameTask()
+					{
+						_nameTask = System.Threading.Tasks.Task.FromResult("updated");
+						PropertyChanged?.Invoke(this, new(nameof(NameTask)));
+					}
+				}
+				""";
+		var (initialized, _, _) = Compile(expression, modelCode: code, attribute: attribute, sibling: sibling);
+		Assert.Equal("initial", Assert.IsType<Entry>(initialized.Content).Text);
+
+		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAwaitSupportsSiblingGeneratedPropertiesInInitializationAndHotReload), "Test.TestPage", code, attribute)
+		{
+			SiblingGeneratedSource = sibling,
+		};
+		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var model = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!)!;
+			page.BindingContext = model;
+			Assert.Equal("literal", Assert.IsType<Entry>(page.Content).Text);
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Equal("initial", Assert.IsType<Entry>(page.Content).Text);
+			model.GetType().GetMethod("ChangeNameTask")!.Invoke(model, null);
+			Assert.Equal("updated", Assert.IsType<Entry>(page.Content).Text);
 		});
 	}
 
