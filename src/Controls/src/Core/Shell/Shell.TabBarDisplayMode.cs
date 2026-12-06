@@ -4,13 +4,13 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for the primary tab presentation on a Shell or ShellItem.</summary>
 		public static readonly BindableProperty TabBarDisplayModeProperty =
-			BindableProperty.CreateAttached("TabBarDisplayMode", typeof(TabBarDisplayMode?), typeof(Shell),
-				null, validateValue: (_, value) => value is null || TabbedPage.IsValidTabBarDisplayMode(value),
+			BindableProperty<TabBarDisplayMode?>.CreateCompatible("TabBarDisplayMode", typeof(Shell),
+				null, validateValue: static (_, value) => value is null || TabbedPage.IsValidTabBarDisplayMode(value.Value),
 				propertyChanged: OnTabBarDisplayModeChanged);
 
 		/// <summary>Gets the requested primary tab presentation, or null to inherit the Shell's mode.</summary>
 		public static TabBarDisplayMode? GetTabBarDisplayMode(BindableObject obj) =>
-			(TabBarDisplayMode?)obj.GetValue(TabBarDisplayModeProperty);
+			obj.GetValue((BindableProperty<TabBarDisplayMode?>)TabBarDisplayModeProperty);
 
 		/// <summary>Sets the requested primary tab presentation on a Shell or ShellItem.</summary>
 		/// <remarks>
@@ -19,14 +19,14 @@ namespace Microsoft.Maui.Controls
 		/// This affects primary tabs only, not the Shell flyout or secondary section tabs.
 		/// </remarks>
 		public static void SetTabBarDisplayMode(BindableObject obj, TabBarDisplayMode? value) =>
-			obj.SetValue(TabBarDisplayModeProperty, value);
+			obj.SetValue((BindableProperty<TabBarDisplayMode?>)TabBarDisplayModeProperty, value);
 
 		internal static TabBarDisplayMode GetEffectiveTabBarDisplayMode(ShellItem item) =>
 			GetTabBarDisplayMode(item) ??
 			(item.Parent is Shell shell ? GetTabBarDisplayMode(shell) : null) ??
 			TabBarDisplayMode.Default;
 
-		static void OnTabBarDisplayModeChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnTabBarDisplayModeChanged(BindableObject bindable, TabBarDisplayMode? oldValue, TabBarDisplayMode? newValue)
 		{
 			if (bindable is Shell shell)
 			{
