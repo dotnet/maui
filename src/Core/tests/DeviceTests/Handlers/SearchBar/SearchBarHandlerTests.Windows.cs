@@ -1168,6 +1168,62 @@ namespace Microsoft.Maui.DeviceTests
 				}, MauiContext);
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeEditorTextChangeDoesNotUpdateNewAttachment(bool restoreOriginal) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const string typedQuery = "typed query";
+				var searchBar = new Controls.SearchBar { Text = "original", TextTransform = TextTransform.Uppercase };
+				var replacement = new Controls.SearchBar { Text = "replacement", TextTransform = TextTransform.Uppercase };
+				var expectedView = restoreOriginal ? searchBar : replacement;
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				var handler = new SearchBarHandler(mapper);
+				bool replace = false;
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (_, view) =>
+				{
+					if (replace && ReferenceEquals(view, searchBar) && handler.PlatformView.Text == typedQuery)
+					{
+						replace = false;
+						handler.SetVirtualView(replacement);
+						if (restoreOriginal)
+							handler.SetVirtualView(searchBar);
+					}
+				});
+				InitializeViewHandler(searchBar, handler);
+				var platform = handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+					Assert.True(editor.Focus(FocusState.Programmatic));
+					await AssertEventually(() => searchBar.IsFocused);
+
+					bool receivedUserEdit = false;
+					platform.TextChanged += OnTextChanged;
+					try
+					{
+						replace = true;
+						editor.Text = typedQuery;
+						await AssertEventually(() => receivedUserEdit && !replace &&
+							ReferenceEquals(expectedView, ((IElementHandler)handler).VirtualView));
+
+						Assert.Same(platform, handler.PlatformView);
+						Assert.Equal(restoreOriginal ? "ORIGINAL" : "REPLACEMENT", platform.Text);
+						Assert.Equal("replacement", replacement.Text);
+						Assert.Equal("original", searchBar.Text);
+					}
+					finally
+					{
+						platform.TextChanged -= OnTextChanged;
+					}
+
+					void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+						receivedUserEdit |= args.Reason == AutoSuggestionBoxTextChangeReason.UserInput;
+				}, MauiContext);
+			});
+
 		[Fact]
 		public async Task CoreTextMappingUpdatesDeleteButtonImmediately()
 		{

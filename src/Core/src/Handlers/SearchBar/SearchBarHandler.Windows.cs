@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Handlers
 		EventHandler<object>? _queryTemplateLayout;
 		bool? _nativeQueryHasText;
 		int _nativeQueryVersion;
+		int _attachmentVersion;
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
 
@@ -56,6 +57,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.Loaded -= OnLoaded;
 			platformView.UnregisterPropertyChangedCallback(Control.TemplateProperty, _searchTemplateCallback);
 			platformView.UnregisterPropertyChangedCallback(AutoSuggestBox.TextProperty, _textPropertyCallback);
+			_attachmentVersion++;
 			InvalidateNativeQuery();
 			CancelSearchTemplateLayout(platformView);
 			platformView.QuerySubmitted -= OnQuerySubmitted;
@@ -74,7 +76,10 @@ namespace Microsoft.Maui.Handlers
 			var retainedPlatformView = handler.PlatformView as AutoSuggestBox;
 			var replacing = !ReferenceEquals(handler.VirtualView, view);
 			if (replacing)
+			{
+				_attachmentVersion++;
 				InvalidateNativeQuery();
+			}
 			base.SetVirtualView(view);
 
 			if (replacing && ReferenceEquals(handler.VirtualView, view) &&
@@ -417,16 +422,18 @@ namespace Microsoft.Maui.Handlers
 
 		void OnTextChanged(AutoSuggestBox? sender, AutoSuggestBoxTextChangedEventArgs e)
 		{
-			if (sender is null || !ReferenceEquals(sender, ((IElementHandler)this).PlatformView))
+			var handler = (IElementHandler)this;
+			if (sender is null || !ReferenceEquals(sender, handler.PlatformView))
 				return;
 
-			bool propagateText = e.Reason != AutoSuggestionBoxTextChangeReason.ProgrammaticChange;
-			var text = propagateText ? ReadNativeQuery(sender) : string.Empty;
+			var searchBar = e.Reason != AutoSuggestionBoxTextChangeReason.ProgrammaticChange ? handler.VirtualView as ISearchBar : null;
+			var text = searchBar is not null ? ReadNativeQuery(sender) : string.Empty;
 			var version = _nativeQueryVersion;
+			var attachmentVersion = _attachmentVersion;
 			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 
-			if (propagateText && ReferenceEquals(sender, ((IElementHandler)this).PlatformView) &&
-				((IViewHandler)this).VirtualView is ISearchBar searchBar)
+			if (searchBar is not null && attachmentVersion == _attachmentVersion &&
+				ReferenceEquals(sender, handler.PlatformView) && ReferenceEquals(searchBar, handler.VirtualView))
 			{
 				// A custom visibility mapper may have changed the text synchronously.
 				searchBar.Text = version == _nativeQueryVersion ? text : ReadNativeQuery(sender);
