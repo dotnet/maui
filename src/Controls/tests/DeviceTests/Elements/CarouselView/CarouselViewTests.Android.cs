@@ -400,6 +400,60 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task QueuedItemScrollSurvivesLoopingAdapterRebuildOnlyIfTargetRemains(bool removeTarget)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var originalAdapter = recycler.GetAdapter();
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+
+				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				// The earlier Add rebuilds from the live source before the queued scroll can run.
+				if (removeTarget)
+					items.RemoveAt(3);
+
+				Assert.Same(originalAdapter, recycler.GetAdapter());
+				var expectedItem = removeTarget ? "replacement" : "D";
+				var expectedPosition = items.IndexOf(expectedItem);
+				await AssertEventually(() =>
+				{
+					var centered = (recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f)
+						as ItemContentView)?.View as Label;
+					return recycler.GetAdapter() != originalAdapter && carousel.Position == expectedPosition &&
+						Equals(carousel.CurrentItem, expectedItem) && centered?.Text == expectedItem;
+				});
+				if (removeTarget)
+					Assert.DoesNotContain(3, layout.Targets);
+				else
+					Assert.Contains(3, layout.Targets);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task NewerScrollToSupersedesQueuedPosition(bool byItem)
 		{
 			SetupBuilder();
