@@ -287,13 +287,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReplacingLoadedEditorTemplateKeepsDeleteButtonSuppressed()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingLoadedEditorTemplateKeepsDeleteButtonSuppressed(bool alreadyLoadedFactoryView)
 		{
 			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
-			await AttachAndRun(searchBar, async handler =>
+			if (!alreadyLoadedFactoryView)
 			{
-				var platform = handler.PlatformView;
+				await AttachAndRun(searchBar, handler => VerifyReplacement(handler.PlatformView));
+				return;
+			}
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var platform = new AutoSuggestBox { Text = searchBar.Text };
+				await platform.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var handler = new SearchBarHandler();
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platform;
+						InitializeViewHandler(searchBar, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					try
+					{
+						Assert.Same(platform, handler.PlatformView);
+						await VerifyReplacement(platform);
+					}
+					finally
+					{
+						handler.DisconnectHandler();
+					}
+				}, MauiContext);
+			});
+
+			async Task VerifyReplacement(AutoSuggestBox platform)
+			{
 				await AssertEventually(() => platform.IsLoaded);
 				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
 				var original = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
@@ -319,11 +356,14 @@ namespace Microsoft.Maui.DeviceTests
 				editor.ApplyTemplate();
 				var current = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				Assert.NotSame(original, current);
-				await AssertEventually(() => !current.IsEnabled);
-				Assert.Equal(0d, Assert.IsAssignableFrom<Grid>(current.Parent).ColumnDefinitions[1].Width.Value);
+				var column = Assert.IsAssignableFrom<Grid>(current.Parent).ColumnDefinitions[1];
+				await AssertEventually(() => !current.IsEnabled &&
+					current.Visibility == NativeVisibility.Collapsed &&
+					column.Width.Value == 0);
 				Assert.Equal("search", searchBar.Text);
-				Assert.False(searchBar.IsFocused);
-			});
+				if (!alreadyLoadedFactoryView)
+					Assert.False(searchBar.IsFocused);
+			}
 		}
 
 		[Fact]

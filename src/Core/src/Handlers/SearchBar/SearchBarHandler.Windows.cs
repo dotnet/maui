@@ -43,6 +43,9 @@ namespace Microsoft.Maui.Handlers
 			// To address this, I have specifically handled the focus and unfocus events for AutoSuggestBox here. 
 			platformView.GotFocus += OnGotFocus;
 			platformView.LostFocus += OnLostFocus;
+
+			if (platformView.IsLoaded)
+				SetQueryTextBox(platformView.GetFirstDescendant<TextBox>());
 		}
 
 		protected override void DisconnectHandler(AutoSuggestBox platformView)
