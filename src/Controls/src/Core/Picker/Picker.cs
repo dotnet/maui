@@ -287,6 +287,7 @@ namespace Microsoft.Maui.Controls
 		bool _handlerItemsPending;
 		bool _itemBindingApplied;
 		BindingBase _reattachedItemBinding;
+		BindingBase _reattachedIndexBinding;
 		BindingBase _reattachedItemsSourceBinding;
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
@@ -320,18 +321,19 @@ namespace Microsoft.Maui.Controls
 				if (_itemsChangedWhileApplyingBindingContext || _indexRequest is { AppliedImmediately: false })
 					return false;
 
-				bool indexIsUnbound = GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				bool indexIsUnbound = indexBinding is null;
 				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding)
 				{
-					return (IsInputOnlySelectionBinding(SelectedIndexProperty) &&
+					return ((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
 							GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) ||
 						(indexIsUnbound && (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem));
 				}
 
 				return indexIsUnbound && _reattachedItemsSourceBinding is not null &&
 					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
-					_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
-					IsInputOnlySelectionBinding(SelectedItemProperty);
+					((_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+					  IsInputOnlySelectionBinding(SelectedItemProperty)) || CanReconcileWithReattachedItem);
 			}
 		}
 
@@ -340,6 +342,11 @@ namespace Microsoft.Maui.Controls
 			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
 			SelectedItem is not null;
+
+		bool CanReconcileWithAppliedIndex(BindingBase indexBinding) =>
+			!_hasPendingSelectedIndex && _indexRequest is { AppliedImmediately: true } &&
+			indexBinding == _reattachedIndexBinding &&
+			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay;
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
@@ -419,6 +426,8 @@ namespace Microsoft.Maui.Controls
 					SelectedItem is { } item && SelectedIndex >= 0 && GetIndexOfItem(item) == SelectedIndex)
 					UpdateHandlerItems();
 			}
+			else if (property == SelectedIndexProperty)
+				_reattachedIndexBinding = binding;
 			else if (property == ItemsSourceProperty)
 				_reattachedItemsSourceBinding = binding;
 		}
@@ -531,7 +540,7 @@ namespace Microsoft.Maui.Controls
 			if (ShouldDeferItemsForBindingContext &&
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 				  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-				  IsInputOnlySelectionBinding(SelectedItemProperty)))
+				  (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem)))
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_handlerItemsPending = true;
@@ -853,6 +862,7 @@ namespace Microsoft.Maui.Controls
 			_itemSelectedAfterIndexRequest = false;
 			_itemBindingApplied = false;
 			_reattachedItemBinding = null;
+			_reattachedIndexBinding = null;
 			_reattachedItemsSourceBinding = null;
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;

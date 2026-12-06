@@ -2318,7 +2318,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false)]
 		[InlineData(true, true)]
 		[InlineData(false, false, true)]
-		public void UnboundItemsRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool useItemsSource, bool bindIndex, bool bindItem = false)
+		[InlineData(false, false, true, BindingMode.TwoWay)]
+		public void UnboundItemsRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool useItemsSource, bool bindIndex,
+			bool bindItem = false, BindingMode itemMode = BindingMode.OneWay)
 		{
 			var picker = new Picker();
 			IList<string> items;
@@ -2337,7 +2339,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 			else if (bindItem)
-				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			else
 				picker.SelectedIndex = 1;
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
@@ -2364,15 +2366,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(false, BindingMode.TwoWay, true)]
 		[InlineData(false, BindingMode.TwoWay, true, true)]
+		[InlineData(true, null, false, false, BindingMode.TwoWay)]
 		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool bindIndex, BindingMode? itemMode,
-			bool attachHandler = false, bool removeSelection = false)
+			bool attachHandler = false, bool removeSelection = false, BindingMode indexMode = BindingMode.OneWay)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var source = new PickerSelectionContext(items);
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), source: source));
 			if (bindIndex)
-				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			else if (itemMode is { } mode)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), mode);
 			else
@@ -2400,15 +2403,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(index, picker.SelectedIndex);
 			Assert.Equal(item, picker.SelectedItem);
 			Assert.Equal(item, next.SelectedItem);
+			if (bindIndex && indexMode == BindingMode.TwoWay)
+				Assert.Equal(index, next.SelectedIndex);
 		}
 
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void SharedBoundItemsRemovalUpdatesSelectionBeforeCollectionObservers(bool attachHandler)
+		[InlineData(false, BindingMode.TwoWay)]
+		[InlineData(true, BindingMode.TwoWay)]
+		public void SharedBoundItemsRemovalUpdatesSelectionBeforeCollectionObservers(bool attachHandler, BindingMode itemMode = BindingMode.OneWay)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst: false, mode: BindingMode.OneWay);
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst: false, mode: itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "First" };
 			Assert.Equal(1, picker.SelectedIndex);
