@@ -1101,6 +1101,105 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteAppearsOnlyPreparedDestination(bool useShellHandler, bool extendStack)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "populated-more-detail";
+			const string subRoute = "populated-more-sub";
+			const string detailPath = "//MoreTabs/Tab6/" + detailRoute;
+			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
+			Routing.RegisterRoute(subRoute, typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+
+					await shell.GoToAsync($"{detailPath}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+					var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
+					Assert.Equal("old", detail.Id);
+
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0);
+					Assert.Same(detail, moreTab.Stack[1]);
+
+					var observedIds = new List<string>();
+					EventHandler onDetailAppearing = (_, _) =>
+					{
+						observedIds.Add(detail.Id);
+						if (extendStack)
+							tabs.CurrentItem = tabs.Items[0];
+					};
+
+					detail.Appearing += onDetailAppearing;
+					try
+					{
+						var destination = extendStack ? $"{detailPath}/{subRoute}" : $"{detailPath}?id=new";
+						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(moreTab, tabs.CurrentItem);
+						Assert.Same(detail, moreTab.Stack[1]);
+
+						if (extendStack)
+						{
+							Assert.Equal(3, moreTab.Stack.Count);
+							Assert.Same(moreTab.Stack[2], shell.CurrentPage);
+							var subController = ((IPlatformViewHandler)shell.CurrentPage.Handler).ViewController;
+							await AssertEventually(() => more.TopViewController == subController && subController.View.Window is not null);
+							Assert.Empty(observedIds);
+						}
+						else
+						{
+							Assert.Equal(2, moreTab.Stack.Count);
+							Assert.Same(detail, shell.CurrentPage);
+							await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
+							Assert.Equal(new[] { "new" }, observedIds);
+						}
+					}
+					finally
+					{
+						detail.Appearing -= onDetailAppearing;
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(subRoute);
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
+		sealed class MoreTabQueryPage : ContentPage, IQueryAttributable
+		{
+			public string Id { get; private set; } = string.Empty;
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query)
+			{
+				if (query.TryGetValue("id", out var id))
+					Id = (string)id;
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
 		public async Task MoreTabPopToRootCompletesAndAllowsSubsequentNavigation(bool useShellHandler, bool animated)
 		{
 			if (useShellHandler)
