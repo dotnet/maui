@@ -45,7 +45,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with an explicitly async getter and synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, Task<TProperty>> getter, Action<TSource, TProperty> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,

@@ -569,16 +569,18 @@ public class AsyncBindingTests
 		Assert.Equal("BSG0013", Assert.Single(result.SourceGeneratorDiagnostics).Id);
 	}
 
-	[Fact]
-	public void RawTaskGetterWithObjectSetterPreservesTask()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RawTaskGetterWithObjectSetterPreservesTask(bool create)
 	{
-		const string source = """
+		var source = $$"""
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			public sealed class VM
 			{
 				public Task<string> Value { get; } = Task.FromResult("ready");
-				public void Write(object value) { }
+				public object LastAssigned { get; set; }
 			}
 			public sealed class Scenario : BindableObject
 			{
@@ -587,9 +589,13 @@ public class AsyncBindingTests
 				{
 					var vm = new VM();
 					var target = new Scenario { BindingContext = vm };
-					target.SetBinding(ResultProperty, static (VM vm) => vm.Value,
-						static (VM vm, object value) => vm.Write(value));
-					return ReferenceEquals(vm.Value, target.GetValue(ResultProperty));
+					{{(create ? "target.SetBinding(ResultProperty, Binding.Create(" : "target.SetBinding(ResultProperty, ")}}
+						static (VM vm) => vm.Value, setter: static (vm, value) => vm.LastAssigned = value,
+						mode: BindingMode.TwoWay{{(create ? ")" : "")}});
+					var read = ReferenceEquals(vm.Value, target.GetValue(ResultProperty));
+					var edited = Task.FromResult("edited");
+					target.SetValue(ResultProperty, edited);
+					return read && ReferenceEquals(edited, vm.LastAssigned);
 				}
 			}
 			""";

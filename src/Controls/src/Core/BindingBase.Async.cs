@@ -40,7 +40,7 @@ partial class BindingBase
 		=> MissingCompiledBinding();
 
 	/// <summary>Creates a compiled binding with an explicitly async getter and synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, Task<TProperty>> getter, Action<TSource, TProperty> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
