@@ -411,11 +411,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(StackOrientation.Vertical, false)]
-		[InlineData(StackOrientation.Horizontal, false)]
-		[InlineData(StackOrientation.Vertical, true)]
-		[InlineData(StackOrientation.Horizontal, true)]
-		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation, bool expands)
+		[InlineData(StackOrientation.Vertical, false, 0)]
+		[InlineData(StackOrientation.Horizontal, false, 0)]
+		[InlineData(StackOrientation.Vertical, true, 0)]
+		[InlineData(StackOrientation.Horizontal, true, 0)]
+		[InlineData(StackOrientation.Vertical, true, -1)]
+		[InlineData(StackOrientation.Horizontal, true, -1)]
+		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation, bool expands, double spacing)
 		{
 			SetupLayoutBuilder();
 
@@ -424,7 +426,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Orientation = orientation,
 				HeightRequest = vertical ? 80 : -1,
-				WidthRequest = vertical ? -1 : 80
+				WidthRequest = vertical ? -1 : 80,
+				Spacing = spacing
 			};
 			var stackingOptions = new LayoutOptions(LayoutAlignment.Start, expands);
 			var label = new Label

@@ -109,8 +109,8 @@ namespace Microsoft.Maui.Platform
 
 			bool usesStandardSlots = orientation.UsesStandardSlots;
 			double spacing = stack.Spacing;
-			if (spacing < 0 && (horizontal ? constrainWidth : constrainHeight) &&
-				(!usesStandardSlots || StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height)))
+			if (spacing < 0 && usesStandardSlots && (horizontal ? constrainWidth : constrainHeight) &&
+				StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height))
 			{
 				if (horizontal)
 					constrainWidth = false;
