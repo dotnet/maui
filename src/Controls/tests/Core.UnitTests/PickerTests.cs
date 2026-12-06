@@ -1710,6 +1710,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			return picker;
 		}
 
+		[Fact]
+		public void ReplacingBoundItemsKeepsOrdinalSelectionWithExplicitItemSource()
+		{
+			var source = new PickerSelectionContext(null, "A");
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.SelectedItemProperty,
+				new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: source));
+			picker.BindingContext = new { Items = new[] { "A", "B" } };
+			Assert.Equal(0, picker.SelectedIndex);
+
+			picker.BindingContext = new { Items = new[] { "B", "A" } };
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal("B", source.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -2909,14 +2927,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
+				{
+					Assert.Equal(explicitSource ? "C" : "Y", previous.SelectedItem);
 					picker.SelectedIndex = 0;
+				}
 			};
 
 			var next = new PickerSelectionContext(new[] { "B", "C" }, "B") { Caption = "Second" };
 			picker.BindingContext = next;
 
 			Assert.Equal(explicitSource ? "B" : "Y", previous.SelectedItem);
-			Assert.Equal(previousWrites + (explicitSource ? 1 : 0), previous.ChangedItemWrites);
+			Assert.Equal(previousWrites + (explicitSource ? 2 : 0), previous.ChangedItemWrites);
 			Assert.Equal(0, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
 		}

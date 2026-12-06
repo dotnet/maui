@@ -307,7 +307,9 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
-				return GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
+				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				return (itemBinding is not null &&
+					 (indexBinding is not null || !HasExplicitSource(itemBinding))) ||
 					(indexBinding is not null &&
 					 (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
 					  indexBinding.GetRealizedMode(SelectedIndexProperty) is not (BindingMode.OneWay or BindingMode.OneTime)));
@@ -453,8 +455,10 @@ namespace Microsoft.Maui.Controls
 			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
 		}
 
-		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
+		static bool HasExplicitSource(BindingBase binding) => binding is
 			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
+
+		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
 
 		bool HasAncestorItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
