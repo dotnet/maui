@@ -588,6 +588,59 @@ namespace Microsoft.Maui.DeviceTests
 			return new WeakReference(collection);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReboundDirectEmptyViewSideRestoresContentAndTracksSize(bool useFooter)
+		{
+			SetupBuilder();
+
+			var side = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = useFooter ? null : side,
+				Footer = useFooter ? side : null,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, !useFooter, useFooter, 0);
+				var adapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+				var position = useFooter ? 1 : 0;
+				var holder = Assert.IsType<SimpleViewHolder>(recyclerView.FindViewHolderForAdapterPosition(position));
+				var container = Assert.IsAssignableFrom<ItemContentView>(holder.ItemView);
+				var logicalChildren = ((IElementController)collectionView).LogicalChildren;
+				int logicalChildCount = logicalChildren.Count;
+				Assert.Equal(1, container.ChildCount);
+				var nativeChild = container.GetChildAt(0);
+				Assert.Same(collectionView, side.Parent);
+				Assert.Contains(side, logicalChildren);
+
+				adapter.OnViewRecycled(holder);
+				Assert.Equal(0, container.ChildCount);
+				Assert.Null(side.Parent);
+				Assert.DoesNotContain(side, logicalChildren);
+				adapter.OnBindViewHolder(holder, position);
+				Assert.Equal(1, container.ChildCount);
+				Assert.Same(nativeChild, container.GetChildAt(0));
+				Assert.Same(collectionView, side.Parent);
+				Assert.Contains(side, logicalChildren);
+				Assert.Equal(logicalChildCount, logicalChildren.Count);
+
+				side.WidthRequest = 70;
+				await AssertEventually(() => holder.ItemView.Width == (int)recyclerView.Context.ToPixels(70));
+				Assert.Same(holder, recyclerView.FindViewHolderForAdapterPosition(position));
+				await AssertHorizontalEmptyViewLayout(recyclerView, !useFooter, useFooter, 0);
+			});
+		}
+
 		static IItemsLayout CreateEmptyViewTestLayout(bool gridLayout, ItemsLayoutOrientation orientation, double spacing) =>
 			gridLayout
 				? new GridItemsLayout(2, orientation) { HorizontalItemSpacing = spacing, VerticalItemSpacing = spacing }
