@@ -1,4 +1,5 @@
-﻿using Microsoft.Maui.Graphics;
+﻿using System.ComponentModel;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui
 {
@@ -10,6 +11,10 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Gets the color of the cancel button.
 		/// </summary>
+		/// <remarks>
+		/// On Apple platforms, customize the <c>ClearButtonVisibility</c> handler mapping,
+		/// rather than the <c>CancelButtonColor</c> mapping, to override visibility.
+		/// </remarks>
 		Color CancelButtonColor { get; }
 
 		/// <summary>
@@ -26,5 +31,41 @@ namespace Microsoft.Maui
 		/// Notify when the user presses the Search button.
 		/// </summary>
 		void SearchButtonPressed();
+	}
+
+	/// <summary>
+	/// Provides optional control over the cancel and clear buttons of an <see cref="ISearchBar"/>.
+	/// </summary>
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public interface ISearchBarClearButtonVisibility
+	{
+		/// <summary>
+		/// Gets when the platform's cancel and clear buttons are shown.
+		/// </summary>
+		/// <remarks>
+		/// <see cref="ClearButtonVisibility.Never"/> hides both buttons.
+		/// <see cref="ClearButtonVisibility.WhileEditing"/> shows them only while the search bar
+		/// has focus and its text is not null or empty.
+		/// <see cref="ClearButtonVisibility.PlatformDefault"/> retains the behavior of search bars
+		/// that do not implement this interface.
+		/// </remarks>
+		ClearButtonVisibility ClearButtonVisibility { get; }
+	}
+
+	internal static class SearchBarVisibilityExtensions
+	{
+		internal static ClearButtonVisibility? GetClearButtonVisibilityOverride(this ISearchBar searchBar)
+		{
+			var mode = (searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility;
+			return mode == ClearButtonVisibility.PlatformDefault ? null : mode;
+		}
+
+		internal static bool AllowsCancelButton(this ISearchBar searchBar) =>
+			searchBar.GetClearButtonVisibilityOverride() switch
+			{
+				null => true,
+				ClearButtonVisibility.WhileEditing => searchBar.IsFocused,
+				_ => false,
+			};
 	}
 }

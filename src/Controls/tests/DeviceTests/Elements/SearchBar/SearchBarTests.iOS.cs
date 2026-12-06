@@ -1,12 +1,139 @@
-﻿using System.Threading.Tasks;
+﻿using System;
+using System.Threading.Tasks;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using UIKit;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Fact]
+		public async Task CancelButtonIsHiddenWithoutFocusByDefault()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new Controls.SearchBar();
+				var handler = CreateHandler<SearchBarHandler>(searchBar);
+
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+				searchBar.Text = "search";
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				Assert.True(handler.PlatformView.ShowsCancelButton);
+				searchBar.Text = string.Empty;
+				Assert.False(handler.PlatformView.ShowsCancelButton);
+			});
+		}
+
+		[Collection(RunInNewWindowCollection)]
+		[Category(TestCategory.SearchBar)]
+		public class CancelButtonVisibilityTests : ControlsHandlerTestBase
+		{
+			[Fact]
+			public async Task FocusedCancelButtonFollowsAppThemeBinding()
+			{
+				var searchBar = new Controls.SearchBar { Text = "search" };
+				await CreateHandlerAndAddToWindow(searchBar, async () =>
+				{
+					var app = Assert.IsAssignableFrom<Controls.Application>(searchBar.Window.Parent);
+					var handler = Assert.IsAssignableFrom<SearchBarHandler>(searchBar.Handler);
+					var originalTheme = app.UserAppTheme;
+					try
+					{
+						app.UserAppTheme = AppTheme.Light;
+						searchBar.SetBinding(Controls.SearchBar.CancelButtonColorProperty,
+							new Controls.AppThemeBinding { Light = Graphics.Colors.Blue, Dark = Graphics.Colors.Red });
+
+						Assert.True(searchBar.Focus());
+						await AssertEventually(() => searchBar.IsFocused && handler.PlatformView.ShowsCancelButton);
+						var previousOverlay = await VerifyNativeColor(Graphics.Colors.Blue);
+
+						app.UserAppTheme = AppTheme.Dark;
+						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Red);
+						Assert.True(handler.PlatformView.ShowsCancelButton);
+						await VerifyNativeColor(Graphics.Colors.Red, previousOverlay);
+					}
+					finally
+					{
+						app.UserAppTheme = originalTheme;
+					}
+
+					async Task<UIImageView> VerifyNativeColor(Graphics.Color expected, UIImageView previous = null)
+					{
+						if (!OperatingSystem.IsIOSVersionAtLeast(26))
+						{
+							Assert.Equal(expected, await GetPlatformCancelButtonColor(handler));
+							return null;
+						}
+
+						UIImageView overlay = null;
+						await AssertEventually(() =>
+						{
+							overlay = handler.PlatformView.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag) as UIImageView;
+							return overlay?.Image is not null && overlay.Handle != previous?.Handle;
+						});
+						var image = overlay.Image;
+						await image.AssertContainsColor(expected,
+							_ => new Graphics.RectF(0, 0, (float)image.CGImage.Width, (float)image.CGImage.Height),
+							tolerance: 0.03);
+						return overlay;
+					}
+				});
+			}
+
+			[Theory]
+			[InlineData(ClearButtonVisibility.WhileEditing)]
+			[InlineData(ClearButtonVisibility.Never)]
+			public async Task CancelButtonCanBeToggledWhileEditing(ClearButtonVisibility visibility)
+			{
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					var searchBar = new Controls.SearchBar { Text = "initial", ClearButtonVisibility = visibility };
+					var handler = CreateHandler<SearchBarHandler>(searchBar);
+
+					await handler.PlatformView.AttachAndRun(async () =>
+					{
+						Assert.True(searchBar.Focus());
+						await AssertEventually(() => searchBar.IsFocused);
+						Assert.Equal(visibility == ClearButtonVisibility.WhileEditing, handler.PlatformView.ShowsCancelButton);
+
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+						Assert.False(handler.PlatformView.ShowsCancelButton);
+						searchBar.CancelButtonColor = Graphics.Colors.Red;
+						searchBar.Text = "changed";
+						Assert.False(handler.PlatformView.ShowsCancelButton);
+
+						handler.QueryEditor.Text = "typed";
+						handler.QueryEditor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+						Assert.Equal("typed", searchBar.Text);
+						Assert.False(handler.PlatformView.ShowsCancelButton);
+
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+						Assert.True(handler.PlatformView.ShowsCancelButton);
+						Assert.True(searchBar.IsFocused);
+						searchBar.Text = string.Empty;
+						Assert.False(handler.PlatformView.ShowsCancelButton);
+						searchBar.Text = null;
+						Assert.False(handler.PlatformView.ShowsCancelButton);
+						searchBar.Text = "again";
+						Assert.True(handler.PlatformView.ShowsCancelButton);
+						searchBar.Unfocus();
+						await AssertEventually(() => !searchBar.IsFocused);
+						Assert.False(handler.PlatformView.ShowsCancelButton);
+						Assert.True(searchBar.Focus());
+						await AssertEventually(() => searchBar.IsFocused);
+						Assert.True(handler.PlatformView.ShowsCancelButton);
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+						Assert.False(handler.PlatformView.ShowsCancelButton);
+					});
+				});
+			}
+		}
+
 		static MauiSearchBar GetPlatformControl(SearchBarHandler handler) =>
 			handler.PlatformView;
 
@@ -17,10 +144,12 @@ namespace Microsoft.Maui.DeviceTests
 
 		static Task<Graphics.Color> GetPlatformCancelButtonColor(SearchBarHandler handler) => InvokeOnMainThreadAsync(() =>
 		{
+			var cancelButton = GetPlatformControl(handler).FindDescendantView<UIButton>(
+				button => button.FindParent(view => view is UITextField) is null);
 			if (handler.PlatformView.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
-				return GetPlatformControl(handler).FindDescendantView<UIButton>().TintColor.ToColor();
+				return cancelButton.TintColor.ToColor();
 
-			return GetPlatformControl(handler).FindDescendantView<UIButton>().TitleColor(UIControlState.Normal).ToColor();
+			return cancelButton.TitleColor(UIControlState.Normal).ToColor();
 		});
 
 		static int GetPlatformSelectionLength(SearchBarHandler searchBarHandler)
