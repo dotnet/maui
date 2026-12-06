@@ -126,6 +126,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
+			var mappedPlatformView = PlatformView;
 #if HANDLER_INSTRUMENTATION
 			using (HandlerInstrumentation.Start("UpdateProperties", this, view))
 #endif
@@ -133,7 +134,8 @@ namespace Microsoft.Maui.Handlers
 				_mapper.UpdateProperties(this, VirtualView);
 			}
 
-			_handlerState = ElementHandlerState.Connected;
+			if (ReferenceEquals(VirtualView, view) && ReferenceEquals(PlatformView, mappedPlatformView))
+				_handlerState = ElementHandlerState.Connected;
 		}
 
 		public virtual void UpdateValue(string property)

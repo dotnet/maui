@@ -12,6 +12,46 @@ namespace Microsoft.Maui.UnitTests
 	[Category(TestCategory.Core, TestCategory.PropertyMapping)]
 	public class PropertyMapperTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UpdatePropertiesStopsMappingOldViewAfterAttachmentChanges(bool replace)
+		{
+			var view = new Button();
+			var replacement = new Button();
+			var mappedViews = new List<IView>();
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["ChangeAttachment"] = (handler, current) =>
+				{
+					if (!ReferenceEquals(current, view))
+						return;
+
+					if (replace)
+						handler.SetVirtualView(replacement);
+					else
+						handler.DisconnectHandler();
+				},
+				["MapRemainingProperty"] = (_, current) => mappedViews.Add(current),
+			};
+			var handler = new HandlerStub(mapper);
+
+			handler.SetVirtualView((IView)view);
+
+			Assert.Null(view.Handler);
+			if (replace)
+			{
+				Assert.Same(replacement, Assert.Single(mappedViews));
+				Assert.Same(replacement, handler.VirtualView);
+			}
+			else
+			{
+				Assert.Empty(mappedViews);
+				Assert.Null(((IElementHandler)handler).PlatformView);
+				Assert.Equal(ElementHandlerState.Disconnected, ((IElementHandlerStateExhibitor)handler).State);
+			}
+		}
+
 		[Fact]
 		public void MapperRetainsInsertionOrder()
 		{

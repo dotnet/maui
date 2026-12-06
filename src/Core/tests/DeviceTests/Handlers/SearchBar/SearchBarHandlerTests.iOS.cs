@@ -418,6 +418,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task VisibilityMapperCanDisconnectDuringTextNotification() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "original" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				bool disconnect = false;
+				mapper.PrependToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (handler, _) =>
+				{
+					if (!disconnect)
+						return;
+
+					disconnect = false;
+					handler.DisconnectHandler();
+				});
+				IViewHandler handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				disconnect = true;
+				searchBar.Text = "new query";
+
+				Assert.Null(handler.PlatformView);
+				Assert.Null(handler.VirtualView);
+			});
+
+		[Fact]
 		public Task NativeTextNotificationDoesNotOverwriteReplacementSearchBar() =>
 			InvokeOnMainThreadAsync(() =>
 			{

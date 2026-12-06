@@ -93,11 +93,28 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateText(searchBar);
+			if (((IElementHandler)handler).PlatformView is not MauiSearchBar platformView)
+				return;
 
-			// Any text update requires that we update any attributed string formatting
+			var attachmentVersion = platformView.AttachmentVersion;
+			platformView.UpdateText(searchBar);
+			UpdateTextFormattingAndVisibility(handler, searchBar, platformView, attachmentVersion);
+		}
+
+		internal static void UpdateTextFormattingAndVisibility(ISearchBarHandler handler, ISearchBar searchBar, MauiSearchBar platformView, int attachmentVersion)
+		{
+			// Both assigning and truncating native text can invoke a visibility customization.
+			var elementHandler = (IElementHandler)handler;
+			if (!IsCurrentAttachment())
+				return;
+
 			MapFormatting(handler, searchBar);
-			handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+			if (IsCurrentAttachment())
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+			bool IsCurrentAttachment() => platformView.AttachmentVersion == attachmentVersion &&
+				ReferenceEquals(elementHandler.PlatformView, platformView) && ReferenceEquals(elementHandler.VirtualView, searchBar);
 		}
 
 		public static void MapPlaceholder(ISearchBarHandler handler, ISearchBar searchBar)

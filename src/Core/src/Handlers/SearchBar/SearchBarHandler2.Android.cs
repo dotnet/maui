@@ -141,9 +141,13 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapIsReadOnly(SearchBarHandler2 handler, ISearchBar searchBar)
     {
+        IElementHandler elementHandler = handler;
+        var platformView = elementHandler.PlatformView as MauiMaterialSearchBarTextInputLayout;
         handler.UpdateValue(nameof(ISearchBar.Text));
 
-        handler.PlatformView?.EditText?.UpdateIsReadOnly(searchBar);
+        if (platformView is not null && ReferenceEquals(elementHandler.PlatformView, platformView) &&
+            ReferenceEquals(elementHandler.VirtualView, searchBar))
+            platformView.EditText?.UpdateIsReadOnly(searchBar);
     }
 
     public static void MapIsTextPredictionEnabled(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -210,8 +214,13 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapKeyboard(SearchBarHandler2 handler, ISearchBar searchBar)
     {
+        IElementHandler elementHandler = handler;
+        var platformView = elementHandler.PlatformView as MauiMaterialSearchBarTextInputLayout;
         handler.UpdateValue(nameof(ISearchBar.Text));
-        handler.PlatformView?.EditText?.SetInputType(searchBar);
+
+        if (platformView is not null && ReferenceEquals(elementHandler.PlatformView, platformView) &&
+            ReferenceEquals(elementHandler.VirtualView, searchBar))
+            platformView.EditText?.SetInputType(searchBar);
     }
 
     public static void MapReturnType(SearchBarHandler2 handler, ISearchBar searchBar)

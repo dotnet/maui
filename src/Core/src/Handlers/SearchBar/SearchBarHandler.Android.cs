@@ -182,10 +182,17 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsReadOnly(ISearchBarHandler handler, ISearchBar searchBar)
 		{
+			IElementHandler elementHandler = handler;
+			var platformView = elementHandler.PlatformView as SearchView;
 			handler.UpdateValue(nameof(ISearchBar.Text));
 
+			if (platformView is null || !ReferenceEquals(elementHandler.PlatformView, platformView) ||
+				!ReferenceEquals(elementHandler.VirtualView, searchBar))
+				return;
+
 			handler.QueryEditor?.UpdateIsReadOnly(searchBar);
-			handler.PlatformView?.UpdateCancelButtonState(searchBar);
+			if (ReferenceEquals(elementHandler.PlatformView, platformView) && ReferenceEquals(elementHandler.VirtualView, searchBar))
+				platformView.UpdateCancelButtonState(searchBar);
 		}
 
 		public static void MapCursorPosition(ISearchBarHandler handler, ISearchBar searchBar)
@@ -220,9 +227,13 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapKeyboard(ISearchBarHandler handler, ISearchBar searchBar)
 		{
+			IElementHandler elementHandler = handler;
+			var platformView = elementHandler.PlatformView as SearchView;
 			handler.UpdateValue(nameof(ISearchBar.Text));
 
-			handler.PlatformView?.UpdateKeyboard(searchBar);
+			if (platformView is not null && ReferenceEquals(elementHandler.PlatformView, platformView) &&
+				ReferenceEquals(elementHandler.VirtualView, searchBar))
+				platformView.UpdateKeyboard(searchBar);
 		}
 
 		public static void MapFocus(ISearchBarHandler handler, ISearchBar searchBar, object? args)

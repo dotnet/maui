@@ -475,6 +475,9 @@ namespace Microsoft.Maui
 			var keys = merged.Keys;
 			var mappers = merged.Mappers;
 
+			// A mapping can synchronously detach or replace the element before the next mapping runs.
+			var platformView = GetAttachedPlatformView(viewHandler, virtualView);
+
 			// Scope this bulk enumeration as a single "pass" for viewHandler (see PropertyMapperPassScope)
 			// so mapper implementations can tell a genuine step of *this* bulk pass apart from an unrelated
 			// single-key UpdateProperty call that merely happens to touch the same handler at a different
@@ -486,7 +489,7 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 				if (!HandlerInstrumentation.HasListeners)
 				{
-					for (int i = 0; i < mappers.Count; i++)
+					for (int i = 0; i < mappers.Count && AttachmentUnchanged(); i++)
 					{
 						pass.CurrentKeyIndex = i;
 						mappers[i](viewHandler, virtualView);
@@ -495,7 +498,7 @@ namespace Microsoft.Maui
 					return;
 				}
 
-				for (int i = 0; i < mappers.Count; i++)
+				for (int i = 0; i < mappers.Count && AttachmentUnchanged(); i++)
 				{
 					pass.CurrentKeyIndex = i;
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, keys[i]))
@@ -504,7 +507,7 @@ namespace Microsoft.Maui
 					}
 				}
 #else
-				for (int i = 0; i < mappers.Count; i++)
+				for (int i = 0; i < mappers.Count && AttachmentUnchanged(); i++)
 				{
 					pass.CurrentKeyIndex = i;
 					mappers[i](viewHandler, virtualView);
@@ -515,6 +518,12 @@ namespace Microsoft.Maui
 			{
 				PropertyMapperPassScope.EndPass(pass);
 			}
+
+			bool AttachmentUnchanged() => platformView is null ||
+				(ReferenceEquals(viewHandler.PlatformView, platformView) && ReferenceEquals(viewHandler.VirtualView, virtualView));
+
+			static object? GetAttachedPlatformView(IElementHandler? handler, IElement view) =>
+				ReferenceEquals(handler?.VirtualView, view) ? handler?.PlatformView : null;
 		}
 
 		public IPropertyMapper[]? Chained

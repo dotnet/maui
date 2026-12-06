@@ -435,16 +435,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task PrependedVisibilityMapperHandlesAttachmentChanges(bool material3, bool disconnect) =>
+		[InlineData(false, false, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(false, true, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(true, false, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(true, true, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(false, true, nameof(ISearchBar.IsReadOnly))]
+		[InlineData(true, true, nameof(ISearchBar.IsReadOnly))]
+		[InlineData(false, true, nameof(ISearchBar.Keyboard))]
+		[InlineData(true, true, nameof(ISearchBar.Keyboard))]
+		[InlineData(false, true, null)]
+		[InlineData(true, true, null)]
+		public Task PrependedVisibilityMapperHandlesAttachmentChanges(bool material3, bool disconnect, string? property) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				const string key = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
-				var original = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
-				var replacement = new SearchBarVisibilityStub { Text = original.Text, ClearButtonVisibility = ClearButtonVisibility.Never };
+				var original = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+				var replacement = new Controls.SearchBar { Text = original.Text, ClearButtonVisibility = ClearButtonVisibility.Never };
 				bool changeAttachment = false;
 
 				IViewHandler handler;
@@ -478,7 +484,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(IsClearButtonVisible(handler));
 
 				changeAttachment = true;
-				handler.UpdateValue(key);
+				if (property is null)
+					handler.SetVirtualView(replacement);
+				else
+					handler.UpdateValue(property);
 
 				if (disconnect)
 				{
