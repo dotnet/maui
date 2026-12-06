@@ -69,7 +69,17 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when a property value changes.
 		/// </summary>
-		public event PropertyChangedEventHandler PropertyChanged;
+		public event PropertyChangedEventHandler PropertyChanged
+		{
+			add => _propertyChanged.Add(value);
+			remove => _propertyChanged.Remove(value);
+		}
+
+		// Every binding whose source is this object subscribes here, e.g. one per item for a RelativeSource binding
+		// to a shared ancestor.
+		ScalableEventHandler<PropertyChangedEventHandler> _propertyChanged;
+
+		internal Delegate[] GetPropertyChangedInvocationList() => _propertyChanged.GetInvocationList();
 
 		/// <summary>
 		/// Occurs when a property value is changing.
@@ -79,7 +89,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when the value of the <see cref="BindingContext"/> property changes.
 		/// </summary>
-		public event EventHandler BindingContextChanged;
+		public event EventHandler BindingContextChanged
+		{
+			add => _bindingContextChanged.Add(value);
+			remove => _bindingContextChanged.Remove(value);
+		}
+
+		// Every RelativeSource ancestor binding in an items layout subscribes to its shared ancestors.
+		ScalableEventHandler<EventHandler> _bindingContextChanged;
 
 		/// <summary>
 		/// Clears any value that is previously set for a bindable property.
@@ -132,7 +149,7 @@ namespace Microsoft.Maui.Controls
 		void ClearValueCore(BindableProperty property, SetterSpecificity specificity)
 		{
 
-			BindablePropertyContext bpcontext = GetContext(property);
+			BindablePropertyContext bpcontext = GetContextForUpdate(property);
 			if (bpcontext == null)
 				return;
 
@@ -188,32 +205,67 @@ namespace Microsoft.Maui.Controls
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
 
-			var context = property.DefaultValueCreator != null ? GetOrCreateContext(property) : GetContext(property);
+			if (!_properties.TryGetValue(property.InternalId, out var context))
+			{
+				if (property.DefaultValueCreator == null)
+					return property.HasInstanceDefault ? property.GetDefaultValue(this) : property.DefaultValue;
+				context = CreateContext(property);
+			}
 
-			if (context == null)
-				return property.DefaultValue;
+			EnsureDefaultValueForRead(context);
 			return context.GetValueAsObject();
 		}
 
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
 		internal LocalValueEnumerator GetLocalValueEnumerator() => new LocalValueEnumerator(this);
 
+		// Stored values first, then the properties the object holds itself (BindableProperty<T>.InstanceDefault, such as
+		// X, Y, Width, Height and Navigation) that count as set but aren't stored, so tooling lists them as before.
 		internal sealed class LocalValueEnumerator : IEnumerator<LocalValueEntry>
 		{
-			Dictionary<int, BindablePropertyContext>.ValueCollection.Enumerator _propertiesEnumerator;
-			internal LocalValueEnumerator(BindableObject bindableObject) => _propertiesEnumerator = bindableObject._properties.Values.GetEnumerator();
+			readonly BindableObject _bindableObject;
+			Dictionary<int, BindablePropertyContext>.Enumerator _propertiesEnumerator;
+			bool _propertiesDone;
+			int _instanceDefaultIndex;
+
+			internal LocalValueEnumerator(BindableObject bindableObject)
+			{
+				_bindableObject = bindableObject;
+				_propertiesEnumerator = bindableObject._properties.GetEnumerator();
+			}
 
 			object IEnumerator.Current => Current;
 			public LocalValueEntry Current { get; private set; }
 
 			public bool MoveNext()
 			{
-				if (_propertiesEnumerator.MoveNext())
+				if (!_propertiesDone)
 				{
-					var context = _propertiesEnumerator.Current;
-					Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
-					return true;
+					if (_propertiesEnumerator.MoveNext())
+					{
+						var context = _propertiesEnumerator.Current.Value;
+						if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0 && context.Values.GetSpecificity() == SetterSpecificity.DefaultValue)
+							_bindableObject.CreateDeferredDefaultValue(context);
+						Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
+						return true;
+					}
+					_propertiesDone = true;
 				}
+
+				var instanceDefaults = BindableProperty.InstanceDefaultProperties;
+				while (_instanceDefaultIndex < instanceDefaults.Length)
+				{
+					var property = instanceDefaults[_instanceDefaultIndex++];
+					if (property.DeclaringType.IsInstanceOfType(_bindableObject)
+						&& _bindableObject.GetContext(property) is null
+						&& property.IsInstanceDefaultSet(_bindableObject))
+					{
+						Current = new LocalValueEntry(property, property.GetDefaultValue(_bindableObject), default);
+						return true;
+					}
+				}
+
+				Current = null;
 				return false;
 			}
 
@@ -222,6 +274,8 @@ namespace Microsoft.Maui.Controls
 			void IEnumerator.Reset()
 			{
 				((IEnumerator)_propertiesEnumerator).Reset();
+				_propertiesDone = false;
+				_instanceDefaultIndex = 0;
 				Current = null;
 			}
 		}
@@ -240,23 +294,21 @@ namespace Microsoft.Maui.Controls
 			public BindableContextAttributes Attributes { get; }
 		}
 
-		internal (bool IsSet, T Value)[] GetValues<T>(BindableProperty[] propArray)
+		/// <summary>Gets the value of <paramref name="property"/> if it has one other than its default value.</summary>
+		internal bool TryGetNonDefaultValue<T>(BindableProperty property, out T value)
 		{
-			var properties = _properties;
-			var resultArray = new (bool IsSet, T Value)[propArray.Length];
-
-			for (int i = 0; i < propArray.Length; i++)
+			if (_properties.TryGetValue(property.InternalId, out var context))
 			{
-				ref var result = ref resultArray[i];
-				if (properties.TryGetValue(propArray[i].InternalId, out var context))
+				var pair = context.Values.GetSpecificityAndValue();
+				if (pair.Key != SetterSpecificity.DefaultValue)
 				{
-					var pair = context.Values.GetSpecificityAndValue();
-					result.IsSet = pair.Key != SetterSpecificity.DefaultValue;
-					result.Value = (T)pair.Value;
+					value = (T)pair.Value;
+					return true;
 				}
 			}
 
-			return resultArray;
+			value = default;
+			return false;
 		}
 
 		/// <summary>
@@ -267,9 +319,9 @@ namespace Microsoft.Maui.Controls
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="targetProperty"/> is <see langword="null"/>.</exception>
 		public bool IsSet(BindableProperty targetProperty)
 		{
-			var bpcontext = GetContext(targetProperty ?? throw new ArgumentNullException(nameof(targetProperty)));
-			if (bpcontext == null)
-				return false;
+			// Only the specificity is read: a deferred default value stays deferred.
+			if (!_properties.TryGetValue((targetProperty ?? throw new ArgumentNullException(nameof(targetProperty))).InternalId, out var bpcontext))
+				return targetProperty.HasInstanceDefault && targetProperty.IsInstanceDefaultSet(this);
 			if ((bpcontext.Attributes & BindableContextAttributes.IsDefaultValueCreated) == BindableContextAttributes.IsDefaultValueCreated)
 				return true;
 			return bpcontext.Values.GetSpecificity() != SetterSpecificity.DefaultValue;
@@ -284,8 +336,8 @@ namespace Microsoft.Maui.Controls
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="targetProperty"/> is <see langword="null"/>.</exception>
 		internal bool IsSetExplicitly(BindableProperty targetProperty)
 		{
-			var bpcontext = GetContext(targetProperty ?? throw new ArgumentNullException(nameof(targetProperty)));
-			return bpcontext is not null && bpcontext.Values.GetSpecificity() != SetterSpecificity.DefaultValue;
+			return _properties.TryGetValue((targetProperty ?? throw new ArgumentNullException(nameof(targetProperty))).InternalId, out var bpcontext)
+				&& bpcontext.Values.GetSpecificity() != SetterSpecificity.DefaultValue;
 		}
 
 
@@ -298,6 +350,8 @@ namespace Microsoft.Maui.Controls
 		public void RemoveBinding(BindableProperty property)
 		{
 			BindablePropertyContext context = GetContext(property ?? throw new ArgumentNullException(nameof(property)));
+			if (this is Element element && element.AppThemeSetterValues?.RemoveBinding(property) == true)
+				return;
 
 			var specificity = SetterSpecificity.FromBinding;
 			if (context != null && context.Bindings.Count > 0)
@@ -308,7 +362,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void RemoveBinding(BindableProperty property, SetterSpecificity specificity)
 		{
-			BindablePropertyContext context = GetContext(property ?? throw new ArgumentNullException(nameof(property)));
+			BindablePropertyContext context = GetContextForUpdate(property ?? throw new ArgumentNullException(nameof(property)));
 
 			if (context != null && context.Bindings.Count > 0)
 				RemoveBinding(property, context, specificity);
@@ -334,6 +388,15 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var context = GetOrCreateContext(targetProperty);
+
+			if (this is Element element &&
+				element.AppThemeSetterValues is { } themeSetters &&
+				themeSetters.TryTakeBinding(targetProperty, out var themeBinding, out var themeSpecificity))
+			{
+				// The themed value is already set. Restore the binding entry without running property callbacks again.
+				context.Rare.Bindings.SetValue(themeSpecificity, themeBinding);
+				themeBinding.AttachToExistingValue(element, targetProperty, themeSpecificity);
+			}
 
 			//if the value is manually set (has highest specificity than FromBinding), we reassign the specificity so it'll get replaced when the binding is applied.
 			//Style bindings have a lower specificity than FromBinding and must not demote higher values (e.g. VSM setters), or those values could never be unapplied (#16569)
@@ -375,13 +438,13 @@ namespace Microsoft.Maui.Controls
 
 			if (oldBinding != null && specificity < oldSpecificity)
 			{
-				context.Bindings.SetValue(specificity, binding);
+				context.Rare.Bindings.SetValue(specificity, binding);
 				return;
 			}
 
 			oldBinding?.Unapply();
 
-			context.Bindings.SetValue(specificity, binding ?? throw new ArgumentNullException(nameof(binding)));
+			context.Rare.Bindings.SetValue(specificity, binding ?? throw new ArgumentNullException(nameof(binding)));
 
 			targetProperty.BindingChanging?.Invoke(this, oldBinding, binding);
 
@@ -427,6 +490,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected void ApplyBindings()
 		{
+			(this as Element)?.AppThemeSetterValues?.Resume();
 			BindablePropertyContext bpContext = GetContext(BindingContextProperty);
 			var binding = bpContext?.Bindings.GetValue();
 			if (binding != null)
@@ -444,7 +508,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected virtual void OnBindingContextChanged()
 		{
-			BindingContextChanged?.Invoke(this, EventArgs.Empty);
+			_bindingContextChanged.Invoke(this, EventArgs.Empty);
 		}
 
 		/// <summary>
@@ -452,7 +516,10 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="propertyName">The name of the property that has changed.</param>
 		protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-			=> PropertyChanged?.Invoke(this, ChangedEventArgsFor(propertyName));
+		{
+			if (_propertyChanged.HasHandlers)
+				_propertyChanged.Invoke(this, ChangedEventArgsFor(propertyName));
+		}
 
 		/// <summary>
 		/// Raises the <see cref="PropertyChanging"/> event.
@@ -525,8 +592,9 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected void UnapplyBindings()
 		{
-			foreach (var context in _properties.Values)
+			foreach (var (_, context) in _properties)
 				context.Bindings.GetValue()?.Unapply();
+			(this as Element)?.AppThemeSetterValues?.Suspend();
 		}
 
 		internal bool GetIsBound(BindableProperty targetProperty)
@@ -729,7 +797,8 @@ namespace Microsoft.Maui.Controls
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
-			var context = GetOrCreateContext(property);
+			var context = GetOrCreateContextForWrite(property);
+			ReplaceDeferredDefaultValue(context, specificity);
 			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
 			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
 			if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.Silent) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
@@ -828,6 +897,11 @@ namespace Microsoft.Maui.Controls
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
+			if (ShouldCreateDeferredDefaultValue(context, specificityAndValue.Key) && IsSameValue(property, value, specificityAndValue.Value))
+			{
+				CreateDeferredDefaultValue(context);
+				specificityAndValue = values.GetSpecificityAndValue();
+			}
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 
@@ -1006,18 +1080,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
-		// one, so enclosing names go to a counted map that only exists once sets nest (the same name can nest).
+		// one, so enclosing names go to a small stack (null-terminated, the same name can nest) that only exists while
+		// sets nest. Sets unwind in order, so the stack is released once the outermost nested set completes.
 		string _propertySetNotificationName;
-		Dictionary<string, int> _outerPropertySetNotificationNames;
+		string[] _outerPropertySetNotificationNames;
 
 		string EnterPropertySetNotification(string name)
 		{
 			var outer = _propertySetNotificationName;
 			if (outer is not null)
-			{
-				var outers = _outerPropertySetNotificationNames ??= new Dictionary<string, int>(StringComparer.Ordinal);
-				outers[outer] = outers.TryGetValue(outer, out var count) ? count + 1 : 1;
-			}
+				PushOuterPropertySetNotificationName(outer);
 			_propertySetNotificationName = name;
 			return outer;
 		}
@@ -1025,20 +1097,65 @@ namespace Microsoft.Maui.Controls
 		void ExitPropertySetNotification(string outer)
 		{
 			_propertySetNotificationName = outer;
-			if (outer is not null && _outerPropertySetNotificationNames.TryGetValue(outer, out var count))
+			if (outer is not null)
+				PopOuterPropertySetNotificationName();
+		}
+
+		void PushOuterPropertySetNotificationName(string outer)
+		{
+			var outers = _outerPropertySetNotificationNames;
+			if (outers is null)
 			{
-				if (count > 1)
-					_outerPropertySetNotificationNames[outer] = count - 1;
-				else
-					_outerPropertySetNotificationNames.Remove(outer);
+				_outerPropertySetNotificationNames = new[] { outer, null };
+				return;
 			}
+
+			var count = 0;
+			while (count < outers.Length && outers[count] is not null)
+				count++;
+			if (count == outers.Length)
+				Array.Resize(ref _outerPropertySetNotificationNames, count * 2);
+			_outerPropertySetNotificationNames[count] = outer;
+		}
+
+		void PopOuterPropertySetNotificationName()
+		{
+			var outers = _outerPropertySetNotificationNames;
+			var last = 0;
+			while (last + 1 < outers.Length && outers[last + 1] is not null)
+				last++;
+			if (last == 0)
+				_outerPropertySetNotificationNames = null;
+			else
+				outers[last] = null;
+		}
+
+		bool IsOuterPropertySetNotificationName(string propertyName)
+		{
+			var outers = _outerPropertySetNotificationNames;
+			if (outers is null)
+				return false;
+			for (var i = 0; i < outers.Length && outers[i] is not null; i++)
+			{
+				if (string.Equals(outers[i], propertyName, StringComparison.Ordinal))
+					return true;
+			}
+			return false;
 		}
 
 		// A null name (a broadcast) is never a property being set, so it always reaches the handler.
 		private protected bool IsRaisingPropertySetNotification(string propertyName)
 			=> propertyName is not null
 				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
-					|| (_outerPropertySetNotificationNames?.ContainsKey(propertyName) ?? false));
+					|| IsOuterPropertySetNotificationName(propertyName));
+
+		// A context was created for a property whose value the object held itself (BindableProperty<T>.InstanceDefault):
+		// from now on the stored value is the property's value.
+		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property) => OnInstanceDefaultContextCreated(property);
+
+		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property)
+		{
+		}
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
@@ -1050,7 +1167,7 @@ namespace Microsoft.Maui.Controls
 			// With no bound context, ApplyBinding would be a no-op for every context and could not run
 			// user code, so skipping the snapshot is equivalent.
 			bool hasBinding = false;
-			foreach (var context in _properties.Values)
+			foreach (var (_, context) in _properties)
 			{
 				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
 				{
@@ -1092,7 +1209,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Snapshot every context: applying a binding can add contexts or bind an existing one.
 			var index = 0;
-			foreach (var propertyContext in _properties.Values)
+			foreach (var (_, propertyContext) in _properties)
 				propertyContexts[index++] = propertyContext;
 
 			for (int i = 0; i < propertyCount; i++)
@@ -1112,7 +1229,7 @@ namespace Microsoft.Maui.Controls
 		internal void ReapplyRelativeSourceBindings()
 		{
 			List<BindablePropertyContext> contexts = null;
-			foreach (var context in _properties.Values)
+			foreach (var (_, context) in _properties)
 			{
 				if (context.Bindings.Count != 0
 					&& context.Bindings.GetSpecificityAndValue().Value is Binding { Source: RelativeBindingSource } or TypedBindingBase { Source: RelativeBindingSource })
@@ -1168,14 +1285,41 @@ namespace Microsoft.Maui.Controls
 			bindable.OnBindingContextChanged();
 		}
 
+		// For reads of the effective value and its specificity: a deferred default value is created only while it is the
+		// effective value. Anything that reads or exposes a lower value (clearing, removing a binding, animations) uses
+		// GetContextForUpdate.
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal BindablePropertyContext GetContext(BindableProperty property) => _properties.TryGetValue(property.InternalId, out var result) ? result : null;
+		internal BindablePropertyContext GetContext(BindableProperty property)
+		{
+			if (!_properties.TryGetValue(property.InternalId, out var context))
+				return null;
+			EnsureDefaultValueForRead(context);
+			return context;
+		}
+
+		// Creates a deferred default value: the caller may read or expose values below the effective one.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		BindablePropertyContext GetContextForUpdate(BindableProperty property)
+		{
+			if (!_properties.TryGetValue(property.InternalId, out var context))
+				return null;
+			if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0)
+				CreateDeferredDefaultValue(context);
+			return context;
+		}
+
+		/// <summary>Whether <paramref name="property"/> has been read or stored on this object, without creating anything.</summary>
+		internal bool HasContext(BindableProperty property) => _properties.ContainsKey(property.InternalId);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		BindablePropertyContext GetOrCreateContext(BindableProperty property)
 		{
 			if (_properties.TryGetValue(property.InternalId, out var context))
+			{
+				if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0)
+					CreateDeferredDefaultValue(context);
 				return context;
+			}
 
 			// Do not use CollectionsMarshal.GetValueRefOrAddDefault: CreateContext invokes
 			// DefaultValueCreator, which is arbitrary user code and may mutate other
@@ -1186,13 +1330,70 @@ namespace Microsoft.Maui.Controls
 			return context;
 		}
 
-		// The creating half of GetOrCreateContext, out of line so typed accessors don't repeat it for every T.
+		// For writes: an existing context is returned as is, even with its default value deferred, and a new one defers
+		// its default value when the property allows it. Writes handle a deferred default themselves (see
+		// ShouldCreateDeferredDefaultValue).
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		BindablePropertyContext GetOrCreateContextForWrite(BindableProperty property)
+			=> _properties.TryGetValue(property.InternalId, out var context) ? context : CreateContextForWrite(property);
+
+		// The creating half of GetOrCreateContextForWrite, out of line so typed accessors don't repeat it for every T.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		BindablePropertyContext CreateContextForWrite(BindableProperty property)
+		{
+			var context = property.CreateContext(this, deferDefaultValue: property.DefersDefaultValueCreation);
+			_properties[property.InternalId] = context;
+			return context;
+		}
+
+		// The creating half of GetValue<T>'s lookup, out of line so typed accessors don't repeat it for every T.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		BindablePropertyContext CreateContext(BindableProperty property)
 		{
 			var context = property.CreateContext(this);
 			_properties[property.InternalId] = context;
 			return context;
+		}
+
+		// A read of the effective value observes the default only while nothing is stored above it.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		void EnsureDefaultValueForRead(BindablePropertyContext context)
+		{
+			if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0 && context.Values.GetSpecificity() == SetterSpecificity.DefaultValue)
+				CreateDeferredDefaultValue(context);
+		}
+
+		// A write over a deferred default compares the new value with the placeholder. Only an equal value could make it
+		// behave differently than over the created default (no change raised), so the default is created for that one.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		static bool ShouldCreateDeferredDefaultValue(BindablePropertyContext context, SetterSpecificity originalSpecificity)
+			=> (context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0 && originalSpecificity == SetterSpecificity.DefaultValue;
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void CreateDeferredDefaultValue(BindablePropertyContext context)
+		{
+			// Cleared first: the creator is arbitrary code and may read this property. Restored if it throws, so a later
+			// attempt creates the default instead of exposing the placeholder.
+			context.Attributes &= ~BindableContextAttributes.IsDefaultValueDeferred;
+			object value;
+			try
+			{
+				value = context.Property.DefaultValueCreator(this);
+			}
+			catch
+			{
+				context.Attributes |= BindableContextAttributes.IsDefaultValueDeferred;
+				throw;
+			}
+			context.Values.SetValue(SetterSpecificity.DefaultValue, value);
+		}
+
+		// A write at the default specificity replaces the placeholder: the written value is the default from now on.
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		static void ReplaceDeferredDefaultValue(BindablePropertyContext context, SetterSpecificity specificity)
+		{
+			if (specificity == SetterSpecificity.DefaultValue)
+				context.Attributes &= ~BindableContextAttributes.IsDefaultValueDeferred;
 		}
 
 		void RemoveBinding(BindableProperty property, BindablePropertyContext context, SetterSpecificity specificity)
@@ -1229,7 +1430,7 @@ namespace Microsoft.Maui.Controls
 				currentbinding?.Apply(BindingContext, this, property, false, context.Bindings.GetClearedSpecificity());
 			}
 
-			context.Bindings.Remove(specificity);
+			context.Rare.Bindings.Remove(specificity);
 		}
 
 		/// <summary>
@@ -1302,12 +1503,19 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal abstract class TypedBindablePropertyContext : BindablePropertyContext
 		{
-			public int Count;
+			public int Count
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => TypedCount;
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				set => TypedCount = value;
+			}
+
 			public SetterSpecificity TopSpecificity;
 			public SetterSpecificity SecondSpecificity;
 
-			// Entries below the two highest, highest first. Fewer than 1% of contexts ever have them, so they are boxed.
-			OverflowValues _overflow;
+			// Entries below the two highest, highest first, are in Rare.Overflow. Fewer than 1% of contexts ever have
+			// them, so they are boxed.
 
 			private protected TypedBindablePropertyContext(bool boxesValues, bool keepsBoxes, bool cachesBoxes) : base(isTyped: true, boxesValues, keepsBoxes, cachesBoxes) { }
 
@@ -1381,7 +1589,7 @@ namespace Microsoft.Maui.Controls
 					return GetBoxedSlot(1);
 				if (Count >= 3)
 				{
-					var overflow = _overflow.Values;
+					ref var overflow = ref Rare.Overflow;
 					for (int i = 0; i < overflow.Count; i++)
 					{
 						if (overflow.GetSpecificityAt(i) == specificity)
@@ -1394,17 +1602,18 @@ namespace Microsoft.Maui.Controls
 			[MethodImpl(MethodImplOptions.NoInlining)]
 			private protected void SetOverflow(SetterSpecificity specificity, object value)
 			{
-				var overflow = _overflow ??= new OverflowValues();
-				int count = overflow.Values.Count;
-				overflow.Values.SetValue(specificity, value);
-				Count += overflow.Values.Count - count;
+				ref var overflow = ref Rare.Overflow;
+				int count = overflow.Count;
+				overflow.SetValue(specificity, value);
+				Count += overflow.Count - count;
 			}
 
 			[MethodImpl(MethodImplOptions.NoInlining)]
 			private protected object PopOverflow(out SetterSpecificity specificity)
 			{
-				var top = _overflow.Values.GetSpecificityAndValue();
-				_overflow.Values.Remove(top.Key);
+				ref var overflow = ref Rare.Overflow;
+				var top = overflow.GetSpecificityAndValue();
+				overflow.Remove(top.Key);
 				Count--;
 				specificity = top.Key;
 				return top.Value;
@@ -1413,14 +1622,10 @@ namespace Microsoft.Maui.Controls
 			[MethodImpl(MethodImplOptions.NoInlining)]
 			private protected void RemoveOverflow(SetterSpecificity specificity)
 			{
-				int count = _overflow.Values.Count;
-				_overflow.Values.Remove(specificity);
-				Count -= count - _overflow.Values.Count;
-			}
-
-			sealed class OverflowValues
-			{
-				public SetterSpecificityList<object> Values;
+				ref var overflow = ref Rare.Overflow;
+				int count = overflow.Count;
+				overflow.Remove(specificity);
+				Count -= count - overflow.Count;
 			}
 		}
 
@@ -1433,7 +1638,7 @@ namespace Microsoft.Maui.Controls
 			public void SetValue(SetterSpecificity specificity, object value)
 			{
 				if (specificity == SetterSpecificity.Animation)
-					_context.AnimationVersion++;
+					_context.IncrementAnimationVersion();
 				_context.ObjectValues.SetValue(specificity, value);
 			}
 
@@ -1458,16 +1663,92 @@ namespace Microsoft.Maui.Controls
 			IsDynamicResource = 1 << 2,
 			IsSetFromStyle = 1 << 3,
 			IsDefaultValueCreated = 1 << 5,
+			// The default slot holds the property's DefaultValue as a placeholder: DefaultValueCreator hasn't run yet
+			// (see BindableProperty.DefersDefaultValueCreation).
+			IsDefaultValueDeferred = 1 << 6,
 		}
 
 		internal abstract class BindablePropertyContext
 		{
 			public BindableContextAttributes Attributes;
 
-			public SetterSpecificityList<BindingBase> Bindings;
-
-			public Queue<SetValueArgs> DelayedSetters;
 			public BindableProperty Property;
+
+			// Bindings, delayed setters, animation state and the typed overflow entries. Fewer than one context in ten
+			// ever needs any of them, so they live in a side object that is only allocated on first write.
+			RareState _rare;
+
+			internal sealed class RareState
+			{
+				public SetterSpecificityList<BindingBase> Bindings;
+				public Queue<SetValueArgs> DelayedSetters;
+				public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+				public int AnimationVersion;
+				public SetterSpecificityList<object> Overflow;
+			}
+
+			static readonly SetterSpecificityList<BindingBase> s_noBindings;
+
+			/// <summary>The rare state, allocated on first use. Use it to change bindings.</summary>
+			public RareState Rare
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => _rare ?? CreateRare();
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			RareState CreateRare() => _rare = new RareState();
+
+			/// <summary>The bindings, read-only: change them through <see cref="Rare"/>.</summary>
+			public ref readonly SetterSpecificityList<BindingBase> Bindings
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get
+				{
+					var rare = _rare;
+					if (rare is null)
+						return ref s_noBindings;
+					return ref rare.Bindings;
+				}
+			}
+
+			public Queue<SetValueArgs> DelayedSetters
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => _rare?.DelayedSetters;
+				set
+				{
+					if (value is not null)
+						Rare.DelayedSetters = value;
+					else if (_rare is { } rare)
+						rare.DelayedSetters = null;
+				}
+			}
+
+			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
+			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => _rare?.AnimationOwner;
+				set
+				{
+					if (value is not null)
+						Rare.AnimationOwner = value;
+					else if (_rare is { } rare)
+						rare.AnimationOwner = null;
+				}
+			}
+
+			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
+			// release can tell whether the value it read is still the one stored. A typed context returns a new box on every
+			// object read, so box identity can't tell.
+			public int AnimationVersion => _rare?.AnimationVersion ?? 0;
+
+			public void IncrementAnimationVersion() => Rare.AnimationVersion++;
+
+			// The number of values a typed context stores. Here rather than in TypedBindablePropertyContext so it shares
+			// the 8 bytes of Attributes, IsTyped and the boxing flags.
+			private protected int TypedCount;
 
 			// Untyped contexts are ObjectBindablePropertyContext; typed ones derive from TypedBindablePropertyContext and
 			// store their values unboxed instead. Neither carries the other's storage.
@@ -1491,7 +1772,7 @@ namespace Microsoft.Maui.Controls
 			// virtual call.
 			public readonly bool IsTyped;
 
-			// One byte rather than three bools, so it fits in 8 bytes with Attributes, IsTyped and AnimationVersion: that
+			// One byte rather than three bools, so it fits in 8 bytes with Attributes, IsTyped and TypedCount: that
 			// keeps untyped contexts from growing for TopBox, which they don't use.
 			[Flags]
 			enum Boxing : byte
@@ -1565,7 +1846,7 @@ namespace Microsoft.Maui.Controls
 				public void SetValue(SetterSpecificity specificity, object value)
 				{
 					if (specificity == SetterSpecificity.Animation)
-						_context.AnimationVersion++;
+						_context.IncrementAnimationVersion();
 					if (_context.IsTyped)
 						Typed.SetBoxedValue(specificity, value);
 					else
@@ -1576,7 +1857,7 @@ namespace Microsoft.Maui.Controls
 				public void CopyValue(SetterSpecificity from, SetterSpecificity to)
 				{
 					if (to == SetterSpecificity.Animation)
-						_context.AnimationVersion++;
+						_context.IncrementAnimationVersion();
 					if (_context.IsTyped)
 						Typed.SetBoxedValue(to, Typed.GetBoxedValue(from));
 					else
@@ -1592,13 +1873,6 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
-			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
-
-			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
-			// release can tell whether the value it read is still the one stored. A typed context returns a new box on every
-			// object read, so box identity can't tell.
-			public int AnimationVersion;
 		}
 
 		[InlineArray(SmallStackedPropertyContexts)]

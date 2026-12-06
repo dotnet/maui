@@ -186,9 +186,6 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>"{0}" を List&lt;string&gt; に変換できません。必要な形式は "x, y, z" です。</value>
   </data>
-  <data name="StrokeShapeConversionFailed" xml:space="preserve">
-    <value>"{0}" を Shape (または子孫) に変換できません。</value>
-  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>"{0}" を ColumnDefinitionCollection に変換できません。想定される値は "*"、"n*"、"Auto"、または "n" (またはコンマで区切られたこれらの組み合わせ) です。ここで n は数値です。</value>
   </data>

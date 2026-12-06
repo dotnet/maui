@@ -584,6 +584,272 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FrameIsNotStoredAsBindablePropertyValues()
+		{
+			var element = new VisualElement();
+
+			element.Frame = new Rect(1, 2, 3, 4);
+
+			Assert.Null(element.GetContext(VisualElement.XProperty));
+			Assert.Null(element.GetContext(VisualElement.YProperty));
+			Assert.Null(element.GetContext(VisualElement.WidthProperty));
+			Assert.Null(element.GetContext(VisualElement.HeightProperty));
+			Assert.Equal(new Rect(1, 2, 3, 4), new Rect(element.X, element.Y, element.Width, element.Height));
+			Assert.Equal(3d, element.GetValue(VisualElement.WidthProperty));
+		}
+
+		[Fact]
+		public void FrameComponentsChangeOneAtATime()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var log = new List<string>();
+			element.PropertyChanging += (_, e) => log.Add($"{e.PropertyName}: {Bounds(element)}");
+			element.PropertyChanged += (_, e) => log.Add($"{e.PropertyName}! {Bounds(element)}");
+
+			element.Frame = new Rect(11, 21, 31, 41);
+
+			Assert.Equal(new[]
+			{
+				"X: 10 20 30 40", "X! 11 20 30 40",
+				"Y: 11 20 30 40", "Y! 11 21 30 40",
+				"Width: 11 21 30 40", "Width! 11 21 31 40",
+				"Height: 11 21 31 40", "Height! 11 21 31 41",
+			}, log);
+
+			static string Bounds(VisualElement e) => $"{e.X} {e.Y} {e.Width} {e.Height}";
+		}
+
+		[Fact]
+		public void NestedLayoutOfAnotherElementSeesOnlyAlreadyPublishedFrameComponents()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var nestedElement = new VisualElement { Frame = new Rect(0, 0, 10, 10) };
+			double widthDuringNestedLayout = double.NaN;
+
+			nestedElement.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.X))
+					widthDuringNestedLayout = element.Width;
+			};
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.X) && element.X == 11)
+					nestedElement.Frame = new Rect(1, 0, 20, 10);
+			};
+
+			element.Frame = new Rect(11, 21, 31, 41);
+
+			Assert.Equal(30d, widthDuringNestedLayout);
+			Assert.Equal(31d, element.Width);
+		}
+
+		[Fact]
+		public void BindingToWidthFollowsTheFrame()
+		{
+			var source = new MockViewModel();
+			var element = new VisualElement { Frame = new Rect(0, 0, 30, 40) };
+
+			element.SetBinding(VisualElement.WidthProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWayToSource, source: source));
+			Assert.Equal("30", source.Text);
+
+			element.Frame = new Rect(0, 0, 50, 40);
+			Assert.Equal("50", source.Text);
+			Assert.Equal(50d, element.Width);
+		}
+
+		[Fact]
+		public void BindingAddedDuringWidthPropertyChangingTracksFrameChange()
+		{
+			var source = new MockViewModel();
+			var element = new VisualElement { Frame = new Rect(0, 0, 30, 40) };
+			var changingCount = 0;
+			var changedCount = 0;
+			element.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Width))
+				{
+					changingCount++;
+					element.SetBinding(VisualElement.WidthProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWayToSource, source: source));
+				}
+			};
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Width))
+					changedCount++;
+			};
+
+			element.Frame = new Rect(0, 0, 50, 40);
+
+			Assert.Equal(50d, element.Width);
+			Assert.Equal(50d, element.GetValue(VisualElement.WidthProperty));
+			Assert.Equal("50", source.Text);
+			Assert.Equal(1, changingCount);
+			Assert.Equal(1, changedCount);
+		}
+
+		[Fact]
+		public void IsSetRemainsTrueWhenInstanceDefaultContextIsCreated()
+		{
+			var source = new MockViewModel();
+			var element = new VisualElement { Frame = new Rect(0, 0, 30, 40) };
+
+			Assert.True(element.IsSet(VisualElement.WidthProperty));
+
+			element.SetBinding(VisualElement.WidthProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWayToSource, source: source));
+
+			Assert.True(element.IsSet(VisualElement.WidthProperty));
+		}
+
+		[Fact]
+		public void ReentrantFrameChangeDoesNotNestSamePropertyNotifications()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var callbackDepth = 0;
+			var nestedNotification = false;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(VisualElement.X))
+					return;
+
+				callbackDepth++;
+				if (callbackDepth > 1)
+					nestedNotification = true;
+				if (element.X == 11)
+					element.Frame = new Rect(12, 20, 30, 40);
+				callbackDepth--;
+			};
+
+			element.Frame = new Rect(11, 20, 30, 40);
+
+			Assert.False(nestedNotification);
+			Assert.Equal(12d, element.X);
+		}
+
+		[Fact]
+		public void ReentrantPositionChangeDoesNotSuppressSizeNotifications()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var sizeChangedCount = 0;
+			var changedFrameFromHeight = false;
+			element.SizeChanged += (_, _) => sizeChangedCount++;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Height) && !changedFrameFromHeight)
+				{
+					changedFrameFromHeight = true;
+					element.Frame = new Rect(11, 20, 31, 41);
+				}
+			};
+
+			element.Frame = new Rect(10, 20, 31, 41);
+
+			Assert.Equal(1, sizeChangedCount);
+			Assert.Equal(new Rect(11, 20, 31, 41), new Rect(element.X, element.Y, element.Width, element.Height));
+		}
+
+		[Fact]
+		public void ThrowingFrameNotificationStillCommitsTheBatch()
+		{
+			var element = new VisualElement();
+			var batchCommitted = false;
+			element.BatchCommitted += (_, _) => batchCommitted = true;
+			element.PropertyChanging += (_, _) => throw new InvalidOperationException();
+
+			Assert.Throws<InvalidOperationException>(() => element.Frame = new Rect(10, 20, 30, 40));
+
+			Assert.False(element.Batched);
+			Assert.True(batchCommitted);
+		}
+
+		[Fact]
+		public void FrameChangedFromANotificationLeavesTheLatestBounds()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var widths = new List<double>();
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.X) && element.X == 11)
+					element.Frame = new Rect(12, 22, 32, 42);
+				if (e.PropertyName == nameof(VisualElement.Width))
+					widths.Add(element.Width);
+			};
+
+			element.Frame = new Rect(11, 21, 31, 41);
+
+			Assert.Equal(new Rect(12, 22, 32, 42), new Rect(element.X, element.Y, element.Width, element.Height));
+			Assert.Equal(new[] { 32d }, widths);
+		}
+
+		[Fact]
+		public void RefreshingDefaultIsEnabledStoresNothing()
+		{
+			var parent = new StackLayout();
+			var child = new Label();
+
+			parent.Add(child);
+
+			Assert.Null(child.GetContext(VisualElement.IsEnabledProperty));
+			Assert.Null(child.GetContext(VisualElement.InputTransparentProperty));
+
+			parent.IsEnabled = false;
+			Assert.False(child.IsEnabled);
+
+			parent.IsEnabled = true;
+			Assert.True(child.IsEnabled);
+		}
+
+		[Fact]
+		public void NavigationIsCreatedOnFirstReadAndFindsItsParent()
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = new StackLayout { label } };
+
+			Assert.Null(label.GetContext(NavigableElement.NavigationProperty));
+			Assert.True(label.IsSet(NavigableElement.NavigationProperty));
+
+			Assert.Same(page.NavigationProxy, label.NavigationProxy.Inner is Internals.NavigationProxy inner ? inner.Inner : null);
+			Assert.Same(label.Navigation, label.Navigation);
+
+			var otherPage = new ContentPage();
+			var otherLayout = new StackLayout();
+			otherPage.Content = otherLayout;
+			((StackLayout)label.Parent).Remove(label);
+			otherLayout.Add(label);
+			Assert.Same(otherLayout.NavigationProxy, label.NavigationProxy.Inner);
+		}
+
+		[Fact]
+		public void LocalValuesIncludeUnstoredFrameAndNavigation()
+		{
+			// What Visual Studio's Live Property Explorer reads.
+			var label = new Label { Text = "x" };
+			var page = new ContentPage { Content = label };
+			label.Frame = new Rect(1, 2, 3, 4);
+
+			var values = new Dictionary<BindableProperty, object>();
+			var enumerator = label.GetLocalValueEnumerator();
+			while (enumerator.MoveNext())
+				values.Add(enumerator.Current.Property, enumerator.Current.Value);
+
+			Assert.Equal(1d, values[VisualElement.XProperty]);
+			Assert.Equal(2d, values[VisualElement.YProperty]);
+			Assert.Equal(3d, values[VisualElement.WidthProperty]);
+			Assert.Equal(4d, values[VisualElement.HeightProperty]);
+			Assert.Same(label.Navigation, values[NavigableElement.NavigationProperty]);
+			Assert.Equal("x", values[Label.TextProperty]);
+			Assert.Null(label.GetContext(VisualElement.WidthProperty));
+			GC.KeepAlive(page);
+		}
+
+		[Fact]
+		public void LocalValuesOmitFrameBeforeTheFirstLayout()
+		{
+			var enumerator = new VisualElement().GetLocalValueEnumerator();
+			while (enumerator.MoveNext())
+				Assert.NotSame(VisualElement.WidthProperty, enumerator.Current.Property);
+		}
+
+		[Fact]
 		public void FrameChangeBoxesOnlyTheChangedBoundsComponents()
 		{
 			var element = new VisualElement();
@@ -610,6 +876,90 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Only Width changes, so an update boxes at most one double.
 			var boxedDoubleSize = 2 * IntPtr.Size + sizeof(double);
 			Assert.True(allocated <= updates * boxedDoubleSize, $"{updates} updates allocated {allocated} bytes.");
+		}
+
+		public static IEnumerable<object[]> BackgroundElements()
+		{
+			yield return new object[] { new Label() };
+			yield return new object[] { new ContentPage() };
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundIsNullWithoutBackgroundOrBackgroundColor(VisualElement element)
+		{
+			Assert.Null(((IView)element).Background);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundUsesBackgroundColor(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+
+			var paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Red, paint.Color);
+
+			element.BackgroundColor = Colors.Transparent;
+
+			paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Transparent, paint.Color);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundPrefersBackgroundOverBackgroundColor(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+			element.Background = new SolidColorBrush(Colors.Blue);
+
+			var paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Blue, paint.Color);
+
+			// An empty brush falls back to BackgroundColor.
+			element.Background = Brush.Default;
+
+			paint = Assert.IsType<SolidPaint>(((IView)element).Background);
+			Assert.Equal(Colors.Red, paint.Color);
+		}
+
+		[Fact]
+		public void IViewBackgroundReturnsIndependentPaintPerRead()
+		{
+			var view = new Label { BackgroundColor = Colors.Red };
+
+			var first = (SolidPaint)((IView)view).Background;
+			first.Color = Colors.Green;
+
+			var second = (SolidPaint)((IView)view).Background;
+			Assert.NotSame(first, second);
+			Assert.Equal(Colors.Red, second.Color);
+			Assert.Equal(Colors.Red, view.BackgroundColor);
+		}
+
+		[Theory]
+		[MemberData(nameof(BackgroundElements))]
+		public void IViewBackgroundFromBackgroundColorDoesNotAllocateABrush(VisualElement element)
+		{
+			element.BackgroundColor = Colors.Red;
+			IView view = element;
+			const int reads = 100;
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < reads; i++)
+					GC.KeepAlive(view.Background);
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			// Each read may allocate the returned SolidPaint (object header + three Color references),
+			// but not an intermediate SolidColorBrush, which is a full Element of several hundred bytes.
+			var solidPaintBudget = 8 * IntPtr.Size;
+			Assert.True(allocated <= reads * solidPaintBudget, $"{reads} reads allocated {allocated} bytes.");
 		}
 	}
 }

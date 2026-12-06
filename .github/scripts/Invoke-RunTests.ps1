@@ -47,7 +47,7 @@ param(
     # How long to wait for Azure Pipelines to start the build of the dispatch branch.
     [int]$DispatchWaitSeconds = 600,
     [string]$PipelineSource,
-    # Do not queue, create checks or comment; write the planned outputs to OutputDirectory.
+    # Do not queue, publish statuses or comment; write the planned outputs to OutputDirectory.
     [switch]$DryRun,
     # Queue and comment but do not create check runs (the Checks API needs a GitHub App token).
     [switch]$SkipChecks,
@@ -115,9 +115,10 @@ if ([int]$context.prNumber -ne $PrNumber) { throw 'The collected context belongs
 # /review run-ui-tests (UI tests), /review run-device-tests (device tests) or /review run-tests
 # (both, in one comment); the trusted context says which.
 $combined = $context.PSObject.Properties['suite'] -and $context.suite -ceq 'all'
-$suites = if ($combined) {
-    @($context.suites | Where-Object { $_ -cin @('ui', 'device') } | Select-Object -Unique)
-} elseif ($context.PSObject.Properties['suite'] -and $context.suite -ceq 'device') { @('device') } else { @('ui') }
+# @() keeps a single suite an array: an if expression unwraps it to a string, and $suites[0] would be its first letter.
+$suites = @(if ($combined) {
+    $context.suites | Where-Object { $_ -cin @('ui', 'device') } | Select-Object -Unique
+} elseif ($context.PSObject.Properties['suite'] -and $context.suite -ceq 'device') { 'device' } else { 'ui' })
 if (-not $suites.Count) { throw 'The collected context names no test suite to run.' }
 $definitionOverride = $DefinitionId
 $proposals = Get-Proposals
@@ -384,13 +385,6 @@ function Invoke-SuiteRun {
         }
     }
 
-    # Check runs: everything that will not run is listed as Skipped, plus one summary check.
-    $checks = @()
-    if (-not $queueError) {
-        $checks = New-RunTestsCheckPlan -Selection $selection -Inventory $inventory
-    }
-    $checks | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $OutputDirectory $(if ($combined) { "checks-$Suite.json" } else { 'checks.json' })) -Encoding utf8
-
     $platformText = if ($selection.platforms.Count) { ($selection.platforms | ForEach-Object { Get-RunTestsPlatformName $_ }) -join ', ' } else { 'none' }
     $buildUrl = if ($build) { [string]$build._links.web.href } else { $runUrl }
     $selectionSummary = @(
@@ -406,21 +400,6 @@ function Invoke-SuiteRun {
     if (-not $DryRun -and -not $SkipChecks) {
         $sha = $pr.head.sha
         # Commit statuses, not check runs: see Publish-RunTestsStatus.
-        # A later run on the same commit may select something an earlier run skipped: retire those.
-        $planned = @($checks | ForEach-Object { $_.name })
-        # Assign first: Get-RunTestsStatuses returns its list as one object, which @(...) would nest.
-        $existingStatuses = Get-RunTestsStatuses -Repository $Repository -Sha $sha
-        foreach ($stale in $existingStatuses | Where-Object {
-                ([string]$_.context).StartsWith($script:RunTestsSkippedCheckPrefix) -and $_.context -notin $planned -and $_.description -notlike 'Selected by a later*' }) {
-            Publish-RunTestsStatus -Repository $Repository -Sha $sha -Context $stale.context -State success `
-                -Description "Selected by a later /review $($script:RunTestsCommand)" -TargetUrl $runUrl
-        }
-
-        foreach ($check in $checks) {
-            Publish-RunTestsStatus -Repository $Repository -Sha $sha -Context $check.name -State success `
-                -Description "Skipped: $($check.title) by /review $($script:RunTestsCommand)" -TargetUrl $buildUrl
-        }
-
         $title = if ($queueError) { "$($script:RunTestsKind) were not queued" } elseif ($selection.mode -eq 'none') { "No $($script:RunTestsKind) selected" } elseif ($selection.mode -eq 'full') { "Full $($script:RunTestsPipelineName) suite selected" } else { "$(Format-RunTestsCount $selection.expandedCategories.Count 'category' 'categories') on $platformText" }
         Publish-RunTestsStatus -Repository $Repository -Sha $sha -Context $script:RunTestsSelectionCheckName `
             -State $(if ($queueError) { 'failure' } else { 'success' }) -Description $title -TargetUrl $(if ($build) { $buildUrl } else { $runUrl })
@@ -429,7 +408,7 @@ function Invoke-SuiteRun {
             Publish-RunTestsStatus -Repository $Repository -Sha $sha -Context $script:RunTestsRunCheckName -State pending `
                 -Description "#$($build.id) is running" -TargetUrl $buildUrl
         }
-        Write-Host "Published $($checks.Count) skipped statuses and the selection status on $sha."
+        Write-Host "Published the selection status on $sha."
     }
 
     return @{ suite = $Suite; selection = $selection; inventory = $inventory; build = $build; dispatch = $dispatch; queueError = $queueError }

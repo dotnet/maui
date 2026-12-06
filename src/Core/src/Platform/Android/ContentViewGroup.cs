@@ -63,6 +63,7 @@ namespace Microsoft.Maui.Platform
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
+			PlatformFocusTracker.Observe(this);
 
 			// If we're inside a ScrollView, we don't need to set the global listener
 			// ScrollViews handle their own insets

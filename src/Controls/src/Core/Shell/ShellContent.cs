@@ -271,7 +271,6 @@ namespace Microsoft.Maui.Controls
 
 		WeakNotifyPropertyChangedProxy _pagePropertyChangedProxy;
 		PropertyChangedEventHandler _pagePropertyChangedHandler;
-		~ShellContent() => _pagePropertyChangedProxy?.Unsubscribe();
 
 		void SendPageAppearingWhenParentSet(Page page)
 		{
@@ -291,6 +290,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_pagePropertyChangedHandler ??= OnPagePropertyChanged;
 				_pagePropertyChangedProxy ??= new();
+				TrackWeakEventProxy(_pagePropertyChangedProxy);
 				_pagePropertyChangedProxy.Subscribe(page, _pagePropertyChangedHandler);
 				_isPageVisibleChanged?.Invoke(this, EventArgs.Empty);
 			}

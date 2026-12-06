@@ -12,7 +12,7 @@ The table below outlines the different docs in this folder and what they are hel
 |----------------------|---------------------|---------------------|
 | [CG Manifest](CgManifest.md) | Guide to Component Governance manifest generation and management | Contributors who need to manage third-party dependencies or include CG manifest in packages |
 | [Code Documentation Guidelines](CodeDocumentationGuidelines.md) | Overview of the guidelines for the inline code documentation | Community members and collaborators looking to understand how to add good inline code comments that fuel our IntelliSense and online API docs |
-| [Development Tips](DevelopmentTips.md) | Development tips including debugging, building, and device testing on Helix | Contributors who need guidance on development workflows, including running device tests on cloud infrastructure |
+| [Development Tips](DevelopmentTips.md) | Development tips including debugging, building, and running device tests directly with `dotnet test` | Contributors who need guidance on development workflows, including running device tests |
 | [Issue management](IssueManagementPolicies.md) | Overview of policies in place to manage issues| Community members and collaborators looking to understand how we handle closed issues, issues that need author feedback, etc. |
 | [NuGet package skills](NuGetPackageSkills.md) | Packaging, discovery, refresh, and release placement of versioned Controls upgrade guidance | Contributors maintaining application-facing Agent Skills |
 | [Release Branch Workflow](ReleaseBranchWorkflow.md) | Proposed versioned candidate/inflight branches, release cuts, and recurring servicing-release rotation | Contributors and maintainers planning release branches |

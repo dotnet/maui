@@ -96,6 +96,11 @@ static class InitializeComponentCodeWriter
 			using (newblock())
 			{
 				var methodName = genSwitch ? "InitializeComponentSourceGen" : "InitializeComponent";
+				if (xamlItem.ProjectItem.EnableDiagnostics)
+				{
+					codeWriter.WriteLine($"static global::System.Uri? {NodeSGExtensions.SourceInfoUriFieldName};");
+					codeWriter.InnerWriter.WriteLine();
+				}
 				codeWriter.WriteLine($"private partial void {methodName}()");
 				root!.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var baseType);
 				var sgcontext = new SourceGenContext(codeWriter, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType!, baseType, xamlItem.ProjectItem, reportDiagnostic);

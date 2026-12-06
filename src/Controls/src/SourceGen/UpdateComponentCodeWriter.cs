@@ -2959,12 +2959,12 @@ static class UpdateComponentCodeWriter
 			projectItem,
 			conversionContext: expansionContext);
 
-		if (expandedNode is ValueNode valueNode && valueNode.Value is Expression)
+		if (expandedNode is ValueNode valueNode && valueNode.Value is Expression expandedExpression)
 		{
 			// C# expression — generate SetBinding with TypedBinding
 			return TryEmitExpressionBinding(
 				codeWriter,
-				markupString,
+				expandedExpression,
 				propName,
 				ownerType,
 				targetAccessor,
@@ -3044,13 +3044,23 @@ static class UpdateComponentCodeWriter
 			TryResolveMarkup,
 			_ => true); // treat bare identifiers as properties for UC
 
+		// A trailing ", BindBack=Method" clause is not part of the C# expression
+		string? bindBack = null;
+		if (CSharpExpressionHelpers.TrySplitBindBack(markupString, out var withoutBindBack, out var splitBindBack)
+			&& CSharpExpressionHelpers.ClassifyExpression(withoutBindBack, TryResolveMarkup, _ => true).IsExpression)
+		{
+			classification = CSharpExpressionHelpers.ClassifyExpression(withoutBindBack, TryResolveMarkup, _ => true);
+			markupString = withoutBindBack;
+			bindBack = splitBindBack;
+		}
+
 		if (classification.IsExpression)
 		{
 			TryResolveXDataType(markupNode, ctx, out var dataTypeSymbol);
 			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-			return new ValueNode(new Expression(expressionCode), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
+			return new ValueNode(new Expression(expressionCode, bindBack), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
 		}
 
 		// Escape sequence: {}{...} → plain string
@@ -3107,6 +3117,8 @@ static class UpdateComponentCodeWriter
 		var captureStringWriter = new StringWriter(CultureInfo.InvariantCulture);
 		var captureWriter = new IndentedTextWriter(captureStringWriter, "\t") { NewLine = NewLine };
 		var ctx = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem, captureWriter);
+		// The runtime StaticResource and x:Reference patches below assign to the extension instance.
+		ctx.InlineBindingExtensions = false;
 		var referenceLookups = new List<(string VariableName, string ElementAccessor, string Name)>();
 
 		// Create a synthetic parent variable so SetPropertyValue can emit "parent.SetValue(...)"
@@ -3340,7 +3352,7 @@ static class UpdateComponentCodeWriter
 	/// </summary>
 	static bool TryEmitExpressionBinding(
 		IndentedTextWriter codeWriter,
-		string markupString,
+		Expression expression,
 		string propName,
 		INamedTypeSymbol ownerType,
 		string targetAccessor,
@@ -3359,17 +3371,13 @@ static class UpdateComponentCodeWriter
 		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";
 
 		// Like InitializeComponent, a named element (e.g. {Root.BindingContext.Cmd}) takes precedence over x:DataType.
-		if (TryEmitNamedElementExpressionBinding(codeWriter, CSharpExpressionHelpers.GetExpressionCode(markupString), markupNode, setBindingTarget, bpName))
+		if (TryEmitNamedElementExpressionBinding(codeWriter, expression.Code, markupNode, setBindingTarget, bpName))
 			return true;
 
 		if (!TryResolveXDataType(markupNode, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 			return false;
 
-		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
-		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
-		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
-
-		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expressionCode, dataTypeSymbol, rootType, compilation);
+		SetPropertyHelpers.SetExpressionBindingForUC(codeWriter, setBindingTarget, bpName, expression.Code, dataTypeSymbol, rootType, compilation, expression.BindBack);
 		return true;
 	}
 

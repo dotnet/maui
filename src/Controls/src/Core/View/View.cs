@@ -91,7 +91,6 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>It is unlikely that an application developer would want to create an instance of <see cref="View"/> on their own.</remarks>
 		protected internal View()
 		{
-			_gestureManager = new GestureManager(this);
 			_gestureRecognizers.CollectionChanged += (sender, args) =>
 			{
 				void AddItems(IList newItems)
@@ -191,20 +190,60 @@ namespace Microsoft.Maui.Controls
 			get { return _gestureRecognizers; }
 		}
 
-		ObservableCollection<IGestureRecognizer> _compositeGestureRecognizers;
+		CompositeGestureRecognizerCollection _compositeGestureRecognizers;
 		IList<IGestureRecognizer> IGestureController.CompositeGestureRecognizers
 		{
 			get
 			{
 				if (_compositeGestureRecognizers == null)
 				{
-					_compositeGestureRecognizers = new ObservableCollection<IGestureRecognizer>();
+					_compositeGestureRecognizers = new CompositeGestureRecognizerCollection(this);
 					CheckPointerOver();
 				}
 
 				return _compositeGestureRecognizers;
 			}
 		}
+
+		// The platform gesture machinery is only needed once the view has gestures (including span,
+		// pointer-over and drag/drop recognizers, which all end up in the composite collection).
+		sealed class CompositeGestureRecognizerCollection : ObservableCollection<IGestureRecognizer>
+		{
+			readonly View _owner;
+
+			public CompositeGestureRecognizerCollection(View owner) => _owner = owner;
+
+			protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
+			{
+				// Created before the notification so the new platform manager handles this change too
+				// (e.g. Android refreshes the accessibility delegate on gesture collection changes)
+				if (Count > 0)
+					_owner.EnsureGestureManager();
+
+				base.OnCollectionChanged(e);
+			}
+		}
+
+		bool _creatingGestureManager;
+
+		void EnsureGestureManager()
+		{
+			// A custom gesture platform manager factory can add recognizers while the manager is created
+			if (_gestureManager is not null || _creatingGestureManager)
+				return;
+
+			_creatingGestureManager = true;
+			try
+			{
+				_gestureManager = new GestureManager(this);
+			}
+			finally
+			{
+				_creatingGestureManager = false;
+			}
+		}
+
+		internal GestureManager GestureManagerForTesting => _gestureManager;
 
 		protected internal override void ChangeVisualState()
 		{
@@ -218,7 +257,7 @@ namespace Microsoft.Maui.Controls
 
 		void CheckPointerOver() =>
 			PointerGestureRecognizer
-				.SetupForPointerOverVSM(this, (result) => SetPointerOver(result), ref _recognizerForPointerOverState);
+				.SetupForPointerOverVSM(this, static (view, result) => ((View)view).SetPointerOver(result), ref _recognizerForPointerOverState);
 
 		/// <summary>
 		/// Gets the child elements that are visually beneath the specified <paramref name="point" />.
@@ -293,10 +332,15 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		Thickness IView.Margin => Margin;
 		partial void HandlerChangedPartial();
-		GestureManager _gestureManager;
+		GestureManager? _gestureManager;
 
 		private protected override void OnHandlerChangedCore()
 		{
+			// Set up before HandlerChanged is raised, like a manager that already exists.
+			// Once created, the gesture manager follows handler changes itself.
+			if (_gestureManager is null && Handler is IViewHandler handler && GestureManager.IsRequiredWithoutGestures(handler))
+				EnsureGestureManager();
+
 			base.OnHandlerChangedCore();
 
 			HandlerChangedPartial();

@@ -427,19 +427,21 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 		[Fact]
 		public async Task SlowDownloadsThatKeepProgressingDoNotTimeOut()
 		{
+			var readDelay = TimeSpan.FromMilliseconds(150);
 			_handler.Respond(_ =>
 			{
-				var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(Png, TimeSpan.FromMilliseconds(40))) };
+				var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(Png, readDelay)) };
 				response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
 				return response;
 			});
 			var loader = CreateLoader(o =>
 			{
-				o.RequestTimeout = TimeSpan.FromMilliseconds(150);
+				o.RequestTimeout = TimeSpan.FromMilliseconds(1500);
 				o.MaxRetryCount = 0;
 			});
 
-			// 12 bytes, one byte per read, 40 ms each: about 500 ms in total, but never 150 ms without progress.
+			// 13 reads (12 bytes, then end of stream) take about 1.95 s, exceeding the idle timeout, while each read
+			// leaves 1.35 s for scheduler delays; loaded CI agents have stalled single reads for over 440 ms.
 			Assert.Equal(Png, await loader.LoadAsync(ImageUri, true, TimeSpan.FromDays(1)));
 		}
 
