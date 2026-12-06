@@ -391,7 +391,8 @@ namespace Microsoft.Maui.Controls
 			var index = (int)value;
 			bool explicitItemsSource = HasExplicitItemsSourceBinding;
 			bool applyImmediately = itemCount > 0 &&
-				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || CanApplyInputOnlySelectionInOrder) &&
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+				 CanApplyInputOnlySelectionInOrder || CanUseRebuiltItemsForSelectionInOrder) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			_indexRequest = (index, attributes, privateAttributes, specificity,
@@ -465,7 +466,8 @@ namespace Microsoft.Maui.Controls
 		bool CanUseRebuiltItemsForSelectionInOrder =>
 			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
-			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
+			(GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null ||
+			 (IsInputOnlySelectionBinding(SelectedIndexProperty) && _indexRequest is not { AppliedImmediately: false }));
 
 		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
 		{
@@ -1011,7 +1013,7 @@ namespace Microsoft.Maui.Controls
 			bool canSelectFromRebuiltItems = newValue is not null && index >= 0 && picker.CanUseRebuiltItemsForSelectionInOrder;
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
 				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
-				  !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex) ||
+				  !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex && !canSelectFromRebuiltItems) ||
 				 (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
 				 (index == -1 && newValue is not null &&
 				  picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding)))

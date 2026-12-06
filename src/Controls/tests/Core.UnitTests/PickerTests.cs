@@ -1767,8 +1767,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.OneTime, BindingMode.OneTime)]
 		[InlineData(BindingMode.OneWay, BindingMode.OneWay, true)]
 		[InlineData(BindingMode.OneWay, BindingMode.OneWay, true, true)]
+		[InlineData(BindingMode.OneWay, BindingMode.OneWay, true, false, true)]
 		public void ChangingBindingContextWithTwoInputOnlySelectionsUpdatesIndexBeforeTitle(BindingMode itemMode, BindingMode indexMode,
-			bool bindSharedItems = false, bool bindItemsLast = false)
+			bool bindSharedItems = false, bool bindItemsLast = false, bool replaceItems = false)
 		{
 			var items = new[] { "A", "B" };
 			var picker = new Picker();
@@ -1792,7 +1793,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
 			};
 
-			picker.BindingContext = new PickerSelectionContext(items, "B", 1) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(replaceItems ? new[] { "A", "B" } : items, "B", 1) { Caption = "Second" };
 
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
