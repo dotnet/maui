@@ -1497,6 +1497,52 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ItemTappedSelectsTheMaterializedItemInADeferredGroup(bool useItems2)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var group = Enumerable.Range(0, 2).Select(i => new object());
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, e) => taps.Add(e);
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+#pragma warning restore CS0618
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				using var index = NSIndexPath.FromItemSection(1, 0);
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, index));
+				selectionDelegate.ItemSelected(platform, index);
+
+				var drained = new TaskCompletionSource();
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+				await drained.Task;
+				var tap = Assert.Single(taps);
+				Assert.Same(group, tap.Group);
+				Assert.NotNull(collectionView.SelectedItem);
+				Assert.Same(tap.Item, collectionView.SelectedItem);
+				Assert.Equal(2, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ItemTappedDoesNotFireWhenSelectionDisconnectsHandler(bool useItems2)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.

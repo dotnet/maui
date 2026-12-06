@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly IList _groupSource;
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
+		Dictionary<object, ListSource> _deferredGroups;
 
 		public ObservableGroupedSource(IEnumerable groupSource, UICollectionViewController collectionViewController)
 		{
@@ -63,7 +64,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			for (int i = 0; i < _groupSource.Count; i++)
 			{
-				var j = IndexInGroup(item, _groupSource[i]);
+				var j = IndexInGroup(item, GetGroupItems(i));
 
 				if (j == -1)
 				{
@@ -117,6 +118,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
+			_deferredGroups?.Clear();
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
@@ -362,9 +364,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Update(() => _collectionView.ReloadSections(CreateIndexSetFrom(start, end)));
 		}
 
+		object GetGroupItems(int groupIndex)
+		{
+			var group = _groupSource[groupIndex];
+			if (group is not IEnumerable items || group is IList or INotifyCollectionChanged or string)
+				return group;
+
+			// A deferred group may produce different item instances on every enumeration.
+			// Use one materialization for both display and selection until the outer groups change.
+			_deferredGroups ??= new(ReferenceEqualityComparer.Instance);
+			if (!_deferredGroups.TryGetValue(group, out var snapshot))
+				_deferredGroups.Add(group, snapshot = new ListSource(items));
+
+			return snapshot;
+		}
+
 		int GetGroupCount(int groupIndex)
 		{
-			switch (_groupSource[groupIndex])
+			switch (GetGroupItems(groupIndex))
 			{
 				case IList list:
 					return list.Count;
@@ -383,7 +400,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		object GetGroupItemAt(int groupIndex, int index)
 		{
-			switch (_groupSource[groupIndex])
+			switch (GetGroupItems(groupIndex))
 			{
 				case IList list:
 					return list[index];
