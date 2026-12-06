@@ -1401,6 +1401,83 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisposedShellSectionCompletesPopAndDisposesRemovedPageTracker()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
+			{
+				var detail = new ContentPage();
+				await shell.Navigation.PushAsync(detail, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var detailHandler = detail.Handler;
+				Assert.NotNull(detailHandler.PlatformView);
+				var tracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == detail);
+				var section = shell.CurrentItem.CurrentItem;
+				var itemRenderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				var renderer = Assert.IsType<HeldPopSectionRenderer>(itemRenderer.CurrentRenderer);
+
+				renderer.HoldPop = true;
+				var pop = shell.Navigation.PopAsync(false);
+				await renderer.PopRequested.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(pop.IsCompleted);
+				Assert.DoesNotContain(detail, section.Stack);
+				Assert.False(tracker.IsDisposed);
+
+				renderer.Dispose();
+
+				Assert.Same(detail, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.True(tracker.IsDisposed);
+				Assert.Null(detailHandler.PlatformView);
+			});
+		}
+
+		class HeldPopShellRenderer : ShellRenderer
+		{
+			public List<DisposalTrackingPageRendererTracker> Trackers { get; } = new();
+
+			protected override IShellSectionRenderer CreateShellSectionRenderer(ShellSection section) =>
+				new HeldPopSectionRenderer(this);
+
+			protected override IShellPageRendererTracker CreatePageRendererTracker()
+			{
+				var tracker = new DisposalTrackingPageRendererTracker(this);
+				Trackers.Add(tracker);
+				return tracker;
+			}
+		}
+
+		class HeldPopSectionRenderer(IShellContext context) : ShellSectionRenderer(context)
+		{
+			readonly TaskCompletionSource _popRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public bool HoldPop { get; set; }
+			public Task PopRequested => _popRequested.Task;
+
+			public override UIViewController PopViewController(bool animated)
+			{
+				if (!HoldPop)
+					return base.PopViewController(animated);
+
+				// Do not start UIKit navigation, so disposal owns completion of the pending request.
+				_popRequested.TrySetResult();
+				return null;
+			}
+		}
+
+		class DisposalTrackingPageRendererTracker(IShellContext context) : ShellPageRendererTracker(context)
+		{
+			public bool IsDisposed { get; private set; }
+
+			protected override void Dispose(bool disposing)
+			{
+				IsDisposed |= disposing;
+				base.Dispose(disposing);
+			}
+		}
+
 		class BackButtonNotHandledShell : Shell
 		{
 			protected override bool OnBackButtonPressed() => false;
