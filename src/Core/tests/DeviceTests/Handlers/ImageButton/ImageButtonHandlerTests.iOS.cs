@@ -856,6 +856,82 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task NestedBackgroundUpdateReclampsGradientResizedDuringRadiusWrite()
+		{
+			const string alias = "RefreshBackground";
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			var observingNestedBackground = false;
+			KeyValueObservation? observation = null;
+			var didResize = false;
+			mapper.AppendToMapping(nameof(IView.Background), (handler, _) =>
+			{
+				if (!observingNestedBackground)
+					return;
+
+				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!,
+					layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(new CGSize(50, 50), gradient.Bounds.Size);
+				Assert.Equal(100, (double)gradient.CornerRadius, Precision);
+				observation = KeyValueObservation.ObserveCornerRadius(gradient, () =>
+				{
+					if (didResize)
+						return;
+
+					didResize = true;
+					gradient.Bounds = new CGRect(0, 0, 40, 40);
+				}, beforeChange: true);
+			});
+			mapper[alias] = (handler, view) =>
+			{
+				if (!observingNestedBackground)
+					return;
+
+				var layer = handler.PlatformView.Layer;
+				var original = Assert.Single(layer.Sublayers!, gradient => gradient.Name == "MauiBackgroundLayer");
+				ImageButtonHandler.MapCornerRadius(handler, view);
+				Assert.Equal(100, (double)layer.CornerRadius, Precision);
+
+				handler.UpdateValue(nameof(IView.Background));
+
+				var replacement = Assert.Single(layer.Sublayers!, gradient => gradient.Name == "MauiBackgroundLayer");
+				Assert.NotSame(original, replacement);
+				Assert.True(didResize);
+				Assert.Equal(new CGSize(40, 40), replacement.Bounds.Size);
+				Assert.Equal(20, (double)replacement.CornerRadius, Precision);
+				Assert.Equal(100, (double)layer.CornerRadius, Precision);
+			};
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				observingNestedBackground = true;
+				try
+				{
+					handler.UpdateValue(alias);
+				}
+				finally
+				{
+					observingNestedBackground = false;
+					observation?.Dispose();
+				}
+
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
+				button.Bounds = new CGRect(0, 0, 30, 30);
+				Assert.Equal(15, (double)button.Layer.CornerRadius, Precision);
+				Assert.Equal(15, (double)gradient.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
