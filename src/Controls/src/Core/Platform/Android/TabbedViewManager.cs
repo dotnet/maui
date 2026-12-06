@@ -1196,11 +1196,14 @@ internal class TabbedViewManager
 
     void OnMoreSheetDismissedInternal(BottomSheetDialog dialog)
     {
-        var index = Element.CurrentTabIndex;
+        if (Element is not { CurrentTabIndex: var index } || index < 0)
+        {
+            return;
+        }
 
         var menu = _bottomNavigationView?.Menu;
 
-        if (menu is null || index < 0)
+        if (menu is null)
         {
             return;
         }
