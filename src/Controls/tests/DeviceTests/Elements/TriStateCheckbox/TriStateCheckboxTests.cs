@@ -68,7 +68,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.False(checkbox.IsChecked);
 					Assert.False(GetNativeState(handler.PlatformView));
-					Assert.Equal(initialState ? new bool?[] { false } : new bool?[] { }, values);
+					Assert.Equal(initialState ? new bool?[] { false } : [], values);
 				}
 				finally
 				{
