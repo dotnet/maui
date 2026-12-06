@@ -236,38 +236,48 @@ namespace Microsoft.Maui.DeviceTests
 				map.MoveToRegion(new MapSpan(location, 0.01, 0.01));
 
 				using var initialImage = useCustomAnnotationDelegate ? UIImage.FromBundle("red.png") : null;
-				if (useCustomAnnotationDelegate)
+				var nativeMap = (MKMapView)platformView;
+				var originalDelegate = nativeMap.GetViewForAnnotation;
+				try
 				{
-					Assert.NotNull(initialImage);
-					((MKMapView)platformView).GetViewForAnnotation = (_, candidate) =>
-						pin.MarkerId is IMKAnnotation pinAnnotation && candidate.Handle == pinAnnotation.Handle
-							? new MKAnnotationView(candidate, "app-pin") { Image = initialImage }
-							: null;
+					if (useCustomAnnotationDelegate)
+					{
+						Assert.NotNull(initialImage);
+						nativeMap.GetViewForAnnotation = (_, candidate) =>
+							pin.MarkerId is IMKAnnotation pinAnnotation && candidate.Handle == pinAnnotation.Handle
+								? new MKAnnotationView(candidate, "app-pin") { Image = initialImage }
+								: null;
+					}
+
+					var previousMappingCount = incrementalMappingCount;
+					map.Pins.Add(pin);
+					Assert.Equal(previousMappingCount + 1, incrementalMappingCount);
+					var annotation = Assert.IsAssignableFrom<IMKAnnotation>(pin.MarkerId);
+					await AssertEventually(
+						() => platformView.ViewForAnnotation(annotation)?.Image is not null,
+						timeout: 5000,
+						message: "Timed out waiting for the incrementally added pin's custom image.");
+
+					var view = Assert.IsType<MKAnnotationView>(platformView.ViewForAnnotation(annotation));
+					var oldImage = Assert.IsType<UIImage>(view.Image);
+					if (useCustomAnnotationDelegate)
+					{
+						Assert.Equal("app-pin", view.ReuseIdentifier);
+						Assert.Equal(initialImage.Handle, oldImage.Handle);
+					}
+
+					pin.ImageSource = ImageSource.FromFile("black.png");
+					await AssertEventually(
+						() => view.Image is { } image && image.Handle != oldImage.Handle,
+						timeout: 5000,
+						message: "Timed out waiting for the custom view's pin image to update.");
+					Assert.Equal(view.Handle, platformView.ViewForAnnotation(annotation)?.Handle);
 				}
-
-				var previousMappingCount = incrementalMappingCount;
-				map.Pins.Add(pin);
-				Assert.Equal(previousMappingCount + 1, incrementalMappingCount);
-				var annotation = Assert.IsAssignableFrom<IMKAnnotation>(pin.MarkerId);
-				await AssertEventually(
-					() => platformView.ViewForAnnotation(annotation)?.Image is not null,
-					timeout: 5000,
-					message: "Timed out waiting for the incrementally added pin's custom image.");
-
-				var view = Assert.IsType<MKAnnotationView>(platformView.ViewForAnnotation(annotation));
-				var oldImage = Assert.IsType<UIImage>(view.Image);
-				if (useCustomAnnotationDelegate)
+				finally
 				{
-					Assert.Equal("app-pin", view.ReuseIdentifier);
-					Assert.Equal(initialImage.Handle, oldImage.Handle);
+					if (useCustomAnnotationDelegate)
+						nativeMap.GetViewForAnnotation = originalDelegate;
 				}
-
-				pin.ImageSource = ImageSource.FromFile("black.png");
-				await AssertEventually(
-					() => view.Image is { } image && image.Handle != oldImage.Handle,
-					timeout: 5000,
-					message: "Timed out waiting for the custom view's pin image to update.");
-				Assert.Equal(view.Handle, platformView.ViewForAnnotation(annotation)?.Handle);
 			});
 		}
 
