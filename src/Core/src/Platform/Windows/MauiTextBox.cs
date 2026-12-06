@@ -61,6 +61,7 @@ namespace Microsoft.Maui.Platform
 			public int ContentElementSearchCount { get; set; }
 			public int SearchDeleteButtonUpdateVersion { get; set; }
 			public WeakReference<ColumnDefinition>? DeleteButtonColumn { get; set; }
+			public WeakReference<Button>? SuppressedDeleteButton { get; set; }
 		}
 
 		public static void InvalidateAttachedProperties(DependencyObject obj)
@@ -159,7 +160,16 @@ namespace Microsoft.Maui.Platform
 			// Reentrant mappings must apply their native state before their app mappings run.
 			// Stop an older update when a native write has already triggered a newer pass.
 			var version = cache is null ? 0 : ++cache.SearchDeleteButtonUpdateVersion;
-			if (element.GetDescendantByName<Button>(DeleteButtonElementName) is not Button deleteButton)
+			var deleteButton = element.GetDescendantByName<Button>(DeleteButtonElementName);
+			if (cache is not null && cache.SuppressedDeleteButton is { } previousButton &&
+				(!previousButton.TryGetTarget(out var previous) || previous != deleteButton))
+			{
+				ReleaseDeleteButton(cache, version);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+			}
+
+			if (deleteButton is null)
 			{
 				if (cache is not null)
 					ReleaseDeleteButtonColumn(cache);
@@ -220,18 +230,11 @@ namespace Microsoft.Maui.Platform
 
 			if (enabled)
 			{
-				if (s_searchDeleteButtons.TryGetValue(deleteButton, out var state))
-				{
-					RestoreButtonProperty(deleteButton, Control.IsEnabledProperty, ref state.IsEnabled);
-					if (version != cache.SearchDeleteButtonUpdateVersion)
-						return;
-
-					s_searchDeleteButtons.Remove(deleteButton);
-					RestoreButtonProperty(deleteButton, UIElement.VisibilityProperty, ref state.Visibility);
-				}
+				ReleaseDeleteButton(cache, version);
 			}
 			else
 			{
+				cache.SuppressedDeleteButton ??= new(deleteButton);
 				var state = s_searchDeleteButtons.GetOrCreateValue(deleteButton);
 				SuppressButtonProperty(deleteButton, Control.IsEnabledProperty, false, ref state.IsEnabled, cache, version);
 				if (version != cache.SearchDeleteButtonUpdateVersion)
@@ -239,6 +242,25 @@ namespace Microsoft.Maui.Platform
 
 				SuppressButtonProperty(deleteButton, UIElement.VisibilityProperty, UI.Xaml.Visibility.Collapsed, ref state.Visibility, cache, version);
 			}
+		}
+
+		static void ReleaseDeleteButton(TextBoxTemplateCache cache, int version)
+		{
+			if (cache.SuppressedDeleteButton?.TryGetTarget(out var button) == true &&
+				s_searchDeleteButtons.TryGetValue(button, out var state))
+			{
+				RestoreButtonProperty(button, Control.IsEnabledProperty, ref state.IsEnabled);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+
+				RestoreButtonProperty(button, UIElement.VisibilityProperty, ref state.Visibility);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+
+				s_searchDeleteButtons.Remove(button);
+			}
+
+			cache.SuppressedDeleteButton = null;
 		}
 
 		static void RestoreButtonProperty(Button button, DependencyProperty property, ref ButtonPropertyState? saved)

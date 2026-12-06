@@ -1015,12 +1015,46 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task ReplacingLoadedSearchTemplateKeepsDeleteButtonSuppressed()
 		{
-			var searchBar = new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.Never };
+			var searchBar = new Controls.SearchBar { ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
 			await AttachAndRun(searchBar, async handler =>
 			{
 				var platform = handler.PlatformView;
 				await AssertEventually(() => platform.IsLoaded);
-				var original = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var original = ReplaceSearchTemplate(platform);
+				var originalButton = Assert.IsAssignableFrom<Button>(original.GetDescendantByName<Button>("DeleteButton"));
+				var source = new Button();
+				originalButton.SetBinding(Control.IsEnabledProperty, new Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+				});
+				originalButton.SetBinding(UIElement.VisibilityProperty, new Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.Visibility)),
+				});
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				Assert.False(originalButton.IsEnabled);
+				Assert.Equal(NativeVisibility.Collapsed, originalButton.Visibility);
+				Assert.Null(originalButton.GetBindingExpression(Control.IsEnabledProperty));
+				Assert.Null(originalButton.GetBindingExpression(UIElement.VisibilityProperty));
+
+				var editor = ReplaceSearchTemplate(platform);
+				Assert.NotSame(original, editor);
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[1];
+				await AssertEventually(() => !button.IsEnabled && column.Width.Value == 0);
+				Assert.False(searchBar.IsFocused);
+
+				Assert.True(originalButton.IsEnabled);
+				Assert.Equal(NativeVisibility.Visible, originalButton.Visibility);
+				Assert.NotNull(originalButton.GetBindingExpression(Control.IsEnabledProperty));
+				Assert.NotNull(originalButton.GetBindingExpression(UIElement.VisibilityProperty));
+			});
+
+			static TextBox ReplaceSearchTemplate(AutoSuggestBox platform)
+			{
 				platform.Template = (ControlTemplate)XamlReader.Load(
 					"""
 					<ControlTemplate
@@ -1045,13 +1079,9 @@ namespace Microsoft.Maui.DeviceTests
 					""");
 				platform.ApplyTemplate();
 				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
-				Assert.NotSame(original, editor);
 				editor.ApplyTemplate();
-				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
-				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[1];
-				await AssertEventually(() => !button.IsEnabled && column.Width.Value == 0);
-				Assert.False(searchBar.IsFocused);
-			});
+				return editor;
+			}
 		}
 
 		[Fact]
