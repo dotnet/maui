@@ -264,14 +264,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (holder is SimpleViewHolder simple && holder.ItemView is SideItemContentView { View: null } side)
 			{
-				side.RealizeContent(simple.View, ItemsView);
-				ItemsView.AddLogicalChild(simple.View);
+				RestoreDirectSide(side, simple);
 			}
 
 			if (holder is TemplatedItemViewHolder templated)
 			{
 				BindTemplatedItemViewHolder(templated, content);
 			}
+		}
+
+		void RestoreDirectSide(SideItemContentView side, SimpleViewHolder holder)
+		{
+			side.RealizeContent(holder.View, ItemsView);
+			ItemsView.AddLogicalChild(holder.View);
 		}
 
 		public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup parent, int viewType)
@@ -533,6 +538,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
+				// A custom binder can skip the adapter's base OnBindViewHolder after recycling.
+				if (Content is null && FindAttachedHolder(this, out var adapter, out _) is SimpleViewHolder holder &&
+					adapter.IsCurrentSideHolder(holder))
+				{
+					adapter.RestoreDirectSide(this, holder);
+				}
+
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
 				ReportAttachedSideSize(this);
 			}

@@ -706,6 +706,89 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RecycledDirectEmptyViewSideSurvivesCustomBinding(bool useFooter)
+		{
+			SetupBuilder();
+			var side = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var collection = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				var originalAdapter = recycler.GetAdapter();
+				using var adapter = new DirectSideBindingAdapter(collection, side, useFooter);
+				recycler.SetAdapter(adapter);
+				try
+				{
+					await AssertHorizontalEmptyViewLayout(recycler, !useFooter, useFooter, 0);
+					int position = useFooter ? 1 : 0;
+					var holder = Assert.IsType<SimpleViewHolder>(recycler.FindViewHolderForAdapterPosition(position));
+					var container = Assert.IsAssignableFrom<ItemContentView>(holder.ItemView);
+					var logicalChildren = ((IElementController)collection).LogicalChildren;
+					int logicalChildCount = logicalChildren.Count;
+					Assert.Equal(1, container.ChildCount);
+					var nativeChild = container.GetChildAt(0);
+					Assert.Contains(side, logicalChildren);
+
+					adapter.OnViewRecycled(holder);
+					Assert.Equal(0, container.ChildCount);
+					Assert.Null(side.Parent);
+					Assert.DoesNotContain(side, logicalChildren);
+					adapter.OnBindViewHolder(holder, position);
+					container.RequestLayout();
+
+					await AssertEventually(() => container.ChildCount == 1);
+					Assert.Same(nativeChild, container.GetChildAt(0));
+					Assert.Same(collection, side.Parent);
+					Assert.Same(adapter.SideContext, side.BindingContext);
+					Assert.Contains(side, logicalChildren);
+					Assert.Equal(logicalChildCount, logicalChildren.Count);
+
+					side.WidthRequest = 70;
+					await AssertEventually(() => container.Width == (int)recycler.Context.ToPixels(70));
+					Assert.Same(holder, recycler.FindViewHolderForAdapterPosition(position));
+					await AssertHorizontalEmptyViewLayout(recycler, !useFooter, useFooter, 0);
+				}
+				finally
+				{
+					recycler.SetAdapter(originalAdapter);
+				}
+			});
+		}
+
+		sealed class DirectSideBindingAdapter : EmptyViewAdapter
+		{
+			readonly View _side;
+			readonly int _position;
+			internal object SideContext { get; } = new();
+
+			internal DirectSideBindingAdapter(CollectionView collection, View side, bool useFooter) : base(collection)
+			{
+				_side = side;
+				_position = useFooter ? 1 : 0;
+				Header = useFooter ? null : side;
+				Footer = useFooter ? side : null;
+				EmptyView = collection.EmptyView;
+			}
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+				if (position == _position)
+					_side.BindingContext = SideContext;
+				else
+					base.OnBindViewHolder(holder, position);
+			}
+		}
+
 		[Fact]
 		public async Task ReplacedEmptyViewHeaderDoesNotRetainCollectionView()
 		{
