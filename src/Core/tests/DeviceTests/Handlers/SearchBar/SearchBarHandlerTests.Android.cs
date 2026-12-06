@@ -59,12 +59,14 @@ namespace Microsoft.Maui.DeviceTests
 			protected override bool CancelBulkMappingOnAttachmentChange => false;
 		}
 
-		[Fact]
-		public Task Material2CancelButtonFollowsQueryEditorRatherThanFirstEditor() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material2CancelButtonFollowsQueryEditorRatherThanFirstEditor(bool useFactoryView) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				using var context = new ContextThemeWrapper(MauiContext.Context, Resource.Style.MauiSearchBarTwoEditorTheme);
-				using var searchView = new MauiSearchView(context);
+				using var searchView = useFactoryView ? new SearchView(context) : new MauiSearchView(context);
 				var auxiliary = Assert.IsAssignableFrom<EditText>(searchView.FindViewById(Resource.Id.auxiliary_search_editor));
 				var query = Assert.IsAssignableFrom<EditText>(searchView.FindViewById(Resource.Id.search_src_text));
 				var cancel = Assert.IsAssignableFrom<ImageView>(searchView.GetCancelButton());

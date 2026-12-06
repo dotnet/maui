@@ -9,17 +9,21 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiSearchView : SearchView
 	{
-		readonly EditText? _nativeQueryEditor;
+		internal EditText? NativeQueryEditor { get; }
+		internal ImageView? NativeCancelButton { get; }
 		internal EditText? _queryEditor;
 		internal bool PreserveMappedCancelButtonVisibility { get; set; }
 
 		internal bool IsNativeQueryEditorFocused =>
-			(_nativeQueryEditor ?? _queryEditor) is { HasFocus: true };
+			(NativeQueryEditor ?? _queryEditor) is { HasFocus: true };
 
 		public MauiSearchView(Context context) : base(context)
 		{
 			// A custom SearchView layout may have other EditText descendants.
-			_nativeQueryEditor = FindViewById<EditText>(Resource.Id.search_src_text);
+			NativeQueryEditor = FindViewById<EditText>(Resource.Id.search_src_text);
+			var searchCloseButtonIdentifier = Resource.Id.search_close_btn;
+			if (searchCloseButtonIdentifier > 0)
+				NativeCancelButton = FindViewById<ImageView>(searchCloseButtonIdentifier);
 			Initialize();
 		}
 
@@ -47,13 +51,7 @@ namespace Microsoft.Maui.Platform
 				layoutParams.Gravity = GravityFlags.FillVertical;
 			}
 
-			var searchCloseButtonIdentifier = Resource.Id.search_close_btn;
-			if (searchCloseButtonIdentifier > 0)
-			{
-				var image = FindViewById<ImageView>(searchCloseButtonIdentifier);
-
-				image?.SetMinimumWidth((int?)Context?.ToPixels(44) ?? 0);
-			}
+			NativeCancelButton?.SetMinimumWidth((int?)Context?.ToPixels(44) ?? 0);
 		}
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)

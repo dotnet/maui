@@ -210,7 +210,9 @@ namespace Microsoft.Maui.Platform
 		}
 
 		static bool HasQuery(SearchView searchView) =>
-			searchView.FindViewById<EditText>(Resource.Id.search_src_text) is EditText editor
+			(searchView is MauiSearchView mauiSearchView && searchView.GetType() == typeof(MauiSearchView)
+				? mauiSearchView.NativeQueryEditor
+				: searchView.FindViewById<EditText>(Resource.Id.search_src_text)) is EditText editor
 				? editor.Length() > 0
 				: !string.IsNullOrEmpty(searchView.Query);
 
@@ -264,6 +266,10 @@ namespace Microsoft.Maui.Platform
 
 		internal static ImageView? GetCancelButton(this SearchView searchView)
 		{
+			// A custom SearchView subclass can replace its inflated parts.
+			if (searchView is MauiSearchView mauiSearchView && searchView.GetType() == typeof(MauiSearchView))
+				return mauiSearchView.NativeCancelButton;
+
 			if (searchView.Resources is null)
 			{
 				return null;
