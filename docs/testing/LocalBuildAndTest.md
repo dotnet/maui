@@ -48,6 +48,13 @@ dotnet tool restore
   pulling changes under `src/Controls/src/Build.Tasks` or `src/SingleProject`.
   Stale tasks produce confusing XamlC, Resizetizer, or source-generator errors.
 
+The restore bootstrap provisions workloads before evaluating Arcade's SDK
+orchestration projects, which would otherwise cache the manifests being
+replaced. The provisioning child build disables node reuse so those cached
+SDK resolutions do not reach subsequent builds. `SkipInitInternalTooling=true`
+still skips provisioning. Keep SDK-bundled manifests that provisioning does
+not replace.
+
 ## Scope builds to what you changed
 
 - For shared (non-platform) code, build and test the plain TFM, for example

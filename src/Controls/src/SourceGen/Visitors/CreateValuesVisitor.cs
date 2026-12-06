@@ -153,6 +153,13 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			return;
 		}
 
+		if (KnownMarkups.CanElideAppThemeBindingExtension(node, type, Context))
+		{
+			// The AppThemeBinding is built directly from the child values; the extension is never read.
+			variables[node] = new ElidedValue(type);
+			return;
+		}
+
 		if (KnownMarkups.TryGetDeferredStaticResourceExtension(node, type, Context, out var deferredExtension))
 		{
 			// The value is normally resolved without the extension, so only create it where a
