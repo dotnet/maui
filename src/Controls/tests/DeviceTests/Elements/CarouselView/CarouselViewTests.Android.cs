@@ -457,6 +457,48 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task PositionRedirectOverridesQueuedCurrentItemReplay()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				var redirected = false;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (!redirected && args.CurrentPosition == 3)
+					{
+						redirected = true;
+						carousel.Position = 1;
+					}
+				};
+
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+
+				await AssertEventually(() => redirected && carousel.Position == 1 &&
+					Equals(carousel.CurrentItem, "B") && GetPlatformPosition(handler) == 1);
+				Assert.Contains(1, layout.Targets);
+				Assert.DoesNotContain(3, layout.Targets);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
