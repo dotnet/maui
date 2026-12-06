@@ -1701,10 +1701,12 @@ static class SetPropertyHelpers
 	}
 
 	internal static bool IsExplicitAsyncBinding(string expression)
-	{
-		var syntax = ParseBindingExpression(expression);
-		return syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax);
-	}
+		=> HasAwaitOperand(ParseBindingExpression(expression));
+
+	internal static bool HasAwaitOperand(ExpressionSyntax expression)
+		=> expression.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax { Expression.IsMissing: false } awaitExpression
+			// An untyped collection expression cannot be awaited, but "await[0]" is a valid string path.
+			&& !awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenBracketToken));
 
 	internal static ExpressionSyntax ParseBindingExpression(string expression)
 		=> (SyntaxFactory.ParseExpression("async () => " + expression) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody
@@ -1718,7 +1720,7 @@ static class SetPropertyHelpers
 		error = null;
 		analysis = default;
 		var syntax = ParseBindingExpression(expression);
-		var isAsync = syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax);
+		var isAsync = HasAwaitOperand(syntax);
 		IMethodSymbol? legacySetter = null, tokenSetter = null;
 		if (bindBack is not null)
 		{
