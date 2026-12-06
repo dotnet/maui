@@ -52,6 +52,19 @@ public class Issue40332 : _IssuesUITest
 		WaitForLog("Tapped:C@2;Tapped:C@2");
 	}
 
+#if WINDOWS
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
+	public void DoubleClickActivatesBothTapsWithoutSelection()
+	{
+		ResetPage();
+		App.Tap("ModeNone");
+
+		App.DoubleClick("ItemC");
+		WaitForLog("Tapped:C@2;Tapped:C@2");
+	}
+#endif
+
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 	public void ItemTappedFollowsSelectionAndDeselectionInSelectionModeMultiple()
