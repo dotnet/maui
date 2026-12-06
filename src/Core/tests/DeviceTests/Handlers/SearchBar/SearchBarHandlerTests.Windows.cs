@@ -558,6 +558,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task InitialHandlerSynchronizesFocusForFactoryAutoSuggestBox() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var platform = new AutoSuggestBox { Text = "search" };
+				var layout = new StackPanel { Children = { platform } };
+				await layout.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded);
+					var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+					Assert.True(editor.Focus(FocusState.Programmatic));
+					await AssertEventually(() => editor.FocusState != FocusState.Unfocused);
+					Assert.False(searchBar.IsFocused);
+
+					var handler = new SearchBarHandler();
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platform;
+						InitializeViewHandler(searchBar, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					Assert.Same(platform, handler.PlatformView);
+					Assert.NotEqual(FocusState.Unfocused, editor.FocusState);
+					Assert.True(searchBar.IsFocused);
+					Assert.True(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+				}, MauiContext);
+			});
+
+		[Fact]
 		public Task ReusedHandlerSynchronizesTheDeleteButtonWithNativeFocus() =>
 			InvokeOnMainThreadAsync(async () =>
 			{

@@ -71,12 +71,15 @@ namespace Microsoft.Maui.Handlers
 				InvalidateNativeQuery();
 			base.SetVirtualView(view);
 
-			if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
-				ReferenceEquals(handler.PlatformView, retainedPlatformView))
+			if (replacing && ReferenceEquals(handler.VirtualView, view) &&
+				handler.PlatformView is AutoSuggestBox platformView &&
+				(retainedPlatformView is null || ReferenceEquals(retainedPlatformView, platformView)))
 			{
-				var isFocused = retainedPlatformView.FocusState != FocusState.Unfocused ||
-					retainedPlatformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused };
-				SynchronizeRetainedFocus(handler, view, retainedPlatformView, isFocused);
+				var isFocused = platformView.FocusState != FocusState.Unfocused ||
+					((retainedPlatformView is not null || platformView.IsLoaded) &&
+						platformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused });
+				if (retainedPlatformView is not null || isFocused)
+					SynchronizeRetainedFocus(handler, view, platformView, isFocused);
 			}
 		}
 
