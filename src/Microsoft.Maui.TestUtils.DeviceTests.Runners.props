@@ -12,9 +12,8 @@
     <RunWithOpen Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">false</RunWithOpen>
     <MtouchInterpreter Condition="'$(MtouchInterpreter)' == '' and '$(UseMonoRuntime)' == 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst')">all</MtouchInterpreter>
     <AndroidUseInstrumentation Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</AndroidUseInstrumentation>
-    <!-- xUnit's MTP host requires an on-disk entry assembly, not an APK store or an in-memory ReadyToRun image.
-         Keep this for Release too: embedded assemblies make device-test startup fail with an empty-path ArgumentException. -->
-    <EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">false</EmbedAssembliesIntoApk>
+    <!-- Use fast deployment for Debug; Release enables linking, which is incompatible with fast deployment. -->
+    <EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and '$(Configuration)' == 'Debug'">false</EmbedAssembliesIntoApk>
     <PublishReadyToRun Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">false</PublishReadyToRun>
     <!-- Bundle Windows App SDK alongside the unpackaged executable.
          Only applies to unpackaged builds (signaled by _MauiDeviceTestUnpackaged=true from Cake script).

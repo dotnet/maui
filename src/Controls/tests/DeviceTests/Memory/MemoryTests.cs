@@ -185,8 +185,136 @@ public class MemoryTests : ControlsHandlerTestBase
 			await navPage.Navigation.PopModalAsync();
 		});
 
+#if MACCATALYST
+		// Temporary CI diagnostics: these leaks only appear on Catalyst after native menu tests ran.
+		try
+		{
+			await AssertionExtensions.WaitForGC(references.ToArray());
+		}
+		catch (Exception ex)
+		{
+			throw new XunitException(ex.Message + Environment.NewLine + DescribeCatalystRetention(references));
+		}
+#else
 		await AssertionExtensions.WaitForGC(references.ToArray());
+#endif
 	}
+
+#if MACCATALYST
+	static string DescribeCatalystRetention(List<WeakReference> references)
+	{
+		var sb = new System.Text.StringBuilder("CATALYST-LEAK-DIAG:");
+		foreach (var reference in references)
+		{
+			if (reference.Target is not { } target)
+				continue;
+			sb.Append(Environment.NewLine).Append("  alive ").Append(target.GetType().FullName);
+			try
+			{
+				if (target is UIKit.UIView view)
+				{
+					sb.Append(" retain=").Append(view.RetainCount)
+						.Append(" superview=").Append(view.Superview?.GetType().FullName ?? "null")
+						.Append(" window=").Append(view.Window?.GetType().FullName ?? "null")
+						.Append(" next=").Append(view.NextResponder?.GetType().FullName ?? "null")
+						.Append(" interactions=").Append(string.Join(",", view.Interactions.Select(i => i.GetType().Name)))
+						.Append(" gestures=").Append(view.GestureRecognizers?.Length ?? 0);
+				}
+				else if (target is UIKit.UIViewController controller)
+				{
+					sb.Append(" retain=").Append(controller.RetainCount)
+						.Append(" parent=").Append(controller.ParentViewController?.GetType().FullName ?? "null")
+						.Append(" presenting=").Append(controller.PresentingViewController?.GetType().FullName ?? "null")
+						.Append(" presented=").Append(controller.PresentedViewController?.GetType().FullName ?? "null")
+						.Append(" viewWindow=").Append(controller.ViewIfLoaded?.Window?.GetType().FullName ?? "null");
+				}
+				else if (target is IElementHandler handler)
+				{
+					sb.Append(" virtualView=").Append(handler.VirtualView?.GetType().FullName ?? "null");
+				}
+				else if (target is Element element)
+				{
+					sb.Append(" parent=").Append(element.Parent?.GetType().FullName ?? "null")
+						.Append(" handler=").Append(element.Handler?.GetType().FullName ?? "null");
+				}
+			}
+			catch (Exception e)
+			{
+				sb.Append(" describeFailed=").Append(e.GetType().Name);
+			}
+		}
+
+		foreach (var scene in UIKit.UIApplication.SharedApplication.ConnectedScenes)
+		{
+			if (scene is not UIKit.UIWindowScene windowScene)
+				continue;
+			foreach (var window in windowScene.Windows)
+			{
+				sb.Append(Environment.NewLine).Append("  window ").Append(window.GetType().FullName)
+					.Append(" key=").Append(window.IsKeyWindow)
+					.Append(" hidden=").Append(window.Hidden)
+					.Append(" subviews=").Append(window.Subviews.Length);
+				var controller = window.RootViewController;
+				sb.Append(" root=").Append(controller?.GetType().FullName ?? "null");
+				while (controller?.PresentedViewController is { } presented)
+				{
+					sb.Append(" -> ").Append(presented.GetType().FullName);
+					controller = presented;
+				}
+				try
+				{
+					var firstResponder = window.ValueForKey(new Foundation.NSString("firstResponder"));
+					sb.Append(" firstResponder=").Append(firstResponder?.GetType().FullName ?? "null");
+				}
+				catch (Exception e)
+				{
+					sb.Append(" firstResponderFailed=").Append(e.GetType().Name);
+				}
+			}
+		}
+
+		try
+		{
+			sb.Append(Environment.NewLine).Append("  runLoopMode=").Append(Foundation.NSRunLoop.Current.CurrentMode ?? "null");
+			// SAFETY: NSApplication is the process-lifetime singleton; windows returns an NSArray owned by AppKit,
+			// and each selector's signature matches the declared objc_msgSend overload.
+			unsafe
+			{
+				var application = Diag_IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
+				var windows = ObjCRuntime.Runtime.GetNSObject<Foundation.NSArray>(Diag_IntPtr_objc_msgSend(application, ObjCRuntime.Selector.GetHandle("windows")));
+				var isVisible = ObjCRuntime.Selector.GetHandle("isVisible");
+				for (nuint i = 0; windows is not null && i < windows.Count; i++)
+				{
+					var nsWindow = windows.ValueAt(i);
+					sb.Append(Environment.NewLine).Append("  nswindow ").Append(new ObjCRuntime.Class(Diag_object_getClass(nsWindow)).Name)
+						.Append(" visible=").Append(Diag_bool_objc_msgSend(nsWindow, isVisible));
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			sb.Append(" appKitDiagFailed=").Append(e.GetType().Name).Append(':').Append(e.Message);
+		}
+
+		for (int i = 0; i < 3; i++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+		sb.Append(Environment.NewLine).Append("  aliveAfterExtraGC=").Append(references.Count(r => r.IsAlive));
+		return sb.ToString();
+	}
+
+	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+	static unsafe extern IntPtr Diag_IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
+
+	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+	[return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)]
+	static unsafe extern bool Diag_bool_objc_msgSend(IntPtr receiver, IntPtr selector);
+
+	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "object_getClass")]
+	static unsafe extern IntPtr Diag_object_getClass(IntPtr obj);
+#endif
 
 #if ANDROID
 	[Fact("Closed Modal Stops Focus Tracking And Does Not Leak")]
