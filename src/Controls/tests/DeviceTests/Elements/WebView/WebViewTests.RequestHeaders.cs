@@ -6,7 +6,7 @@ using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
-#if WINDOWS
+#if WINDOWS || ANDROID
 using Microsoft.Maui.Hosting;
 #endif
 using Xunit;
@@ -370,5 +370,48 @@ namespace Microsoft.Maui.DeviceTests
 
 		static void AssertNoneCarryHeader(IReadOnlyList<RecordedRequest> requests) =>
 			Assert.All(requests, request => Assert.Null(request.GetHeader(RequestHeaderName)));
+
+#if ANDROID
+		[Fact]
+		public async Task HeaderBearingSourceUsesNativeLoadUrlOverride()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new RecordingWebViewHandler())));
+
+			const string url = "https://example.test/override";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<RecordingWebViewHandler>(webView, handler =>
+			{
+				webView.Source = new UrlWebViewSource
+				{
+					Url = url,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+
+				var platformView = Assert.IsType<RecordingMauiWebView>(handler.PlatformView);
+				Assert.Equal(url, platformView.RequestedUrl);
+				Assert.Equal(RequestHeaderValue, platformView.RequestHeaders?[RequestHeaderName]);
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class RecordingWebViewHandler : WebViewHandler
+		{
+			protected override global::Android.Webkit.WebView CreatePlatformView() => new RecordingMauiWebView(this, Context!);
+		}
+
+		sealed class RecordingMauiWebView(WebViewHandler handler, global::Android.Content.Context context) : Platform.MauiWebView(handler, context)
+		{
+			public string? RequestedUrl { get; private set; }
+			public IDictionary<string, string>? RequestHeaders { get; private set; }
+
+			public override void LoadUrl(string url, IDictionary<string, string>? additionalHttpHeaders)
+			{
+				RequestedUrl = url;
+				RequestHeaders = additionalHttpHeaders;
+			}
+		}
+#endif
 	}
 }

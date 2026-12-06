@@ -170,7 +170,7 @@ namespace Microsoft.Maui.Platform
 					// Android itself sends the headers to the target of any redirect: MauiWebViewClient.ShouldOverrideUrlLoading
 					// keeps them on the origin of url.
 					_handler.RequestHeaders.BeginRequest(url, headerSnapshot);
-					base.LoadUrl(url ?? string.Empty, headerSnapshot);
+					LoadUrl(url ?? string.Empty, headerSnapshot);
 				}
 				else
 				{
