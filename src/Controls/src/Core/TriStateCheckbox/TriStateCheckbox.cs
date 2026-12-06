@@ -165,8 +165,8 @@ namespace Microsoft.Maui.Controls
 			var specificity = context.Values.GetSpecificity();
 			if (IsChecked is null && (specificity != SetterSpecificity.Animation || context.AnimationOwner is not null))
 			{
-				SetValueCore(IsCheckedProperty, BooleanBoxes.FalseBox, SetValueFlags.None,
-					SetValuePrivateFlags.Default, specificity);
+				SetValueCoreAfterCoerce(IsCheckedProperty, context, BooleanBoxes.FalseBox, SetValueFlags.None,
+					SetValuePrivateFlags.Default, specificity, onlyIfNull: true);
 			}
 		}
 

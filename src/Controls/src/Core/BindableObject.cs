@@ -864,7 +864,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool onlyIfNull = false)
 		{
 			bool currentlyApplying = _applying;
 
@@ -874,7 +874,7 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, onlyIfNull));
 			}
 			else
 			{
@@ -888,7 +888,7 @@ namespace Microsoft.Maui.Controls
 					while (delayQueue.Count > 0)
 					{
 						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null && s.CanApply)
+						if (s != null && s.TryPrepareWrite())
 							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
 					}
 
@@ -1932,6 +1932,7 @@ namespace Microsoft.Maui.Controls
 		internal sealed class SetValueArgs
 		{
 			readonly int _animationVersion;
+			readonly bool _onlyIfNull;
 			public readonly SetValueFlags Attributes;
 			public readonly BindablePropertyContext Context;
 			public readonly bool CurrentlyApplying;
@@ -1939,10 +1940,32 @@ namespace Microsoft.Maui.Controls
 			public object Value { get; set; }
 			public readonly SetterSpecificity Specificity;
 
-			public bool CanApply => Specificity != SetterSpecificity.Animation ||
-				Context.StillHoldsAnimationFrame(_animationVersion);
+			public bool TryPrepareWrite()
+			{
+				if (Specificity == SetterSpecificity.Animation && !Context.StillHoldsAnimationFrame(_animationVersion))
+					return false;
+				if (!_onlyIfNull)
+					return true;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+				ref var values = ref Context.ObjectValues;
+				for (int i = values.Count - 1; i >= 0; i--)
+				{
+					if (values.GetSpecificityAt(i) != Specificity)
+						continue;
+					if (values.GetValueAt(i) is not null)
+						return false;
+					if (i == values.Count - 1)
+						return true;
+
+					// Normalize the hidden value without evicting a newer handler write.
+					values.SetValue(Specificity, Value);
+					return false;
+				}
+
+				return false;
+			}
+
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool onlyIfNull = false)
 			{
 				Property = property;
 				Context = context;
@@ -1950,6 +1973,7 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
+				_onlyIfNull = onlyIfNull;
 				if (specificity == SetterSpecificity.Animation)
 					_animationVersion = context.AnimationVersion;
 			}

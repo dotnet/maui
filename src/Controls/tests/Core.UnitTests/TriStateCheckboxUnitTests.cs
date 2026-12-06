@@ -51,6 +51,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void DisablingDuringPropertyChangingKeepsPendingCheckedValue(bool fromHandler)
+		{
+			var checkbox = new TriStateCheckbox { IsChecked = null };
+			var values = new List<bool?>();
+			int executions = 0;
+			checkbox.Command = new Command(() => executions++);
+			checkbox.CheckedChanged += (_, e) => values.Add(e.Value);
+			DisableThreeStateOnCheckedChanging(checkbox);
+
+			if (fromHandler)
+				((ITriStateCheckbox)checkbox).IsChecked = true;
+			else
+				checkbox.IsChecked = true;
+
+			Assert.False(checkbox.TriState);
+			Assert.True(checkbox.IsChecked);
+			Assert.Equal(new bool?[] { true }, values);
+			Assert.Equal(1, executions);
+			checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
+			Assert.False(checkbox.IsChecked);
+		}
+
+		[Fact]
+		public void DisablingFromCheckedChangedNormalizesPublishedNull()
+		{
+			var checkbox = new TriStateCheckbox();
+			var values = new List<bool?>();
+			checkbox.CheckedChanged += (_, e) =>
+			{
+				values.Add(e.Value);
+				if (e.Value is null)
+					checkbox.TriState = false;
+			};
+
+			checkbox.IsChecked = null;
+
+			Assert.False(checkbox.IsChecked);
+			Assert.Equal(new bool?[] { null, false }, values);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void DisablingDuringClearNotifiesOnceWithNormalizedValue(bool styled)
 		{
 			var checkbox = new TriStateCheckbox { IsChecked = styled ? true : null };
