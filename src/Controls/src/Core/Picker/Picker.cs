@@ -456,10 +456,10 @@ namespace Microsoft.Maui.Controls
 			 (!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false })) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 
-		// The incoming TwoWay item can update an input-only index on the current inline list.
+		// The incoming TwoWay item can update an input-only index on a fixed list.
 		bool CanApplyTwoWayItemBeforeIndex =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
-			ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			IsInputOnlySelectionBinding(SelectedIndexProperty);
 
