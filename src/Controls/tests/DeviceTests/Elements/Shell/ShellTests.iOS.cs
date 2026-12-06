@@ -1097,11 +1097,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task MoreTabAbsoluteRouteReusesMatchingModal(bool useShellHandler, bool extendModalStack)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task MoreTabAbsoluteRouteReusesMatchingModal(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1110,8 +1112,10 @@ namespace Microsoft.Maui.DeviceTests
 
 			const string route = "more-tab-retained-modal";
 			const string secondRoute = "more-tab-additional-modal";
+			const string detailRoute = "more-tab-modal-prefix";
 			Routing.RegisterRoute(route, typeof(MoreTabModalPage));
 			Routing.RegisterRoute(secondRoute, typeof(MoreTabModalPage));
+			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
 			try
 			{
 				var shell = await CreateShellAsync(AddMoreTabs);
@@ -1123,6 +1127,15 @@ namespace Microsoft.Maui.DeviceTests
 				async Task VerifyAsync()
 				{
 					await OnLoadedAsync(shell.CurrentPage);
+					MoreTabQueryPage? detail = null;
+					if (retainNonModalPrefix)
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}?id=old-detail", false).WaitAsync(TimeSpan.FromSeconds(5));
+						detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+						Assert.Equal("old-detail", detail.Id);
+						await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+
 					await shell.GoToAsync($"//MoreTabs/Tab1/{route}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var modal = Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
 					Assert.Equal("old", modal.Id);
@@ -1130,26 +1143,30 @@ namespace Microsoft.Maui.DeviceTests
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.Items[5];
 					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
-					var selection = new List<(string Id, int ModalCount)>();
+					var selection = new List<(string Id, int ModalCount, string? DetailId)>();
 					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selection.Add((modal.Id, moreTab.Navigation.ModalStack.Count));
+							selection.Add((modal.Id, moreTab.Navigation.ModalStack.Count, detail?.Id));
 					}
 					tabs.PropertyChanged += OnSelectionChanged;
 
 					try
 					{
-						var destination = $"//MoreTabs/Tab6/{route}";
+						var destination = retainNonModalPrefix ? $"//MoreTabs/Tab6/{detailRoute}/{route}" : $"//MoreTabs/Tab6/{route}";
 						destination += extendModalStack ? $"/{secondRoute}?{route}.id=new" : "?id=new";
+						if (retainNonModalPrefix)
+							destination += $"&{detailRoute}.id=new-detail";
 
 						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
 
 						Assert.Same(moreTab, shell.CurrentItem.CurrentItem);
-						Assert.Equal(("new", extendModalStack ? 2 : 1), Assert.Single(selection));
+						Assert.Equal(("new", extendModalStack ? 2 : 1, retainNonModalPrefix ? "new-detail" : null), Assert.Single(selection));
 						Assert.Equal(extendModalStack ? 2 : 1, shell.Navigation.ModalStack.Count);
 						Assert.Same(modal, shell.Navigation.ModalStack[0]);
 						Assert.Equal("Unsaved edit", modal.Title);
+						if (retainNonModalPrefix)
+							Assert.Same(detail, moreTab.Stack[1]);
 					}
 					finally
 					{
@@ -1161,6 +1178,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
+				Routing.UnRegisterRoute(detailRoute);
 				Routing.UnRegisterRoute(secondRoute);
 				Routing.UnRegisterRoute(route);
 			}

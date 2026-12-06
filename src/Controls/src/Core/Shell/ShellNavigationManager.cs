@@ -221,10 +221,10 @@ namespace Microsoft.Maui.Controls
 					? nextActiveSection.Stack
 					: BuildFlattenedNavigationStack(nextActiveSection.Stack, modalStack);
 				var routes = navigationRequest.Request.GlobalRoutes;
-				// Reusing or shortening a nonmodal stack, or extending a retained first modal,
-				// does not require a native More push.
-				if ((StackStartsWithGlobalRoutes(stack, routes) && (modalStack.Count == 0 || stack.Count == routes.Count + 1)) ||
-					(nextActiveSection.Stack.Count == 1 && modalStack.Count > 0 && Routing.GetRoute(modalStack[0]) == routes[0]))
+				// Once the first modal is retained, subsequent routes stay on the modal stack.
+				int nonModalCount = nextActiveSection.Stack.Count;
+				if ((StackStartsWithGlobalRoutes(stack, routes, routes.Count) && (modalStack.Count == 0 || stack.Count == routes.Count + 1)) ||
+					(modalStack.Count > 0 && routes.Count >= nonModalCount && StackStartsWithGlobalRoutes(stack, routes, nonModalCount)))
 				{
 					deferGlobalRouteUntilMoreTabIsSelected = false;
 				}
@@ -394,12 +394,12 @@ namespace Microsoft.Maui.Controls
 			return false;
 		}
 
-		static bool StackStartsWithGlobalRoutes(IReadOnlyList<Page> stack, List<string> globalRoutes)
+		static bool StackStartsWithGlobalRoutes(IReadOnlyList<Page> stack, List<string> globalRoutes, int routeCount)
 		{
-			if (stack.Count <= globalRoutes.Count)
+			if (stack.Count <= routeCount)
 				return false;
 
-			for (int i = 0; i < globalRoutes.Count; i++)
+			for (int i = 0; i < routeCount; i++)
 				if (Routing.GetRoute(stack[i + 1]) != globalRoutes[i])
 					return false;
 
