@@ -89,9 +89,20 @@ namespace Microsoft.Maui.Handlers
 		/// manages clamping as the button resizes.
 		/// Invoking a mapping returned by a custom <see cref="PropertyMapper.GetProperty"/> override
 		/// directly preserves native assignment behavior so the override can customize the radius.
-		/// Set the <c>Microsoft.Maui.ImageButton.KeepMappedGradientRadius</c> AppContext switch before creating
-		/// the button to keep a gradient's mapped radius when only the button's radius changes.
-		/// The gradient still clamps to fit its bounds.
+		/// <para>
+		/// Behavior change on iOS and Mac Catalyst: a later <see cref="IButtonStroke.CornerRadius"/>
+		/// mapping now updates a framework-managed gradient without rerunning the Background mapping,
+		/// even when both radii fit the bounds. For example, a Background append may conditionally set
+		/// the native gradient radius to 10 only when it differs from 10. Because the gradient already
+		/// has radius 10, that append writes nothing. Changing the requested radius to 3 then updates
+		/// the gradient to 3 instead of preserving 10.
+		/// </para>
+		/// <para>
+		/// The existing <c>Microsoft.Maui.ImageButton.KeepMappedGradientRadius</c> AppContext switch is
+		/// off by default. Enable it before constructing the ImageButton to preserve the
+		/// Background-mapped gradient radius when the Background mapping is not rerun. The gradient
+		/// still clamps to fit its bounds.
+		/// </para>
 		/// </remarks>
 		public static void MapCornerRadius(IImageButtonHandler handler, IButtonStroke buttonStroke)
 		{
