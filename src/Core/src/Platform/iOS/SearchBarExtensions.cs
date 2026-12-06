@@ -212,6 +212,8 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
+			var attachmentVersion = (uiSearchBar as MauiSearchBar)?.AttachmentVersion;
+
 			// We can't cache the cancel button reference because iOS drops it when it's not displayed
 			// and creates a brand new one when necessary, so we have to look for it each time.
 			// Exclude UIButton instances that are descendants of UITextField — those are the
@@ -250,35 +252,7 @@ namespace Microsoft.Maui.Platform
 				// cancel button instance — iOS 26 may recreate it during theme transitions.
 				if (OperatingSystem.IsIOSVersionAtLeast(26))
 				{
-					var weakSearchBar = new WeakReference<UISearchBar>(uiSearchBar);
-					var weakVirtualView = new WeakReference<ISearchBar>(searchBar);
-					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
-					{
-						if (!weakSearchBar.TryGetTarget(out var sb))
-						{
-							return;
-						}
-
-						if (!weakVirtualView.TryGetTarget(out var virtualSearchBar))
-						{
-							return;
-						}
-
-						// Re-evaluate the desired cancel button color; it may have been
-						// changed or cleared since this callback was queued.
-						var currentColor = virtualSearchBar.CancelButtonColor;
-						if (currentColor is null)
-						{
-							RemoveCancelButtonOverlay(sb);
-							return;
-						}
-
-						var currentButton = FindCancelButton(sb);
-						if (currentButton is not null)
-						{
-							ApplyCancelButtonOverlay(sb, currentButton, currentColor.ToPlatform());
-						}
-					});
+					ScheduleCancelButtonOverlay(new(uiSearchBar), new(searchBar), attachmentVersion, 0);
 				}
 			}
 			else if (OperatingSystem.IsIOSVersionAtLeast(26))
@@ -288,41 +262,37 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		// Schedules a deferred retry of ApplyCancelButtonOverlay on the main queue.
-		// Used when the cancel button is not ready for layout (detached or zero-frame).
-		static void ScheduleOverlayRetry(UISearchBar uiSearchBar, UIColor color, int retryCount)
+		static void ScheduleCancelButtonOverlay(WeakReference<UISearchBar> nativeView, WeakReference<ISearchBar> virtualView,
+			int? attachmentVersion, int retryCount)
 		{
-			var weakSB = new WeakReference<UISearchBar>(uiSearchBar);
 			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
 			{
-				if (!weakSB.TryGetTarget(out var sb) || !sb.ShowsCancelButton)
+				if (!nativeView.TryGetTarget(out var searchBar) ||
+					(searchBar as MauiSearchBar)?.AttachmentVersion != attachmentVersion ||
+					!searchBar.ShowsCancelButton ||
+					!virtualView.TryGetTarget(out var view))
 					return;
-				var btn = FindCancelButton(sb);
-				if (btn != null)
-					ApplyCancelButtonOverlay(sb, btn, color, retryCount + 1);
+
+				// The desired color may have changed since the update was queued.
+				if (view.CancelButtonColor is not { } color)
+					RemoveCancelButtonOverlay(searchBar);
+				else if (FindCancelButton(searchBar) is { } button &&
+					!TryApplyCancelButtonOverlay(searchBar, button, color.ToPlatform()) && retryCount < 2)
+					ScheduleCancelButtonOverlay(nativeView, virtualView, attachmentVersion, retryCount + 1);
 			});
 		}
 
-		static void ApplyCancelButtonOverlay(UISearchBar uiSearchBar, UIButton cancelButton, UIColor color, int retryCount = 0)
+		static bool TryApplyCancelButtonOverlay(UISearchBar uiSearchBar, UIButton cancelButton, UIColor color)
 		{
-			if (!uiSearchBar.ShowsCancelButton)
-				return;
-
 			var parentView = cancelButton.Superview;
 			if (parentView == null)
-			{
-				// Button was detached by UIKit (e.g. mid-transition during a theme change).
-				// Retry with a fresh lookup so we always work with the current button instance.
-				if (retryCount < 2)
-					ScheduleOverlayRetry(uiSearchBar, color, retryCount);
-				return;
-			}
+				return false;
 
 			// Find the UIImageView that UIButton uses to render the X icon.
 			// We need its frame to determine the rendered image size.
 			var iv = cancelButton.FindDescendantView<UIImageView>();
 			if (iv == null)
-				return;
+				return true;
 
 			// Convert the icon's frame from its local coordinate space to the parent view.
 			var iconFrameInParent = parentView.ConvertRectFromView(iv.Frame, iv.Superview);
@@ -331,9 +301,7 @@ namespace Microsoft.Maui.Platform
 				// The cancel button hasn't been laid out yet (e.g. on initial load when
 				// CancelButtonColor is set via AppThemeBinding before the view appears).
 				// Retry after the next layout pass (up to two times) so we get a valid frame.
-				if (retryCount < 2)
-					ScheduleOverlayRetry(uiSearchBar, color, retryCount);
-				return;
+				return false;
 			}
 
 			var imageSize = iconFrameInParent.Size;
@@ -345,7 +313,7 @@ namespace Microsoft.Maui.Platform
 					state.Icon.Handle == iv.Handle &&
 					state.Size == imageSize && state.Color.Equals(color))
 				{
-					return;
+					return true;
 				}
 
 				existingOverlay.RemoveFromSuperview();
@@ -355,7 +323,7 @@ namespace Microsoft.Maui.Platform
 			// AlwaysOriginal prevents UIKit from re-tinting the baked image.
 			var xmarkImage = UIImage.GetSystemImage("xmark");
 			if (xmarkImage == null)
-				return;
+				return true;
 
 			var renderer = new UIGraphicsImageRenderer(imageSize, new UIGraphicsImageRendererFormat
 			{
@@ -398,6 +366,7 @@ namespace Microsoft.Maui.Platform
 				overlay.WidthAnchor.ConstraintEqualTo(imageSize.Width),
 				overlay.HeightAnchor.ConstraintEqualTo(imageSize.Height),
 			});
+			return true;
 		}
 
 		static void RemoveCancelButtonOverlay(UISearchBar uiSearchBar)

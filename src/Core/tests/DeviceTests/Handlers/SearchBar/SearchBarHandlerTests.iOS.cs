@@ -1044,6 +1044,97 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RestoringNativeCancelVisibilityDoesNotReviveQueuedOverlay(bool retry) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				if (!OperatingSystem.IsIOSVersionAtLeast(26))
+					return;
+
+				using var native = new MauiSearchBar(new CGRect(0, 0, 320, 56)) { Text = "search", ShowsCancelButton = true };
+				var searchBar = new SearchBarVisibilityStub { Text = "search", IsFocused = true };
+				var handler = new SearchBarHandler();
+				await native.AttachAndRun(async () =>
+				{
+					Assert.True(native.GetSearchTextField().BecomeFirstResponder());
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => native;
+						InitializeViewHandler(searchBar, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					try
+					{
+						native.LayoutIfNeeded();
+						Assert.True(native.ShowsCancelButton);
+						var iconFrame = new CGRect(0, 0, 16, 16);
+						using var button = new UIButton(new CGRect(0, 0, 24, 24));
+						using var icon = new UIImageView(retry ? CGRect.Empty : iconFrame);
+						button.AddSubview(icon);
+						native.InsertSubview(button, 0);
+						try
+						{
+							Assert.Same(button, native.FindDescendantView<UIButton>(candidate => candidate.FindParent(view => view is UITextField) is null));
+							Assert.Same(icon, button.FindDescendantView<UIImageView>());
+							searchBar.CancelButtonColor = Colors.Red;
+							handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
+							if (retry)
+							{
+								// Run teardown after the first dispatch schedules its zero-frame retry, but before the retry runs.
+								var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+								CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+								{
+									try
+									{
+										DisconnectAndLayOutIcon();
+										disconnected.SetResult();
+									}
+									catch (Exception ex)
+									{
+										disconnected.SetException(ex);
+									}
+								});
+								await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+							}
+							else
+							{
+								DisconnectAndLayOutIcon();
+							}
+
+							await DrainSearchBarMainQueue();
+							Assert.Null(native.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+						}
+						finally
+						{
+							button.RemoveFromSuperview();
+						}
+
+						void DisconnectAndLayOutIcon()
+						{
+							Assert.Null(native.ViewWithTag(SearchBarExtensions.CancelButtonColorOverlayTag));
+							searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+							handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+							Assert.False(native.ShowsCancelButton);
+							((IElementHandler)handler).DisconnectHandler();
+							Assert.True(native.ShowsCancelButton);
+							Assert.Same(native, button.Superview);
+							icon.Frame = iconFrame;
+						}
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				});
+			});
+
 		[Fact]
 		public async Task HidingCancelButtonSuppressesQueuedColorOverlay()
 		{
