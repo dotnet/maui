@@ -285,7 +285,6 @@ namespace Microsoft.Maui.Controls
 		BindingBase _reattachedItemBinding;
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
-		bool _itemsSourceReappliedUnchanged;
 		bool _manualIndexAfterBindingRequest;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately, BindingBase DeferredWriteBinding)? _indexRequest;
@@ -317,12 +316,6 @@ namespace Microsoft.Maui.Controls
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
-			if (property == ItemsSourceProperty)
-			{
-				_itemsSourceReappliedUnchanged = (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
-					GetContext(property)?.Bindings.GetSpecificity() == specificity && ReferenceEquals(value, ItemsSource);
-			}
-
 			if (property == SelectedItemProperty && (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
 				GetContext(property)?.Bindings.GetSpecificity() == specificity)
 			{
@@ -423,8 +416,7 @@ namespace Microsoft.Maui.Controls
 
 		bool CanApplyInputOnlySelectionInOrder =>
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
-			 (_itemsSourceReappliedUnchanged && !_itemsChangedWhileApplyingBindingContext &&
-			  _indexRequest is not { AppliedImmediately: false })) &&
+			 (!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false })) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
@@ -799,7 +791,6 @@ namespace Microsoft.Maui.Controls
 			_reattachedItemBinding = null;
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
-			_itemsSourceReappliedUnchanged = false;
 			_manualIndexAfterBindingRequest = false;
 			_indexRequest = null;
 
