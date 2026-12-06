@@ -13,6 +13,34 @@ namespace Microsoft.Maui.DeviceTests
 {
     public partial class SliderTests
     {
+        [Theory]
+        [InlineData(true, 15)]
+        [InlineData(false, -15)]
+        public Task RepeatedRangeMappingDoesNotCoercePendingSliderValue(bool updateMaximum, int value) =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var slider = new BatchingSlider { Maximum = 10, Value = 1 };
+                var nativeSlider = CreateHandler<SliderHandler>(slider).PlatformView;
+
+                slider.BatchBegin();
+                if (updateMaximum)
+                    slider.Maximum = 20;
+                else
+                    slider.Minimum = -20;
+                slider.Value = value;
+                if (updateMaximum)
+                    slider.Maximum = 30;
+                else
+                    slider.Minimum = -30;
+                Assert.Equal(1f, nativeSlider.Value);
+                slider.BatchCommit();
+
+                Assert.Equal(updateMaximum ? 30f : 10f, nativeSlider.MaxValue);
+                Assert.Equal(updateMaximum ? 0f : -30f, nativeSlider.MinValue);
+                Assert.Equal((float)value, nativeSlider.Value);
+                Assert.Equal((double)value, slider.Value);
+            });
+
         [Fact("Slider Does Not Leak")]
         public async Task DoesNotLeak()
         {

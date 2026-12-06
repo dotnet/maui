@@ -88,7 +88,37 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapValue(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateValue(slider);
+			if (handler.PlatformView is not UISlider platformView)
+				return;
+
+			const string minimum = nameof(ISlider.Minimum);
+			const string maximum = nameof(ISlider.Maximum);
+			if (handler is SliderHandler sliderHandler &&
+				(sliderHandler.HasPendingPropertyUpdateDuringMapping(minimum) ||
+				 sliderHandler.HasPendingPropertyUpdateDuringMapping(maximum)))
+			{
+				// Apply the range before UISlider can clamp the new value to the old bounds.
+				if ((float)slider.Minimum > platformView.MaxValue)
+				{
+					sliderHandler.ApplyPendingPropertyUpdateDuringMapping(maximum);
+					if (!IsAttached())
+						return;
+				}
+
+				sliderHandler.ApplyPendingPropertyUpdateDuringMapping(minimum);
+				if (!IsAttached())
+					return;
+
+				sliderHandler.ApplyPendingPropertyUpdateDuringMapping(maximum);
+				if (!IsAttached())
+					return;
+
+				bool IsAttached() =>
+					ReferenceEquals(sliderHandler.PlatformViewWithoutUpdateBarrier, platformView) &&
+					ReferenceEquals(((IElementHandler)handler).VirtualView, slider);
+			}
+
+			platformView.UpdateValue(slider);
 		}
 
 		public static void MapMinimumTrackColor(ISliderHandler handler, ISlider slider)

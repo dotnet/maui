@@ -16,6 +16,15 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Slider)]
 	public partial class SliderTests : ControlsHandlerTestBase
 	{
+#if WINDOWS || IOS || MACCATALYST
+		sealed class BatchingSlider : Slider, IPropertyUpdateBatchingElement
+		{
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+		}
+#endif
+
 		void SetupBuilder()
 		{
 			EnsureHandlerCreated(builder =>

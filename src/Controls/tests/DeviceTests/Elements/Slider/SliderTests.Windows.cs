@@ -7,13 +7,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SliderTests
 	{
-		sealed class BatchingSlider : Slider, IPropertyUpdateBatchingElement
-		{
-			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
-			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
-			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
-		}
-
 		[Fact]
 		public Task RepeatedRangeMappingDoesNotCoercePendingSliderValue()
 		{
