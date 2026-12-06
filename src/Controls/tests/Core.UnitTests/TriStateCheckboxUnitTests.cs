@@ -492,5 +492,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			checkbox.IsChecked = false;
 			Assert.Equal(NormalStateName, group.CurrentState.Name);
 		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(null)]
+		public void CheckedBindingDoesNotCreateVisualStateGroups(bool? state)
+		{
+			var checkbox = new TriStateCheckbox { BindingContext = new StateHolder { State = state } };
+			checkbox.SetBinding(TriStateCheckbox.IsCheckedProperty, nameof(StateHolder.State));
+
+			Assert.Equal(state, checkbox.IsChecked);
+			Assert.Null(checkbox.GetContext(VisualStateManager.VisualStateGroupsProperty));
+		}
 	}
 }

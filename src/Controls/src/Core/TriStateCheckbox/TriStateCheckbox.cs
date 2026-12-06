@@ -187,6 +187,11 @@ namespace Microsoft.Maui.Controls
 
 		protected internal override void ChangeVisualState()
 		{
+			if (!this.HasVisualStateGroups())
+			{
+				return;
+			}
+
 			if (IsEnabled && IsChecked == true)
 			{
 				GoToCommonStateOrNormal(IsCheckedVisualState);
