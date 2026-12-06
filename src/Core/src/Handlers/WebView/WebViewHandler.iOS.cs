@@ -29,7 +29,11 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (PlatformView is MauiWKWebView view)
 				view.DisconnectRequestLoads();
-			RequestHeaders.OnCommitted(null, null);
+			RequestHeaders.Clear();
+			_lastCleanedUrl = null;
+			_headerRetryUrl = null;
+			_headerRetryInterruptPending = false;
+			_loadedCookies.Clear();
 			base.OnDisconnecting();
 		}
 
