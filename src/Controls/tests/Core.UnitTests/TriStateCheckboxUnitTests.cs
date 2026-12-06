@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using Microsoft.Maui.Controls.Animations;
 using Microsoft.Maui.Controls.Core.UnitTests.Animations;
@@ -493,6 +494,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(NormalStateName, group.CurrentState.Name);
 		}
 
+		[Fact]
+		public void CheckedAndMixedVisualStateLookupDoesNotAllocate()
+		{
+			var groups = CreateTestStateGroups();
+			groups[0].States.Add(new VisualState { Name = TriStateCheckbox.IsCheckedVisualState });
+			groups[0].States.Add(new VisualState { Name = TriStateCheckbox.IsIndeterminateVisualState });
+
+			Assert.True(TriStateCheckbox.IsVisualStateAvailable(groups, TriStateCheckbox.IsCheckedVisualState));
+			Assert.True(TriStateCheckbox.IsVisualStateAvailable(groups, TriStateCheckbox.IsIndeterminateVisualState));
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+			{
+				TriStateCheckbox.IsVisualStateAvailable(groups, TriStateCheckbox.IsCheckedVisualState);
+				TriStateCheckbox.IsVisualStateAvailable(groups, TriStateCheckbox.IsIndeterminateVisualState);
+			}
+
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(null)]
@@ -504,5 +525,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(state, checkbox.IsChecked);
 			Assert.Null(checkbox.GetContext(VisualStateManager.VisualStateGroupsProperty));
 		}
+
 	}
 }

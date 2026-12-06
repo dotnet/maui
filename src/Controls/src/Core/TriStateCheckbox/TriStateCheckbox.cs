@@ -208,28 +208,39 @@ namespace Microsoft.Maui.Controls
 
 		void GoToCommonStateOrNormal(string stateName)
 		{
-			bool isStateAvailable = false;
 			var visualStates = VisualStateManager.GetVisualStateGroups(this);
-			foreach (var group in visualStates)
+			VisualStateManager.GoToState(this, IsVisualStateAvailable(visualStates, stateName)
+				? stateName
+				: VisualStateManager.CommonStates.Normal);
+		}
+
+		internal static bool IsVisualStateAvailable(VisualStateGroupList visualStates, string stateName)
+		{
+			var groups = visualStates.Groups;
+			if (groups is null)
+				return false;
+
+			for (int groupIndex = 0; groupIndex < groups.Count; groupIndex++)
 			{
+				var group = groups[groupIndex];
 				if (group.Name is not "CommonStates")
 				{
 					continue;
 				}
 
-				foreach (var state in group.States)
+				for (int stateIndex = 0; stateIndex < group.StateList.Count; stateIndex++)
 				{
+					var state = group.StateList[stateIndex];
 					if (state.Name == stateName)
 					{
-						isStateAvailable = true;
-						break;
+						return true;
 					}
 				}
 
-				break;
+				return false;
 			}
 
-			VisualStateManager.GoToState(this, isStateAvailable ? stateName : VisualStateManager.CommonStates.Normal);
+			return false;
 		}
 
 		protected override bool IsEnabledCore =>
