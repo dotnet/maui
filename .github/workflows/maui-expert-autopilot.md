@@ -324,11 +324,11 @@ on:
               '</details>',
             ].join('\n'));
           }
-          // Review and test on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          // Review, test and fix failing tests on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
-          if (['review', 'tests'].includes(stage) && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
+          if ((['review', 'tests'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
               (pr.head.repo?.full_name === pr.base.repo.full_name || pr.maintainer_can_modify)) {
             const behind = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${head}` }).catch(() => null))?.data.behind_by;
             for (const m of behind > 0 ? ['REBASE', 'MERGE'] : []) {
