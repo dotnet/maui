@@ -87,6 +87,36 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("old", nativeEditor.Text);
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task FocusGainStopsWhenPendingMappingDisconnectsEditor(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor
+				{
+					TestMapper = new()
+					{
+						[nameof(Editor.Opacity)] = (handler, view) =>
+						{
+							if (view.Opacity == 0.5)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var nativeEditor = GetPlatformControl(editor, material3);
+				var listener = Assert.IsAssignableFrom<global::Android.Views.View.IOnFocusChangeListener>(nativeEditor.OnFocusChangeListener);
+				Assert.False(editor.IsFocused);
+
+				editor.BatchBegin();
+				editor.Opacity = 0.5;
+				Assert.NotNull(editor.Handler);
+				listener.OnFocusChange(nativeEditor, true);
+				Assert.Null(editor.Handler);
+				editor.BatchCommit();
+				Assert.False(editor.IsFocused);
+			});
+
 		AppCompatEditText GetPlatformControl(Editor editor, bool material3) =>
 			material3
 				? CreateHandler<EditorHandler2>(editor).PlatformView

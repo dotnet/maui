@@ -195,17 +195,19 @@ namespace Microsoft.Maui.Handlers
 
 		void OnEditorAction(object? sender, EditorActionEventArgs e)
 		{
-			var returnType = VirtualView?.ReturnType;
+			IElementHandler handler = this;
 
 			// Inside of the android implementations that map events to listeners, the default return value for "Handled" is always true
 			// This means, just by subscribing to EditorAction/KeyPressed/etc.. you change the behavior of the control
 			// So, we are setting handled to false here in order to maintain default behavior
 			bool handled = false;
-			if (returnType != null)
+			if (sender is MauiAppCompatEditText editText && handler.VirtualView is IEntry entry &&
+				ReferenceEquals(PlatformViewWithoutUpdateBarrier, editText) &&
+				ReferenceEquals(handler.PlatformView, editText) && ReferenceEquals(handler.VirtualView, entry))
 			{
 				var actionId = e.ActionId;
 				var evt = e.Event;
-				ImeAction currentInputImeFlag = PlatformView.ImeOptions;
+				ImeAction currentInputImeFlag = editText.ImeOptions;
 
 				// On API 34 it looks like they fixed the issue where the actionId is ImeAction.ImeNull when using a keyboard
 				// so I'm just setting the actionId here to the current ImeOptions so the logic can all be simplified
@@ -221,12 +223,12 @@ namespace Microsoft.Maui.Handlers
 				}
 				else if (evt?.KeyCode == Keycode.Enter && evt?.Action == KeyEventActions.Up)
 				{
-					VirtualView?.Completed();
+					entry.Completed();
 				}
 				// InputPaneView Path
 				else if (evt?.KeyCode is null && (actionId == ImeAction.Done || actionId == currentInputImeFlag))
 				{
-					VirtualView?.Completed();
+					entry.Completed();
 					// In case of Search, Go, Send the EditorAction will be invoked for KeyEventActions which will cause Completed to inovke twice
 					//So for these setting handled to true
 					if (actionId == ImeAction.Search ||

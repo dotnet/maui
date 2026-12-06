@@ -22,6 +22,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task Material3FocusLossStopsWhenPendingMappingDisconnectsSearchBar()
+		{
+			var searchBar = new BatchingSearchBar
+			{
+				TestMapper = new()
+				{
+					[nameof(SearchBar.Opacity)] = (handler, view) =>
+					{
+						if (view.Opacity == 0.5)
+							handler.DisconnectHandler();
+					}
+				}
+			};
+
+			return AttachAndRun<SearchBarHandler2>(searchBar, async handler =>
+			{
+				var nativeEditor = Assert.IsAssignableFrom<EditText>(handler.PlatformView.EditText);
+				nativeEditor.RequestFocus();
+				await nativeEditor.WaitForFocused();
+				Assert.True(searchBar.IsFocused);
+
+				searchBar.BatchBegin();
+				searchBar.Opacity = 0.5;
+				Assert.Same(handler, searchBar.Handler);
+				nativeEditor.ClearFocus();
+				Assert.Null(searchBar.Handler);
+				searchBar.BatchCommit();
+			});
+		}
+
+		[Fact]
 		public Task Material3SelectionCallbackStopsWhenPendingMappingDisconnectsSearchBar() =>
 			InvokeOnMainThreadAsync(() =>
 			{

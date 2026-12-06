@@ -187,17 +187,22 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	void OnFocusChange(object? sender, FocusChangeEventArgs e)
 	{
+		IElementHandler handler = this;
+		if (sender is not MauiMaterialEditText editText || handler.VirtualView is not IEditor editor ||
+			!ReferenceEquals(PlatformViewWithoutUpdateBarrier, editText) ||
+			(e.HasFocus && (!ReferenceEquals(handler.PlatformView, editText) || !ReferenceEquals(handler.VirtualView, editor))))
+			return;
+
 		// Synced before Completed, as handlers and listeners expect
-		VirtualView?.IsFocused = e.HasFocus;
+		editor.IsFocused = e.HasFocus;
+
+		if (!ReferenceEquals(handler.VirtualView, editor) || !ReferenceEquals(PlatformViewWithoutUpdateBarrier, editText))
+			return;
 
 		if (!e.HasFocus)
-		{
-			VirtualView?.Completed();
-		}
-		else if (VirtualView is not null)
-		{
-			PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
-		}
+			editor.Completed();
+		else if (ReferenceEquals(handler.PlatformView, editText) && ReferenceEquals(handler.VirtualView, editor))
+			editText.HideSoftInputIfReadOnly(editor, true);
 	}
 
 	void OnSelectionChanged(object? sender, EventArgs e)

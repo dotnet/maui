@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Threading.Tasks;
+using Android.Views.InputMethods;
 using AndroidX.AppCompat.Widget;
 using Google.Android.Material.TextField;
 using Microsoft.Maui.Controls;
@@ -110,6 +111,36 @@ namespace Microsoft.Maui.DeviceTests
 				entry.BatchCommit();
 			}
 		}
+
+		[Fact]
+		public Task EditorActionStopsWhenPendingMappingDisconnectsLegacyEntry() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry
+				{
+					ReturnType = ReturnType.Done,
+					TestMapper = new()
+					{
+						[nameof(Entry.Opacity)] = (handler, view) =>
+						{
+							if (view.Opacity == 0.5)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = handler.PlatformView;
+				var completed = false;
+				entry.Completed += (_, _) => completed = true;
+
+				entry.BatchBegin();
+				entry.Opacity = 0.5;
+				Assert.Same(handler, entry.Handler);
+				nativeEntry.OnEditorAction(ImeAction.Done);
+				Assert.Null(entry.Handler);
+				entry.BatchCommit();
+				Assert.False(completed);
+			});
 
 		[Theory]
 		[InlineData(false, "old", 3, 12, "abcdef")]
