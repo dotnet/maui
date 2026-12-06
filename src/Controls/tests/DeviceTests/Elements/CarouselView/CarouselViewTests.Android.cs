@@ -403,6 +403,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("position-after-current-item", false)]
 		[InlineData("current-item", false)]
 		[InlineData("newer-current-item", false)]
 		[InlineData("scroll-to-item", false)]
@@ -418,7 +419,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = loop,
-				ItemsUpdatingScrollMode = request is "current-item" or "newer-current-item"
+				ItemsUpdatingScrollMode = request is "current-item" or "newer-current-item" or "position-after-current-item"
 					? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -429,6 +430,10 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				ScrollRecordingLayoutManager layout = null;
+				if (request == "position-after-current-item")
+					recycler.SetLayoutManager(layout = new ScrollRecordingLayoutManager(recycler.Context));
+
 				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
 				if (!loop)
@@ -459,11 +464,21 @@ namespace Microsoft.Maui.DeviceTests
 						carousel.Position = 3;
 						carousel.ScrollTo("missing", animate: false);
 						break;
+					case "position-after-current-item":
+						carousel.CurrentItem = "D";
+						carousel.Position = 1;
+						expected = "B";
+						break;
 				}
 
 				var position = items.IndexOf(expected);
 				await AssertEventually(() => carousel.Position == position && Equals(carousel.CurrentItem, expected) &&
 					GetPlatformPosition(handler) % items.Count == position);
+				if (layout != null)
+				{
+					Assert.Contains(1, layout.Targets);
+					Assert.DoesNotContain(3, layout.Targets);
+				}
 			});
 		}
 
