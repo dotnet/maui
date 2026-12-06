@@ -509,8 +509,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				double height = viewToMeasure.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
+				// An explicit, unbound height constrains the root even when descendants have bindings.
 				if (!isTemplate || height > 0 ||
-					(viewToMeasure is VisualElement { HeightRequest: 0 } element && !element.GetIsBound(VisualElement.HeightRequestProperty)))
+					(viewToMeasure is VisualElement { HeightRequest: 0 } fixedHeight && !fixedHeight.GetIsBound(VisualElement.HeightRequestProperty)) ||
+					(viewToMeasure is Element element && !HasBindingsInSubtree(element)))
 				{
 					return height;
 				}
@@ -527,6 +529,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return isTemplate ? double.NaN : 0;
+		}
+
+		static bool HasBindingsInSubtree(Element element)
+		{
+			if (element.HasBindings())
+				return true;
+
+			var children = element.LogicalChildrenInternal;
+			for (int i = 0; i < children.Count; i++)
+			{
+				if (HasBindingsInSubtree(children[i]))
+					return true;
+			}
+
+			return false;
 		}
 
 		sealed class SideItemContentView(Context context) : ItemContentView(context)

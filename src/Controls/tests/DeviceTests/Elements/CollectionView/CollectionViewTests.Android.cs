@@ -408,18 +408,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task VerticalEmptyViewFitsBetweenBoundHeaderAndFooter(bool gridLayout, bool useSelector)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		public async Task VerticalEmptyViewFitsBetweenBoundHeaderAndFooter(bool gridLayout, bool useSelector, bool bindChild)
 		{
 			SetupBuilder();
 
 			var template = new DataTemplate(() =>
 			{
 				var view = new Grid();
-				view.SetBinding(VisualElement.HeightRequestProperty, ".");
+				var target = view;
+				if (bindChild)
+				{
+					target = new Grid();
+					view.Add(target);
+				}
+				target.SetBinding(VisualElement.HeightRequestProperty, ".");
 				return view;
 			});
 			DataTemplate sideTemplate = useSelector ? new EmptyViewSideTemplateSelector(template) : template;
@@ -489,9 +496,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(null)]
 		[InlineData(0)]
 		[InlineData(48)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double footerHeight)
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -505,17 +513,17 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
-				FooterTemplate = new DataTemplate(() => new Grid { HeightRequest = footerHeight }),
+				FooterTemplate = new DataTemplate(() => footerHeight is double height ? new Grid { HeightRequest = height } : new Grid()),
 				EmptyView = empty
 			};
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
 				var recyclerView = handler.PlatformView;
-				var footerPixels = recyclerView.Context.ToPixels(footerHeight);
+				var footerPixels = recyclerView.Context.ToPixels(footerHeight.GetValueOrDefault());
 				await AssertEventually(() => allocatedHeights.Count > 0 &&
 					recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height > 0 &&
-					(footerHeight == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
+					(footerHeight.GetValueOrDefault() == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
 			});

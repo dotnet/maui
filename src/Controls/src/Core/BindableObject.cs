@@ -517,6 +517,17 @@ namespace Microsoft.Maui.Controls
 			return bpcontext != null && bpcontext.Bindings.Count > 0;
 		}
 
+		internal bool HasBindings()
+		{
+			foreach (var context in _properties.Values)
+			{
+				if (context.Bindings.Count > 0)
+					return true;
+			}
+
+			return false;
+		}
+
 		/// <summary>
 		/// Forces the binding for the specified property to apply immediately.
 		/// This is used when one property depends on another and needs the dependent
