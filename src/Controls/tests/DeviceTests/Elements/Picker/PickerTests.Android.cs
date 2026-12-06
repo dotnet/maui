@@ -3,16 +3,93 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Android.Widget;
+using Android.Content;
+using Android.Views;
+using AndroidX.AppCompat.Widget;
+using AndroidX.Core.View;
+using AndroidX.Core.View.Accessibility;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AndroidClearButtonManagerIsCreatedOnlyAfterOptIn(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				PickerClearButtonManager GetManager() => handler.PlatformView switch
+				{
+					MauiPicker legacy => legacy.ClearButtonManager,
+					MauiMaterialPickerTextInputLayout materialView => materialView.Picker.ClearButtonManager,
+					_ => throw new InvalidOperationException("Unexpected Picker platform view.")
+				};
+
+				Assert.Null(GetManager());
+				picker.IsClearButtonVisible = true;
+				Assert.NotNull(GetManager());
+				picker.IsClearButtonVisible = false;
+				Assert.Null(GetManager());
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Fact]
+		public Task MaterialPickerEnabledMappingUsesConfiguredParent()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Picker, PickerHandler2>()));
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			return CreateHandlerAndAddToWindow<PickerHandler2>(picker, handler =>
+			{
+				var mapper = PickerHandler2.Mapper;
+				var oldChain = mapper.Chained;
+				var parent = new PropertyMapper<IView, PickerHandler2>(ViewHandler.ViewMapper)
+				{
+					[nameof(IView.IsEnabled)] = (h, v) =>
+					{
+						ViewHandler.ViewMapper.UpdateProperty(h, v, nameof(IView.IsEnabled));
+						h.PlatformView.Alpha = v.IsEnabled ? 1f : 0.5f;
+					},
+				};
+				try
+				{
+					mapper.Chained = [parent];
+					picker.IsEnabled = false;
+					Assert.Equal(0.5f, handler.PlatformView.Alpha);
+
+					var platformPicker = handler.PlatformView.Picker;
+					var context = platformPicker.Context!;
+					var label = context.GetString(context.Resources!.GetIdentifier("maui_picker_clear_selection", "string", context.PackageName));
+					picker.IsClearButtonVisible = true;
+					using var disabledInfo = AccessibilityNodeInfoCompat.Wrap(platformPicker.CreateAccessibilityNodeInfo());
+					Assert.DoesNotContain(disabledInfo.ActionList, action => action.Label?.ToString() == label);
+					picker.IsEnabled = true;
+					Assert.Equal(1f, handler.PlatformView.Alpha);
+					using var enabledInfo = AccessibilityNodeInfoCompat.Wrap(platformPicker.CreateAccessibilityNodeInfo());
+					Assert.Contains(enabledInfo.ActionList, action => action.Label?.ToString() == label);
+				}
+				finally
+				{
+					mapper.Chained = oldChain;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
@@ -129,6 +206,279 @@ namespace Microsoft.Maui.DeviceTests
 				handler.DisconnectHandler();
 			}
 		});
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ClearButtonClearsWithoutOpeningPicker(bool material, bool rtl)
+		{
+			var picker = new Picker
+			{
+				Items = { "One", "Two" },
+				SelectedIndex = 1,
+				IsClearButtonVisible = true
+			};
+
+			if (material)
+			{
+				_ = await CreateHandlerAsync<PickerHandler2>(picker);
+				await CreateHandlerAndAddToWindow<PickerHandler2>(picker,
+					handler => AssertClearButton(picker, handler.PlatformView.Picker, rtl));
+			}
+			else
+			{
+				_ = await CreateHandlerAsync<PickerHandler>(picker);
+				await CreateHandlerAndAddToWindow<PickerHandler>(picker,
+					handler => AssertClearButton(picker, handler.PlatformView, rtl));
+			}
+		}
+
+		static async Task AssertClearButton(Picker picker, AppCompatEditText platformPicker, bool rtl)
+		{
+			platformPicker.LayoutDirection = rtl ? LayoutDirection.Rtl : LayoutDirection.Ltr;
+			platformPicker.Layout(0, 0, 400, 100);
+			Assert.NotNull(platformPicker.GetCompoundDrawablesRelative()[2]);
+			var x = rtl ? 1 : platformPicker.Width - 1;
+			// Add after attachment to exercise the listener order from the regression.
+			picker.GestureRecognizers.Add(new PointerGestureRecognizer());
+			var opened = 0;
+			picker.Opened += (_, _) => opened++;
+			long downTime = 0;
+
+			SendTouch(MotionEventActions.Down, x);
+			SendTouch(MotionEventActions.Cancel, x);
+			Assert.Equal(1, picker.SelectedIndex);
+			SendTouch(MotionEventActions.Down, x);
+			// Leave the native view and return before UP: neither a clear nor a click
+			// should be produced, even though DOWN and UP have identical coordinates.
+			SendTouch(MotionEventActions.Move, x, -platformPicker.Height);
+			SendTouch(MotionEventActions.Up, x);
+			Assert.Equal(1, picker.SelectedIndex);
+
+			SendTap(x);
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.False(picker.IsOpen);
+			Assert.Null(platformPicker.GetCompoundDrawablesRelative()[2]);
+
+			picker.SelectedIndex = 0;
+			Assert.NotNull(platformPicker.GetCompoundDrawablesRelative()[2]);
+			try
+			{
+				SendTap(platformPicker.Width / 2);
+				await AssertHelpers.AssertEventually(() => picker.IsOpen);
+				Assert.Equal(1, opened);
+				Assert.Equal(0, picker.SelectedIndex);
+				picker.IsOpen = false;
+				await AssertHelpers.AssertEventually(() => !picker.IsOpen);
+
+				picker.GestureRecognizers.Clear();
+				picker.IsClearButtonVisible = false;
+				Assert.Null(platformPicker.GetCompoundDrawablesRelative()[2]);
+				SendTap(platformPicker.Width / 2);
+				await AssertHelpers.AssertEventually(() => picker.IsOpen);
+				Assert.Equal(2, opened);
+				Assert.Equal(0, picker.SelectedIndex);
+			}
+			finally
+			{
+				picker.IsOpen = false;
+			}
+
+			void SendTap(float touchX)
+			{
+				SendTouch(MotionEventActions.Down, touchX);
+				SendTouch(MotionEventActions.Up, touchX);
+			}
+
+			void SendTouch(MotionEventActions action, float touchX, float touchY = 50)
+			{
+				var now = global::Android.OS.SystemClock.UptimeMillis();
+				if (action == MotionEventActions.Down)
+					downTime = now;
+				using var motion = MotionEvent.Obtain(downTime, now, action, touchX, touchY, 0);
+				platformPicker.DispatchTouchEvent(motion);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AndroidClearButtonDoesNotRetintOnSelectionOnlyChange(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0, IsClearButtonVisible = true };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var field = handler is PickerHandler2 materialHandler
+					? (AppCompatEditText)materialHandler.PlatformView.Picker
+					: ((PickerHandler)handler).PlatformView;
+				var drawable = field.GetCompoundDrawablesRelative()[2];
+				Assert.NotNull(drawable);
+				using var filter = new global::Android.Graphics.PorterDuffColorFilter(
+					global::Android.Graphics.Color.Magenta, global::Android.Graphics.PorterDuff.Mode.SrcIn);
+				drawable.SetColorFilter(filter);
+				Assert.Same(filter, drawable.ColorFilter);
+
+				picker.SelectedIndex = 1;
+
+				Assert.Equal("Two", field.Text);
+				Assert.Same(filter, drawable.ColorFilter);
+
+				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+				Assert.NotSame(filter, drawable.ColorFilter);
+
+				drawable.SetColorFilter(filter);
+				handler.UpdateValue(nameof(IPicker.TextColor));
+				Assert.NotSame(filter, drawable.ColorFilter);
+
+				drawable.SetColorFilter(filter);
+				picker.TextColor = Colors.Red;
+				Assert.NotSame(filter, drawable.ColorFilter);
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearButtonIsExposedAsAccessibilityAction(bool material)
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 1, IsClearButtonVisible = true };
+			if (material)
+			{
+				await CreateHandlerAndAddToWindow<PickerHandler2>(picker,
+					handler => VerifyAction(picker, handler.PlatformView.Picker));
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<PickerHandler>(picker,
+					handler => VerifyAction(picker, handler.PlatformView));
+			}
+
+			static Task VerifyAction(Picker picker, AppCompatEditText platformPicker)
+			{
+				var context = platformPicker.Context!;
+				var label = context.GetString(context.Resources!.GetIdentifier("maui_picker_clear_selection", "string", context.PackageName));
+				var actionId = FindClearAction(platformPicker, label);
+				Assert.NotEqual(AView.NoId, actionId);
+				Assert.True(PerformAction(platformPicker, actionId));
+				Assert.Equal(-1, picker.SelectedIndex);
+				Assert.Null(picker.SelectedItem);
+				Assert.False(picker.IsOpen);
+				Assert.Equal(AView.NoId, FindClearAction(platformPicker, label));
+
+				picker.SelectedIndex = 0;
+				actionId = FindClearAction(platformPicker, label);
+				Assert.NotEqual(AView.NoId, actionId);
+				picker.IsEnabled = false;
+				Assert.Equal(AView.NoId, FindClearAction(platformPicker, label));
+				Assert.False(PerformAction(platformPicker, actionId));
+				picker.IsEnabled = true;
+				picker.IsClearButtonVisible = false;
+				Assert.Equal(AView.NoId, FindClearAction(platformPicker, label));
+				Assert.Equal(0, picker.SelectedIndex);
+				return Task.CompletedTask;
+			}
+
+			static bool PerformAction(AppCompatEditText platformPicker, int actionId) =>
+#pragma warning disable CS0618 // Invoke the advertised action through the native accessibility delegate bridge.
+				ViewCompat.PerformAccessibilityAction(platformPicker, actionId, null);
+#pragma warning restore CS0618
+
+			static int FindClearAction(AppCompatEditText platformPicker, string label)
+			{
+				using var info = AccessibilityNodeInfoCompat.Wrap(platformPicker.CreateAccessibilityNodeInfo());
+				foreach (var action in info.ActionList)
+				{
+					if (action.Label?.ToString() == label)
+						return action.Id;
+				}
+				return AView.NoId;
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ClearButtonKeepsAndroidDialogOpenAndClearsCheckedRow(bool material, bool enableAfterOpening)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (material)
+					handlers.AddHandler<Picker, PickerHandler2>();
+				else
+					handlers.AddHandler<Picker, ClearablePickerHandler>();
+			}));
+
+			var picker = new Picker
+			{
+				Items = { "One", "Two" },
+				SelectedIndex = 1,
+				IsClearButtonVisible = !enableAfterOpening
+			};
+			if (material)
+				await CreateHandlerAndAddToWindow<PickerHandler2>(picker, handler => VerifyDialog(() => handler.PickerDialog));
+			else
+				await CreateHandlerAndAddToWindow<ClearablePickerHandler>(picker, handler => VerifyDialog(() => handler.Dialog));
+
+			Task VerifyDialog(Func<AndroidX.AppCompat.App.AlertDialog> getDialog)
+			{
+				picker.IsOpen = true;
+				try
+				{
+					var dialog = getDialog();
+					Assert.NotNull(dialog);
+					var clearButton = dialog.GetButton((int)DialogButtonType.Neutral);
+					if (enableAfterOpening)
+					{
+						Assert.Equal(ViewStates.Gone, clearButton.Visibility);
+						picker.IsClearButtonVisible = true;
+					}
+					Assert.Equal(ViewStates.Visible, clearButton.Visibility);
+					picker.SelectedIndex = 0;
+					Assert.Equal(0, dialog.ListView.CheckedItemPosition);
+					clearButton.PerformClick();
+
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.Null(picker.SelectedItem);
+					Assert.True(picker.IsOpen);
+					Assert.True(dialog.IsShowing);
+					Assert.Equal(-1, dialog.ListView.CheckedItemPosition);
+					Assert.Equal(ViewStates.Gone, clearButton.Visibility);
+
+					picker.SelectedIndex = 0;
+					Assert.Equal(ViewStates.Visible, clearButton.Visibility);
+					Assert.Equal(0, dialog.ListView.CheckedItemPosition);
+					picker.IsClearButtonVisible = false;
+					Assert.Equal(ViewStates.Gone, clearButton.Visibility);
+					picker.IsClearButtonVisible = true;
+					Assert.Equal(ViewStates.Visible, clearButton.Visibility);
+					clearButton.PerformClick();
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.True(dialog.IsShowing);
+				}
+				finally
+				{
+					picker.IsOpen = false;
+				}
+				return Task.CompletedTask;
+			}
+		}
+
+		class ClearablePickerHandler : PickerHandler
+		{
+			public ClearablePickerHandler() { }
+
+			public AndroidX.AppCompat.App.AlertDialog Dialog => _dialog;
+		}
 
 		protected Task<string> GetPlatformControlText(MauiPicker platformView)
 		{
