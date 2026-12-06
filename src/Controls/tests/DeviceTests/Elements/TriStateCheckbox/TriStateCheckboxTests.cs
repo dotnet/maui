@@ -629,6 +629,47 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task ClearingTintRevealsCurrentMergedIndeterminateResource() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string fill = "CheckBoxCheckBackgroundFillIndeterminate";
+				var original = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var replacement = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+				var native = new NativeCheckBox();
+				var merged = new Microsoft.UI.Xaml.ResourceDictionary { [fill] = original };
+				native.Resources.MergedDictionaries.Add(merged);
+				var checkbox = new TriStateCheckbox { IsChecked = null };
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				TriStateCheckboxHandler handler;
+				try
+				{
+					handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				try
+				{
+					Assert.Same(original, native.Resources[fill]);
+					checkbox.Color = Graphics.Colors.Blue;
+					Assert.Contains(native.Resources, entry => fill.Equals(entry.Key));
+					Assert.NotSame(original, native.Resources[fill]);
+					checkbox.Color = null;
+					Assert.DoesNotContain(native.Resources, entry => fill.Equals(entry.Key));
+					Assert.Same(original, native.Resources[fill]);
+					merged[fill] = replacement;
+					Assert.Same(replacement, native.Resources[fill]);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
