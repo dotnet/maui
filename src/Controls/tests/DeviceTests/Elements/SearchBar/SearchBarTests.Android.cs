@@ -53,7 +53,7 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 				}
 
-				void OnTextChanged(object sender, Android.Text.TextChangedEventArgs args)
+				void OnTextChanged(object sender, global::Android.Text.TextChangedEventArgs args)
 				{
 					if (seededSelection || args.Text?.ToString() != "updated")
 						return;
