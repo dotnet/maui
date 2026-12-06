@@ -295,6 +295,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingDeleteButtonBindingPreservesBindingInstalledByCallback(bool disconnect)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				var original = new Button { IsEnabled = false };
+				var replacement = new Button { IsEnabled = false };
+				platform.SetBinding(property, CreateBinding(original));
+				await AssertEventually(() => !MauiTextBox.GetIsDeleteButtonEnabled(platform));
+
+				bool installed = false;
+				var token = platform.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (installed || !MauiTextBox.GetIsDeleteButtonEnabled(platform))
+						return;
+
+					installed = true;
+					platform.SetBinding(property, CreateBinding(replacement));
+				});
+				try
+				{
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					Assert.True(installed);
+					Assert.Null(platform.GetBindingExpression(property));
+					Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+
+					if (disconnect)
+						((IElementHandler)handler).DisconnectHandler();
+					else
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+
+					Assert.Same(replacement, platform.GetBindingExpression(property)?.ParentBinding.Source);
+					replacement.IsEnabled = true;
+					await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platform));
+				}
+				finally
+				{
+					platform.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+
+			static Binding CreateBinding(Button source) => new()
+			{
+				Source = source,
+				Path = new PropertyPath(nameof(Button.IsEnabled)),
+				Mode = BindingMode.OneWay,
+			};
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]

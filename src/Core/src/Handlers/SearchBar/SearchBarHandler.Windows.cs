@@ -240,6 +240,16 @@ namespace Microsoft.Maui.Handlers
 						RestoreDeleteButtonEnabled(platformView);
 						return;
 					}
+
+					// A callback can install a new value source without changing the attachment.
+					var localValue = platformView.ReadLocalValue(property);
+					var replacementBinding = platformView.GetBindingExpression(property)?.ParentBinding;
+					if (localValue != DependencyProperty.UnsetValue || replacementBinding is not null)
+					{
+						s_deleteButtonStates.Remove(platformView);
+						state = new(localValue, replacementBinding);
+						s_deleteButtonStates.Add(platformView, state);
+					}
 				}
 			}
 
