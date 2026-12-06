@@ -149,52 +149,22 @@ internal static class SafeAreaExtensions
 					return windowInsets;
 				}
 
-				// Window insets are relative to the window that hosts the view, and that window doesn't
-				// always cover the whole screen: on Android 14 and earlier a landscape window doesn't extend
-				// into the display cutout, and dialog or multi-window windows can sit anywhere on screen.
-				// Measure the view against its window's frame when it has one, so that an inset on the
-				// side the window is offset from isn't mistaken for one the view already clears.
-				var rootView = view.RootView;
-				var hasWindowFrame = rootView is not null && rootView != view && rootView.Width > 0 && rootView.Height > 0;
-
-				// Get view's position in its window, or on screen if it has no window frame
-				var viewLocation = new int[2];
-				if (hasWindowFrame)
+				if (TryGetInsetFrame(context, view, out var viewLeft, out var viewTop, out var frameWidth, out var frameHeight))
 				{
-					view.GetLocationInWindow(viewLocation);
-				}
-				else
-				{
-					view.GetLocationOnScreen(viewLocation);
-				}
-
-				var viewLeft = viewLocation[0];
-				var viewTop = viewLocation[1];
-				var viewRight = viewLeft + viewWidth;
-				var viewBottom = viewTop + viewHeight;
-
-				// Get actual screen dimensions (including system UI)
-				// This must be done BEFORE margin adjustment so we can detect
-				// off-screen animation state from raw position values.
-				var windowManager = context.GetSystemService(Context.WindowService) as IWindowManager;
-				if (windowManager?.DefaultDisplay is not null)
-				{
-					var realMetrics = new global::Android.Util.DisplayMetrics();
-					windowManager.DefaultDisplay.GetRealMetrics(realMetrics);
-					var screenWidth = hasWindowFrame ? rootView!.Width : realMetrics.WidthPixels;
-					var screenHeight = hasWindowFrame ? rootView!.Height : realMetrics.HeightPixels;
+					var viewRight = viewLeft + viewWidth;
+					var viewBottom = viewTop + viewHeight;
 
 					// Detect if view is off-screen BEFORE margin adjustment clamps negative positions
 					// to zero via Math.Max, destroying the animation signal.
 					// Horizontal: during Shell tab animation, viewLeft=-1 gets clamped to 0,
 					// making it impossible to detect animation for the RIGHT edge afterward.
-					var viewIsAnimatingHorizontally = viewLeft < 0 || viewRight > screenWidth;
+					var viewIsAnimatingHorizontally = viewLeft < 0 || viewRight > frameWidth;
 
 					// A full-height page still needs its final inset while moving through
 					// the status-bar area toward Y=0. Exclude translated child controls.
 					var viewIsAnimatingVertically = viewTop > 0 &&
-						viewBottom > screenHeight &&
-						viewHeight >= screenHeight - top - bottom;
+						viewBottom > frameHeight &&
+						viewHeight >= frameHeight - top - bottom;
 
 					// Adjust for view's position relative to parent (including margins) to calculate
 					// safe area insets relative to the parent's position, not the view's visual position.
@@ -233,10 +203,10 @@ internal static class SafeAreaExtensions
 					}
 
 					// Bottom: how much the view extends into the bottom safe area
-					if (bottom > 0 && viewBottom > (screenHeight - bottom))
+					if (bottom > 0 && viewBottom > (frameHeight - bottom))
 					{
 						// Calculate the actual overlap amount
-						var bottomEdge = screenHeight - bottom;
+						var bottomEdge = frameHeight - bottom;
 						bottom = Math.Min(viewBottom - bottomEdge, bottom);
 					}
 					else
@@ -277,10 +247,10 @@ internal static class SafeAreaExtensions
 					{
 						// View is animating - keep full inset
 					}
-					else if (right > 0 && viewRight > (screenWidth - right))
+					else if (right > 0 && viewRight > (frameWidth - right))
 					{
 						// Calculate the actual overlap amount
-						var rightEdge = screenWidth - right;
+						var rightEdge = frameWidth - right;
 						right = Math.Min(viewRight - rightEdge, right);
 					}
 					else
@@ -355,6 +325,32 @@ internal static class SafeAreaExtensions
 		return newWindowInsets;
 	}
 
+	static bool TryGetInsetFrame(Context context, View view, out int left, out int top, out int width, out int height)
+	{
+		// Insets follow the window, which can end short of a display cutout or sit anywhere on screen.
+		var rootView = view.RootView;
+		if (rootView is not null && rootView != view && rootView.Width > 0 && rootView.Height > 0)
+		{
+			var location = new int[2];
+			view.GetLocationInWindow(location);
+			(left, top, width, height) = (location[0], location[1], rootView.Width, rootView.Height);
+			return true;
+		}
+
+		if (context.GetSystemService(Context.WindowService) is IWindowManager { DefaultDisplay: { } display })
+		{
+			using var metrics = new global::Android.Util.DisplayMetrics();
+			display.GetRealMetrics(metrics);
+			var location = new int[2];
+			view.GetLocationOnScreen(location);
+			(left, top, width, height) = (location[0], location[1], metrics.WidthPixels, metrics.HeightPixels);
+			return true;
+		}
+
+		(left, top, width, height) = (0, 0, 0, 0);
+		return false;
+	}
+
 	internal static bool ApplyAnimatedSoftInputInsetsPx(WindowInsetsCompat windowInsets, ICrossPlatformLayout crossPlatformLayout, Context context, View view, bool isImeOpening)
 	{
 		var bottomRegion = GetSafeAreaRegionForEdge(3, crossPlatformLayout);
@@ -377,17 +373,13 @@ internal static class SafeAreaExtensions
 			: Math.Max(containerBottom, keyboardBottom);
 
 		// Like the settled path, pad only by how far the view reaches into the inset, so a view
-		// that ends above the screen bottom (e.g. above bottom tabs) doesn't rise past the keyboard.
+		// that ends above the window bottom (e.g. above bottom tabs) doesn't rise past the keyboard.
 		if (bottom > 0 && view.Height > 0 &&
-			context.GetSystemService(Context.WindowService) is IWindowManager { DefaultDisplay: { } display })
+			TryGetInsetFrame(context, view, out _, out var viewTop, out _, out var frameHeight))
 		{
-			using var realMetrics = new global::Android.Util.DisplayMetrics();
-			display.GetRealMetrics(realMetrics);
-			var viewLocation = new int[2];
-			view.GetLocationOnScreen(viewLocation);
 			var margins = (GetSafeAreaView2(crossPlatformLayout) as IView)?.Margin ?? (GetSafeAreaElement(crossPlatformLayout) as IView)?.Margin ?? Thickness.Zero;
-			var viewBottom = viewLocation[1] + view.Height + (int)context.ToPixels(margins.Bottom);
-			var gap = realMetrics.HeightPixels - viewBottom;
+			var viewBottom = viewTop + view.Height + (int)context.ToPixels(margins.Bottom);
+			var gap = frameHeight - viewBottom;
 			if (gap > 0)
 			{
 				bottom = Math.Max(0, bottom - gap);
