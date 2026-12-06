@@ -1687,6 +1687,56 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ShellHandlerPopsInactiveMoreTabWithoutChangingActiveMoreStack()
+		{
+			SetupShellHandlerHierarchy();
+			var shell = await CreateShellAsync(AddMoreTabs);
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var tabs = shell.CurrentItem;
+				var inactiveTab = tabs.Items[5];
+				var activeTab = tabs.Items[6];
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+				var more = tabBar.MoreNavigationController;
+				var inactiveDetail = new ContentPage { Title = "Tab 6 detail" };
+				var activeDetail = new ContentPage { Title = "Tab 7 detail" };
+				await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+				await WaitForMoreRootAsync(inactiveTab);
+				await inactiveTab.Navigation.PushAsync(inactiveDetail, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var inactiveController = ((IPlatformViewHandler)inactiveDetail.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == inactiveController && more.GetTransitionCoordinator() is null);
+				await shell.GoToAsync("//MoreTabs/Tab7", false).WaitAsync(TimeSpan.FromSeconds(5));
+				await WaitForMoreRootAsync(activeTab);
+				await activeTab.Navigation.PushAsync(activeDetail, false).WaitAsync(TimeSpan.FromSeconds(5));
+
+				var activeController = ((IPlatformViewHandler)activeDetail.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == activeController &&
+					activeController.View.Window is not null && more.GetTransitionCoordinator() is null);
+				var activeControllers = more.ViewControllers;
+				Assert.Equal(new Page[] { null, inactiveDetail }, inactiveTab.Stack);
+				Assert.Equal(new Page[] { null, activeDetail }, activeTab.Stack);
+				Assert.Same(activeDetail, shell.CurrentPage);
+
+				Assert.Same(inactiveDetail, await inactiveTab.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(5)));
+
+				Assert.Single(inactiveTab.Stack);
+				Assert.Same(activeTab, tabs.CurrentItem);
+				Assert.Equal(new Page[] { null, activeDetail }, activeTab.Stack);
+				Assert.Equal(activeControllers, more.ViewControllers);
+				Assert.Same(activeController, more.TopViewController);
+				Assert.Same(activeDetail, shell.CurrentPage);
+
+				Task WaitForMoreRootAsync(ShellSection section)
+				{
+					var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(section.Handler);
+					var rootController = sectionHandler._navigationController.ViewControllers[0];
+					return AssertEventually(() => more.TopViewController == rootController && more.GetTransitionCoordinator() is null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
