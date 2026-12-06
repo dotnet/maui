@@ -232,6 +232,51 @@ steps:
       bash /tmp/dotnet-install.sh --version "${VERSION}" --install-dir "${DIR}" --no-path
       "${DIR}/dotnet" --list-sdks
 
+  - name: Provision the Android workload
+    # The bare SDK has no Android workload manifest for its band, so every Android TFM (Core, Essentials, Controls,
+    # device tests, and anything referencing them) stops with NETSDK1147, which misleadingly names wasm-tools.
+    # Install the workload with the repository's own provisioning project, src/DotNet/DotNet.csproj, run from a
+    # separate worktree of the trusted base branch (never PR code) into the tool-cache SDK above. Android builds
+    # need JDK 21, and download Gradle, Maven and Google Play Services files from hosts the agent firewall blocks,
+    # so build the base's Controls.Maps (which builds Core and Controls.Core) for Android once here to fill caches
+    # the agent reuses. iOS and Mac Catalyst workloads don't install on Linux.
+    # Best effort: on failure the agent keeps the plain SDK, as before.
+    continue-on-error: true
+    env:
+      BASE_REF: ${{ needs.pre_activation.outputs.autopilot_base_ref }}
+    run: |
+      set -uo pipefail
+      DIR="${RUNNER_TOOL_CACHE}/maui-dotnet/x64/bin"
+      if [ ! -x "${DIR}/dotnet" ]; then echo "No repository SDK was installed."; exit 0; fi
+      PROVISION=/tmp/gh-aw/autopilot/provision
+      export GRADLE_USER_HOME=/tmp/gh-aw/autopilot/gradle-home
+      export XamarinBuildDownloadDir=/tmp/gh-aw/autopilot/xbd-cache/
+      mkdir -p "${GRADLE_USER_HOME}" "${XamarinBuildDownloadDir}"
+      echo "GRADLE_USER_HOME=${GRADLE_USER_HOME}" >> "${GITHUB_ENV}"
+      echo "XamarinBuildDownloadDir=${XamarinBuildDownloadDir}" >> "${GITHUB_ENV}"
+      if [ -n "${JAVA_HOME_21_X64:-}" ]; then
+        export JAVA_HOME="${JAVA_HOME_21_X64}"
+        echo "JAVA_HOME=${JAVA_HOME}" >> "${GITHUB_ENV}"
+      fi
+      git worktree add --detach "${PROVISION}" "refs/remotes/origin/${BASE_REF}" || exit 0
+      START=$(date +%s)
+      if ( cd "${PROVISION}" && DOTNET_MULTILEVEL_LOOKUP=0 timeout 15m "${DIR}/dotnet" build src/DotNet/DotNet.csproj \
+             -p:InstallDotNet=false -p:DotNetDirectory="${DIR}/" -nodeReuse:false -v:minimal -nologo ); then
+        WARM=src/Controls/Maps/src/Controls.Maps.csproj
+        TFM="$(cd "${PROVISION}" && "${DIR}/dotnet" msbuild "${WARM}" -getProperty:TargetFrameworks 2>/dev/null \
+          | tr ';' '\n' | grep -E -- '-android[0-9]' | head -n 1)"
+        if [ -n "${TFM}" ]; then
+          ( cd "${PROVISION}" && timeout 20m "${DIR}/dotnet" build "${WARM}" -f "${TFM}" \
+              -nodeReuse:false -v:minimal -nologo -clp:ErrorsOnly ) || echo "::warning::The Android warm-up build for ${TFM} failed."
+        fi
+      else
+        echo "::warning::Android workload provisioning failed; fix rounds keep the plain SDK."
+      fi
+      "${DIR}/dotnet" build-server shutdown > /dev/null 2>&1 || true
+      git worktree remove --force "${PROVISION}" || true
+      echo "Provisioning took $(( $(date +%s) - START ))s; SDK $(du -sh "${DIR}" | cut -f1), Gradle cache $(du -sh "${GRADLE_USER_HOME}" | cut -f1), download cache $(du -sh "${XamarinBuildDownloadDir}" | cut -f1)."
+      "${DIR}/dotnet" workload list
+
   - name: Collect the failing test evidence
     # The agent can't reach Azure DevOps itself; fetch the failed jobs, tasks, and error lines up front.
     if: needs.pre_activation.outputs.autopilot_source == 'tests'
@@ -348,7 +393,8 @@ The PR head is checked out in the workspace.
    branch, for example a build error or test in code the PR doesn't touch), or `unsure`, each with the evidence. The other models judge them too; the majority decides. Only fix the failures you judge `related`.
 3. **Fix** the items in the workspace. Make the smallest change that keeps the contributor's approach.
    Add a regression test for every bug fix, next to existing tests of the same kind. Run the unit tests that
-   build on Linux. Do not commit, and only change files under `src/`.
+   build on Linux, and compile the Android target framework of any project you changed; iOS and Mac Catalyst
+   can't build here. Do not commit, and only change files under `src/`.
 4. **Write `/tmp/gh-aw/autopilot/CANDIDATE.md`**: for each item, the files you changed, why, and the tests you
    ran with their result; and the items you did not change, with why. When `source` is `tests`, add a
    `## Failure triage` section with one line per failure: the failure, your verdict, and the evidence.
