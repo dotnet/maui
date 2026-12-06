@@ -56,8 +56,9 @@ namespace Microsoft.Maui.Handlers
 
 		void OnCheckedStateChanged(object? sender, EventArgs e)
 		{
+			var handler = (IElementHandler)this;
 			if (sender is not MaterialCheckBox platformView ||
-				!ReferenceEquals(platformView, PlatformView) || VirtualView is not { } virtualView)
+				!ReferenceEquals(platformView, handler.PlatformView) || handler.VirtualView is not ITriStateCheckbox virtualView)
 			{
 				return;
 			}
@@ -74,7 +75,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			// Coercion can reject mixed state without changing the managed value.
-			if (ReferenceEquals(VirtualView, virtualView) && ReferenceEquals(PlatformView, platformView) &&
+			if (ReferenceEquals(handler.VirtualView, virtualView) && ReferenceEquals(handler.PlatformView, platformView) &&
 				platformView.CheckedState != GetPlatformCheckedState(virtualView.IsChecked))
 			{
 				UpdateValue(nameof(ITriStateCheckbox.IsChecked));
@@ -83,7 +84,9 @@ namespace Microsoft.Maui.Handlers
 
 		void OnToggleRequested(object? sender, EventArgs e)
 		{
-			if (VirtualView is { IsEnabled: true } virtualView)
+			var handler = (IElementHandler)this;
+			if (ReferenceEquals(sender, handler.PlatformView) &&
+				handler.VirtualView is ITriStateCheckbox { IsEnabled: true } virtualView)
 			{
 				virtualView.Toggle();
 			}

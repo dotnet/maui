@@ -139,6 +139,55 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task NativeChangeCanDisconnectOrReconnectHandlerSynchronously(bool fromCommand, bool reconnect) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				var elementHandler = (IElementHandler)handler;
+				var platformView = handler.PlatformView;
+				var replacement = reconnect ? new TriStateCheckbox() : null;
+
+				void DisconnectOrReconnect()
+				{
+					elementHandler.DisconnectHandler();
+					if (replacement is not null)
+						handler.SetVirtualView(replacement);
+				}
+
+				if (fromCommand)
+					checkbox.Command = new Command(DisconnectOrReconnect);
+				else
+					checkbox.CheckedChanged += (_, _) => DisconnectOrReconnect();
+
+				try
+				{
+					SetNativeState(platformView, true);
+
+					Assert.True(checkbox.IsChecked);
+					Assert.Same(replacement, elementHandler.VirtualView);
+					if (replacement is null)
+					{
+						Assert.Null(elementHandler.PlatformView);
+					}
+					else
+					{
+						Assert.NotSame(platformView, handler.PlatformView);
+						Assert.False(replacement.IsChecked);
+						Assert.False(GetNativeState(handler.PlatformView));
+					}
+				}
+				finally
+				{
+					elementHandler.DisconnectHandler();
+				}
+			});
+
 		[Fact]
 		public Task DisconnectedNativeViewCannotUpdateReconnectedControl() =>
 			InvokeOnMainThreadAsync(() =>
