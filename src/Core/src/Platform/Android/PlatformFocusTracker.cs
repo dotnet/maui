@@ -33,6 +33,8 @@ namespace Microsoft.Maui.Platform
 		internal static void Remember(AView platformView, IViewHandler handler) =>
 			s_remembered.AddOrUpdate(platformView, handler);
 
+		internal static bool IsRemembered(AView platformView) => s_remembered.TryGetValue(platformView, out _);
+
 		internal static void Forget(AView platformView, IViewHandler handler)
 		{
 			if (s_remembered.TryGetValue(platformView, out var remembered) && ReferenceEquals(remembered, handler))

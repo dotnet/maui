@@ -352,6 +352,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var platformView = titleView.ToPlatform();
 				Assert.False(platformView.Focusable);
+				Assert.False(PlatformFocusTracker.IsRemembered(platformView));
 				platformView.ClearFocus();
 				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
 				Assert.True(entry.ToPlatform().RequestFocus());
@@ -362,11 +363,11 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(
 					() => platformView.Focusable,
 					message: "The late-added gesture did not make the title view focusable");
+				Assert.True(PlatformFocusTracker.IsRemembered(platformView));
 				platformView.FocusableInTouchMode = true;
 				Assert.True(platformView.RequestFocus());
-				await AssertEventually(() => platformView.HasFocus);
 				await AssertEventually(
-					() => titleView.IsFocused,
+					() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused,
 					message: "The focus tracker did not observe the title view's native focus");
 			});
 		}
