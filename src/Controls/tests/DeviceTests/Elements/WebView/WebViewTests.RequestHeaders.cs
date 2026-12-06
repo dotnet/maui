@@ -297,6 +297,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 
+#if ANDROID
+		[Fact]
+		public async Task ClearingSourceDuringNavigatingDoesNotCancelPlainLoadWhenHistoryExists()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var firstUrl = $"{server.Origin}/first";
+			var secondUrl = $"{server.Origin}/second";
+			var nextUrl = $"{server.Origin}/next";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await firstLoaded;
+				var secondLoaded = WaitForNavigatedAsync(webView, secondUrl);
+				webView.Source = new UrlWebViewSource { Url = secondUrl };
+				await secondLoaded;
+				Assert.True(webView.CanGoBack);
+
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url == nextUrl)
+						webView.Source = null;
+				};
+
+				var loaded = WaitForNavigatedAsync(webView, nextUrl);
+				webView.Source = new UrlWebViewSource { Url = nextUrl };
+				await loaded;
+				Assert.Null(webView.Source);
+				await AssertPageTextAsync(webView, "/next");
+			});
+		}
+#endif
+
 		[Fact(DisplayName = "UrlWebViewSource Headers authorize a header-gated page and are sent again on Reload")]
 		public async Task UrlWebViewSourceHeadersReachHeaderGatedPage()
 		{

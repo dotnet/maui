@@ -159,7 +159,8 @@ namespace Microsoft.Maui.Platform
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
 			if (!_handler.NavigatingCanceled(url) &&
 				ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
-				_handler.SourceVersion == version && _handler.NavigationVersion == navigationVersion)
+				_handler.NavigationVersion == navigationVersion &&
+				(_handler.SourceVersion == version || (headerSnapshot is null && view is IWebView { Source: null })))
 			{
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 
