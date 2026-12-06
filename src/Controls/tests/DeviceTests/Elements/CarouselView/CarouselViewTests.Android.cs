@@ -295,17 +295,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3)]
-		[InlineData(4)]
-		public async Task PositionValidatesAgainstQueuedAppend(int position)
+		[InlineData(3, false)]
+		[InlineData(4, false)]
+		[InlineData(3, true)]
+		public async Task PositionValidatesAgainstQueuedAppend(int position, bool loop)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
-				Loop = false,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				Loop = loop,
+				ItemsUpdatingScrollMode = loop ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -314,9 +315,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
-				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				var originalAdapter = handler.PlatformView.GetAdapter();
+				Task.Run(() => items[loop ? 0 : 2] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				Assert.Equal(3, handler.PlatformView.GetAdapter().ItemCount);
+				if (!loop)
+					Assert.Equal(3, handler.PlatformView.GetAdapter().ItemCount);
 
 				if (position == 4)
 				{
@@ -327,7 +330,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				carousel.Position = position;
 				await AssertEventually(() => carousel.Position == 3 &&
-					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) % 4 == 3);
+				if (loop)
+					Assert.NotSame(originalAdapter, handler.PlatformView.GetAdapter());
 			});
 		}
 
