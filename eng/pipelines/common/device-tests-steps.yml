@@ -279,7 +279,8 @@ steps:
     displayName: Run Windows ${{ parameters.device }} tests directly (one host per category)
     timeoutInMinutes: 110
 
-- ${{ if and(eq(parameters.platform, 'windows'), eq(parameters.device, 'unpackaged'), eq(parameters.applicationId, 'com.microsoft.maui.controls.devicetests')) }}:
+# Full runs only: a selected run bakes MauiTestFilter into the assembly, so this --no-build run would find zero tests.
+- ${{ if and(eq(parameters.platform, 'windows'), eq(parameters.device, 'unpackaged'), eq(parameters.applicationId, 'com.microsoft.maui.controls.devicetests'), eq(parameters.testFilter, '')) }}:
   - template: run-dotnet-preview.yml
     parameters:
       displayName: Verify native ownership and focus regressions
