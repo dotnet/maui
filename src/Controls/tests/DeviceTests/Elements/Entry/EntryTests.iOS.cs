@@ -17,6 +17,22 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryTests
 	{
+		[Fact]
+		public Task MaxLengthMappingKeepsFeedbackWhenTextIsNotQueued() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var nativeEntry = GetPlatformControl(CreateHandler<EntryHandler>(entry));
+
+				entry.BatchBegin();
+				entry.MaxLength = 3;
+				Assert.Equal("original", nativeEntry.Text);
+				entry.BatchCommit();
+
+				Assert.Equal("ori", entry.Text);
+				Assert.Equal("ori", nativeEntry.Text);
+			});
+
 		static UITextField GetPlatformControl(EntryHandler handler) =>
 			(UITextField)handler.PlatformView;
 
