@@ -293,14 +293,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var scrollDirection = Controller.GetScrollDirection();
 
 			// An EmptyView can reserve width before the horizontal layout has a usable height.
-			bool needsEmptyViewHeight = scrollDirection == UICollectionViewScrollDirection.Horizontal &&
-				VirtualView is CollectionView && contentSize.Height == 0 && heightConstraint > 0 && double.IsFinite(heightConstraint) &&
+			bool missingEmptyViewHeight = scrollDirection == UICollectionViewScrollDirection.Horizontal &&
+				VirtualView is CollectionView && contentSize.Height == 0 &&
 				Controller.CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true };
 
 			// If contentSize is zero in the relevant dimension (height for vertical, width for horizontal),
 			// it means none of the content has been realized yet.
-			if ((scrollDirection == UICollectionViewScrollDirection.Vertical && contentSize.Height == 0) ||
-				(scrollDirection == UICollectionViewScrollDirection.Horizontal && contentSize.Width == 0) || needsEmptyViewHeight)
+			bool needsScrollAxisSize = (scrollDirection == UICollectionViewScrollDirection.Vertical && contentSize.Height == 0) ||
+				(scrollDirection == UICollectionViewScrollDirection.Horizontal && contentSize.Width == 0);
+			if (needsScrollAxisSize || missingEmptyViewHeight)
 			{
 				// Empty CV should collapse to zero, not fire the expansive fallback.
 				if (VirtualView is CollectionView && Controller.IsEmpty)
@@ -340,6 +341,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					{
 						measurementHeight = ResolveMeasurementConstraint(heightConstraint, view.Height, view.MinimumHeight, view.MaximumHeight);
 					}
+				}
+
+				bool needsEmptyViewHeight = missingEmptyViewHeight && measurementHeight > 0 && double.IsFinite(measurementHeight);
+				if (!needsScrollAxisSize && !needsEmptyViewHeight)
+				{
+					return contentSize;
 				}
 
 				// When the CollectionView has not yet been added to a window (pre-mount measurement),

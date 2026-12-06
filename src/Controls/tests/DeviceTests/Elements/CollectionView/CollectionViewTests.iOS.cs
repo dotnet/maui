@@ -159,8 +159,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task HorizontalEmptyViewPreMountMeasurementUsesAvailableHeight()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewPreMountMeasurementUsesAvailableHeight(bool useMaximumHeight)
 		{
 			SetupBuilder();
 
@@ -171,6 +173,10 @@ namespace Microsoft.Maui.DeviceTests
 					ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
 					EmptyView = new Label { Text = "Empty", WidthRequest = 200, HeightRequest = 100 }
 				};
+				if (useMaximumHeight)
+				{
+					collectionView.MaximumHeightRequest = 240;
+				}
 
 				var handler = new CollectionViewHandler2();
 				handler.SetMauiContext(MauiContext);
@@ -183,11 +189,22 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(0, (double)platformView.Bounds.Height);
 					Assert.True(handler.Controller.GetSize().Width > 0);
 
-					Assert.Equal(240, handler.GetDesiredSize(320, 240).Height, 1);
-					Assert.Equal(originalFrame, platformView.Frame);
+					if (useMaximumHeight)
+					{
+						Assert.Equal(240, handler.GetDesiredSize(320, double.PositiveInfinity).Height, 1);
+						Assert.Equal(originalFrame, platformView.Frame);
+					}
+					else
+					{
+						Assert.Equal(0, handler.GetDesiredSize(320, double.PositiveInfinity).Height);
+						Assert.Equal(originalFrame, platformView.Frame);
 
-					Assert.Equal(320, handler.GetDesiredSize(320, 320).Height, 1);
-					Assert.Equal(originalFrame, platformView.Frame);
+						Assert.Equal(240, handler.GetDesiredSize(320, 240).Height, 1);
+						Assert.Equal(originalFrame, platformView.Frame);
+
+						Assert.Equal(320, handler.GetDesiredSize(320, 320).Height, 1);
+						Assert.Equal(originalFrame, platformView.Frame);
+					}
 				}
 				finally
 				{
