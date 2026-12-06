@@ -190,39 +190,30 @@ namespace Microsoft.Maui.UnitTests
 		public void ReentrantExplicitFlushDuringMapperExecutionDrainsRemainingQueue()
 		{
 			var mapped = new List<string>();
-			HandlerStub handler = null;
+			var view = new AlwaysBatchingButton();
 			var mapper = new PropertyMapper<IView, HandlerStub>
 			{
-				["First"] = (h, view) =>
+				["First"] = (h, _) =>
 				{
 					mapped.Add("First");
-
-					// Simulate BatchCommit() being reached reentrantly from inside a mapper
-					// callback (for example an animation tick or a BatchCommitted/property-
-					// changed handler reached synchronously from mapper code), while
-					// _mapperExecutionDepth is still > 0 (we're inside InvokeCurrentPropertyMapper
-					// for "First"). "Second" is still sitting in the queue at this point.
-					((IPropertyUpdateBatchingHandler)handler).FlushPendingPropertyUpdates();
+					if (view.Batched)
+						view.BatchCommit();
 				},
-				["Second"] = (h, view) => mapped.Add("Second"),
+				["Second"] = (h, _) => mapped.Add("Second"),
 			};
-			handler = new HandlerStub(mapper);
-			var view = new AlwaysBatchingButton();
+			var handler = new HandlerStub(mapper);
 
 			handler.SetVirtualView(view);
 			mapped.Clear();
 
+			view.BatchBegin();
 			handler.UpdateValue("First");
 			handler.UpdateValue("Second");
-			((IPropertyUpdateBatchingHandler)handler).FlushPendingPropertyUpdates();
+			Assert.Empty(mapped);
 
-			// "Second" must not be silently stranded: here it is drained by the still-active
-			// outer flush loop continuing once "First" returns (this specific nested-in-the-
-			// same-drain-loop shape is safe even without the fix below, because the loop that
-			// invoked "First" keeps running against live, freshly-read queue state). See
-			// ReentrantExplicitFlushOutsideActiveDrainLoopDefersUntilDepthUnwinds for the
-			// narrower case the fix actually guards: a reentrant commit reached from *outside*
-			// any active drain loop while depth is still non-zero.
+			_ = handler.PlatformView;
+
+			Assert.False(view.Batched);
 			Assert.Equal(new[] { "First", "Second" }, mapped);
 		}
 
