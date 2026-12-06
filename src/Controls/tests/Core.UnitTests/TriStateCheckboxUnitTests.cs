@@ -174,6 +174,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReleasingFrameDuringQueuedNormalizationDoesNotRecreateAnimationSlot()
+		{
+			var checkbox = new TriStateCheckbox { IsChecked = true };
+			var owner = new AnimationTestBase.TestOwner();
+			var property = TriStateCheckbox.IsCheckedProperty;
+			bool released = false;
+			checkbox.CheckedChanged += (_, e) =>
+			{
+				if (e.Value is null)
+					checkbox.TriState = false;
+			};
+			checkbox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(TriStateCheckbox.IsChecked) && !checkbox.TriState && !released)
+				{
+					released = true;
+					checkbox.ClearAnimationValue(property, owner);
+				}
+			};
+
+			Assert.Equal(AnimationWriteResult.Lost, checkbox.SetAnimationValue(property, null, owner));
+			Assert.True(released);
+			Assert.True(checkbox.IsChecked);
+			Assert.False(checkbox.HasAnimationValue(property));
+			Assert.Null(checkbox.GetAnimationOwner(property));
+			checkbox.IsChecked = false;
+			Assert.False(checkbox.IsChecked);
+		}
+
+		[Fact]
 		public void QueuedNormalizationFollowsRetainedFrameWhenOwnershipTransfers()
 		{
 			var checkbox = new TriStateCheckbox { IsChecked = true };
