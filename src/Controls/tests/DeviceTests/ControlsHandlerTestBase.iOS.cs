@@ -16,6 +16,60 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ControlsHandlerTestBase
 	{
+#if MACCATALYST
+		// TEMPORARY CI diagnostics: identify which test leaves an AppKit popup menu open.
+		static string s_previousTest;
+		static readonly Foundation.NSObject s_diagInvoker = new();
+
+		public ControlsHandlerTestBase()
+		{
+			var current = TestContext.Current?.Test?.TestDisplayName ?? GetType().Name;
+			var previous = s_previousTest;
+			s_previousTest = current;
+			try
+			{
+				string visible = null;
+				s_diagInvoker.InvokeOnMainThread(() => visible = DiagVisiblePopupWindows());
+				if (visible is not null)
+					Console.WriteLine($"CATALYST-POPUP-DIAG open at start of '{current}', previous test '{previous}': {visible}");
+			}
+			catch (Exception e)
+			{
+				Console.WriteLine($"CATALYST-POPUP-DIAG failed: {e.GetType().Name}: {e.Message}");
+			}
+		}
+
+		static string DiagVisiblePopupWindows()
+		{
+			// SAFETY: NSApplication is the process-lifetime singleton; windows returns an NSArray owned by AppKit,
+			// and each selector's signature matches the declared objc_msgSend overload.
+			unsafe
+			{
+				var application = DiagPopup_IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
+				var windows = ObjCRuntime.Runtime.GetNSObject<Foundation.NSArray>(DiagPopup_IntPtr_objc_msgSend(application, ObjCRuntime.Selector.GetHandle("windows")));
+				var isVisible = ObjCRuntime.Selector.GetHandle("isVisible");
+				string result = null;
+				for (nuint i = 0; windows is not null && i < windows.Count; i++)
+				{
+					var nsWindow = windows.ValueAt(i);
+					var name = new ObjCRuntime.Class(DiagPopup_object_getClass(nsWindow)).Name;
+					if (name.Contains("PopupMenuWindow", StringComparison.Ordinal) && DiagPopup_bool_objc_msgSend(nsWindow, isVisible))
+						result = (result is null ? "" : result + ", ") + name;
+				}
+				return result;
+			}
+		}
+
+		[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static unsafe extern IntPtr DiagPopup_IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
+
+		[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		[return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)]
+		static unsafe extern bool DiagPopup_bool_objc_msgSend(IntPtr receiver, IntPtr selector);
+
+		[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "object_getClass")]
+		static unsafe extern IntPtr DiagPopup_object_getClass(IntPtr obj);
+#endif
 
 		Task SetupWindowForTests<THandler>(IWindow window, Func<Task> runTests, IMauiContext mauiContext = null)
 		where THandler : class, IElementHandler
