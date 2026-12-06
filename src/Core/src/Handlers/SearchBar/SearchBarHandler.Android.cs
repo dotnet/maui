@@ -28,13 +28,15 @@ namespace Microsoft.Maui.Handlers
 			var replacing = !ReferenceEquals(handler.VirtualView, view);
 			base.SetVirtualView(view);
 
-			if (replacing && retainedPlatformView is SearchView searchView && ReferenceEquals(handler.VirtualView, view) &&
-				ReferenceEquals(handler.PlatformView, searchView))
+			if (replacing && ReferenceEquals(handler.VirtualView, view) &&
+				handler.PlatformView is SearchView searchView &&
+				(retainedPlatformView is null || ReferenceEquals(retainedPlatformView, searchView)))
 			{
 				var isFocused = searchView is MauiSearchView mauiSearchView
 					? mauiSearchView.IsNativeQueryEditorFocused
 					: searchView.FindViewById<EditText>(Resource.Id.search_src_text) is { HasFocus: true };
-				SynchronizeRetainedFocus(handler, view, searchView, isFocused);
+				if (retainedPlatformView is not null || isFocused)
+					SynchronizeRetainedFocus(handler, view, searchView, isFocused);
 			}
 		}
 

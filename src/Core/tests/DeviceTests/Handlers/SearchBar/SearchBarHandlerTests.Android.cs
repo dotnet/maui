@@ -111,6 +111,59 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task InitialHandlerSynchronizesFocusForFactoryEditor(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				using var nativeSearchView = material3 ? null : new SearchView(MauiContext.Context);
+				using var nativeMaterialLayout = material3 ? new MauiMaterialSearchBarTextInputLayout(MauiContext.Context) : null;
+				if (nativeSearchView is not null)
+				{
+					nativeSearchView.SetIconifiedByDefault(false);
+					nativeSearchView.SetQuery(searchBar.Text, false);
+				}
+				else
+				{
+					var input = new MauiMaterialSearchBarTextInputEditText(MauiContext.Context) { Text = searchBar.Text };
+					nativeMaterialLayout!.AddView(input);
+				}
+
+				var native = (View?)nativeSearchView ?? nativeMaterialLayout!;
+				var editor = Assert.IsAssignableFrom<EditText>(nativeMaterialLayout?.EditText ??
+					nativeSearchView?.FindViewById<EditText>(Resource.Id.search_src_text));
+				await native.AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => editor.HasFocus);
+					Assert.False(searchBar.IsFocused);
+
+					var previousMaterial2Factory = SearchBarHandler.PlatformViewFactory;
+					var previousMaterial3Factory = SearchBarHandler2.PlatformViewFactory;
+					IViewHandler handler;
+					try
+					{
+						if (nativeMaterialLayout is not null)
+							SearchBarHandler2.PlatformViewFactory = _ => nativeMaterialLayout;
+						else
+							SearchBarHandler.PlatformViewFactory = _ => nativeSearchView!;
+						handler = CreateSearchBarHandler(searchBar, material3);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousMaterial2Factory;
+						SearchBarHandler2.PlatformViewFactory = previousMaterial3Factory;
+					}
+
+					Assert.Same(native, handler.PlatformView);
+					Assert.True(editor.HasFocus);
+					Assert.True(searchBar.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+				});
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task SearchViewPreservesDefaultCancelButtonVisibility(bool useMauiSearchView) =>
 			InvokeOnMainThreadAsync(() =>
 			{

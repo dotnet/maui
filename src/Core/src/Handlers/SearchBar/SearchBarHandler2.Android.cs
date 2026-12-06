@@ -54,11 +54,14 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         var replacing = !ReferenceEquals(handler.VirtualView, view);
         base.SetVirtualView(view);
 
-        if (replacing && retainedPlatformView is not null && ReferenceEquals(handler.VirtualView, view) &&
-            ReferenceEquals(handler.PlatformView, retainedPlatformView) &&
-            retainedPlatformView.EditText is EditText editor)
+        if (replacing && ReferenceEquals(handler.VirtualView, view) &&
+            handler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView &&
+            (retainedPlatformView is null || ReferenceEquals(retainedPlatformView, platformView)) &&
+            platformView.EditText is EditText editor)
         {
-            SearchBarHandler.SynchronizeRetainedFocus(handler, view, retainedPlatformView, editor.HasFocus);
+            var isFocused = editor.HasFocus;
+            if (retainedPlatformView is not null || isFocused)
+                SearchBarHandler.SynchronizeRetainedFocus(handler, view, platformView, isFocused);
         }
     }
 
