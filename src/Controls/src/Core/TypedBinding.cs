@@ -109,9 +109,6 @@ namespace Microsoft.Maui.Controls.Internals
 		private protected bool _hasDefaultValue;
 		bool _skipConvert; // true when TProperty matches property.ReturnType
 		private protected TypedBindingSubscriptions _subscriptions;
-		private protected bool _updatingTarget;
-		private protected object _updatingTargetValue;
-
 		// Changes when the binding is applied to a source or unapplied. User code that runs while the binding is applied can
 		// apply it to another source or unapply it, which supersedes the running apply.
 		private protected int _version;
@@ -434,7 +431,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// The part of an apply after the source was read: updates the target with the value that the getter returned, or the
 		// fallback or default value.
-		private protected void UpdateTarget(object value, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh)
+		private protected void UpdateTarget(object value, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh, bool suppressBindingWriteBack = false)
 		{
 			if (pathException != null)
 				ReportPathException(pathException, sourceObject, target, property);
@@ -455,19 +452,10 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			var updatingTarget = _updatingTarget;
-			var updatingTargetValue = _updatingTargetValue;
-			_updatingTarget = true;
-			_updatingTargetValue = value;
-			try
-			{
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
-			}
-			finally
-			{
-				_updatingTarget = updatingTarget;
-				_updatingTargetValue = updatingTargetValue;
-			}
+			var flags = BindableObject.SetValuePrivateFlags.Converted;
+			if (suppressBindingWriteBack)
+				flags |= BindableObject.SetValuePrivateFlags.SuppressBindingWriteBack;
+			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -857,9 +845,6 @@ namespace Microsoft.Maui.Controls.Internals
 		// ApplyCore  100000 (w/o INPC, w/o unnapply)	: 20ms.
 		internal override void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity, bool skipWalk = false)
 		{
-			// A getter delivery isn't a new edit, including an INPC refresh while a write is pending.
-			if (fromTarget && _updatingTarget && _asyncSetter != null && Equals(target.GetValue(property), _updatingTargetValue))
-				return;
 			if (_removingTarget is not null && ReferenceEquals(target, _removingTarget) && ReferenceEquals(property, _removingProperty))
 				return;
 
@@ -950,7 +935,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 				if (asyncValue)
 				{
-					UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh);
+					UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh, suppressBindingWriteBack: _asyncSetter != null);
 					if (isTSource && version == _version && refresh == _refresh)
 						StartPendingValue(source, sourceObject, target, property, specificity, version, refresh, mode == BindingMode.OneTime);
 					return;
@@ -973,7 +958,7 @@ namespace Microsoft.Maui.Controls.Internals
 					}
 				}
 
-				UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh);
+				UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh, suppressBindingWriteBack: _asyncSetter != null);
 				return;
 			}
 
@@ -1055,7 +1040,7 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 				if (error != null && RuntimeFeature.EnableMauiDiagnostics)
 					BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown from asynchronous binding: {error.Message}");
-				binding.UpdateTarget(value, null, currentSource, currentTarget, property, specificity, version, refresh);
+				binding.UpdateTarget(value, null, currentSource, currentTarget, property, specificity, version, refresh, suppressBindingWriteBack: binding._asyncSetter != null);
 			});
 			_pendingValue = pending;
 			if (_contextGetter != null)

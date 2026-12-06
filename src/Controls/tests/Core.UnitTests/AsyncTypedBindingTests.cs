@@ -57,6 +57,58 @@ public class AsyncTypedBindingTests : IDisposable
 		Assert.Equal("ready", target.GetValue(ValueProperty));
 	}
 
+	[Fact]
+	public async Task CoercedFallbackAndResultDoNotWriteBackThroughAsyncSetter()
+	{
+		var property = BindableProperty.Create("CoercedValue", typeof(string), typeof(BindableObject),
+			"default", BindingMode.TwoWay, coerceValue: (_, value) => ((string)value).ToUpperInvariant());
+		var completion = new TaskCompletionSource<string>();
+		var writing = new TaskCompletionSource();
+		var reads = 0;
+		var writes = new List<string>();
+		var binding = new TypedBinding<Model, string>(
+			asyncGetter: (_, _, _) => { reads++; return completion.Task; }, 0, null,
+			asyncSetter: (_, value, _) => { writes.Add(value); return writing.Task; })
+		{ FallbackValue = "pending" };
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(property, binding);
+		Assert.Equal("PENDING", target.GetValue(property));
+		Assert.Equal(1, reads);
+		Assert.Empty(writes);
+
+		completion.SetResult("ready");
+		await _dispatcher.WaitForDelivery();
+		_dispatcher.Drain();
+		Assert.Equal("READY", target.GetValue(property));
+		Assert.Empty(writes);
+
+		target.SetValue(property, "edit");
+		Assert.Equal("EDIT", Assert.Single(writes));
+		target.RemoveBinding(property);
+		writing.SetResult();
+	}
+
+	[Fact]
+	public void ReentrantEditDuringCoercedBindingDeliveryReachesSetter()
+	{
+		var property = BindableProperty.Create("ReentrantCoercedValue", typeof(string), typeof(BindableObject),
+			"default", BindingMode.TwoWay, coerceValue: (_, value) => ((string)value).ToUpperInvariant());
+		var writes = new List<string>();
+		var binding = new TypedBinding<Model, string>(source => (source.Name, true), 0, null,
+			(_, value, _) => { writes.Add(value); return Task.CompletedTask; });
+		var target = new MockBindable { BindingContext = new Model { Name = "source" } };
+		target.PropertyChanged += (_, args) =>
+		{
+			if (args.PropertyName == property.PropertyName && Equals(target.GetValue(property), "SOURCE"))
+				target.SetValue(property, "edited");
+		};
+
+		target.SetBinding(property, binding);
+
+		Assert.Equal("EDITED", target.GetValue(property));
+		Assert.Equal("EDITED", Assert.Single(writes));
+	}
+
 	[Theory]
 	[InlineData(BindingMode.OneTime, null)]
 	[InlineData(BindingMode.Default, null)]
