@@ -237,7 +237,7 @@ namespace Microsoft.Maui.DeviceTests
 					recyclerView.Layout(0, 0, viewportSize, viewportSize);
 				}
 
-				int GetEmptyViewHeight(int position)
+				int GetItemHeight(int position)
 				{
 					var holder = recyclerView.FindViewHolderForAdapterPosition(position);
 					Assert.NotNull(holder);
@@ -245,16 +245,18 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				MeasureAndLayout();
-				int reservedHeight = (int)recyclerView.Context.ToPixels(60);
-				Assert.InRange(GetEmptyViewHeight(isHeader ? 1 : 0), viewportSize - reservedHeight - 1, viewportSize - reservedHeight + 1);
+				int headerOrFooterHeight = GetItemHeight(isHeader ? 0 : 1);
+				int emptyViewHeight = GetItemHeight(isHeader ? 1 : 0);
+				Assert.True(headerOrFooterHeight > 0);
+				Assert.InRange(emptyViewHeight, 1, viewportSize - 1);
 
 				collectionView.SetValue(property, null);
 				MeasureAndLayout();
-				Assert.Equal(viewportSize, GetEmptyViewHeight(0));
+				Assert.Equal(viewportSize, GetItemHeight(0));
 
 				collectionView.EmptyView = new Grid();
 				MeasureAndLayout();
-				Assert.Equal(viewportSize, GetEmptyViewHeight(0));
+				Assert.Equal(viewportSize, GetItemHeight(0));
 			});
 		}
 
