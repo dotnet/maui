@@ -366,11 +366,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ReportSideWidth(RecyclerView parent, int viewType, int width)
 		{
-			if (viewType == _headerViewType && _headerWidth != width)
+			// Match the same view types RecyclerView uses, including overrides in derived adapters.
+			if (IsHeader(0) && viewType == GetItemViewType(0) && _headerWidth != width)
 			{
 				_headerWidth = width;
 			}
-			else if (viewType == _footerViewType && _footerWidth != width)
+			else if ((Footer != null || FooterTemplate != null) &&
+				viewType == GetItemViewType(ItemCount - 1) && _footerWidth != width)
 			{
 				_footerWidth = width;
 			}

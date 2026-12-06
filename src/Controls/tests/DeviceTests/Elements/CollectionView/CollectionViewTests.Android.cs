@@ -468,11 +468,13 @@ namespace Microsoft.Maui.DeviceTests
 			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the vertical viewport.");
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task HorizontalEmptyViewFitsWithProtectedSideHelpers(bool gridLayout, bool useCustomBinding)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, true, true)]
+		public async Task HorizontalEmptyViewFitsWithProtectedSideHelpers(bool gridLayout, bool useCustomBinding, bool useCustomViewTypes)
 		{
 			SetupBuilder();
 
@@ -494,7 +496,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
 				var originalAdapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
-				using var adapter = new ProtectedSideHelpersEmptyViewAdapter(collectionView);
+				using var adapter = new ProtectedSideHelpersEmptyViewAdapter(collectionView, useCustomViewTypes);
 				recyclerView.SetAdapter(adapter);
 				try
 				{
@@ -522,12 +524,21 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class ProtectedSideHelpersEmptyViewAdapter : EmptyViewAdapter
 		{
-			internal ProtectedSideHelpersEmptyViewAdapter(CollectionView collectionView) : base(collectionView)
+			readonly bool _useCustomViewTypes;
+
+			internal ProtectedSideHelpersEmptyViewAdapter(CollectionView collectionView, bool useCustomViewTypes) : base(collectionView)
 			{
+				_useCustomViewTypes = useCustomViewTypes;
 				Header = collectionView.Header;
 				HeaderTemplate = collectionView.HeaderTemplate;
 				Footer = collectionView.Footer;
 				EmptyView = collectionView.EmptyView;
+			}
+
+			public override int GetItemViewType(int position)
+			{
+				int viewType = base.GetItemViewType(position);
+				return _useCustomViewTypes && (position is 0 or 2) ? viewType - 1000 : viewType;
 			}
 
 			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
