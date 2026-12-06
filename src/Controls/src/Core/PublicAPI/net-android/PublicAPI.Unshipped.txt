@@ -10,6 +10,7 @@ Microsoft.Maui.Controls.StructuredItemsView.ScrollToEnd(bool animate = true) -> 
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToStart(bool animate = true) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnScrollStateChanged(int state) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnScrolled(int dx, int dy) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.ItemContentView.SetOnClickListener(Android.Views.View.IOnClickListener listener) -> void
 ~static Microsoft.Maui.Controls.Handlers.Items.StructuredItemsViewHandler<TItemsView>.MapAnchorMode(Microsoft.Maui.Controls.Handlers.Items.StructuredItemsViewHandler<TItemsView> handler, Microsoft.Maui.Controls.StructuredItemsView itemsView) -> void
 ~static readonly Microsoft.Maui.Controls.StructuredItemsView.AnchorModeProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.StructuredItemsView.IsAnchoredProperty -> Microsoft.Maui.Controls.BindableProperty

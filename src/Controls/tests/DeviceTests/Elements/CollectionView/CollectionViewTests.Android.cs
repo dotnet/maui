@@ -789,6 +789,85 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingItemTappedPreservesAppClickListener(bool templated, bool replaceFrameworkListener)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1" },
+				ItemTemplate = templated ? new DataTemplate(() => new Label { Text = "Item 1" }) : null,
+				SelectionMode = SelectionMode.None
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				using var listener = new TestRowClickListener();
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+
+				if (!replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				collectionView.ItemTapped += OnItemTapped;
+				Assert.True(view.HasOnClickListeners);
+
+				if (replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				collectionView.ItemTapped -= OnItemTapped;
+				Assert.True(view.Clickable);
+				Assert.True(view.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+				Assert.Null(collectionView.SelectedItem);
+
+				view.SetOnClickListener(null);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingTapInputPreservesAppClickListenerOnCustomHolder(bool replaceFrameworkListener)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var view = new global::Android.Widget.TextView(global::Android.App.Application.Context);
+				using var holder = new TestSelectableHolder(view);
+				using var listener = new TestRowClickListener();
+
+				if (!replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				holder.UpdateClickListener(true, enableTapFeedback: true);
+				if (replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				holder.UpdateClickListener(false);
+				Assert.True(view.Clickable);
+				Assert.True(view.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+
+				view.SetOnClickListener(null);
+			});
+		}
+
+		sealed class TestSelectableHolder(global::Android.Views.View view) : SelectableViewHolder(view, isSelectionEnabled: false)
+		{
+		}
+
+		sealed class TestRowClickListener : Java.Lang.Object, global::Android.Views.View.IOnClickListener
+		{
+			public int ClickCount { get; private set; }
+
+			public void OnClick(global::Android.Views.View view) => ClickCount++;
+		}
+
 		[Fact]
 		public async Task UnselectedTouchFeedbackRequiresOptingInToItemTapped()
 		{

@@ -19,6 +19,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		Drawable _originalForeground;
 		bool _isSelectionEnabled;
 		bool _clickListenerInitialized;
+		bool _installedClickListener;
+		bool _enabledClickability;
 		bool _tapFeedbackEnabled;
 		bool _ownsForeground;
 
@@ -31,19 +33,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (!_clickListenerInitialized || _isSelectionEnabled != enableSelection)
 			{
+				var initializing = !_clickListenerInitialized;
 				_clickListenerInitialized = true;
 				_isSelectionEnabled = enableSelection;
 				if (enableSelection)
 				{
 					if (!ItemView.HasOnClickListeners)
+					{
+						_enabledClickability = !ItemView.Clickable;
 						ItemView.SetOnClickListener(this);
+						_installedClickListener = true;
+					}
 				}
 				else
 				{
-					ItemView.SetOnClickListener(null);
-				}
+					// Android exposes whether a listener is present, but not which listener owns the slot.
+					var ownsListener = _installedClickListener && (ItemView switch
+					{
+						ItemContentView content => ReferenceEquals(content.ClickListener, this),
+						ItemTextView text => ReferenceEquals(text.ClickListener, this),
+						// A custom row can replace the listener without notifying its holder.
+						_ => !_tapFeedbackEnabled
+					});
+					if (ownsListener)
+						ItemView.SetOnClickListener(null);
 
-				ItemView.Clickable = enableSelection;
+					if ((initializing || _enabledClickability) && !ItemView.HasOnClickListeners)
+						ItemView.Clickable = false;
+					_installedClickListener = false;
+					_enabledClickability = false;
+				}
 			}
 
 			if (_tapFeedbackEnabled != (enableSelection && enableTapFeedback))

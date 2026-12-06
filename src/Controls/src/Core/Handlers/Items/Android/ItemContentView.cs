@@ -27,6 +27,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 		}
 
+		internal AView.IOnClickListener ClickListener { get; private set; }
+
+		/// <inheritdoc/>
+		public override void SetOnClickListener(AView.IOnClickListener listener)
+		{
+			base.SetOnClickListener(listener);
+			ClickListener = listener;
+		}
+
 		internal void ClickOn() => CallOnClick();
 
 		AView PlatformView => Content?.ContainerView ?? Content?.PlatformView;
