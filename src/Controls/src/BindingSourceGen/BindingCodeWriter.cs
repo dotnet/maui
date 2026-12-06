@@ -590,7 +590,8 @@ public static class BindingCodeWriter
 			AppendLine($"global::System.Func<{binding.SourceType}, {token}{binding.GetterReturnType ?? binding.PropertyType}> getter,");
 			if (binding.HasBindBack)
 			{
-				AppendLine($"{binding.BindBackDelegateType ?? $"global::System.Action<{binding.SourceType}, {binding.PropertyType}>"} setter,");
+				var setterValueType = binding.AsyncResultType ?? binding.PropertyType;
+				AppendLine($"{binding.BindBackDelegateType ?? $"global::System.Action<{binding.SourceType}, {setterValueType}>"} setter,");
 			}
 
 			AppendLines($$"""

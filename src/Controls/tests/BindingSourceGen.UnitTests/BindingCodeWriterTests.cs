@@ -7,6 +7,30 @@ namespace BindingSourceGen.UnitTests;
 public class BindingCodeWriterTests
 {
 	[Fact]
+	public void AsyncSetterFallbackAcceptsAwaitedValue()
+	{
+		var binding = new BindingInvocationDescription(
+			InterceptableLocation: null,
+			SimpleLocation: null,
+			SourceType: new TypeDescription("global::VM"),
+			PropertyType: new TypeDescription("global::System.Threading.Tasks.Task<string>"),
+			Path: new EquatableArray<IPathPart>([]),
+			SetterOptions: new(IsWritable: false),
+			NullableContextEnabled: true,
+			MethodType: InterceptedMethodType.SetBinding,
+			HasBindBack: true)
+		{
+			AsyncKind = "Task",
+			AsyncResultType = new TypeDescription("string"),
+			AsyncExpression = "await source.ReadAsync()",
+			GetterIsAsync = true,
+		};
+		var code = BindingCodeWriter.GenerateBindingMethod(binding, "SetBinding");
+		Assert.Contains("global::System.Func<global::VM, global::System.Threading.Tasks.Task<string>> getter", code, StringComparison.Ordinal);
+		Assert.Contains("global::System.Action<global::VM, string> setter", code, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void BuildsCommonCode()
 	{
 		var code = BindingCodeWriter.GenerateCommonCode();
