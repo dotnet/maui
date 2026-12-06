@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Platform
 		FrameworkElement? _popupContent;
 		bool _clearButtonsEnabled;
 		bool _showClearButtons;
-		Style? _appliedImplicitComboBoxStyle;
+		Binding? _implicitComboBoxStyleBinding;
 
 		internal MauiPicker()
 		{
@@ -80,12 +80,7 @@ namespace Microsoft.Maui.Platform
 
 		void OnStyleChanged(DependencyObject sender, DependencyProperty property)
 		{
-			var localStyle = ReadLocalValue(StyleProperty);
-			// Once displaced, a saved wrapper can be assigned back as an explicit style.
-			if (!ReferenceEquals(localStyle, _appliedImplicitComboBoxStyle))
-				_appliedImplicitComboBoxStyle = null;
-
-			if (!IsLoaded || localStyle != DependencyProperty.UnsetValue)
+			if (!IsLoaded || ReadLocalValue(StyleProperty) != DependencyProperty.UnsetValue)
 				return;
 
 			// Let WinUI finish removing the explicit style before applying the fallback.
@@ -102,13 +97,11 @@ namespace Microsoft.Maui.Platform
 		{
 			// Defer the ComboBox fallback until Loaded so even an explicit assignment of the
 			// application Style instance takes precedence on the first attachment.
-			var localStyle = ReadLocalValue(StyleProperty);
-			var isAppliedImplicitStyle = _appliedImplicitComboBoxStyle is not null &&
-				ReferenceEquals(localStyle, _appliedImplicitComboBoxStyle);
-			if (GetBindingExpression(StyleProperty) is not null ||
-				(localStyle != DependencyProperty.UnsetValue && !isAppliedImplicitStyle))
+			var currentBinding = GetBindingExpression(StyleProperty)?.ParentBinding;
+			var ownsStyle = currentBinding is not null && ReferenceEquals(currentBinding, _implicitComboBoxStyleBinding);
+			if (!ownsStyle && (currentBinding is not null || ReadLocalValue(StyleProperty) != DependencyProperty.UnsetValue))
 			{
-				_appliedImplicitComboBoxStyle = null;
+				_implicitComboBoxStyleBinding = null;
 				return;
 			}
 
@@ -119,7 +112,7 @@ namespace Microsoft.Maui.Platform
 					element.Resources.TryGetValue(typeof(ComboBox), out var comboBoxStyle) &&
 					comboBoxStyle is Style style)
 				{
-					ApplyImplicitComboBoxStyle(style);
+					ApplyImplicitComboBoxStyle(style, ownsStyle);
 					return;
 				}
 
@@ -130,24 +123,23 @@ namespace Microsoft.Maui.Platform
 				resources.TryGetValue(typeof(ComboBox), out var applicationStyle) &&
 				applicationStyle is Style fallback)
 			{
-				ApplyImplicitComboBoxStyle(fallback);
+				ApplyImplicitComboBoxStyle(fallback, ownsStyle);
 			}
-			else if (isAppliedImplicitStyle)
+			else if (ownsStyle)
 			{
-				_appliedImplicitComboBoxStyle = null;
+				_implicitComboBoxStyleBinding = null;
 				ClearValue(StyleProperty);
 			}
 		}
 
-		void ApplyImplicitComboBoxStyle(Style style)
+		void ApplyImplicitComboBoxStyle(Style style, bool ownsStyle)
 		{
-			// Apply a framework-owned wrapper rather than the resource instance itself: an app that
-			// later assigns that same resource Style explicitly is then still recognized as explicit.
-			if (!ReferenceEquals(_appliedImplicitComboBoxStyle?.BasedOn, style))
-				_appliedImplicitComboBoxStyle = new Style(typeof(ComboBox)) { BasedOn = style };
+			if (ownsStyle && ReferenceEquals(_implicitComboBoxStyleBinding?.Source, style))
+				return;
 
-			if (!ReferenceEquals(ReadLocalValue(StyleProperty), _appliedImplicitComboBoxStyle))
-				Style = _appliedImplicitComboBoxStyle;
+			// A local Style assignment replaces the binding even when it sets the same Style.
+			_implicitComboBoxStyleBinding = new Binding { Source = style, Mode = BindingMode.OneWay };
+			SetBinding(StyleProperty, _implicitComboBoxStyleBinding);
 		}
 
 		internal void DisconnectClearButtons()

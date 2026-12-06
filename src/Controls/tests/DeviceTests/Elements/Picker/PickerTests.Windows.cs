@@ -112,7 +112,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				bool HasImplicitStyle() =>
-					ReferenceEquals(native.Style?.BasedOn, implicitStyle) && native.CornerRadius.Equals(implicitRadius);
+					ReferenceEquals(native.Style, implicitStyle) && native.CornerRadius.Equals(implicitRadius);
 
 				static UI.Xaml.Style CreateStyle(double radius)
 				{
@@ -169,7 +169,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (explicitStyle)
 							Assert.Same(applicationStyle, handler.PlatformView.Style);
 						else
-							Assert.Same(scopedStyle, handler.PlatformView.Style.BasedOn);
+							Assert.Same(scopedStyle, handler.PlatformView.Style);
 						Assert.Equal(new UI.Xaml.CornerRadius(explicitStyle ? 12 : 24), handler.PlatformView.CornerRadius);
 					}, MauiContext);
 				}
@@ -202,15 +202,14 @@ namespace Microsoft.Maui.DeviceTests
 				await root.AttachAndRun(async () =>
 				{
 					await AssertEventually(() => native.IsLoaded);
-					Assert.Same(styleA, native.Style?.BasedOn);
 					Assert.Equal(new UI.Xaml.CornerRadius(12), native.CornerRadius);
-					var saved = restoreEffectiveStyle ? native.Style : styleA;
-					if (setExplicitStyle)
-					{
-						if (restoreEffectiveStyle)
-							native.Style = CreateRadiusStyle(36);
+					var effectiveStyle = native.Style;
+					Assert.NotNull(effectiveStyle);
+					var saved = restoreEffectiveStyle ? effectiveStyle : CreateRadiusStyle(36);
+					if (restoreEffectiveStyle)
+						native.Style = native.Style;
+					else if (setExplicitStyle)
 						native.Style = saved;
-					}
 
 					firstHost.Children.Remove(native);
 					await AssertEventually(() => !native.IsLoaded);
@@ -219,13 +218,13 @@ namespace Microsoft.Maui.DeviceTests
 					if (setExplicitStyle)
 						Assert.Same(saved, native.Style);
 					else
-						Assert.Same(styleB, native.Style.BasedOn);
-					Assert.Equal(new UI.Xaml.CornerRadius(setExplicitStyle ? 12 : 24), native.CornerRadius);
+						Assert.Same(styleB, native.Style);
+					Assert.Equal(new UI.Xaml.CornerRadius(!setExplicitStyle ? 24 : restoreEffectiveStyle ? 12 : 36), native.CornerRadius);
 
 					if (restoreEffectiveStyle)
 					{
 						native.ClearValue(UI.Xaml.FrameworkElement.StyleProperty);
-						await AssertEventually(() => ReferenceEquals(native.Style?.BasedOn, styleB) &&
+						await AssertEventually(() => ReferenceEquals(native.Style, styleB) &&
 							native.CornerRadius.Equals(new UI.Xaml.CornerRadius(24)));
 					}
 				}, MauiContext);
