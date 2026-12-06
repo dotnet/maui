@@ -108,7 +108,9 @@ public void RepeatedLegacySliderValueReadsDoNotAllocate()
   (#41182, #41185).
 
 More examples on `main`: `TypedBindingCompatibilityTests`, `PathBoundsTests` (#41154),
-`PlatformCanvasTests.Android.cs`.
+`PlatformCanvasTests.Android.cs`, and the brush resubscribe/unsubscribe guards in
+`WeakEventProxyTests`. The latter isolate delegate allocations with a single subscriber;
+multicast event stores and first-use weak references can still allocate.
 
 For leak tests, follow the GC and runtime-async guidance in
 [`copilot-instructions.md`](../../.github/copilot-instructions.md#runtime-async-and-gcleak-tests).
