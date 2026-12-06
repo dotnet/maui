@@ -397,9 +397,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if !MACCATALYST
-		[Fact]
-		public async Task EmptyDisplaySelectionHasHittableClearButton()
+		[Theory]
+		[InlineData(PickerPresentationMode.Default)]
+		[InlineData(PickerPresentationMode.Menu)]
+		public async Task EmptyDisplaySelectionHasHittableClearButton(PickerPresentationMode presentation)
 		{
 			var picker = new Picker { Items = { string.Empty, "Two" }, HeightRequest = 44, SelectedIndex = 0 };
 			await CreateHandlerAndAddToWindow<PickerHandler>(picker, handler =>
@@ -409,14 +410,19 @@ namespace Microsoft.Maui.DeviceTests
 				native.RightView = originalRightView;
 				native.RightViewMode = UITextFieldViewMode.WhileEditing;
 				picker.IsClearButtonVisible = true;
+				AssertClearTarget();
+				picker.PresentationMode = presentation;
 
 				Assert.True(string.IsNullOrEmpty(native.Text));
-				native.LayoutIfNeeded();
-				var button = Assert.IsAssignableFrom<UIButton>(native.RightView);
+				var button = AssertClearTarget();
 				Assert.False(string.IsNullOrWhiteSpace(button.AccessibilityLabel));
 				Assert.Equal(UITextFieldViewMode.Always, native.RightViewMode);
-				var center = button.ConvertPointToView(new CoreGraphics.CGPoint(button.Bounds.GetMidX(), button.Bounds.GetMidY()), native);
-				Assert.True(native.HitTest(center, null)?.IsDescendantOfView(button) == true);
+				if (presentation == PickerPresentationMode.Menu)
+				{
+					var menu = Assert.Single(native.Subviews.OfType<UIButton>(), view => view.ShowsMenuAsPrimaryAction);
+					var fieldCenter = new CoreGraphics.CGPoint(native.Bounds.GetMidX(), native.Bounds.GetMidY());
+					Assert.True(native.HitTest(fieldCenter, null)?.IsDescendantOfView(menu) == true);
+				}
 
 				button.SendActionForControlEvents(UIControlEvent.TouchUpInside);
 				Assert.Equal(-1, picker.SelectedIndex);
@@ -427,11 +433,26 @@ namespace Microsoft.Maui.DeviceTests
 				picker.SelectedIndex = 1;
 				Assert.Equal(UITextFieldViewMode.Always, native.ClearButtonMode);
 				Assert.Same(originalRightView, native.RightView);
+				picker.PresentationMode = PickerPresentationMode.Default;
+				picker.SelectedIndex = 0;
+				AssertClearTarget();
+				picker.IsClearButtonVisible = false;
+				Assert.Same(originalRightView, native.RightView);
 				native.RightView = null;
 				return Task.CompletedTask;
+
+				UIButton AssertClearTarget()
+				{
+					native.LayoutIfNeeded();
+					var target = Assert.IsAssignableFrom<UIButton>(native.RightView);
+					var center = target.ConvertPointToView(new CGPoint(target.Bounds.GetMidX(), target.Bounds.GetMidY()), native);
+					Assert.True(native.HitTest(center, null)?.IsDescendantOfView(target) == true);
+					return target;
+				}
 			});
 		}
 
+#if !MACCATALYST
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
