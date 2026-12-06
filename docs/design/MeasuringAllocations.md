@@ -104,6 +104,9 @@ public void RepeatedLegacySliderValueReadsDoNotAllocate()
 - **For many subscribers on one object**, assert no per-subscriber copying
   (`ScalableEventHandlerTests.UnsubscribingManyBindableObjectHandlersDoesNotCopyInvocationLists`,
   #41188), or that per-item bytes don't grow between, say, 1,000 and 4,000 items.
+- **For cached per-target delegates**, compare first attachment with reattachment using
+  equally sized, warmed-up listener stores. `DynamicResourceTests.FirstParentAttachmentDoesNotAllocateADelegatePerChild`
+  guards direct child resource notifications without a runtime-specific byte budget.
 - **For Java peers**, use a device test counting `GetSurfacedPeers()` around repeated calls
   (#41182, #41185).
 
