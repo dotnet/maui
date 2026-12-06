@@ -9,7 +9,9 @@ using Android.Graphics;
 using Microsoft.Maui.Platform;
 using NativeCheckBox = Google.Android.Material.CheckBox.MaterialCheckBox;
 #elif WINDOWS
+using NativeBinding = Microsoft.UI.Xaml.Data.Binding;
 using NativeCheckBox = Microsoft.UI.Xaml.Controls.CheckBox;
+using NativeSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 #endif
 
 namespace Microsoft.Maui.DeviceTests
@@ -456,6 +458,65 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					CheckBoxHandler.PlatformViewFactory = originalFactory;
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DisconnectRestoresOwnedTintAndKeepsNativeReplacements(bool replaceForeground) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string fill = "CheckBoxCheckBackgroundFillIndeterminate";
+				const string pressedFill = "CheckBoxCheckBackgroundFillIndeterminatePressed";
+				const string disabledFill = "CheckBoxCheckBackgroundFillIndeterminateDisabled";
+				var original = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var replacement = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+				var source = new Microsoft.UI.Xaml.Controls.TextBlock { Foreground = original };
+				var native = new NativeCheckBox();
+				var property = NativeCheckBox.ForegroundProperty;
+				native.SetBinding(property, new NativeBinding
+				{
+					Source = source,
+					Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Foreground)),
+				});
+				Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+				native.Resources[fill] = original;
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				try
+				{
+					var handler = CreateHandler<TriStateCheckboxHandler>(new TriStateCheckbox { Color = Graphics.Colors.Blue });
+					try
+					{
+						Assert.Null(native.GetBindingExpression(property));
+						Assert.NotSame(original, native.Resources[fill]);
+						Assert.True(native.Resources.ContainsKey(disabledFill));
+						native.Resources[pressedFill] = replacement;
+						if (replaceForeground)
+							native.Foreground = replacement;
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				Assert.Same(original, native.Resources[fill]);
+				Assert.Same(replacement, native.Resources[pressedFill]);
+				Assert.False(native.Resources.ContainsKey(disabledFill));
+				if (replaceForeground)
+				{
+					Assert.Null(native.GetBindingExpression(property));
+					Assert.Same(replacement, native.Foreground);
+				}
+				else
+				{
+					Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
 				}
 			});
 

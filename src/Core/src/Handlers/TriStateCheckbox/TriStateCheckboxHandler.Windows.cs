@@ -54,6 +54,7 @@ namespace Microsoft.Maui.Handlers
 				_setThreeState = false;
 			}
 			_originalThreeState = null;
+			platformView.UpdateTriStateCheckBoxForeground(null);
 			base.DisconnectHandler(platformView);
 		}
 
