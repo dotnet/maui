@@ -60,6 +60,7 @@ namespace Microsoft.Maui.Platform
 			public WeakReference<ScrollViewer>? ContentElement { get; set; }
 			public int ContentElementSearchCount { get; set; }
 			public int SearchDeleteButtonUpdateVersion { get; set; }
+			public WeakReference<ColumnDefinition>? DeleteButtonColumn { get; set; }
 		}
 
 		public static void InvalidateAttachedProperties(DependencyObject obj)
@@ -160,6 +161,8 @@ namespace Microsoft.Maui.Platform
 			var version = cache is null ? 0 : ++cache.SearchDeleteButtonUpdateVersion;
 			if (element.GetDescendantByName<Button>(DeleteButtonElementName) is not Button deleteButton)
 			{
+				if (cache is not null)
+					ReleaseDeleteButtonColumn(cache);
 				return;
 			}
 
@@ -179,38 +182,37 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			if (grid is not null && columns is not null && index >= 0 && index < columns.Count)
+			var column = !enabled && grid is not null && columns is not null && index >= 0 && index < columns.Count &&
+				IsDedicatedDeleteButtonColumn(grid, deleteButton, index) ? columns[index] : null;
+			if (cache.DeleteButtonColumn is { } tracked &&
+				(!tracked.TryGetTarget(out var previousColumn) || previousColumn != column))
 			{
-				var column = columns[index];
-				if (enabled || !IsDedicatedDeleteButtonColumn(grid, deleteButton, index))
-				{
-					if (s_deleteButtonColumns.TryGetValue(column, out var saved))
-					{
-						s_deleteButtonColumns.Remove(column);
-						RestoreColumnWidth(column, saved);
-					}
-				}
-				else
-				{
-					if (!s_deleteButtonColumns.TryGetValue(column, out var state) || !state.OwnsWidth(column))
-					{
-						var property = ColumnDefinition.WidthProperty;
-						var localValue = column.ReadLocalValue(property);
-						var binding = (localValue as BindingExpression)?.ParentBinding;
-						s_deleteButtonColumns.Remove(column);
-						state = new DeleteButtonColumnState(localValue, binding);
-						s_deleteButtonColumns.Add(column, state);
-						if (binding is not null)
-						{
-							column.ClearValue(property);
-							if (version != cache.SearchDeleteButtonUpdateVersion)
-								return;
-						}
-					}
+				ReleaseDeleteButtonColumn(cache);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+			}
 
-					state.Applied = true;
-					column.Width = new UI.Xaml.GridLength(0);
+			if (column is not null)
+			{
+				cache.DeleteButtonColumn ??= new(column);
+				if (!s_deleteButtonColumns.TryGetValue(column, out var state) || !state.OwnsWidth(column))
+				{
+					var property = ColumnDefinition.WidthProperty;
+					var localValue = column.ReadLocalValue(property);
+					var binding = (localValue as BindingExpression)?.ParentBinding;
+					s_deleteButtonColumns.Remove(column);
+					state = new DeleteButtonColumnState(localValue, binding);
+					s_deleteButtonColumns.Add(column, state);
+					if (binding is not null)
+					{
+						column.ClearValue(property);
+						if (version != cache.SearchDeleteButtonUpdateVersion)
+							return;
+					}
 				}
+
+				state.Applied = true;
+				column.Width = new UI.Xaml.GridLength(0);
 			}
 
 			if (version != cache.SearchDeleteButtonUpdateVersion)
@@ -293,8 +295,15 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
-		static void RestoreColumnWidth(ColumnDefinition column, DeleteButtonColumnState state)
+		static void ReleaseDeleteButtonColumn(TextBoxTemplateCache cache)
 		{
+			var tracked = cache.DeleteButtonColumn;
+			cache.DeleteButtonColumn = null;
+			if (tracked?.TryGetTarget(out var column) != true ||
+				!s_deleteButtonColumns.TryGetValue(column, out var state))
+				return;
+
+			s_deleteButtonColumns.Remove(column);
 			if (!state.OwnsWidth(column))
 				return;
 

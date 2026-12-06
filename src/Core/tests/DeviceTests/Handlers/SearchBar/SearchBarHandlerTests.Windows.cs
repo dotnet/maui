@@ -959,6 +959,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task MovingSuppressedDeleteButtonRestoresPreviousColumnWidthBinding()
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*" />
+								<ColumnDefinition Width="32" />
+							</Grid.ColumnDefinitions>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" Grid.Column="1" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var content = Assert.IsAssignableFrom<ScrollViewer>(editor.GetDescendantByName<ScrollViewer>("ContentElement"));
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var columns = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions;
+				var source = new ColumnDefinition { Width = new Microsoft.UI.Xaml.GridLength(32) };
+				BindingOperations.SetBinding(columns[1], ColumnDefinition.WidthProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(ColumnDefinition.Width)),
+				});
+				await AssertEventually(() => columns[1].ReadLocalValue(ColumnDefinition.WidthProperty) is BindingExpression);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				Assert.Equal(0d, columns[1].Width.Value);
+
+				Grid.SetColumn(content, 1);
+				Grid.SetColumn(button, 0);
+				MauiTextBox.InvalidateAttachedProperties(platform);
+
+				Assert.Equal(0d, columns[0].Width.Value);
+				source.Width = new Microsoft.UI.Xaml.GridLength(48);
+				await AssertEventually(() => columns[1].Width.Value == 48);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				Assert.True(columns[0].Width.IsStar);
+				Assert.Equal(48d, columns[1].Width.Value);
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingLoadedSearchTemplateKeepsDeleteButtonSuppressed()
 		{
 			var searchBar = new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.Never };
