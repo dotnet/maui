@@ -25,6 +25,16 @@ static class ISymbolExtensions
 		throw new System.NotImplementedException();
 	}
 
+	public static string ToFQDisplayStringWithNullability(this ITypeSymbol symbol)
+	{
+#pragma warning disable RS0030 //we banned ToDisplayString in favor of this
+		return symbol.ToDisplayString(
+			SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+				SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions
+				| SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
+#pragma warning restore RS0030
+	}
+
 	public static string GetMetadataFullName(this INamedTypeSymbol type)
 	{
 		var typeNames = new Stack<string>();
