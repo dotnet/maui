@@ -363,6 +363,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NewerScrollToSupersedesQueuedPosition()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recyclerView.Context);
+				recyclerView.SetLayoutManager(layout);
+
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 3;
+				carousel.ScrollTo(1, animate: false);
+				Assert.Contains(1, layout.Targets);
+
+				await AssertEventually(() => recyclerView.GetAdapter().ItemCount == 4);
+				Assert.DoesNotContain(3, layout.Targets);
+			});
+		}
+
+		sealed class ScrollRecordingLayoutManager(global::Android.Content.Context context)
+			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
+		{
+			public List<int> Targets { get; } = new();
+
+			public override void ScrollToPosition(int position)
+			{
+				Targets.Add(position);
+				base.ScrollToPosition(position);
+			}
+		}
+
 		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change, params string[] initialItems)
 		{
 			SetupBuilder();
