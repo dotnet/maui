@@ -38,7 +38,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				: null;
 
 			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled ||
-				(capturedTap is not null && !ReferenceEquals(preparedTap.Value.Source, ItemsView.ItemsSource)))
+				(capturedTap is not null && (!ReferenceEquals(preparedTap.Value.Source, ItemsView.ItemsSource) ||
+					!IsPreparedTapAtIndex(capturedTap, indexPath))))
 			{
 				QueueItemTapped(capturedTap, selected: true);
 				return;
@@ -106,6 +107,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_preparedTap = null;
 			base.Disconnect();
 		}
+
+		bool IsPreparedTapAtIndex(ItemTappedEventArgs tap, NSIndexPath indexPath) =>
+			ItemsSource.IsIndexPathValid(indexPath) &&
+			IsSameItem(tap.Item, GetItemAtIndex(indexPath)) &&
+			IsSameItem(tap.Group, ItemsSource.Group(indexPath));
+
+		static bool IsSameItem(object expected, object current) =>
+			ReferenceEquals(expected, current) || (expected is ValueType && Equals(expected, current));
 
 		// One click or tap can make UIKit deselect other items besides selecting the tapped one: the previous item in
 		// Single mode, and on Mac Catalyst every other item in Multiple mode, because a plain click replaces the

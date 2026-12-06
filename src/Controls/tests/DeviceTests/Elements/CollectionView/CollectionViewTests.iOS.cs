@@ -1421,11 +1421,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task ItemTappedReportsSelectedRowWhenDeselectionChangesItemsSource(bool useItems2, bool replaceSource)
+		[InlineData(false, "clear")]
+		[InlineData(true, "clear")]
+		[InlineData(false, "replace-source")]
+		[InlineData(true, "replace-source")]
+		[InlineData(false, "replace-item")]
+		[InlineData(true, "replace-item")]
+		[InlineData(false, "remove-item")]
+		[InlineData(true, "remove-item")]
+		public async Task ItemTappedReportsSelectedRowWhenDeselectionChangesItemsSource(bool useItems2, string change)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -1436,9 +1440,10 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<CollectionView, CollectionViewHandler>();
 			}));
 
+			var items = new List<string> { "A", "B" };
 			var collectionView = new CollectionView
 			{
-				ItemsSource = new[] { "A", "B" },
+				ItemsSource = items,
 				SelectionMode = SelectionMode.Multiple
 			};
 			collectionView.SelectedItems.Add("A");
@@ -1446,8 +1451,24 @@ namespace Microsoft.Maui.DeviceTests
 			collectionView.ItemTapped += (_, e) => taps.Add(e.Item);
 			collectionView.SelectionChanged += (_, e) =>
 			{
-				if (e.CurrentSelection.Count == 0)
-					collectionView.ItemsSource = replaceSource ? new[] { "C", "D" } : null;
+				if (e.CurrentSelection.Count != 0)
+					return;
+
+				switch (change)
+				{
+					case "clear":
+						collectionView.ItemsSource = null;
+						break;
+					case "replace-source":
+						collectionView.ItemsSource = new[] { "C", "D" };
+						break;
+					case "replace-item":
+						items[1] = "X";
+						break;
+					case "remove-item":
+						items.RemoveAt(1);
+						break;
+				}
 			};
 
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
@@ -1459,10 +1480,9 @@ namespace Microsoft.Maui.DeviceTests
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var a = NSIndexPath.FromItemSection(0, 0);
 				using var b = NSIndexPath.FromItemSection(1, 0);
-				var originalSource = collectionView.ItemsSource;
 				Assert.True(selectionDelegate.ShouldSelectItem(platform, b));
 				selectionDelegate.ItemDeselected(platform, a);
-				Assert.NotSame(originalSource, collectionView.ItemsSource);
+				Assert.Empty(collectionView.SelectedItems);
 				selectionDelegate.ItemSelected(platform, b);
 
 				// Drain the queue used to deliver ItemTapped, then assert the exact sequence.
