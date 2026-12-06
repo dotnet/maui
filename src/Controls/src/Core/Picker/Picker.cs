@@ -325,7 +325,7 @@ namespace Microsoft.Maui.Controls
 						(indexIsUnbound && (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem));
 				}
 
-				return Handler is null && indexIsUnbound && _reattachedItemsSourceBinding is not null &&
+				return indexIsUnbound && _reattachedItemsSourceBinding is not null &&
 					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
 					_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
 					IsInputOnlySelectionBinding(SelectedItemProperty);
@@ -333,7 +333,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool CanReconcileWithReattachedItem =>
-			(Handler is null || HandlerReadsManagedPickerItems) && !_hasPendingSelectedIndex &&
+			!_hasPendingSelectedIndex &&
 			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
 			SelectedItem is { } selectedItem && GetIndexOfItem(selectedItem) >= 0;

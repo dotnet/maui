@@ -2205,7 +2205,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, null)]
 		[InlineData(false, BindingMode.OneWay)]
 		[InlineData(false, BindingMode.TwoWay)]
-		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool bindIndex, BindingMode? itemMode)
+		[InlineData(false, BindingMode.TwoWay, true)]
+		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool bindIndex, BindingMode? itemMode,
+			bool attachHandler = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var source = new PickerSelectionContext(items);
@@ -2219,6 +2221,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SelectedIndex = 1;
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			if (attachHandler)
+				AttachPickerReloadHandler(picker, mapItemsSource: true);
+
 			var observed = new List<(string Notification, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
 			items.CollectionChanged += (_, _) => observed.Add(("Items", picker.SelectedIndex, picker.SelectedItem));
@@ -2235,14 +2240,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", picker.SelectedItem);
 		}
 
-		[Fact]
-		public void SharedBoundItemsRemovalUpdatesSelectionBeforeCollectionObservers()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SharedBoundItemsRemovalUpdatesSelectionBeforeCollectionObservers(bool attachHandler)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst: false, mode: BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "First" };
 			Assert.Equal(1, picker.SelectedIndex);
+
+			if (attachHandler)
+				AttachPickerReloadHandler(picker, mapItemsSource: true);
 
 			var observed = new List<(int Index, object Item)>();
 			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
