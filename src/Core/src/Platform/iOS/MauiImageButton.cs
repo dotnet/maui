@@ -33,7 +33,7 @@ internal sealed class MauiImageButton : UIButton
 	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The outer layer is retained only during synchronous mapper dispatch.")]
 	CALayer? _suspendedBackgroundLayer;
 	readonly KeyValueObservation _radiusObservation;
-	readonly KeyValueObservation _boundsObservation;
+	KeyValueObservation? _boundsObservation;
 	KeyValueObservation? _backgroundRadiusObservation;
 	KeyValueObservation? _backgroundBoundsObservation;
 	[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The button already owns its background sublayer; removal clears this reference.")]
@@ -42,9 +42,14 @@ internal sealed class MauiImageButton : UIButton
 	internal MauiImageButton() : base(UIButtonType.System)
 	{
 		_radiusObservation = KeyValueObservation.ObserveCornerRadius(Layer, OnRadiusChanging, beforeChange: true);
-		// The System button factory returns a native UIKit button, so managed
-		// LayoutSubviews overrides cannot be used to observe its geometry.
-		_boundsObservation = KeyValueObservation.ObserveBounds(Layer, UpdateCornerRadii);
+	}
+
+	// The System button factory returns a native UIKit button; a managed LayoutSubviews
+	// override cannot observe its geometry.
+	void EnsureBoundsObservation()
+	{
+		if (_boundsObservation is null && Handle != IntPtr.Zero)
+			_boundsObservation = KeyValueObservation.ObserveBounds(Layer, UpdateCornerRadii);
 	}
 
 	internal void SetCornerRadius(int radius)
@@ -67,6 +72,7 @@ internal sealed class MauiImageButton : UIButton
 		_ownsRadius = true;
 		if (radius >= 0 && Handle != IntPtr.Zero)
 		{
+			EnsureBoundsObservation();
 			_clampAfterMapping = true;
 			// A managed mapping historically assigned the radius even when unchanged,
 			// so native observers have an opportunity to apply their own radius.
@@ -173,6 +179,7 @@ internal sealed class MauiImageButton : UIButton
 		_backgroundBoundsObservation = layer is null ? null : KeyValueObservation.ObserveBounds(layer, UpdateBackgroundCornerRadius);
 		if (layer is not null)
 		{
+			EnsureBoundsObservation();
 			// A retained background layer must not keep its owning button alive.
 			var owner = new WeakReference<MauiImageButton>(this);
 			SetBackgroundRemovalCallback(layer, () =>
@@ -357,7 +364,8 @@ internal sealed class MauiImageButton : UIButton
 	{
 		if (disposing)
 		{
-			_boundsObservation.Dispose();
+			_boundsObservation?.Dispose();
+			_boundsObservation = null;
 			_radiusObservation.Dispose();
 			SetBackgroundLayer(null);
 		}

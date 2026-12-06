@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
@@ -16,6 +17,42 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ImageButtonHandlerTests
 	{
+		[Fact]
+		public async Task BoundsObservationStartsWhenAnArrangedButtonGetsACornerRadius()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Width = 50,
+				Height = 50,
+				DesiredSize = new Size(50, 50),
+				CornerRadius = -1
+			};
+
+			await GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformArrange(new Rect(0, 0, 50, 50));
+				LayoutImageButton(handler);
+				var button = Assert.IsType<MauiImageButton>(handler.PlatformView);
+				var observationField = GetImageButtonField("_boundsObservation");
+				Assert.NotNull(button.Window);
+				Assert.Null(observationField.GetValue(button));
+				Assert.NotNull(GetImageButtonField("_radiusObservation").GetValue(button));
+
+				imageButton.CornerRadius = 100;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.NotNull(observationField.GetValue(button));
+				Assert.Equal(25, (double)button.Layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(20, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			}, attachAndRun: true);
+		}
+
+		static FieldInfo GetImageButtonField(string name) =>
+			typeof(MauiImageButton).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+				?? throw new MissingFieldException(typeof(MauiImageButton).FullName, name);
+
 		[Fact]
 		public async Task GradientCornerRadiusUpdatesWhenResized()
 		{
