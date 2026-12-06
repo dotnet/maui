@@ -396,6 +396,44 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("vm.Tasks.First()")]
+	[InlineData("vm.LoadAsync(new Request<string>())")]
+	[InlineData("Read<string>()")]
+	public void ExplicitAsyncGetterPreservesCallerImports(string expression)
+	{
+		var source = $$"""
+			using System.Linq;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			using Requests;
+			using static Requests.Factory;
+			namespace Requests
+			{
+				public sealed class Request<T> { }
+				public static class Factory
+				{
+					public static Task<string> Read<T>() => Task.FromResult("ready");
+				}
+			}
+			public sealed class VM
+			{
+				public Task<string>[] Tasks => new[] { Task.FromResult("ready") };
+				public Task<string> LoadAsync(Request<string> request) => Task.FromResult("ready");
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => await {{expression}}));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Theory]
 	[InlineData("static (VM vm) => vm.Value")]
 	[InlineData("static (VM vm, CancellationToken ct) => vm.Read(ct)")]
 	[InlineData("static async (VM vm) => await vm.ReadAsync()")]
@@ -551,6 +589,7 @@ public class AsyncBindingTests
 	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.AddReferences(MetadataReference.CreateFromFile(typeof(System.ComponentModel.INotifyPropertyChanged).Assembly.Location))
+			.AddReferences(MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location))
 			.WithAssemblyName($"AsyncBinding_{Guid.NewGuid():N}")
 			.WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);

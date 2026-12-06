@@ -44,7 +44,7 @@ public static class AsyncBindingExpression
 		public override SyntaxNode? VisitMemberBindingExpression(MemberBindingExpressionSyntax node)
 			=> _conditionalReceivers.Peek() is { } receiver
 				? SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
-					Track(SyntaxFactory.IdentifierName(receiver), node.Name.Identifier.ValueText), node.Name)
+					Track(SyntaxFactory.IdentifierName(receiver), node.Name.Identifier.ValueText), (SimpleNameSyntax)Visit(node.Name)!)
 				: base.VisitMemberBindingExpression(node);
 
 		public override SyntaxNode? VisitElementBindingExpression(ElementBindingExpressionSyntax node)
@@ -89,6 +89,29 @@ public static class AsyncBindingExpression
 			return node;
 		}
 
+		public override SyntaxNode? VisitQualifiedName(QualifiedNameSyntax node)
+			=> model.GetSymbolInfo(node).Symbol is INamedTypeSymbol type ? Qualify(type, node) : base.VisitQualifiedName(node);
+
+		public override SyntaxNode? VisitAliasQualifiedName(AliasQualifiedNameSyntax node)
+			=> model.GetSymbolInfo(node).Symbol is INamedTypeSymbol type ? Qualify(type, node) : base.VisitAliasQualifiedName(node);
+
+		public override SyntaxNode? VisitGenericName(GenericNameSyntax node)
+		{
+			var rewritten = (GenericNameSyntax)base.VisitGenericName(node)!;
+			if (node.Parent is MemberAccessExpressionSyntax { Name: var name } && name == node
+				|| node.Parent is MemberBindingExpressionSyntax or QualifiedNameSyntax or AliasQualifiedNameSyntax)
+				return rewritten;
+			var symbol = model.GetSymbolInfo(node).Symbol;
+			if (symbol is INamedTypeSymbol type)
+				return Qualify(type, node);
+			if (symbol is IMethodSymbol { IsStatic: true, ContainingType: { } owner })
+				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, Qualify(owner, node), rewritten).WithTriviaFrom(node);
+			return rewritten;
+		}
+
+		static NameSyntax Qualify(INamedTypeSymbol type, SyntaxNode node)
+			=> SyntaxFactory.ParseName(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).WithTriviaFrom(node);
+
 		static string FormatConstant(object? value)
 		{
 			var culture = System.Globalization.CultureInfo.InvariantCulture;
@@ -126,9 +149,35 @@ public static class AsyncBindingExpression
 				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, Track(receiver, propertyName, required: true),
 					SyntaxFactory.IdentifierName("@" + propertyName));
 			}
+			if (model.GetSymbolInfo(node).Symbol is IMethodSymbol { ReducedFrom: { } extension })
+			{
+				SimpleNameSyntax? name = null;
+				ExpressionSyntax? receiver = null;
+				if (node.Expression is MemberAccessExpressionSyntax access)
+				{
+					name = access.Name;
+					receiver = (ExpressionSyntax)Visit(access.Expression)!;
+				}
+				else if (node.Expression is MemberBindingExpressionSyntax member && _conditionalReceivers.Peek() is { } local)
+				{
+					name = member.Name;
+					receiver = SyntaxFactory.IdentifierName(local);
+				}
+				if (name is not null && receiver is not null)
+				{
+					var receiverArgument = extension.Parameters[0].RefKind == RefKind.Ref
+						? SyntaxFactory.Argument(receiver).WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.RefKeyword))
+						: SyntaxFactory.Argument(Track(receiver, extension.Name));
+					var arguments = (ArgumentListSyntax)Visit(node.ArgumentList)!;
+					return SyntaxFactory.InvocationExpression(
+						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
+							Qualify(extension.ContainingType, name), (SimpleNameSyntax)Visit(name)!),
+						arguments.WithArguments(arguments.Arguments.Insert(0, receiverArgument))).WithTriviaFrom(node);
+				}
+			}
 			return node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
-				&& model.GetConstantValue(node) is { HasValue: true, Value: string name }
-				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(name)).WithTriviaFrom(node)
+				&& model.GetConstantValue(node) is { HasValue: true, Value: string constantName }
+				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(constantName)).WithTriviaFrom(node)
 				: base.VisitInvocationExpression(node);
 		}
 
