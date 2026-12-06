@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -14,6 +15,7 @@ using Foundation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Controls.PlatformConfiguration;
@@ -1020,6 +1022,373 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if !MACCATALYST
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteDoesNotAppearTransientRoot(bool useShellHandler, bool modal)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var route = $"{nameof(MoreTabAbsoluteRouteDoesNotAppearTransientRoot)}{modal}";
+			Routing.RegisterRoute(route, modal ? typeof(MoreTabModalPage) : typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+
+				async Task VerifyAsync()
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var root = (Page)moreTab.CurrentItem.Content;
+					int rootAppearances = 0;
+					EventHandler redirect = (_, _) =>
+					{
+						rootAppearances++;
+						tabs.CurrentItem = tabs.Items[0];
+					};
+
+					root.Appearing += redirect;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{route}", false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(moreTab, tabs.CurrentItem);
+						Assert.Equal(0, rootAppearances);
+						if (modal)
+						{
+							Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
+							Assert.Single(moreTab.Stack);
+						}
+						else
+						{
+							Assert.Empty(shell.Navigation.ModalStack);
+							Assert.Equal(2, moreTab.Stack.Count);
+							Assert.Same(moreTab.Stack[1], shell.CurrentPage);
+						}
+					}
+					finally
+					{
+						root.Appearing -= redirect;
+					}
+
+					if (modal)
+						await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(route);
+			}
+		}
+
+		sealed class MoreTabModalPage : ContentPage
+		{
+			public MoreTabModalPage() => Shell.SetPresentationMode(this, PresentationMode.ModalNotAnimated);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteAppearsOnlyPreparedDestination(bool useShellHandler, bool extendStack)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "populated-more-detail";
+			const string subRoute = "populated-more-sub";
+			const string detailPath = "//MoreTabs/Tab6/" + detailRoute;
+			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
+			Routing.RegisterRoute(subRoute, typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+
+					await shell.GoToAsync($"{detailPath}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+					var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
+					Assert.Equal("old", detail.Id);
+
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0);
+					Assert.Same(detail, moreTab.Stack[1]);
+
+					var observedIds = new List<string>();
+					EventHandler onDetailAppearing = (_, _) =>
+					{
+						observedIds.Add(detail.Id);
+						if (extendStack)
+							tabs.CurrentItem = tabs.Items[0];
+					};
+
+					detail.Appearing += onDetailAppearing;
+					try
+					{
+						var destination = extendStack ? $"{detailPath}/{subRoute}" : $"{detailPath}?id=new";
+						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(moreTab, tabs.CurrentItem);
+						Assert.Same(detail, moreTab.Stack[1]);
+
+						if (extendStack)
+						{
+							Assert.Equal(3, moreTab.Stack.Count);
+							Assert.Same(moreTab.Stack[2], shell.CurrentPage);
+							var subController = ((IPlatformViewHandler)shell.CurrentPage.Handler).ViewController;
+							await AssertEventually(() => more.TopViewController == subController && subController.View.Window is not null);
+							Assert.Empty(observedIds);
+						}
+						else
+						{
+							Assert.Equal(2, moreTab.Stack.Count);
+							Assert.Same(detail, shell.CurrentPage);
+							await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
+							Assert.Equal(new[] { "new" }, observedIds);
+						}
+					}
+					finally
+					{
+						detail.Appearing -= onDetailAppearing;
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(subRoute);
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
+		sealed class MoreTabQueryPage : ContentPage, IQueryAttributable
+		{
+			public string Id { get; private set; } = string.Empty;
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query)
+			{
+				if (query.TryGetValue("id", out var id))
+					Id = (string)id;
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MoreTabPopToRootCompletesAndAllowsSubsequentNavigation(bool useShellHandler, bool animated)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(AddMoreTabs);
+
+			if (useShellHandler)
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+			else
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+			async Task VerifyAsync(IShellContext context)
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+				var rootPage = shell.CurrentPage;
+				await OnLoadedAsync(rootPage).WaitAsync(TimeSpan.FromSeconds(5));
+				var section = shell.CurrentItem.CurrentItem;
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+				var sectionController = Assert.IsAssignableFrom<UINavigationController>(tabBar.ViewControllers[5]);
+				var root = sectionController.ViewControllers[0];
+				var more = tabBar.MoreNavigationController;
+				await AssertEventually(() => more.TopViewController == root);
+
+				var first = new ContentPage();
+				var second = new ContentPage();
+				await shell.Navigation.PushAsync(first, false).WaitAsync(TimeSpan.FromSeconds(5));
+				await AssertEventually(() => more.TopViewController == ((IPlatformViewHandler)first.Handler).ViewController);
+				await shell.Navigation.PushAsync(second, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var secondController = ((IPlatformViewHandler)second.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == secondController && secondController.View.Window is not null);
+
+				Task? requestTask = null;
+				bool requestCompletedSynchronously = false;
+				var controller = (IShellSectionController)section;
+				controller.NavigationRequested += OnNavigationRequested;
+				try
+				{
+					await shell.Navigation.PopToRootAsync(animated).WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					controller.NavigationRequested -= OnNavigationRequested;
+				}
+
+				Assert.NotNull(requestTask);
+				if (useShellHandler)
+					Assert.True(requestCompletedSynchronously);
+
+				Assert.Same(rootPage, shell.CurrentPage);
+				await AssertEventually(() => more.TopViewController == root && more.GetTransitionCoordinator() is null);
+				var next = new ContentPage();
+				await shell.Navigation.PushAsync(next, false).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(next, shell.CurrentPage);
+				Assert.Equal(new Page[] { null, next }, section.Navigation.NavigationStack);
+				await AssertEventually(() => more.TopViewController == ((IPlatformViewHandler)next.Handler).ViewController);
+
+				void OnNavigationRequested(object? sender, NavigationRequestedEventArgs args)
+				{
+					if (args.RequestType == NavigationRequestType.PopToRoot)
+					{
+						requestTask = args.Task;
+						requestCompletedSynchronously = requestTask?.IsCompletedSuccessfully == true;
+					}
+				}
+			}
+		}
+
+		[Fact]
+		public async Task ShellHandlerInsertsPageIntoPreloadedInactiveMoreTab()
+		{
+			SetupShellHandlerHierarchy();
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var tabs = shell.Items[0];
+			var firstTab = tabs.Items[0];
+			var moreTab = tabs.Items[5];
+			var detail = new ContentPage();
+			await InvokeOnMainThreadAsync(() => moreTab.Navigation.PushAsync(detail, false));
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				Assert.Same(firstTab, tabs.CurrentItem);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+				var more = tabBar.MoreNavigationController;
+				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(moreTab.Handler);
+				var sectionController = sectionHandler._navigationController;
+				var controllers = sectionController.ViewControllers;
+				var moreControllers = more.ViewControllers;
+				var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+
+				Assert.True(sectionHandler.IsInMoreTab);
+				Assert.Same(tabBar, sectionController.ParentViewController);
+				Assert.DoesNotContain(controllers[0], moreControllers);
+				Assert.Equal(new[] { controllers[0], detailController }, controllers);
+
+				var inserted = new ContentPage();
+				moreTab.Navigation.InsertPageBefore(inserted, detail);
+
+				Assert.Same(firstTab, tabs.CurrentItem);
+				Assert.Equal(new Page[] { null, inserted, detail }, moreTab.Navigation.NavigationStack);
+				var insertedController = ((IPlatformViewHandler)inserted.Handler).ViewController;
+				await AssertEventually(() => sectionController.ViewControllers.Length == 3);
+				Assert.Equal(new[] { controllers[0], insertedController, detailController }, sectionController.ViewControllers);
+				Assert.Equal(moreControllers, more.ViewControllers);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AbsoluteRouteDoesNotPushAfterMoreTabSelectionIsRedirected(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "redirected-more-detail";
+			const string subRoute = "redirected-more-sub";
+			Routing.RegisterRoute(detailRoute, typeof(ContentPage));
+			Routing.RegisterRoute(subRoute, typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+
+				async Task VerifyAsync()
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var redirectTab = tabs.Items[0];
+					bool redirected = false;
+					tabs.PropertyChanged += RedirectOnSelection;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}/{subRoute}", false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.True(redirected);
+						Assert.Same(redirectTab, tabs.CurrentItem);
+						Assert.Single(redirectTab.Stack);
+						Assert.Single(moreTab.Stack);
+					}
+					finally
+					{
+						tabs.PropertyChanged -= RedirectOnSelection;
+					}
+
+					void RedirectOnSelection(object sender, PropertyChangedEventArgs args)
+					{
+						if (!redirected && args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+						{
+							redirected = true;
+							tabs.CurrentItem = redirectTab;
+						}
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(detailRoute);
+				Routing.UnRegisterRoute(subRoute);
+			}
+		}
+
+		static void AddMoreTabs(Shell shell)
+		{
+			var tabs = new TabBar { Route = "MoreTabs" };
+			for (int i = 1; i <= 7; i++)
+			{
+				var title = $"Tab{i}";
+				tabs.Items.Add(new Tab
+				{
+					Route = title,
+					Title = title,
+					Items = { new ShellContent { Content = new ContentPage { Title = title } } }
+				});
+			}
+
+			shell.Items.Add(tabs);
+		}
+#endif
+
 		void SetupShellHandlerHierarchy() =>
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1129,6 +1498,83 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Empty(context.Exceptions);
 			});
+		}
+
+		[Fact]
+		public async Task DisposedShellSectionCompletesPopAndDisposesRemovedPageTracker()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
+			{
+				var detail = new ContentPage();
+				await shell.Navigation.PushAsync(detail, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var detailHandler = detail.Handler;
+				Assert.NotNull(detailHandler.PlatformView);
+				var tracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == detail);
+				var section = shell.CurrentItem.CurrentItem;
+				var itemRenderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				var renderer = Assert.IsType<HeldPopSectionRenderer>(itemRenderer.CurrentRenderer);
+
+				renderer.HoldPop = true;
+				var pop = shell.Navigation.PopAsync(false);
+				await renderer.PopRequested.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(pop.IsCompleted);
+				Assert.DoesNotContain(detail, section.Stack);
+				Assert.False(tracker.IsDisposed);
+
+				renderer.Dispose();
+
+				Assert.Same(detail, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.True(tracker.IsDisposed);
+				Assert.Null(detailHandler.PlatformView);
+			});
+		}
+
+		class HeldPopShellRenderer : ShellRenderer
+		{
+			public List<DisposalTrackingPageRendererTracker> Trackers { get; } = new();
+
+			protected override IShellSectionRenderer CreateShellSectionRenderer(ShellSection section) =>
+				new HeldPopSectionRenderer(this);
+
+			protected override IShellPageRendererTracker CreatePageRendererTracker()
+			{
+				var tracker = new DisposalTrackingPageRendererTracker(this);
+				Trackers.Add(tracker);
+				return tracker;
+			}
+		}
+
+		class HeldPopSectionRenderer(IShellContext context) : ShellSectionRenderer(context)
+		{
+			readonly TaskCompletionSource _popRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public bool HoldPop { get; set; }
+			public Task PopRequested => _popRequested.Task;
+
+			public override UIViewController PopViewController(bool animated)
+			{
+				if (!HoldPop)
+					return base.PopViewController(animated);
+
+				// Do not start UIKit navigation, so disposal owns completion of the pending request.
+				_popRequested.TrySetResult();
+				return null;
+			}
+		}
+
+		class DisposalTrackingPageRendererTracker(IShellContext context) : ShellPageRendererTracker(context)
+		{
+			public bool IsDisposed { get; private set; }
+
+			protected override void Dispose(bool disposing)
+			{
+				IsDisposed |= disposing;
+				base.Dispose(disposing);
+			}
 		}
 
 		class BackButtonNotHandledShell : Shell
