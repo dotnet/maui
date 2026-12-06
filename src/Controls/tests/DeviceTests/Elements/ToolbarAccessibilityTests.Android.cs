@@ -12,7 +12,6 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ImageSemanticTextSuppliesShellContentDescriptions() => InvokeOnMainThreadAsync(() =>
 		{
 			var image = new FileImageSource { File = "menu.png" };
-			image.SetValue(AutomationProperties.LegacyNameProperty, "Legacy name");
 			SemanticProperties.SetDescription(image, "Open menu");
 			SemanticProperties.SetHint(image, "Shows available pages");
 
@@ -21,8 +20,14 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal("Open menu. Shows available pages", toolbar.NavigationContentDescription);
 			Assert.Equal("Open menu. Shows available pages", AutomationPropertiesProvider.ConcatenateNameAndHelpText(image));
 
-			image.ClearValue(SemanticProperties.DescriptionProperty);
+			image.SetValue(AutomationProperties.LegacyNameProperty, "Legacy name");
+			SemanticProperties.SetDescription(image, "");
+			toolbar.SetNavigationContentDescription(image, "Default drawer description");
+			Assert.Equal("Legacy name. Shows available pages", toolbar.NavigationContentDescription);
 			Assert.Equal("Legacy name. Shows available pages", AutomationPropertiesProvider.ConcatenateNameAndHelpText(image));
+
+			image.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy hint");
+			Assert.Equal("Legacy name. Legacy hint", AutomationPropertiesProvider.ConcatenateNameAndHelpText(image));
 		});
 	}
 }

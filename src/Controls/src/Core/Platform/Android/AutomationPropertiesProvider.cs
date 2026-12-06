@@ -248,7 +248,7 @@ namespace Microsoft.Maui.Controls.Platform
 			var name = element.GetValue(AutomationProperties.LegacyNameProperty);
 			var hint = element.GetValue(AutomationProperties.LegacyHelpTextProperty);
 			return element is ImageSource
-				? (SemanticProperties.GetDescription(element) ?? name, SemanticProperties.GetHint(element) ?? hint)
+				? (name ?? SemanticProperties.GetDescription(element), hint ?? SemanticProperties.GetHint(element))
 				: (name, hint);
 		}
 
