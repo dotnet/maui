@@ -138,6 +138,14 @@ namespace Acme
 		public string FieldKeywords { get; init; } = "public";
 	}
 }
+
+namespace Other
+{
+	public sealed class AttachedAttribute<T>(string name) : Attribute where T : notnull
+	{
+		public string Name { get; } = name;
+	}
+}
 """;
 
 	const string SiblingGeneratedMembers =
@@ -353,15 +361,14 @@ namespace Test
 	[Fact]
 	public void AttributeWithoutMarker_IsNotTrusted()
 	{
-		var hosts = Hosts.Replace("[Acme.Attached<int>(\"Level\")]", "[Acme.UnmarkedAttached<int>(\"Level\")]", StringComparison.Ordinal);
+		var hosts = HostsWith("""
+	[Other.Attached<int>("Level")]
+	public static partial class Emphasis;
+""");
 
-		var (result, _) = RunWithLibraryMarkedAttributes(
-"""
-<VerticalStackLayout>
-    <Label local:Emphasis.Level="3" />
-</VerticalStackLayout>
-""", hosts);
+		var (result, _) = RunWithLibraryMarkedAttributes("<Label local:Emphasis.Level=\"3\" />", hosts);
 
+		Assert.Empty(GetStubs(result));
 		Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2002");
 	}
 
