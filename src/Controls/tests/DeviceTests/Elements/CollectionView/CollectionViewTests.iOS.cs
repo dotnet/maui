@@ -23,6 +23,66 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task CollectionViewControllerContainmentRespectsOwnership(bool parentedByHost, bool disconnectWhileMounted)
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26),
+				"CollectionView controller containment is enabled only on iOS 26 and later.");
+
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(RegisterCommonHandlers));
+
+			await CreateHandlerAndAddToWindow<PageHandler>(new ContentPage { Content = new Grid() }, pageHandler =>
+			{
+				var host = pageHandler.ViewController;
+				var handler = CreateHandler<CollectionViewHandler2>(new CollectionView());
+				var controller = handler.Controller;
+				var nativeView = handler.PlatformView;
+
+				try
+				{
+					Assert.Null(nativeView.Window);
+					Assert.Null(controller.ParentViewController);
+
+					if (parentedByHost)
+						host.AddChildViewController(controller);
+
+					host.View.AddSubview(nativeView);
+					if (parentedByHost)
+						controller.DidMoveToParentViewController(host);
+
+					Assert.NotNull(nativeView.Window);
+					Assert.Same(host, controller.ParentViewController);
+
+					// Disconnect before window removal so that removal cannot mask a disconnect regression.
+					if (disconnectWhileMounted)
+						((IElementHandler)handler).DisconnectHandler();
+					else
+					{
+						nativeView.RemoveFromSuperview();
+						Assert.Null(nativeView.Window);
+					}
+
+					Assert.Same(parentedByHost ? host : null, controller.ParentViewController);
+				}
+				finally
+				{
+					if (controller.ParentViewController is not null)
+						controller.WillMoveToParentViewController(null);
+
+					nativeView.RemoveFromSuperview();
+
+					if (controller.ParentViewController is not null)
+						controller.RemoveFromParentViewController();
+
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{
