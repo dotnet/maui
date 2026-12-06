@@ -889,7 +889,12 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false)]
+#if MACCATALYST
+		[InlineData(true, Skip = "Catalyst leaves the AppKit pull-down open after its button target unloads in CI, and the open menu " +
+			"retains later tests' pages, failing their leak checks.")]
+#else
 		[InlineData(true)]
+#endif
 		public async Task ProgrammaticPresenterRemovedWhenPlainNativeTargetUnloads(bool buttonTarget)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
