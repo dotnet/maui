@@ -1372,9 +1372,10 @@ static class SetPropertyHelpers
 	/// </summary>
 	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation, string? bindBack = null)
 	{
-		if (TryGetExplicitBinding(expression, bindBack, dataTypeSymbol, rootType, compilation, out var explicitBinding, out var explicitAnalysis, out _))
+		if (TryGetExplicitBinding(expression, bindBack, dataTypeSymbol, rootType, compilation, out var explicitBinding, out var explicitAnalysis, out var error))
 		{
-			WriteExplicitExpressionBinding(writer, targetAccessor, bpFieldFqn, explicitBinding, explicitAnalysis);
+			if (error is null)
+				WriteExplicitExpressionBinding(writer, targetAccessor, bpFieldFqn, explicitBinding, explicitAnalysis);
 			return;
 		}
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
@@ -1389,7 +1390,7 @@ static class SetPropertyHelpers
 			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation)
 			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context: null, compilation);
 		ITypeSymbol? setterType = null;
-		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
+		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod, parameterCount: 1))
 			setterType = bindBackMethod!.Parameters[0].Type;
 		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, rootType, null, compilation);
 		if (!inferGetterType)
@@ -1630,6 +1631,9 @@ static class SetPropertyHelpers
 		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context)
 			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation)
 			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context, context.Compilation);
+		if (bindBack is not null && bindBackMethod?.Parameters.Length != 1
+			&& TryGetBindBackMethod(dataTypeSymbol, bindBack, context.RootType as INamedTypeSymbol, context.Compilation, out var legacySetter, parameterCount: 1))
+			bindBackMethod = legacySetter;
 		var setterType = bindBackMethod?.Parameters[0].Type;
 		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, context.RootType as INamedTypeSymbol, context, context.Compilation);
 		if (!inferGetterType)
@@ -1714,26 +1718,58 @@ static class SetPropertyHelpers
 		analysis = default;
 		var syntax = ParseBindingExpression(expression);
 		var isAsync = syntax.DescendantNodesAndSelf().Any(static node => node is AwaitExpressionSyntax);
-		IMethodSymbol? setter = null;
+		IMethodSymbol? legacySetter = null, tokenSetter = null;
 		if (bindBack is not null)
-			TryGetBindBackMethod(dataType, bindBack, rootType as INamedTypeSymbol, compilation, out setter);
-		var needsAsyncSetter = setter is not null && (!setter.ReturnsVoid || setter.Parameters.Length == 2);
-		if (!isAsync && !needsAsyncSetter)
+		{
+			TryGetBindBackMethod(dataType, bindBack, rootType as INamedTypeSymbol, compilation, out legacySetter, parameterCount: 1);
+			TryGetBindBackMethod(dataType, bindBack, rootType as INamedTypeSymbol, compilation, out tokenSetter, parameterCount: 2);
+		}
+		if (!isAsync && (tokenSetter is null || compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+			?.InstanceConstructors.Any(static constructor => constructor.Parameters.Length == 4
+				&& constructor.Parameters[0].Name == "getter" && constructor.Parameters[3].Name == "asyncSetter") != true))
 			return false;
 
 		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
 		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation, hasCancellationToken: isAsync);
 		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten);
+		var contextualSetterType = (legacySetter ?? tokenSetter)?.Parameters[0].Type;
+		if (!isAsync && bindBack is not null && contextualSetterType is not null)
+		{
+			var interpolation = HasInterpolationResult(SyntaxFactory.ParseExpression(analysis.TransformedExpression));
+			if (resultType is null || interpolation)
+			{
+				if (CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation, passToken: false, getter: analysis)
+					is { Parameters.Length: 1 })
+					return false;
+				var contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation, passToken: true, getter: analysis);
+				contextualSetterType = contextualSetter?.Parameters[0].Type ?? contextualSetterType;
+			}
+			if (resultType is null || (interpolation && HasContextualInterpolationConversion(contextualSetterType, compilation)))
+				resultType = contextualSetterType;
+			rewritten = GetBindBackGetterExpression(rewritten, resultType, compilation);
+		}
 		if (resultType is null)
 		{
 			error = "The explicit binding expression could not be resolved. Await a Task or ValueTask.";
 			return true;
 		}
 
+		var setter = bindBack is null ? null : CSharpExpressionHelpers.ResolveBindingSetter(
+			bindBack, dataType, resultType, rootType, compilation, passToken: false);
+		if (!isAsync && setter is { Parameters.Length: 1 })
+			return false;
+		if (setter is not { Parameters.Length: 1 } && tokenSetter is not null)
+			setter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack!, dataType, resultType, rootType, compilation, passToken: true);
+		if (bindBack is not null && setter is null)
+		{
+			error = "No BindBack overload accepts the binding value.";
+			return true;
+		}
+
 		var sourceTypeName = dataType.ToFQDisplayString();
 		var getter = isAsync
 			? $"asyncGetter: async (__source, __context, ct) => {rewritten}"
-			: $"getter: __source => ({analysis.TransformedExpression}, true)";
+			: $"getter: __source => ({rewritten}, true)";
 		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation);
 		var subscriber = listeners.Count == 0 ? "null"
 			: $"static ({sourceTypeName} __source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
@@ -1741,7 +1777,7 @@ static class SetPropertyHelpers
 		if (setter is not null)
 		{
 			var call = $"__source.{bindBack}(__value{(setter.Parameters.Length == 2 ? ", ct" : "")})";
-			binding += setter.ReturnsVoid
+			binding += setter.ReturnType.ToFQDisplayString() != "global::System.Threading.Tasks.Task"
 				? $", asyncSetter: (__source, __value, ct) => {{ {call}; return global::System.Threading.Tasks.Task.CompletedTask; }}"
 				: $", asyncSetter: (__source, __value, ct) => {call}";
 		}
@@ -2186,18 +2222,18 @@ static class SetPropertyHelpers
 	/// Whether <paramref name="sourceType"/> has a method that can be a BindBack target: an accessible, non-generic
 	/// instance method with exactly one parameter, like a <see cref="System.Action{T}"/> taking the target value.
 	/// </summary>
-	internal static bool TryGetBindBackMethod(ITypeSymbol sourceType, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	internal static bool TryGetBindBackMethod(ITypeSymbol sourceType, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod, int? parameterCount = null)
 	{
 		for (ITypeSymbol? type = sourceType; type is not null; type = type.BaseType)
 		{
-			if (TryGetDeclaredBindBackMethod(type, methodName, accessFrom, compilation, out bindBackMethod))
+			if (TryGetDeclaredBindBackMethod(type, methodName, accessFrom, compilation, out bindBackMethod, parameterCount))
 				return true;
 		}
 
 		if (sourceType.TypeKind == TypeKind.Interface)
 		{
 			foreach (var iface in sourceType.AllInterfaces)
-				if (TryGetDeclaredBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod))
+				if (TryGetDeclaredBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod, parameterCount))
 					return true;
 		}
 
@@ -2205,16 +2241,17 @@ static class SetPropertyHelpers
 		return false;
 	}
 
-	static bool TryGetDeclaredBindBackMethod(ITypeSymbol type, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	static bool TryGetDeclaredBindBackMethod(ITypeSymbol type, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod, int? parameterCount)
 	{
 		foreach (var member in type.GetMembers(methodName))
 		{
 			if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false } method
 				&& method.Parameters.Length is 1 or 2
+				&& (parameterCount is null || method.Parameters.Length == parameterCount)
 				&& method.Parameters[0].RefKind == RefKind.None
 				&& (method.Parameters.Length == 1 || (method.Parameters[1].RefKind == RefKind.None
 					&& method.Parameters[1].Type.ToFQDisplayString() == "global::System.Threading.CancellationToken"))
-				&& (method.ReturnsVoid || method.ReturnType.ToFQDisplayString() == "global::System.Threading.Tasks.Task")
+				&& (method.Parameters.Length == 1 || method.ReturnsVoid || method.ReturnType.ToFQDisplayString() == "global::System.Threading.Tasks.Task")
 				&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
 			{
 				bindBackMethod = method;

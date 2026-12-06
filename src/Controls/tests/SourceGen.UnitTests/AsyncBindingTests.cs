@@ -44,6 +44,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			}
 			public User User { get; } = new();
 			public string Name => User.Name;
+			public bool Active => true;
+			public int Count => 1;
 			public string Prefix => "";
 			public Task<string> Value { get; } = Task.FromResult("ready");
 			public ValueTask<string> Deferred => new("ready");
@@ -69,6 +71,15 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public void Save(string value) => Written = value;
 			public void SaveWithToken(string value, CancellationToken ct) { Written = value; SetterToken = ct; }
 			public Task SaveAsync(string value) { Written = value; return Task.CompletedTask; }
+			public bool TrySave(string value) { Written = value; return true; }
+			public ValueTask SaveValueTask(string value) { Written = value; return ValueTask.CompletedTask; }
+			public Task SaveMixed(int value) => throw new InvalidOperationException();
+			public void SaveMixed(string value) => Written = value;
+			public void SaveMixedAsync(int value) => throw new InvalidOperationException();
+			public Task SaveMixedAsync(string value) => SaveAsync(value);
+			public Task SaveObject(string value, CancellationToken ct) => throw new InvalidOperationException();
+			public Task SaveObject(object value, CancellationToken ct) => SaveAsyncWithToken(value.ToString()!, ct);
+			public void SaveFormatted(FormattableString value, CancellationToken ct) => Written = value.Format;
 			public Task SaveAsyncWithToken(string value, CancellationToken ct)
 			{
 				Written = value;
@@ -219,6 +230,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData(true, false, "SaveAsync")]
 	[InlineData(false, true, "SaveAsync")]
 	[InlineData(true, true, "SaveAsync")]
+	[InlineData(false, true, "SaveMixed")]
+	[InlineData(true, true, "SaveMixedAsync")]
 	[InlineData(false, false, "SaveWithToken")]
 	[InlineData(true, false, "SaveWithToken")]
 	[InlineData(false, true, "SaveWithToken")]
@@ -270,6 +283,43 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
 			}
 		});
+	}
+
+	[Theory]
+	[InlineData("{Binding Name, BindBack=SaveAsync}")]
+	[InlineData("{= Name, BindBack=SaveAsync}")]
+	[InlineData("{Binding Name, BindBack=TrySave}")]
+	[InlineData("{= Name, BindBack=SaveValueTask}")]
+	[InlineData("{= Name, BindBack=SaveMixed}")]
+	[InlineData("{Binding Name, BindBack=SaveMixedAsync}")]
+	public void LegacyBindBackDiscardsReturnValueWithoutRefreshing(string expression)
+	{
+		var (page, output, model) = Compile(expression);
+		Assert.DoesNotContain("asyncSetter:", output, StringComparison.Ordinal);
+		var entry = Assert.IsType<Entry>(page.Content);
+		entry.Text = "edited";
+		Assert.Equal("edited", entry.Text);
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+	}
+
+	[Fact]
+	public void CancellationAwareBindBackContextuallyTypesConditionalGetter()
+	{
+		var (page, output, model) = Compile("{= Active ? Name : Count, BindBack=SaveObject}");
+		Assert.Contains("asyncSetter:", output, StringComparison.Ordinal);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+	}
+
+	[Fact]
+	public void CancellationAwareBindBackPreservesContextualInterpolation()
+	{
+		var (page, output, _) = Compile("{= $'Name: {Name}', BindBack=SaveFormatted}", raw: true);
+		Assert.Contains("TypedBinding<global::Test.VM, global::System.FormattableString>", output, StringComparison.Ordinal);
+		var value = page.Content!.GetType().GetProperty("Value")!.GetValue(page.Content);
+		Assert.Equal("Name: {0}", Assert.IsAssignableFrom<FormattableString>(value).Format);
 	}
 
 	[MetadataUpdateTheory]
