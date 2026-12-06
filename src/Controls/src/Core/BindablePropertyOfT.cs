@@ -375,7 +375,7 @@ namespace Microsoft.Maui.Controls
 			{
 				SetValueArgs s = delayQueue.Dequeue();
 				if (s != null)
-					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, s.PrivateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack);
 			}
 		}
 

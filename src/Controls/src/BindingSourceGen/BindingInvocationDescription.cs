@@ -17,7 +17,21 @@ public sealed record BindingInvocationDescription(
 	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy,
 	bool AcceptsUnsafeContextObligations = false,
 	bool HasBindBack = false,
-	TargetTypedBindingDescription? TargetTypedBinding = null);
+	TargetTypedBindingDescription? TargetTypedBinding = null)
+{
+	public TypeDescription? AsyncResultType { get; init; }
+	public string? AsyncKind { get; init; }
+	public string? AsyncExpression { get; init; }
+	public string AsyncContextParameterName { get; init; } = AsyncBindingExpression.ContextParameterName;
+	public string GetterParameterName { get; init; } = "source";
+	public string CancellationTokenParameterName { get; init; } = "__mauiCancellationToken";
+	public bool GetterHasCancellationToken { get; init; }
+	public bool GetterIsAsync { get; init; }
+	public string? BindBackDelegateType { get; init; }
+	public TypeDescription? GetterReturnType { get; init; }
+	public bool BindBackHasCancellationToken { get; init; }
+	public bool BindBackReturnsTask { get; init; }
+}
 
 /// <summary>
 /// How generated <c>UnsafeAccessor</c> extern methods are declared.

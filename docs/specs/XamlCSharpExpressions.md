@@ -34,6 +34,30 @@ However, there's no way to directly invoke C# code (methods, properties, express
 
 ## Expression Resolution
 
+### Explicit asynchronous expressions
+
+Use C# `await` to opt into asynchronous evaluation in either XAML binding form.
+`ct` is the binding-owned `CancellationToken`, available in getter arguments:
+
+```xml
+<Label Text="{= (await GetUserDataAsync(ct)).Name}" />
+<Label Text="{Binding Path=(await GetUserDataAsync(ct)).Name}" />
+<Label Text="{= await FormatAsync(User.Name, ct)}" />
+```
+
+Both `Task<T>` and `ValueTask<T>` follow normal C# `await` semantics. Instance
+members read before **and after** an await are observed. A dependency notification
+cancels the previous evaluation and reevaluates the whole getter; awaited results
+are not memoized.
+
+Without `await`, tasks and observables remain ordinary raw binding values.
+
+Getter-only asynchronous bindings default to `OneWay`, use fallback while pending,
+and discard results after refresh or removal. A named `BindBack` enables writes
+and restores the target's normal default binding mode. Initialization and Hot
+Reload use the same contract. Compiled C# `SetBinding`/`Binding.Create` lambdas use
+explicit `async`/`await` and the same runtime lifecycle.
+
 When the source generator encounters a `{...}` value, it applies the following rules.
 
 ### Simple Expressions
@@ -414,7 +438,21 @@ Like [WinUI x:Bind `BindBack`](https://learn.microsoft.com/windows/apps/develop/
 <Entry Text="{Binding GetName(), Mode=TwoWay, BindBack=SetName}" />
 ```
 
-The method must be an accessible, non-generic instance method of the `x:DataType` with exactly one by-value parameter that accepts the bound value. It is called for `TwoWay` and `OneWayToSource` bindings. Compiled `SetBinding`/`Binding.Create` lambdas accept the same setter as a `setter` delegate, e.g. `entry.SetBinding(Entry.TextProperty, static (Person p) => p.GetName(), setter: static (p, value) => p.SetName(value), mode: BindingMode.TwoWay)`.
+The method must be an accessible, non-generic instance method of the `x:DataType`
+returning `void` or `Task`, with a by-value parameter accepting the bound value
+and an optional second `CancellationToken` parameter. It is called for `TwoWay`
+and `OneWayToSource` bindings. For example:
+
+```xml
+<Entry Text="{= (await GetUserDataAsync(ct)).Name, BindBack=SaveNameAsync}" />
+<Entry Text="{Binding Path=Name, BindBack=SaveNameAsync}" />
+```
+
+Both `Task SaveNameAsync(string value)` and
+`Task SaveNameAsync(string value, CancellationToken ct)` are supported, as are
+their synchronous `void` equivalents. The token belongs to the binding lifecycle.
+Compiled `SetBinding`/`Binding.Create` lambdas accept an equivalent `setter`
+delegate; its optional token is the last lambda parameter, after the value.
 
 `{Binding ..., BindBack=...}` requires a compiled binding (`x:DataType`); a runtime binding reports MAUIX2028 and throws when the XAML is inflated at runtime.
 

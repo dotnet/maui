@@ -1371,7 +1371,7 @@ static class CSharpExpressionHelpers
 	/// This is the safe default - use TransformQuotesWithSemantics when you have type context
 	/// to preserve char literals where appropriate.
 	/// </summary>
-	static string TransformQuotes(string code)
+	internal static string TransformQuotes(string code)
 	{
 		var result = new StringBuilder(code.Length);
 		int i = 0;
@@ -4150,6 +4150,182 @@ static class CSharpExpressionHelpers
 
 		return results;
 	}
+
+	/// <summary>Resolves the result type of a compound expression when it produces an async leaf.</summary>
+	internal static ITypeSymbol? ResolveAsyncExpressionType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation)
+	{
+		var type = ResolveBindingExpression(analysis, dataType, rootType, compilation, false, out _);
+		return GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
+	}
+
+	internal static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation, bool isAsync, out string rewrittenExpression)
+		=> ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewrittenExpression, out _);
+
+	internal static IMethodSymbol? ResolveBindingSetter(string name, ITypeSymbol sourceType, ITypeSymbol? valueType, ITypeSymbol? rootType, Compilation compilation, bool passToken,
+		ExpressionAnalysisResult getter = default)
+	{
+		var value = valueType is null ? getter.TransformedExpression : $"default({valueType.ToFQDisplayString()})!";
+		var analysis = new ExpressionAnalysisResult([], valueType is null ? getter.Captures : [],
+			$"__source.{name}({value}{(passToken ? ", ct" : "")})");
+		ResolveBindingExpression(analysis, sourceType, rootType, compilation, false, out _, out var method);
+		return method;
+	}
+
+	static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType,
+		Compilation compilation, bool isAsync, out string rewrittenExpression, out IMethodSymbol? methodSymbol)
+	{
+		rewrittenExpression = analysis.TransformedExpression;
+		methodSymbol = null;
+		var pageDeclaration = rootType?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as TypeDeclarationSyntax;
+		var rootSyntax = pageDeclaration?.SyntaxTree.GetRoot();
+		var usings = rootSyntax is CompilationUnitSyntax unit ? string.Join("\n", unit.Usings) : string.Empty;
+		var namespaceName = MemberResolver.GetContainingNamespace(rootType);
+		var namespaceStart = namespaceName is null ? string.Empty : $"namespace {namespaceName} {{";
+		var namespaceEnd = namespaceName is null ? string.Empty : "}";
+		var hasCaptures = rootType is not null && analysis.HasLocalCaptures;
+		var rootParameter = hasCaptures ? $", {rootType!.ToFQDisplayString()} __root" : string.Empty;
+		var captures = hasCaptures
+			? string.Join("\n", analysis.Captures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
+			: string.Empty;
+		var probe = $$"""
+			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source, global::System.Threading.CancellationToken ct{{rootParameter}})
+			{
+				{{captures}}
+				var __result = {{analysis.TransformedExpression}};
+			}
+			""";
+		if (pageDeclaration is not null && compilation.ContainsSyntaxTree(pageDeclaration.SyntaxTree)
+			&& SyntaxFactory.ParseMemberDeclaration(probe, options: pageDeclaration.SyntaxTree.Options) is MethodDeclarationSyntax method)
+		{
+			// Bind as a member of the page, just like the generated binding getter.
+			var marker = new SyntaxAnnotation();
+			var updatedRoot = rootSyntax!.ReplaceNode(pageDeclaration, pageDeclaration.AddMembers(method.WithAdditionalAnnotations(marker)));
+			var scopedTree = pageDeclaration.SyntaxTree.WithRootAndOptions(updatedRoot, pageDeclaration.SyntaxTree.Options);
+			var scopedCompilation = compilation.ReplaceSyntaxTree(pageDeclaration.SyntaxTree, scopedTree);
+			var scopedProbe = (MethodDeclarationSyntax)scopedTree.GetRoot().GetAnnotatedNodes(marker).Single();
+			if (isAsync)
+				BindGeneratedPropertyReads(ref scopedCompilation, ref scopedTree, marker, ref scopedProbe);
+			var expression = GetResult(scopedProbe);
+			var model = scopedCompilation.GetSemanticModel(scopedTree);
+			if (expression is InvocationExpressionSyntax invocation)
+				methodSymbol = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+			var scopedType = expression is null ? null : model.GetTypeInfo(expression).Type;
+			if (expression is not null && isAsync && model.GetDiagnostics(expression.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+				return null;
+			if (expression is not null && isAsync)
+				rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(expression, model, "__context").NormalizeWhitespace().ToFullString();
+			return scopedType?.TypeKind == TypeKind.Error ? null : scopedType;
+		}
+
+		var source = $$"""
+			#nullable enable
+			{{usings}}
+			{{namespaceStart}}
+			internal static class __MauiAsyncExpressionType
+			{
+				{{probe}}
+			}
+			{{namespaceEnd}}
+			""";
+		var tree = CSharpSyntaxTree.ParseText(source, rootSyntax?.SyntaxTree.Options as CSharpParseOptions);
+		if (hasCaptures)
+		{
+			// Bind private page captures first, but respect accessibility for the binding source.
+			var root = tree.GetRoot();
+			var captureModel = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree, ignoreAccessibility: true);
+			var declarations = FindProbe(root)?.Body?.Statements.OfType<LocalDeclarationStatementSyntax>().ToArray();
+			if (declarations is null || declarations.Length != analysis.Captures.Count)
+				return null;
+			var types = new Dictionary<LocalDeclarationStatementSyntax, TypeSyntax>();
+			foreach (var declaration in declarations)
+			{
+				var variable = declaration.Declaration.Variables.Single();
+				if (captureModel.GetDeclaredSymbol(variable) is not ILocalSymbol { Type.TypeKind: not TypeKind.Error } local)
+					return null;
+				types.Add(declaration, SyntaxFactory.ParseTypeName(local.Type.ToFQDisplayString()));
+			}
+			var typedRoot = root.ReplaceNodes(declarations, (original, _) =>
+				SyntaxFactory.ParseStatement($"{types[original]} {original.Declaration.Variables[0].Identifier} = default!;"));
+			tree = tree.WithRootAndOptions(typedRoot, tree.Options);
+		}
+
+		var fallbackCompilation = compilation.AddSyntaxTrees(tree);
+		var fallbackProbe = FindProbe(tree.GetRoot());
+		if (isAsync && fallbackProbe is not null)
+		{
+			var marker = new SyntaxAnnotation();
+			var annotatedTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(fallbackProbe, fallbackProbe.WithAdditionalAnnotations(marker)), tree.Options);
+			fallbackCompilation = fallbackCompilation.ReplaceSyntaxTree(tree, annotatedTree);
+			tree = annotatedTree;
+			fallbackProbe = (MethodDeclarationSyntax)tree.GetRoot().GetAnnotatedNodes(marker).Single();
+			BindGeneratedPropertyReads(ref fallbackCompilation, ref tree, marker, ref fallbackProbe);
+		}
+		var body = GetResult(fallbackProbe);
+		if (body is null)
+			return null;
+		var semanticModel = fallbackCompilation.GetSemanticModel(tree);
+		if (body is InvocationExpressionSyntax invocationExpression)
+			methodSymbol = semanticModel.GetSymbolInfo(invocationExpression).Symbol as IMethodSymbol;
+		var type = semanticModel.GetTypeInfo(body).Type;
+		if (isAsync && semanticModel.GetDiagnostics(body.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+			return null;
+		if (isAsync)
+			rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(body, semanticModel, "__context").NormalizeWhitespace().ToFullString();
+		return type?.TypeKind == TypeKind.Error ? null : type;
+
+		static MethodDeclarationSyntax? FindProbe(SyntaxNode root) =>
+			root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+
+		static ExpressionSyntax? GetResult(MethodDeclarationSyntax? method) =>
+			(method?.Body?.Statements.LastOrDefault() as LocalDeclarationStatementSyntax)?.Declaration.Variables[0].Initializer?.Value;
+
+		static void BindGeneratedPropertyReads(ref Compilation compilation, ref SyntaxTree tree, SyntaxAnnotation marker, ref MethodDeclarationSyntax method)
+		{
+			var names = new HashSet<string>(method.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken))
+				.Select(token => token.ValueText), StringComparer.Ordinal);
+			var nextName = 0;
+			while (GetResult(method) is { } result)
+			{
+				var model = compilation.GetSemanticModel(tree);
+				var replacements = new Dictionary<MemberAccessExpressionSyntax, string>();
+				var declarations = new List<StatementSyntax>();
+				foreach (var read in result.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
+				{
+					if (model.GetSymbolInfo(read) is not { Symbol: null, CandidateReason: CandidateReason.None }
+						|| model.GetTypeInfo(read.Expression).Type is not { TypeKind: not TypeKind.Error } receiver
+						|| !receiver.TryGetObservablePropertyType(read.Name.Identifier.ValueText, compilation, out var propertyType)
+						|| propertyType is not { TypeKind: not TypeKind.Error })
+						continue;
+
+					string name;
+					do
+						name = "__mauiObservableProperty" + nextName++;
+					while (!names.Add(name));
+					replacements.Add(read, name);
+					declarations.Add(SyntaxFactory.ParseStatement($"static {propertyType.ToFQDisplayString()} {name}({receiver.ToFQDisplayString()} receiver) => throw null!;"));
+				}
+				if (replacements.Count == 0)
+					return;
+
+				// Model the generated read with a typed local function, retaining the real receiver for dependency rewriting.
+				var rewritten = method.ReplaceNodes(replacements.Keys.Cast<ExpressionSyntax>(), (original, current) =>
+					SyntaxFactory.InvocationExpression(SyntaxFactory.IdentifierName(replacements[(MemberAccessExpressionSyntax)original]),
+						SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(((MemberAccessExpressionSyntax)current).Expression))))
+					.WithAdditionalAnnotations(new SyntaxAnnotation(BindingSourceGen.AsyncBindingExpression.GeneratedPropertyRead, ((MemberAccessExpressionSyntax)original).Name.Identifier.ValueText)));
+				rewritten = rewritten.WithBody(rewritten.Body!.WithStatements(rewritten.Body.Statements.InsertRange(0, declarations)));
+				var updatedTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(method, rewritten), tree.Options);
+				compilation = compilation.ReplaceSyntaxTree(tree, updatedTree);
+				tree = updatedTree;
+				method = (MethodDeclarationSyntax)tree.GetRoot().GetAnnotatedNodes(marker).Single();
+			}
+		}
+	}
+
+	internal static (string? Kind, ITypeSymbol? ResultType) GetAsyncExpressionLeaf(ITypeSymbol? expressionType) =>
+		BindingSourceGen.AsyncBindingType.Get(
+			expressionType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+				? nullable.TypeArguments[0]
+				: expressionType);
 
 	static bool TryResolveChainFromRoots(
 		List<string> segments,

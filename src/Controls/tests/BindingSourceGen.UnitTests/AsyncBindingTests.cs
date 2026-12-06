@@ -1,0 +1,661 @@
+using System.Reflection;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Maui.Controls.BindingSourceGen;
+using Microsoft.Maui.Dispatching;
+using Xunit;
+
+namespace BindingSourceGen.UnitTests;
+
+[Collection("Dispatcher provider")]
+public class AsyncBindingTests
+{
+	[Fact]
+	public void ExplicitAsyncGetterPreservesStructMutationAndLocalConstants()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public struct Counter
+			{
+				public int Count;
+				public Task<string> Next(string prefix) => Task.FromResult(prefix + ++Count);
+			}
+			public class VM { public Counter Counter; }
+			public static class Scenario
+			{
+				public static (string, int) Run()
+				{
+					const string prefix = "count: ";
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Counter.Next(prefix));
+					return (label.Text, vm.Counter.Count);
+				}
+			}
+			""";
+		Assert.Equal(("count: 1", 1), Assert.IsType<(string, int)>(RunScenario(source)));
+	}
+
+	[Fact]
+	public void ExplicitAsyncGetterPreservesVoidConditionalCallback()
+	{
+		const string source = """
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public class Child { public int Calls; public void Refresh() => Calls++; }
+			public class VM
+			{
+				public Child? Child { get; set; }
+				public Task<string> Read(Action callback) { callback(); return Task.FromResult("ready"); }
+			}
+			public static class Scenario
+			{
+				public static (string, int) Run()
+				{
+					var vm = new VM { Child = new() };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read(() => vm.Child?.Refresh()));
+					return (label.Text, vm.Child.Calls);
+				}
+			}
+			""";
+		Assert.Equal(("ready", 1), Assert.IsType<(string, int)>(RunScenario(source)));
+	}
+
+	[Fact]
+	public void ExplicitAsyncGetterKeepsFallbackWhenReceiverIsMissing()
+	{
+		const string source = """
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class Child { public Task<string> Name { get; } = Task.FromResult("restored"); }
+			public sealed class VM : INotifyPropertyChanged
+			{
+				public Child? Child { get; private set; }
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Restore() { Child = new(); PropertyChanged?.Invoke(this, new(nameof(Child))); }
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					var binding = Binding.Create(static async (VM vm) => await vm.Child!.Name);
+					binding.FallbackValue = "pending";
+					label.SetBinding(Label.TextProperty, binding);
+					var pending = label.Text;
+					vm.Restore();
+					return (pending, label.Text);
+				}
+			}
+			""";
+		Assert.Equal(("pending", "restored"), Assert.IsType<(string, string)>(RunScenario(source)));
+	}
+
+	[Theory]
+	[InlineData("vm.Values[0]", "Values[0]")]
+	[InlineData("vm.Values?[0]", "Values[]")]
+	public void ExplicitAsyncGetterObservesNamedIndexer(string access, string notification)
+	{
+		var source = $$"""
+			using System.ComponentModel;
+			using System.Runtime.CompilerServices;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public class Store : INotifyPropertyChanged
+			{
+				public string Value = "initial";
+				[IndexerName("Values")]
+				public Task<string> this[int index] => Task.FromResult(Value);
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Change(string name)
+				{
+					Value = "updated";
+					PropertyChanged?.Invoke(this, new(name));
+				}
+			}
+			public class VM { public Store Values { get; } = new(); }
+			public static class Scenario
+			{
+				public static (string, string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await ({{access}})!);
+					var initial = label.Text;
+					vm.Values.Change("Values[1]");
+					var differentIndex = label.Text;
+					vm.Values.Change("{{notification}}");
+					return (initial, differentIndex, label.Text);
+				}
+			}
+			""";
+		Assert.Equal(("initial", "initial", "updated"), Assert.IsType<(string, string, string)>(RunScenario(source)));
+	}
+
+	[Theory]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Value", false)]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Read()", true)]
+	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "vm.Value", true)]
+	[InlineData("Task<string>?", "Task.FromResult(\"ready\")", "vm.Value", false)]
+	public void GeneratedAsyncBindingAwaitsTaskValues(string type, string value, string path, bool create)
+	{
+		var getter = $"static async (VM vm) => await {path}!";
+		var expression = create
+			? $"label.SetBinding(Label.TextProperty, Binding.Create({getter}));"
+			: $"label.SetBinding(Label.TextProperty, {getter});";
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public class VM
+			{
+				public {{type}} Value => {{value}};
+				public {{type}} Read() => Value;
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					{{expression}}
+					return label.Text;
+				}
+			}
+			""";
+
+		var result = SourceGenHelpers.Run(source + "\npublic class Program { public static void Main() { } }");
+		AssertExtensions.AssertNoDiagnostics(result);
+		Assert.NotNull(result.Binding);
+		Assert.Equal("string", result.Binding.AsyncResultType?.GlobalName);
+		Assert.False(result.Binding.SetterOptions.IsWritable);
+
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Theory]
+	[InlineData("Task<string>", "Task.FromResult(\"ready\")")]
+	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")")]
+	[InlineData("IObservable<string>", "new Values()")]
+	public void RawTaskAndObservableBindingsPreserveTheirValues(string type, string value)
+	{
+		var source = $$"""
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public {{type}} Value { get; } = {{value}}; }
+			public sealed class Values : IObservable<string>
+			{
+				public IDisposable Subscribe(IObserver<string> observer) => throw new Exception("Must not subscribe.");
+			}
+			public sealed class Scenario : BindableObject
+			{
+				public static readonly BindableProperty ResultProperty = BindableProperty.Create("Result", typeof(object), typeof(Scenario));
+				public static bool Run()
+				{
+					var vm = new VM();
+					var target = new Scenario { BindingContext = vm };
+					target.SetBinding(ResultProperty, static (VM vm) => vm.Value);
+					return Equals(vm.Value, target.GetValue(ResultProperty));
+				}
+			}
+			""";
+		Assert.Equal(true, RunScenario(source));
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void AwaitedIntermediateResultSupportsOptionalGetterToken(bool create, bool token)
+	{
+		var getter = token
+			? "static async (VM vm, CancellationToken ct) => (await vm.ReadAsync(ct)).Name"
+			: "static async (VM vm) => (await vm.ReadAsync(CancellationToken.None)).Name";
+		var call = create ? $"Binding.Create<VM, string>({getter})" : getter;
+		var source = $$"""
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class User { public string Name => "ready"; }
+			public sealed class VM
+			{
+				public Task<User> ReadAsync(CancellationToken ct) => Task.FromResult(new User());
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, {{call}});
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Theory]
+	[InlineData("static async (VM @class) => (await @class.ReadAsync()).Name")]
+	[InlineData("static async (VM __mauiCancellationToken) => (await __mauiCancellationToken.ReadAsync()).Name")]
+	[InlineData("static async (VM @class, CancellationToken __mauiAsyncContext) => (await @class.ReadAsync(__mauiAsyncContext)).Name")]
+	public void GetterParameterNamesDoNotCollideWithGeneratedLocals(string getter)
+	{
+		var source = $$"""
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class User { public string Name => "ready"; }
+			public sealed class VM
+			{
+				public Task<User> ReadAsync(CancellationToken ct = default) => Task.FromResult(new User());
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, {{getter}});
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Theory]
+	[InlineData("(await vm.ReadAsync(ct)).Name")]
+	[InlineData("(await vm.ReadAsync(ct))?.Name ?? \"missing\"")]
+	public void DependenciesAfterAwaitRemainObserved(string expression)
+	{
+		var source = $$"""
+			using System.ComponentModel;
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class User : INotifyPropertyChanged
+			{
+				string _name = "ready";
+				public string Name
+				{
+					get => _name;
+					set { _name = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name))); }
+				}
+				public event PropertyChangedEventHandler? PropertyChanged;
+			}
+			public sealed class VM
+			{
+				public User User { get; } = new();
+				public Task<User> ReadAsync(CancellationToken ct) => Task.FromResult(User);
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm, CancellationToken ct) => {{expression}});
+					if (label.Text != "ready") return "initial failed";
+					vm.User.Name = "changed";
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("changed", RunScenario(source));
+	}
+
+	[Fact]
+	public void ConditionalAwaitTracksTheCurrentChildRatherThanItsParent()
+	{
+		const string source = """
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class Child : INotifyPropertyChanged
+			{
+				public string Name { get; private set; } = "ready";
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Rename(string name) { Name = name; PropertyChanged?.Invoke(this, new(nameof(Name))); }
+			}
+			public sealed class Parent : INotifyPropertyChanged
+			{
+				public Child Child { get; private set; } = new();
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void RaiseName() => PropertyChanged?.Invoke(this, new("Name"));
+				public void ReplaceChild() { Child = new(); PropertyChanged?.Invoke(this, new(nameof(Child))); }
+			}
+			public sealed class VM
+			{
+				public Parent Parent { get; } = new();
+				public int Reads { get; private set; }
+				public Task<Parent> ReadAsync() { Reads++; return Task.FromResult(Parent); }
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => (await vm.ReadAsync())?.Child.Name ?? "missing");
+					var oldChild = vm.Parent.Child;
+					if (label.Text != "ready") return "initial failed";
+					vm.Parent.RaiseName();
+					if (vm.Reads != 1) return "parent Name observed";
+					oldChild.Rename("changed");
+					if (label.Text != "changed") return "child Name not observed";
+					vm.Parent.ReplaceChild();
+					if (label.Text != "ready") return "replacement not observed";
+					var reads = vm.Reads;
+					oldChild.Rename("stale");
+					if (vm.Reads != reads) return "old child still observed";
+					vm.Parent.Child.Rename("replacement");
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("replacement", RunScenario(source));
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void LegacyActionSetterStillDiscardsReturnedTask(bool create, bool named)
+	{
+		var arguments = named
+			? "getter: static (VM vm) => vm.Name, setter: static (VM vm, string value) => vm.SaveAsync(value)"
+			: "static (VM vm) => vm.Name, static (VM vm, string value) => vm.SaveAsync(value)";
+		var binding = create ? $"Binding.Create({arguments})" : arguments;
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public string Name => "initial";
+				public string? Written { get; private set; }
+				public Task SaveAsync(string value) { Written = value; return Task.CompletedTask; }
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var entry = new Entry { BindingContext = vm };
+					entry.SetBinding(Entry.TextProperty, {{binding}});
+					entry.Text = "edit";
+					return (entry.Text, vm.Written);
+				}
+			}
+			""";
+		Assert.Equal(("edit", "edit"), Assert.IsType<(string, string)>(RunScenario(source)));
+	}
+
+	[Theory]
+	[InlineData("vm.Tasks.First()")]
+	[InlineData("vm.LoadAsync(new Request<string>())")]
+	[InlineData("Read<string>()")]
+	public void ExplicitAsyncGetterPreservesCallerImports(string expression)
+	{
+		var source = $$"""
+			using System.Linq;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			using Requests;
+			using static Requests.Factory;
+			namespace Requests
+			{
+				public sealed class Request<T> { }
+				public static class Factory
+				{
+					public static Task<string> Read<T>() => Task.FromResult("ready");
+				}
+			}
+			public sealed class VM
+			{
+				public Task<string>[] Tasks => new[] { Task.FromResult("ready") };
+				public Task<string> LoadAsync(Request<string> request) => Task.FromResult("ready");
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => await {{expression}}));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Fact]
+	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public Task<string> ReadAsync<T>() => Task.FromResult("ready"); }
+			public class Program
+			{
+				public static BindingBase Make<T>() => Binding.Create(static async (VM vm) => await vm.ReadAsync<T>());
+				public static void Main() { }
+			}
+			""";
+		var diagnostic = Assert.Single(SourceGenHelpers.Run(source).SourceGeneratorDiagnostics);
+		Assert.Equal("BSG0014", diagnostic.Id);
+		Assert.Equal("T", source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+	}
+
+	[Fact]
+	public void ExplicitAsyncGetterCanUseNameofAnEnclosingTypeParameter()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public Task<string> ReadAsync(string name) => Task.FromResult(name); }
+			public static class Scenario
+			{
+				public static string Run() => Make<int>();
+				static string Make<T>()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.ReadAsync(nameof(T)));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("T", RunScenario(source));
+	}
+
+	[Theory]
+	[InlineData("static (VM vm) => vm.Value")]
+	[InlineData("static (VM vm, CancellationToken ct) => vm.Read(ct)")]
+	[InlineData("static async (VM vm) => await vm.ReadAsync()")]
+	[InlineData("static async (VM vm, CancellationToken ct) => await vm.ReadAsync(ct)")]
+	public void GettersAndSettersSupportOptionalCancellation(string getter)
+	{
+		foreach (var setter in new[]
+		{
+			"static (vm, value) => vm.Write(value)",
+			"static (vm, value, ct) => vm.Write(value, ct)",
+			"static async (vm, value) => await vm.WriteAsync(value)",
+			"static async (vm, value, ct) => await vm.WriteAsync(value, ct)",
+		})
+		{
+			foreach (var create in new[] { false, true })
+			{
+				var setterName = setter.Contains("async", StringComparison.Ordinal) ? "asyncSetter" : "setter";
+				var arguments = $"getter: {getter}, {setterName}: {setter}, mode: BindingMode.TwoWay";
+				var binding = create ? $"Binding.Create({arguments})" : arguments;
+				var source = $$"""
+					using System.Threading;
+					using System.Threading.Tasks;
+					using Microsoft.Maui.Controls;
+					public sealed class VM
+					{
+						public string Value { get; private set; } = "ready";
+						public string Read(CancellationToken ct) => Value;
+						public Task<string> ReadAsync(CancellationToken ct = default) => Task.FromResult(Value);
+						public void Write(string value) => Value = value;
+						public void Write(string value, CancellationToken ct) => Value = value;
+						public Task WriteAsync(string value, CancellationToken ct = default) { Value = value; return Task.CompletedTask; }
+					}
+					public static class Scenario
+					{
+						public static string Run()
+						{
+							var vm = new VM();
+							var entry = new Entry { BindingContext = vm };
+							entry.SetBinding(Entry.TextProperty, {{binding}});
+							if (entry.Text != "ready") return "getter failed";
+							entry.Text = "edited";
+							return vm.Value;
+						}
+					}
+					""";
+				var generated = SourceGenHelpers.Run(source + "\npublic class Program { public static void Main() { } }");
+				AssertExtensions.AssertNoDiagnostics(generated);
+				Assert.Equal(setter.Contains("async", StringComparison.Ordinal), generated.Binding!.BindBackReturnsTask);
+				Assert.Equal("edited", RunScenario(source));
+			}
+		}
+	}
+
+	[Fact]
+	public void TaskGetterWithValueSetterRequiresExplicitAwait()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public Task<string> ReadAsync() => Task.FromResult("ready");
+				public void Write(string value) { }
+			}
+			public static class Program
+			{
+				public static void Main() => Binding.Create(
+					static (VM vm) => vm.ReadAsync(),
+					static (VM vm, string value) => vm.Write(value));
+			}
+			""";
+		var result = SourceGenHelpers.Run(source);
+		Assert.Equal("BSG0013", Assert.Single(result.SourceGeneratorDiagnostics).Id);
+	}
+
+	[Fact]
+	public void RawTaskGetterWithObjectSetterPreservesTask()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public Task<string> Value { get; } = Task.FromResult("ready");
+				public void Write(object value) { }
+			}
+			public sealed class Scenario : BindableObject
+			{
+				public static readonly BindableProperty ResultProperty = BindableProperty.Create("Result", typeof(object), typeof(Scenario));
+				public static bool Run()
+				{
+					var vm = new VM();
+					var target = new Scenario { BindingContext = vm };
+					target.SetBinding(ResultProperty, static (VM vm) => vm.Value,
+						static (VM vm, object value) => vm.Write(value));
+					return ReferenceEquals(vm.Value, target.GetValue(ResultProperty));
+				}
+			}
+			""";
+		Assert.Equal(true, RunScenario(source));
+	}
+
+	[Fact]
+	public void AmbiguousObservableLeafRemainsRaw()
+	{
+		const string source = """
+			using System;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public AmbiguousValues Value { get; } = new();
+			}
+			public sealed class AmbiguousValues : IObservable<string>, IObservable<int>
+			{
+				public int SubscriptionCount { get; private set; }
+				IDisposable IObservable<string>.Subscribe(IObserver<string> observer) =>
+					Subscribe();
+				IDisposable IObservable<int>.Subscribe(IObserver<int> observer) =>
+					Subscribe();
+
+				IDisposable Subscribe()
+				{
+					SubscriptionCount++;
+					throw new InvalidOperationException("The raw binding must not subscribe.");
+				}
+			}
+			public sealed class Scenario : BindableObject
+			{
+				public static readonly BindableProperty ResultProperty =
+					BindableProperty.Create("Result", typeof(object), typeof(Scenario));
+
+				public static (bool Preserved, int SubscriptionCount) Run()
+				{
+					var vm = new VM();
+					var target = new Scenario { BindingContext = vm };
+					target.SetBinding(ResultProperty, static (VM vm) => vm.Value);
+					return (ReferenceEquals(vm.Value, target.GetValue(ResultProperty)), vm.Value.SubscriptionCount);
+				}
+			}
+			""";
+
+		var result = SourceGenHelpers.Run(source + "\npublic class Program { public static void Main() { } }");
+		AssertExtensions.AssertNoDiagnostics(result);
+		Assert.NotNull(result.Binding);
+		Assert.Null(result.Binding.AsyncKind);
+		Assert.Null(result.Binding.AsyncResultType);
+		var (preserved, subscriptionCount) = Assert.IsType<(bool, int)>(RunScenario(source));
+		Assert.True(preserved);
+		Assert.Equal(0, subscriptionCount);
+	}
+
+	static object? RunScenario(string source)
+	{
+		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
+			.AddReferences(MetadataReference.CreateFromFile(typeof(System.ComponentModel.INotifyPropertyChanged).Assembly.Location))
+			.AddReferences(MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location))
+			.WithAssemblyName($"AsyncBinding_{Guid.NewGuid():N}")
+			.WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);
+		driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, TestContext.Current.CancellationToken);
+		Assert.Empty(diagnostics);
+		using var stream = new MemoryStream();
+		var emitted = output.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		var previous = DispatcherProvider.Current;
+		DispatcherProvider.SetCurrent(new ImmediateDispatcher());
+		try
+		{
+			var assembly = Assembly.Load(stream.ToArray());
+			return assembly.GetType("Scenario")!.GetMethod("Run")!.Invoke(null, null);
+		}
+		finally
+		{
+			DispatcherProvider.SetCurrent(previous);
+		}
+	}
+
+	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher
+	{
+		public IDispatcher GetForCurrentThread() => this;
+		public bool IsDispatchRequired => false;
+		public bool Dispatch(Action action) { action(); return true; }
+		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+	}
+}

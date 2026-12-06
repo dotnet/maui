@@ -408,50 +408,96 @@ public static class BindingCodeWriter
 				}
 			}
 
-			// Initialize setter
-			var setterVariable = binding.HasBindBack ? "bindingSetter" : "setter";
-			AppendLines($$"""
-				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? {{setterVariable}} = null;
+			var contextualGetter = binding.AsyncKind == "Task" && binding.AsyncExpression is not null;
+			var asyncSetter = binding.HasBindBack && (binding.AsyncKind is not null || binding.BindBackReturnsTask || binding.BindBackHasCancellationToken);
+			var setterName = binding.HasBindBack ? "bindingSetter" : "setter";
+			if (binding.AsyncKind is null)
+			{
+				if (!asyncSetter)
+				{
+					// Initialize setter
+					AppendLines($$"""
+				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? {{setterName}} = null;
 				if ({{GetShouldUseSetterCall(binding.MethodType)}})
 				{
 				""");
 
-			Indent();
-			Indent();
+					Indent();
+					Indent();
 
-			Append($"{setterVariable} = ");
-			if (binding.HasBindBack)
-			{
-				AppendLine("setter;");
+					Append($"{setterName} = ");
+					if (binding.HasBindBack)
+					{
+						AppendLine("setter;");
+					}
+					else if (binding.SetterOptions.IsWritable)
+					{
+						AppendSetterLambda(binding);
+					}
+					else
+					{
+						AppendLine("static (source, value) =>");
+						AppendLine('{');
+						Indent();
+						AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
+						Unindent();
+						AppendLine("};");
+					}
+
+					Unindent();
+					Unindent();
+
+					AppendLine('}');
+					AppendBlankLine();
+				}
+
+				// Create instance of TypedBinding
+				AppendLines($$"""
+				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
+					getter: source => (getter(source), true),
+				""");
+				if (!asyncSetter)
+					AppendLine($"{setterName},");
 			}
-			else if (binding.SetterOptions.IsWritable)
+			else if (contextualGetter)
 			{
-				AppendSetterLambda(binding);
+				var expression = binding.GetterIsAsync
+					? binding.AsyncExpression
+					: $"global::System.Threading.Tasks.Task.FromResult<{binding.AsyncResultType}>({binding.AsyncExpression})";
+				var asyncModifier = binding.GetterIsAsync ? "async " : "";
+				AppendLines($$"""
+					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
+						asyncGetter: static {{asyncModifier}}({{binding.GetterParameterName}}, {{binding.AsyncContextParameterName}}, {{binding.CancellationTokenParameterName}}) => {{expression}},
+					""");
 			}
 			else
 			{
-				AppendLine("static (source, value) =>");
-				AppendLine('{');
-				Indent();
-				AppendLine("throw new global::System.InvalidOperationException(\"Cannot set value on the source object.\");");
-				Unindent();
-				AppendLine("};");
+				var getter = binding.AsyncKind == "ValueTask"
+					? "asyncGetter: (source, cancellationToken) => getter(source).AsTask()"
+					: "asyncGetter: (source, cancellationToken) => getter(source)";
+				if (!binding.HasBindBack)
+					AppendLines("""
+						if (mode is global::Microsoft.Maui.Controls.BindingMode.TwoWay or global::Microsoft.Maui.Controls.BindingMode.OneWayToSource)
+							throw new global::System.InvalidOperationException("Asynchronous bindings support only OneWay and OneTime modes.");
+						if (mode == global::Microsoft.Maui.Controls.BindingMode.Default)
+							mode = global::Microsoft.Maui.Controls.BindingMode.OneWay;
+						""");
+				AppendLines($$"""
+					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
+						{{getter}},
+					""");
 			}
-
-			Unindent();
-			Unindent();
-
-			AppendLine('}');
-			AppendBlankLine();
-
-			// Create instance of TypedBinding
-			AppendLines($$"""
-				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
-					getter: source => (getter(source), true),
-					{{setterVariable}},
-				""");
 			Indent();
 			var subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding);
+			if (asyncSetter)
+			{
+				var arguments = binding.BindBackHasCancellationToken ? "source, value, cancellationToken" : "source, value";
+				AppendLine(",");
+				Append("asyncSetter: (source, value, cancellationToken) => ");
+				Append(binding.BindBackReturnsTask
+					? $"setter({arguments})"
+					: $"{{ setter({arguments}); return global::System.Threading.Tasks.Task.CompletedTask; }}");
+			}
 			Append(")");
 			Unindent();
 
@@ -540,10 +586,11 @@ public static class BindingCodeWriter
 					""");
 			}
 
-			AppendLine($"global::System.Func<{binding.SourceType}, {binding.PropertyType}> getter,");
+			var token = binding.GetterHasCancellationToken ? "global::System.Threading.CancellationToken, " : "";
+			AppendLine($"global::System.Func<{binding.SourceType}, {token}{binding.GetterReturnType ?? binding.PropertyType}> getter,");
 			if (binding.HasBindBack)
 			{
-				AppendLine($"global::System.Action<{binding.SourceType}, {binding.PropertyType}> setter,");
+				AppendLine($"{binding.BindBackDelegateType ?? $"global::System.Action<{binding.SourceType}, {binding.PropertyType}>"} setter,");
 			}
 
 			AppendLines($$"""
