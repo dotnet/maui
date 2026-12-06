@@ -69,7 +69,7 @@ namespace Microsoft.Maui.Controls
 		{
 			WeakEventProxyFinalizer _proxyFinalizer;
 
-			internal Func<NotifyCollectionChangedEventArgs, Action, Action> PrepareDeferredChange { get; set; }
+			internal Func<NotifyCollectionChangedEventArgs, bool, Action, Action> PrepareChange { get; set; }
 
 			internal OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false, bool isGroupedRoot = false)
 				: base(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace, isGroupedRoot)
@@ -130,15 +130,21 @@ namespace Microsoft.Maui.Controls
 				args = new ResetNotifyCollectionChangedEventArgs(items, originalChange);
 			}
 
-			if (_dispatcher is ICollectionChangeDispatcher dispatcher && _dispatcher.IsDispatchRequired)
+			if (_dispatcher is ICollectionChangeDispatcher dispatcher)
 			{
-				var preservesIndices = !_isGroupedRoot && args.Action == NotifyCollectionChangedAction.Replace &&
-					args.OldStartingIndex >= 0 && args.NewStartingIndex == args.OldStartingIndex &&
-					args.OldItems?.Count == args.NewItems?.Count;
+				var deferred = _dispatcher.IsDispatchRequired;
 				Action deliver = () => HandleCollectionChange(args);
-				if (this is OwnedSnapshot { PrepareDeferredChange: { } prepare })
-					deliver = prepare(args, deliver);
-				dispatcher.DispatchChange(deliver, preservesIndices);
+				if (this is OwnedSnapshot { PrepareChange: { } prepare })
+					deliver = prepare(args, deferred, deliver);
+				if (deferred)
+				{
+					var preservesIndices = !_isGroupedRoot && args.Action == NotifyCollectionChangedAction.Replace &&
+						args.OldStartingIndex >= 0 && args.NewStartingIndex == args.OldStartingIndex &&
+						args.OldItems?.Count == args.NewItems?.Count;
+					dispatcher.DispatchChange(deliver, preservesIndices);
+				}
+				else
+					deliver();
 			}
 			else
 			{

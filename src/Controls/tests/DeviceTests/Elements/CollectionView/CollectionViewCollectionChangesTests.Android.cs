@@ -1859,6 +1859,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task QueuedRootResetsDoNotSubscribeAgainToSurvivingGroups()
+		{
+			var existing = new SubscriptionTrackingGroup { "a" };
+			var added = new SubscriptionTrackingGroup { "b" };
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(existing, existing, new());
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				Task.Run(() =>
+				{
+					groups.Add(added);
+					groups.RemoveWithoutIndex(1);
+					Assert.Equal(2, existing.SubscriberCount);
+					Assert.Equal(1, added.SubscriberCount);
+					groups.InsertWithoutIndex(1, existing);
+					groups.RemoveWithoutIndex(2);
+					Assert.Equal(3, existing.SubscriberCount);
+					Assert.Equal(1, added.SubscriberCount);
+					existing.Add("y");
+					added.Add("x");
+				}).GetAwaiter().GetResult();
+
+				await DispatchBarrier(view);
+				Assert.Equal(2, existing.SubscriberCount);
+				Assert.Equal(1, added.SubscriberCount);
+				Assert.NotSame(adapter.ItemsSource.GetGroupItemsViewSource(0), adapter.ItemsSource.GetGroupItemsViewSource(1));
+				AssertItems(adapter.ItemsSource, "a", "y", "a", "y", "b", "x");
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

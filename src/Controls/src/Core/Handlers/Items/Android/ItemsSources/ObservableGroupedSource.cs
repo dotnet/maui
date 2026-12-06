@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly IDispatcher _dispatcher;
 		readonly bool _disposeGroupSource;
 		readonly HashSet<Dictionary<IEnumerable, Queue<ObservableItemsSource>>> _pendingGroupSnapshots = new();
+		Dictionary<IEnumerable, int> _observedGroupCounts;
 		bool _dispatchStopped;
 		Dictionary<IEnumerable, Queue<ObservableItemsSource>> _deliveringGroupSnapshots;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
@@ -61,8 +62,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_groupSource = new MarshalingObservableCollection.OwnedSnapshot(groupSource, dispatcher, recoverIndexlessAdd: true, isGroupedRoot: true)
 				{
-					PrepareDeferredChange = PrepareDeferredGroupChange
+					PrepareChange = PrepareGroupChange
 				};
+				_observedGroupCounts = new(ReferenceEqualityComparer.Instance);
+				UpdateObservableGroupCounts(_observedGroupCounts, _groupSource, 1);
 				if (dispatcher is ItemsViewCollectionChangedDispatcher collectionDispatcher)
 					collectionDispatcher.Disposed += ReleasePendingGroupSnapshots;
 				_disposeGroupSource = true;
@@ -309,23 +312,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				foreach (var snapshots in _pendingGroupSnapshots)
 					DisposeUnusedGroupSnapshots(snapshots);
 				_pendingGroupSnapshots.Clear();
+				_observedGroupCounts.Clear();
 			}
 		}
 
-		Action PrepareDeferredGroupChange(NotifyCollectionChangedEventArgs args, Action deliver)
+		static void UpdateObservableGroupCounts(Dictionary<IEnumerable, int> counts, IList items, int delta)
 		{
-			var incoming = args is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs reset
-				? reset.Items : args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace
-					? args.NewItems : null;
-			if (incoming == null || incoming.Count == 0)
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (items[i] is not (IEnumerable group and INotifyCollectionChanged))
+					continue;
+
+				counts.TryGetValue(group, out var count);
+				if (count + delta <= 0)
+					counts.Remove(group);
+				else
+					counts[group] = count + delta;
+			}
+		}
+
+		Action PrepareGroupChange(NotifyCollectionChangedEventArgs args, bool deferred, Action deliver)
+		{
+			if (args.Action == NotifyCollectionChangedAction.Move)
 				return deliver;
 
-			if (args.Action == NotifyCollectionChangedAction.Replace && incoming.Count == args.OldItems.Count)
+			if (args.Action == NotifyCollectionChangedAction.Replace && args.NewItems.Count == args.OldItems.Count)
 			{
 				int i = 0;
-				while (i < incoming.Count && ReferenceEquals(incoming[i], args.OldItems[i]))
+				while (i < args.NewItems.Count && ReferenceEquals(args.NewItems[i], args.OldItems[i]))
 					i++;
-				if (i == incoming.Count)
+				if (i == args.NewItems.Count)
 					return deliver;
 			}
 
@@ -335,18 +351,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return deliver;
 
 				Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots = null;
-				for (int i = 0; i < incoming.Count; i++)
+				if (args is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs reset)
 				{
-					if (incoming[i] is not (IEnumerable group and INotifyCollectionChanged))
-						continue;
-
-					snapshots ??= new(ReferenceEqualityComparer.Instance);
-					if (!snapshots.TryGetValue(group, out var matches))
-						snapshots.Add(group, matches = new Queue<ObservableItemsSource>());
-					// Subscribe now but do not notify the adapter before this occurrence is visible.
-					var source = (ObservableItemsSource)CreateGroupSourceCore(group);
-					source.ObserveChanges = false;
-					matches.Enqueue(source);
+					// Compare with the previous root event, not with the possibly older delivered snapshot.
+					var previous = _observedGroupCounts;
+					_observedGroupCounts = new(ReferenceEqualityComparer.Instance);
+					UpdateObservableGroupCounts(_observedGroupCounts, reset.Items, 1);
+					if (deferred)
+					{
+						foreach (var (group, count) in _observedGroupCounts)
+						{
+							previous.TryGetValue(group, out var previousCount);
+							for (int i = previousCount; i < count; i++)
+								PrepareGroupSnapshot(ref snapshots, group);
+						}
+					}
+				}
+				else
+				{
+					if (args.OldItems != null)
+						UpdateObservableGroupCounts(_observedGroupCounts, args.OldItems, -1);
+					if (args.NewItems != null)
+					{
+						UpdateObservableGroupCounts(_observedGroupCounts, args.NewItems, 1);
+						if (deferred)
+						{
+							for (int i = 0; i < args.NewItems.Count; i++)
+							{
+								if (args.NewItems[i] is IEnumerable group and INotifyCollectionChanged)
+									PrepareGroupSnapshot(ref snapshots, group);
+							}
+						}
+					}
 				}
 
 				if (snapshots == null)
@@ -355,6 +391,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingGroupSnapshots.Add(snapshots);
 				return () => DeliverPreparedGroupChange(snapshots, deliver);
 			}
+		}
+
+		void PrepareGroupSnapshot(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IEnumerable group)
+		{
+			snapshots ??= new(ReferenceEqualityComparer.Instance);
+			if (!snapshots.TryGetValue(group, out var matches))
+				snapshots.Add(group, matches = new Queue<ObservableItemsSource>());
+			// Subscribe now but do not notify the adapter before this occurrence is visible.
+			var source = (ObservableItemsSource)CreateGroupSourceCore(group);
+			source.ObserveChanges = false;
+			matches.Enqueue(source);
 		}
 
 		void DeliverPreparedGroupChange(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, Action deliver)
