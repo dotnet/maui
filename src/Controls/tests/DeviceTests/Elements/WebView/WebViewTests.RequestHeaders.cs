@@ -479,6 +479,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HtmlSourceAbandonsPendingUrlHeadersBeforeReload()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new RecordingWebViewHandler())));
+
+			const string url = "https://example.test/abandoned";
+			const string baseUrl = "https://example.test/html";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<RecordingWebViewHandler>(webView, async handler =>
+			{
+				webView.Source = new UrlWebViewSource
+				{
+					Url = url,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				var state = Assert.IsType<WebViewRequestHeaders>(handler.RequestHeaders);
+				Assert.NotNull(state.PendingScope);
+
+				var loaded = WaitForNavigatedAsync(webView, baseUrl);
+				webView.Source = new HtmlWebViewSource { Html = "<p>HTML document</p>", BaseUrl = baseUrl };
+				Assert.Null(state.PendingScope);
+				await loaded;
+				await AssertPageTextAsync(webView, "HTML document");
+
+				var reloaded = WaitForNavigatedAsync(webView, baseUrl);
+				webView.Reload();
+				await reloaded;
+				await AssertPageTextAsync(webView, "HTML document");
+				Assert.Equal(url, Assert.IsType<RecordingMauiWebView>(handler.PlatformView).RequestedUrl);
+			});
+		}
+
 		sealed class RecordingWebViewHandler : WebViewHandler
 		{
 			protected override global::Android.Webkit.WebView CreatePlatformView() => new RecordingMauiWebView(this, Context!);
