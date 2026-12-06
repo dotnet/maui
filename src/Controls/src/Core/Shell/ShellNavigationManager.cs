@@ -13,8 +13,7 @@ namespace Microsoft.Maui.Controls
 		readonly Shell _shell;
 		ShellNavigatedEventArgs _accumulatedEvent;
 		bool _accumulateNavigatedEvents;
-		ShellSection _tabReselectionSection;
-		internal bool LastProposedAnimate { get; private set; } = true;
+		(ShellSection Section, ShellNavigatingEventArgs Proposal) _tabReselection;
 		public bool AccumulateNavigatedEvents => _accumulateNavigatedEvents;
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
 		public event EventHandler<ShellNavigatingEventArgs> Navigating;
@@ -523,17 +522,19 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal bool ProposeTabReselection(ShellItem shellItem, ShellSection shellSection)
+		internal bool ProposeTabReselection(ShellItem shellItem, ShellSection shellSection, out ShellNavigatingEventArgs proposal)
 		{
-			var previousReselection = _tabReselectionSection;
-			_tabReselectionSection = shellSection;
+			var previousReselection = _tabReselection;
+			_tabReselection = (shellSection, null);
 			try
 			{
-				return ((IShellItemController)shellItem).ProposeSection(shellSection, setValue: false);
+				bool accepted = ((IShellItemController)shellItem).ProposeSection(shellSection, setValue: false);
+				proposal = accepted ? _tabReselection.Proposal : null;
+				return accepted;
 			}
 			finally
 			{
-				_tabReselectionSection = previousReselection;
+				_tabReselection = previousReselection;
 			}
 		}
 
@@ -550,14 +551,14 @@ namespace Microsoft.Maui.Controls
 			bool isAnimated)
 		{
 			// Consume the reselection intent before invoking application code in Navigating.
-			bool isTabReselection = _tabReselectionSection is not null &&
+			bool isTabReselection = _tabReselection.Section is not null &&
 				source == ShellNavigationSource.ShellSectionChanged &&
-				ReferenceEquals(shellSection, _tabReselectionSection) &&
+				ReferenceEquals(shellSection, _tabReselection.Section) &&
 				ReferenceEquals(shellItem, shellSection.Parent) &&
 				ReferenceEquals(shellContent, shellSection.CurrentItem) &&
 				ReferenceEquals(stack, shellSection.Stack);
 			if (isTabReselection)
-				_tabReselectionSection = null;
+				_tabReselection.Section = null;
 
 			if (AccumulateNavigatedEvents)
 				return true;
@@ -565,6 +566,8 @@ namespace Microsoft.Maui.Controls
 			var proposedState = GetNavigationState(shellItem, shellSection, shellContent,
 				isTabReselection ? null : stack, isTabReselection ? null : shellSection.Navigation.ModalStack);
 			var navArgs = ProposeNavigation(source, proposedState, canCancel, isAnimated);
+			if (isTabReselection)
+				_tabReselection.Proposal = navArgs;
 
 			if (navArgs.DeferralCount > 0)
 			{
@@ -607,7 +610,6 @@ namespace Microsoft.Maui.Controls
 			};
 
 			HandleNavigating(navArgs);
-			LastProposedAnimate = navArgs.Animate;
 
 			return navArgs;
 		}

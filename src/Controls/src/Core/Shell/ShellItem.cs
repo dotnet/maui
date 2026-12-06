@@ -119,38 +119,24 @@ namespace Microsoft.Maui.Controls
 
 		internal bool ProposeTabReselection(ShellSection shellSection) =>
 			shellSection is not null && Parent is Shell shell &&
-			shell.NavigationManager.ProposeTabReselection(this, shellSection);
+			shell.NavigationManager.ProposeTabReselection(this, shellSection, out _);
 
 		internal Task SendTabReselectedAsync(ShellSection shellSection)
 		{
 			if (!Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled)
 				return Task.CompletedTask;
 
-			if (!ProposeTabReselection(shellSection))
-				return Task.CompletedTask;
-
-			if ((shellSection.Stack.Count > 1 || shellSection.Navigation.ModalStack.Count > 0) &&
-				Parent is Shell shell &&
-				!shell.NavigationManager.AccumulateNavigatedEvents)
+			if (shellSection is not null && Parent is Shell shell &&
+				shell.NavigationManager.ProposeTabReselection(this, shellSection, out var proposal) &&
+				proposal is { NavigationDelayedOrCancelled: false } &&
+				ReferenceEquals(Parent, shell) &&
+				(shellSection.Stack.Count > 1 || shellSection.Navigation.ModalStack.Count > 0))
 			{
-				var targetState = ShellNavigationManager.GetNavigationState(
-					this,
-					shellSection,
-					shellSection.CurrentItem,
-					null,
-					null);
-
-				var deferredArgs = new ShellNavigatingEventArgs(
-					shell.CurrentState,
-					targetState,
-					ShellNavigationSource.ShellSectionChanged,
-					true);
-
 				return shell.NavigationManager.GoToAsync(new ShellNavigationParameters
 				{
-					Animated = shell.NavigationManager.LastProposedAnimate,
-					TargetState = targetState,
-					DeferredArgs = deferredArgs,
+					Animated = proposal.Animate,
+					TargetState = proposal.Target,
+					DeferredArgs = proposal,
 					PopAllPagesNotSpecifiedOnTargetState = true
 				});
 			}

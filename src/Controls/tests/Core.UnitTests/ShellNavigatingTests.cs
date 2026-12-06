@@ -1432,6 +1432,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task TabReselectionUsesApprovedTargetWhenNavigatingChangesContent()
+		{
+			var first = new ShellContent { Route = "first", Content = new ContentPage() };
+			var second = new ShellContent { Route = "second", Content = new ContentPage() };
+			var tab = new Tab { Route = "home", Items = { first, second } };
+			var shell = new TestShell(new TabBar { Route = "tabs", Items = { tab } });
+			Routing.RegisterRoute("reselectionDetail", typeof(ContentPage));
+			await shell.GoToAsync("reselectionDetail");
+			var events = new List<ShellNavigatingEventArgs>();
+			shell.Navigating += (_, args) =>
+			{
+				events.Add(args);
+				if (args.Source == ShellNavigationSource.ShellSectionChanged)
+					tab.CurrentItem = second;
+			};
+
+			await shell.CurrentItem.SendTabReselectedAsync(tab);
+
+			var reselection = Assert.Single(events, args => args.Source == ShellNavigationSource.ShellSectionChanged);
+			Assert.Equal("//tabs/home/first", reselection.Target.Location.ToString());
+			var contentSwitch = Assert.Single(events, args => args.Source == ShellNavigationSource.ShellContentChanged);
+			Assert.Equal("//tabs/home/second/reselectionDetail", contentSwitch.Target.Location.ToString());
+			Assert.Equal(2, events.Count);
+			Assert.Same(first, tab.CurrentItem);
+			Assert.Single(shell.Navigation.NavigationStack);
+			Assert.Equal(reselection.Target.Location, shell.CurrentState.Location);
+		}
+
+		[Fact]
 		public async Task TabReselectionCanBeCancelledInOnNavigating()
 		{
 			var tabBar = new TabBar();
