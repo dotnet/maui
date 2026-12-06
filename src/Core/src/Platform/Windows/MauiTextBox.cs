@@ -265,15 +265,13 @@ namespace Microsoft.Maui.Platform
 			// but a spanning editor needs the space in every column it occupies.
 			for (int i = 0; i < children.Count; i++)
 			{
-				var child = children[i];
-				if (child == deleteButton)
+				if (children[i] is not FrameworkElement child || child == deleteButton)
 					continue;
 
 				var first = Math.Min(Grid.GetColumn(child), columnCount - 1);
 				var span = Math.Min(Grid.GetColumnSpan(child), columnCount - first);
 				if (index >= first && index < first + span &&
-					(span == 1 || child is FrameworkElement element &&
-						(element.Name == ContentElementName || GetContentElement(element) is not null)))
+					(span == 1 || child.Name == ContentElementName || GetContentElement(child) is not null))
 					return false;
 			}
 
