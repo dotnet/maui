@@ -588,12 +588,26 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var page = e.Page;
 			var animated = e.Animated;
 
-			_popCompletionTask = new TaskCompletionSource<bool>();
-			e.Task = _popCompletionTask.Task;
+			var completion = _popCompletionTask = new TaskCompletionSource<bool>();
+			e.Task = completion.Task;
 
-			PopViewController(animated);
+			if (IsInMoreTab && !_shellSection.IsVisibleSection)
+			{
+				// The shared More controller can be showing another section.
+				var viewController = (page.Handler as IPlatformViewHandler)?.ViewController;
+				if (viewController == null && _trackers.TryGetValue(page, out var tracker))
+					viewController = tracker.ViewController;
+				if (viewController != null)
+					RemoveViewController(viewController);
 
-			await _popCompletionTask.Task;
+				completion.TrySetResult(true);
+			}
+			else
+			{
+				PopViewController(animated);
+			}
+
+			await completion.Task;
 
 			if (_disposed)
 			{
@@ -994,16 +1008,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					var updatedViewControllers = viewControllers.Remove(viewController);
 					SetPendingMoreViewControllers(navigationController, updatedViewControllers);
 					navigationController.ViewControllers = updatedViewControllers;
+					return;
 				}
-
-				return;
 			}
 
-			_pendingViewControllers = _pendingViewControllers ?? base.ViewControllers;
-			if (_pendingViewControllers.Contains(viewController))
-				_pendingViewControllers = _pendingViewControllers.Remove(viewController);
-
-			ViewControllers = _pendingViewControllers;
+			var sectionViewControllers = ActiveViewControllers();
+			if (sectionViewControllers.Contains(viewController))
+			{
+				_pendingViewControllers = sectionViewControllers;
+				ViewControllers = sectionViewControllers.Remove(viewController);
+			}
 		}
 
 		void InsertViewController(UIViewController beforeViewController, UIViewController viewController)
