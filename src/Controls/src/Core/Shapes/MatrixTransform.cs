@@ -8,7 +8,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	{
 		/// <summary>Bindable property for <see cref="Matrix"/>.</summary>
 		public static readonly BindableProperty MatrixProperty =
-			BindableProperty<Matrix>.CreateCompatible(nameof(Matrix), typeof(MatrixTransform), new Matrix(),
+			BindableProperty.Create(nameof(Matrix), typeof(Matrix), typeof(MatrixTransform), new Matrix(),
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>
@@ -16,11 +16,11 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Matrix Matrix
 		{
-			set { SetValue((BindableProperty<Matrix>)MatrixProperty, value); }
-			get { return GetValue((BindableProperty<Matrix>)MatrixProperty); }
+			set { SetValue(MatrixProperty, value); }
+			get { return (Matrix)GetValue(MatrixProperty); }
 		}
 
-		static void OnTransformPropertyChanged(BindableObject bindable, Matrix oldValue, Matrix newValue)
+		static void OnTransformPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			(bindable as MatrixTransform).OnTransformPropertyChanged();
 		}
