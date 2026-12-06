@@ -790,6 +790,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReportingEmptyViewSideSizeDoesNotAllocateWhenNoLayoutIsNeeded()
+		{
+			SetupBuilder();
+			var collection = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = "Header",
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recycler, true, false, 0);
+				var adapter = Assert.IsType<EmptyViewAdapter>(recycler.GetAdapter());
+				Assert.Equal(0, MeasureSideReportAllocations(adapter, recycler, recycler.FindViewHolderForAdapterPosition(0)));
+				Assert.Equal(0, MeasureSideReportAllocations(adapter, recycler, recycler.FindViewHolderForAdapterPosition(1)));
+			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static long MeasureSideReportAllocations(EmptyViewAdapter adapter, RecyclerView recycler, RecyclerView.ViewHolder holder)
+		{
+			for (int i = 0; i < 128; i++)
+				adapter.ReportSideSize(recycler, holder);
+
+			long start = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 128; i++)
+				adapter.ReportSideSize(recycler, holder);
+			return GC.GetAllocatedBytesForCurrentThread() - start;
+		}
+
+		[Fact]
 		public async Task ReplacedEmptyViewHeaderDoesNotRetainCollectionView()
 		{
 			SetupBuilder();

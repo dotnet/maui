@@ -463,7 +463,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return 2 * halfGap * (ItemCount - 1);
 		}
 
-		void ReportSideSize(RecyclerView parent, RecyclerView.ViewHolder holder)
+		internal void ReportSideSize(RecyclerView parent, RecyclerView.ViewHolder holder)
 		{
 			int position = holder.BindingAdapterPosition;
 			bool isHeader = IsHeader(position);
@@ -483,11 +483,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			sideSize = size;
 
-			if (_emptyViewLayoutPending)
+			if (!_emptyViewLayoutPending)
 			{
-				return;
+				ScheduleEmptyViewLayout(parent);
 			}
+		}
 
+		void ScheduleEmptyViewLayout(RecyclerView parent)
+		{
 			// A footer can be measured after the EmptyView. Request its next measure outside the current pass.
 			_emptyViewLayoutPending = true;
 			parent.Post(() =>
