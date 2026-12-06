@@ -29,5 +29,18 @@ namespace Microsoft.Maui.DeviceTests
 			image.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy hint");
 			Assert.Equal("Legacy name. Legacy hint", AutomationPropertiesProvider.ConcatenateNameAndHelpText(image));
 		});
+
+		[Fact]
+		public void OrdinaryViewKeepsLegacyAccessibilityText()
+		{
+			var label = new Label();
+			SemanticProperties.SetDescription(label, "Semantic description");
+			SemanticProperties.SetHint(label, "Semantic hint");
+			Assert.Null(AutomationPropertiesProvider.ConcatenateNameAndHelpText(label));
+
+			label.SetValue(AutomationProperties.LegacyNameProperty, "Legacy name");
+			label.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy hint");
+			Assert.Equal("Legacy name. Legacy hint", AutomationPropertiesProvider.ConcatenateNameAndHelpText(label));
+		}
 	}
 }
