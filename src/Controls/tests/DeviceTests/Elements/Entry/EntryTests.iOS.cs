@@ -18,6 +18,10 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class EntryTests
 	{
 		[Fact]
+		public Task TextTransformMappingKeepsFeedbackForPendingText() =>
+			VerifyTextTransformMappingKeepsFeedbackForPendingText();
+
+		[Fact]
 		public Task MaxLengthMappingKeepsFeedbackWhenTextIsNotQueued() =>
 			InvokeOnMainThreadAsync(() =>
 			{

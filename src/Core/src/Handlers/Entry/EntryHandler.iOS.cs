@@ -96,8 +96,29 @@ namespace Microsoft.Maui.Handlers
 		public static void MapIsSpellCheckEnabled(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdateIsSpellCheckEnabled(entry);
 
-		public static void MapMaxLength(IEntryHandler handler, IEntry entry) =>
-			handler.PlatformView?.UpdateMaxLength(entry);
+		public static void MapMaxLength(IEntryHandler handler, IEntry entry)
+		{
+			if (handler.PlatformView is not MauiTextField platformView)
+				return;
+
+			if (handler is not EntryHandler entryHandler || !entryHandler.HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)))
+			{
+				platformView.UpdateMaxLength(entry);
+				return;
+			}
+
+			var proxy = entryHandler._proxy;
+			var previous = proxy.SuppressTextFeedback;
+			proxy.SuppressTextFeedback = true;
+			try
+			{
+				platformView.UpdateMaxLength(entry);
+			}
+			finally
+			{
+				proxy.SuppressTextFeedback = previous;
+			}
+		}
 
 		public static void MapPlaceholder(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdatePlaceholder(entry);
@@ -247,10 +268,11 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
+			internal bool SuppressTextFeedback { get; set; }
+
 			void OnTextPropertySet(object? sender, EventArgs e)
 			{
-				if (sender is MauiTextField platformView && VirtualView is IEntry virtualView &&
-					(virtualView.Handler as EntryHandler)?.HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)) != true)
+				if (!SuppressTextFeedback && sender is MauiTextField platformView && VirtualView is IEntry virtualView)
 				{
 					virtualView.UpdateText(platformView.Text);
 				}
