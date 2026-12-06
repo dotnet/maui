@@ -1,9 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using WebKit;
 using Xunit;
 
@@ -16,6 +18,55 @@ namespace Microsoft.Maui.DeviceTests
 
 		string GetNativeSource(WebViewHandler webViewHandler) =>
 			GetNativeWebView(webViewHandler).Url.AbsoluteString;
+
+		[Theory]
+		[InlineData("WebKitErrorDomain", 102, true)]
+		[InlineData("NSURLErrorDomain", -999, true)]
+		[InlineData("NSURLErrorDomain", 102, false)]
+		[InlineData("WebKitErrorDomain", -999, false)]
+		[InlineData("NSURLErrorDomain", -1009, false)]
+		public async Task HeaderRetrySuppressesOnlyItsCancellationError(string domain, int code, bool suppressDuringRetry)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var failures = 0;
+				var webView = new WebViewStub
+				{
+					NavigatedDelegate = (_, _, result) =>
+					{
+						if (result == WebNavigationResult.Failure)
+							failures++;
+					}
+				};
+				var handler = CreateHandler(webView);
+				try
+				{
+					var platformView = handler.PlatformView;
+					var navigationDelegate = Assert.IsType<MauiWebViewNavigationDelegate>(platformView.NavigationDelegate);
+					using var errorDomain = new NSString(domain);
+					using var error = new NSError(errorDomain, code);
+
+					navigationDelegate.DidFailProvisionalNavigation(platformView, null, error);
+					Assert.Equal(1, failures);
+
+					var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "test" };
+					handler.GetOrCreateRequestHeaders().BeginAppleRequest("https://first.example/", headers);
+					using var destination = new NSUrl("https://second.example/");
+					using var request = MauiWKWebView.CreateRequest(destination, headers);
+					var (cancel, retry) = handler.CheckLeakedRequestHeaders(request);
+					using var clean = retry;
+					Assert.True(cancel);
+					Assert.NotNull(clean);
+
+					navigationDelegate.DidFailProvisionalNavigation(platformView, null, error);
+					Assert.Equal(suppressDuringRetry ? 1 : 2, failures);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
 
 		[Theory(DisplayName = "HtmlWebViewSource BaseUrl With A Scheme Is The Document Base URL")]
 		[InlineData("https://example.com/")]
