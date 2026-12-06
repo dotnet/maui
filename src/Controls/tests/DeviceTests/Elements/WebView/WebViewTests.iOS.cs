@@ -112,6 +112,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EmptyCookieContainerClearsVisitedHostOnHandlerReuse()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/handler-reuse";
+			var cookieName = $"MauiReuse{Guid.NewGuid():N}";
+			var cookieJar = new CookieContainer();
+			cookieJar.Add(new Uri(url), new Cookie(cookieName, "original", "/")
+			{
+				Expires = DateTime.UtcNow.AddMinutes(5),
+			});
+			var webView = new WebView { Cookies = cookieJar, WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource { Url = url };
+				await loaded;
+				Assert.Contains($"{cookieName}=original", Assert.Single(server.RequestsFor("/handler-reuse")).GetHeader("Cookie"));
+
+				IElementHandler elementHandler = handler;
+				elementHandler.DisconnectHandler();
+				var replacement = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+				handler.SetVirtualView(replacement);
+				try
+				{
+					await handler.PlatformView.AttachAndRun(async () =>
+					{
+						var replacementLoaded = WaitForNavigatedAsync(replacement, url);
+						replacement.Source = new UrlWebViewSource { Url = url };
+						await replacementLoaded;
+					});
+
+					var requests = server.RequestsFor("/handler-reuse");
+					Assert.Equal(2, requests.Count);
+					Assert.DoesNotContain($"{cookieName}=", requests[1].GetHeader("Cookie") ?? string.Empty);
+				}
+				finally
+				{
+					elementHandler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
 		{
 			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("constructor load"));

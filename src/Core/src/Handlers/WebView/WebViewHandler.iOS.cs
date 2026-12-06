@@ -33,7 +33,6 @@ namespace Microsoft.Maui.Handlers
 			_lastCleanedUrl = null;
 			_headerRetryUrl = null;
 			_headerRetryInterruptPending = false;
-			_loadedCookies.Clear();
 			base.OnDisconnecting();
 		}
 
