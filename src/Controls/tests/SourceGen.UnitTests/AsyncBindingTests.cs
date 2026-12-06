@@ -444,13 +444,33 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
 	}
 
-	[Fact]
-	public void CancellationAwareBindBackPreservesContextualInterpolation()
+	[Theory]
+	[InlineData("{= $'Name: {Name}', BindBack=SaveFormatted}")]
+	[InlineData("{= $'Name: {await Value}', BindBack=SaveFormatted}")]
+	[InlineData("{Binding Path=$&quot;Name: {await Value}&quot;, BindBack=SaveFormatted}")]
+	public void CancellationAwareBindBackPreservesContextualInterpolation(string expression)
 	{
-		var (page, output, _) = Compile("{= $'Name: {Name}', BindBack=SaveFormatted}", raw: true);
+		var (page, output, _) = Compile(expression, raw: true);
 		Assert.Contains("TypedBinding<global::Test.VM, global::System.FormattableString>", output, StringComparison.Ordinal);
 		var value = page.Content!.GetType().GetProperty("Value")!.GetValue(page.Content);
 		Assert.Equal("Name: {0}", Assert.IsAssignableFrom<FormattableString>(value).Format);
+	}
+
+	[MetadataUpdateTheory]
+	[InlineData("{= $'Name: {await Value}', BindBack=SaveFormatted}")]
+	[InlineData("{Binding Path=$&quot;Name: {await Value}&quot;, BindBack=SaveFormatted}")]
+	public void HotReloadPreservesAsyncBindBackContextualInterpolation(string expression)
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadPreservesAsyncBindBackContextualInterpolation), "Test.TestPage", ModelCode);
+		var generation = harness.Generate(PageXaml("literal", raw: true), PageXaml(expression, raw: true));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			page.BindingContext = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!);
+			live.ApplyUpdate<ContentPage>(1);
+			var value = page.Content!.GetType().GetProperty("Value")!.GetValue(page.Content);
+			Assert.Equal("Name: {0}", Assert.IsAssignableFrom<FormattableString>(value).Format);
+		});
 	}
 
 	[MetadataUpdateTheory]

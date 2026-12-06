@@ -1761,19 +1761,20 @@ static class SetPropertyHelpers
 		}
 		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten);
 		var contextualSetterType = (legacySetter ?? tokenSetter)?.Parameters[0].Type;
-		if (isAsync && resultType is null && bindBack is not null)
+		var interpolation = bindBack is not null && HasInterpolationResult(ParseBindingExpression(analysis.TransformedExpression));
+		if (isAsync && bindBack is not null && (resultType is null || interpolation))
 		{
 			var contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation,
 				passToken: false, getter: analysis, getterIsAsync: true);
 			if (contextualSetter is not { Parameters.Length: 1 } && tokenSetter is not null)
 				contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation,
 					passToken: true, getter: analysis, getterIsAsync: true);
-			if (contextualSetter?.Parameters[0].Type is { } expectedType)
+			if (contextualSetter?.Parameters[0].Type is { } expectedType
+				&& (resultType is null || HasContextualInterpolationConversion(expectedType, compilation)))
 				resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewritten, expectedType);
 		}
 		if (!isAsync && bindBack is not null && contextualSetterType is not null)
 		{
-			var interpolation = HasInterpolationResult(SyntaxFactory.ParseExpression(analysis.TransformedExpression));
 			if (resultType is null || interpolation)
 			{
 				if (legacySetter is not null && CSharpExpressionHelpers.ResolveBindingSetter(
