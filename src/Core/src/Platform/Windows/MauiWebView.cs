@@ -131,10 +131,11 @@ namespace Microsoft.Maui.Platform
 
 			WebViewHandler? handler = null;
 			_handler?.TryGetTarget(out handler);
-			bool allowDuringCreation = headerSnapshot is null && !IsUriWithLocalScheme(uri) &&
+			bool plainNonLocal = headerSnapshot is null && !IsUriWithLocalScheme(uri);
+			bool isHostlessFile = uri.IsAbsoluteUri && uri.IsFile && uri.Host.Length == 0;
+			bool allowDuringCreation = plainNonLocal &&
 				view is not null && (view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
-			bool allowStandaloneFile = view is null && headerSnapshot is null &&
-				uri.IsAbsoluteUri && uri.IsFile && uri.Host.Length == 0;
+			bool allowStandaloneFile = view is null && headerSnapshot is null && isHostlessFile;
 
 			try
 			{
@@ -161,6 +162,14 @@ namespace Microsoft.Maui.Platform
 				}
 				else
 				{
+					if (plainNonLocal && view is not null && (view.Cookies is null || isHostlessFile) &&
+						((IElementHandler?)handler)?.PlatformView is WebView2 attachedView && !ReferenceEquals(attachedView, this))
+					{
+						// A secondary native view must not synchronize or clear the attached view's state.
+						Source = uri;
+						return;
+					}
+
 					if (handler is not null && !allowStandaloneFile)
 						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
 

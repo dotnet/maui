@@ -8,14 +8,17 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.Maui.Storage;
+using Microsoft.Web.WebView2.Core;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
-		[Fact]
-		public async Task StandaloneMauiWebViewLoadsFileUrlWithoutVirtualView()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeManagedMauiWebViewLoadsHostlessFile(bool withAttachedHandler)
 		{
 			var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.html");
 			try
@@ -23,7 +26,7 @@ namespace Microsoft.Maui.DeviceTests
 				await File.WriteAllTextAsync(path, "<html><body>standalone file</body></html>");
 				await InvokeOnMainThreadAsync(async () =>
 				{
-					var handler = new WebViewHandler();
+					var handler = withAttachedHandler ? CreateHandler(new WebViewStub()) : new WebViewHandler();
 					var platformView = new MauiWebView(handler);
 					try
 					{
@@ -38,12 +41,15 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
 							Assert.Equal(uri, platformView.Source);
 							Assert.Equal("\"standalone file\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
-							Assert.Null(((IElementHandler)handler).VirtualView);
+							if (!withAttachedHandler)
+								Assert.Null(((IElementHandler)handler).VirtualView);
 						});
 					}
 					finally
 					{
 						platformView.Close();
+						if (withAttachedHandler)
+							((IElementHandler)handler).DisconnectHandler();
 					}
 				});
 			}
@@ -99,6 +105,55 @@ namespace Microsoft.Maui.DeviceTests
 
 						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
 						Assert.Equal("\"second view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
+					});
+				}
+				finally
+				{
+					secondView.Close();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string url = "https://example.test/second";
+				const string header = "X-Maui-Test";
+				var handler = CreateHandler(new WebViewStub());
+				var secondView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(secondView, async () =>
+					{
+						await secondView.EnsureCoreWebView2Async();
+						var core = secondView.CoreWebView2;
+						core.AddWebResourceRequestedFilter(url, CoreWebView2WebResourceContext.Document);
+						using var html = new MemoryStream("<html><head><link rel='icon' href='data:,'></head><body>second HTTPS view</body></html>"u8.ToArray());
+						var request = new TaskCompletionSource<CoreWebView2WebResourceRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+						core.WebResourceRequested += (sender, args) =>
+						{
+							args.Response = sender.Environment.CreateWebResourceResponse(
+								html.AsRandomAccessStream(), 200, "OK", "Content-Type: text/html");
+							request.TrySetResult(args.Request);
+						};
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						secondView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+						var state = handler.GetOrCreateRequestHeaders();
+						state.BeginRequest(url, new Dictionary<string, string> { [header] = "attached" });
+						state.OnNavigationStarting(1, url, isRedirected: false, canceled: false);
+						var pending = state.PendingScope;
+						Assert.NotNull(pending);
+
+						secondView.LoadUrl(url);
+
+						var requested = await request.Task.WaitAsync(TimeSpan.FromSeconds(10));
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.False(requested.Headers.Contains(header));
+						Assert.Equal("\"second HTTPS view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
+						Assert.Same(pending, state.PendingScope);
 					});
 				}
 				finally
