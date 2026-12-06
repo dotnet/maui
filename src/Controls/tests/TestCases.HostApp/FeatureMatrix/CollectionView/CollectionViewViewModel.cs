@@ -178,6 +178,23 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 		SetItemTemplate();
 	}
 
+	
+	public void ResetEmptyViewProperties()
+	{
+		EmptyView = null;
+		EmptyViewTemplate = null;
+		Header = null;
+		Footer = null;
+		HeaderTemplate = null;
+		FooterTemplate = null;
+		GroupFooterTemplate = null;
+		ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
+		ItemsSourceType = ItemsSourceType.None;
+		SetItemTemplate();
+		IsGrouped = false;
+		FlowDirection = FlowDirection.MatchParent;
+	}
+
 	public object EmptyView
 	{
 		get => _emptyView;
