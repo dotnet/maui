@@ -387,12 +387,13 @@ namespace Microsoft.Maui.DeviceTests
 #if MACCATALYST
 						// Catalyst tracks this pull-down in AppKit, where UIKit's DismissMenu does not close it.
 						// Queue Escape in the app's own event queue to exercise actual native dismissal.
-						PostEscapeToApplication();
+						await DismissAppKitMenu(handler.PlatformView,
+							message: "Native dismissal must remove the menu host without calling Remove.");
 #else
 						button.ContextMenuInteraction.DismissMenu();
-#endif
 						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any(),
 							message: "Native dismissal must remove the menu host without calling Remove.");
+#endif
 						await AssertEventually(() => !handler.PlatformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any());
 					}
 				}
@@ -404,6 +405,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
+		// WillDisplayMenu can run before AppKit's tracking loop starts reading the event queue, so an Escape posted
+		// then reaches the normal dispatch and is ignored. Re-post until the menu host is gone.
+		static async Task DismissAppKitMenu(UIView view, string message = "Assertion timed out")
+		{
+			for (int attempt = 0; attempt < 20 && view.Subviews.OfType<UIButton>().Any(); attempt++)
+			{
+				PostEscapeToApplication();
+				await Task.Delay(250);
+			}
+			await AssertEventually(() => !view.Subviews.OfType<UIButton>().Any(), message: message);
+		}
+
 		// CGEvent.PostToPid needs the Accessibility/PostEvent permission, which CI agents do not grant, so the
 		// menu stayed open there and its tracking loop retained later tests' pages. NSApplication.postEvent:atStart:
 		// queues the event in this process without any permission, and AppKit's menu tracking loop reads that queue.
@@ -1667,8 +1680,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var presenter = Assert.Single(handler.PlatformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
 						await AssertEventually(() => presenter.IsNativeMenuPresented);
-						PostEscapeToApplication();
-						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any());
+						await DismissAppKitMenu(handler.PlatformView);
 					}
 #endif
 				}
