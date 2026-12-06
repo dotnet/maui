@@ -219,14 +219,18 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
+	int _itemTapConnection;
+
 	internal void ReportItemTapped(int index)
 	{
-		if (ItemsView is not SelectableItemsView { IsItemTapEnabled: true } itemsView || PlatformRows is not ICollectionView rows ||
+		if (ItemsView is not SelectableItemsView { IsItemTapEnabled: true } itemsView || PlatformView is not { } platformView ||
+			PlatformRows is not ICollectionView rows ||
 			index < 0 || index >= rows.Count)
 		{
 			return;
 		}
 
+		var connection = _itemTapConnection;
 		var entry = rows[index];
 
 		if (entry is ItemTemplateContext2 { IsHeader: true } or ItemTemplateContext2 { IsFooter: true })
@@ -253,14 +257,16 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		// The platform selection is synced to the MAUI selection on the dispatcher; report the tap after that
-		var dispatcherQueue = PlatformView?.DispatcherQueue;
-		if (dispatcherQueue is null || !dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-			{
-				if (itemsView.Handler is not null)
-					itemsView.SendItemTapped(tap);
-			}))
+		var dispatcherQueue = platformView.DispatcherQueue;
+		if (dispatcherQueue is null || !dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, SendIfConnected))
 		{
-			itemsView.SendItemTapped(tap);
+			SendIfConnected();
+		}
+
+		void SendIfConnected()
+		{
+			if (_itemTapConnection == connection && ReferenceEquals(itemsView.Handler, this) && ReferenceEquals(PlatformView, platformView))
+				itemsView.SendItemTapped(tap);
 		}
 
 		ItemTappedEventArgs CreateGroupedTap(object? displayedGroup, int groupOccurrence, int projectedIndex) =>
@@ -532,6 +538,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	protected override void DisconnectHandler(WItemsView platformView)
 	{
+		_itemTapConnection++;
 		if (platformView is null)
 		{
 			return;

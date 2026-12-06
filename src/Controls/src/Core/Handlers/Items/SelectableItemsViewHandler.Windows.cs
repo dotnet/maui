@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _ignorePlatformSelectionChange;
 		bool _ignoreVirtualSelectionChange;
 		ItemActivationOverride _itemClickOverride;
+		int _itemTapConnection;
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
@@ -48,6 +49,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void DisconnectHandler(ListViewBase platformView)
 		{
+			_itemTapConnection++;
 			var oldListViewBase = platformView;
 
 			if (oldListViewBase != null)
@@ -95,13 +97,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var item = args.ClickedItem is ItemTemplateContext itemPair ? itemPair.Item : args.ClickedItem;
+			var connection = _itemTapConnection;
 			GetItemPosition(listViewBase, args.ClickedItem, out var group, out var groupIndex, out var indexInGroup);
 			var tap = itemsView.CreateItemTappedEventArgs(item, group, groupIndex, indexInGroup);
 
 			// ItemClick is raised before the platform selection changes; report the tap after the selection is updated
-			if (!listViewBase.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (itemsView.Handler is not null) itemsView.SendItemTapped(tap); }))
+			if (!listViewBase.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, SendIfConnected))
 			{
-				itemsView.SendItemTapped(tap);
+				SendIfConnected();
+			}
+
+			void SendIfConnected()
+			{
+				if (_itemTapConnection == connection && ReferenceEquals(itemsView.Handler, this) && ReferenceEquals(PlatformView, listViewBase))
+					itemsView.SendItemTapped(tap);
 			}
 		}
 

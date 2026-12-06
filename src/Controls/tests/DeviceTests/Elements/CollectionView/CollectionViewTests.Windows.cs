@@ -95,6 +95,37 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public async Task QueuedItemTappedDoesNotReachReplacementWindowsHandler()
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView { ItemsSource = new[] { "A" } };
+			var taps = new List<object>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args.Item);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async original =>
+			{
+				var queue = ((FrameworkElement)((IElementHandler)original).PlatformView).DispatcherQueue;
+				original.ReportItemTapped(0);
+
+				var replacement = new CollectionViewHandler2();
+				replacement.SetMauiContext(MauiContext);
+				replacement.SetVirtualView(collectionView);
+				Assert.Same(replacement, collectionView.Handler);
+				try
+				{
+					var drained = new TaskCompletionSource();
+					Assert.True(queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+					await drained.Task;
+					Assert.Empty(taps);
+				}
+				finally
+				{
+					((IElementHandler)replacement).DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
