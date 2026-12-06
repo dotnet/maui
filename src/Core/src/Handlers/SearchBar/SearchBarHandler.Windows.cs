@@ -258,12 +258,17 @@ namespace Microsoft.Maui.Handlers
 					? searchBarHandler.HasNativeQueryText(platformView)
 					: !string.IsNullOrEmpty(platformView.Text));
 			var valueUnchanged = showCancelButton == MauiTextBox.GetIsDeleteButtonEnabled(platformView);
+			var updatePending = valueUnchanged && MauiTextBox.HasPendingSearchDeleteButtonUpdate(platformView);
 			if (state.AppliedValue == showCancelButton && valueUnchanged)
+			{
+				if (updatePending)
+					MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
 				return;
+			}
 
 			state.AppliedValue = showCancelButton;
 			MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
-			if (valueUnchanged && !showCancelButton)
+			if (valueUnchanged && (!showCancelButton || updatePending))
 			{
 				// An existing false value may predate the loaded template parts.
 				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);

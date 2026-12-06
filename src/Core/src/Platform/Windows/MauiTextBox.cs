@@ -60,6 +60,7 @@ namespace Microsoft.Maui.Platform
 			public WeakReference<ScrollViewer>? ContentElement { get; set; }
 			public int ContentElementSearchCount { get; set; }
 			public int SearchDeleteButtonUpdateVersion { get; set; }
+			public bool HasPendingSearchDeleteButtonUpdate { get; set; }
 			public WeakReference<ColumnDefinition>? DeleteButtonColumn { get; set; }
 			public WeakReference<Button>? SuppressedDeleteButton { get; set; }
 		}
@@ -150,10 +151,25 @@ namespace Microsoft.Maui.Platform
 		internal static void OnIsDeleteButtonEnabledPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs? e = null)
 		{
 			if (d is AutoSuggestBox searchBox)
-				UpdateDeleteButton(searchBox, s_templateCaches.GetOrCreateValue(searchBox));
+			{
+				var cache = s_templateCaches.GetOrCreateValue(searchBox);
+				cache.HasPendingSearchDeleteButtonUpdate = true;
+				try
+				{
+					UpdateDeleteButton(searchBox, cache);
+				}
+				finally
+				{
+					// A nested pass supersedes the outgoing pass, even after it returns.
+					cache.HasPendingSearchDeleteButtonUpdate = false;
+				}
+			}
 			else if (d is FrameworkElement element)
 				UpdateDeleteButton(element);
 		}
+
+		internal static bool HasPendingSearchDeleteButtonUpdate(AutoSuggestBox searchBox) =>
+			s_templateCaches.TryGetValue(searchBox, out var cache) && cache.HasPendingSearchDeleteButtonUpdate;
 
 		static void UpdateDeleteButton(FrameworkElement element, TextBoxTemplateCache? cache = null)
 		{
