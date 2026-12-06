@@ -270,7 +270,6 @@ public class AsyncBindingTests
 	[Theory]
 	[InlineData("(await vm.ReadAsync(ct)).Name")]
 	[InlineData("(await vm.ReadAsync(ct))?.Name ?? \"missing\"")]
-	[InlineData("(await vm.ReadAsync(ct))?.Child.Name ?? \"missing\"")]
 	public void DependenciesAfterAwaitRemainObserved(string expression)
 	{
 		var source = $$"""
@@ -286,7 +285,6 @@ public class AsyncBindingTests
 					get => _name;
 					set { _name = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name))); }
 				}
-				public User Child => this;
 				public event PropertyChangedEventHandler? PropertyChanged;
 			}
 			public sealed class VM
@@ -308,6 +306,58 @@ public class AsyncBindingTests
 			}
 			""";
 		Assert.Equal("changed", RunScenario(source));
+	}
+
+	[Fact]
+	public void ConditionalAwaitTracksTheCurrentChildRatherThanItsParent()
+	{
+		const string source = """
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class Child : INotifyPropertyChanged
+			{
+				public string Name { get; private set; } = "ready";
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Rename(string name) { Name = name; PropertyChanged?.Invoke(this, new(nameof(Name))); }
+			}
+			public sealed class Parent : INotifyPropertyChanged
+			{
+				public Child Child { get; private set; } = new();
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void RaiseName() => PropertyChanged?.Invoke(this, new("Name"));
+				public void ReplaceChild() { Child = new(); PropertyChanged?.Invoke(this, new(nameof(Child))); }
+			}
+			public sealed class VM
+			{
+				public Parent Parent { get; } = new();
+				public int Reads { get; private set; }
+				public Task<Parent> ReadAsync() { Reads++; return Task.FromResult(Parent); }
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => (await vm.ReadAsync())?.Child.Name ?? "missing");
+					var oldChild = vm.Parent.Child;
+					if (label.Text != "ready") return "initial failed";
+					vm.Parent.RaiseName();
+					if (vm.Reads != 1) return "parent Name observed";
+					oldChild.Rename("changed");
+					if (label.Text != "changed") return "child Name not observed";
+					vm.Parent.ReplaceChild();
+					if (label.Text != "ready") return "replacement not observed";
+					var reads = vm.Reads;
+					oldChild.Rename("stale");
+					if (vm.Reads != reads) return "old child still observed";
+					vm.Parent.Child.Rename("replacement");
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("replacement", RunScenario(source));
 	}
 
 	[Theory]
