@@ -886,6 +886,41 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void ScheduledFlushDuringPlatformViewBarrierPreservesRemainingUpdates()
+		{
+			var dispatcher = new QueuedDispatcher();
+			var mapped = new List<string>();
+			var mapper = new PropertyMapper<IView, HandlerStub>
+			{
+				["Leading"] = (handler, view) => mapped.Add("Leading"),
+				["First"] = (handler, view) =>
+				{
+					mapped.Add("First");
+					if (dispatcher.PendingCount != 0)
+					{
+						dispatcher.RunNext();
+						Assert.Equal(new[] { "Leading", "First" }, mapped);
+					}
+				},
+				["Second"] = (handler, view) => mapped.Add("Second"),
+			};
+			var handler = CreateHandlerWithDispatcher(mapper, dispatcher);
+			handler.SetVirtualView(new AutomaticBatchingButton());
+			mapped.Clear();
+
+			handler.UpdateValue("Leading");
+			handler.UpdateValue("First");
+			handler.UpdateValue("Second");
+			Assert.Equal(new[] { "Leading" }, mapped);
+			Assert.Equal(1, dispatcher.PendingCount);
+
+			Assert.NotNull(handler.PlatformView);
+
+			Assert.Equal(new[] { "Leading", "First", "Second" }, mapped);
+			Assert.Equal(0, dispatcher.PendingCount);
+		}
+
+		[Fact]
 		public void PendingDispatcherCallbackFlushesUpdatesQueuedAfterBarrier()
 		{
 			var mapCount = 0;

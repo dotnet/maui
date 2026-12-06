@@ -425,9 +425,15 @@ namespace Microsoft.Maui.Handlers
 			if (_isExplicitPropertyUpdateBatching)
 				return;
 
+			if (_mapperExecutionDepth > 0)
+			{
+				// A read barrier already draining the queue will continue after its mapper
+				// returns. If this is the leading mapper, the next update starts a new batch.
+				_hasMappedAutomaticLeadingUpdate = false;
+				return;
+			}
+
 			FlushPendingPropertyUpdates();
-			if (_hasMappedAutomaticLeadingUpdate)
-				ClearPendingPropertyUpdates();
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
