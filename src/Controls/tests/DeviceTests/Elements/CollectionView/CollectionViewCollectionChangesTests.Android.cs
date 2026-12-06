@@ -1590,12 +1590,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task RootReplacementRetainsDistinctWrappersForRepeatedGroups()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RootReplacementUsesDistinctWrappersForRepeatedGroups(bool newlyPrepared)
 		{
 			var repeated = new ObservableCollection<string> { "a" };
 			var tail = new ObservableCollection<string> { "b" };
-			var groups = new RangeObservableCollection<ObservableCollection<string>>(repeated, repeated, tail);
+			var groups = newlyPrepared
+				? new RangeObservableCollection<ObservableCollection<string>>(new() { "h" }, new() { "j" })
+				: new RangeObservableCollection<ObservableCollection<string>>(repeated, repeated, tail);
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 
@@ -1613,21 +1617,43 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						groups.ReplaceRange(0, 2, repeated, repeated);
 						repeated.Add("x");
+						Assert.Empty(observer.Events);
+						Assert.Same(first, source.GetGroupItemsViewSource(0));
+						Assert.Same(second, source.GetGroupItemsViewSource(1));
+						Assert.Equal(newlyPrepared ? new[] { "h", "j" } : new[] { "a", "a", "b" }, Items(source));
 					});
 					recycler.SetLayoutManager(manager);
 					Layout(recycler);
 					Assert.True(manager.Invoked);
 					await DispatchBarrier(view);
 
-					Assert.Equal(new[]
+					Assert.Equal(newlyPrepared ? new[]
+					{
+						"change:0:2|a,a",
+						"insert:1:1|a,x,a",
+						"insert:3:1|a,x,a,x",
+					} : new[]
 					{
 						"change:0:2|a,a,b",
 						"insert:1:1|a,x,a,b",
 						"insert:3:1|a,x,a,x,b",
 					}, observer.Events);
-					Assert.NotSame(first, second);
-					Assert.Same(first, source.GetGroupItemsViewSource(0));
-					Assert.Same(second, source.GetGroupItemsViewSource(1));
+					var newFirst = source.GetGroupItemsViewSource(0);
+					var newSecond = source.GetGroupItemsViewSource(1);
+					Assert.NotSame(newFirst, newSecond);
+					if (newlyPrepared)
+					{
+						Assert.NotSame(first, newFirst);
+						Assert.NotSame(second, newSecond);
+						AssertItems(newFirst, "a", "x");
+						AssertItems(newSecond, "a", "x");
+						AssertItems(source, "a", "x", "a", "x");
+					}
+					else
+					{
+						Assert.Same(first, newFirst);
+						Assert.Same(second, newSecond);
+					}
 					Assert.False(observer.NotifiedDuringLayout);
 					Layout(recycler);
 				}
