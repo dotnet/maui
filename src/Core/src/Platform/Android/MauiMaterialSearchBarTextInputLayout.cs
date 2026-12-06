@@ -7,6 +7,9 @@ namespace Microsoft.Maui.Platform;
 
 public class MauiMaterialSearchBarTextInputLayout : TextInputLayout
 {
+    bool? _defaultEndIconVisible;
+    bool _lastAppliedEndIconVisible;
+
     public MauiMaterialSearchBarTextInputLayout(Context context) : base(context)
     {
         // Set the search icon as the start/leading icon
@@ -23,6 +26,37 @@ public class MauiMaterialSearchBarTextInputLayout : TextInputLayout
     public void UpdateCloseButtonVisibility(bool hasText)
     {
         EndIconVisible = hasText;
+    }
+
+    internal void SetCloseButtonVisibilityOverride(bool? visible)
+    {
+        if (visible is bool show)
+        {
+            var nativeVisibility = EndIconVisible;
+            if (!_defaultEndIconVisible.HasValue || nativeVisibility != _lastAppliedEndIconVisible)
+                _defaultEndIconVisible = nativeVisibility;
+            _lastAppliedEndIconVisible = show;
+            if (nativeVisibility != show)
+                UpdateCloseButtonVisibility(show);
+        }
+        else if (_defaultEndIconVisible is bool restore)
+        {
+            _defaultEndIconVisible = null;
+            if (restore != _lastAppliedEndIconVisible && EndIconVisible == _lastAppliedEndIconVisible)
+                UpdateCloseButtonVisibility(restore);
+        }
+    }
+
+    internal void OnQueryTextChanged(bool hasText)
+    {
+        if (_defaultEndIconVisible.HasValue)
+        {
+            // A text edit supersedes any earlier native visibility customization.
+            _defaultEndIconVisible = hasText;
+            _lastAppliedEndIconVisible = EndIconVisible;
+        }
+        else
+            UpdateCloseButtonVisibility(hasText);
     }
 
     protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)

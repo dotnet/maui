@@ -74,6 +74,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         var layout = new MauiMaterialSearchBarTextInputLayout(Context);
         layout.BoxBackgroundMode = TextInputLayout.BoxBackgroundFilled;
         layout.AddView(new MauiMaterialSearchBarTextInputEditText(layout.Context!));
+        layout.UpdateCloseButtonVisibility(false);
         return layout;
     }
 
@@ -106,6 +107,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
             }
         }
 
+        platformView.SetCloseButtonVisibilityOverride(null);
         platformView.SetEndIconOnClickListener(null);
 
         base.DisconnectHandler(platformView);
@@ -192,8 +194,10 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     {
         if (handler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView)
         {
-            platformView.UpdateCloseButtonVisibility(
-                searchBar.AllowsCancelButton() && platformView.EditText?.Length() > 0);
+            var visibility = searchBar.GetClearButtonVisibilityOverride();
+            platformView.SetCloseButtonVisibilityOverride(visibility is null ? null :
+                visibility == ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
+                platformView.EditText?.Length() > 0);
         }
     }
 
@@ -261,14 +265,19 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (((IViewHandler)this).VirtualView is not ISearchBar searchBar || sender is not EditText editText)
+        var handler = (IViewHandler)this;
+        if (handler.VirtualView is not ISearchBar searchBar ||
+            handler.PlatformView is not MauiMaterialSearchBarTextInputLayout platformView ||
+            sender is not EditText editText || !ReferenceEquals(platformView.EditText, editText))
         {
             return;
         }
 
         var newText = editText.Text ?? string.Empty;
+        platformView.OnQueryTextChanged(newText.Length != 0);
         searchBar.UpdateText(newText);
-        UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+        if (ReferenceEquals(handler.VirtualView, searchBar) && ReferenceEquals(handler.PlatformView, platformView))
+            UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
     }
 
     void OnEditorAction(object? sender, TextView.EditorActionEventArgs e)

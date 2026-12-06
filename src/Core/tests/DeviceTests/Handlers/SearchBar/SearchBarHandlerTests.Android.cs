@@ -636,6 +636,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material3FocusPreservesNativeEndIconVisibility(bool hasVisibilityProperty) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var visibilityStub = hasVisibilityProperty
+					? new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.PlatformDefault }
+					: null;
+				SearchBarStub searchBar = visibilityStub ?? new SearchBarStub();
+				searchBar.Text = "search";
+				var handler = Assert.IsType<SearchBarHandler2>(CreateSearchBarHandler(searchBar, material3: true));
+				var native = handler.PlatformView;
+				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget);
+				layout.AddView(native);
+
+				await layout.AttachAndRun(async () =>
+				{
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => focusTarget.HasFocus);
+					native.EndIconVisible = false;
+
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused);
+					Assert.False(native.EndIconVisible);
+
+					if (visibilityStub is not null)
+					{
+						const string visibilityKey = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+						handler.UpdateValue(visibilityKey);
+						Assert.True(native.EndIconVisible);
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+						handler.UpdateValue(visibilityKey);
+						Assert.False(native.EndIconVisible);
+
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.Never;
+						handler.UpdateValue(visibilityKey);
+						native.EndIconVisible = true;
+						handler.UpdateValue(visibilityKey);
+						Assert.False(native.EndIconVisible);
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+						handler.UpdateValue(visibilityKey);
+						Assert.True(native.EndIconVisible);
+						native.EndIconVisible = false;
+					}
+
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !searchBar.IsFocused);
+					Assert.False(native.EndIconVisible);
+
+					editor.Text = "changed";
+					await AssertEventually(() => searchBar.Text == "changed" && native.EndIconVisible);
+				});
+			});
+
 		// Regression tests for https://github.com/dotnet/maui/issues/30779
 		// SearchBar.CursorPosition and SelectionLength were not updated when the user typed
 
