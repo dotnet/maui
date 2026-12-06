@@ -186,6 +186,45 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+#if ANDROID || IOS
+		[Fact]
+		public async Task UndeclaredSelectedDetentKeepsNativeSheetAtLarge()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium, BottomSheetDetent.Large);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				try
+				{
+					await OnLoadedAsync(sheet.Content);
+					await AssertNativeSheetState(sheet, expectedStops: 2, expectedIndex: 0, dismissible: true);
+
+					BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.Large);
+					await AssertNativeSheetState(sheet, expectedStops: 2, expectedIndex: 1, dismissible: true);
+
+					BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.Fraction(0.25));
+#if ANDROID
+					// Material can post the state change when a layout is pending.
+					var surface = RequireSheetDialog(sheet).FindViewById(Controls.Resource.Id.design_bottom_sheet);
+					Assert.NotNull(surface);
+					var stateChangeProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(surface.Post(() => stateChangeProcessed.SetResult()));
+					await stateChangeProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+#endif
+					await AssertNativeSheetState(sheet, expectedStops: 2, expectedIndex: 1, dismissible: true);
+				}
+				finally
+				{
+					await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+#endif
+
 		[Fact]
 		public async Task UserDetentChangeUpdatesSelectedDetent()
 		{
