@@ -404,6 +404,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewFitsWithProtectedHeaderFooterFactory(bool gridLayout)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 12),
+				Header = new Grid { WidthRequest = 45, HeightRequest = 35 },
+				Footer = "Footer",
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+				var originalAdapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+				using var adapter = new ProtectedFactoryEmptyViewAdapter(collectionView);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(0).ItemView.Width -
+						(int)recyclerView.Context.ToPixels(45)), 0, 2);
+					Assert.True(recyclerView.FindViewHolderForAdapterPosition(2).ItemView.Width > 0);
+				}
+				finally
+				{
+					recyclerView.SetAdapter(originalAdapter);
+				}
+			});
+		}
+
+		sealed class ProtectedFactoryEmptyViewAdapter : EmptyViewAdapter
+		{
+			internal ProtectedFactoryEmptyViewAdapter(CollectionView collectionView) : base(collectionView)
+			{
+				Header = collectionView.Header;
+				Footer = collectionView.Footer;
+				EmptyView = collectionView.EmptyView;
+			}
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
+			{
+				if (viewType == GetItemViewType(0))
+					return CreateHeaderFooterViewHolder(Header, HeaderTemplate, parent.Context);
+				if (viewType == GetItemViewType(2))
+					return CreateHeaderFooterViewHolder(Footer, FooterTemplate, parent.Context);
+				return base.OnCreateViewHolder(parent, viewType);
+			}
+		}
+
 		static IItemsLayout CreateEmptyViewTestLayout(bool gridLayout, ItemsLayoutOrientation orientation, double spacing) =>
 			gridLayout
 				? new GridItemsLayout(2, orientation) { HorizontalItemSpacing = spacing, VerticalItemSpacing = spacing }

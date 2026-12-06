@@ -142,21 +142,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (IsHeader(position))
 			{
-				if (holder is TemplatedItemViewHolder templatedItemViewHolder)
-				{
-					BindTemplatedItemViewHolder(templatedItemViewHolder, Header);
-				}
-
+				BindSideHolder(holder, Header, _headerViewType);
 				return;
 			}
 
 			if (IsFooter(position))
 			{
-				if (holder is TemplatedItemViewHolder templatedItemViewHolder)
-				{
-					BindTemplatedItemViewHolder(templatedItemViewHolder, Footer);
-				}
-
+				BindSideHolder(holder, Footer, _footerViewType);
 				return;
 			}
 
@@ -177,18 +169,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		void BindSideHolder(RecyclerView.ViewHolder holder, object content, int viewType)
+		{
+			if (holder.ItemView is SideItemContentView side)
+			{
+				side.SideViewType = viewType;
+			}
+			else if (holder.ItemView is SideTextView text)
+			{
+				text.SideViewType = viewType;
+			}
+
+			if (holder is TemplatedItemViewHolder templated)
+			{
+				BindTemplatedItemViewHolder(templated, content);
+			}
+		}
+
 		public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup parent, int viewType)
 		{
 			var context = parent.Context;
 
 			if (viewType == _headerViewType)
 			{
-				return CreateHeaderFooterViewHolder(Header, HeaderTemplate, context, (RecyclerView)parent, viewType);
+				return CreateHeaderFooterViewHolder(Header, HeaderTemplate, context);
 			}
 
 			if (viewType == _footerViewType)
 			{
-				return CreateHeaderFooterViewHolder(Footer, FooterTemplate, context, (RecyclerView)parent, viewType);
+				return CreateHeaderFooterViewHolder(Footer, FooterTemplate, context);
 			}
 
 			if (viewType == _emptyItemViewType)
@@ -220,20 +229,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		protected RecyclerView.ViewHolder CreateHeaderFooterViewHolder(object content, DataTemplate template, Context context)
-			=> CreateHeaderFooterViewHolder(content, template, context, null, 0);
-
-		RecyclerView.ViewHolder CreateHeaderFooterViewHolder(object content, DataTemplate template, Context context, RecyclerView parent, int viewType)
 		{
 			if (template != null)
 			{
-				var itemContentView = CreateSideItemContentView(context, parent, viewType);
+				var itemContentView = new SideItemContentView(context);
 				return new TemplatedItemViewHolder(itemContentView, template, isSelectionEnabled: false);
 			}
 
 			if (content is View formsView)
 			{
 				// Propagate the binding context, visual, etc. from the ItemsView to the header/footer
-				var itemContentView = CreateSideItemContentView(context, parent, viewType);
+				var itemContentView = new SideItemContentView(context);
 				itemContentView.RealizeContent(formsView, ItemsView);
 				ItemsView.AddLogicalChild(formsView);
 
@@ -241,17 +247,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// No template, Footer is not a Forms View, so just display Footer.ToString
-			return parent is null
-				? SimpleViewHolder.FromText(content?.ToString(), context, fill: false)
-				: new SimpleViewHolder(new SideTextView(context, this, parent, viewType)
-				{
-					Text = content?.ToString(),
-					Gravity = GravityFlags.Center
-				}, null);
+			return new SimpleViewHolder(new SideTextView(context)
+			{
+				Text = content?.ToString(),
+				Gravity = GravityFlags.Center
+			}, null);
 		}
-
-		ItemContentView CreateSideItemContentView(Context context, RecyclerView parent, int viewType) =>
-			parent is null ? new ItemContentView(context) : new SideItemContentView(context, this, parent, viewType);
 
 		protected RecyclerView.ViewHolder CreateEmptyViewHolder(object content, DataTemplate template, ViewGroup parent)
 		{
@@ -428,21 +429,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return 0;
 		}
 
-		sealed class SideItemContentView(Context context, EmptyViewAdapter adapter, RecyclerView parent, int viewType) : ItemContentView(context)
+		sealed class SideItemContentView(Context context) : ItemContentView(context)
 		{
+			internal int SideViewType { get; set; }
+
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
-				adapter.ReportSideWidth(parent, viewType, MeasuredWidth);
+				ReportAttachedSideWidth(this, SideViewType);
 			}
 		}
 
-		sealed class SideTextView(Context context, EmptyViewAdapter adapter, RecyclerView parent, int viewType) : TextView(context)
+		sealed class SideTextView(Context context) : TextView(context)
 		{
+			internal int SideViewType { get; set; }
+
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
-				adapter.ReportSideWidth(parent, viewType, MeasuredWidth);
+				ReportAttachedSideWidth(this, SideViewType);
+			}
+		}
+
+		static void ReportAttachedSideWidth(global::Android.Views.View view, int viewType)
+		{
+			if (view.Parent is RecyclerView parent && parent.GetAdapter() is EmptyViewAdapter adapter)
+			{
+				adapter.ReportSideWidth(parent, viewType, view.MeasuredWidth);
 			}
 		}
 
