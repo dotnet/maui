@@ -147,13 +147,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (IsHeader(position))
 			{
-				BindSideHolder(holder, Header, _headerViewType);
+				BindSideHolder(holder, Header);
 				return;
 			}
 
 			if (IsFooter(position))
 			{
-				BindSideHolder(holder, Footer, _footerViewType);
+				BindSideHolder(holder, Footer);
 				return;
 			}
 
@@ -174,20 +174,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void BindSideHolder(RecyclerView.ViewHolder holder, object content, int viewType)
+		void BindSideHolder(RecyclerView.ViewHolder holder, object content)
 		{
-			if (holder.ItemView is SideItemContentView side)
+			if (holder is SimpleViewHolder simple && holder.ItemView is SideItemContentView { View: null } side)
 			{
-				side.SideViewType = viewType;
-				if (holder is SimpleViewHolder simple && side.View is null)
-				{
-					side.RealizeContent(simple.View, ItemsView);
-					ItemsView.AddLogicalChild(simple.View);
-				}
-			}
-			else if (holder.ItemView is SideTextView text)
-			{
-				text.SideViewType = viewType;
+				side.RealizeContent(simple.View, ItemsView);
+				ItemsView.AddLogicalChild(simple.View);
 			}
 
 			if (holder is TemplatedItemViewHolder templated)
@@ -374,11 +366,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ReportSideWidth(RecyclerView parent, int viewType, int width)
 		{
-			if (IsVerticalItemsLayout())
-			{
-				return;
-			}
-
 			if (viewType == _headerViewType && _headerWidth != width)
 			{
 				_headerWidth = width;
@@ -451,31 +438,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		sealed class SideItemContentView(Context context) : ItemContentView(context)
 		{
-			internal int SideViewType { get; set; }
-
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
-				ReportAttachedSideWidth(this, SideViewType);
+				ReportAttachedSideWidth(this);
 			}
 		}
 
 		sealed class SideTextView(Context context) : TextView(context)
 		{
-			internal int SideViewType { get; set; }
-
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
-				ReportAttachedSideWidth(this, SideViewType);
+				ReportAttachedSideWidth(this);
 			}
 		}
 
-		static void ReportAttachedSideWidth(global::Android.Views.View view, int viewType)
+		static void ReportAttachedSideWidth(global::Android.Views.View view)
 		{
-			if (view.Parent is RecyclerView parent && parent.GetAdapter() is EmptyViewAdapter adapter)
+			if (view.Parent is RecyclerView parent && parent.GetAdapter() is EmptyViewAdapter adapter &&
+				!adapter.IsVerticalItemsLayout() &&
+				parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == adapter)
 			{
-				adapter.ReportSideWidth(parent, viewType, view.MeasuredWidth);
+				adapter.ReportSideWidth(parent, holder.ItemViewType, view.MeasuredWidth);
 			}
 		}
 

@@ -468,9 +468,11 @@ namespace Microsoft.Maui.DeviceTests
 			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the vertical viewport.");
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task HorizontalEmptyViewFitsWithProtectedHeaderFooterFactory(bool gridLayout)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task HorizontalEmptyViewFitsWithProtectedSideHelpers(bool gridLayout, bool useCustomBinding)
 		{
 			SetupBuilder();
 
@@ -481,7 +483,8 @@ namespace Microsoft.Maui.DeviceTests
 				HorizontalOptions = LayoutOptions.Start,
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 12),
-				Header = new Grid { WidthRequest = 45, HeightRequest = 35 },
+				Header = useCustomBinding ? 45d : new Grid { WidthRequest = 45, HeightRequest = 35 },
+				HeaderTemplate = useCustomBinding ? CreateWidthRequestTemplate() : null,
 				Footer = "Footer",
 				EmptyView = new Grid()
 			};
@@ -491,14 +494,24 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
 				var originalAdapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
-				using var adapter = new ProtectedFactoryEmptyViewAdapter(collectionView);
+				using var adapter = new ProtectedSideHelpersEmptyViewAdapter(collectionView);
 				recyclerView.SetAdapter(adapter);
 				try
 				{
 					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
 					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(0).ItemView.Width -
-						(int)recyclerView.Context.ToPixels(45)), 0, 2);
+						(int)recyclerView.Context.ToPixels(useCustomBinding ? 60 : 45)), 0, 2);
 					Assert.True(recyclerView.FindViewHolderForAdapterPosition(2).ItemView.Width > 0);
+
+					if (useCustomBinding)
+					{
+						adapter.Header = 65d;
+						adapter.NotifyItemChanged(0);
+						await AssertEventually(() =>
+							recyclerView.FindViewHolderForAdapterPosition(0) is { } header &&
+							Math.Abs(header.ItemView.Width - (int)recyclerView.Context.ToPixels(80)) <= 2);
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+					}
 				}
 				finally
 				{
@@ -507,11 +520,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ProtectedFactoryEmptyViewAdapter : EmptyViewAdapter
+		sealed class ProtectedSideHelpersEmptyViewAdapter : EmptyViewAdapter
 		{
-			internal ProtectedFactoryEmptyViewAdapter(CollectionView collectionView) : base(collectionView)
+			internal ProtectedSideHelpersEmptyViewAdapter(CollectionView collectionView) : base(collectionView)
 			{
 				Header = collectionView.Header;
+				HeaderTemplate = collectionView.HeaderTemplate;
 				Footer = collectionView.Footer;
 				EmptyView = collectionView.EmptyView;
 			}
@@ -523,6 +537,17 @@ namespace Microsoft.Maui.DeviceTests
 				if (viewType == GetItemViewType(2))
 					return CreateHeaderFooterViewHolder(Footer, FooterTemplate, parent.Context);
 				return base.OnCreateViewHolder(parent, viewType);
+			}
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+				if (position == 0 && holder is TemplatedItemViewHolder templated)
+				{
+					BindTemplatedItemViewHolder(templated, (double)Header + 15);
+					return;
+				}
+
+				base.OnBindViewHolder(holder, position);
 			}
 		}
 
