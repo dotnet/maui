@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapSource(IWebViewHandler handler, IWebView webView)
 		{
 			var webViewHandler = handler as WebViewHandler;
-			var replacesNavigation = webView.Source is not null || webViewHandler?.RequestHeaders is not null;
+			var replacesNavigation = webView.Source is not null;
 			if (webViewHandler is not null)
 			{
 				++webViewHandler.SourceVersion;

@@ -126,14 +126,13 @@ namespace Microsoft.Maui.Platform
 			var webViewHandler = handler as WebViewHandler;
 			var mauiWebView = webView as MauiWKWebView;
 			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion;
-			var loadVersion = mauiWebView?.LoadVersion ?? webViewHandler?.SourceVersion;
 
 			// The request loaded again without leaked request headers, in place of the one cancelled below:
 			// Navigating was already raised for this URL, so it is not raised a second time.
 			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler?.TryConsumeHeaderRetry(request) == true)
 			{
 				ReloadingWithRequestHeaders = false;
-				DecideRequestHeaders(webView, webViewHandler, virtualView, loadVersion, request, decisionHandler);
+				DecideRequestHeaders(webView, webViewHandler, virtualView, navigationVersion, request, decisionHandler);
 				return;
 			}
 
@@ -189,7 +188,7 @@ namespace Microsoft.Maui.Platform
 			}
 			else if (!cancel && navigationAction.TargetFrame.MainFrame && webViewHandler is not null)
 			{
-				DecideRequestHeaders(webView, webViewHandler, virtualView, loadVersion, request, decisionHandler);
+				DecideRequestHeaders(webView, webViewHandler, virtualView, navigationVersion, request, decisionHandler);
 			}
 			else
 			{
@@ -199,7 +198,7 @@ namespace Microsoft.Maui.Platform
 
 		// Request headers on their way to another origin (a redirect, or the reload or back navigation of a redirected
 		// page): the request is cancelled and loaded again without them. Otherwise the navigation is allowed.
-		static void DecideRequestHeaders(WKWebView webView, WebViewHandler handler, IWebView virtualView, int? loadVersion,
+		static void DecideRequestHeaders(WKWebView webView, WebViewHandler handler, IWebView virtualView, int? navigationVersion,
 			NSUrlRequest request, Action<WKNavigationActionPolicy> decisionHandler)
 		{
 			if (handler.CheckLeakedRequestHeaders(request) is not { Cancel: true } check)
@@ -211,7 +210,7 @@ namespace Microsoft.Maui.Platform
 			decisionHandler(WKNavigationActionPolicy.Cancel);
 			if (check.Retry is { } clean && handler.IsConnected() && handler.PlatformView == webView &&
 				handler.VirtualView == virtualView &&
-				loadVersion == ((webView as MauiWKWebView)?.LoadVersion ?? handler.SourceVersion))
+				navigationVersion == ((webView as MauiWKWebView)?.NavigationVersion ?? handler.SourceNavigationVersion))
 				webView.LoadRequest(clean);
 		}
 

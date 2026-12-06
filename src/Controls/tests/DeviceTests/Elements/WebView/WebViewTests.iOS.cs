@@ -15,48 +15,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewTests
 	{
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NavigatingAllowsLinkUnlessSourceIsReplaced(bool replaceSource)
-		{
-			SetupBuilder();
-
-			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path == "/start"
-				? "<a href='/link'>Continue</a>"
-				: request.Path));
-			var firstUrl = $"{server.Origin}/start";
-			var linkUrl = $"{server.Origin}/link";
-			var replacementUrl = $"{server.Origin}/replacement";
-			var webView = new WebView
-			{
-				Source = new UrlWebViewSource { Url = firstUrl },
-				WidthRequest = 100,
-				HeightRequest = 100,
-			};
-			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
-
-			await AttachAndRun<WebViewHandler>(webView, async _ =>
-			{
-				await firstLoaded;
-				webView.Navigating += (_, args) =>
-				{
-					if (args.Url == linkUrl)
-						webView.Source = replaceSource ? new UrlWebViewSource { Url = replacementUrl } : null;
-				};
-
-				var loaded = WaitForNavigatedAsync(webView, replaceSource ? replacementUrl : linkUrl);
-				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
-				await loaded;
-
-				await AssertPageTextAsync(webView, replaceSource ? "/replacement" : "/link");
-				if (replaceSource)
-					Assert.Empty(server.RequestsFor("/link"));
-				else
-					Assert.Null(webView.Source);
-			});
-		}
-
 		[Fact]
 		public async Task ReloadBeforeFirstCookieBackedUrlDoesNotDiscardSource()
 		{

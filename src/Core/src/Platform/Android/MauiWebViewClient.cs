@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Platform
 
 			IElementHandler elementHandler = handler;
 			var virtualView = elementHandler.VirtualView;
-			var sourceVersion = handler.SourceVersion;
+			var navigationVersion = handler.NavigationVersion;
 			if (handler.NavigatingCanceled(url))
 				return true;
 
@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Platform
 				return false;
 
 			if (!ReferenceEquals(elementHandler.PlatformView, view) || !ReferenceEquals(elementHandler.VirtualView, virtualView) ||
-				sourceVersion != handler.SourceVersion)
+				navigationVersion != handler.NavigationVersion)
 				return true;
 
 			// IsRedirect needs Android 7 (API 24). Before that, a redirect looks like a link and is not checked.
@@ -76,14 +76,14 @@ namespace Microsoft.Maui.Platform
 				handler.SyncPlatformCookiesToVirtualView(url);
 			}
 
-			var sourceVersion = handler.SourceVersion;
+			var navigationVersion = handler.NavigationVersion;
 			var cancel = false;
 
 			if (!GetValidUrl(url).Equals(handler.UrlCanceled, StringComparison.OrdinalIgnoreCase))
 				cancel = NavigatingCanceled(url);
 
 			if (!ReferenceEquals(elementHandler.PlatformView, view) ||
-				!ReferenceEquals(elementHandler.VirtualView, virtualView) || handler.SourceVersion != sourceVersion)
+				!ReferenceEquals(elementHandler.VirtualView, virtualView) || handler.NavigationVersion != navigationVersion)
 				return;
 
 			handler.UrlCanceled = null;

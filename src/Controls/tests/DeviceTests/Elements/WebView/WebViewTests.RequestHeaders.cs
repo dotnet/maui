@@ -241,6 +241,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 
+#if ANDROID || IOS || MACCATALYST
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task NavigatingAllowsLinkUnlessSourceIsReplaced(bool replaceSource, bool useHeaders)
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path == "/start"
+				? "<a href='/link'>Continue</a>"
+				: request.Path));
+			var previousUrl = $"{server.Origin}/previous";
+			var startUrl = $"{server.Origin}/start";
+			var linkUrl = $"{server.Origin}/link";
+			var replacementUrl = $"{server.Origin}/replacement";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = previousUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var previousLoaded = WaitForNavigatedAsync(webView, previousUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await previousLoaded;
+
+				var startLoaded = WaitForNavigatedAsync(webView, startUrl);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = startUrl,
+					Headers = useHeaders ? new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue } : null,
+				};
+				await startLoaded;
+				Assert.True(webView.CanGoBack);
+
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url == linkUrl)
+						webView.Source = replaceSource ? new UrlWebViewSource { Url = replacementUrl } : null;
+				};
+
+				var loaded = WaitForNavigatedAsync(webView, replaceSource ? replacementUrl : linkUrl);
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				await loaded;
+
+				await AssertPageTextAsync(webView, replaceSource ? "/replacement" : "/link");
+				if (replaceSource)
+					Assert.Empty(server.RequestsFor("/link"));
+				else
+					Assert.Null(webView.Source);
+			});
+		}
+#endif
+
 		[Fact(DisplayName = "UrlWebViewSource Headers authorize a header-gated page and are sent again on Reload")]
 		public async Task UrlWebViewSourceHeadersReachHeaderGatedPage()
 		{

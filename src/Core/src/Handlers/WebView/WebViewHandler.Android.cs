@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Handlers
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
 
 		internal int SourceVersion { get; private set; }
+		internal int NavigationVersion { get; private set; }
 
 		internal WebNavigationEvent _eventState;
 
@@ -237,7 +238,7 @@ namespace Microsoft.Maui.Handlers
 				return true;
 
 			var platformView = handler.PlatformView as AWebView;
-			var sourceVersion = SourceVersion;
+			var navigationVersion = NavigationVersion;
 			SyncPlatformCookies(url);
 			bool cancel = virtualView.Navigating(CurrentNavigationEvent, url);
 
@@ -254,7 +255,7 @@ namespace Microsoft.Maui.Handlers
 			return cancel;
 
 			bool OwnsNavigation() => ReferenceEquals(handler.PlatformView, platformView) &&
-				ReferenceEquals(handler.VirtualView, virtualView) && SourceVersion == sourceVersion;
+				ReferenceEquals(handler.VirtualView, virtualView) && NavigationVersion == navigationVersion;
 		}
 
 		static void ProcessSourceWhenReady(IWebViewHandler handler, IWebView webView)
@@ -264,8 +265,15 @@ namespace Microsoft.Maui.Handlers
 			if (platformHandler == null || platformHandler._firstRun)
 				return;
 
-			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
-			handler.PlatformView?.UpdateSource(webView, webViewDelegate);
+			var platformView = handler.PlatformView;
+			var webViewDelegate = platformView as IWebViewDelegate;
+			if (webView.Source is not null ? webViewDelegate is not null :
+				platformView is MauiWebView mauiWebView && mauiWebView.NeedsLayoutPage())
+			{
+				++platformHandler.NavigationVersion;
+			}
+
+			platformView?.UpdateSource(webView, webViewDelegate);
 		}
 
 		internal void SyncPlatformCookiesToVirtualView(string url)

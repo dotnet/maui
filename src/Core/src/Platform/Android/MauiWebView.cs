@@ -21,6 +21,8 @@ namespace Microsoft.Maui.Platform
 		// preventing CanGoBack() returning true unexpectedly. Fixes #35788.
 		internal bool IsLoadingForLayout { get; set; }
 
+		internal bool NeedsLayoutPage() => !CanGoBack() && !CanGoForward();
+
 		public MauiWebView(WebViewHandler handler, Context context) : base(context)
 		{
 			_handler = handler ?? throw new ArgumentNullException(nameof(handler));
