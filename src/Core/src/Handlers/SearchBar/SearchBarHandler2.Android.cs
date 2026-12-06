@@ -298,23 +298,26 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnSelectionChanged(object? sender, EventArgs e)
     {
-        if (PlatformView.EditText is null || VirtualView is null)
-        {
+        IElementHandler handler = this;
+        if (sender is not MauiMaterialSearchBarTextInputEditText editText ||
+            handler.VirtualView is not ISearchBar searchBar)
             return;
-        }
 
-        var cursorPosition = PlatformView.EditText.GetCursorPosition();
-        var selectionLength = PlatformView.EditText.GetSelectedTextLength();
+        // The untyped getter flushes pending mappings, which may detach this input.
+        if (handler.PlatformView is not MauiMaterialSearchBarTextInputLayout layout ||
+            !ReferenceEquals(layout.EditText, editText) ||
+            !ReferenceEquals(handler.VirtualView, searchBar))
+            return;
 
-        if (VirtualView.CursorPosition != cursorPosition)
-        {
-            VirtualView.CursorPosition = cursorPosition;
-        }
+        var cursorPosition = editText.GetCursorPosition();
+        var selectionLength = editText.GetSelectedTextLength();
 
-        if (VirtualView.SelectionLength != selectionLength)
-        {
-            VirtualView.SelectionLength = selectionLength;
-        }
+        if (searchBar.CursorPosition != cursorPosition)
+            searchBar.CursorPosition = cursorPosition;
+
+        if (ReferenceEquals(handler.VirtualView, searchBar) &&
+            searchBar.SelectionLength != selectionLength)
+            searchBar.SelectionLength = selectionLength;
     }
 
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)

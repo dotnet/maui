@@ -14,10 +14,19 @@ namespace Microsoft.Maui.DeviceTests
 	{
 #if ANDROID || IOS || MACCATALYST
 		sealed class BatchingSearchBar : SearchBar, IPropertyUpdateBatchingElement
+#if ANDROID
+			, IPropertyMapperView
+#endif
 		{
 			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
 			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
 			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+
+#if ANDROID
+			public PropertyMapper<SearchBar> TestMapper { get; init; }
+
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides() => TestMapper;
+#endif
 		}
 
 		static void AssertPendingTextSurvivesMaxLengthBatch(BatchingSearchBar searchBar, bool repeatMaxLength,

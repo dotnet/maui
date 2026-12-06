@@ -12,6 +12,37 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Fact]
+		public Task Material3SelectionCallbackStopsWhenPendingMappingDisconnectsSearchBar() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					Text = "original",
+					TestMapper = new()
+					{
+						[nameof(SearchBar.Opacity)] = (handler, view) =>
+						{
+							if (view.Opacity == 0.5)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var handler = CreateHandler<SearchBarHandler2>(searchBar);
+				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(handler.PlatformView.EditText);
+				nativeSearchBar.SetSelection(0);
+				Assert.Equal(0, searchBar.CursorPosition);
+
+				searchBar.BatchBegin();
+				searchBar.Opacity = 0.5;
+				Assert.Same(handler, searchBar.Handler);
+				nativeSearchBar.SetSelection(1);
+				Assert.Null(searchBar.Handler);
+				searchBar.BatchCommit();
+
+				Assert.Equal(0, searchBar.CursorPosition);
+			});
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
