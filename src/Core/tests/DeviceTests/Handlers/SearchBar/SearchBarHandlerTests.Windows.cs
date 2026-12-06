@@ -308,6 +308,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReplacingSearchBarFromWidthCallbackPreservesRestoredDeleteButton()
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			var replacement = new Controls.SearchBar { Text = "replacement", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.True(editor.Focus(FocusState.Programmatic));
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				await AssertEventually(() => searchBar.IsFocused && button.IsEnabled && button.Visibility == NativeVisibility.Visible);
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[Grid.GetColumn(button)];
+				var customWidth = new Microsoft.UI.Xaml.GridLength(32);
+				column.Width = customWidth;
+
+				bool replaced = false;
+				var token = column.RegisterPropertyChangedCallback(ColumnDefinition.WidthProperty, (_, _) =>
+				{
+					if (!replaced && column.Width.Value == 0)
+					{
+						replaced = true;
+						handler.SetVirtualView(replacement);
+					}
+				});
+				try
+				{
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+
+					Assert.True(replaced);
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Equal(customWidth, column.Width);
+					Assert.True(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+					Assert.True(button.IsEnabled);
+					Assert.Equal(NativeVisibility.Visible, button.Visibility);
+				}
+				finally
+				{
+					column.UnregisterPropertyChangedCallback(ColumnDefinition.WidthProperty, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReenablingDeleteButtonRestoresColumnWidthBinding()
 		{
 			var searchBar = new SearchBarStub { Text = "search" };

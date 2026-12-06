@@ -44,6 +44,8 @@ namespace Microsoft.Maui.Platform
 		{
 			public WeakReference<ScrollViewer>? ContentElement { get; set; }
 			public int ContentElementSearchCount { get; set; }
+			public bool UpdatingSearchDeleteButton { get; set; }
+			public bool SearchDeleteButtonUpdatePending { get; set; }
 		}
 
 		public static void InvalidateAttachedProperties(DependencyObject obj)
@@ -131,8 +133,40 @@ namespace Microsoft.Maui.Platform
 
 		internal static void OnIsDeleteButtonEnabledPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs? e = null)
 		{
-			if (d is not FrameworkElement element ||
-				element.GetDescendantByName<Button>(DeleteButtonElementName) is not Button deleteButton)
+			if (d is AutoSuggestBox searchBox)
+			{
+				var cache = s_templateCaches.GetOrCreateValue(searchBox);
+				cache.SearchDeleteButtonUpdatePending = true;
+				if (cache.UpdatingSearchDeleteButton)
+					return;
+
+				// Native property writes can reenter via application callbacks. Finish each pass
+				// before applying the latest value so snapshots are never captured mid-restore.
+				cache.UpdatingSearchDeleteButton = true;
+				try
+				{
+					do
+					{
+						cache.SearchDeleteButtonUpdatePending = false;
+						UpdateDeleteButton(searchBox);
+					}
+					while (cache.SearchDeleteButtonUpdatePending);
+				}
+				finally
+				{
+					cache.UpdatingSearchDeleteButton = false;
+				}
+
+				return;
+			}
+
+			if (d is FrameworkElement element)
+				UpdateDeleteButton(element);
+		}
+
+		static void UpdateDeleteButton(FrameworkElement element)
+		{
+			if (element.GetDescendantByName<Button>(DeleteButtonElementName) is not Button deleteButton)
 			{
 				return;
 			}
@@ -180,6 +214,10 @@ namespace Microsoft.Maui.Platform
 					column.Width = new UI.Xaml.GridLength(0);
 				}
 			}
+
+			if (enabled != GetIsDeleteButtonEnabled(element))
+				return;
+
 			if (enabled)
 			{
 				if (s_searchDeleteButtons.TryGetValue(deleteButton, out var savedButton))
