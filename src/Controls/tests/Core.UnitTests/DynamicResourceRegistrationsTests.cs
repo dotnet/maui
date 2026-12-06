@@ -109,6 +109,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ImplicitStyleRegistrationAllocatesOnlyOneRegistrationArray()
+		{
+			const int count = 100;
+			var presized = MeasureImplicitStyleRegistration(count, presize: true);
+			var actual = MeasureImplicitStyleRegistration(count, presize: false);
+
+			// The probe has two style levels. Allow for noise, but not an intermediate array per target.
+			Assert.True(actual <= presized + count * IntPtr.Size,
+				$"Implicit styles allocated {actual / count} bytes per element, versus {presized / count} with capacity reserved.");
+		}
+
+		static long MeasureImplicitStyleRegistration(int count, bool presize)
+		{
+			var targets = new ImplicitStyleProbe[count];
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				for (var i = 0; i < count; i++)
+					targets[i] = new ImplicitStyleProbe();
+
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				foreach (var target in targets)
+				{
+					if (presize)
+						target.EnsureDynamicResourceCapacity(2);
+					MergedStyle.RegisterImplicitStyles(target);
+				}
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			return allocated;
+		}
+
+		class ImplicitStyleProbeBase : Element;
+
+		sealed class ImplicitStyleProbe : ImplicitStyleProbeBase;
+
+		[Fact]
 		public void FewRegistrationsAllocateLessThanHalfOfADictionary()
 		{
 			SetCompact(2, presize: true);
