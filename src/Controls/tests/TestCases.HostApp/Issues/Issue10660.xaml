@@ -14,13 +14,13 @@
     <ShellContent.ContentTemplate>
       <DataTemplate>
         <ContentPage>
-          <StackLayout>
+          <Grid>
             <Button Text="Change Text"
                     AutomationId="ChangeText"
                     Clicked="ChangeTextClicked"
                     VerticalOptions="Center"
                     HorizontalOptions="Center" />
-          </StackLayout>
+          </Grid>
         </ContentPage>
       </DataTemplate>
     </ShellContent.ContentTemplate>
