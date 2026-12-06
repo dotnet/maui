@@ -722,9 +722,13 @@ namespace Microsoft.Maui.Controls
 			var state = GetNavigationState(shellItem, shellSection, shellContent, sectionStack, modalStack);
 			var navStack = shellSection.Navigation.NavigationStack;
 
-			var topNavStackPage =
-				(modalStack?.Count > 0 ? modalStack[modalStack.Count - 1] : null) ??
-				(navStack?.Count > 0 ? navStack[navStack.Count - 1] : null);
+			var topModal = modalStack?.Count > 0 ? modalStack[modalStack.Count - 1] : null;
+			var topNavStackPage = topModal ?? (navStack?.Count > 0 ? navStack[navStack.Count - 1] : null);
+			if (topModal?.Navigation.NavigationStack is { Count: > 1 } modalNavigationStack)
+			{
+				// The route ends at the last pushed page, not the modal that contains it.
+				topNavStackPage = modalNavigationStack[modalNavigationStack.Count - 1];
+			}
 
 			var queryParametersTarget =
 				topNavStackPage as BindableObject ??

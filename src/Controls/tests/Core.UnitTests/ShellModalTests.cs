@@ -618,6 +618,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task PlatformDismissalKeepsQueryForSurvivingModalDetail()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			Routing.RegisterRoute(nameof(ModalQueryDetail), typeof(ModalQueryDetail));
+
+			await shell.GoToAsync($"ModalNavigationTestPage/{nameof(ModalQueryDetail)}?id=42");
+			var modal = Assert.IsType<ModalNavigationTestPage>(Assert.Single(window.Navigation.ModalStack));
+			var detail = Assert.IsType<ModalQueryDetail>(modal.CurrentPage);
+			Assert.Equal("42", detail.Id);
+
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.IsType<BottomSheetTestPage>(window.Navigation.ModalStack.Last());
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(detail, modal.CurrentPage);
+			Assert.Equal("42", detail.Id);
+			shell.AssertCurrentStateEquals($"//NewRoute/Section/Content/ModalNavigationTestPage/{nameof(ModalQueryDetail)}");
+		}
+
+		public class ModalQueryDetail : ContentPage, IQueryAttributable
+		{
+			public string Id { get; private set; }
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query) => Id = (string)query["id"];
+		}
+
+		[Fact]
 		public async Task BottomSheetRouteIsNotPushedIntoModalNavigationPage()
 		{
 			Shell shell = new TestShell();
