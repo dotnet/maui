@@ -200,9 +200,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task IncrementalPinsMapperSupportsCustomPinImages(bool useCustomAnnotationDelegate)
 		{
+			var incrementalMappingCount = 0;
 			var mapper = new PropertyMapper<IMap, IMapHandler>(MapHandler.Mapper)
 			{
-				[nameof(IMap.Pins)] = MapPinsIncrementally,
+				[nameof(IMap.Pins)] = (handler, virtualMap) =>
+				{
+					incrementalMappingCount++;
+					MapPinsIncrementally(handler, virtualMap);
+				},
 			};
 
 			EnsureHandlerCreated(builder =>
@@ -223,8 +228,9 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			var map = new Map();
 
-			await AttachAndRun<MapHandler>(map, async handler =>
+			await AttachAndRun(map, async (IPlatformViewHandler platformHandler) =>
 			{
+				var handler = Assert.IsType<MapHandler>(platformHandler);
 				var platformView = handler.PlatformView;
 				platformView.Frame = new CoreGraphics.CGRect(0, 0, 320, 480);
 				map.MoveToRegion(new MapSpan(location, 0.01, 0.01));
@@ -239,7 +245,9 @@ namespace Microsoft.Maui.DeviceTests
 							: null;
 				}
 
+				var previousMappingCount = incrementalMappingCount;
 				map.Pins.Add(pin);
+				Assert.Equal(previousMappingCount + 1, incrementalMappingCount);
 				var annotation = Assert.IsAssignableFrom<IMKAnnotation>(pin.MarkerId);
 				await AssertEventually(
 					() => platformView.ViewForAnnotation(annotation)?.Image is not null,
