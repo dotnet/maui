@@ -125,6 +125,7 @@ namespace Microsoft.Maui.Platform
 			var lastUrl = request.Url?.ToString() ?? string.Empty;
 			var webViewHandler = handler as WebViewHandler;
 			var mauiWebView = webView as MauiWKWebView;
+			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion;
 			var loadVersion = mauiWebView?.LoadVersion ?? webViewHandler?.SourceVersion;
 
 			// The request loaded again without leaked request headers, in place of the one cancelled below:
@@ -168,7 +169,7 @@ namespace Microsoft.Maui.Platform
 
 			bool cancel = virtualView.Navigating(navEvent, lastUrl);
 			if (!handler.IsConnected() || handler.PlatformView != webView || handler.VirtualView != virtualView ||
-				loadVersion != (mauiWebView?.LoadVersion ?? webViewHandler?.SourceVersion))
+				navigationVersion != (mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion))
 			{
 				decisionHandler(WKNavigationActionPolicy.Cancel);
 				return;

@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Platform
 		int _loadVersion;
 		int _reloadVersion;
 		int? _pendingUrlLoadVersion;
+		int _navigationVersion;
 		bool _hasDisconnected;
 		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)>? _headerNavigations;
 		readonly WeakReference<WebViewHandler> _handler;
@@ -151,7 +152,7 @@ namespace Microsoft.Maui.Platform
 			return new NSUrl(baseUrl, true);
 		}
 
-		internal void InvalidatePendingLoad() => BeginLoad();
+		internal void InvalidatePendingLoad(bool replacesNavigation = true) => BeginLoad(replacesNavigation);
 
 		internal void DisconnectRequestLoads()
 		{
@@ -160,8 +161,11 @@ namespace Microsoft.Maui.Platform
 			_headerNavigations = null;
 		}
 
-		int BeginLoad()
+		int BeginLoad(bool replacesNavigation = true)
 		{
+			// Clearing Source abandons a pending load but does not replace the navigation being decided.
+			if (replacesNavigation)
+				++_navigationVersion;
 			++_reloadVersion;
 			return ++_loadVersion;
 		}
@@ -173,6 +177,7 @@ namespace Microsoft.Maui.Platform
 		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
 
 		internal int LoadVersion => _loadVersion;
+		internal int NavigationVersion => _navigationVersion;
 
 		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version, bool allowDuringCreation) =>
 			_loadVersion == version &&
