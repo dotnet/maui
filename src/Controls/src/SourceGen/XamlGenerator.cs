@@ -1,9 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Xml;
@@ -88,27 +86,24 @@ public class XamlGenerator : IIncrementalGenerator
 			.Select(GetSource)
 			.WithTrackingName(TrackingNames.XamlSourceProviderForCB);
 
-		var csharpParseOptionsProvider = initContext.CompilationProvider
-			.Select(static (compilation, _) => compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions)
-			.WithComparer(CSharpParseOptionsReferenceComparer.Instance);
-
-		var xamlCodeBehindSyntaxProvider = xamlSourceProviderForCB
-			.Select(static (provider, _) => provider.source)
-			.WithComparer(StringComparer.Ordinal)
-			.Where(static source => source is not null)
-			.Select(static (source, _) => source!)
-			.Combine(csharpParseOptionsProvider)
-			.Select(static (pair, ct) => CSharpSyntaxTree.ParseText(pair.Left, options: pair.Right, cancellationToken: ct));
-
-		var compilationWithCodeBehindProvider = xamlCodeBehindSyntaxProvider
+		var compilationWithCodeBehindProvider = xamlSourceProviderForCB
 			.Collect()
-			.WithComparer(SyntaxTreeSequenceComparer.Instance)
 			.Combine(initContext.CompilationProvider)
-			.WithComparer(CodeBehindCompilationInputComparer.Instance)
 			.Select(static (t, ct) =>
 			{
-				ct.ThrowIfCancellationRequested();
-				return t.Item2.AddSyntaxTrees(t.Item1);
+				var compilation = t.Right;
+				var options = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions;
+				foreach (var (source, xamlItem, diagnostics) in t.Left)
+				{
+					ct.ThrowIfCancellationRequested();
+
+					if (source is not null)
+					{
+						var tree = CSharpSyntaxTree.ParseText(source, options: options, cancellationToken: ct);
+						compilation = compilation.AddSyntaxTrees(tree);
+					}
+				}
+				return compilation;
 			})
 			.WithTrackingName(TrackingNames.CompilationWithCodeBehindProvider);
 
@@ -455,114 +450,6 @@ $"""
 
 		public int GetHashCode((Compilation Compilation, EquatableArray<string> GlobalUsings) value)
 			=> value.GlobalUsings.GetHashCode();
-	}
-
-	sealed class SyntaxTreeSequenceComparer : IEqualityComparer<ImmutableArray<SyntaxTree>>
-	{
-		public static SyntaxTreeSequenceComparer Instance { get; } = new();
-
-		public bool Equals(ImmutableArray<SyntaxTree> x, ImmutableArray<SyntaxTree> y)
-		{
-			if (x.Length != y.Length)
-				return false;
-
-			for (var index = 0; index < x.Length; index++)
-			{
-				if (!ReferenceEquals(x[index], y[index]))
-					return false;
-			}
-
-			return true;
-		}
-
-		public int GetHashCode(ImmutableArray<SyntaxTree> trees)
-		{
-			var hashCode = 0;
-			foreach (var tree in trees)
-				hashCode = (hashCode * 31) + RuntimeHelpers.GetHashCode(tree);
-			return hashCode;
-		}
-	}
-
-	sealed class CSharpParseOptionsReferenceComparer : IEqualityComparer<CSharpParseOptions?>
-	{
-		public static CSharpParseOptionsReferenceComparer Instance { get; } = new();
-
-		public bool Equals(CSharpParseOptions? x, CSharpParseOptions? y)
-			=> ReferenceEquals(x, y);
-
-		public int GetHashCode(CSharpParseOptions? options)
-			=> options is null ? 0 : RuntimeHelpers.GetHashCode(options);
-	}
-
-	sealed class CodeBehindCompilationInputComparer : IEqualityComparer<(ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation)>
-	{
-		public static CodeBehindCompilationInputComparer Instance { get; } = new();
-
-		public bool Equals(
-			(ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation) x,
-			(ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation) y)
-			=> SyntaxTreeSequenceComparer.Instance.Equals(x.SyntaxTrees, y.SyntaxTrees)
-				&& CompilationInputComparer.Instance.Equals(x.Compilation, y.Compilation);
-
-		public int GetHashCode((ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation) input)
-			=> (SyntaxTreeSequenceComparer.Instance.GetHashCode(input.SyntaxTrees) * 31)
-				+ CompilationInputComparer.Instance.GetHashCode(input.Compilation);
-	}
-
-	sealed class CompilationInputComparer
-	{
-		public static CompilationInputComparer Instance { get; } = new();
-
-		public bool Equals(Compilation x, Compilation y)
-		{
-			if (ReferenceEquals(x, y))
-				return true;
-
-			if (x.AssemblyName != y.AssemblyName
-				|| !Equals(x.Options, y.Options)
-				|| !x.References.SequenceEqual(y.References))
-				return false;
-
-			var leftTrees = x.SyntaxTrees.ToImmutableArray();
-			var rightTrees = y.SyntaxTrees.ToImmutableArray();
-			if (leftTrees.Length != rightTrees.Length)
-				return false;
-
-			for (var index = 0; index < leftTrees.Length; index++)
-			{
-				var left = leftTrees[index];
-				var right = rightTrees[index];
-				if (ReferenceEquals(left, right))
-					continue;
-				if (left.FilePath != right.FilePath
-					|| !Equals(left.Options, right.Options))
-					return false;
-
-				var leftText = left.GetText();
-				var rightText = right.GetText();
-				if (leftText.Encoding != rightText.Encoding
-					|| leftText.ChecksumAlgorithm != rightText.ChecksumAlgorithm
-					|| !leftText.ContentEquals(rightText))
-					return false;
-			}
-
-			return true;
-		}
-
-		public int GetHashCode(Compilation compilation)
-		{
-			var hashCode = StringComparer.Ordinal.GetHashCode(compilation.AssemblyName ?? string.Empty);
-			hashCode = (hashCode * 31) + compilation.Options.GetHashCode();
-			foreach (var reference in compilation.References)
-				hashCode = (hashCode * 31) + reference.GetHashCode();
-			foreach (var tree in compilation.SyntaxTrees)
-			{
-				hashCode = (hashCode * 31) + StringComparer.Ordinal.GetHashCode(tree.FilePath);
-				hashCode = (hashCode * 31) + tree.Options.GetHashCode();
-			}
-			return hashCode;
-		}
 	}
 
 	private static string GetHintName(ProjectItem? projectItem, string suffix)

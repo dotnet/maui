@@ -15,7 +15,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiLabel;
 using PlatformView = AndroidX.AppCompat.Widget.AppCompatTextView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TextBlock;
-#elif !PLATFORM || !IOS
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS)
 using PlatformView = System.Object;
 #endif
 
@@ -345,12 +345,12 @@ It is **shared with the container-view work** from
 same thing — an assembly outside Core's friend list that models an external backend — so they use one
 project rather than two. Those sources (`ExternalBackendViewHandler.cs`, `ExternalPlatformViews.cs`) use
 platform-agnostic native types, which satisfy `ViewHandler<,>`'s `TPlatformView` constraint only where
-that constraint is `class`, so they are scoped to the platform-neutral target framework
+that constraint is `class`, so they are scoped to the platform-neutral and netstandard target frameworks
 — precisely the set they were compiled against before this project became multi-targeted.
 
 It **mirrors `Microsoft.Maui.Core`'s own `TargetFrameworks` exactly** —
-`$(_MauiDotNetTfm);$(MauiPlatforms)` — because the failure it guards
-against is target-framework specific: `CS9333`/`CS8766` on the platform-neutral TFM,
+`netstandard2.1;netstandard2.0;$(_MauiDotNetTfm);$(MauiPlatforms)` — because the failure it guards
+against is target-framework specific: `CS9333`/`CS8766` on the platform-neutral and netstandard TFMs,
 `CS0738` on the platform TFMs. A target framework Core ships but the guard project does not compile
 would be an untested target framework, and the gap would be silent.
 
@@ -365,7 +365,7 @@ The fake native view types are per-platform, because
 
 | Target framework | `ViewHandler<,>` constraint on `TPlatformView` | Fake native view derives from |
 | --- | --- | --- |
-| `net11.0` | `class` | *(nothing)* |
+| `netstandard2.0`, `netstandard2.1`, `net11.0` | `class` | *(nothing)* |
 | `net11.0-android` | `Android.Views.View` | `Android.Views.View` |
 | `net11.0-ios`, `net11.0-maccatalyst` | `UIKit.UIView` | `UIKit.UIView` |
 | `net11.0-windows` | `Microsoft.UI.Xaml.FrameworkElement` | `Microsoft.UI.Xaml.Controls.Panel` |
