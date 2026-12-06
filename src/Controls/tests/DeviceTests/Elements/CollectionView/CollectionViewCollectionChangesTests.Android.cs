@@ -1496,6 +1496,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task RootReplacementRetainsDistinctWrappersForRepeatedGroups()
+		{
+			var repeated = new ObservableCollection<string> { "a" };
+			var tail = new ObservableCollection<string> { "b" };
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(repeated, repeated, tail);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var first = source.GetGroupItemsViewSource(0);
+				var second = source.GetGroupItemsViewSource(1);
+				using var observer = new RecordingObserver(recycler, source, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					var manager = new ReentrantLayoutManager(recycler.Context, () =>
+					{
+						groups.ReplaceRange(0, 2, repeated, repeated);
+						repeated.Add("x");
+					});
+					recycler.SetLayoutManager(manager);
+					Layout(recycler);
+					Assert.True(manager.Invoked);
+					await DispatchBarrier(view);
+
+					Assert.Equal(new[]
+					{
+						"change:0:2|a,a,b",
+						"insert:1:1|a,x,a,b",
+						"insert:3:1|a,x,a,x,b",
+					}, observer.Events);
+					Assert.NotSame(first, second);
+					Assert.Same(first, source.GetGroupItemsViewSource(0));
+					Assert.Same(second, source.GetGroupItemsViewSource(1));
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recycler);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task DisposingAdapterDropsPendingLayoutChanges()
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
