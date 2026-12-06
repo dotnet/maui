@@ -13,31 +13,20 @@ public class Issue41103 : _IssuesUITest
 
 	public override string Issue => "[iOS] Shell absolute routes into tabs under More lose their navigation stack";
 
-	[Test]
+	[TestCase("AbsoluteRouteToMoreTabButton")]
+	[TestCase("RelativeRouteToMoreTabButton")]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
-	public void AbsoluteRouteIntoMoreTabAppliesPageTitles()
+	public void ThreePageRouteIntoMoreTabPreservesBackStack(string routeButton)
 	{
-		App.WaitForElement("AbsoluteRouteToMoreTabButton");
-		App.Tap("AbsoluteRouteToMoreTabButton");
-		App.WaitForElementTillPageNavigationSettled("Sub");
-		App.WaitForElement("SubAppearingLabel");
+		App.WaitForElement(routeButton);
+		App.Tap(routeButton);
+		App.WaitForElementTillPageNavigationSettled("Third");
 
+		var subAppearingCountBeforeBack = GetCount("SubAppearingCountBeforeBackLabel");
 		App.TapBackArrow();
-		App.WaitForElementTillPageNavigationSettled("Detail");
-		App.WaitForElement("DetailAppearingLabel");
-
-		App.TapBackArrow();
-		App.WaitForElementTillPageNavigationSettled("Tab 6");
-		App.WaitForElement("Tab6AppearingLabel");
-	}
-
-	[Test]
-	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
-	public void RelativeRouteIntoMoreTabCallsAppearingWhenBackingOut()
-	{
-		App.WaitForElement("RelativeRouteToMoreTabButton");
-		App.Tap("RelativeRouteToMoreTabButton");
 		App.WaitForElementTillPageNavigationSettled("Sub");
+		Assert.That(GetCount("SubAppearingLabel"), Is.GreaterThan(subAppearingCountBeforeBack),
+			"SubPage.OnAppearing should run when backing out of ThirdPage.");
 
 		var detailAppearingCountBeforeBack = GetCount("DetailAppearingCountBeforeBackLabel");
 		App.TapBackArrow();

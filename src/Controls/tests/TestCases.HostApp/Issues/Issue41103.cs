@@ -5,11 +5,13 @@ public class Issue41103 : TestShell
 {
 	const string DetailRoute = "issue41103-detail";
 	const string SubRoute = "issue41103-sub";
+	const string ThirdRoute = "issue41103-third";
 
 	protected override void Init()
 	{
 		Routing.RegisterRoute(DetailRoute, typeof(Issue41103DetailPage));
 		Routing.RegisterRoute(SubRoute, typeof(Issue41103SubPage));
+		Routing.RegisterRoute(ThirdRoute, typeof(Issue41103ThirdPage));
 
 		AddBottomTab(new Issue41103HomePage(), "tab1");
 		AddBottomTab("tab2");
@@ -33,22 +35,22 @@ class Issue41103HomePage : ContentPage
 				new Button
 				{
 					AutomationId = "AbsoluteRouteToMoreTabButton",
-					Text = "Absolute route to Tab 6 (check page titles)",
+					Text = "Absolute route to Tab 6",
 					Command = new Command(async () =>
 					{
 						Issue41103AppearanceState.Reset();
-						await Shell.Current.GoToAsync("//tab6/issue41103-detail/issue41103-sub");
+						await Shell.Current.GoToAsync("//tab6/issue41103-detail/issue41103-sub/issue41103-third");
 					}),
 				},
 				new Button
 				{
 					AutomationId = "RelativeRouteToMoreTabButton",
-					Text = "Tab 6, then detail/sub (check OnAppearing on Back)",
+					Text = "Tab 6, then detail/sub/third",
 					Command = new Command(async () =>
 					{
 						Issue41103AppearanceState.Reset();
 						await Shell.Current.GoToAsync("//tab6");
-						await Shell.Current.GoToAsync("issue41103-detail/issue41103-sub");
+						await Shell.Current.GoToAsync("issue41103-detail/issue41103-sub/issue41103-third");
 					}),
 				},
 			},
@@ -127,7 +129,7 @@ class Issue41103SubPage : Issue41103LoggedPage
 		Text = "0",
 	};
 
-	public Issue41103SubPage() : base("Sub", "SubAppearingLabel", "Final route page")
+	public Issue41103SubPage() : base("Sub", "SubAppearingLabel", "Second route page")
 	{
 		PageLayout.Children.Add(_detailAppearingCountBeforeBack);
 	}
@@ -139,11 +141,28 @@ class Issue41103SubPage : Issue41103LoggedPage
 	}
 }
 
+class Issue41103ThirdPage : ContentPage
+{
+	readonly Label _subAppearingCountBeforeBack = new() { AutomationId = "SubAppearingCountBeforeBackLabel" };
+
+	public Issue41103ThirdPage()
+	{
+		Title = "Third";
+		Content = _subAppearingCountBeforeBack;
+	}
+
+	protected override void OnAppearing()
+	{
+		base.OnAppearing();
+		_subAppearingCountBeforeBack.Text = Issue41103AppearanceState.SubCount.ToString();
+	}
+}
+
 static class Issue41103AppearanceState
 {
 	public static int Tab6Count { get; private set; }
 	public static int DetailCount { get; private set; }
-	static int SubCount { get; set; }
+	public static int SubCount { get; private set; }
 
 	public static void Reset()
 	{
