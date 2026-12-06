@@ -1501,6 +1501,74 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(navigatedFired);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeTabReselectionHonorsControllerVeto(bool vetoInTabBar)
+		{
+			var tab = new Tab();
+			tab.Items.Add(new ShellContent { Route = "VetoReselectionRoot", Content = new ContentPage() });
+			var tabBar = vetoInTabBar ? new VetoReselectionTabBar() : new TabBar();
+			tabBar.Items.Add(tab);
+			var shell = vetoInTabBar ? new TestShell(tabBar) : new VetoReselectionShell(tabBar);
+			var detail = new ContentPage();
+			await shell.Navigation.PushAsync(detail);
+
+			Assert.False(shell.CurrentItem.ProposeTabReselection(tab));
+			Assert.Same(detail, shell.Navigation.NavigationStack[1]);
+		}
+
+		[Fact]
+		public async Task NativeTabReselectionDoesNotRewriteReentrantPopProposal()
+		{
+			var tabBar = new VetoReselectionTabBar();
+			var section = MakeSimpleShellSection("reentrant", "root");
+			tabBar.Items.Add(section);
+			var shell = new TestShell(tabBar);
+			var firstPage = new ContentPage();
+			await shell.Navigation.PushAsync(firstPage);
+			var intermediateState = shell.CurrentState.Location;
+			await shell.Navigation.PushAsync(new ContentPage());
+
+			var proposals = new List<ShellNavigatingEventArgs>();
+			shell.Navigating += (_, args) => proposals.Add(args);
+			tabBar.BeforeVeto = () => shell.Controller.ProposeNavigation(ShellNavigationSource.Pop, tabBar,
+				section, section.CurrentItem, new Page[] { null, firstPage }, canCancel: true);
+
+			Assert.False(tabBar.ProposeTabReselection(section));
+			var proposal = Assert.Single(proposals);
+			Assert.Equal(ShellNavigationSource.Pop, proposal.Source);
+			Assert.Equal(intermediateState, proposal.Target.Location);
+			Assert.Equal(3, shell.Navigation.NavigationStack.Count);
+		}
+
+		sealed class VetoReselectionTabBar : TabBar, IShellItemController
+		{
+			public Action BeforeVeto { get; set; }
+
+			bool IShellItemController.ProposeSection(ShellSection shellSection, bool setValue)
+			{
+				Assert.Same(CurrentItem, shellSection);
+				Assert.False(setValue);
+				BeforeVeto?.Invoke();
+				return false;
+			}
+		}
+
+		sealed class VetoReselectionShell(ShellItem item) : TestShell(item), IShellController
+		{
+			bool IShellController.ProposeNavigation(ShellNavigationSource source, ShellItem shellItem,
+				ShellSection shellSection, ShellContent shellContent, IReadOnlyList<Page> stack, bool canCancel)
+			{
+				if (source != ShellNavigationSource.ShellSectionChanged)
+					return true;
+
+				Assert.Same(shellSection.Stack, stack);
+				Assert.True(canCancel);
+				return false;
+			}
+		}
+
 		[Fact]
 		public async Task TabReselectionOptOutPreservesStackAndSkipsNavigationEvents()
 		{
