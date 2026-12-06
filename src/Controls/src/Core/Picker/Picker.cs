@@ -309,9 +309,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanReconcileExplicitCollectionInOrder =>
+		bool CanReconcileIndependentCollectionInOrder =>
 			!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false } &&
-			HasExplicitItemsSourceBinding &&
+			(HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding) &&
 			((IsInputOnlySelectionBinding(SelectedIndexProperty) &&
 			  GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) ||
 			 (IsInputOnlySelectionBinding(SelectedItemProperty) &&
@@ -424,6 +424,10 @@ namespace Microsoft.Maui.Controls
 
 		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
 			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
+
+		bool HasAncestorItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } };
 
 		bool CanApplyInputOnlySelectionInOrder =>
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
@@ -636,7 +640,7 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			if (!ShouldDeferItemsForBindingContext || CanReconcileExplicitCollectionInOrder)
+			if (!ShouldDeferItemsForBindingContext || CanReconcileIndependentCollectionInOrder)
 				Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
@@ -753,7 +757,7 @@ namespace Microsoft.Maui.Controls
 
 		bool DeferItemsUpdateForBindingContext(bool reset = false)
 		{
-			if (!ShouldDeferItemsForBindingContext || (!reset && CanReconcileExplicitCollectionInOrder))
+			if (!ShouldDeferItemsForBindingContext || (!reset && CanReconcileIndependentCollectionInOrder))
 				return false;
 
 			_itemsChangedWhileApplyingBindingContext = true;

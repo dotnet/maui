@@ -2012,6 +2012,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(expected, notifications);
 		}
 
+		sealed class PickerOptionsHost : ContentView
+		{
+			public ObservableCollection<string> Items { get; } = new() { "A", "B" };
+		}
+
+		[Fact]
+		public void AncestorItemsRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers()
+		{
+			var picker = new Picker();
+			var host = new PickerOptionsHost { Content = picker };
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items),
+				source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			host.BindingContext = new PickerSelectionContext(null, "B") { Caption = "First" };
+			Assert.Equal(1, picker.SelectedIndex);
+			var observed = new List<(int Index, object Item)>();
+			host.Items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					host.Items.RemoveAt(0);
+			};
+
+			host.BindingContext = new PickerSelectionContext(null, "B") { Caption = "Second" };
+
+			Assert.Equal(new[] { (0, (object)"B") }, observed);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
