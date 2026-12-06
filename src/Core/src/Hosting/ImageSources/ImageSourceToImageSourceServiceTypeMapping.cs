@@ -80,4 +80,14 @@ namespace Microsoft.Maui.Hosting
 		}
 	}
 
+#if NETSTANDARD
+	internal static class KeyValuePairExtensions
+	{
+		internal static void Deconstruct(this KeyValuePair<Type, Type> pair, out Type key, out Type value)
+		{
+			key = pair.Key;
+			value = pair.Value;
+		}
+	}
+#endif
 }
