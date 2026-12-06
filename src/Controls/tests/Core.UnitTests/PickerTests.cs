@@ -1825,6 +1825,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingItemsAfterManualItemSelectionDoesNotReplayBoundIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.ItemsSource = new[] { "A", "B", "C" };
+			picker.BindingContext = new PickerSelectionContext(null, "A", 0) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					Assert.Equal(2, picker.SelectedIndex);
+					picker.SelectedItem = "B";
+					picker.ItemsSource = new[] { "D", "B", "E" };
+				}
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null, "A", 2) { Caption = "Second" };
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Fact]
 		public void RemovingEarlierInlineItemAfterIndexBindingDuringRebindingKeepsSelectedItem()
 		{
 			var picker = new Picker { Items = { "A", "B", "C" } };
