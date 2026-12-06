@@ -10,6 +10,60 @@ namespace BindingSourceGen.UnitTests;
 [Collection("Dispatcher provider")]
 public class AsyncBindingTests
 {
+	[Fact]
+	public void ExplicitAsyncGetterPreservesStructMutationAndLocalConstants()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public struct Counter
+			{
+				public int Count;
+				public Task<string> Next(string prefix) => Task.FromResult(prefix + ++Count);
+			}
+			public class VM { public Counter Counter; }
+			public static class Scenario
+			{
+				public static (string, int) Run()
+				{
+					const string prefix = "count: ";
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Counter.Next(prefix));
+					return (label.Text, vm.Counter.Count);
+				}
+			}
+			""";
+		Assert.Equal(("count: 1", 1), Assert.IsType<(string, int)>(RunScenario(source)));
+	}
+
+	[Fact]
+	public void ExplicitAsyncGetterPreservesVoidConditionalCallback()
+	{
+		const string source = """
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public class Child { public int Calls; public void Refresh() => Calls++; }
+			public class VM
+			{
+				public Child? Child { get; set; }
+				public Task<string> Read(Action callback) { callback(); return Task.FromResult("ready"); }
+			}
+			public static class Scenario
+			{
+				public static (string, int) Run()
+				{
+					var vm = new VM { Child = new() };
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read(() => vm.Child?.Refresh()));
+					return (label.Text, vm.Child.Calls);
+				}
+			}
+			""";
+		Assert.Equal(("ready", 1), Assert.IsType<(string, int)>(RunScenario(source)));
+	}
+
 	[Theory]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Value", false)]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Read()", true)]
