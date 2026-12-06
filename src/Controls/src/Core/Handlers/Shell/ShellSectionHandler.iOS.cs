@@ -1811,6 +1811,8 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             _navManager?.InsertViewController(index, viewController);
+            if (!ReferenceEquals(navigationController, _navigationController))
+                SetMoreNavigationBackAction(viewController, navigationController);
         }
 
         void RemoveViewController(UIViewController viewController)

@@ -610,6 +610,38 @@ namespace Microsoft.Maui.Controls
 				if (snapshot != null && SourceStackChanged())
 					break;
 			}
+
+			if (snapshot != null && !ReferenceEquals(stack, sourceStack) &&
+				stack.Count == routes.Count + 1 && ReferenceEquals(stack[^1], sourceStack[^1]) &&
+				Navigation.ModalStack.Count == 0 && !SourceStackChanged())
+			{
+				bool matches = true;
+				for (int i = 0; i < routes.Count && matches; i++)
+					matches = Routing.GetRoute(stack[i + 1]) == routes[i];
+
+				if (matches)
+				{
+					// With the top page retained, only middle edits are needed. The iOS
+					// handlers route these to the stack that owns the affected controllers.
+					for (int i = stack.Count - 2; i > 0; i--)
+					{
+						if (!ReferenceEquals(sourceStack, _navStack) || !sourceStack.Contains(stack[i + 1]))
+							return prepared;
+
+						if (!sourceStack.Contains(stack[i]))
+							Navigation.InsertPageBefore(stack[i], stack[i + 1]);
+					}
+
+					for (int i = snapshot.Length - 2; i > 0; i--)
+					{
+						if (!ReferenceEquals(sourceStack, _navStack) || !ReferenceEquals(sourceStack[^1], stack[^1]))
+							break;
+
+						if (!stack.Contains(snapshot[i]))
+							OnRemovePage(snapshot[i]);
+					}
+				}
+			}
 			return prepared;
 
 			bool SourceStackChanged() =>
