@@ -397,6 +397,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PositionRejectsRemovedIndexFromStaleAdapterSnapshot()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.RemoveAt(2);
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+				Assert.Throws<IndexOutOfRangeException>(() => { carousel.Position = 2; });
+				carousel.Position = 0;
+
+				await AssertEventually(() => recycler.GetAdapter().ItemCount == 2);
+				Assert.DoesNotContain(2, layout.Targets);
+			});
+		}
+
+		[Fact]
 		public async Task PositionMappingWithoutPendingChangesDoesNotAllocateReplayCallbacks()
 		{
 			SetupBuilder();
