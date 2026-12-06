@@ -297,7 +297,10 @@ namespace Microsoft.Maui.Controls
 						currentShellSection.Navigation.RemovePage(previousStack[i]);
 				}
 
-				if (!modalStackPreBuilt && currentShellSection?.Navigation.ModalStack.Count > 0)
+				// Deferred replacements reconcile the shared modal stack when building the destination route.
+				if (!modalStackPreBuilt &&
+					!(deferGlobalRouteUntilMoreTabIsSelected && navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt) &&
+					currentShellSection?.Navigation.ModalStack.Count > 0)
 				{
 					// - navigating to new shell element so just pop everything
 					// - or route contains no global route requests
