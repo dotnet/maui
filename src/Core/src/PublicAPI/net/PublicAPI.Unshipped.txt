@@ -62,3 +62,22 @@ Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresen
 Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
 static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler.PlatformView.get -> object!
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler.VirtualView.get -> Microsoft.Maui.ITriStateCheckbox!
+Microsoft.Maui.Handlers.TriStateCheckboxHandler
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler() -> void
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler(Microsoft.Maui.IPropertyMapper? mapper) -> void
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler(Microsoft.Maui.IPropertyMapper? mapper, Microsoft.Maui.CommandMapper? commandMapper) -> void
+Microsoft.Maui.ITriStateCheckbox
+Microsoft.Maui.ITriStateCheckbox.Foreground.get -> Microsoft.Maui.Graphics.Paint?
+Microsoft.Maui.ITriStateCheckbox.IsChecked.get -> bool?
+Microsoft.Maui.ITriStateCheckbox.IsChecked.set -> void
+Microsoft.Maui.ITriStateCheckbox.TriState.get -> bool
+Microsoft.Maui.ITriStateCheckbox.TriState.set -> void
+Microsoft.Maui.ITriStateCheckbox.Toggle() -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.CreatePlatformView() -> object!
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.CommandMapper -> Microsoft.Maui.CommandMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapForeground(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapIsChecked(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!

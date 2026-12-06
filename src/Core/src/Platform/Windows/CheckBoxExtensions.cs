@@ -1,5 +1,9 @@
-﻿using Microsoft.Maui.Graphics;
+﻿using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Microsoft.Maui.Graphics;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Platform
@@ -11,18 +15,21 @@ namespace Microsoft.Maui.Platform
 			platformCheckBox.IsChecked = check.IsChecked;
 		}
 
-		public static void UpdateForeground(this CheckBox platformCheckBox, ICheckBox check)
+		public static void UpdateForeground(this CheckBox platformCheckBox, ICheckBox check) =>
+			platformCheckBox.UpdateCheckBoxForeground(check.Foreground, _tintColorResourceKeys);
+
+		static void UpdateCheckBoxForeground(this CheckBox platformCheckBox, Paint? foreground, string[] tintColorResourceKeys)
 		{
-			var tintBrush = check.Foreground?.ToPlatform();
+			var tintBrush = foreground?.ToPlatform();
 
 			if (tintBrush == null)
 			{
-				platformCheckBox.Resources.RemoveKeys(_tintColorResourceKeys);
+				platformCheckBox.Resources.RemoveKeys(tintColorResourceKeys);
 				platformCheckBox.Foreground = null;
 			}
 			else
 			{
-				platformCheckBox.Resources.SetValueForAllKey(_tintColorResourceKeys, tintBrush);
+				platformCheckBox.Resources.SetValueForAllKey(tintColorResourceKeys, tintBrush);
 				platformCheckBox.Foreground = tintBrush;
 			}
 
@@ -50,5 +57,113 @@ namespace Microsoft.Maui.Platform
 			"CheckBoxCheckBackgroundStrokeIndeterminatePressed",
 			"CheckBoxCheckBackgroundStrokeIndeterminateDisabled",
 		};
+
+		static readonly string[] TriStateTintColorResourceKeys =
+		[
+			.. _tintColorResourceKeys,
+			"CheckBoxCheckBackgroundFillIndeterminate",
+			"CheckBoxCheckBackgroundFillIndeterminatePointerOver",
+			"CheckBoxCheckBackgroundFillIndeterminatePressed",
+			"CheckBoxCheckBackgroundFillIndeterminateDisabled",
+		];
+
+		static readonly ConditionalWeakTable<CheckBox, TriStateTintOverride> s_triStateTints = new();
+
+		internal static void UpdateTriStateCheckBoxForeground(this CheckBox checkBox, Paint? foreground)
+		{
+			var brush = foreground?.ToPlatform();
+			s_triStateTints.TryGetValue(checkBox, out var tint);
+			if (tint is null && brush is null)
+				return;
+
+			var resources = checkBox.Resources;
+			if (tint is not null && (brush is null || !ReferenceEquals(tint.Resources, resources)))
+			{
+				tint.RestoreResources();
+				if (ReferenceEquals(checkBox.ReadLocalValue(Control.ForegroundProperty), tint.AppliedBrush))
+				{
+					if (tint.OriginalForeground is Binding binding)
+						checkBox.SetBinding(Control.ForegroundProperty, binding);
+					else if (tint.OriginalForeground == DependencyProperty.UnsetValue)
+						checkBox.ClearValue(Control.ForegroundProperty);
+					else
+						checkBox.SetValue(Control.ForegroundProperty, tint.OriginalForeground);
+				}
+				s_triStateTints.Remove(checkBox);
+				tint = null;
+			}
+
+			if (brush is not null)
+			{
+				if (tint is null)
+				{
+					tint = new TriStateTintOverride(resources);
+					s_triStateTints.Add(checkBox, tint);
+				}
+
+				var localForeground = checkBox.ReadLocalValue(Control.ForegroundProperty);
+				if (tint.AppliedBrush is null || !ReferenceEquals(localForeground, tint.AppliedBrush))
+					tint.OriginalForeground = checkBox.GetBindingExpression(Control.ForegroundProperty)?.ParentBinding ?? localForeground;
+
+				tint.Apply(brush);
+				checkBox.Foreground = brush;
+			}
+
+			checkBox.RefreshThemeResources();
+		}
+
+		sealed class TriStateTintOverride(ResourceDictionary resources)
+		{
+			readonly Dictionary<string, object> _originals = new();
+
+			public ResourceDictionary Resources { get; } = resources;
+			public Brush? AppliedBrush { get; private set; }
+			public object? OriginalForeground { get; set; }
+
+			public void Apply(Brush brush)
+			{
+				foreach (var key in TriStateTintColorResourceKeys)
+				{
+					if (!TryGetLocal(key, out var value))
+						_originals.Remove(key);
+					else if (AppliedBrush is null || !ReferenceEquals(value, AppliedBrush))
+						_originals[key] = value!;
+
+					Resources[key] = brush;
+				}
+
+				AppliedBrush = brush;
+			}
+
+			public void RestoreResources()
+			{
+				foreach (var key in TriStateTintColorResourceKeys)
+				{
+					if (!TryGetLocal(key, out var value) || !ReferenceEquals(value, AppliedBrush))
+						continue;
+
+					if (_originals.TryGetValue(key, out var original))
+						Resources[key] = original;
+					else
+						Resources.Remove(key);
+				}
+			}
+
+			bool TryGetLocal(string key, out object? value)
+			{
+				// Lookup alone can return merged resources; restoring one as a local value would shadow the theme.
+				foreach (var entry in Resources)
+				{
+					if (key.Equals(entry.Key))
+					{
+						value = entry.Value;
+						return true;
+					}
+				}
+
+				value = null;
+				return false;
+			}
+		}
 	}
 }

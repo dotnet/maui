@@ -58,6 +58,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(1, counter.Changing);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NonOptedInPropertyCoercesOnlyBeforePropertyChanging(bool animate)
+		{
+			int maximum = 5;
+			int coercions = 0;
+			var property = BindableProperty.Create("Value", typeof(int), typeof(Label), 0,
+				coerceValue: (_, value) =>
+				{
+					coercions++;
+					return System.Math.Min((int)value, maximum);
+				},
+				propertyChanging: (_, _, _) => maximum = 2);
+			var label = new Label();
+			if (animate)
+				Assert.Equal(AnimationWriteResult.Written, label.SetAnimationValue(property, 9, new TestOwner()));
+			else
+				label.SetValue(property, 9);
+
+			Assert.Equal(2, maximum);
+			Assert.Equal(5, label.GetValue(property));
+			Assert.Equal(1, coercions);
+		}
+
 		[Fact]
 		public void LowerWritesDuringHoldAreStoredWithoutNotification()
 		{
