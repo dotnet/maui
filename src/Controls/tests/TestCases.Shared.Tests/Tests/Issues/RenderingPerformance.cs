@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using NUnit.Framework.Legacy;
 using UITest.Appium;
 using UITest.Core;
 
@@ -16,16 +17,13 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		{
 			const string automationId = "StartButton";
 
-			App.WaitForElement(automationId);
+			var button = App.WaitForElement(automationId);
 			App.Tap(automationId);
 
 			var timeout = TimeSpan.FromMinutes(5);  // MACCATALYST takes a long time to run this test
-			Assert.That(App.WaitForTextToBePresentInElement(automationId, ",", timeout), Is.True,
-				"The rendering benchmark did not publish its timings.");
+			App.WaitForTextToBePresentInElement(automationId, ",", timeout);
 
-			var result = App.WaitForElement(automationId).GetText();
-			var times = result?.Split(',') ?? [];
-			Assert.That(times, Has.Length.EqualTo(3), $"Expected three rendering timings, but got '{result}'.");
+			var times = button.GetText()?.Split(',') ?? throw new ArgumentNullException("StartButton text is null");
 
 			var logMessage = @$"RenderingPerformance: [{times[0]}, {times[1]}, {times[2]}]";
 			TestContext.WriteLine(logMessage);

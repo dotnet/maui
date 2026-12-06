@@ -85,7 +85,6 @@ updates:
       update-types:
         - "version-update:semver-major"
     - dependency-name: "Svg.*"                                # needs to be done manually because it relies on a specific verion of Fizzler
-    - dependency-name: "ShimSkiaSharp"                        # shares SvgSkiaPackageVersion; newer Svg.* can require newer SkiaSharp/HarfBuzzSharp
     - dependency-name: "Fizzler"                              # needs to be done manually because it is specific to the Svg.* version
     - dependency-name: "ExCSS"                                # needs to be done manually because it is specific to the Svg.* version
     - dependency-name: "SkiaSharp*"                           # needs to be done manually with maui graphics
@@ -180,7 +179,6 @@ updates:
       update-types:
         - "version-update:semver-major"
     - dependency-name: "Svg.*"                                # needs to be done manually because it relies on a specific verion of Fizzler
-    - dependency-name: "ShimSkiaSharp"                        # shares SvgSkiaPackageVersion; newer Svg.* can require newer SkiaSharp/HarfBuzzSharp
     - dependency-name: "Fizzler"                              # needs to be done manually because it is specific to the Svg.* version
     - dependency-name: "ExCSS"                                # needs to be done manually because it is specific to the Svg.* version
     - dependency-name: "SkiaSharp*"                           # needs to be done manually with maui graphics

@@ -1530,7 +1530,7 @@ namespace Repro.Views
 		AssertEachSetBindingContains(
 			output,
 			expectedCount: 5,
-			"__listeners.Listen(__source, \"IsVip\");",
+			"new(static __source => __source, \"IsVip\")",
 			"__source.IsVip ? global::Repro.Resources.Labels.Gold : global::Repro.Resources.Labels.Standard",
 			"__source.IsVip ? (global::Repro.Resources.Labels.Gold) : (global::Repro.Resources.Labels.Standard)",
 			"global::Repro.Resources.Labels.FormatMessage(__source.IsVip)",
@@ -1591,7 +1591,7 @@ namespace Repro.Views
 		AssertEachSetBindingContains(
 			output,
 			expectedCount: 4,
-			"__listeners.Listen(__source, \"IsVip\");",
+			"new(static __source => __source, \"IsVip\")",
 			"__source.IsVip ? global::Repro.MissingGen.Strings.Gold : global::Repro.MissingGen.Strings.Standard",
 			"__source.IsVip ? (global::Repro.MissingGen.Strings.Gold) : (global::Repro.MissingGen.Strings.Standard)",
 			"global::Repro.MissingGen.Strings.FormatMessage(__source.IsVip)",
@@ -1691,7 +1691,7 @@ namespace Repro.Views
 		Assert.DoesNotContain("res:", output, StringComparison.Ordinal);
 		Assert.Contains("customPopup.SetBinding(global::Repro.CustomPopup.PopupMessageProperty,", output, StringComparison.Ordinal);
 		Assert.Contains("__source => (global::Repro.Resources.Labels.FormatMessage(__source.Nickname), true)", output, StringComparison.Ordinal);
-		Assert.Contains("__listeners.Listen(__source, \"Nickname\");", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"Nickname\")", output, StringComparison.Ordinal);
 
 		var siblingGenerated =
 """

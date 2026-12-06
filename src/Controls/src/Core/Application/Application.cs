@@ -18,7 +18,6 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Represents the main application class that provides lifecycle management, resources, and theming.
 	/// </summary>
-	[ElementHandler(typeof(ApplicationHandler))]
 	public partial class Application : Element, IResourcesProvider, IApplicationController, IElementConfiguration<Application>, IVisualTreeElement, IApplication
 	{
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
@@ -52,8 +51,6 @@ namespace Microsoft.Maui.Controls
 				if (systemResources is not null)
 				{
 					systemResources.ValuesChanged += OnParentResourcesChanged;
-					if (systemResources is ResourceDictionary dictionary)
-						dictionary.ValuesRemoved += OnParentResourcesChanged;
 				}
 				return systemResources;
 			});
@@ -132,7 +129,7 @@ namespace Microsoft.Maui.Controls
 				if (value is not null)
 				{
 					value.OnParentResourcesChanged(this.GetMergedResources());
-					((IElementDefinition)this).AddResourcesChangedListener(value.OnParentResourcesChanged, includeRemovals: true);
+					((IElementDefinition)this).AddResourcesChangedListener(value.OnParentResourcesChanged);
 				}
 
 				if (Windows.Count == 1)
@@ -151,44 +148,6 @@ namespace Microsoft.Maui.Controls
 		public NavigationProxy? NavigationProxy { get; private set; }
 
 		internal IResourceDictionary? SystemResources => _systemResources.Value;
-
-		internal IResourceDictionary? SystemResourcesIfCreated => _systemResources.IsValueCreated ? _systemResources.Value : null;
-
-		/// <summary>
-		/// Gets the system resources when they exist or may define keys other than the <c>Device.Styles</c> keys;
-		/// otherwise <see langword="null"/>, and only the <c>Device.Styles</c> keys can be reached.
-		/// </summary>
-		internal IResourceDictionary? SystemResourcesIfKeysUnknown =>
-			_systemResources.IsValueCreated || HasCustomSystemResources() ? _systemResources.Value : null;
-
-		/// <summary>
-		/// Gets the system resources when they may contain <paramref name="key"/>, without creating them for
-		/// other keys when the provider is known to define only the <c>Device.Styles</c> keys.
-		/// </summary>
-		internal bool TryGetSystemResources(string key, [NotNullWhen(true)] out IResourceDictionary? systemResources)
-		{
-			systemResources = _systemResources.IsValueCreated || IsSystemStyleKey(key) || HasCustomSystemResources()
-				? _systemResources.Value : null;
-			return systemResources is not null;
-		}
-
-#pragma warning disable CS0612 // Type or member is obsolete
-		static bool HasCustomSystemResources() =>
-			DependencyService.GetImplementationType<ISystemResourcesProvider>() is { } type &&
-			!typeof(IDeviceStylesResourcesProvider).IsAssignableFrom(type);
-
-		internal static readonly string[] SystemStyleKeys =
-		[
-			Device.Styles.TitleStyleKey,
-			Device.Styles.SubtitleStyleKey,
-			Device.Styles.BodyStyleKey,
-			Device.Styles.ListItemTextStyleKey,
-			Device.Styles.ListItemDetailTextStyleKey,
-			Device.Styles.CaptionStyleKey,
-		];
-
-		static bool IsSystemStyleKey(string key) => Array.IndexOf(SystemStyleKeys, key) >= 0;
-#pragma warning restore CS0612 // Type or member is obsolete
 
 		/// <summary>
 		/// Sets the provider for app indexing and deep linking.
@@ -214,7 +173,6 @@ namespace Microsoft.Maui.Controls
 
 				_resources = new ResourceDictionary();
 				((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
-				_resources.ValuesRemoved += OnResourcesChanged;
 				return _resources;
 			}
 			set
@@ -222,19 +180,15 @@ namespace Microsoft.Maui.Controls
 				if (_resources == value)
 					return;
 				OnPropertyChanging();
-				var oldResources = _resources;
 				if (_resources != null)
-				{
 					((IResourceDictionary)_resources).ValuesChanged -= OnResourcesChanged;
-					_resources.ValuesRemoved -= OnResourcesChanged;
-				}
 				_resources = value;
+				// Use key-only propagation with an on-demand resolver to avoid resolving lazy resources (issue #35500).
+				OnResourcesChangedKeys(
+					value?.MergedResourcesKeys,
+					key => value is not null && value.TryGetValue(key, out var resource) ? resource : null);
 				if (_resources != null)
-				{
 					((IResourceDictionary)_resources).ValuesChanged += OnResourcesChanged;
-					_resources.ValuesRemoved += OnResourcesChanged;
-				}
-				OnResourcesReplaced(oldResources, value);
 				OnPropertyChanged();
 			}
 		}
