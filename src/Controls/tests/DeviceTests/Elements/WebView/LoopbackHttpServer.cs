@@ -133,13 +133,13 @@ namespace Microsoft.Maui.DeviceTests
 				return null;
 
 			var target = requestLine[1];
-			var query = target.IndexOf('?');
+			var query = target.IndexOf('?', StringComparison.Ordinal);
 			var path = query >= 0 ? target.Substring(0, query) : target;
 
 			var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 			foreach (var line in lines.Skip(1))
 			{
-				var colon = line.IndexOf(':');
+				var colon = line.IndexOf(':', StringComparison.Ordinal);
 				if (colon > 0)
 					headers[line.Substring(0, colon).Trim()] = line.Substring(colon + 1).Trim();
 			}
