@@ -59,11 +59,6 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 		platformView.Picker.Click += OnClick;
 
 		base.ConnectHandler(platformView);
-		_clearButtonManager = new PickerClearButtonManager(
-			platformView.Picker,
-			ClearSelection,
-			() => UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible)));
-		platformView.Picker.ClearButtonManager = _clearButtonManager;
 	}
 
 	protected override void DisconnectHandler(MauiMaterialPickerTextInputLayout platformView)
@@ -133,8 +128,27 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 	/// <summary>Updates the optional clear-selection affordance.</summary>
 	/// <param name="handler">The picker handler.</param>
 	/// <param name="picker">The picker.</param>
-	public static void MapIsClearButtonVisible(PickerHandler2 handler, IPicker picker) =>
+	public static void MapIsClearButtonVisible(PickerHandler2 handler, IPicker picker)
+	{
+		if (handler.PlatformView?.Picker is not { } platformPicker)
+			return;
+
+		if (handler._clearButtonManager is null && picker is IPickerClearButton { IsClearButtonVisible: true })
+		{
+			handler._clearButtonManager = new PickerClearButtonManager(platformPicker, handler.ClearSelection);
+			platformPicker.ClearButtonManager = handler._clearButtonManager;
+			if (handler._dialog is { IsShowing: true } dialog)
+				handler._clearButtonManager.SetDialog(dialog);
+		}
+
 		handler._clearButtonManager?.Update(picker);
+		if (handler._clearButtonManager is { } manager && picker is not IPickerClearButton { IsClearButtonVisible: true })
+		{
+			platformPicker.ClearButtonManager = null;
+			handler._clearButtonManager = null;
+			manager.Dispose();
+		}
+	}
 
 	void ClearSelection() => VirtualView?.ClearSelection();
 
@@ -324,7 +338,9 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 		_dialog.DismissEvent += OnDialogDismiss;
 
 		_dialog.Show();
-		_clearButtonManager?.SetDialog(_dialog);
+		PickerClearButtonManager.ConnectDialog(_clearButtonManager, _dialog);
+		if (_clearButtonManager is not null)
+			UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
 		VirtualView.IsOpen = true;
 	}
 

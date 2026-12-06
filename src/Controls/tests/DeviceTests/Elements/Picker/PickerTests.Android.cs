@@ -20,6 +20,34 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AndroidClearButtonManagerIsCreatedOnlyAfterOptIn(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				PickerClearButtonManager GetManager() => handler.PlatformView switch
+				{
+					MauiPicker legacy => legacy.ClearButtonManager,
+					MauiMaterialPickerTextInputLayout materialView => materialView.Picker.ClearButtonManager,
+					_ => throw new InvalidOperationException("Unexpected Picker platform view.")
+				};
+
+				Assert.Null(GetManager());
+				picker.IsClearButtonVisible = true;
+				Assert.NotNull(GetManager());
+				picker.IsClearButtonVisible = false;
+				Assert.Null(GetManager());
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
 		[Fact]
 		public Task MaterialPickerEnabledMappingUsesConfiguredParent()
 		{
@@ -335,9 +363,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ClearButtonKeepsAndroidDialogOpenAndClearsCheckedRow(bool material)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ClearButtonKeepsAndroidDialogOpenAndClearsCheckedRow(bool material, bool enableAfterOpening)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -351,7 +381,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Items = { "One", "Two" },
 				SelectedIndex = 1,
-				IsClearButtonVisible = true
+				IsClearButtonVisible = !enableAfterOpening
 			};
 			if (material)
 				await CreateHandlerAndAddToWindow<PickerHandler2>(picker, handler => VerifyDialog(() => handler.PickerDialog));
@@ -366,6 +396,11 @@ namespace Microsoft.Maui.DeviceTests
 					var dialog = getDialog();
 					Assert.NotNull(dialog);
 					var clearButton = dialog.GetButton((int)DialogButtonType.Neutral);
+					if (enableAfterOpening)
+					{
+						Assert.Equal(ViewStates.Gone, clearButton.Visibility);
+						picker.IsClearButtonVisible = true;
+					}
 					Assert.Equal(ViewStates.Visible, clearButton.Visibility);
 					clearButton.PerformClick();
 
@@ -381,6 +416,11 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(0, dialog.ListView.CheckedItemPosition);
 					picker.IsClearButtonVisible = false;
 					Assert.Equal(ViewStates.Gone, clearButton.Visibility);
+					picker.IsClearButtonVisible = true;
+					Assert.Equal(ViewStates.Visible, clearButton.Visibility);
+					clearButton.PerformClick();
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.True(dialog.IsShowing);
 				}
 				finally
 				{
