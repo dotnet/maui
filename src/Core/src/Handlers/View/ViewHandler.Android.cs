@@ -10,17 +10,14 @@ namespace Microsoft.Maui.Handlers
 	{
 		partial void ConnectingHandler(PlatformView? platformView)
 		{
-			if (platformView is not null)
-				PlatformFocusTracker.Register(platformView, this);
+			platformView?.FocusChange += OnPlatformViewFocusChange;
 		}
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
-			PlatformFocusTracker.Unregister(platformView, this);
-
 			if (platformView.IsAlive())
 			{
-				MauiContextMenu.Remove(platformView);
+				platformView.FocusChange -= OnPlatformViewFocusChange;
 
 				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
 				{
@@ -32,11 +29,6 @@ namespace Microsoft.Maui.Handlers
 			if (VirtualView is IToolbarElement te)
 			{
 				te.Toolbar?.Handler?.DisconnectHandler();
-			}
-
-			if (VirtualView is IContextFlyoutElement { ContextFlyout: not null })
-			{
-				ContextFlyoutManager.Detach(platformView);
 			}
 		}
 
@@ -254,24 +246,11 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapContextFlyout(IViewHandler handler, IView view)
 		{
-			if (handler.PlatformView is not PlatformView platformView)
-				return;
+		}
 
-			MauiContextMenu.Remove(platformView);
-			if (!RuntimeFeature.AreMobileContextFlyoutsEnabled ||
-				view is not IContextFlyoutElement contextFlyoutContainer)
-				return;
-
-			if (contextFlyoutContainer.ContextFlyout is null)
-			{
-				// Views without a context flyout never get a manager, so there is nothing to remove
-				if (!handler.IsConnectingHandler())
-					ContextFlyoutManager.Detach(platformView);
-			}
-			else
-			{
-				ContextFlyoutManager.Attach(handler, platformView);
-			}
+		void OnPlatformViewFocusChange(object? sender, PlatformView.FocusChangeEventArgs e)
+		{
+			VirtualView?.IsFocused = e.HasFocus;
 		}
 
 		internal static void MapSafeAreaEdges(IViewHandler handler, IView view)
@@ -304,11 +283,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				listener?.ResetAppliedSafeAreas(msv);
 				msv.MarkSafeAreaEdgeConfigurationChanged();
-			}
-			else if (handler.PlatformView is MauiContentButton mcb)
-			{
-				listener?.ResetAppliedSafeAreas(mcb);
-				mcb.MarkSafeAreaEdgeConfigurationChanged();
 			}
 
 			view.InvalidateMeasure();
