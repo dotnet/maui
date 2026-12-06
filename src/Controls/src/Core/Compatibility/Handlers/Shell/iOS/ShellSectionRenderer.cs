@@ -605,6 +605,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public override UIViewController[] PopToRootViewController(bool animated)
 		{
+			if (_ignorePopCall && IsInMoreTab && ParentViewController is UITabBarController tabBarController)
+			{
+				var moreNavigationController = tabBarController.MoreNavigationController;
+				var rootViewController = _renderer.ViewController;
+				var popped = moreNavigationController.PopToViewController(rootViewController, animated);
+				var viewControllers = PendingMoreViewControllers(moreNavigationController);
+				var rootIndex = Array.IndexOf(viewControllers, rootViewController);
+				if (rootIndex >= 0)
+				{
+					SetPendingMoreViewControllers(moreNavigationController, viewControllers.Take(rootIndex + 1).ToArray());
+				}
+
+				return popped;
+			}
+
 			if (!_ignorePopCall && ActiveViewControllers().Length > 1)
 			{
 				ProcessPopToRoot();
@@ -648,14 +663,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
 				{
 					var moreNavigationController = tabBarController.MoreNavigationController;
-					var poppedViewControllers = moreNavigationController.PopToViewController(rootViewController, animated);
-					var viewControllers = PendingMoreViewControllers(moreNavigationController);
-					var rootIndex = Array.IndexOf(viewControllers, rootViewController);
-					if (rootIndex >= 0)
-					{
-						SetPendingMoreViewControllers(moreNavigationController, viewControllers.Take(rootIndex + 1).ToArray());
-					}
-
+					var poppedViewControllers = PopToRootViewController(animated);
 					var transitionTask = WaitForNavigationTransitionAsync(moreNavigationController, animated, poppedViewControllers is { Length: > 0 });
 					if (await Task.WhenAny(transitionTask, task.Task) == transitionTask)
 					{

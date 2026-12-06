@@ -1340,14 +1340,15 @@ namespace Microsoft.Maui.DeviceTests
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
 			else
-				SetupBuilder();
+				SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+					handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
 
 			var shell = await CreateShellAsync(AddMoreTabs);
 
 			if (useShellHandler)
 				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
 			else
-				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+				await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, handler => VerifyAsync(handler));
 
 			async Task VerifyAsync(IShellContext context)
 			{
@@ -1372,6 +1373,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task? requestTask = null;
 				bool requestCompletedSynchronously = false;
+				var legacyRenderer = useShellHandler ? null : Assert.IsType<HeldPopSectionRenderer>(sectionController);
+				int previousPopToRootCalls = legacyRenderer?.PopToRootCalls ?? 0;
 				var controller = (IShellSectionController)section;
 				controller.NavigationRequested += OnNavigationRequested;
 				try
@@ -1386,6 +1389,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(requestTask);
 				if (useShellHandler)
 					Assert.True(requestCompletedSynchronously);
+				else
+				{
+					Assert.NotNull(legacyRenderer);
+					Assert.Equal(previousPopToRootCalls + 1, legacyRenderer.PopToRootCalls);
+				}
 
 				Assert.Same(rootPage, shell.CurrentPage);
 				await AssertEventually(() => more.TopViewController == root && more.GetTransitionCoordinator() is null);
@@ -1689,6 +1697,13 @@ namespace Microsoft.Maui.DeviceTests
 
 			public bool HoldPop { get; set; }
 			public Task PopRequested => _popRequested.Task;
+			public int PopToRootCalls { get; private set; }
+
+			public override UIViewController[] PopToRootViewController(bool animated)
+			{
+				PopToRootCalls++;
+				return base.PopToRootViewController(animated);
+			}
 
 			public override UIViewController PopViewController(bool animated)
 			{
