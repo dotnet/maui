@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Platform
 
 		internal static UITextField? GetSearchTextField(this UISearchBar searchBar)
 		{
-			if (OperatingSystem.IsIOSVersionAtLeast(13))
+			if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13, 1))
 			{
 				return searchBar.SearchTextField;
 			}

@@ -819,7 +819,7 @@ namespace Microsoft.Maui.DeviceTests
 
 #if MACCATALYST
 		[Fact]
-		public Task WarmClearButtonLookupDoesNotAllocateKvcKeys() =>
+		public Task WarmClearButtonLookupDoesNotAllocateBeyondNativeLookup() =>
 			AttachAndRun(new SearchBarVisibilityStub { Text = "search" }, handler =>
 			{
 				var platformView = handler.PlatformView;
@@ -829,14 +829,13 @@ namespace Microsoft.Maui.DeviceTests
 				const int iterations = 100;
 				for (var i = 0; i < iterations; i++)
 				{
-					platformView.GetSearchTextField()?.ValueForKey(key);
+					platformView.SearchTextField.ValueForKey(key);
 					platformView.GetClearButton();
 				}
 
-				// The editor lookup can enumerate native subviews on Catalyst; isolate the KVC key cost.
 				long baselineStart = GC.GetAllocatedBytesForCurrentThread();
 				for (var i = 0; i < iterations; i++)
-					platformView.GetSearchTextField()?.ValueForKey(key);
+					platformView.SearchTextField.ValueForKey(key);
 				long baseline = GC.GetAllocatedBytesForCurrentThread() - baselineStart;
 
 				long before = GC.GetAllocatedBytesForCurrentThread();
