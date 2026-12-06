@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
-using System.Runtime.InteropServices;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls
@@ -632,7 +631,7 @@ namespace Microsoft.Maui.Controls
 		{
 			foreach (VisualState state in _states)
 			{
-				if (state.StateTriggerList.Length > 0)
+				if (state.StateTriggerList.Count > 0)
 				{
 					return true;
 				}
@@ -875,8 +874,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public IList<StateTriggerBase> StateTriggers => _stateTriggers ??= new WatchList<StateTriggerBase>(OnStateTriggersChanged, onItemRemoving: OnStateTriggerRemoving);
 
-		// Read-only access that doesn't create the collection or allocate an enumerator.
-		internal ReadOnlySpan<StateTriggerBase> StateTriggerList => _stateTriggers is null ? default : _stateTriggers.AsSpan();
+		static readonly List<StateTriggerBase> s_noStateTriggers = new(0);
+
+		// Read-only access that doesn't create the collection. Iterating the List<T> keeps its struct
+		// enumerator, which throws if a trigger callback modifies the collection during iteration.
+		internal List<StateTriggerBase> StateTriggerList => _stateTriggers?.UnderlyingList ?? s_noStateTriggers;
 
 		internal void ApplySetters(VisualElement visualElement, SetterSpecificity specificity)
 		{
@@ -960,12 +962,12 @@ namespace Microsoft.Maui.Controls
 				return false;
 			if (SetterCount != other.SetterCount)
 				return false;
-			if (StateTriggerList.Length != other.StateTriggerList.Length)
+			if (StateTriggerList.Count != other.StateTriggerList.Count)
 				return false;
 			for (var i = 0; i < SetterCount; i++)
 				if (!_setters[i].Equals(other._setters[i]))
 					return false;
-			for (var i = 0; i < StateTriggerList.Length; i++)
+			for (var i = 0; i < StateTriggerList.Count; i++)
 				if (!_stateTriggers[i].Equals(other._stateTriggers[i]))
 					return false;
 			return true;
@@ -978,7 +980,7 @@ namespace Microsoft.Maui.Controls
 				var hash = (Name, TargetType).GetHashCode();
 				for (var i = 0; i < SetterCount; i++)
 					hash = (hash * 43) ^ _setters[i].GetHashCode();
-				for (var i = 0; i < StateTriggerList.Length; i++)
+				for (var i = 0; i < StateTriggerList.Count; i++)
 					hash = (hash * 43) ^ _stateTriggers[i].GetHashCode();
 				return hash;
 			}
@@ -1055,7 +1057,7 @@ namespace Microsoft.Maui.Controls
 			return _internalList.GetEnumerator();
 		}
 
-		internal ReadOnlySpan<T> AsSpan() => CollectionsMarshal.AsSpan(_internalList);
+		internal List<T> UnderlyingList => _internalList;
 
 		IEnumerator<T> IEnumerable<T>.GetEnumerator()
 		{

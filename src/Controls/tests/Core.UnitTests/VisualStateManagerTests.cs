@@ -1538,6 +1538,81 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(state, trigger.VisualState);
 		}
 
+		[Theory]
+		[InlineData(TriggerCallbackPath.GroupAdded)]
+		[InlineData(TriggerCallbackPath.StateAdded)]
+		[InlineData(TriggerCallbackPath.GroupRemoved)]
+		[InlineData(TriggerCallbackPath.StateRemoved)]
+		public void TriggerCallbackModifyingItsStateTriggersThrows(TriggerCallbackPath path)
+		{
+			var trigger = new MutatingStateTrigger();
+			var state = new VisualState { Name = "Active", StateTriggers = { trigger } };
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+			var groups = new VisualStateGroupList();
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, groups);
+			_ = new Window { Page = new ContentPage { Content = label } };
+
+			group.States.Add(state);
+			if (path != TriggerCallbackPath.GroupAdded)
+				groups.Add(group);
+			if (path == TriggerCallbackPath.StateAdded)
+				group.States.Remove(state);
+
+			if (path is TriggerCallbackPath.GroupAdded or TriggerCallbackPath.StateAdded)
+				trigger.MutateOnAttached = true;
+			else
+				trigger.MutateOnDetached = true;
+
+			// The trigger collection is being iterated while the callback modifies it.
+			Assert.Throws<InvalidOperationException>(() =>
+			{
+				switch (path)
+				{
+					case TriggerCallbackPath.GroupAdded:
+						groups.Add(group);
+						break;
+					case TriggerCallbackPath.StateAdded:
+						group.States.Add(state);
+						break;
+					case TriggerCallbackPath.GroupRemoved:
+						groups.Remove(group);
+						break;
+					case TriggerCallbackPath.StateRemoved:
+						group.States.Remove(state);
+						break;
+				}
+			});
+			Assert.Equal(2, state.StateTriggers.Count);
+		}
+
+		public enum TriggerCallbackPath
+		{
+			GroupAdded,
+			StateAdded,
+			GroupRemoved,
+			StateRemoved,
+		}
+
+		sealed class MutatingStateTrigger : StateTriggerBase
+		{
+			public bool MutateOnAttached { get; set; }
+			public bool MutateOnDetached { get; set; }
+
+			protected override void OnAttached() => Mutate(MutateOnAttached);
+
+			protected override void OnDetached() => Mutate(MutateOnDetached);
+
+			void Mutate(bool enabled)
+			{
+				if (enabled && VisualState is { } state)
+				{
+					MutateOnAttached = MutateOnDetached = false;
+					state.StateTriggers.Add(new StateTrigger());
+				}
+			}
+		}
+
 		static VisualStateGroupList CreateStateGroupsWithSelectedAndPointerOver()
 		{
 			return new VisualStateGroupList
