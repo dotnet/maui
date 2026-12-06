@@ -46,6 +46,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public EditText? QueryEditor => PlatformView?.EditText;
 
+    private protected override bool StopMappingOnAttachmentChange => true;
+
     /// <inheritdoc/>
     public override void SetVirtualView(IView view)
     {

@@ -38,6 +38,8 @@ namespace Microsoft.Maui.Handlers
 
 		public IElement? VirtualView { get; private protected set; }
 
+		private protected virtual bool StopMappingOnAttachmentChange => false;
+
 		public virtual void SetMauiContext(IMauiContext mauiContext) =>
 			MauiContext = mauiContext;
 
@@ -49,6 +51,10 @@ namespace Microsoft.Maui.Handlers
 			{
 				return;
 			}
+
+			var stopOnAttachmentChange = StopMappingOnAttachmentChange;
+			if (stopOnAttachmentChange)
+				PropertyMapperPassScope.CancelPassesFor(this);
 
 #if HANDLER_INSTRUMENTATION
 			using var setVirtualViewActivity = HandlerInstrumentation.Start("SetVirtualView", this, view);
@@ -181,6 +187,9 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (PlatformView != null && VirtualView != null)
 			{
+				if (StopMappingOnAttachmentChange)
+					PropertyMapperPassScope.CancelPassesFor(this);
+
 				// Give derived handlers a chance to tear down state that needs the platform view
 				// while it is still reachable through the PlatformView property.
 				OnDisconnecting();

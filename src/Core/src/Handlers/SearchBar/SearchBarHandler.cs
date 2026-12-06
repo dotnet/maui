@@ -75,6 +75,9 @@ namespace Microsoft.Maui.Handlers
 				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
+		// Visibility mappers can detach the SearchBar while the initial text is being mapped.
+		private protected override bool StopMappingOnAttachmentChange => true;
+
 		ISearchBar ISearchBarHandler.VirtualView => VirtualView;
 
 		PlatformView ISearchBarHandler.PlatformView => PlatformView;

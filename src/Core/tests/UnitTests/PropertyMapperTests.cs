@@ -13,43 +13,63 @@ namespace Microsoft.Maui.UnitTests
 	public class PropertyMapperTests
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void UpdatePropertiesStopsMappingOldViewAfterAttachmentChanges(bool replace)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public void AttachmentChangesOnlyCancelSearchBarBulkMapping(bool searchBar, bool replace, bool restoreOriginal)
 		{
-			var view = new Button();
-			var replacement = new Button();
+			View view = searchBar ? new SearchBar() : new Button();
+			View replacement = searchBar ? new SearchBar() : new Button();
 			var mappedViews = new List<IView>();
+			bool changedAttachment = false;
 			var mapper = new PropertyMapper<IView, IViewHandler>
 			{
 				["ChangeAttachment"] = (handler, current) =>
 				{
-					if (!ReferenceEquals(current, view))
+					if (changedAttachment || !ReferenceEquals(current, view))
 						return;
 
+					changedAttachment = true;
 					if (replace)
+					{
 						handler.SetVirtualView(replacement);
+						if (restoreOriginal)
+							handler.SetVirtualView(view);
+					}
 					else
 						handler.DisconnectHandler();
 				},
 				["MapRemainingProperty"] = (_, current) => mappedViews.Add(current),
 			};
-			var handler = new HandlerStub(mapper);
+			IViewHandler handler = searchBar ? new SearchBarHandlerStub(mapper) : new HandlerStub(mapper);
 
 			handler.SetVirtualView((IView)view);
 
-			Assert.Null(view.Handler);
-			if (replace)
+			if (restoreOriginal)
 			{
-				Assert.Same(replacement, Assert.Single(mappedViews));
+				Assert.Same(view, handler.VirtualView);
+				Assert.Equal(new IView[] { replacement, view }, mappedViews);
+			}
+			else if (replace)
+			{
+				Assert.Null(view.Handler);
+				Assert.Equal(searchBar ? new IView[] { replacement } : [replacement, view], mappedViews);
 				Assert.Same(replacement, handler.VirtualView);
 			}
 			else
 			{
-				Assert.Empty(mappedViews);
+				Assert.Null(view.Handler);
+				Assert.Equal(searchBar ? Array.Empty<IView>() : [view], mappedViews);
 				Assert.Null(((IElementHandler)handler).PlatformView);
 				Assert.Equal(ElementHandlerState.Disconnected, ((IElementHandlerStateExhibitor)handler).State);
 			}
+		}
+
+		sealed class SearchBarHandlerStub(IPropertyMapper mapper) : SearchBarHandler(mapper)
+		{
+			protected override object CreatePlatformView() => new();
 		}
 
 		[Fact]

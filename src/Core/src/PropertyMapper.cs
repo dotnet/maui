@@ -475,9 +475,6 @@ namespace Microsoft.Maui
 			var keys = merged.Keys;
 			var mappers = merged.Mappers;
 
-			// A mapping can synchronously detach or replace the element before the next mapping runs.
-			var platformView = GetAttachedPlatformView(viewHandler, virtualView);
-
 			// Scope this bulk enumeration as a single "pass" for viewHandler (see PropertyMapperPassScope)
 			// so mapper implementations can tell a genuine step of *this* bulk pass apart from an unrelated
 			// single-key UpdateProperty call that merely happens to touch the same handler at a different
@@ -489,7 +486,7 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 				if (!HandlerInstrumentation.HasListeners)
 				{
-					for (int i = 0; i < mappers.Count && AttachmentUnchanged(); i++)
+					for (int i = 0; i < mappers.Count && !pass.Cancelled; i++)
 					{
 						pass.CurrentKeyIndex = i;
 						mappers[i](viewHandler, virtualView);
@@ -498,7 +495,7 @@ namespace Microsoft.Maui
 					return;
 				}
 
-				for (int i = 0; i < mappers.Count && AttachmentUnchanged(); i++)
+				for (int i = 0; i < mappers.Count && !pass.Cancelled; i++)
 				{
 					pass.CurrentKeyIndex = i;
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, keys[i]))
@@ -507,7 +504,7 @@ namespace Microsoft.Maui
 					}
 				}
 #else
-				for (int i = 0; i < mappers.Count && AttachmentUnchanged(); i++)
+				for (int i = 0; i < mappers.Count && !pass.Cancelled; i++)
 				{
 					pass.CurrentKeyIndex = i;
 					mappers[i](viewHandler, virtualView);
@@ -518,12 +515,6 @@ namespace Microsoft.Maui
 			{
 				PropertyMapperPassScope.EndPass(pass);
 			}
-
-			bool AttachmentUnchanged() => platformView is null ||
-				(ReferenceEquals(viewHandler.PlatformView, platformView) && ReferenceEquals(viewHandler.VirtualView, virtualView));
-
-			static object? GetAttachedPlatformView(IElementHandler? handler, IElement view) =>
-				ReferenceEquals(handler?.VirtualView, view) ? handler?.PlatformView : null;
 		}
 
 		public IPropertyMapper[]? Chained
@@ -1005,6 +996,7 @@ namespace Microsoft.Maui
 			pass.Handler = handler;
 			pass.Keys = keys;
 			pass.CurrentKeyIndex = -1;
+			pass.Cancelled = false;
 
 			t_depth = depth + 1;
 
@@ -1023,6 +1015,20 @@ namespace Microsoft.Maui
 			pass.CurrentKeyIndex = -1;
 
 			t_depth = pass.Depth;
+		}
+
+		/// <summary>Stops active passes when an opted-in handler leaves its attachment.</summary>
+		public static void CancelPassesFor(IElementHandler handler)
+		{
+			var passes = t_passes;
+			if (passes is null)
+				return;
+
+			for (int i = t_depth - 1; i >= 0; i--)
+			{
+				if (ReferenceEquals(passes[i].Handler, handler))
+					passes[i].Cancelled = true;
+			}
 		}
 
 		/// <summary>
@@ -1064,7 +1070,7 @@ namespace Microsoft.Maui
 			}
 
 			var pass = Current;
-			if (pass is null || !ReferenceEquals(pass.Handler, handler))
+			if (pass is null || pass.Cancelled || !ReferenceEquals(pass.Handler, handler))
 			{
 				return false;
 			}
@@ -1114,6 +1120,8 @@ namespace Microsoft.Maui
 
 		/// <summary>The index in <see cref="Keys"/> of the key currently being mapped, or -1 if none.</summary>
 		public int CurrentKeyIndex;
+
+		public bool Cancelled;
 	}
 
 	public interface IPropertyMapper
