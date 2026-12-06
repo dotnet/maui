@@ -122,6 +122,38 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearingManagedColorPreservesExplicitAndInheritedNativeTints(bool inheritsTint) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var parent = new UIView { TintColor = UIColor.Red };
+				using var native = new MauiCheckBox();
+				parent.AddSubview(native);
+				if (!inheritsTint)
+				{
+					native.TintColor = UIColor.Yellow;
+					native.ImageView.TintColor = UIColor.Green;
+				}
+
+				var checkbox = new TriStateCheckbox { Color = Colors.Blue };
+				var handler = CreateFactoryHandler(checkbox, native);
+				try
+				{
+					Assert.Equal(Colors.Blue, native.CheckBoxTintColor);
+					checkbox.Color = null;
+					parent.TintColor = UIColor.Purple;
+					Assert.Null(native.CheckBoxTintColor);
+					Assert.Equal(inheritsTint ? UIColor.Purple : UIColor.Yellow, native.TintColor);
+					Assert.Equal(inheritsTint ? UIColor.Purple : UIColor.Green, native.ImageView.TintColor);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		TriStateCheckboxHandler CreateFactoryHandler(TriStateCheckbox checkbox, MauiCheckBox native)
 		{
 			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
@@ -134,6 +166,33 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
 			}
+		}
+
+		[Fact]
+		public Task ManagedColorTintsFactoryTemplateImageWithoutChangingNativeTint() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var template = UIImage.GetSystemImage("checkmark").ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
+				using var native = new TemplateCheckBox(template) { TintColor = UIColor.Red };
+				var checkbox = new TriStateCheckbox { Color = Colors.Blue };
+				var handler = CreateFactoryHandler(checkbox, native);
+				try
+				{
+					var tinted = native.ImageForState(UIControlState.Normal);
+					Assert.Equal(UIImageRenderingMode.AlwaysOriginal, tinted.RenderingMode);
+					Assert.Equal(UIColor.Red, native.TintColor);
+					checkbox.Color = null;
+					Assert.Equal(UIImageRenderingMode.AlwaysTemplate, native.ImageForState(UIControlState.Normal).RenderingMode);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		class TemplateCheckBox(UIImage image) : MauiCheckBox
+		{
+			protected override UIImage GetCheckBoxImage() => image;
 		}
 
 		[Fact]

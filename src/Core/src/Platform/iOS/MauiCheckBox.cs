@@ -24,6 +24,8 @@ namespace Microsoft.Maui.Platform
 		UIAccessibilityTrait _accessibilityTraits;
 
 		Color? _tintColor;
+		Color? _managedTintColor;
+		UIColor? _managedTintUIColor;
 		bool _isChecked;
 		bool _isIndeterminate;
 		bool _isEnabled;
@@ -120,7 +122,7 @@ namespace Microsoft.Maui.Platform
 
 		public Color? CheckBoxTintColor
 		{
-			get => _tintColor;
+			get => _managedTintColor ?? _tintColor;
 			set
 			{
 				if (_tintColor == value)
@@ -130,8 +132,22 @@ namespace Microsoft.Maui.Platform
 				UncheckedDisabledAndTinted = null;
 				IndeterminateDisabledAndTinted = null;
 				_tintColor = value;
-				CheckBoxTintUIColor = CheckBoxTintColor?.ToPlatform();
+				CheckBoxTintUIColor = value?.ToPlatform();
 			}
+		}
+
+		// Rendering an override leaves UIKit's explicit or inherited tints untouched.
+		internal void SetManagedCheckBoxTint(Color? value)
+		{
+			if (_managedTintColor == value)
+				return;
+
+			_managedTintColor = value;
+			_managedTintUIColor = value?.ToPlatform();
+			CheckedDisabledAndTinted = null;
+			UncheckedDisabledAndTinted = null;
+			IndeterminateDisabledAndTinted = null;
+			UpdateDisplay();
 		}
 
 		UIColor? _checkBoxTintUIColor;
@@ -139,7 +155,7 @@ namespace Microsoft.Maui.Platform
 		{
 			get
 			{
-				return _checkBoxTintUIColor ?? UIColor.White;
+				return _managedTintUIColor ?? _checkBoxTintUIColor ?? UIColor.White;
 			}
 			set
 			{
@@ -175,7 +191,7 @@ namespace Microsoft.Maui.Platform
 		{
 			// Ideally I would use the static images here but when disabled it always tints them grey
 			// and I don't know how to make it not tint them gray
-			if (!Enabled && CheckBoxTintColor != null)
+			if (_managedTintColor is not null || (!Enabled && _tintColor is not null))
 			{
 				if (IsIndeterminate)
 				{
@@ -345,7 +361,10 @@ namespace Microsoft.Maui.Platform
 		void UpdateDisplay(UIImage image)
 		{
 			_image = image;
-			SetImage(image, UIControlState.Normal);
+			var displayedImage = _managedTintUIColor is { } tint && image.RenderingMode != UIImageRenderingMode.AlwaysOriginal
+				? image.ApplyTintColor(tint).ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal)
+				: image;
+			SetImage(displayedImage, UIControlState.Normal);
 			SetNeedsDisplay();
 		}
 
