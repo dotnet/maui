@@ -183,17 +183,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(true, false, false)]
-		[InlineData(false, false, null)]
-		[InlineData(true, true, null)]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, false, null)]
+		[InlineData(false, true, true, null)]
+		[InlineData(true, true, false, true)]
+		[InlineData(true, false, false, null)]
+		[InlineData(true, true, true, null)]
 		public void StackReportsStandardOrientationOnlyForItsExactManagerType(
-			bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
+			bool horizontal, bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
 		{
-			var stack = new VerticalStackLayout();
-			var managerStack = managerOwnsStack ? stack : new VerticalStackLayout();
-			VerticalStackLayoutManager manager = useDerivedManager
-				? new DerivedVerticalStackLayoutManager(managerStack)
-				: new VerticalStackLayoutManager(managerStack);
+			StackBase stack = horizontal ? new HorizontalStackLayout() : new VerticalStackLayout();
+			StackBase managerStack = managerOwnsStack ? stack : horizontal ? new HorizontalStackLayout() : new VerticalStackLayout();
+			ILayoutManager manager = (horizontal, useDerivedManager) switch
+			{
+				(true, true) => new DerivedHorizontalStackLayoutManager(managerStack),
+				(true, false) => new HorizontalStackLayoutManager(managerStack),
+				(false, true) => new DerivedVerticalStackLayoutManager(managerStack),
+				_ => new VerticalStackLayoutManager(managerStack)
+			};
 			var factory = Substitute.For<ILayoutManagerFactory>();
 			factory.CreateLayoutManager(stack).Returns(manager);
 			var context = SetupContext(factory);
@@ -206,7 +213,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
 		}
 
-		sealed class DerivedVerticalStackLayoutManager(VerticalStackLayout stack) : VerticalStackLayoutManager(stack)
+		sealed class DerivedVerticalStackLayoutManager(StackBase stack) : VerticalStackLayoutManager(stack)
+		{
+		}
+
+		sealed class DerivedHorizontalStackLayoutManager(StackBase stack) : HorizontalStackLayoutManager(stack)
 		{
 		}
 
