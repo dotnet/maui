@@ -330,7 +330,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage, bool reconcileMoreStack, (Page Page, bool Created)[] preparedPages)
+		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, bool reconcileMoreStack, (Page Page, bool Created)[] preparedPages)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -382,11 +382,9 @@ namespace Microsoft.Maui.Controls
 							continue;
 						}
 
-						var page = i == 0 && firstGlobalRoutePage != null
-							? firstGlobalRoutePage
-							: preparedPages != null && preparedPages[i].Created
-								? preparedPages[i].Page
-								: GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
+						var page = preparedPages != null && preparedPages[i].Created
+							? preparedPages[i].Page
+							: GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
 						if (IsModal(page))
 						{
 							await PushModalAsync(page, IsNavigationAnimated(page));
@@ -555,18 +553,18 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal Page CreateFirstGlobalRoutePage(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services) =>
-			GetOrCreateFromRoute(request.Request.GlobalRoutes[0], request.Request.ResolvedGlobalRoutes?.FirstOrDefault(),
-				queryData, services, request.Request.GlobalRoutes.Count == 1, false);
+		internal Page CreateGlobalRoutePage(ShellNavigationRequest request, int index, ShellRouteParameters queryData, IServiceProvider services) =>
+			GetOrCreateFromRoute(request.Request.GlobalRoutes[index],
+				request.Request.ResolvedGlobalRoutes is { } resolved && index < resolved.Count ? resolved[index] : null,
+				queryData, services, index == request.Request.GlobalRoutes.Count - 1, false);
 
-		internal (Page Page, bool Created)[] PrepareRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services)
+		internal (Page Page, bool Created)[] PrepareRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, (Page Page, bool Created)[] prepared = null)
 		{
 			var routes = request.Request.GlobalRoutes;
 			var resolved = request.Request.ResolvedGlobalRoutes;
 			var sourceStack = _navStack;
 			var stack = sourceStack;
 			Page[] snapshot = null;
-			(Page Page, bool Created)[] prepared = null;
 			for (int i = 0; i < routes.Count && i + 1 < stack.Count; i++)
 			{
 				int navIndex = i + 1;
@@ -592,7 +590,9 @@ namespace Microsoft.Maui.Controls
 						break;
 
 					snapshot ??= sourceStack.ToArray();
-					page = GetOrCreateFromRoute(routes[i], resolved?.Count > i ? resolved[i] : null, queryData, services, false, false);
+					page = prepared != null && prepared[i].Created
+						? prepared[i].Page
+						: GetOrCreateFromRoute(routes[i], resolved?.Count > i ? resolved[i] : null, queryData, services, false, false);
 					(prepared ??= new (Page, bool)[routes.Count])[i] = (page, true);
 					if (IsModal(page) || SourceStackChanged())
 						break;
@@ -630,7 +630,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null, bool reconcileMoreStack = false, (Page Page, bool Created)[] preparedPages = null)
+		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, bool reconcileMoreStack = false, (Page Page, bool Created)[] preparedPages = null)
 		{
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
@@ -644,7 +644,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, firstGlobalRoutePage, reconcileMoreStack, preparedPages);
+			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, reconcileMoreStack, preparedPages);
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();
