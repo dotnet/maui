@@ -132,6 +132,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (holder is SimpleViewHolder emptyViewHolder)
 			{
+				if (emptyViewHolder.ItemView is SideItemContentView side)
+				{
+					side.Recycle();
+				}
+
 				emptyViewHolder.Recycle(ItemsView);
 			}
 
@@ -174,6 +179,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (holder.ItemView is SideItemContentView side)
 			{
 				side.SideViewType = viewType;
+				if (holder is SimpleViewHolder simple && side.View is null)
+				{
+					side.RealizeContent(simple.View, ItemsView);
+					ItemsView.AddLogicalChild(simple.View);
+				}
 			}
 			else if (holder.ItemView is SideTextView text)
 			{

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Widget;
@@ -461,6 +462,43 @@ namespace Microsoft.Maui.DeviceTests
 					return CreateHeaderFooterViewHolder(Footer, FooterTemplate, parent.Context);
 				return base.OnCreateViewHolder(parent, viewType);
 			}
+		}
+
+		[Fact]
+		public async Task ReplacedEmptyViewHeaderDoesNotRetainCollectionView()
+		{
+			SetupBuilder();
+			var header = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var reference = await ReplaceHeaderAndDisconnectCollectionView(header);
+
+			await AssertionExtensions.WaitForGC(reference);
+			GC.KeepAlive(header);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		async Task<WeakReference> ReplaceHeaderAndDisconnectCollectionView(View header)
+		{
+			var host = new Grid();
+			var collection = new CollectionView
+			{
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = header,
+				EmptyView = new Grid()
+			};
+			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
+			{
+				host.Add(collection);
+				var handler = Assert.IsType<CollectionViewHandler>(collection.Handler);
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+				Assert.Same(header, Assert.IsType<SimpleViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0)).View);
+				collection.Header = null;
+				await AssertHorizontalEmptyViewLayout(recyclerView, false, false, 0);
+				Assert.Null(header.Parent);
+				host.Remove(collection);
+				((IElementHandler)handler).DisconnectHandler();
+			});
+			return new WeakReference(collection);
 		}
 
 		static IItemsLayout CreateEmptyViewTestLayout(bool gridLayout, ItemsLayoutOrientation orientation, double spacing) =>
