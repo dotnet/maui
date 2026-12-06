@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal Func<Size?> RetrieveStaticSize
 		{
 			get => _retrieveStaticSize?.Target as Func<Size?>;
-			set => WeakReferenceExtensions.SetWeakTarget(ref _retrieveStaticSize, value);
+			set => _retrieveStaticSize = new WeakReference(value);
 		}
 
 		internal void RealizeContent(View view, ItemsView itemsView)
@@ -68,14 +68,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			Content = null;
 			_pixelSize = null;
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, null);
+			_reportMeasure = null;
 			_previousPixelWidth = -1;
 			_previousPixelHeight = -1;
 		}
 
 		internal void HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, reportMeasure);
+			_reportMeasure = new WeakReference(reportMeasure);
 			_pixelSize = size;
 		}
 
