@@ -948,9 +948,14 @@ namespace Microsoft.Maui.Controls
 				picker._selectionRequestVersion = unchecked(picker._selectionRequestVersion + 1);
 
 			var index = picker.GetIndexOfItem(newValue);
+			// An available input-only item can update the index in binding order after the list is rebuilt,
+			// provided neither an index binding nor a native handler can feed the selection back.
+			bool canSelectFromRebuiltItems = picker._itemsResetWhileApplyingBindingContext && picker._itemBindingApplied &&
+				newValue is not null && index >= 0 && picker.Handler is null && picker.IsInputOnlySelectionBinding(SelectedItemProperty) &&
+				picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
 				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null && !picker.CanApplyInputOnlySelectionInOrder) ||
-				 picker._itemsChangedWhileApplyingBindingContext ||
+				 (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
 				 (index == -1 && newValue is not null &&
 				  picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding)))
 			{
