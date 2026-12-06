@@ -195,8 +195,8 @@ namespace Microsoft.Maui.Platform
 			try
 			{
 				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
-				// Only the bundled-file fallback can load during creation without accessing the cookie store.
-				allowDuringCreation &= view.Cookies is null;
+				// A hostless URL, such as an absolute bundle file URL, does not use the cookie store.
+				allowDuringCreation &= view.Cookies is null || safeFullUri.Host.Length == 0;
 				if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
 					return;
 
