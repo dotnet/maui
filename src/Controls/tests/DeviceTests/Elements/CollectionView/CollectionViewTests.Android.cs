@@ -733,6 +733,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				// A derived adapter could previously replace the inherited no-op.
 			}
+
+			public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
+			{
+				// A derived adapter could previously replace the inherited no-op.
+			}
 		}
 
 		[Theory]
