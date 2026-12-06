@@ -682,6 +682,12 @@ namespace Microsoft.Maui.Controls
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public void SendAppearing()
 		{
+#if IOS
+			// During a More-tab deep link UIKit can report the root before the route is pushed.
+			if (RealParent is ShellContent { Parent: ShellSection { IsRootPageAppearanceDeferred: true } })
+				return;
+#endif
+
 			// Only fire appearing if the page has been added to the windows
 			// Visual Hierarchy
 			// The window/application will take care of re-firing this appearing 

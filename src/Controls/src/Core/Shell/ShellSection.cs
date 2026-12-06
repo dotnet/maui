@@ -330,7 +330,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping)
+		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -378,7 +378,9 @@ namespace Microsoft.Maui.Controls
 							continue;
 						}
 
-						var page = GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, i == globalRoutes.Count - 1, false);
+						var page = i == 0 && firstGlobalRoutePage != null
+							? firstGlobalRoutePage
+							: GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
 						if (IsModal(page))
 						{
 							await PushModalAsync(page, IsNavigationAnimated(page));
@@ -543,7 +545,11 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping)
+		internal Page CreateFirstGlobalRoutePage(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services) =>
+			GetOrCreateFromRoute(request.Request.GlobalRoutes[0], request.Request.ResolvedGlobalRoutes?.FirstOrDefault(),
+				queryData, services, request.Request.GlobalRoutes.Count == 1, false);
+
+		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null)
 		{
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
@@ -557,7 +563,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping);
+			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, firstGlobalRoutePage);
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();
@@ -663,7 +669,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool IsModal(BindableObject bo)
+		internal static bool IsModal(BindableObject bo)
 		{
 			return (Shell.GetPresentationMode(bo) & PresentationMode.Modal) == PresentationMode.Modal;
 		}
@@ -1031,6 +1037,22 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
+		}
+
+		int _rootPageAppearanceDeferrals;
+
+		internal bool IsRootPageAppearanceDeferred => _rootPageAppearanceDeferrals > 0;
+
+		internal IDisposable DeferRootPageAppearance()
+		{
+			_rootPageAppearanceDeferrals++;
+			return new ActionDisposable(() =>
+			{
+				_rootPageAppearanceDeferrals--;
+				// Selection can be redirected, or the push can be canceled, leaving just the root visible.
+				if (!IsRootPageAppearanceDeferred && _navStack.Count == 1 && Navigation.ModalStack.Count == 0)
+					PresentedPageAppearing();
+			});
 		}
 
 		void PresentedPageAppearing()
