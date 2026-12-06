@@ -233,8 +233,10 @@ namespace Microsoft.Maui.DeviceTests
 				if (useCustomAnnotationDelegate)
 				{
 					Assert.NotNull(initialImage);
-					((MKMapView)platformView).GetViewForAnnotation = (_, annotation) =>
-						annotation is MKPointAnnotation ? new MKAnnotationView(annotation, "app-pin") { Image = initialImage } : null;
+					((MKMapView)platformView).GetViewForAnnotation = (_, candidate) =>
+						pin.MarkerId is IMKAnnotation pinAnnotation && candidate.Handle == pinAnnotation.Handle
+							? new MKAnnotationView(candidate, "app-pin") { Image = initialImage }
+							: null;
 				}
 
 				map.Pins.Add(pin);
@@ -247,7 +249,10 @@ namespace Microsoft.Maui.DeviceTests
 				var view = Assert.IsType<MKAnnotationView>(platformView.ViewForAnnotation(annotation));
 				var oldImage = Assert.IsType<UIImage>(view.Image);
 				if (useCustomAnnotationDelegate)
+				{
+					Assert.Equal("app-pin", view.ReuseIdentifier);
 					Assert.Equal(initialImage.Handle, oldImage.Handle);
+				}
 
 				pin.ImageSource = ImageSource.FromFile("black.png");
 				await AssertEventually(
