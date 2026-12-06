@@ -331,9 +331,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(StackOrientation.Vertical)]
-		[InlineData(StackOrientation.Horizontal)]
-		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation)
+		[InlineData(StackOrientation.Vertical, false)]
+		[InlineData(StackOrientation.Horizontal, false)]
+		[InlineData(StackOrientation.Vertical, true)]
+		[InlineData(StackOrientation.Horizontal, true)]
+		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation, bool expands)
 		{
 			SetupLayoutBuilder();
 
@@ -344,11 +346,14 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = vertical ? 80 : -1,
 				WidthRequest = vertical ? -1 : 80
 			};
+			var stackingOptions = new LayoutOptions(LayoutAlignment.Start, expands);
 			var label = new Label
 			{
 				Text = "Stack child",
 				HeightRequest = vertical ? 120 : -1,
-				WidthRequest = vertical ? -1 : 120
+				WidthRequest = vertical ? -1 : 120,
+				HorizontalOptions = vertical ? LayoutOptions.Fill : stackingOptions,
+				VerticalOptions = vertical ? stackingOptions : LayoutOptions.Fill
 			};
 			stack.Add(label);
 
@@ -360,8 +365,24 @@ namespace Microsoft.Maui.DeviceTests
 				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
 				panel.Arrange(slot);
 
+				Assert.True((vertical ? label.Frame.Bottom : label.Frame.Right) > 80);
 				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
 				Assert.Equal(80d, vertical ? clip.Rect.Height : clip.Rect.Width);
+
+				if (expands)
+				{
+					var endAndExpand = new LayoutOptions(LayoutAlignment.End, expands: true);
+					if (vertical)
+						label.VerticalOptions = endAndExpand;
+					else
+						label.HorizontalOptions = endAndExpand;
+
+					panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+					panel.Arrange(slot);
+					Assert.Equal(-40d, vertical ? label.Frame.Top : label.Frame.Left);
+					Assert.Equal(80d, vertical ? label.Frame.Bottom : label.Frame.Right);
+					Assert.Null(panel.Clip);
+				}
 
 				if (vertical)
 					label.HeightRequest = 40;
