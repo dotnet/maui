@@ -1983,18 +1983,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesUnboundSelectionBeforeCollectionObservers(bool bindIndex)
+		[InlineData(false, true)]
+		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool bindIndex, bool bindItem = false)
 		{
-			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var items = new ObservableCollection<string> { "A", "B" };
 			var source = new PickerSelectionContext(items);
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), source: source));
 			if (bindIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			else if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
 			else
 				picker.SelectedIndex = 1;
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
 			var observed = new List<(string Notification, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
 			items.CollectionChanged += (_, _) => observed.Add(("Items", picker.SelectedIndex, picker.SelectedItem));
@@ -2004,7 +2007,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					items.RemoveAt(0);
 			};
 
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
 
 			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
 			Assert.Equal(0, picker.SelectedIndex);

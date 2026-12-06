@@ -310,8 +310,11 @@ namespace Microsoft.Maui.Controls
 
 		bool CanReconcileExplicitCollectionInOrder =>
 			!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false } &&
-			HasExplicitItemsSourceBinding && IsInputOnlySelectionBinding(SelectedIndexProperty) &&
-			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null;
+			HasExplicitItemsSourceBinding &&
+			((IsInputOnlySelectionBinding(SelectedIndexProperty) &&
+			  GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) ||
+			 (IsInputOnlySelectionBinding(SelectedItemProperty) &&
+			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null));
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
