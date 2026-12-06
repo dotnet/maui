@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 
@@ -31,6 +32,32 @@ namespace Microsoft.Maui.DeviceTests
 
 			cell.ClearValue(AutomationProperties.LegacyNameProperty);
 			cell.ClearValue(AutomationProperties.LegacyHelpTextProperty);
+			cell.ClearValue(SemanticProperties.DescriptionProperty);
+			cell.ClearValue(SemanticProperties.HintProperty);
+			Assert.Null(nativeCell.AccessibilityLabel);
+			Assert.Null(nativeCell.AccessibilityHint);
+			renderer.DisconnectHandler();
+		});
+
+		[Fact]
+		public Task AttachedViewCellUpdatesAndClearsSemanticProperties() => InvokeOnMainThreadAsync(() =>
+		{
+			using var table = new UITableView();
+			var view = new Label { Text = "Content" };
+			view.ToHandler(MauiContext);
+			var cell = new ViewCell { View = view, TableView = table };
+			AutomationProperties.SetIsInAccessibleTree(cell, true);
+			var renderer = new ViewCellRenderer();
+			renderer.SetMauiContext(MauiContext);
+			renderer.SetVirtualView(cell);
+			using var nativeCell = renderer.PlatformView;
+
+			SemanticProperties.SetDescription(cell, "Updated label");
+			SemanticProperties.SetHint(cell, "Updated hint");
+			Assert.True(nativeCell.IsAccessibilityElement);
+			Assert.Equal("Updated label", nativeCell.AccessibilityLabel);
+			Assert.Equal("Updated hint", nativeCell.AccessibilityHint);
+
 			cell.ClearValue(SemanticProperties.DescriptionProperty);
 			cell.ClearValue(SemanticProperties.HintProperty);
 			Assert.Null(nativeCell.AccessibilityLabel);

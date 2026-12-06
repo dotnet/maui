@@ -161,14 +161,19 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			base.UpdateValue(property);
 			var args = new PropertyChangedEventArgs(property);
 			if (((IElementHandler)this).VirtualView is Cell cell &&
-				((IElementHandler)this).PlatformView is CellTableViewCell ctv &&
-				ReferenceEquals(ctv.Cell, cell))
+				((IElementHandler)this).PlatformView is UITableViewCell nativeCell &&
+				(nativeCell switch
+				{
+					CellTableViewCell ctv => ReferenceEquals(ctv.Cell, cell),
+					ViewCellRenderer.ViewTableCell vtv => ReferenceEquals(vtv.ViewCell, cell),
+					_ => false
+				}))
 			{
 				if (args.Is(SemanticProperties.DescriptionProperty) || args.Is(SemanticProperties.HintProperty) ||
 					args.Is(AutomationProperties.LegacyNameProperty) || args.Is(AutomationProperties.LegacyHelpTextProperty) ||
 					args.Is(AutomationProperties.IsInAccessibleTreeProperty) || args.Is(AutomationProperties.ExcludedWithChildrenProperty))
 				{
-					SetAccessibility(ctv, cell);
+					SetAccessibility(nativeCell, cell);
 				}
 			}
 
