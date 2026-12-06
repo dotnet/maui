@@ -4,11 +4,12 @@ public partial class EmptyViewOptionsPage : ContentPage
 {
 	private readonly CollectionViewViewModel _viewModel;
 
-	public EmptyViewOptionsPage(CollectionViewViewModel viewModel)
+	public EmptyViewOptionsPage(CollectionViewViewModel viewModel, string layoutResetState)
 	{
 		_viewModel = viewModel;
 		InitializeComponent();
 		BindingContext = _viewModel;
+		LayoutResetState.Text = layoutResetState;
 	}
 
 	private async void ApplyButton_Clicked(object sender, EventArgs e)

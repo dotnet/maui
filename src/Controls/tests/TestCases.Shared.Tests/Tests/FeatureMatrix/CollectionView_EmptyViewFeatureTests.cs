@@ -76,6 +76,8 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			App.WaitForElement("Options");
 			App.Tap("Options");
+			Assert.That(App.WaitForElement("LayoutResetState").GetText(),
+				Is.EqualTo("Before: Horizontal, True, RightToLeft; After: Vertical, False, MatchParent"));
 			App.WaitForElement("Apply");
 			App.Tap("Apply");
 
