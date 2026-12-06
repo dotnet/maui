@@ -479,6 +479,25 @@ namespace Microsoft.Maui.Controls
 			OnBindablePropertySet(property, original, value);
 		}
 
+		internal bool IsApplyingBinding => _applying;
+
+		// A context created mid-notification inherits the unstored write's guard until the set completes.
+		internal void FinishUnstoredPropertySet(BindablePropertyContext context, bool published)
+		{
+			bool currentlyApplying = _applying;
+			try
+			{
+				if (published && context.DelayedSetters is { } delayQueue)
+					ApplyDelayedSetters(delayQueue);
+			}
+			finally
+			{
+				_applying = currentlyApplying;
+				context.DelayedSetters = null;
+				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			}
+		}
+
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static bool IsSameValue<T>(BindableProperty property, T value, T original)
 		{

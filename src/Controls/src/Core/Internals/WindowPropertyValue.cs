@@ -10,7 +10,8 @@ namespace Microsoft.Maui.Controls.Internals
 		internal bool IsSet;
 		bool _hasContextFallback;
 		bool _setting;
-		Queue<Window> _pending;
+		bool _guardingNewContext;
+		Queue<(Window Value, bool ApplyingBinding)> _pending;
 
 		internal void OnContextCreated(BindableObject.BindablePropertyContext<Window> context)
 		{
@@ -23,6 +24,25 @@ namespace Microsoft.Maui.Controls.Internals
 
 			Value = null;
 			IsSet = false;
+
+			// A binding can create the context and write to it before the in-flight Window is published.
+			if (_setting)
+			{
+				context.Attributes |= BindableObject.BindableContextAttributes.IsBeingSet;
+				_guardingNewContext = true;
+
+				// Move earlier reentrant propagations before binding writes can join the queue.
+				if (_pending is { Count: > 0 } pending)
+				{
+					var delayed = context.DelayedSetters = new Queue<BindableObject.SetValueArgs>();
+					while (pending.Count > 0)
+					{
+						var (value, applyingBinding) = pending.Dequeue();
+						delayed.Enqueue(new BindableObject.SetValueArgs(context.Property, context, value, applyingBinding,
+							SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter));
+					}
+				}
+			}
 		}
 
 		void ClearContextFallback(BindableObject.BindablePropertyContext<Window> context)
@@ -40,7 +60,10 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			if (_setting)
 			{
-				(_pending ??= new()).Enqueue(value);
+				if (owner.HasContext(key.BindableProperty))
+					owner.SetValueTyped(key, value);
+				else
+					(_pending ??= new()).Enqueue((value, owner.IsApplyingBinding));
 				return;
 			}
 
@@ -49,7 +72,7 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				SetCore(owner, key, value);
 				while (_pending is { Count: > 0 })
-					SetCore(owner, key, _pending.Dequeue());
+					SetCore(owner, key, _pending.Dequeue().Value);
 			}
 			finally
 			{
@@ -82,20 +105,34 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 			}
 
-			owner.OnUnstoredPropertyChanging(property, original, value);
-			Value = value;
-			IsSet = true;
-
-			// A changing notification can install a binding, creating a context with the old value.
-			if (owner.GetContext(property) is BindableObject.BindablePropertyContext<Window> context)
+			bool published = false;
+			try
 			{
-				context.SetValue(SetterSpecificity.ManualValueSetter, value);
-				ClearContextFallback(context);
-				context.Attributes &= ~BindableObject.BindableContextAttributes.IsDefaultValueCreated;
-				Value = null;
-			}
+				owner.OnUnstoredPropertyChanging(property, original, value);
+				if (_guardingNewContext)
+				{
+					var context = (BindableObject.BindablePropertyContext<Window>)owner.GetContext(property);
+					context.SetValue(SetterSpecificity.ManualValueSetter, value);
+					ClearContextFallback(context);
+					context.Attributes &= ~BindableObject.BindableContextAttributes.IsDefaultValueCreated;
+				}
+				else
+				{
+					Value = value;
+					IsSet = true;
+				}
 
-			owner.OnUnstoredPropertyChanged(property, original, value);
+				owner.OnUnstoredPropertyChanged(property, original, value);
+				published = true;
+			}
+			finally
+			{
+				if (_guardingNewContext)
+				{
+					_guardingNewContext = false;
+					owner.FinishUnstoredPropertySet(owner.GetContext(property), published);
+				}
+			}
 		}
 	}
 }

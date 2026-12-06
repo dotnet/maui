@@ -258,6 +258,87 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			=> Assert.IsType<BindableObject.BindablePropertyContext<Window>>(element.GetContext(property));
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public void OneTimeBindingInstalledDuringWindowNotificationWaitsForPropagation(bool duringChanging, bool queuePropagation)
+		{
+			var label = new Label();
+			var controller = (IWindowController)label;
+			var original = new Window();
+			var propagated = new Window();
+			var bound = new Window();
+			var queued = new Window();
+			controller.Window = original;
+
+			var changes = new List<Window>();
+			((IControlsVisualElement)label).WindowChanged += (_, _) => changes.Add(label.Window);
+			label.Loaded += (_, _) => { };
+			var installed = false;
+			void InstallBinding(string propertyName)
+			{
+				if (installed || propertyName != nameof(VisualElement.Window))
+					return;
+
+				installed = true;
+				if (queuePropagation)
+					controller.Window = queued;
+				label.SetBinding(VisualElement.WindowProperty,
+					new Binding(".", BindingMode.OneTime, source: bound));
+				Assert.Same(duringChanging ? original : propagated, label.Window);
+			}
+
+			if (duringChanging)
+				label.PropertyChanging += (_, e) => InstallBinding(e.PropertyName);
+			else
+				label.PropertyChanged += (_, e) => InstallBinding(e.PropertyName);
+
+			controller.Window = propagated;
+
+			if (duringChanging)
+				Assert.Equal(new[] { propagated }, changes);
+			else
+				Assert.Equal(new[] { propagated, queuePropagation ? queued : bound }, changes);
+			Assert.Same(changes[^1], label.Window);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ThrowingWindowNotificationDiscardsDelayedBindingWrite(bool duringChanging)
+		{
+			var label = new Label();
+			var controller = (IWindowController)label;
+			var original = new Window();
+			var propagated = new Window();
+			var next = new Window();
+			var bound = new Window();
+			controller.Window = original;
+
+			var installed = false;
+			void InstallAndThrow(string propertyName)
+			{
+				if (installed || propertyName != nameof(VisualElement.Window))
+					return;
+
+				installed = true;
+				label.SetBinding(VisualElement.WindowProperty, new Binding(".", BindingMode.OneTime, source: bound));
+				throw new InvalidOperationException();
+			}
+
+			if (duringChanging)
+				label.PropertyChanging += (_, e) => InstallAndThrow(e.PropertyName);
+			else
+				label.PropertyChanged += (_, e) => InstallAndThrow(e.PropertyName);
+
+			Assert.Throws<InvalidOperationException>(() => { controller.Window = propagated; });
+			Assert.Same(duringChanging ? original : propagated, label.Window);
+
+			controller.Window = next;
+			Assert.Same(next, label.Window);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void BoundWindowKeepsLoadedAndUnloadedNotifications(bool bindAfterAttach)
