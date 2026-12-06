@@ -358,7 +358,7 @@ namespace Microsoft.Maui.Controls
 		View _content;
 		TaskCompletionSource<bool> _scrollCompletionSource;
 		Rect _layoutAreaOverride;
-		IReadOnlyList<Element> ILayoutController.Children => LogicalChildrenInternal;
+		IReadOnlyList<Element> ILayoutController.Children => LiveLogicalChildrenInternal;
 
 		/// <summary>
 		/// Gets or sets the content of the scroll view.

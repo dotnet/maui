@@ -88,7 +88,7 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   branch whose workflow files differ from `main`, as every `net11` branch does. A base-fix PR may change `src/` or, for a dependency version conflict,
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
   branch to include the fix before commenting `/review autopilot` again.
-  When the base can't be built on the Linux runner (for example a missing iOS or Android workload), the round
+  When the base can't be built on the Linux runner (for example an iOS or Mac Catalyst target framework), the round
   can still prove a base break from source identity: the failing file and lines are identical at the merge base
   and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
   of the base branch shows the same diagnostic at the same location. If that evidence isn't available, the round
@@ -130,7 +130,18 @@ The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
 The thread reply names the model whose fix was kept, and any idea it adopted from another model.
 Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
 initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
-The runner has no .NET workloads, so the prompt gives a workload-free recipe for `SourceGen.UnitTests`: restore it
+Runner setup also provisions the Android workload into that SDK with the repository's own
+`src/DotNet/DotNet.csproj`, run from a separate worktree of the trusted base branch, never from PR code. Without it
+the bare SDK stops every Android target framework with NETSDK1147, which misleadingly names `wasm-tools`: the SDK's
+current band ships only the emscripten and mono toolchain manifests, so it can't find the Android one. The same
+step points `JAVA_HOME` at JDK 21 and builds the base's `Controls.Maps` for Android once, filling
+`GRADLE_USER_HOME` and `XamarinBuildDownloadDir` under `/tmp/gh-aw/autopilot` with the Gradle distribution, Maven
+artifacts and Google Play Services files that the agent firewall would otherwise block. Rounds can then compile
+Android target frameworks, including the Android device-test projects after building
+`Microsoft.Maui.BuildTasks.slnf`. Measured on `ubuntu-latest`, this adds about two and a half minutes and 3 GB of
+disk. iOS and Mac Catalyst workloads can't be installed on Linux, so those target frameworks still don't build,
+and no device or UI test runs here. The step is best effort: if it fails, rounds keep the plain SDK.
+For `SourceGen.UnitTests` the prompt gives a recipe that avoids platform target frameworks: restore it
 for the .NET TFM only, restore its netstandard2.0 generators separately, then run `dotnet test --no-restore`.
 Restore CodeFixes only if its project exists in the candidate checkout. Enable metadata updates for Hot Reload
 tests. Pass the private restore cache as `NuGetPackageRoot` to the test and reference diagnostic so MSBuild
@@ -164,6 +175,14 @@ How the fixes are published:
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
   commits on the PR head, and the `publish_direct` job pushes the commits to the contributor's branch with
   `AUTOPILOT_PUSH_TOKEN`. gh-aw can't push to contributor forks itself.
+- **Findings without an inline anchor:** the expert review lists them in its body (under "findings without an
+  inline anchor") instead of only in run artifacts. The fix round reads the latest review body and fixes them too.
+- **Behind the base:** before an expert review, a test run, or a round fixing failing tests (results from an
+  older base say little about the PR), a PR branch that is behind its base (and has no
+  conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
+  `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
+  twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
+  maintainers can modify them.
 - **Merge conflicts:** the round merges the base into the PR branch, the agent resolves the conflicts under `src/`
   (`PublicAPI.Unshipped.txt` entries are combined automatically), and `publish_direct` pushes the merge commit to the PR,
   same-repository or fork. A merge brings in the base's workflow changes, which `GITHUB_TOKEN` can't push.
@@ -177,7 +196,8 @@ How the fixes are published:
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the
 `public_repo` and `workflow` scopes (fine-grained tokens can't write to other users' forks). Pushes made with it
-show that maintainer as the pusher. Only `pre_activation` (to know whether it exists), `publish_direct` and the
+show that maintainer as the pusher. Only `pre_activation` (to know whether it exists, and to update a branch that
+is behind its base), `publish_direct` and the
 `safe_outputs` branch write of a follow-up or base-fix PR (after gh-aw's allowed-files and protected-files checks) use
 it; the PR is still opened with `GITHUB_TOKEN`, and the agent job never sees the token. Before pushing, `publish_direct` requires that threat detection reviewed the change the
 agent authored and passed, and that this change only touches `src/` and no protected files: plain commits on the PR
