@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -163,7 +164,8 @@ static partial class ITypeSymbolExtensions
 		var owner = fieldSymbol.ContainingType;
 		var propertyName = fieldSymbol.Name.Substring(0, fieldSymbol.Name.Length - 8);
 		var property = owner.GetAllProperties(propertyName, context).OfType<IPropertySymbol>().FirstOrDefault();
-		var getter = property?.GetMethod ?? FindAttachedGetter();
+		var getter = property?.GetMethod ?? FindAttachedGetter(owner,
+			owner.GetAllMembers($"Get{propertyName}", context), context.SourceProductionContext.CancellationToken, publicOnly: true);
 		if (getter == null)
 			return null;
 		// throw new BuildException(BuildExceptionCode.BPName, iXmlLineInfo, null, bpName, bpRef.DeclaringType);
@@ -179,26 +181,28 @@ static partial class ITypeSymbolExtensions
 
 		var typeConverter = attributes.FirstOrDefault(ad => ad.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
 		return (getter.ReturnType, typeConverter);
+	}
 
-		IMethodSymbol? FindAttachedGetter()
+	internal static IMethodSymbol? FindAttachedGetter(
+		INamedTypeSymbol fieldOwner, IEnumerable<ISymbol> members, CancellationToken cancellationToken, bool publicOnly)
+	{
+		IMethodSymbol? fallback = null;
+		foreach (var member in members)
 		{
-			IMethodSymbol? fallback = null;
-			foreach (var method in owner.GetAllMethods($"Get{propertyName}", context))
-			{
-				if (!method.IsStatic || !method.IsPublic() || method.Parameters.Length != 1)
-					continue;
+			if (member is not IMethodSymbol { IsStatic: true, Parameters.Length: 1 } method
+				|| (publicOnly && !method.IsPublic()))
+				continue;
 
-				// Prefer a contracted getter only for its own host. Otherwise keep the legacy ordering.
-				if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, owner))
-					return fallback ?? method;
-				if (GeneratedBindablePropertyDeclarations.IsStub(method, context.SourceProductionContext.CancellationToken))
-					return method;
+			// Only a public stub on the field's owner can override the caller's existing getter order.
+			if (SymbolEqualityComparer.Default.Equals(method.ContainingType, fieldOwner)
+				&& method.IsPublic()
+				&& GeneratedBindablePropertyDeclarations.IsStub(method, cancellationToken))
+				return method;
 
-				fallback ??= method;
-			}
-
-			return fallback;
+			fallback ??= method;
 		}
+
+		return fallback;
 	}
 
 	public static bool IsValueProvider(this ITypeSymbol variableType, SourceGenContext context,

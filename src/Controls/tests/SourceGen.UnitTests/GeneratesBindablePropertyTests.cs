@@ -9,6 +9,7 @@ using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDri
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
+[Collection("XamlHotReloadTests")]
 public class GeneratesBindablePropertyTests : SourceGenXamlInitializeComponentTestBase
 {
 	const string MarkerAndLibraryAttributes =
@@ -1205,6 +1206,48 @@ namespace Test
 		}, xamlFile);
 
 		AssertStubsAreUnchanged(second);
+	}
+
+	[Theory]
+	[InlineData("Emphasis")]
+	[InlineData("DerivedEmphasis")]
+	public void EditingAttachedProperty_PrefersContractedGetterOverHandwrittenOverload(string qualifier)
+	{
+		const string path = "ContractedAttachedProperty.xaml";
+		var original = new AdditionalXamlFile(path, Page($"<Label local:{qualifier}.Level=\"3\" />"), EnableIncrementalHotReload: true);
+		var edited = new AdditionalXamlFile(path, Page($"<Label local:{qualifier}.Level=\"4\" />"), EnableIncrementalHotReload: true);
+		var hosts = HostsWith("""
+	[Acme.Attached<int>("Level")]
+	public partial class Emphasis
+	{
+		public static bool GetLevel(string key) => false;
+	}
+
+	public sealed class DerivedEmphasis : Emphasis
+	{
+		public static bool GetLevel(object key) => false;
+	}
+""");
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{hosts}", path: "UserCode.cs"));
+
+		XamlHotReloadState.Reset();
+		try
+		{
+			var (first, second) = RunGeneratorWithChanges<XamlGenerator>(compilation,
+				(driver, currentCompilation) => (driver.ReplaceAdditionalText(original.Text, edited.Text), currentCompilation), original);
+
+			Assert.Empty(first.Diagnostics);
+			var initializeComponent = Assert.Single(first.Results.Single().GeneratedSources, source => source.HintName.EndsWith($"{path}.xsg.cs", StringComparison.Ordinal));
+			Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", initializeComponent.SourceText.ToString(), StringComparison.Ordinal);
+
+			Assert.Empty(second.Diagnostics);
+			var updateComponent = Assert.Single(second.Results.Single().GeneratedSources, source => source.HintName.EndsWith($"{path}.uc.xsg.cs", StringComparison.Ordinal));
+			Assert.Contains($"SetValue(global::Test.{qualifier}.LevelProperty, 4);", updateComponent.SourceText.ToString(), StringComparison.Ordinal);
+		}
+		finally
+		{
+			XamlHotReloadState.Reset();
+		}
 	}
 
 	[Fact]
