@@ -879,6 +879,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new Page[] { modal, sheet }, window.Navigation.ModalStack);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredPlatformDismissalPreservesSurvivingModalNavigationStack(bool replaceDetails)
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync("ModalNavigationTestPage/ContentPage");
+			var modal = Assert.IsType<ModalNavigationTestPage>(Assert.Single(window.Navigation.ModalStack));
+			var root = modal.RootPage;
+			var details = modal.CurrentPage;
+			Assert.Equal(2, modal.Navigation.NavigationStack.Count);
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.IsType<BottomSheetTestPage>(window.Navigation.ModalStack.Last());
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+
+			var expectedDetails = details;
+			try
+			{
+				if (replaceDetails)
+				{
+					Assert.Same(details, await modal.Navigation.PopAsync(false));
+					expectedDetails = new ContentPage();
+					Routing.SetRoute(expectedDetails, "ReplacementDetails");
+					await modal.Navigation.PushAsync(expectedDetails, false);
+				}
+
+				Assert.Equal(new Page[] { root, expectedDetails }, modal.Navigation.NavigationStack);
+				Assert.Same(sheet, window.Navigation.ModalStack.Last());
+			}
+			finally
+			{
+				deferral.Complete();
+			}
+
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(new Page[] { root, expectedDetails }, modal.Navigation.NavigationStack);
+			Assert.Equal(replaceDetails ? new Page[] { modal, sheet } : new Page[] { modal }, window.Navigation.ModalStack);
+			if (replaceDetails)
+				Assert.Equal("ReplacementDetails", Routing.GetRoute(modal.CurrentPage));
+			else
+				shell.AssertCurrentStateEquals("//NewRoute/Section/Content/ModalNavigationTestPage/ContentPage");
+		}
+
 		[Fact]
 		public async Task DeferredPlatformDismissalOfAModalAlreadyPoppedDoesNothing()
 		{
