@@ -355,8 +355,8 @@ namespace Microsoft.Maui.DeviceTests
 					toolbar.FindViewWithTag(searchTag) is not null &&
 					toolbar.Menu.Size() == 1);
 				var defaultNavigationDescription = toolbar.NavigationContentDescription;
-				using var searchButton = toolbar.FindViewWithTag(searchTag);
-				using var overflowItem = toolbar.Menu.GetItem(0);
+				var searchButton = toolbar.FindViewWithTag(searchTag);
+				var overflowItem = toolbar.Menu.GetItem(0);
 
 				SemanticProperties.SetDescription(flyoutIcon, "Drawer description");
 				SemanticProperties.SetHint(queryIcon, "Search hint");
