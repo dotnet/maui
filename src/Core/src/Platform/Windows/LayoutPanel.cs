@@ -1,4 +1,6 @@
 #nullable enable
+using System;
+using Microsoft.Maui.Primitives;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -37,11 +39,14 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// Border shape clipping is applied to ContentPanel's stationary clip host.
-			// This rectangular clip only represents the Layout's own IsClippedToBounds setting.
-			if (ClipsToBounds)
+			// This rectangular clip handles explicit clipping and constrained stack overflow.
+			WRect? clipBounds = ClipsToBounds
+				? new WRect(0, 0, finalSize.Width, finalSize.Height)
+				: GetConstrainedStackClip(finalSize);
+			if (clipBounds is { } bounds)
 			{
 				_boundsClip ??= new RectangleGeometry();
-				_boundsClip.Rect = new WRect(0, 0, finalSize.Width, finalSize.Height);
+				_boundsClip.Rect = bounds;
 				Clip = _boundsClip;
 			}
 			else
@@ -50,6 +55,159 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return actual;
+		}
+
+		WRect? GetConstrainedStackClip(WSize finalSize)
+		{
+			// A custom stack or manager may arrange children differently.
+			if (CrossPlatformLayout is not IStackLayout stack || stack is not IStackLayoutOrientation orientation)
+			{
+				return null;
+			}
+
+			bool constrainWidth = Dimension.IsExplicitSet(stack.Width);
+			bool constrainHeight = Dimension.IsExplicitSet(stack.Height);
+			if (!constrainWidth && !constrainHeight)
+			{
+				return null;
+			}
+
+			if (orientation.IsHorizontal is not bool horizontal)
+			{
+				return null;
+			}
+
+			bool usesStandardSlots = orientation.UsesStandardSlots;
+			double spacing = stack.Spacing;
+			if (spacing < 0 && (horizontal ? constrainWidth : constrainHeight) &&
+				(!usesStandardSlots || StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height)))
+			{
+				if (horizontal)
+					constrainWidth = false;
+				else
+					constrainHeight = false;
+			}
+
+			if (!constrainWidth && !constrainHeight)
+			{
+				return null;
+			}
+
+			var padding = stack.Padding;
+			double left = Math.Min(0, padding.Left);
+			double top = Math.Min(0, padding.Top);
+			double right = finalSize.Width - Math.Min(0, padding.Right);
+			double bottom = finalSize.Height - Math.Min(0, padding.Bottom);
+			bool trackStackSlots = usesStandardSlots && (horizontal ? constrainWidth : constrainHeight);
+			double slotStart = horizontal ? padding.Left : padding.Top;
+			bool clipWidth = false, clipHeight = false;
+			double minX = 0, minY = 0, maxX = finalSize.Width, maxY = finalSize.Height;
+
+			for (int i = 0; i < stack.Count; i++)
+			{
+				var child = stack[i];
+				if (child.Visibility == Maui.Visibility.Collapsed)
+				{
+					continue;
+				}
+
+				if (child.Visibility == Maui.Visibility.Visible)
+				{
+					var frame = child.Frame;
+					var margin = child.Margin;
+					// Grid slots cannot be reconstructed from the child sizes. On their stacking
+					// axis check the trailing edge only, so an intentional leading offset is not clipped.
+					if (constrainWidth && !clipWidth)
+					{
+						double leftLimit = horizontal ? Math.Min(0, slotStart) : left;
+						clipWidth = ((!horizontal || usesStandardSlots) && frame.Left < leftLimit + Math.Min(0, margin.Left)) ||
+							frame.Right + Math.Min(0, margin.Right) > right;
+					}
+
+					if (constrainHeight && !clipHeight)
+					{
+						double topLimit = horizontal ? top : Math.Min(0, slotStart);
+						clipHeight = ((horizontal || usesStandardSlots) && frame.Top < topLimit + Math.Min(0, margin.Top)) ||
+							frame.Bottom + Math.Min(0, margin.Bottom) > bottom;
+					}
+
+					if (clipWidth && clipHeight)
+					{
+						return new WRect(0, 0, finalSize.Width, finalSize.Height);
+					}
+
+					// A clip on one axis must still contain overlap on the other axis.
+					if (!clipWidth)
+					{
+						minX = Math.Min(minX, frame.Left);
+						maxX = Math.Max(maxX, frame.Right);
+					}
+
+					if (!clipHeight)
+					{
+						minY = Math.Min(minY, frame.Top);
+						maxY = Math.Max(maxY, frame.Bottom);
+					}
+				}
+
+				if (trackStackSlots)
+				{
+					// Match each manager's cursor arithmetic at fractional positions.
+					if (horizontal)
+					{
+						slotStart += child.DesiredSize.Width;
+						slotStart += spacing;
+					}
+					else
+					{
+						slotStart += child.DesiredSize.Height + spacing;
+					}
+				}
+			}
+
+			if (clipWidth)
+			{
+				return new WRect(0, minY, finalSize.Width, maxY - minY);
+			}
+
+			if (clipHeight)
+			{
+				return new WRect(minX, 0, maxX - minX, finalSize.Height);
+			}
+
+			return null;
+		}
+
+		static bool StackContentFitsWithOverlap(IStackLayout stack, bool horizontal, double available)
+		{
+			var padding = stack.Padding;
+
+			// Positive trailing padding does not move any arranged child.
+			double extent = 0;
+			int count = 0;
+			for (int i = 0; i < stack.Count; i++)
+			{
+				var child = stack[i];
+				if (child.Visibility == Maui.Visibility.Collapsed)
+				{
+					continue;
+				}
+
+				var desired = child.DesiredSize;
+				extent += horizontal ? desired.Width : desired.Height;
+				count++;
+			}
+
+			if (count < 2)
+			{
+				return false;
+			}
+
+			extent += stack.Spacing * (count - 1);
+			extent += horizontal ? padding.Left + Math.Min(0, padding.Right) : padding.Top + Math.Min(0, padding.Bottom);
+			// Allow sub-pixel rounding noise from summing fractional margins and spacing.
+			const double extentTolerance = 1e-6;
+			return extent - available <= extentTolerance;
 		}
 
 		public void UpdateInputTransparent(bool inputTransparent, Brush? background)
