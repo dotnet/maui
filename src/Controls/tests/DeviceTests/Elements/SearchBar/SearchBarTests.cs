@@ -12,6 +12,37 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.SearchBar)]
 	public partial class SearchBarTests : ControlsHandlerTestBase
 	{
+#if ANDROID || IOS || MACCATALYST
+		sealed class BatchingSearchBar : SearchBar, IPropertyUpdateBatchingElement
+		{
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+		}
+
+		static void AssertPendingTextSurvivesMaxLengthBatch(BatchingSearchBar searchBar, bool repeatMaxLength,
+			Func<string> getNativeText, Action<string> setNativeText)
+		{
+			var initialText = searchBar.Text;
+			var newText = repeatMaxLength ? "abcdef" : "new";
+			Assert.Equal(initialText, getNativeText());
+
+			searchBar.BatchBegin();
+			searchBar.MaxLength = repeatMaxLength ? 10 : 3;
+			searchBar.Text = newText;
+			if (repeatMaxLength)
+				searchBar.MaxLength = 12;
+			Assert.Equal(initialText, getNativeText());
+			searchBar.BatchCommit();
+
+			Assert.Equal(newText, searchBar.Text);
+			Assert.Equal(newText, getNativeText());
+
+			setNativeText("ok");
+			Assert.Equal("ok", searchBar.Text);
+		}
+#endif
+
 		// TODO: remove these 2 tests and use SearchBarTextInputTests below
 
 		[Theory(DisplayName = "Text is Transformed Correctly at Initialization")]

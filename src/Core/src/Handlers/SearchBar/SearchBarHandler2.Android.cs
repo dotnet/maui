@@ -136,7 +136,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapMaxLength(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        handler.PlatformView?.EditText?.UpdateMaxLength(searchBar.MaxLength);
+        UpdateTextInputMaxLength(handler, handler.PlatformView?.EditText, searchBar);
     }
 
     public static void MapPlaceholder(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -151,6 +151,9 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapText(SearchBarHandler2 handler, ISearchBar searchBar)
     {
+        if (!TryApplyPendingTextInputMaxLength(handler, searchBar))
+            return;
+
         handler.PlatformView?.EditText?.UpdateText(searchBar);
         handler.PlatformView?.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(searchBar.Text));
     }
@@ -229,7 +232,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (VirtualView is null || sender is not EditText editText)
+        if (IsTextInputFeedbackSuppressed || VirtualView is null || sender is not EditText editText)
         {
             return;
         }

@@ -12,6 +12,8 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class SearchBarHandler : ViewHandler<ISearchBar, SearchView>
 	{
+		bool _suppressMaxLengthTextFeedback;
+
 		FocusChangeListener FocusListener { get; } = new FocusChangeListener();
 
 		static ColorStateList? DefaultPlaceholderTextColors { get; set; }
@@ -85,7 +87,8 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateText(searchBar);
+			if (TryApplyPendingTextInputMaxLength(handler, searchBar))
+				handler.PlatformView?.UpdateText(searchBar);
 		}
 
 		public static void MapPlaceholder(ISearchBarHandler handler, ISearchBar searchBar)
@@ -156,7 +159,22 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapMaxLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateMaxLength(searchBar, handler.QueryEditor);
+			if (handler is not SearchBarHandler searchBarHandler || !searchBarHandler.HasTextToMapAfterMaxLength)
+			{
+				handler.PlatformView?.UpdateMaxLength(searchBar, handler.QueryEditor);
+				return;
+			}
+
+			var previous = searchBarHandler._suppressMaxLengthTextFeedback;
+			searchBarHandler._suppressMaxLengthTextFeedback = true;
+			try
+			{
+				handler.PlatformView?.UpdateMaxLength(searchBar, handler.QueryEditor);
+			}
+			finally
+			{
+				searchBarHandler._suppressMaxLengthTextFeedback = previous;
+			}
 		}
 
 		public static void MapIsReadOnly(ISearchBarHandler handler, ISearchBar searchBar)
@@ -213,7 +231,8 @@ namespace Microsoft.Maui.Handlers
 
 		void OnQueryTextChange(object? sender, QueryTextChangeEventArgs e)
 		{
-			VirtualView.UpdateText(e.NewText);
+			if (!_suppressMaxLengthTextFeedback)
+				VirtualView.UpdateText(e.NewText);
 			e.Handled = true;
 			// Typing always repositions the cursor; schedule a deferred cursor/selection read.
 			OnQueryEditorSelectionChanged();

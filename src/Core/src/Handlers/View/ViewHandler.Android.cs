@@ -13,6 +13,10 @@ namespace Microsoft.Maui.Handlers
 		bool _suppressTextInputFeedback;
 		bool _applyingPendingMaxLengthBeforeText;
 
+		private protected bool IsTextInputFeedbackSuppressed => _suppressTextInputFeedback;
+		private protected bool HasTextToMapAfterMaxLength =>
+			_applyingPendingMaxLengthBeforeText || HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.Text));
+
 		internal static bool TryApplyPendingTextInputMaxLength(IElementHandler handler, ITextInput input)
 		{
 			if (handler is not ViewHandler viewHandler ||
@@ -40,8 +44,7 @@ namespace Microsoft.Maui.Handlers
 			if (editText is null)
 				return;
 
-			if (handler is not ViewHandler viewHandler ||
-				(!viewHandler._applyingPendingMaxLengthBeforeText && !viewHandler.HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.Text))))
+			if (handler is not ViewHandler viewHandler || !viewHandler.HasTextToMapAfterMaxLength)
 			{
 				editText.UpdateMaxLength(input.MaxLength);
 				return;

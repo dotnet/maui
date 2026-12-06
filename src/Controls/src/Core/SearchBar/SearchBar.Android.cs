@@ -10,13 +10,14 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(ISearchBarHandler handler, SearchBar searchBar)
 		{
-			Platform.SearchViewExtensions.UpdateText(handler.PlatformView, searchBar);
+			if (ViewHandler.TryApplyPendingTextInputMaxLength(handler, searchBar))
+				Platform.SearchViewExtensions.UpdateText(handler.PlatformView, searchBar);
 		}
 
 		// Material3 specific overload for SearchBarHandler2
 		public static void MapText(SearchBarHandler2 handler, SearchBar searchBar)
 		{
-			if (handler.PlatformView?.EditText is null)
+			if (!ViewHandler.TryApplyPendingTextInputMaxLength(handler, searchBar) || handler.PlatformView?.EditText is null)
 			{
 				return;
 			}

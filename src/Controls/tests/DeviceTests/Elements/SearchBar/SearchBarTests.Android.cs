@@ -12,6 +12,29 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task MaxLengthMappingPreservesPendingSearchBarText(bool material3, bool repeatMaxLength) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = repeatMaxLength
+					? new BatchingSearchBar { Text = "old", MaxLength = 3 }
+					: new BatchingSearchBar { Text = "original" };
+				if (material3)
+				{
+					var editText = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
+					AssertPendingTextSurvivesMaxLengthBatch(searchBar, repeatMaxLength, () => editText.Text, text => editText.Text = text);
+				}
+				else
+				{
+					var nativeSearchBar = GetPlatformControl(CreateHandler<SearchBarHandler>(searchBar));
+					AssertPendingTextSurvivesMaxLengthBatch(searchBar, repeatMaxLength, () => nativeSearchBar.Query, text => nativeSearchBar.SetQuery(text, false));
+				}
+			});
+
 		static SearchView GetPlatformControl(SearchBarHandler handler) =>
 			handler.PlatformView;
 

@@ -143,7 +143,24 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapMaxLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateMaxLength(searchBar);
+			if (handler is not SearchBarHandler searchBarHandler ||
+				!searchBarHandler.HasPendingPropertyUpdateDuringMapping(nameof(ISearchBar.Text)))
+			{
+				handler.PlatformView?.UpdateMaxLength(searchBar);
+				return;
+			}
+
+			var proxy = searchBarHandler._proxy;
+			var previous = proxy.SuppressMaxLengthTextFeedback;
+			proxy.SuppressMaxLengthTextFeedback = true;
+			try
+			{
+				handler.PlatformView?.UpdateMaxLength(searchBar);
+			}
+			finally
+			{
+				proxy.SuppressMaxLengthTextFeedback = previous;
+			}
 		}
 
 		public static void MapIsReadOnly(ISearchBarHandler handler, ISearchBar searchBar)
@@ -191,6 +208,8 @@ namespace Microsoft.Maui.Handlers
 
 		class MauiSearchBarProxy
 		{
+			internal bool SuppressMaxLengthTextFeedback { get; set; }
+
 			WeakReference<SearchBarHandler>? _handler;
 			WeakReference<ISearchBar>? _virtualView;
 
@@ -257,6 +276,9 @@ namespace Microsoft.Maui.Handlers
 
 			void OnTextPropertySet(object? sender, UISearchBarTextChangedEventArgs a)
 			{
+				if (SuppressMaxLengthTextFeedback)
+					return;
+
 				if (VirtualView is ISearchBar virtualView)
 				{
 					virtualView.UpdateText(a.SearchText);
@@ -282,6 +304,9 @@ namespace Microsoft.Maui.Handlers
 
 			void OnEditingChanged(object? sender, EventArgs e)
 			{
+				if (SuppressMaxLengthTextFeedback)
+					return;
+
 				if (Handler?.QueryEditor is UITextField textField && VirtualView is ISearchBar virtualView)
 				{
 					virtualView.UpdateText(textField.Text);

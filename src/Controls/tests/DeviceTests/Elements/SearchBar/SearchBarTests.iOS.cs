@@ -2,11 +2,21 @@
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using UIKit;
+using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Fact]
+		public Task MaxLengthMappingPreservesPendingSearchBarText() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar { Text = "original" };
+				var nativeSearchBar = GetPlatformControl(CreateHandler<SearchBarHandler>(searchBar));
+				AssertPendingTextSurvivesMaxLengthBatch(searchBar, false, () => nativeSearchBar.Text, text => nativeSearchBar.Text = text);
+			});
+
 		static MauiSearchBar GetPlatformControl(SearchBarHandler handler) =>
 			handler.PlatformView;
 
