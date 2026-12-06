@@ -24,7 +24,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler)> _groupSubscriptions = new();
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
+	readonly Dictionary<object, (GroupEntry First, int Count)> _groupEntries = new(ReferenceEqualityComparer.Instance);
 	bool _suppressNotifications;
+
+	internal sealed record GroupEntry(object Group, int Occurrence);
 
 	~GroupedItemTemplateCollection2() => CleanUp();
 
@@ -57,8 +60,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		}
 	}
 
-	ItemTemplateContext2 CreateItemContext(object item) =>
-		new(_itemTemplate, item, _container, mauiContext: _mauiContext);
+	ItemTemplateContext2 CreateItemContext(object item, GroupEntry group) =>
+		new(_itemTemplate, item, _container, mauiContext: _mauiContext) { GroupEntry = group };
 
 	ItemTemplateContext2? CreateHeaderContext(object group) =>
 		_groupHeaderTemplate is not null
@@ -132,11 +135,32 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	void RebuildFlatList()
 	{
 		Items.Clear();
+		_groupEntries.Clear();
+		Dictionary<object, int>? valueOccurrences = null;
 
 		foreach (var group in _itemsSource)
 		{
 			if (group is string || group is not IEnumerable itemsList)
 				continue;
+
+			GroupEntry groupEntry;
+			if (group.GetType().IsValueType)
+			{
+				valueOccurrences ??= new();
+				valueOccurrences.TryGetValue(group, out var occurrence);
+				valueOccurrences[group] = occurrence + 1;
+				groupEntry = new(group, occurrence);
+			}
+			else if (_groupEntries.TryGetValue(group, out var entry))
+			{
+				groupEntry = new(group, entry.Count);
+				_groupEntries[group] = (entry.First, entry.Count + 1);
+			}
+			else
+			{
+				groupEntry = new(group, 0);
+				_groupEntries.Add(group, (groupEntry, 1));
+			}
 
 			var header = CreateHeaderContext(group);
 			if (header is not null)
@@ -146,7 +170,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 
 			foreach (var item in itemsList)
 			{
-				Items.Add(CreateItemContext(item));
+				Items.Add(CreateItemContext(item, groupEntry));
 			}
 
 			var footer = CreateFooterContext(group);
@@ -228,6 +252,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 
 	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e)
 	{
+		if (!_groupEntries.TryGetValue(group, out var groupEntry))
+			return;
+
+		if (groupEntry.Count > 1)
+		{
+			ResetWithoutResubscribe();
+			return;
+		}
+
 		int flatIndex = GetFlatIndexForGroupItems(group);
 		if (flatIndex == -1)
 			return;
@@ -243,7 +276,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		switch (e.Action)
 		{
 			case NotifyCollectionChangedAction.Add:
-				HandleGroupItemsAdd(e, flatIndex, groupList);
+				HandleGroupItemsAdd(e, flatIndex, groupList, groupEntry.First);
 				break;
 
 			case NotifyCollectionChangedAction.Remove:
@@ -251,7 +284,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 				break;
 
 			case NotifyCollectionChangedAction.Replace:
-				HandleGroupItemsReplace(e, flatIndex);
+				HandleGroupItemsReplace(e, flatIndex, groupEntry.First);
 				break;
 
 			case NotifyCollectionChangedAction.Move:
@@ -264,7 +297,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		}
 	}
 
-	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, IList groupList)
+	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, IList groupList, GroupEntry group)
 	{
 		if (e.NewItems is null)
 			return;
@@ -281,7 +314,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		_suppressNotifications = true;
 		foreach (var item in e.NewItems)
 		{
-			var newItem = CreateItemContext(item);
+			var newItem = CreateItemContext(item, group);
 			newItems.Add(newItem);
 			Items.Insert(insertIndex++, newItem);
 		}
@@ -316,7 +349,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			NotifyCollectionChangedAction.Remove, removedItems, removeIndex));
 	}
 
-	void HandleGroupItemsReplace(NotifyCollectionChangedEventArgs e, int flatIndex)
+	void HandleGroupItemsReplace(NotifyCollectionChangedEventArgs e, int flatIndex, GroupEntry group)
 	{
 		if (e.NewItems is null || e.OldItems is null)
 			return;
@@ -338,7 +371,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			if (item is null)
 				continue;
 
-			var newItem = CreateItemContext(e.NewItems[i]!);
+			var newItem = CreateItemContext(item, group);
 			newItems.Add(newItem);
 			Items[replaceIndex + i] = newItem;
 		}

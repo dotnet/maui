@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -20,6 +21,252 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TemplatedGroupedItemTappedUsesDisplayedGroupAfterEarlierGroupGrows(bool groupTemplates)
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new List<string> { "A" };
+			var secondGroup = new List<string> { "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				GroupHeaderTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null,
+				GroupFooterTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				firstGroup.Add("X");
+				var row = groupTemplates ? 4 : 1;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", Assert.IsType<ItemTemplateContext2>(rows[row]).Item);
+				handler.ReportItemTapped(row);
+				if (groupTemplates)
+					handler.ReportItemTapped(row + 1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(4, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task UntemplatedGroupedItemTappedReportsDisplayedGroupOccurrence(bool useValueTypeGroups, bool insertGroup)
+		{
+			SetupBuilderCollectionView2();
+			var repeatedGroup = new List<string> { "A" };
+			var referenceGroups = new List<List<string>> { repeatedGroup, repeatedGroup };
+			var valueGroups = new[] { new ArraySegment<string>(new[] { "A" }), new ArraySegment<string>(new[] { "B" }) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = useValueTypeGroups ? valueGroups : referenceGroups
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				if (insertGroup)
+					referenceGroups.Insert(0, new List<string> { "X" });
+
+				var item = useValueTypeGroups ? "B" : "A";
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(item, rows[1]);
+
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal(item, tap.Item);
+				Assert.Equal(insertGroup ? 5 : 3, tap.ItemIndex);
+				if (useValueTypeGroups)
+					Assert.Equal(valueGroups[1], Assert.IsType<ArraySegment<string>>(tap.Group));
+				else
+					Assert.Same(repeatedGroup, tap.Group);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, 4)]
+		[InlineData(true, false, 5)]
+		[InlineData(false, true, -1)]
+		public async Task UntemplatedGroupedItemTappedKeepsDisplayedRowsGroupAfterMutation(bool moveItem, bool removeItem, int expectedIndex)
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new ObservableCollection<string> { "A" };
+			var secondGroup = new ObservableCollection<string> { "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				firstGroup.Add("X");
+				if (moveItem)
+					secondGroup.Insert(0, "Y");
+				if (removeItem)
+				{
+					firstGroup.Add("B");
+					secondGroup.Clear();
+				}
+
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", rows[1]);
+
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(expectedIndex, tap.ItemIndex);
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupedItemTappedUsesIndexedPositionWithoutEnumeratingGroup()
+		{
+			SetupBuilderCollectionView2();
+			var group = new EnumerationTrackingList { 10, 20, 30 };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var enumerations = group.EnumerationCount;
+				handler.ReportItemTapped(2);
+				Assert.Equal(enumerations, group.EnumerationCount);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(30, tap.Item);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		sealed class EnumerationTrackingList : ArrayList
+		{
+			public int EnumerationCount { get; private set; }
+
+			public override IEnumerator GetEnumerator()
+			{
+				EnumerationCount++;
+				return base.GetEnumerator();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ItemTappedRestoresNativeActivationSetting(bool useItems2)
+		{
+			if (useItems2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+				IElementHandler handler = useItems2
+					? CreateHandler<NativeInvokedCollectionViewHandler>(collectionView)
+					: CreateHandler<NativeClickCollectionViewHandler>(collectionView);
+				var platformView = Assert.IsAssignableFrom<FrameworkElement>(handler.PlatformView);
+				var property = useItems2
+					? UI.Xaml.Controls.ItemsView.IsItemInvokedEnabledProperty
+					: UI.Xaml.Controls.ListViewBase.IsItemClickEnabledProperty;
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				var replacementBinding = new UI.Xaml.Data.Binding { Source = true };
+
+				try
+				{
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+					collectionView.SelectionMode = SelectionMode.Single;
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+					collectionView.ItemTapped += OnItemTapped;
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+
+					platformView.ClearValue(property);
+					var nativeDefault = platformView.GetValue(property);
+					collectionView.ItemTappedCommand = new Command(() => { });
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTappedCommand = null;
+					Assert.Equal(DependencyProperty.UnsetValue, platformView.ReadLocalValue(property));
+					Assert.Equal(nativeDefault, platformView.GetValue(property));
+
+					var nativeBinding = new UI.Xaml.Data.Binding { Source = false };
+					platformView.SetBinding(property, nativeBinding);
+					collectionView.ItemTapped += OnItemTapped;
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Same(nativeBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+					Assert.False(Assert.IsType<bool>(platformView.GetValue(property)));
+
+					collectionView.ItemTapped += OnItemTapped;
+					platformView.SetBinding(property, replacementBinding);
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Same(replacementBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+
+					collectionView.ItemTapped += OnItemTapped;
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+
+				Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+				Assert.Same(replacementBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+			});
+		}
+
+		sealed class NativeClickCollectionViewHandler : CollectionViewHandler
+		{
+			public NativeClickCollectionViewHandler() { }
+
+			protected override UI.Xaml.Controls.ListViewBase CreatePlatformView()
+			{
+				var platformView = base.CreatePlatformView();
+				platformView.IsItemClickEnabled = true;
+				return platformView;
+			}
+		}
+
+		sealed class NativeInvokedCollectionViewHandler : CollectionViewHandler2
+		{
+			public NativeInvokedCollectionViewHandler() { }
+
+			protected override UI.Xaml.Controls.ItemsView CreatePlatformView()
+			{
+				var platformView = base.CreatePlatformView();
+				platformView.IsItemInvokedEnabled = true;
+				return platformView;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
