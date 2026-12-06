@@ -1583,6 +1583,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CompatibilityRendererPopsToRootInPreloadedInactiveMoreTab()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var tabs = shell.Items[0];
+			var firstTab = tabs.Items[0];
+			var moreTab = tabs.Items[5];
+			var detail = new ContentPage();
+			await InvokeOnMainThreadAsync(() => moreTab.Navigation.PushAsync(detail, false));
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+				var section = Assert.IsAssignableFrom<ShellSectionRenderer>(tabBar.ViewControllers[5]);
+				var more = tabBar.MoreNavigationController;
+				var root = section.ViewControllers[0];
+				var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+				var moreControllers = more.ViewControllers;
+				Assert.Same(firstTab, tabs.CurrentItem);
+				Assert.True(section.IsInMoreTab);
+				Assert.DoesNotContain(root, moreControllers);
+				Assert.Equal(new[] { root, detailController }, section.ViewControllers);
+
+				await moreTab.Navigation.PopToRootAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Same(firstTab, tabs.CurrentItem);
+				Assert.Single(moreTab.Stack);
+				Assert.Same(root, Assert.Single(section.ViewControllers));
+				Assert.Equal(moreControllers, more.ViewControllers);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

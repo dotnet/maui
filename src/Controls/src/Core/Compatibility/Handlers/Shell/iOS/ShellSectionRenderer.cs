@@ -619,18 +619,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public override UIViewController[] PopToRootViewController(bool animated)
 		{
-			if (_ignorePopCall && IsInMoreTab && ParentViewController is UITabBarController tabBarController)
+			if (_ignorePopCall && MoreNavigationControllerForPopToRoot() is { } moreNavigationController)
 			{
-				var moreNavigationController = tabBarController.MoreNavigationController;
 				var rootViewController = _renderer.ViewController;
-				var popped = moreNavigationController.PopToViewController(rootViewController, animated);
 				var viewControllers = PendingMoreViewControllers(moreNavigationController);
 				var rootIndex = Array.IndexOf(viewControllers, rootViewController);
-				if (rootIndex >= 0)
-				{
-					SetPendingMoreViewControllers(moreNavigationController, viewControllers.Take(rootIndex + 1).ToArray());
-				}
-
+				var popped = moreNavigationController.PopToViewController(rootViewController, animated);
+				SetPendingMoreViewControllers(moreNavigationController, viewControllers.Take(rootIndex + 1).ToArray());
 				return popped;
 			}
 
@@ -639,7 +634,19 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				ProcessPopToRoot();
 			}
 
+			_pendingViewControllers = null;
 			return base.PopToRootViewController(animated);
+		}
+
+		UINavigationController MoreNavigationControllerForPopToRoot()
+		{
+			if (IsInMoreTab && ParentViewController is UITabBarController tabBarController &&
+				PendingMoreViewControllers(tabBarController.MoreNavigationController).Contains(_renderer.ViewController))
+			{
+				return tabBarController.MoreNavigationController;
+			}
+
+			return null;
 		}
 
 		async void ProcessPopToRoot()
@@ -674,11 +681,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_ignorePopCall = true;
 				_completionTasks[rootViewController] = task;
 				e.Task = task.Task;
-				if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
+				if (IsInMoreTab)
 				{
-					var moreNavigationController = tabBarController.MoreNavigationController;
+					var navigationController = MoreNavigationControllerForPopToRoot() ?? this;
 					var poppedViewControllers = PopToRootViewController(animated);
-					var transitionTask = WaitForNavigationTransitionAsync(moreNavigationController, animated, poppedViewControllers is { Length: > 0 });
+					var transitionTask = WaitForNavigationTransitionAsync(navigationController, animated, poppedViewControllers is { Length: > 0 });
 					if (await Task.WhenAny(transitionTask, task.Task) == transitionTask)
 					{
 						await transitionTask;
