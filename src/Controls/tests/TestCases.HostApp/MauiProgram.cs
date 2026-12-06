@@ -71,6 +71,10 @@ namespace Maui.Controls.Sample
 #if IOS
 				handlers.AddHandler(typeof(Issue30147CustomScrollView), typeof(Issue30147CustomScrollViewHandler));
 #endif
+#if IOS && !MACCATALYST
+				handlers.AddHandler(typeof(Issue41103Handler), typeof(Microsoft.Maui.Controls.Handlers.ShellHandler));
+				handlers.AddHandler(typeof(Issue41103HandlerContent), typeof(Microsoft.Maui.Controls.Handlers.ShellContentHandler));
+#endif
 #if IOS || MACCATALYST || ANDROID || WINDOWS
 				handlers.AddHandler(typeof(Issue34310NativeHostView), typeof(Issue34310NativeHostViewHandler));
 #endif

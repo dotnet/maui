@@ -5,13 +5,29 @@ using UITest.Core;
 
 namespace Microsoft.Maui.TestCases.Tests.Issues;
 
-public class Issue41103 : _IssuesUITest
+public class Issue41103 : Issue41103Tests
 {
 	public Issue41103(TestDevice testDevice) : base(testDevice)
 	{
 	}
 
 	public override string Issue => "[iOS] Shell absolute routes into tabs under More lose their navigation stack";
+}
+
+public class Issue41103Handler : Issue41103Tests
+{
+	public Issue41103Handler(TestDevice testDevice) : base(testDevice)
+	{
+	}
+
+	public override string Issue => "[iOS] Shell handler More tab route preserves its Back stack";
+}
+
+public abstract class Issue41103Tests : _IssuesUITest
+{
+	protected Issue41103Tests(TestDevice testDevice) : base(testDevice)
+	{
+	}
 
 	[TestCase("AbsoluteRouteToMoreTabButton")]
 	[TestCase("RelativeRouteToMoreTabButton")]
@@ -43,8 +59,9 @@ public class Issue41103 : _IssuesUITest
 
 	int GetCount(string automationId)
 	{
-		var text = App.WaitForElement(automationId).GetText();
-		var separator = text.LastIndexOf(':');
+		var text = App.WaitForElement(automationId).GetText()
+			?? throw new AssertionException($"No appearance count text for '{automationId}'.");
+		var separator = text.LastIndexOf(':', StringComparison.Ordinal);
 		var countText = separator >= 0 ? text[(separator + 1)..].Trim() : text;
 		Assert.That(int.TryParse(countText, out var count), Is.True, $"Expected a numeric count in '{text}'.");
 		return count;

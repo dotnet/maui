@@ -1,25 +1,50 @@
 namespace Maui.Controls.Sample.Issues;
 
 [Issue(IssueTracker.Github, 41103, "[iOS] Shell absolute routes into tabs under More lose their navigation stack", PlatformAffected.iOS)]
-public class Issue41103 : TestShell
+public class Issue41103 : Issue41103Shell
+{
+	public Issue41103() : base(false) { }
+}
+
+#if IOS && !MACCATALYST
+[Issue(IssueTracker.Github, 41103, "[iOS] Shell handler More tab route preserves its Back stack", PlatformAffected.iOS, issueTestNumber: 2)]
+public class Issue41103Handler : Issue41103Shell
+{
+	public Issue41103Handler() : base(true) { }
+}
+
+sealed class Issue41103HandlerContent : ShellContent;
+#endif
+
+public abstract class Issue41103Shell : Shell
 {
 	const string DetailRoute = "issue41103-detail";
 	const string SubRoute = "issue41103-sub";
 	const string ThirdRoute = "issue41103-third";
 
-	protected override void Init()
+	protected Issue41103Shell(bool useShellHandler)
 	{
 		Routing.RegisterRoute(DetailRoute, typeof(Issue41103DetailPage));
 		Routing.RegisterRoute(SubRoute, typeof(Issue41103SubPage));
 		Routing.RegisterRoute(ThirdRoute, typeof(Issue41103ThirdPage));
 
-		AddBottomTab(new Issue41103HomePage(), "tab1");
-		AddBottomTab("tab2");
-		AddBottomTab("tab3");
-		AddBottomTab("tab4");
-		AddBottomTab("tab5");
-		AddBottomTab(new Issue41103Tab6Page(), "tab6");
-		AddBottomTab("tab7");
+		var tabs = new TabBar { Route = "issue41103-tabs" };
+		for (int i = 1; i <= 7; i++)
+		{
+			ShellContent content = new ShellContent();
+#if IOS && !MACCATALYST
+			if (useShellHandler)
+				content = new Issue41103HandlerContent();
+#endif
+			content.Content = i switch
+			{
+				1 => new Issue41103HomePage(),
+				6 => new Issue41103Tab6Page(),
+				_ => new ContentPage(),
+			};
+			tabs.Items.Add(new Tab { Route = $"tab{i}", Title = $"tab{i}", Items = { content } });
+		}
+		Items.Add(tabs);
 	}
 }
 
@@ -39,7 +64,7 @@ class Issue41103HomePage : ContentPage
 					Command = new Command(async () =>
 					{
 						Issue41103AppearanceState.Reset();
-						await Shell.Current.GoToAsync("//tab6/issue41103-detail/issue41103-sub/issue41103-third");
+						await Shell.Current.GoToAsync("//issue41103-tabs/tab6/issue41103-detail/issue41103-sub/issue41103-third");
 					}),
 				},
 				new Button
@@ -49,7 +74,7 @@ class Issue41103HomePage : ContentPage
 					Command = new Command(async () =>
 					{
 						Issue41103AppearanceState.Reset();
-						await Shell.Current.GoToAsync("//tab6");
+						await Shell.Current.GoToAsync("//issue41103-tabs/tab6");
 						await Shell.Current.GoToAsync("issue41103-detail/issue41103-sub/issue41103-third");
 					}),
 				},
