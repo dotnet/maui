@@ -15,6 +15,32 @@ namespace Microsoft.Maui.DeviceTests
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	public partial class EditorTests
 	{
+		[Theory]
+		[InlineData(false, 6)]
+		[InlineData(true, 2)]
+		public Task TextMappingKeepsFeedbackForUnqueuedEditorSelection(bool queueCursorPosition, int expectedCursorPosition)
+		{
+			var editor = new BatchingEditor { Text = "original" };
+			return AttachAndRun<EditorHandler>(editor, handler =>
+			{
+				editor.CursorPosition = 1;
+				editor.SelectionLength = 2;
+				Assert.Equal(1, GetPlatformCursorPosition(handler));
+				Assert.Equal(2, GetPlatformSelectionLength(handler));
+
+				editor.BatchBegin();
+				editor.Text = "abcdef";
+				if (queueCursorPosition)
+					editor.CursorPosition = 2;
+				editor.BatchCommit();
+
+				Assert.Equal(expectedCursorPosition, editor.CursorPosition);
+				Assert.Equal(expectedCursorPosition, GetPlatformCursorPosition(handler));
+				Assert.Equal(0, editor.SelectionLength);
+				Assert.Equal(0, GetPlatformSelectionLength(handler));
+			});
+		}
+
 		static MauiTextView GetPlatformControl(EditorHandler handler) =>
 			handler.PlatformView;
 

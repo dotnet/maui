@@ -67,6 +67,32 @@ namespace Microsoft.Maui.DeviceTests
 		static AppCompatEditText GetPlatformControl(EditorHandler handler) =>
 			handler.PlatformView;
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task TextMappingKeepsFeedbackForUnqueuedEditorSelection(bool material3, bool queueCursorPosition) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor { Text = "original" };
+				var nativeEditor = GetPlatformControl(editor, material3);
+				nativeEditor.SetSelection(1, 3);
+				Assert.Equal(1, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+
+				editor.BatchBegin();
+				editor.Text = "abcdef";
+				if (queueCursorPosition)
+					editor.CursorPosition = 2;
+				editor.BatchCommit();
+
+				Assert.Equal(queueCursorPosition ? 2 : 6, editor.CursorPosition);
+				Assert.Equal(editor.CursorPosition, nativeEditor.SelectionStart);
+				Assert.Equal(0, editor.SelectionLength);
+				Assert.Equal(nativeEditor.SelectionStart, nativeEditor.SelectionEnd);
+			});
+
 		static Task<string> GetPlatformText(EditorHandler handler)
 		{
 			return InvokeOnMainThreadAsync(() => GetPlatformControl(handler).Text);
