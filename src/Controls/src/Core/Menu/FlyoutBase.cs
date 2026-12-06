@@ -59,6 +59,12 @@ namespace Microsoft.Maui.Controls
 		/// Set the <c>MauiEnableMobileContextFlyouts</c> MSBuild property to <see langword="false"/> to turn off
 		/// context menus on iOS and Android and the text menu items on iOS, Mac Catalyst and Android.
 		/// </para>
+		/// <para>
+		/// If an Android view handles confirm keys itself, use
+		/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled", false)</c>
+		/// at app startup to disable MAUI's held-key tracking. Native long clicks, touch, pointer, accessibility and
+		/// text menu actions are unaffected.
+		/// </para>
 		/// </remarks>
 		public static void SetContextFlyout(BindableObject b, FlyoutBase value)
 		{

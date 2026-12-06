@@ -51,6 +51,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+		[Fact(DisplayName = "A compatibility renderer with a context flyout only packages its child views")]
+		public async Task CompatibilityRendererWithContextFlyoutIsCreated()
+		{
+			SetupBuilder(handlers =>
+			{
+				handlers.AddHandler<AutoPackageTarget, AutoPackageRenderer>();
+				handlers.AddHandler<VisualFlyout, LabelHandler>();
+			});
+			var child = new Label { Text = "Ordinary child" };
+			var flyout = new VisualFlyout();
+			var view = new AutoPackageTarget(flyout) { WidthRequest = 150, HeightRequest = 50 };
+			view.AddLogicalChild(child);
+			view.AddLogicalChild(flyout);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var renderer = Assert.IsType<AutoPackageRenderer>(CreateHandler(view));
+				Assert.NotNull(child.Handler);
+#if ANDROID
+				Assert.Equal(1, renderer.ChildCount);
+				Assert.Same(child.Handler.PlatformView, renderer.GetChildAt(0));
+#elif WINDOWS
+				Assert.Same(child.Handler.PlatformView, Assert.Single(renderer.CachedChildren));
+#else
+				Assert.Same(child.Handler.PlatformView, Assert.Single(renderer.Subviews));
+#endif
+			});
+		}
+
+		// A standard MenuFlyout isn't an IView and never reaches the renderer's conversion.
+		class VisualFlyout : Label, IFlyout
+		{
+		}
+
+		class AutoPackageTarget(VisualFlyout flyout) : View, IContextFlyoutElement
+		{
+			IFlyout IContextFlyoutElement.ContextFlyout => flyout;
+		}
+
+#if WINDOWS
+		class AutoPackageRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<AutoPackageTarget, Microsoft.UI.Xaml.FrameworkElement>
+#else
+		class AutoPackageRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<AutoPackageTarget>
+#endif
+		{
+#if ANDROID
+			public AutoPackageRenderer(global::Android.Content.Context context) : base(context)
+			{
+			}
+#endif
+		}
+#endif
+
 		const string MobileContextFlyoutsSwitch = "Microsoft.Maui.RuntimeFeature.AreMobileContextFlyoutsEnabled";
 
 		// Runs the action with context flyouts on iOS and Android turned off, like MauiEnableMobileContextFlyouts=false
