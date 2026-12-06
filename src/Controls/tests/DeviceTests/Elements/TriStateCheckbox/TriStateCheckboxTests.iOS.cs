@@ -197,6 +197,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task CheckedAndMixedTransitionsSetNativeImageOnce() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new ImageCountingCheckBox();
+				var checkbox = new TriStateCheckbox { IsChecked = true, Color = Colors.Blue };
+				var handler = CreateFactoryHandler(checkbox, native);
+				try
+				{
+					var originalCount = native.ImagesSet;
+					checkbox.IsChecked = null;
+					Assert.Equal(originalCount + 1, native.ImagesSet);
+					Assert.Equal("mixed", native.AccessibilityValue);
+
+					checkbox.IsChecked = true;
+					Assert.Equal(originalCount + 2, native.ImagesSet);
+					Assert.Equal("1", native.AccessibilityValue);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		class ImageCountingCheckBox : MauiCheckBox
+		{
+			public int ImagesSet { get; private set; }
+
+			public override void SetImage(UIImage image, UIControlState forState)
+			{
+				ImagesSet++;
+				base.SetImage(image, forState);
+			}
+		}
+
+		[Fact]
 		public Task NativeAccessibilityDistinguishesMixedFromBothBooleanStates() =>
 			InvokeOnMainThreadAsync(() =>
 			{

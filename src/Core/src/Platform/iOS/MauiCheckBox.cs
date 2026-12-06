@@ -75,35 +75,24 @@ namespace Microsoft.Maui.Platform
 			_weakEventManager.HandleEvent(this, e, nameof(CheckedChanged));
 		}
 
-		// When true, the indeterminate (dash) glyph is displayed regardless of IsChecked.
-		internal bool IsIndeterminate
-		{
-			get => _isIndeterminate;
-			set
-			{
-				if (value == _isIndeterminate)
-				{
-					return;
-				}
-
-				_isIndeterminate = value;
-				UpdateDisplay();
-			}
-		}
-
 		internal float MinimumViewSize { get; set; }
 
 		public bool IsChecked
 		{
 			get => _isChecked;
-			set
-			{
-				if (value == _isChecked)
-					return;
+			set => SetCheckedState(value, _isIndeterminate);
+		}
 
-				_isChecked = value;
-				UpdateDisplay();
-			}
+		internal void SetTriState(bool? isChecked) => SetCheckedState(isChecked == true, isChecked is null);
+
+		void SetCheckedState(bool isChecked, bool isIndeterminate)
+		{
+			if (_isChecked == isChecked && _isIndeterminate == isIndeterminate)
+				return;
+
+			_isChecked = isChecked;
+			_isIndeterminate = isIndeterminate;
+			UpdateDisplay();
 		}
 
 		public bool IsEnabled
@@ -193,7 +182,7 @@ namespace Microsoft.Maui.Platform
 			// and I don't know how to make it not tint them gray
 			if (_managedTintColor is not null || (!Enabled && _tintColor is not null))
 			{
-				if (IsIndeterminate)
+				if (_isIndeterminate)
 				{
 					return IndeterminateDisabledAndTinted ??=
 						CreateCheckBox(CreateDashMark()).ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
@@ -211,7 +200,7 @@ namespace Microsoft.Maui.Platform
 			Checked ??= CreateCheckBox(CreateCheckMark()).ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
 			Unchecked ??= CreateCheckBox(null).ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
 
-			if (IsIndeterminate)
+			if (_isIndeterminate)
 			{
 				return Indeterminate ??= CreateCheckBox(CreateDashMark(), UIColor.White)
 					.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
@@ -392,7 +381,7 @@ namespace Microsoft.Maui.Platform
 
 		public override string? AccessibilityValue
 		{
-			get => IsIndeterminate ? "mixed" : (IsChecked) ? "1" : "0";
+			get => _isIndeterminate ? "mixed" : (IsChecked) ? "1" : "0";
 			set { }
 		}
 

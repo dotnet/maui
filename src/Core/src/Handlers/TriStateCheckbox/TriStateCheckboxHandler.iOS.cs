@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			platformView.ToggleRequested -= OnToggleRequested;
 			platformView.UsesManagedToggle = false;
-			platformView.IsIndeterminate = false;
+			platformView.SetTriState(platformView.IsChecked);
 			platformView.SetManagedCheckBoxTint(null);
 			base.DisconnectHandler(platformView);
 		}
@@ -37,8 +37,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				return;
 			}
-			platformView.IsChecked = checkbox.IsChecked == true;
-			platformView.IsIndeterminate = checkbox.IsChecked is null;
+			platformView.SetTriState(checkbox.IsChecked);
 		}
 
 		public static partial void MapForeground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
