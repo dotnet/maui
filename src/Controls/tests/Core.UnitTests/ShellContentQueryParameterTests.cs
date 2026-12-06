@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
 {
-	public partial class ShellContentQueryParameterTests : ShellTestBase
+	public class ShellContentQueryParameterTests : ShellTestBase
 	{
 		[Fact]
 		public void StaticSelectionDeliversDistinctParametersToSharedPageTemplate()
@@ -97,32 +97,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal("first", page.Value);
 			Assert.Equal("second", page.LastQuery["other"]);
-		}
-
-		[Fact]
-		public void ExplicitQueryAttributableDoesNotGetGeneratedPropertySetters()
-		{
-			var content = CreateQueryStringContent("value=manual", () => new ExplicitQueryAttributablePage());
-			CreateShell(content);
-
-			var page = GetPage<ExplicitQueryAttributablePage>(content);
-
-			Assert.Equal("manual", page.ReceivedValue);
-			Assert.True(page.ApplyQueryPropertiesCalled);
-			Assert.Null(page.Value);
-		}
-
-		[Fact]
-		public void InheritedExplicitQueryAttributableDoesNotGetGeneratedPropertySetters()
-		{
-			var content = CreateQueryStringContent("value=manual", () => new InheritedExplicitQueryAttributablePage());
-			CreateShell(content);
-
-			var page = GetPage<InheritedExplicitQueryAttributablePage>(content);
-
-			Assert.Equal("manual", page.ReceivedValue);
-			Assert.True(page.ApplyQueryPropertiesCalled);
-			Assert.Null(page.Value);
 		}
 
 		[Fact]
@@ -1116,63 +1090,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-#pragma warning disable MAUI1201 // Exercise the intentionally handwritten implementation.
 		[QueryProperty(nameof(Value), "value")]
-		sealed partial class ExplicitQueryAttributablePage : ContentPage, IQueryAttributable
-		{
-			public string Value { get; set; }
-			public string ReceivedValue { get; private set; }
-			public bool ApplyQueryPropertiesCalled { get; private set; }
-
-			void IQueryAttributable.ApplyQueryAttributes(IDictionary<string, object> query) =>
-				ReceivedValue = (string)query["value"];
-
-			void IQueryAttributable.ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) =>
-				ApplyQueryPropertiesCalled = true;
-		}
-#pragma warning restore MAUI1201
-
-		class ExplicitQueryAttributableBasePage : ContentPage, IQueryAttributable
-		{
-			public string Value { get; set; }
-			public string ReceivedValue { get; private set; }
-			public bool ApplyQueryPropertiesCalled { get; private set; }
-
-			void IQueryAttributable.ApplyQueryAttributes(IDictionary<string, object> query) =>
-				ReceivedValue = (string)query["value"];
-
-			void IQueryAttributable.ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) =>
-				ApplyQueryPropertiesCalled = true;
-		}
-
-#pragma warning disable MAUI1201 // Exercise the intentionally handwritten implementation.
-		[QueryProperty(nameof(Value), "value")]
-		sealed partial class InheritedExplicitQueryAttributablePage : ExplicitQueryAttributableBasePage
-		{
-		}
-#pragma warning restore MAUI1201
-
-		[QueryProperty(nameof(Value), "value")]
-		sealed partial class QueryPropertyPage : ContentPage
+		sealed class QueryPropertyPage : ContentPage
 		{
 			public string Value { get; set; }
 		}
 
 		[QueryProperty(nameof(Value), "value")]
-		sealed partial class NumericQueryPropertyPage : ContentPage
+		sealed class NumericQueryPropertyPage : ContentPage
 		{
 			public double Value { get; set; }
 		}
 
 		[QueryProperty(nameof(Value), "value")]
-		sealed partial class IntegerQueryPropertyPage : ContentPage
+		sealed class IntegerQueryPropertyPage : ContentPage
 		{
 			public int Value { get; set; }
 		}
 
 		[QueryProperty(nameof(First), "first")]
 		[QueryProperty(nameof(Second), "second")]
-		sealed partial class TwoQueryPropertyPage : ContentPage
+		sealed class TwoQueryPropertyPage : ContentPage
 		{
 			public string First { get; set; }
 			public string Second { get; set; }
