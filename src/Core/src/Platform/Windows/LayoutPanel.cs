@@ -40,10 +40,13 @@ namespace Microsoft.Maui.Platform
 
 			// Border shape clipping is applied to ContentPanel's stationary clip host.
 			// This rectangular clip handles explicit clipping and constrained stack overflow.
-			if (ClipsToBounds || HasConstrainedStackOverflow(finalSize))
+			WRect? clipBounds = ClipsToBounds
+				? new WRect(0, 0, finalSize.Width, finalSize.Height)
+				: GetConstrainedStackClip(finalSize);
+			if (clipBounds is { } bounds)
 			{
 				_boundsClip ??= new RectangleGeometry();
-				_boundsClip.Rect = new WRect(0, 0, finalSize.Width, finalSize.Height);
+				_boundsClip.Rect = bounds;
 				Clip = _boundsClip;
 			}
 			else
@@ -54,24 +57,24 @@ namespace Microsoft.Maui.Platform
 			return actual;
 		}
 
-		bool HasConstrainedStackOverflow(WSize finalSize)
+		WRect? GetConstrainedStackClip(WSize finalSize)
 		{
 			// A custom stack or manager may arrange children differently.
 			if (CrossPlatformLayout is not IStackLayout stack || stack is not IStackLayoutOrientation orientation)
 			{
-				return false;
+				return null;
 			}
 
 			bool constrainWidth = Dimension.IsExplicitSet(stack.Width);
 			bool constrainHeight = Dimension.IsExplicitSet(stack.Height);
 			if (!constrainWidth && !constrainHeight)
 			{
-				return false;
+				return null;
 			}
 
 			if (orientation.IsHorizontal is not bool horizontal)
 			{
-				return false;
+				return null;
 			}
 
 			bool usesStandardSlots = orientation.UsesStandardSlots;
@@ -87,7 +90,7 @@ namespace Microsoft.Maui.Platform
 
 			if (!constrainWidth && !constrainHeight)
 			{
-				return false;
+				return null;
 			}
 
 			var padding = stack.Padding;
@@ -97,6 +100,8 @@ namespace Microsoft.Maui.Platform
 			double bottom = finalSize.Height - Math.Min(0, padding.Bottom);
 			bool trackStackSlots = usesStandardSlots && (horizontal ? constrainWidth : constrainHeight);
 			double slotStart = horizontal ? padding.Left : padding.Top;
+			bool clipWidth = false, clipHeight = false;
+			double minX = 0, minY = 0, maxX = finalSize.Width, maxY = finalSize.Height;
 
 			for (int i = 0; i < stack.Count; i++)
 			{
@@ -112,14 +117,36 @@ namespace Microsoft.Maui.Platform
 					var margin = child.Margin;
 					// Grid slots cannot be reconstructed from the child sizes. On their stacking
 					// axis check the trailing edge only, so an intentional leading offset is not clipped.
-					double leftLimit = horizontal ? Math.Min(0, slotStart) : left;
-					double topLimit = horizontal ? top : Math.Min(0, slotStart);
-					if ((constrainWidth && (((!horizontal || usesStandardSlots) && frame.Left < leftLimit + Math.Min(0, margin.Left)) ||
-							frame.Right + Math.Min(0, margin.Right) > right)) ||
-						(constrainHeight && (((horizontal || usesStandardSlots) && frame.Top < topLimit + Math.Min(0, margin.Top)) ||
-							frame.Bottom + Math.Min(0, margin.Bottom) > bottom)))
+					if (constrainWidth && !clipWidth)
 					{
-						return true;
+						double leftLimit = horizontal ? Math.Min(0, slotStart) : left;
+						clipWidth = ((!horizontal || usesStandardSlots) && frame.Left < leftLimit + Math.Min(0, margin.Left)) ||
+							frame.Right + Math.Min(0, margin.Right) > right;
+					}
+
+					if (constrainHeight && !clipHeight)
+					{
+						double topLimit = horizontal ? top : Math.Min(0, slotStart);
+						clipHeight = ((horizontal || usesStandardSlots) && frame.Top < topLimit + Math.Min(0, margin.Top)) ||
+							frame.Bottom + Math.Min(0, margin.Bottom) > bottom;
+					}
+
+					if (clipWidth && clipHeight)
+					{
+						return new WRect(0, 0, finalSize.Width, finalSize.Height);
+					}
+
+					// A clip on one axis must still contain overlap on the other axis.
+					if (!clipWidth)
+					{
+						minX = Math.Min(minX, frame.Left);
+						maxX = Math.Max(maxX, frame.Right);
+					}
+
+					if (!clipHeight)
+					{
+						minY = Math.Min(minY, frame.Top);
+						maxY = Math.Max(maxY, frame.Bottom);
 					}
 				}
 
@@ -138,7 +165,17 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			return false;
+			if (clipWidth)
+			{
+				return new WRect(0, minY, finalSize.Width, maxY - minY);
+			}
+
+			if (clipHeight)
+			{
+				return new WRect(minX, 0, maxX - minX, finalSize.Height);
+			}
+
+			return null;
 		}
 
 		static bool StackContentFitsWithOverlap(IStackLayout stack, bool horizontal, double available)
