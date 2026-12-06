@@ -146,6 +146,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		FlyoutBehavior _flyoutBehavior;
 		bool _gestureActive;
 		bool _isOpen;
+		bool _focusIsOpen;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The flyout animation is stopped and cleared when replaced, when completed, and in Dispose.")]
 		UIViewPropertyAnimator _flyoutAnimation;
 		Brush _backdropBrush;
@@ -570,6 +571,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						_flyoutAnimation = null;
 
 						UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, null);
+						UpdateFlyoutFocus();
 					}
 				});
 
@@ -587,6 +589,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 
 				UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, null);
+				UpdateFlyoutFocus();
 			}
 
 			void UpdateTapoffView()
@@ -596,6 +599,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				else
 					RemoveTapoffView();
 			}
+		}
+
+		void UpdateFlyoutFocus()
+		{
+			// LayoutSidebar also runs on every layout pass, so only move focus when the open state changes.
+			if (_focusIsOpen == IsOpen)
+				return;
+
+			if (_flyoutBehavior != FlyoutBehavior.Flyout || ShellFlyoutFocus.Update(Flyout, Detail, IsOpen))
+				_focusIsOpen = IsOpen;
 		}
 
 		void RemoveTapoffView()
