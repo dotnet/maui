@@ -152,6 +152,31 @@ namespace Microsoft.Maui.DeviceTests
 				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
 			});
 		}
+
+		[Fact]
+		public async Task ReentrantHtmlSourceWinsOverObsoleteRedirect()
+		{
+			SetupBuilder();
+
+			using var target = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("obsolete"));
+			var redirectUrl = $"{target.Origin}/obsolete";
+			using var source = new LoopbackHttpServer(_ => LoopbackHttpResponse.Redirect(redirectUrl));
+			var replacementUrl = $"{source.Origin}/replacement";
+			var webView = CreateWebViewWithHeaders($"{source.Origin}/redirect");
+			webView.Navigating += (_, args) =>
+			{
+				if (args.Url == redirectUrl)
+					webView.Source = new HtmlWebViewSource { BaseUrl = replacementUrl, Html = "<html><body>replacement</body></html>" };
+			};
+			var loaded = WaitForNavigatedAsync(webView, replacementUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await loaded;
+				await AssertPageTextAsync(webView, "replacement");
+				Assert.Empty(target.RequestsFor("/obsolete"));
+			});
+		}
 #endif
 
 		[Fact(DisplayName = "UrlWebViewSource Headers authorize a header-gated page and are sent again on Reload")]

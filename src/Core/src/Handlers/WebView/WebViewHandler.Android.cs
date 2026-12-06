@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Handlers
 		bool _firstRun = true;
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
 
+		internal int SourceVersion { get; private set; }
+
 		internal WebNavigationEvent _eventState;
 
 		protected internal string? UrlCanceled { get; set; }
@@ -149,6 +151,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapSource(IWebViewHandler handler, IWebView webView)
 		{
+			if (handler is WebViewHandler webViewHandler)
+				++webViewHandler.SourceVersion;
+
 			ProcessSourceWhenReady(handler, webView);
 		}
 

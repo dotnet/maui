@@ -20,11 +20,21 @@ namespace Microsoft.Maui.Platform
 		public override bool ShouldOverrideUrlLoading(WebView? view, IWebResourceRequest? request)
 		{
 			var url = request?.Url?.ToString();
-			if (NavigatingCanceled(url))
+			if (!_handler.TryGetTarget(out var handler) || handler is null)
 				return true;
 
-			if (view is null || request is null || !request.IsForMainFrame || !_handler.TryGetTarget(out var handler))
+			IElementHandler elementHandler = handler;
+			var virtualView = elementHandler.VirtualView;
+			var sourceVersion = handler.SourceVersion;
+			if (handler.NavigatingCanceled(url))
+				return true;
+
+			if (view is null || request is null || !request.IsForMainFrame)
 				return false;
+
+			if (!ReferenceEquals(elementHandler.PlatformView, view) || !ReferenceEquals(elementHandler.VirtualView, virtualView) ||
+				sourceVersion != handler.SourceVersion)
+				return true;
 
 			// IsRedirect needs Android 7 (API 24). Before that, a redirect looks like a link and is not checked.
 			var isRedirect = OperatingSystem.IsAndroidVersionAtLeast(24) && request.IsRedirect;
