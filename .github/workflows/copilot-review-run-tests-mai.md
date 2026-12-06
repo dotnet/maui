@@ -98,7 +98,7 @@ jobs:
   # proposal and then exit non-zero; only hand over without one when nothing was dispatched.
   run-tests-fallback:
     needs: [pre_activation, activation, agent, run_selected_ui_tests]
-    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && needs.agent.result == 'failure' && needs.run_selected_ui_tests.result != 'success' }}
+    if: ${{ !cancelled() && needs.pre_activation.outputs.context_ready == 'true' && (needs.agent.result == 'failure' || needs.agent.result == 'success') && needs.run_selected_ui_tests.result != 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

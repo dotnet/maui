@@ -10,7 +10,6 @@ using Microsoft.Maui.Graphics.Converters;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="TypeConverter"/> that converts strings, colors, and paints to <see cref="Brush"/> objects.</summary>
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.BrushTypeConverter")]
 	public class BrushTypeConverter : TypeConverter
 	{
 		/// <summary>The CSS function name for linear gradients.</summary>

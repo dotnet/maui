@@ -10,7 +10,6 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
-using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
 using AViewCompat = AndroidX.Core.View.ViewCompat;
 
@@ -401,9 +400,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchor?.AdapterReplaced();
 		}
 
+		// Whether a long press on the view (an item or one of its children) starts dragging the item
+		bool CanStartReorderAt(AView pressed)
+		{
+			if (_itemTouchHelperCallback is null)
+				return false;
+
+			var itemView = pressed;
+			while (itemView is not null && itemView.Parent != this)
+				itemView = itemView.Parent as AView;
+
+			return itemView is not null && GetChildViewHolder(itemView) is { } holder &&
+				_itemTouchHelperCallback.GetMovementFlags(this, holder) != 0;
+		}
+
 		public virtual void UpdateCanReorderItems()
 		{
 			var canReorderItems = (ItemsView as ReorderableItemsView)?.CanReorderItems == true;
+
+			// Reordering starts with a long press, which keeps priority over context flyouts on the items that can be
+			// dragged; headers and footers can't, so their context flyouts still open
+			ContextFlyoutManager.SetInterceptsLongPress(this, canReorderItems ? CanStartReorderAt : null);
 
 			if (canReorderItems)
 			{
@@ -903,7 +920,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchor?.LayoutStarting();
 			var jumps = _scrollHelper?.Jumps ?? 0;
 			base.OnLayout(changed, l, t, r, b);
-			ClipBounds = new ARect(0, 0, Width, Height);
+			PlatformInterop.SetClipBounds(this, 0, 0, Width, Height);
 			// After a direct (non-animated) scroll operation, we may need to make adjustments
 			// to align the target item; if an adjustment is pending, execute it here.
 			// (Deliberately checking the private member here rather than the property accessor; the accessor will

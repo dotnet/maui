@@ -119,7 +119,8 @@ namespace Microsoft.Maui
 		internal static void ModifyMappingForControls<TVirtualView, TViewHandler>(
 			this IPropertyMapper<IElement, IElementHandler> propertyMapper,
 			string key,
-			Action<TViewHandler, TVirtualView, Action<IElementHandler, IElement>?> method)
+			Action<TViewHandler, TVirtualView, Action<IElementHandler, IElement>?> method,
+			bool keepInheritedMappingLive = false)
 			where TVirtualView : IElement where TViewHandler : IElementHandler
 		{
 			ModifyFrameworkMapping(propertyMapper, key, previousMethod => (handler, view) =>
@@ -128,7 +129,7 @@ namespace Microsoft.Maui
 					method((TViewHandler)handler!, virtualView, previousMethod);
 				else
 					previousMethod?.Invoke(handler!, view);
-			});
+			}, keepInheritedMappingLive);
 		}
 
 		internal static void AppendToMappingForControls<TVirtualView, TViewHandler>(
@@ -289,11 +290,12 @@ namespace Microsoft.Maui
 		static void ModifyFrameworkMapping(
 			IPropertyMapper propertyMapper,
 			string key,
-			Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> modification)
+			Func<Action<IElementHandler, IElement>?, Action<IElementHandler, IElement>> modification,
+			bool keepInheritedMappingLive = false)
 		{
 			if (propertyMapper is PropertyMapper concreteMapper)
 			{
-				concreteMapper.ModifyFrameworkMapping(key, modification);
+				concreteMapper.ModifyFrameworkMapping(key, modification, keepInheritedMappingLive);
 				return;
 			}
 

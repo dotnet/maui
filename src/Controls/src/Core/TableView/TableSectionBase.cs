@@ -10,9 +10,9 @@ namespace Microsoft.Maui.Controls
 	public abstract class TableSectionBase : BindableObject
 	{
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
-		public static readonly BindableProperty TitleProperty = BindableProperty.Create(nameof(Title), typeof(string), typeof(TableSectionBase), null);
+		public static readonly BindableProperty TitleProperty = BindableProperty<string>.CreateCompatible(nameof(Title), typeof(TableSectionBase), null);
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
-		public static readonly BindableProperty TextColorProperty = BindableProperty.Create(nameof(TextColor), typeof(Color), typeof(TableSectionBase), null);
+		public static readonly BindableProperty TextColorProperty = BindableProperty<Color>.CreateCompatible(nameof(TextColor), typeof(TableSectionBase), null);
 
 		/// <summary>
 		/// Creates a new <see cref="TableSectionBase"/> with default values.
@@ -37,8 +37,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string>)TitleProperty, value); }
 		}
 
 		/// <summary>
@@ -46,8 +46,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextColorProperty); }
-			set { SetValue(TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextColorProperty, value); }
 		}
 	}
 }

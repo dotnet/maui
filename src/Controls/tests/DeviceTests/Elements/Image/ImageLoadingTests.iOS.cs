@@ -84,11 +84,16 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertColor(image, Colors.Red);
 
 				// Not decoded at 60x40 (it would stay blurry if the view grew), but not at its full size either.
-				var window = image.ToPlatform().Window;
+				var platformView = image.ToPlatform();
+				var window = platformView.Window;
 				var density = window.GetDisplayDensity();
-				var screen = window.WindowScene.Screen.Bounds.Size;
-				var screenPixels = Math.Ceiling(Math.Max(screen.Width, screen.Height) * density);
-				Assert.InRange(GetUIImage(image).CGImage.Width, (nint)Math.Ceiling(60 * density) + 2, (nint)screenPixels + 1);
+				var screenBounds = window.WindowScene?.Screen.Bounds ?? CGRect.Empty;
+				var screenSize = Math.Max(screenBounds.Width, screenBounds.Height);
+				// Allow for screen rotation and for a window or view that already exceeds the screen bounds.
+				var maxWidth = Math.Max(screenSize, Math.Max(window.Bounds.Width, platformView.Bounds.Width));
+				var maxHeight = Math.Max(screenSize, Math.Max(window.Bounds.Height, platformView.Bounds.Height));
+				var maxDecodedWidth = Math.Ceiling(Math.Min(maxWidth * density, maxHeight * density * width / height));
+				Assert.InRange(GetUIImage(image).CGImage.Width, (nint)Math.Ceiling(60 * density) + 2, (nint)maxDecodedWidth + 1);
 
 				// The image keeps its size in points.
 				Assert.Equal(width, GetUIImage(image).GetLayoutSize().Width, 1);

@@ -32,26 +32,26 @@ namespace Microsoft.Maui.Controls
 		IReadOnlyList<IVisualTreeElement> IVisualTreeElement.GetVisualChildren() => _visualChildren;
 
 		/// <summary>Bindable property for <see cref="IsPullToRefreshEnabled"/>.</summary>
-		public static readonly BindableProperty IsPullToRefreshEnabledProperty = BindableProperty.Create(nameof(IsPullToRefreshEnabled), typeof(bool), typeof(ListView), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty IsPullToRefreshEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsPullToRefreshEnabled), typeof(ListView), false);
 
 		/// <summary>Bindable property for <see cref="IsRefreshing"/>.</summary>
-		public static readonly BindableProperty IsRefreshingProperty = BindableProperty.Create(nameof(IsRefreshing), typeof(bool), typeof(ListView), BooleanBoxes.FalseBox, BindingMode.TwoWay);
+		public static readonly BindableProperty IsRefreshingProperty = BindableProperty<bool>.CreateCompatible(nameof(IsRefreshing), typeof(ListView), false, BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="RefreshCommand"/>.</summary>
-		public static readonly BindableProperty RefreshCommandProperty = BindableProperty.Create(nameof(RefreshCommand), typeof(ICommand), typeof(ListView), null, propertyChanged: OnRefreshCommandChanged);
+		public static readonly BindableProperty RefreshCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(RefreshCommand), typeof(ListView), null, propertyChanged: OnRefreshCommandChanged);
 
 		/// <summary>Bindable property for <see cref="Header"/>.</summary>
 		public static readonly BindableProperty HeaderProperty = BindableProperty.Create(nameof(Header), typeof(object), typeof(ListView), null, propertyChanged: OnHeaderChanged);
 
 		/// <summary>Bindable property for <see cref="HeaderTemplate"/>.</summary>
-		public static readonly BindableProperty HeaderTemplateProperty = BindableProperty.Create(nameof(HeaderTemplate), typeof(DataTemplate), typeof(ListView), null, propertyChanged: OnHeaderTemplateChanged,
+		public static readonly BindableProperty HeaderTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible(nameof(HeaderTemplate), typeof(ListView), null, propertyChanged: OnHeaderTemplateChanged,
 			validateValue: ValidateHeaderFooterTemplate);
 
 		/// <summary>Bindable property for <see cref="Footer"/>.</summary>
 		public static readonly BindableProperty FooterProperty = BindableProperty.Create(nameof(Footer), typeof(object), typeof(ListView), null, propertyChanged: OnFooterChanged);
 
 		/// <summary>Bindable property for <see cref="FooterTemplate"/>.</summary>
-		public static readonly BindableProperty FooterTemplateProperty = BindableProperty.Create(nameof(FooterTemplate), typeof(DataTemplate), typeof(ListView), null, propertyChanged: OnFooterTemplateChanged,
+		public static readonly BindableProperty FooterTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible(nameof(FooterTemplate), typeof(ListView), null, propertyChanged: OnFooterTemplateChanged,
 			validateValue: ValidateHeaderFooterTemplate);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
@@ -59,35 +59,35 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: OnSelectedItemChanged);
 
 		/// <summary>Bindable property for <see cref="SelectionMode"/>.</summary>
-		public static readonly BindableProperty SelectionModeProperty = BindableProperty.Create(nameof(SelectionMode), typeof(ListViewSelectionMode), typeof(ListView), ListViewSelectionMode.Single);
+		public static readonly BindableProperty SelectionModeProperty = BindableProperty<ListViewSelectionMode>.CreateCompatible(nameof(SelectionMode), typeof(ListView), ListViewSelectionMode.Single);
 
 		/// <summary>Bindable property for <see cref="HasUnevenRows"/>.</summary>
-		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty.Create(nameof(HasUnevenRows), typeof(bool), typeof(ListView), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty<bool>.CreateCompatible(nameof(HasUnevenRows), typeof(ListView), false);
 
 		/// <summary>Bindable property for <see cref="RowHeight"/>.</summary>
-		public static readonly BindableProperty RowHeightProperty = BindableProperty.Create(nameof(RowHeight), typeof(int), typeof(ListView), -1);
+		public static readonly BindableProperty RowHeightProperty = BindableProperty<int>.CreateCompatible(nameof(RowHeight), typeof(ListView), -1);
 
 		/// <summary>Bindable property for <see cref="GroupHeaderTemplate"/>.</summary>
-		public static readonly BindableProperty GroupHeaderTemplateProperty = BindableProperty.Create(nameof(GroupHeaderTemplate), typeof(DataTemplate), typeof(ListView), null,
+		public static readonly BindableProperty GroupHeaderTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible(nameof(GroupHeaderTemplate), typeof(ListView), null,
 			propertyChanged: OnGroupHeaderTemplateChanged);
 
 		/// <summary>Bindable property for <see cref="IsGroupingEnabled"/>.</summary>
-		public static readonly BindableProperty IsGroupingEnabledProperty = BindableProperty.Create(nameof(IsGroupingEnabled), typeof(bool), typeof(ListView), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty IsGroupingEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsGroupingEnabled), typeof(ListView), false);
 
 		/// <summary>Bindable property for <see cref="SeparatorVisibility"/>.</summary>
-		public static readonly BindableProperty SeparatorVisibilityProperty = BindableProperty.Create(nameof(SeparatorVisibility), typeof(SeparatorVisibility), typeof(ListView), SeparatorVisibility.Default);
+		public static readonly BindableProperty SeparatorVisibilityProperty = BindableProperty<SeparatorVisibility>.CreateCompatible(nameof(SeparatorVisibility), typeof(ListView), SeparatorVisibility.Default);
 
 		/// <summary>Bindable property for <see cref="SeparatorColor"/>.</summary>
-		public static readonly BindableProperty SeparatorColorProperty = BindableProperty.Create(nameof(SeparatorColor), typeof(Color), typeof(ListView), null);
+		public static readonly BindableProperty SeparatorColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SeparatorColor), typeof(ListView), null);
 
 		/// <summary>Bindable property for <see cref="RefreshControlColor"/>.</summary>
-		public static readonly BindableProperty RefreshControlColorProperty = BindableProperty.Create(nameof(RefreshControlColor), typeof(Color), typeof(ListView), null);
+		public static readonly BindableProperty RefreshControlColorProperty = BindableProperty<Color>.CreateCompatible(nameof(RefreshControlColor), typeof(ListView), null);
 
 		/// <summary>Bindable property for <see cref="HorizontalScrollBarVisibility"/>.</summary>
-		public static readonly BindableProperty HorizontalScrollBarVisibilityProperty = BindableProperty.Create(nameof(HorizontalScrollBarVisibility), typeof(ScrollBarVisibility), typeof(ListView), ScrollBarVisibility.Default);
+		public static readonly BindableProperty HorizontalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(nameof(HorizontalScrollBarVisibility), typeof(ListView), ScrollBarVisibility.Default);
 
 		/// <summary>Bindable property for <see cref="VerticalScrollBarVisibility"/>.</summary>
-		public static readonly BindableProperty VerticalScrollBarVisibilityProperty = BindableProperty.Create(nameof(VerticalScrollBarVisibility), typeof(ScrollBarVisibility), typeof(ListView), ScrollBarVisibility.Default);
+		public static readonly BindableProperty VerticalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(nameof(VerticalScrollBarVisibility), typeof(ListView), ScrollBarVisibility.Default);
 
 		static readonly ToStringValueConverter _toStringValueConverter = new ToStringValueConverter();
 
@@ -145,8 +145,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a data template to use to format a data object for display at the bottom of the list view. This is a bindable property.</summary>
 		public DataTemplate FooterTemplate
 		{
-			get { return (DataTemplate)GetValue(FooterTemplateProperty); }
-			set { SetValue(FooterTemplateProperty, value); }
+			get { return GetValue((BindableProperty<DataTemplate>)FooterTemplateProperty); }
+			set { SetValue((BindableProperty<DataTemplate>)FooterTemplateProperty, value); }
 		}
 
 		protected override void OnBindingContextChanged()
@@ -190,8 +190,8 @@ namespace Microsoft.Maui.Controls
 		/// Empty groups will still display a group header.</remarks>
 		public DataTemplate GroupHeaderTemplate
 		{
-			get { return (DataTemplate)GetValue(GroupHeaderTemplateProperty); }
-			set { SetValue(GroupHeaderTemplateProperty, value); }
+			get { return GetValue((BindableProperty<DataTemplate>)GroupHeaderTemplateProperty); }
+			set { SetValue((BindableProperty<DataTemplate>)GroupHeaderTemplateProperty, value); }
 		}
 
 		/// <summary>Gets or sets a binding for the name to display in grouped jump lists.</summary>
@@ -216,8 +216,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a Boolean value that indicates whether this <see cref="Microsoft.Maui.Controls.ListView"/> element has uneven rows.</summary>
 		public bool HasUnevenRows
 		{
-			get { return (bool)GetValue(HasUnevenRowsProperty); }
-			set { SetValue(HasUnevenRowsProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)HasUnevenRowsProperty); }
+			set { SetValue((BindableProperty<bool>)HasUnevenRowsProperty, value); }
 		}
 
 		/// <summary>Gets or sets the string, binding, or view that will be displayed at the top of the list view. This is a bindable property.</summary>
@@ -230,43 +230,43 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a data template to use to format a data object for display at the top of the list view. This is a bindable property.</summary>
 		public DataTemplate HeaderTemplate
 		{
-			get { return (DataTemplate)GetValue(HeaderTemplateProperty); }
-			set { SetValue(HeaderTemplateProperty, value); }
+			get { return GetValue((BindableProperty<DataTemplate>)HeaderTemplateProperty); }
+			set { SetValue((BindableProperty<DataTemplate>)HeaderTemplateProperty, value); }
 		}
 
 		/// <summary>Gets or sets whether or not grouping is enabled for <see cref="Microsoft.Maui.Controls.ListView"/>.</summary>
 		public bool IsGroupingEnabled
 		{
-			get { return (bool)GetValue(IsGroupingEnabledProperty); }
-			set { SetValue(IsGroupingEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsGroupingEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsGroupingEnabledProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that tells whether the user can swipe down to cause the application to refresh. This is a bindable property.</summary>
 		public bool IsPullToRefreshEnabled
 		{
-			get { return (bool)GetValue(IsPullToRefreshEnabledProperty); }
-			set { SetValue(IsPullToRefreshEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsPullToRefreshEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsPullToRefreshEnabledProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that tells whether the list view is currently refreshing. This is a bindable property.</summary>
 		public bool IsRefreshing
 		{
-			get { return (bool)GetValue(IsRefreshingProperty); }
-			set { SetValue(IsRefreshingProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsRefreshingProperty); }
+			set { SetValue((BindableProperty<bool>)IsRefreshingProperty, value); }
 		}
 
 		/// <summary>Gets or sets the command that is run when the list view enters the refreshing state. This is a bindable property.</summary>
 		public ICommand RefreshCommand
 		{
-			get { return (ICommand)GetValue(RefreshCommandProperty); }
-			set { SetValue(RefreshCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)RefreshCommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)RefreshCommandProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that represents the height of a row. This is a bindable property.</summary>
 		public int RowHeight
 		{
-			get { return (int)GetValue(RowHeightProperty); }
-			set { SetValue(RowHeightProperty, value); }
+			get { return GetValue((BindableProperty<int>)RowHeightProperty); }
+			set { SetValue((BindableProperty<int>)RowHeightProperty, value); }
 		}
 
 		/// <summary>Gets or sets the currently selected item from the <see cref="Microsoft.Maui.Controls.ItemsView{T}.ItemsSource"/>.</summary>
@@ -279,16 +279,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets a value that controls whether and how many items can be selected. This is a bindable property.</summary>
 		public ListViewSelectionMode SelectionMode
 		{
-			get { return (ListViewSelectionMode)GetValue(SelectionModeProperty); }
-			set { SetValue(SelectionModeProperty, value); }
+			get { return GetValue((BindableProperty<ListViewSelectionMode>)SelectionModeProperty); }
+			set { SetValue((BindableProperty<ListViewSelectionMode>)SelectionModeProperty, value); }
 		}
 
 		/// <summary>Gets or sets the color of the bar that separates list items.</summary>
 		/// <remarks>The default value is <c>Color.Default</c>. This property has no effect if <see cref="Microsoft.Maui.Controls.ListView.SeparatorVisibility"/> is <see langword="false"/>.</remarks>
 		public Color SeparatorColor
 		{
-			get { return (Color)GetValue(SeparatorColorProperty); }
-			set { SetValue(SeparatorColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)SeparatorColorProperty); }
+			set { SetValue((BindableProperty<Color>)SeparatorColorProperty, value); }
 		}
 
 		/// <summary>
@@ -296,15 +296,15 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Color RefreshControlColor
 		{
-			get { return (Color)GetValue(RefreshControlColorProperty); }
-			set { SetValue(RefreshControlColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)RefreshControlColorProperty); }
+			set { SetValue((BindableProperty<Color>)RefreshControlColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets a value that tells whether separators are visible between items. This is a bindable property.</summary>
 		public SeparatorVisibility SeparatorVisibility
 		{
-			get { return (SeparatorVisibility)GetValue(SeparatorVisibilityProperty); }
-			set { SetValue(SeparatorVisibilityProperty, value); }
+			get { return GetValue((BindableProperty<SeparatorVisibility>)SeparatorVisibilityProperty); }
+			set { SetValue((BindableProperty<SeparatorVisibility>)SeparatorVisibilityProperty, value); }
 		}
 
 		/// <summary>
@@ -312,16 +312,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ScrollBarVisibility HorizontalScrollBarVisibility
 		{
-			get { return (ScrollBarVisibility)GetValue(HorizontalScrollBarVisibilityProperty); }
-			set { SetValue(HorizontalScrollBarVisibilityProperty, value); }
+			get { return GetValue((BindableProperty<ScrollBarVisibility>)HorizontalScrollBarVisibilityProperty); }
+			set { SetValue((BindableProperty<ScrollBarVisibility>)HorizontalScrollBarVisibilityProperty, value); }
 		}
 		/// <summary>
 		/// Gets or sets the vertical scroll bar visibility.
 		/// </summary>
 		public ScrollBarVisibility VerticalScrollBarVisibility
 		{
-			get { return (ScrollBarVisibility)GetValue(VerticalScrollBarVisibilityProperty); }
-			set { SetValue(VerticalScrollBarVisibilityProperty, value); }
+			get { return GetValue((BindableProperty<ScrollBarVisibility>)VerticalScrollBarVisibilityProperty); }
+			set { SetValue((BindableProperty<ScrollBarVisibility>)VerticalScrollBarVisibilityProperty, value); }
 		}
 
 		/// <summary>Internal API for Microsoft.Maui.Controls platform use.</summary>

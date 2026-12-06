@@ -7,42 +7,42 @@ namespace Microsoft.Maui.Controls
 	public class SemanticProperties
 	{
 		/// <summary>Bindable property for attached property <c>Description</c>.</summary>
-		public static readonly BindableProperty DescriptionProperty = BindableProperty.CreateAttached("Description", typeof(string), typeof(SemanticProperties), default(string));
+		public static readonly BindableProperty DescriptionProperty = BindableProperty<string>.CreateCompatible("Description", typeof(SemanticProperties), default(string));
 
 		/// <summary>Bindable property for attached property <c>Hint</c>.</summary>
-		public static readonly BindableProperty HintProperty = BindableProperty.CreateAttached("Hint", typeof(string), typeof(SemanticProperties), default(string));
+		public static readonly BindableProperty HintProperty = BindableProperty<string>.CreateCompatible("Hint", typeof(SemanticProperties), default(string));
 
 		/// <summary>Bindable property for attached property <c>HeadingLevel</c>.</summary>
-		public static readonly BindableProperty HeadingLevelProperty = BindableProperty.CreateAttached("HeadingLevel", typeof(SemanticHeadingLevel), typeof(SemanticProperties), SemanticHeadingLevel.None);
+		public static readonly BindableProperty HeadingLevelProperty = BindableProperty<SemanticHeadingLevel>.CreateCompatible("HeadingLevel", typeof(SemanticProperties), SemanticHeadingLevel.None);
 
 		public static string GetDescription(BindableObject bindable)
 		{
-			return (string)bindable.GetValue(DescriptionProperty);
+			return bindable.GetValue((BindableProperty<string>)DescriptionProperty);
 		}
 
 		public static void SetDescription(BindableObject bindable, string value)
 		{
-			bindable.SetValue(DescriptionProperty, value);
+			bindable.SetValue((BindableProperty<string>)DescriptionProperty, value);
 		}
 
 		public static string GetHint(BindableObject bindable)
 		{
-			return (string)bindable.GetValue(HintProperty);
+			return bindable.GetValue((BindableProperty<string>)HintProperty);
 		}
 
 		public static void SetHint(BindableObject bindable, string value)
 		{
-			bindable.SetValue(HintProperty, value);
+			bindable.SetValue((BindableProperty<string>)HintProperty, value);
 		}
 
 		public static SemanticHeadingLevel GetHeadingLevel(BindableObject bindable)
 		{
-			return (SemanticHeadingLevel)bindable.GetValue(HeadingLevelProperty);
+			return bindable.GetValue((BindableProperty<SemanticHeadingLevel>)HeadingLevelProperty);
 		}
 
 		public static void SetHeadingLevel(BindableObject bindable, SemanticHeadingLevel value)
 		{
-			bindable.SetValue(HeadingLevelProperty, value);
+			bindable.SetValue((BindableProperty<SemanticHeadingLevel>)HeadingLevelProperty, value);
 		}
 
 		static BindableProperty[] _semanticPropertiesToWatch = new[]
