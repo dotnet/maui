@@ -71,7 +71,7 @@
                                VerticalOptions="Center"/>
                         <Label Text="Pane 1"
                                HorizontalOptions="Center"
-                               FontSize="14"
+                               FontSize="{OnPlatform 14, iOS=17, MacCatalyst=17, WinUI=22.667}"
                                FontAttributes="Bold"
                                TextColor="#4a69bd"
                                AutomationId="Pane1Label"/>
@@ -121,7 +121,7 @@
                                VerticalOptions="Center"/>
                         <Label Text="Pane 2"
                                HorizontalOptions="Center"
-                               FontSize="14"
+                               FontSize="{OnPlatform 14, iOS=17, MacCatalyst=17, WinUI=22.667}"
                                FontAttributes="Bold"
                                TextColor="#d63031"
                                AutomationId="Pane2Label"/>
@@ -147,23 +147,23 @@
                             <HorizontalStackLayout Spacing="12">
                                 <Label Text="Tall Mode:"
                                        FontAttributes="Bold"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        TextColor="#495057"
                                        AutomationId="TallModeLabel"/>
                                 <Label Text="{Binding TallModeConfiguration}"
                                        TextColor="#007bff"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        AutomationId="TallModeValue"/>
                             </HorizontalStackLayout>
                             <HorizontalStackLayout Spacing="5">
                                 <Label Text="Wide Mode:"
                                        FontAttributes="Bold"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        TextColor="#495057"
                                        AutomationId="WideModeLabel"/>
                                 <Label Text="{Binding WideModeConfiguration}"
                                        TextColor="#007bff"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        AutomationId="WideModeValue"/>
                             </HorizontalStackLayout>
                         </VerticalStackLayout>
@@ -171,22 +171,22 @@
                             <HorizontalStackLayout Spacing="10">
                                 <Label Text="Pane Priority:"
                                        FontAttributes="Bold"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        TextColor="#495057"
                                        AutomationId="PanePriorityLabel"/>
                                 <Label Text="{Binding PanePriority}"
                                        TextColor="#007bff"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        AutomationId="PanePriorityValue"/>
                             </HorizontalStackLayout>
                             <HorizontalStackLayout Spacing="10">
                                 <Label Text="Window Mode:"
                                        FontAttributes="Bold"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        TextColor="#495057"
                                        AutomationId="CurrentModeTitle"/>
                                 <Label Text="{Binding CurrentModeText}"
-                                       FontSize="12"
+                                       FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                        TextColor="#007bff"
                                        AutomationId="CurrentModeLabel"/>
                             </HorizontalStackLayout>
