@@ -35,6 +35,9 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(15, nativeSlider.Value);
 				Assert.Equal(15, slider.Value);
 				Assert.Equal(0, valueChangesDuringCommit);
+
+				nativeSlider.Value = 16;
+				Assert.Equal(16, slider.Value);
 			});
 		}
 
