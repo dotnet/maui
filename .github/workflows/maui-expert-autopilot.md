@@ -1080,6 +1080,51 @@ steps:
       bash /tmp/dotnet-install.sh --version "${VERSION}" --install-dir "${DIR}" --no-path
       "${DIR}/dotnet" --list-sdks
 
+  - name: Provision the Android workload
+    # The bare SDK has no Android workload manifest for its band, so every Android TFM (Core, Essentials, Controls,
+    # device tests, and anything referencing them) stops with NETSDK1147, which misleadingly names wasm-tools.
+    # Install the workload with the repository's own provisioning project, src/DotNet/DotNet.csproj, run from a
+    # separate worktree of the trusted base branch (never PR code) into the tool-cache SDK above. Android builds
+    # need JDK 21, and download Gradle, Maven and Google Play Services files from hosts the agent firewall blocks,
+    # so build the base's Controls.Maps (which builds Core and Controls.Core) for Android once here to fill caches
+    # the agent reuses. iOS and Mac Catalyst workloads don't install on Linux.
+    # Best effort: on failure the agent keeps the plain SDK, as before.
+    continue-on-error: true
+    env:
+      BASE_REF: ${{ needs.pre_activation.outputs.autopilot_base_ref }}
+    run: |
+      set -uo pipefail
+      DIR="${RUNNER_TOOL_CACHE}/maui-dotnet/x64/bin"
+      if [ ! -x "${DIR}/dotnet" ]; then echo "No repository SDK was installed."; exit 0; fi
+      PROVISION=/tmp/gh-aw/autopilot/provision
+      export GRADLE_USER_HOME=/tmp/gh-aw/autopilot/gradle-home
+      export XamarinBuildDownloadDir=/tmp/gh-aw/autopilot/xbd-cache/
+      mkdir -p "${GRADLE_USER_HOME}" "${XamarinBuildDownloadDir}"
+      echo "GRADLE_USER_HOME=${GRADLE_USER_HOME}" >> "${GITHUB_ENV}"
+      echo "XamarinBuildDownloadDir=${XamarinBuildDownloadDir}" >> "${GITHUB_ENV}"
+      if [ -n "${JAVA_HOME_21_X64:-}" ]; then
+        export JAVA_HOME="${JAVA_HOME_21_X64}"
+        echo "JAVA_HOME=${JAVA_HOME}" >> "${GITHUB_ENV}"
+      fi
+      git worktree add --detach "${PROVISION}" "refs/remotes/origin/${BASE_REF}" || exit 0
+      START=$(date +%s)
+      if ( cd "${PROVISION}" && DOTNET_MULTILEVEL_LOOKUP=0 timeout 15m "${DIR}/dotnet" build src/DotNet/DotNet.csproj \
+             -p:InstallDotNet=false -p:DotNetDirectory="${DIR}/" -nodeReuse:false -v:minimal -nologo ); then
+        WARM=src/Controls/Maps/src/Controls.Maps.csproj
+        TFM="$(cd "${PROVISION}" && "${DIR}/dotnet" msbuild "${WARM}" -getProperty:TargetFrameworks 2>/dev/null \
+          | tr ';' '\n' | grep -E -- '-android[0-9]' | head -n 1)"
+        if [ -n "${TFM}" ]; then
+          ( cd "${PROVISION}" && timeout 20m "${DIR}/dotnet" build "${WARM}" -f "${TFM}" \
+              -nodeReuse:false -v:minimal -nologo -clp:ErrorsOnly ) || echo "::warning::The Android warm-up build for ${TFM} failed."
+        fi
+      else
+        echo "::warning::Android workload provisioning failed; fix rounds keep the plain SDK."
+      fi
+      "${DIR}/dotnet" build-server shutdown > /dev/null 2>&1 || true
+      git worktree remove --force "${PROVISION}" || true
+      echo "Provisioning took $(( $(date +%s) - START ))s; SDK $(du -sh "${DIR}" | cut -f1), Gradle cache $(du -sh "${GRADLE_USER_HOME}" | cut -f1), download cache $(du -sh "${XamarinBuildDownloadDir}" | cut -f1)."
+      "${DIR}/dotnet" workload list
+
   - name: Collect the failing test evidence
     # The agent can't reach Azure DevOps itself; fetch the failed jobs, tasks, and error lines up front.
     # Best effort: missing evidence must never fail the round.
@@ -1396,12 +1441,21 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    findings unfixable or mark them resolved. Call `noop` with a message starting `MAUI_AUTOPILOT_INCOMPLETE:`
    and the concrete blocker. This is an incomplete attempt, eligible for the workflow's bounded retry,
    not a completed review. Do not bypass the two-candidate comparison or invent a passing test result.
-4. **Validate** the chosen changes. The SDK pinned in `global.json` is installed. Unit tests in
+4. **Validate** the chosen changes. The SDK pinned in `global.json` is installed with the Android workload,
+   JDK 21 in `JAVA_HOME`, and Gradle, Maven and Google Play Services download caches filled from the base branch
+   (`dotnet workload list` shows `android` when that setup succeeded). Unit tests in
    `src/Controls/tests/Core.UnitTests`, `src/Controls/tests/Xaml.UnitTests`, `src/Controls/tests/SourceGen.UnitTests`
    and `src/Core/tests/UnitTests` build on Linux, for example
    `dotnet test src/Controls/tests/Core.UnitTests/Controls.Core.UnitTests.csproj --filter "FullyQualifiedName~<Test>"`.
-   No workloads are installed, so a plain build of `SourceGen.UnitTests` can fail with NETSDK1147.
-   Restore the test project for the .NET TFM only and each generator for netstandard2.0, then test without
+   Android target frameworks build too, so compile Android code you or the PR changed, for example
+   `dotnet build src/Core/src/Core.csproj -f net12.0-android37.0` (take the TFM from the project's
+   `TargetFrameworks`). Projects that import the in-tree MAUI targets, such as device-test projects, need
+   `dotnet build Microsoft.Maui.BuildTasks.slnf` in that worktree first; on Linux they build only their Android TFM.
+   iOS, Mac Catalyst and Windows target frameworks can't build on Linux: a NETSDK1147 or missing-workload error for
+   them is this runner, not a code defect. The agent firewall blocks Maven and Google downloads, so an Android
+   dependency that the base branch doesn't use can't be fetched; report that as a validation blocker.
+   If `dotnet workload list` doesn't show `android`, a plain build of `SourceGen.UnitTests` can fail with NETSDK1147.
+   Either way, this recipe avoids the platform target frameworks. Restore the test project for the .NET TFM only and each generator for netstandard2.0, then test without
    restoring (use the `net<major>.0` TFM from `global.json`, e.g. `net12.0`):
    `dotnet restore src/Controls/tests/SourceGen.UnitTests/SourceGen.UnitTests.csproj -p:TargetFrameworks=net12.0`,
    then `dotnet restore <proj> -p:TargetFrameworks=netstandard2.0` for `src/Controls/src/SourceGen/Controls.SourceGen.csproj`,
@@ -1485,8 +1539,8 @@ Use this for the fix round's own validation and for build or restore failures th
    `git worktree add --detach /tmp/gh-aw/autopilot/base <merge_base>` with the same restore/build or a narrower
    equivalent that exercises the same failing project and dependency inputs. For a platform command that cannot
    run here, a trusted CI log for the exact `merge_base` showing the same causal diagnostic is also evidence.
-   When the base build cannot run here (for example `NETSDK1147` for a missing workload), all of these together
-   are also evidence: the diagnostic's file and lines are byte-identical at `merge_base` and the PR head
+   When the base build cannot run here (for example `NETSDK1147` for an iOS or Mac Catalyst target framework),
+   all of these together are also evidence: the diagnostic's file and lines are byte-identical at `merge_base` and the PR head
    (`git diff <merge_base> HEAD -- <file>` is empty); the PR changes nothing the failing project builds from
    (its project directory, the files it compiles or links, project references, `Directory.Build.*`, `eng/`,
    `global.json`, `NuGet.config`); and a trusted dotnet/maui CI log from a different PR or from `base_fix_branch`
