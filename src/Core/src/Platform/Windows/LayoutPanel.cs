@@ -168,7 +168,9 @@ namespace Microsoft.Maui.Platform
 
 			extent += stack.Spacing * (count - 1);
 			extent += horizontal ? padding.Left + Math.Min(0, padding.Right) : padding.Top + Math.Min(0, padding.Bottom);
-			return extent <= available;
+			// Allow sub-pixel rounding noise from summing fractional margins and spacing.
+			const double extentTolerance = 1e-6;
+			return extent - available <= extentTolerance;
 		}
 
 		public void UpdateInputTransparent(bool inputTransparent, Brush? background)

@@ -255,6 +255,62 @@ namespace Microsoft.Maui.DeviceTests
 				stack.Padding = new Thickness(0);
 				stack.IsClippedToBounds = true;
 				Arrange();
+				clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
+				Assert.Equal(new global::Windows.Foundation.Rect(0, 0, 80, 80), clip.Rect);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public async Task FractionalMarginsDoNotClipFittingStackOverlap(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var first = new Grid
+			{
+				HeightRequest = vertical ? 120 : 20,
+				WidthRequest = vertical ? 20 : 120,
+				Margin = vertical ? new Thickness(0, 0, 0, 0.2) : new Thickness(0, 0, 0.2, 0),
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var second = new Grid
+			{
+				HeightRequest = 20,
+				WidthRequest = 20,
+				Margin = vertical ? new Thickness(0, 0, 0, 0.1) : new Thickness(0, 0, 0.1, 0),
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = vertical ? 80 : -1,
+				WidthRequest = vertical ? -1 : 80,
+				Spacing = -60.3,
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+				}
+
+				Arrange();
+				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
+				Assert.Equal(79.9, vertical ? second.Frame.Bottom : second.Frame.Right, 8);
+				Assert.Null(panel.Clip);
+
+				stack.Spacing = -60;
+				Arrange();
+				Assert.True((vertical ? second.Frame.Bottom : second.Frame.Right) > 80);
 				Assert.NotNull(panel.Clip);
 			});
 		}
