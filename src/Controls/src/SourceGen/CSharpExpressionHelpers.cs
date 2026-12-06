@@ -1371,7 +1371,7 @@ static class CSharpExpressionHelpers
 	/// This is the safe default - use TransformQuotesWithSemantics when you have type context
 	/// to preserve char literals where appropriate.
 	/// </summary>
-	static string TransformQuotes(string code)
+	internal static string TransformQuotes(string code)
 	{
 		var result = new StringBuilder(code.Length);
 		int i = 0;

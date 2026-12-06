@@ -170,6 +170,14 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal("edited", entry.Text);
 	}
 
+	[Fact]
+	public void ExplicitBindingPathPreservesCommasInQuotedArguments()
+	{
+		var (page, output, _) = Compile("{Binding Path=await Read('prefix, ', ct), Mode=OneWay}");
+		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("prefix, ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
 	[Theory]
 	[InlineData("{Binding Value}", "Value")]
 	[InlineData("{= Value}", "Value")]
