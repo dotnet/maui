@@ -294,6 +294,43 @@ namespace Microsoft.Maui.DeviceTests
 				=> Events.Add($"move:{fromPosition}:{toPosition}:{itemCount}");
 		}
 
+		[Theory]
+		[InlineData(3)]
+		[InlineData(4)]
+		public async Task PositionValidatesAgainstQueuedAppend(int position)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				Assert.Equal(3, handler.PlatformView.GetAdapter().ItemCount);
+
+				if (position == 4)
+				{
+					Assert.Throws<IndexOutOfRangeException>(() => { carousel.Position = position; });
+					carousel.Position = 0;
+					return;
+				}
+
+				carousel.Position = position;
+				await AssertEventually(() => carousel.Position == 3 &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
+			});
+		}
+
 		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change, params string[] initialItems)
 		{
 			SetupBuilder();

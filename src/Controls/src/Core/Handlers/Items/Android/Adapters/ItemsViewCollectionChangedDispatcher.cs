@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Once Drain takes the last queued change, observer-triggered changes can run inline again.
 		public bool IsDispatchRequired => _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 || _recyclerView?.IsComputingLayout == true;
 
+		internal bool HasPendingChanges => _pendingChangeCount > 0;
+
 		internal bool TryDispatchAfterPendingChanges(Action action)
 		{
 			lock (_pending)

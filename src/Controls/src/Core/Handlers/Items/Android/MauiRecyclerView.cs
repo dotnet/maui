@@ -690,6 +690,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return new LinearLayoutManager(Context);
 		}
 
+		internal static bool HasItemAt(System.Collections.IEnumerable items, int position)
+		{
+			if (items is System.Collections.ICollection collection)
+				return position < collection.Count;
+
+			foreach (var item in items)
+			{
+				if (position-- == 0)
+					return true;
+			}
+
+			return false;
+		}
+
 		protected virtual int DetermineTargetPosition(ScrollToRequestEventArgs args)
 		{
 			var item = args.Item;
@@ -1660,7 +1674,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		sealed class ItemsUpdateScrollRequest(int index, ScrollToPosition position, bool animate)
+		internal sealed class ItemsUpdateScrollRequest(int index, ScrollToPosition position, bool animate)
 			: ScrollToRequestEventArgs(index, -1, position, animate)
 		{
 		}

@@ -14,6 +14,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _oldPosition;
 		int _gotoPosition = -1;
 		int _scrollToCounter = 0;
+		int _applicationScrollCounter;
+		int _positionRequest;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
@@ -270,6 +272,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_scrollToCounter++;
+			if (args is not ItemsUpdateScrollRequest)
+				_applicationScrollCounter++;
 
 			// Special case here
 			// We could have a race condition where we are scrolling our collection to center the first item
@@ -1027,8 +1031,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
 			}
 
-			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
+			var adapter = ItemsViewAdapter;
+			var itemCount = adapter?.ItemsSource.Count ?? 0;
 			var carouselPosition = Carousel.Position;
+
+			if (_initialized && carouselPosition >= itemCount && carouselPosition >= 0 &&
+				adapter?.CollectionChangedDispatcher.HasPendingChanges == true &&
+				adapter.ItemsSource is ObservableItemsSource { OriginalCollection: { } items } &&
+				HasItemAt(items, carouselPosition))
+			{
+				var request = ++_positionRequest;
+				var scrollCounter = _applicationScrollCounter;
+				var itemCounter = _currentItemUpdateCounter;
+				if (adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+				{
+					if (ItemsViewAdapter != adapter || Carousel?.Position != carouselPosition ||
+						request != _positionRequest || scrollCounter != _applicationScrollCounter ||
+						itemCounter != _currentItemUpdateCounter || carouselPosition >= adapter.ItemsSource.Count)
+					{
+						return;
+					}
+
+					// Collection callbacks have already scheduled their position updates.
+					// They must not override this explicit selection after it runs.
+					_scrollToCounter++;
+					_noNeedForScroll = false;
+					_gotoPosition = -1;
+					ApplyPosition(carouselPosition);
+				}))
+				{
+					return;
+				}
+			}
 
 			if (itemCount == 0)
 			{
@@ -1040,6 +1074,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (carouselPosition >= itemCount || carouselPosition < 0)
 				throw new IndexOutOfRangeException($"Can't set CarouselView to position {carouselPosition}. ItemsSource has {itemCount} items.");
 
+			ApplyPosition(carouselPosition);
+		}
+
+		void ApplyPosition(int carouselPosition)
+		{
 			if (carouselPosition == _gotoPosition)
 				_gotoPosition = -1;
 
