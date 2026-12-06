@@ -90,7 +90,8 @@ namespace Microsoft.Maui.Platform
 		(bool Width, bool Height) GetConstrainedStackClipAxes(WSize finalSize)
 		{
 			// A custom stack or manager may arrange children differently.
-			if (CrossPlatformLayout is not IStackLayout stack || stack is not IStackLayoutOrientation orientation)
+			if (CrossPlatformLayout is not IStackLayout stack || stack is not IStackLayoutOrientation orientation ||
+				!RuntimeFeature.IsWindowsAutomaticStackClippingEnabled)
 			{
 				return default;
 			}

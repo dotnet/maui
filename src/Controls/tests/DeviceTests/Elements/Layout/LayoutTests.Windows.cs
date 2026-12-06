@@ -14,8 +14,25 @@ using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[CollectionDefinition(nameof(WindowsLayoutTests), DisableParallelization = true)]
+	public class WindowsLayoutTests
+	{
+	}
+
+	[Collection(nameof(WindowsLayoutTests))]
 	public partial class LayoutTests
 	{
+		sealed class AutomaticStackClippingScope : IDisposable
+		{
+			readonly bool _previous = RuntimeFeature.IsWindowsAutomaticStackClippingEnabled;
+
+			public AutomaticStackClippingScope(bool enabled = true) =>
+				AppContext.SetSwitch(RuntimeFeature.WindowsAutomaticStackClippingSwitch, enabled);
+
+			public void Dispose() =>
+				AppContext.SetSwitch(RuntimeFeature.WindowsAutomaticStackClippingSwitch, _previous);
+		}
+
 		void ValidateInputTransparentOnPlatformView(IView view)
 		{
 			var handler = (IPlatformViewHandler)view.ToHandler(MauiContext);
@@ -50,6 +67,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task CustomStackRetainsOverlapUnlessClippingIsRequested()
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			var first = new Grid { HeightRequest = 120, VerticalOptions = LayoutOptions.Start };
@@ -89,6 +107,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task BuiltInStackSubclassWithCustomManagerRetainsOverlapUnlessClippingIsRequested()
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			var first = new Grid { WidthRequest = 120, HorizontalOptions = LayoutOptions.Start };
@@ -131,6 +150,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(StackOrientation.Horizontal)]
 		public async Task StackClipsOverflowOnlyWithSizeRequest(StackOrientation orientation)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -174,6 +194,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(StackOrientation.Horizontal)]
 		public async Task ExplicitlySizedStackPreservesNegativeSpacingOverlapWhenContentFits(StackOrientation orientation)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -286,6 +307,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(StackOrientation.Horizontal)]
 		public async Task FractionalMarginsDoNotClipFittingStackOverlap(StackOrientation orientation)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -341,6 +363,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(StackOrientation.Horizontal)]
 		public async Task ExpandingStackPreservesStackingAxisOverlap(StackOrientation orientation)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -419,6 +442,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(StackOrientation.Horizontal, true, -1)]
 		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation, bool expands, double spacing)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -484,6 +508,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(StackOrientation.Horizontal)]
 		public async Task AutomaticStackClipPreservesTranslationOnOtherAxis(StackOrientation orientation)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -565,8 +590,75 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(StackOrientation.Vertical)]
 		[InlineData(StackOrientation.Horizontal)]
+		public async Task TranslatedStackDescendantIsNotClippedWithoutOptIn(StackOrientation orientation)
+		{
+			using var clipping = new AutomaticStackClippingScope(enabled: false);
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var overflowing = new Grid
+			{
+				WidthRequest = vertical ? 120 : 40,
+				HeightRequest = vertical ? 40 : 120,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var translated = new Grid
+			{
+				WidthRequest = 20,
+				HeightRequest = 20,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var outer = new Grid
+			{
+				WidthRequest = 20,
+				HeightRequest = 20,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				Children = { translated }
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				WidthRequest = vertical ? 80 : -1,
+				HeightRequest = vertical ? -1 : 80,
+				IsClippedToBounds = false,
+				Children = { overflowing, outer }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 80 : 60, vertical ? 60 : 80);
+				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
+				panel.Arrange(slot);
+				Assert.True(vertical ? overflowing.Frame.Right > slot.Width : overflowing.Frame.Bottom > slot.Height);
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					translated.TranslationY = 40;
+				else
+					translated.TranslationX = 40;
+
+				var nativeChild = Assert.IsType<LayoutPanel>(translated.Handler!.PlatformView);
+				var origin = nativeChild.TransformToVisual(panel).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+				Assert.Equal(80d, vertical ? origin.Y : origin.X);
+				Assert.Null(panel.Clip);
+
+				stack.IsClippedToBounds = true;
+				panel.Arrange(slot);
+				Assert.Equal(slot, Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip).Rect);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
 		public async Task ExplicitlySizedStackDoesNotClipNegativeMarginOverlap(StackOrientation orientation)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -628,6 +720,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(StackOrientation.Horizontal)]
 		public async Task ExplicitlySizedStackDoesNotClipNegativePaddingOrInheritedMargin(StackOrientation orientation)
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			bool vertical = orientation == StackOrientation.Vertical;
@@ -705,6 +798,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task WrappedLabelDoesNotRenderOverStackSibling()
 		{
+			using var clipping = new AutomaticStackClippingScope();
 			SetupLayoutBuilder();
 
 			var label = new Label

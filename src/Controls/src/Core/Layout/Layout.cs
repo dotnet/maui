@@ -94,6 +94,11 @@ namespace Microsoft.Maui.Controls
 		/// Gets or sets a value which determines if the layout should clip its children to its bounds.
 		/// The default value is <see langword="false"/>.
 		/// </summary>
+		/// <remarks>
+		/// On Windows, apps can opt into automatic overflow clipping for explicitly sized stack layouts
+		/// by calling <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsWindowsAutomaticStackClippingEnabled", true)</c>
+		/// before creating any layouts. This does not change the behavior when this property is <see langword="true"/>.
+		/// </remarks>
 		public bool IsClippedToBounds
 		{
 			get => (bool)GetValue(IsClippedToBoundsProperty);
