@@ -70,6 +70,51 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task NativeSubmenuDispatchesOnlyEnabledChild(bool imageButton)
+		{
+			View button = imageButton ? new ImageButton() : new Button();
+			var enabledSelections = 0;
+			var disabledSelections = 0;
+			var more = new MenuFlyoutSubItem { Text = "More" };
+			more.Add(new MenuFlyoutItem { Text = "Open", Command = new Command(() => enabledSelections++) });
+			more.Add(new MenuFlyoutItem
+			{
+				Text = "Unavailable",
+				IsEnabled = false,
+				Command = new Command(() => disabledSelections++)
+			});
+			var disabled = new MenuFlyoutSubItem { Text = "Disabled", IsEnabled = false };
+			disabled.Add(new MenuFlyoutItem { Text = "Hidden", Command = new Command(() => disabledSelections++) });
+			FlyoutBase.SetMenu(button, new MenuFlyout { more, disabled });
+
+			await AttachAndRun(button, async handler =>
+			{
+				var native = Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView);
+				native.PerformClick();
+				var popup = await WaitForPopup(handler);
+				var disabledItem = popup.Menu.GetItem(1);
+				Assert.False(disabledItem.IsEnabled);
+				Assert.False(popup.Menu.PerformIdentifierAction(disabledItem.ItemId, 0));
+
+				var moreItem = popup.Menu.GetItem(0);
+				var submenu = Assert.IsAssignableFrom<global::Android.Views.ISubMenu>(moreItem.SubMenu);
+				Assert.Equal(2, submenu.Size());
+				Assert.True(popup.Menu.PerformIdentifierAction(moreItem.ItemId, 0));
+				var unavailable = submenu.GetItem(1);
+				Assert.False(unavailable.IsEnabled);
+				Assert.False(submenu.PerformIdentifierAction(unavailable.ItemId, 0));
+
+				var open = submenu.GetItem(0);
+				Assert.Equal("Open", open.TitleFormatted.ToString());
+				Assert.True(submenu.PerformIdentifierAction(open.ItemId, 0));
+				Assert.Equal(1, enabledSelections);
+				Assert.Equal(0, disabledSelections);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task FailedIconDoesNotPreventNativeMenuSelection(bool imageButton)
 		{
 			View button = imageButton ? new ImageButton() : new Button();
