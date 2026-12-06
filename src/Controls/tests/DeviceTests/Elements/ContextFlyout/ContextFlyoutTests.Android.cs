@@ -734,6 +734,39 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+		[Fact]
+		public async Task QueuedTextToolbarActionActivatesItsOriginalItem()
+		{
+			SetupBuilder();
+			var entry = new Entry { Text = "Text" };
+			var clicks = 0;
+			var action = new MenuFlyoutItem { Text = "Action" };
+			action.Clicked += (_, _) => clicks++;
+			var flyout = new MenuFlyout { action };
+			FlyoutBase.SetContextFlyout(entry, flyout);
+
+			await WithTouchTrackerAsync(() => AttachAndRun(entry, handler =>
+			{
+				var editText = (global::Android.Widget.EditText)handler.PlatformView!;
+				using var toolbar = new global::AndroidX.AppCompat.Widget.PopupMenu(editText.Context!, editText);
+				using var queuedToolbar = new global::AndroidX.AppCompat.Widget.PopupMenu(editText.Context!, editText);
+				var callback = editText.CustomSelectionActionModeCallback!;
+				Assert.True(callback.OnCreateActionMode(null, toolbar.Menu));
+				var original = FindItem(toolbar.Menu, "Action");
+				var queued = queuedToolbar.Menu.Add(original.GroupId, original.ItemId, 0, "Action")!;
+				Assert.NotSame(original, queued);
+
+				Assert.True(callback.OnPrepareActionMode(null, toolbar.Menu));
+				var current = FindItem(toolbar.Menu, "Action");
+				Assert.Equal(queued.ItemId, current.ItemId);
+				Assert.Equal(queued.GroupId, current.GroupId);
+
+				Assert.True(callback.OnActionItemClicked(null, queued));
+				Assert.Equal(1, clicks);
+				callback.OnDestroyActionMode(null);
+			}));
+		}
+
 		[Fact(DisplayName = "A secondary click on text opens its native context menu with the flyout items")]
 		public async Task SecondaryClickOnTextShowsNativeTextMenu()
 		{
