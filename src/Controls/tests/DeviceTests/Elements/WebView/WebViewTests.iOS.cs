@@ -94,6 +94,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CanceledSourceDoesNotSupplyHeadersForAnOrdinaryLinkOrItsReload()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path == "/start"
+				? "<a href='/help'>Continue</a>"
+				: request.Path));
+			var startUrl = $"{server.Origin}/start";
+			var canceledUrl = $"{server.Origin}/canceled";
+			var helpUrl = $"{server.Origin}/help";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = startUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var startLoaded = WaitForNavigatedAsync(webView, startUrl);
+			var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			webView.Navigating += (_, args) =>
+			{
+				if (args.Url == canceledUrl)
+				{
+					args.Cancel = true;
+					canceled.TrySetResult();
+				}
+			};
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await startLoaded;
+				webView.Source = new UrlWebViewSource
+				{
+					Url = canceledUrl,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				await canceled.Task.WaitAsync(RequestHeadersTimeout);
+
+				var helpLoaded = WaitForNavigatedAsync(webView, helpUrl);
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				await helpLoaded;
+				var reloaded = WaitForNavigatedAsync(webView, helpUrl);
+				webView.Reload();
+				await reloaded;
+
+				Assert.Empty(server.RequestsFor("/canceled"));
+				var requests = server.RequestsFor("/help");
+				Assert.Equal(2, requests.Count);
+				AssertNoneCarryHeader(requests);
+			});
+		}
+
+		[Fact]
 		public async Task PendingUrlLoadUsesReplacementCookieContainer()
 		{
 			SetupBuilder();
