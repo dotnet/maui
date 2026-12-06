@@ -112,6 +112,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if ANDROID
+		[Fact]
+		public async Task BindingContextChangeMapsSelectionBeforeLaterTitleNotification()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.BindingContext = new { Items = new[] { "A", "B" }, Choice = "A", Caption = "First" };
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal("A", handler.PlatformView.Text);
+					string observedText = null;
+					picker.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName == nameof(Picker.Title))
+							observedText = handler.PlatformView.Text;
+					};
+
+					picker.BindingContext = new { Items = new[] { "A", "B" }, Choice = "B", Caption = "Second" };
+
+					Assert.Equal("B", observedText);
+				});
+			});
+		}
+#endif
+
 		sealed class PickerOption(string text)
 		{
 			public string Text { get; } = text;

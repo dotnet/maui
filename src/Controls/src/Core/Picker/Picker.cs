@@ -946,7 +946,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Managed selection may already refer to the replacement list while the handler still has the old items.
 			if (valueChanged && property == nameof(SelectedIndex) && IsApplyingBindingContext &&
-				_itemsResetWhileApplyingBindingContext && _itemBindingApplied && Handler is not null &&
+				_itemsResetWhileApplyingBindingContext && _itemBindingApplied && Handler is not null && !HandlerReadsManagedPickerItems &&
 				IsInputOnlySelectionBinding(SelectedItemProperty) &&
 				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
 			{
@@ -955,6 +955,19 @@ namespace Microsoft.Maui.Controls
 			}
 
 			base.UpdateHandlerValue(property, valueChanged);
+		}
+
+		bool HandlerReadsManagedPickerItems
+		{
+			get
+			{
+#if ANDROID
+				// This Android handler maps selection from the virtual list, not a native item source.
+				return Handler?.GetType() == typeof(Microsoft.Maui.Handlers.PickerHandler);
+#else
+				return false;
+#endif
+			}
 		}
 
 		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
