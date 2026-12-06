@@ -545,6 +545,84 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SearchBarKeepsReplacementDeleteButtonTemplateBindings(bool disconnect)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[Grid.GetColumn(button)];
+				button.IsEnabled = true;
+				button.Visibility = NativeVisibility.Visible;
+				column.Width = new Microsoft.UI.Xaml.GridLength(32);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				Assert.False(button.IsEnabled);
+				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+				Assert.Equal(0d, column.Width.Value);
+
+				var replacement = new Button { IsEnabled = false, Visibility = NativeVisibility.Collapsed };
+				var replacementColumn = new ColumnDefinition { Width = new Microsoft.UI.Xaml.GridLength(0) };
+				button.SetBinding(Control.IsEnabledProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = replacement,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				button.SetBinding(UIElement.VisibilityProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = replacement,
+					Path = new PropertyPath(nameof(Button.Visibility)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				BindingOperations.SetBinding(column, ColumnDefinition.WidthProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = replacementColumn,
+					Path = new PropertyPath(nameof(ColumnDefinition.Width)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+
+				if (disconnect)
+					((IElementHandler)handler).DisconnectHandler();
+				else
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				Assert.False(button.IsEnabled);
+				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+				Assert.Equal(0d, column.Width.Value);
+
+				replacement.IsEnabled = true;
+				replacement.Visibility = NativeVisibility.Visible;
+				replacementColumn.Width = new Microsoft.UI.Xaml.GridLength(48);
+				await AssertEventually(() => button.IsEnabled && button.Visibility == NativeVisibility.Visible && column.Width.Value == 48);
+			});
+		}
+
+		[Fact]
+		public async Task ReenablingDeleteButtonKeepsReplacementTemplateValues()
+		{
+			var searchBar = new SearchBarStub { Text = "search" };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[Grid.GetColumn(button)];
+				column.Width = new Microsoft.UI.Xaml.GridLength(32);
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platform, false);
+				Assert.Equal(0d, column.Width.Value);
+				column.Width = new Microsoft.UI.Xaml.GridLength(48);
+
+				MauiTextBox.SetIsDeleteButtonEnabled(platform, true);
+				Assert.Equal(48d, column.Width.Value);
+			});
+		}
+
 		[Fact]
 		public async Task RestoringDeleteButtonCanReenterSuppressionWithoutLosingOriginalVisibility()
 		{

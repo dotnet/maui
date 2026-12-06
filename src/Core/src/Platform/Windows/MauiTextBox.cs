@@ -22,10 +22,13 @@ namespace Microsoft.Maui.Platform
 			public ButtonPropertyState? Visibility;
 		}
 
-		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding)
+		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue)
 		{
 			public static ButtonPropertyState Capture(Button button, DependencyProperty property) =>
-				new(button.ReadLocalValue(property), button.GetBindingExpression(property)?.ParentBinding);
+				new(button.ReadLocalValue(property), button.GetBindingExpression(property)?.ParentBinding, DependencyProperty.UnsetValue);
+
+			public bool OwnsValue(Button button, DependencyProperty property) =>
+				button.GetBindingExpression(property) is null && object.Equals(button.ReadLocalValue(property), AppliedValue);
 
 			public void Restore(Button button, DependencyProperty property)
 			{
@@ -42,6 +45,14 @@ namespace Microsoft.Maui.Platform
 		{
 			public object LocalValue { get; } = localValue;
 			public Binding? Binding { get; } = binding;
+			public bool Applied { get; set; }
+
+			public bool OwnsWidth(ColumnDefinition column)
+			{
+				var local = column.ReadLocalValue(ColumnDefinition.WidthProperty);
+				return Applied ? local is UI.Xaml.GridLength width && width.Equals(new UI.Xaml.GridLength(0))
+					: local == DependencyProperty.UnsetValue;
+			}
 		}
 
 		sealed class TextBoxTemplateCache
@@ -181,13 +192,14 @@ namespace Microsoft.Maui.Platform
 				}
 				else
 				{
-					if (!s_deleteButtonColumns.TryGetValue(column, out _))
+					if (!s_deleteButtonColumns.TryGetValue(column, out var state) || !state.OwnsWidth(column))
 					{
 						var property = ColumnDefinition.WidthProperty;
 						var localValue = column.ReadLocalValue(property);
 						var binding = (localValue as BindingExpression)?.ParentBinding;
-						s_deleteButtonColumns.Add(column, new DeleteButtonColumnState(
-							localValue, binding));
+						s_deleteButtonColumns.Remove(column);
+						state = new DeleteButtonColumnState(localValue, binding);
+						s_deleteButtonColumns.Add(column, state);
 						if (binding is not null)
 						{
 							column.ClearValue(property);
@@ -196,6 +208,7 @@ namespace Microsoft.Maui.Platform
 						}
 					}
 
+					state.Applied = true;
 					column.Width = new UI.Xaml.GridLength(0);
 				}
 			}
@@ -232,16 +245,17 @@ namespace Microsoft.Maui.Platform
 			{
 				// A nested update can now recapture this property without losing the other snapshot.
 				saved = null;
-				original.Restore(button, property);
+				if (original.OwnsValue(button, property))
+					original.Restore(button, property);
 			}
 		}
 
 		static void SuppressButtonProperty(Button button, DependencyProperty property, object value,
 			ref ButtonPropertyState? saved, TextBoxTemplateCache cache, int version)
 		{
-			if (saved is null)
+			if (saved is not { } original || !original.OwnsValue(button, property))
 			{
-				var original = ButtonPropertyState.Capture(button, property);
+				original = ButtonPropertyState.Capture(button, property);
 				saved = original;
 				if (original.Binding is not null)
 				{
@@ -251,6 +265,7 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
+			saved = original with { AppliedValue = value };
 			button.SetValue(property, value);
 		}
 
@@ -280,6 +295,9 @@ namespace Microsoft.Maui.Platform
 
 		static void RestoreColumnWidth(ColumnDefinition column, DeleteButtonColumnState state)
 		{
+			if (!state.OwnsWidth(column))
+				return;
+
 			var property = ColumnDefinition.WidthProperty;
 			if (state.Binding is not null)
 				BindingOperations.SetBinding(column, property, state.Binding);
