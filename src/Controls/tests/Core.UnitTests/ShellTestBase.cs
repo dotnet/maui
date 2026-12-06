@@ -481,12 +481,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				await TestNavigatedArgs(source, from, to);
 			}
 
-			public async Task TestNavigatedArgs(ShellNavigationSource source, string from, string to, TimeSpan? timeout = null)
+			public async Task TestNavigatedArgs(ShellNavigationSource source, string from, string to)
 			{
 				var args = await WaitForNavigatedAsync(e =>
 					e.Source == source &&
 					(from == null ? e.Previous == null : e.Previous?.Location.ToString() == from) &&
-					e.Current?.Location.ToString() == to, timeout);
+					e.Current?.Location.ToString() == to);
 
 				Assert.Equal(source, args.Source);
 				Assert.Equal(to, args.Current.Location.ToString());

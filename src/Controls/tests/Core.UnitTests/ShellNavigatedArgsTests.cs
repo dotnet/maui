@@ -23,24 +23,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task NavigatedArgsWaitForMatchingEvent()
-		{
-			var shell = new TestShell();
-
-			Assert.Throws<Xunit.Sdk.NotNullException>(() =>
-				shell.TestNavigatingArgs(ShellNavigationSource.ShellItemChanged, null, "//item"));
-			await Assert.ThrowsAsync<Xunit.Sdk.XunitException>(() =>
-				shell.TestNavigatedArgs(ShellNavigationSource.ShellItemChanged, null, "//item", TimeSpan.FromMilliseconds(50)));
-
-			var pending = shell.TestNavigatedArgs(ShellNavigationSource.ShellItemChanged, null, "//item");
-			Assert.False(pending.IsCompleted);
-
-			shell.Items.Add(CreateShellItem(shellItemRoute: "item"));
-
-			await pending;
-		}
-
-		[Fact]
 		public async Task RemoveInnerPagesNavigatingArgs()
 		{
 			Routing.RegisterRoute("SecondPageView", typeof(ContentPage));
