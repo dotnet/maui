@@ -129,6 +129,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task Material3TextMappingKeepsSelectionLengthFeedbackWithPendingCursor() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					Text = "original",
+					TestMapper = new()
+					{
+						[nameof(SearchBar.Text)] = static (handler, view) => SearchBar.MapText((SearchBarHandler2)handler, view)
+					}
+				};
+				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
+				Assert.False(nativeSearchBar.HasFocus);
+				nativeSearchBar.SetSelection(1, 3);
+				Assert.Equal(1, searchBar.CursorPosition);
+				Assert.Equal(2, searchBar.SelectionLength);
+
+				searchBar.BatchBegin();
+				searchBar.Text = "abcdef";
+				searchBar.CursorPosition = 2;
+				searchBar.BatchCommit();
+
+				Assert.Equal(2, nativeSearchBar.SelectionStart);
+				Assert.Equal(0, nativeSearchBar.GetSelectedTextLength());
+				Assert.Equal(2, searchBar.CursorPosition);
+				Assert.Equal(0, searchBar.SelectionLength);
+			});
+
+		[Fact]
 		public Task Material3TextMappingPreservesPendingSearchBarSelection() =>
 			InvokeOnMainThreadAsync(() =>
 			{
