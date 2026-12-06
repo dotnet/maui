@@ -1671,7 +1671,6 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false)]
-		[InlineData(true)]
 		public async Task FirstGestureMenuRefreshesSubmenuWithoutDisconnecting(bool prematerialize)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))

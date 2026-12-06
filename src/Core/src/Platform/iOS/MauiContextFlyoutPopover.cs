@@ -276,7 +276,7 @@ namespace Microsoft.Maui.Platform
 			_closing = true;
 			StopObservingUnload();
 			View?.RemoveInteraction(this);
-			if (_nativeButton is { } button && !_nativeDismissing)
+			if (_nativeButton is { Held: true } button && !_nativeDismissing)
 			{
 				button.ContextMenuInteraction?.DismissMenu();
 			}
