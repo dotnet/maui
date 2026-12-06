@@ -112,6 +112,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReloadUsesReplacementCookieContainer()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/reload-cookies";
+			var cookieJar = new CookieContainer();
+			var cookieName = $"MauiReload{Guid.NewGuid():N}";
+			var uri = new Uri(url);
+			cookieJar.Add(uri, new Cookie(cookieName, "original", "/"));
+			var replacement = new CookieContainer();
+			replacement.Add(uri, new Cookie(cookieName, "replacement", "/"));
+			var webView = CreateWebViewWithHeaders(url);
+			webView.Cookies = cookieJar;
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				var reload = WebViewHandler.ReloadAsync(handler, webView);
+				Assert.False(reload.IsCompleted, "The reload must still be waiting for native cookie synchronization.");
+				webView.Cookies = replacement;
+
+				await reload;
+				await reloaded;
+				var requests = server.RequestsFor("/reload-cookies");
+				AssertAllCarryHeader(requests, expectedCount: 2);
+				Assert.Contains($"{cookieName}=original", requests[0].GetHeader("Cookie"));
+				Assert.Contains($"{cookieName}=replacement", requests[1].GetHeader("Cookie"));
+			});
+		}
+
+		[Fact]
 		public async Task EmptyCookieContainerClearsVisitedHostOnHandlerReuse()
 		{
 			SetupBuilder();

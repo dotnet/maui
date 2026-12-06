@@ -98,7 +98,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg) =>
 			ReloadAsync(handler, webView).FireAndForget(handler);
 
-		static async Task ReloadAsync(IWebViewHandler handler, IWebView webView)
+		internal static async Task ReloadAsync(IWebViewHandler handler, IWebView webView)
 		{
 			var platformHandler = handler as WebViewHandler;
 			IElementHandler elementHandler = handler;
@@ -121,7 +121,18 @@ namespace Microsoft.Maui.Handlers
 			try
 			{
 				if (url != null)
-					await platformHandler.SyncPlatformCookiesAsync(url, IsCurrentReload);
+				{
+					CookieContainer? cookieJar;
+					bool cookiesSynced;
+					do
+					{
+						cookieJar = webView.Cookies;
+						cookiesSynced = await platformHandler.SyncPlatformCookiesAsync(url, IsCurrentReload);
+						if (!IsCurrentReload())
+							return;
+					}
+					while (!cookiesSynced || !ReferenceEquals(cookieJar, webView.Cookies));
+				}
 			}
 			catch (Exception exc)
 			{
