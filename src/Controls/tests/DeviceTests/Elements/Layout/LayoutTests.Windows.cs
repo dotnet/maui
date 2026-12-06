@@ -240,12 +240,29 @@ namespace Microsoft.Maui.DeviceTests
 					first.HeightRequest = 120;
 				Arrange();
 				Assert.Equal(120d, vertical ? first.Frame.Right : first.Frame.Bottom);
-				Assert.NotNull(panel.Clip);
+				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
+				Assert.Equal(vertical ? 80d : 120d, clip.Rect.Width);
+				Assert.Equal(vertical ? 120d : 80d, clip.Rect.Height);
 
 				if (vertical)
-					first.WidthRequest = 40;
+					stack.HeightRequest = -1;
 				else
+					stack.WidthRequest = -1;
+				Arrange();
+				clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
+				Assert.Equal(vertical ? 80d : 120d, clip.Rect.Width);
+				Assert.Equal(vertical ? 120d : 80d, clip.Rect.Height);
+
+				if (vertical)
+				{
+					first.WidthRequest = 40;
+					stack.HeightRequest = 80;
+				}
+				else
+				{
 					first.HeightRequest = 40;
+					stack.WidthRequest = 80;
+				}
 
 				stack.Padding = vertical ? new Thickness(0, -10, 0, 0) : new Thickness(-10, 0, 0, 0);
 				Arrange();
@@ -253,6 +270,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(panel.Clip);
 
 				stack.Padding = new Thickness(0);
+				if (vertical)
+					first.WidthRequest = 120;
+				else
+					first.HeightRequest = 120;
 				stack.IsClippedToBounds = true;
 				Arrange();
 				clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
@@ -371,7 +392,10 @@ namespace Microsoft.Maui.DeviceTests
 					first.HeightRequest = 120;
 				Arrange();
 				Assert.True(vertical ? first.Frame.Right > panel.ActualWidth : first.Frame.Bottom > panel.ActualHeight);
-				Assert.NotNull(panel.Clip);
+				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
+				Assert.Equal(vertical
+					? new global::Windows.Foundation.Rect(0, -60, 80, 140)
+					: new global::Windows.Foundation.Rect(-60, 0, 140, 80), clip.Rect);
 
 				if (vertical)
 					first.WidthRequest = 20;
