@@ -1587,6 +1587,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task DisposingAttachedGradientImmediatelyClearsTracking()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = Assert.IsType<MauiImageButton>(handler.PlatformView);
+				var layerField = GetImageButtonField("_backgroundLayer");
+				var radiusField = GetImageButtonField("_backgroundRadiusObservation");
+				var boundsField = GetImageButtonField("_backgroundBoundsObservation");
+				var observerField = typeof(KeyValueObservation).GetField("_observer", BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(observerField);
+
+				var background = Assert.IsType<StaticCAGradientLayer>(layerField.GetValue(button));
+				Assert.Equal(button.Layer, background.SuperLayer);
+				var radiusObservation = Assert.IsType<KeyValueObservation>(radiusField.GetValue(button));
+				var boundsObservation = Assert.IsType<KeyValueObservation>(boundsField.GetValue(button));
+				Assert.NotNull(observerField.GetValue(radiusObservation));
+				Assert.NotNull(observerField.GetValue(boundsObservation));
+
+				background.Dispose();
+
+				Assert.Equal(NativeHandle.Zero, background.Handle);
+				Assert.NotEqual(NativeHandle.Zero, button.Handle);
+				Assert.Null(layerField.GetValue(button));
+				Assert.Null(radiusField.GetValue(button));
+				Assert.Null(boundsField.GetValue(button));
+				Assert.Null(observerField.GetValue(radiusObservation));
+				Assert.Null(observerField.GetValue(boundsObservation));
+				Assert.Null(background.Detached);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
