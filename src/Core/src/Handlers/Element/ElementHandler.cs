@@ -67,6 +67,9 @@ namespace Microsoft.Maui.Handlers
 
 		public IElement? VirtualView { get; private protected set; }
 
+		// Native callbacks can check their source before allowing the read barrier to run mappers.
+		private protected object? PlatformViewWithoutUpdateBarrier => _platformView;
+
 		public virtual void SetMauiContext(IMauiContext mauiContext) =>
 			MauiContext = mauiContext;
 

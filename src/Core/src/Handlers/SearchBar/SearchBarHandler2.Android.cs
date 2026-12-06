@@ -232,16 +232,17 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (IsTextInputFeedbackSuppressed || VirtualView is null || sender is not EditText editText)
-        {
+        IElementHandler handler = this;
+        if (IsTextInputFeedbackSuppressed || sender is not EditText editText ||
+            handler.VirtualView is not ISearchBar searchBar ||
+            PlatformViewWithoutUpdateBarrier is not MauiMaterialSearchBarTextInputLayout layout ||
+            !ReferenceEquals(layout.EditText, editText))
             return;
-        }
 
-        var newText = editText.Text ?? string.Empty;
-        VirtualView.UpdateText(newText);
-
-        // Update clear button visibility based on text content
-        PlatformView?.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(newText));
+        searchBar.UpdateText(editText.Text ?? string.Empty);
+        if (ReferenceEquals(handler.VirtualView, searchBar) &&
+            ReferenceEquals(handler.PlatformView, layout) && ReferenceEquals(handler.VirtualView, searchBar))
+            layout.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(editText.Text));
     }
 
     void OnEditorAction(object? sender, TextView.EditorActionEventArgs e)

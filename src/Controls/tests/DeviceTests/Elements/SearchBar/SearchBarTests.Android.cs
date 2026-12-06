@@ -53,6 +53,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task Material3TextCallbackStopsWhenPendingMappingDisconnectsSearchBar() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					Text = "original",
+					TestMapper = new()
+					{
+						[nameof(SearchBar.Opacity)] = (handler, view) =>
+						{
+							if (view.Opacity == 0.5)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var handler = CreateHandler<SearchBarHandler2>(searchBar);
+				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(handler.PlatformView.EditText);
+				nativeSearchBar.SetSelection(0);
+
+				searchBar.BatchBegin();
+				searchBar.Opacity = 0.5;
+				Assert.Same(handler, searchBar.Handler);
+				using var replacement = new Java.Lang.String("n");
+				nativeSearchBar.EditableText.Replace(1, 2, replacement);
+
+				Assert.Null(searchBar.Handler);
+				Assert.Equal("oniginal", searchBar.Text);
+				searchBar.BatchCommit();
+			});
+
+		[Fact]
 		public Task Material3TextMappingPreservesPendingSearchBarSelection() =>
 			InvokeOnMainThreadAsync(() =>
 			{
