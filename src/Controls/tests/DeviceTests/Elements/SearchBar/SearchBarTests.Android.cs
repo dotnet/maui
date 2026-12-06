@@ -63,8 +63,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		[Fact]
-		public Task Material3TextWritePreservesReplacementSearchBarSelection() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material3TextWritePreservesReplacementSearchBarSelection(bool reattachOriginal) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var original = new SearchBar { Text = "original" };
@@ -82,11 +84,16 @@ namespace Microsoft.Maui.DeviceTests
 
 					replaceOnTextChanged = false;
 					Assert.Equal("outgoing", handler.QueryEditor.Text);
+					var editor = handler.QueryEditor;
 					handler.SetVirtualView(replacement);
-					replacement.CursorPosition = 1;
-					replacement.SelectionLength = 2;
-					Assert.Equal(1, handler.QueryEditor.SelectionStart);
-					Assert.Equal(3, handler.QueryEditor.SelectionEnd);
+					if (reattachOriginal)
+						handler.SetVirtualView(original);
+					Assert.Same(editor, handler.QueryEditor);
+					var attached = reattachOriginal ? original : replacement;
+					attached.CursorPosition = 1;
+					attached.SelectionLength = 2;
+					Assert.Equal(1, editor.SelectionStart);
+					Assert.Equal(3, editor.SelectionEnd);
 				});
 
 				SearchBarHandler2 handler;
@@ -107,12 +114,13 @@ namespace Microsoft.Maui.DeviceTests
 					replaceOnTextChanged = true;
 					original.Text = "outgoing";
 
-					Assert.Same(replacement, handler.VirtualView);
-					Assert.Equal("replacement", handler.QueryEditor.Text);
+					var attached = reattachOriginal ? original : replacement;
+					Assert.Same(attached, handler.VirtualView);
+					Assert.Equal(reattachOriginal ? "outgoing" : "replacement", handler.QueryEditor.Text);
 					Assert.Equal(1, handler.QueryEditor.SelectionStart);
 					Assert.Equal(3, handler.QueryEditor.SelectionEnd);
-					Assert.Equal(1, replacement.CursorPosition);
-					Assert.Equal(2, replacement.SelectionLength);
+					Assert.Equal(1, attached.CursorPosition);
+					Assert.Equal(2, attached.SelectionLength);
 				}
 				finally
 				{
