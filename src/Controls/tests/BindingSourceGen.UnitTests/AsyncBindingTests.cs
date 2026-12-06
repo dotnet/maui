@@ -7,6 +7,7 @@ using Xunit;
 
 namespace BindingSourceGen.UnitTests;
 
+[Collection("Dispatcher provider")]
 public class AsyncBindingTests
 {
 	[Theory]
