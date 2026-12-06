@@ -386,8 +386,11 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.NotNull(button.ContextMenuInteraction);
 #if MACCATALYST
 						// Catalyst tracks this pull-down in AppKit, where UIKit's DismissMenu does not close it.
-						// Queue Escape in the app's own event queue to exercise actual native dismissal.
-						await DismissAppKitMenu(handler.PlatformView,
+						// Ending AppKit tracking is a native dismissal that UIKit reports through WillEnd.
+						await AssertEventually(() => presenter.IsAppKitMenuTracking,
+							message: "AppKit must report tracking of the presented menu.");
+						Assert.True(presenter.CancelAppKitMenuTracking());
+						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any(),
 							message: "Native dismissal must remove the menu host without calling Remove.");
 #else
 						button.ContextMenuInteraction.DismissMenu();
@@ -403,57 +406,6 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
-
-#if MACCATALYST
-		// WillDisplayMenu can run before AppKit's tracking loop starts reading the event queue, so an Escape posted
-		// then reaches the normal dispatch and is ignored. Re-post until the menu host is gone.
-		static async Task DismissAppKitMenu(UIView view, string message = "Assertion timed out")
-		{
-			for (int attempt = 0; attempt < 20 && view.Subviews.OfType<UIButton>().Any(); attempt++)
-			{
-				PostEscapeToApplication();
-				await Task.Delay(250);
-			}
-			await AssertEventually(() => !view.Subviews.OfType<UIButton>().Any(), message: message);
-		}
-
-		// CGEvent.PostToPid needs the Accessibility/PostEvent permission, which CI agents do not grant, so the
-		// menu stayed open there and its tracking loop retained later tests' pages. NSApplication.postEvent:atStart:
-		// queues the event in this process without any permission, and AppKit's menu tracking loop reads that queue.
-		static void PostEscapeToApplication()
-		{
-			const ushort escape = 53; // kVK_Escape
-			using var keyDown = new CGEvent(null, escape, true);
-			using var keyUp = new CGEvent(null, escape, false);
-			var nsEvent = ObjCRuntime.Class.GetHandle("NSEvent");
-			var eventWithCGEvent = ObjCRuntime.Selector.GetHandle("eventWithCGEvent:");
-			var postEvent = ObjCRuntime.Selector.GetHandle("postEvent:atStart:");
-
-			// SAFETY: NSEvent and NSApplication are valid classes; the CGEvent handles stay alive for the calls,
-			// eventWithCGEvent: returns an autoreleased NSEvent that is posted immediately, sharedApplication returns
-			// the process-lifetime singleton, and each signature matches its selector's Objective-C types.
-			unsafe
-			{
-				var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
-				Assert.NotEqual(IntPtr.Zero, application);
-				foreach (var cgEvent in new[] { keyDown, keyUp })
-				{
-					var keyEvent = IntPtr_objc_msgSend_IntPtr(nsEvent, eventWithCGEvent, cgEvent.Handle);
-					Assert.NotEqual(IntPtr.Zero, keyEvent);
-					void_objc_msgSend_IntPtr_bool(application, postEvent, keyEvent, false);
-				}
-			}
-		}
-
-		[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static unsafe extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
-
-		[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static unsafe extern IntPtr IntPtr_objc_msgSend_IntPtr(IntPtr receiver, IntPtr selector, IntPtr arg);
-
-		[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static unsafe extern void void_objc_msgSend_IntPtr_bool(IntPtr receiver, IntPtr selector, IntPtr arg, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool atStart);
-#endif
 
 		[Theory]
 		[InlineData("File", false)]
@@ -1675,12 +1627,11 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					FlyoutBase.ShowContextFlyout(label);
 #if MACCATALYST
-					// Remove does not close AppKit's menu tracking loop; an open menu retains later tests' pages.
+					// Remove must end AppKit's menu tracking loop; an open menu retains later tests' pages.
 					if (OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
 					{
 						var presenter = Assert.Single(handler.PlatformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
-						await AssertEventually(() => presenter.IsNativeMenuPresented);
-						await DismissAppKitMenu(handler.PlatformView);
+						await AssertEventually(() => presenter.IsNativeMenuPresented && presenter.IsAppKitMenuTracking);
 					}
 #endif
 				}
