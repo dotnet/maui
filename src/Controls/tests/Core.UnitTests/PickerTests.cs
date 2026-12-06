@@ -1491,6 +1491,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void FailedInheritedBindingContextChangeDoesNotWriteToFailedContextOnRetry(bool reuseFailedItems)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleColorProperty, new Binding(nameof(PickerSelectionContext.Caption),
+				converter: new ThrowOnFailedCaptionConverter()));
+			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y") { Caption = "First" };
+			var failed = new PickerSelectionContext(new[] { "B", "C" }, "C") { Caption = "Failed" };
+			var next = reuseFailedItems
+				? new PickerSelectionContext(failed.Items, "C") { Caption = "Next" }
+				: new PickerSelectionContext(new[] { "D", "E" }, "E") { Caption = "Next" };
+			BindableObject.SetInheritedBindingContext(picker, previous);
+
+			Assert.Throws<InvalidOperationException>(() => BindableObject.SetInheritedBindingContext(picker, failed));
+			Assert.Equal("C", picker.SelectedItem);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (!reuseFailedItems && args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 0;
+			};
+			BindableObject.SetInheritedBindingContext(picker, next);
+
+			Assert.Equal("C", failed.SelectedItem);
+			Assert.Equal(0, failed.ChangedItemWrites);
+			Assert.Equal("Y", previous.SelectedItem);
+			Assert.Equal(next.SelectedItem, picker.SelectedItem);
+			Assert.Equal(1, picker.SelectedIndex);
+		}
+
+		sealed class ThrowOnFailedCaptionConverter : IValueConverter
+		{
+			public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+				Equals(value, "Failed") ? throw new InvalidOperationException() : Colors.Black;
+
+			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+				throw new NotSupportedException();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void MutatingIncomingPickerItemsDuringRebindingDoesNotWriteToPreviousSelection(bool attachHandler)
 		{
 			var previous = new PickerSelectionContext(new[] { "Apple" }, "Apple") { Caption = "First" };

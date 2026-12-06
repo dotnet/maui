@@ -277,9 +277,12 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _itemsResetWhileApplyingBindingContext;
+		bool _itemsChangedBeforeAbortedBindingContext;
+		bool _itemsResetBeforeAbortedBindingContext;
 		bool _itemsResetAfterIndexRequest;
 		bool _reconcileCollectionAfterAppliedIndex;
 		bool _selectedItemChangedWhileApplyingBindingContext;
+		bool _selectedItemChangedBeforeAbortedBindingContext;
 		bool _itemSelectedAfterIndexRequest;
 		bool _handlerItemsPending;
 		bool _itemBindingApplied;
@@ -831,20 +834,17 @@ namespace Microsoft.Maui.Controls
 			ClampSelectedIndex(index);
 		}
 
-		private protected override void OnBindingContextBindingsApplied()
+		private protected override void OnBindingContextBindingsAborted()
 		{
-			base.OnBindingContextBindingsApplied();
+			// Retain target changes that need reconciliation without treating them as part of the retry's binding order.
+			_itemsChangedBeforeAbortedBindingContext |= _itemsChangedWhileApplyingBindingContext;
+			_itemsResetBeforeAbortedBindingContext |= _itemsResetWhileApplyingBindingContext;
+			_selectedItemChangedBeforeAbortedBindingContext |= _selectedItemChangedWhileApplyingBindingContext;
+			ClearBindingContextSelectionRequests();
+		}
 
-			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
-			var itemsReset = _itemsResetWhileApplyingBindingContext;
-			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
-			var itemSupersedesIndex = _itemSelectedAfterIndexRequest &&
-				(_itemsResetAfterIndexRequest || _indexRequest is { AppliedImmediately: false });
-			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
-			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
-			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
-			var request = _indexRequest;
-			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
+		void ClearBindingContextSelectionRequests()
+		{
 			_itemsChangedWhileApplyingBindingContext = false;
 			_itemsResetWhileApplyingBindingContext = false;
 			_itemsResetAfterIndexRequest = false;
@@ -858,6 +858,26 @@ namespace Microsoft.Maui.Controls
 			_indexRequestedAfterItemChange = false;
 			_manualIndexAfterBindingRequest = false;
 			_indexRequest = null;
+		}
+
+		private protected override void OnBindingContextBindingsApplied()
+		{
+			base.OnBindingContextBindingsApplied();
+
+			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
+			var itemsReset = _itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext;
+			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
+			var itemSupersedesIndex = _itemSelectedAfterIndexRequest &&
+				(_itemsResetAfterIndexRequest || _indexRequest is { AppliedImmediately: false });
+			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext || _selectedItemChangedBeforeAbortedBindingContext;
+			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
+			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
+			var request = _indexRequest;
+			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
+			_itemsChangedBeforeAbortedBindingContext = false;
+			_itemsResetBeforeAbortedBindingContext = false;
+			_selectedItemChangedBeforeAbortedBindingContext = false;
+			ClearBindingContextSelectionRequests();
 
 			// Every binding points at the new context now: select what the new context selects, in its items
 			if (manualIndexAfterBindingRequest && request is { } superseded &&

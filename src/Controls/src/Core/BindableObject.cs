@@ -907,14 +907,18 @@ namespace Microsoft.Maui.Controls
 		void ApplyBindingsForBindingContextChange()
 		{
 			var wasApplyingBindingContext = IsApplyingBindingContext;
+			bool bindingsApplied = false;
 			IsApplyingBindingContext = true;
 			try
 			{
 				ApplyBindings(fromBindingContextChanged: true);
+				bindingsApplied = true;
 			}
 			finally
 			{
 				IsApplyingBindingContext = wasApplyingBindingContext;
+				if (!wasApplyingBindingContext && !bindingsApplied)
+					OnBindingContextBindingsAborted();
 			}
 
 			if (!wasApplyingBindingContext)
@@ -940,6 +944,10 @@ namespace Microsoft.Maui.Controls
 		/// <see cref="OnBindingContextChanged"/>.
 		/// </summary>
 		private protected virtual void OnBindingContextBindingsApplied()
+		{
+		}
+
+		private protected virtual void OnBindingContextBindingsAborted()
 		{
 		}
 
