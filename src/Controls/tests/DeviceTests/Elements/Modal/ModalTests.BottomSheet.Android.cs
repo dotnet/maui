@@ -84,6 +84,65 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task BottomSheetOpensContextFlyoutOnKeyHoldAfterFocusChanges()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
+			var first = new Button { Text = "First" };
+			var target = new Button { Text = "Target" };
+			sheet.Content = new VerticalStackLayout { Children = { first, target } };
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				var useTouchTracker = ContextFlyoutManager.UseTouchTrackerOverride;
+				ContextFlyoutManager.UseTouchTrackerOverride = true;
+				try
+				{
+					await page.Navigation.PushModalAsync(sheet, false);
+					await OnLoadedAsync(target);
+					var dialog = RequireSheetDialog(sheet);
+					var firstView = Assert.IsAssignableFrom<AView>(first.Handler?.PlatformView);
+					var targetView = Assert.IsAssignableFrom<AView>(target.Handler?.PlatformView);
+					await AssertEventually(() => targetView.HasWindowFocus && targetView.Width > 0 && targetView.Height > 0);
+
+					firstView.FocusableInTouchMode = true;
+					targetView.FocusableInTouchMode = true;
+					Assert.True(firstView.RequestFocus());
+					Assert.True(firstView.HasFocus);
+					// A flyout added to an already focused view is handled without observing focus changes.
+					FlyoutBase.SetContextFlyout(target, new MenuFlyout { new MenuFlyoutItem { Text = "Sheet action" } });
+					var manager = ContextFlyoutManager.Get(targetView);
+					Assert.NotNull(manager);
+					Assert.False(manager.UsesLongClickFallback);
+					Assert.True(targetView.RequestFocus());
+					Assert.True(targetView.HasFocus);
+
+					var downTime = SystemClock.UptimeMillis();
+					using var down = new KeyEvent(downTime, downTime, KeyEventActions.Down, Keycode.Enter, 0);
+					try
+					{
+						dialog.DispatchKeyEvent(down);
+						await AssertEventually(() => manager.Menu is not null, timeout: ViewConfiguration.LongPressTimeout + 1000);
+					}
+					finally
+					{
+						using var up = new KeyEvent(downTime, SystemClock.UptimeMillis(), KeyEventActions.Up, Keycode.Enter, 0);
+						targetView.DispatchKeyEvent(up);
+						manager.Dismiss();
+					}
+				}
+				finally
+				{
+					ContextFlyoutManager.UseTouchTrackerOverride = useTouchTracker;
+					if (page.Navigation.ModalStack.LastOrDefault() == sheet)
+						await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task PredictiveBackDoesNotPreviewDismissalWhenPageOverridesBack()
 		{
 			if (!OperatingSystem.IsAndroidVersionAtLeast(34))

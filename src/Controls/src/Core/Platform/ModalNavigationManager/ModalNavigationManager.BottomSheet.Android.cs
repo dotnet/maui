@@ -837,6 +837,12 @@ namespace Microsoft.Maui.Controls.Platform
 				public override bool OnKeyUp(Keycode keyCode, KeyEvent e) =>
 					ModalDialogEvents.OnKeyUp(this, keyCode, e) || base.OnKeyUp(keyCode, e);
 
+				public override void OnAttachedToWindow()
+				{
+					base.OnAttachedToWindow();
+					ContextFlyoutKeyTracker.Observe(Window?.DecorView);
+				}
+
 				public override bool DispatchTouchEvent(MotionEvent? e)
 				{
 					if (e is null)
