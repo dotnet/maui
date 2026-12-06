@@ -110,6 +110,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PreinitializedMauiWebViewRaisesNavigatingAfterConnecting()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new PreinitializedWebViewHandler();
+				handler.SetMauiContext(MauiContext);
+				var platformView = handler.NativeView;
+
+				await AttachAndRun(platformView, async () =>
+				{
+					await platformView.EnsureCoreWebView2Async();
+					var navigating = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+					var webView = new WebViewStub
+					{
+						NavigatingDelegate = (_, url) =>
+						{
+							navigating.TrySetResult(url);
+							return false;
+						}
+					};
+
+					try
+					{
+						handler.SetVirtualView(webView);
+						platformView.LoadHtml("<html><body>connected</body></html>", null);
+						var url = await navigating.Task.WaitAsync(TimeSpan.FromSeconds(10));
+						Assert.StartsWith("data:text/html", url);
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				});
+			});
+		}
+
+		sealed class PreinitializedWebViewHandler : WebViewHandler
+		{
+			public PreinitializedWebViewHandler() => NativeView = new MauiWebView(this);
+
+			public MauiWebView NativeView { get; }
+
+			protected override Microsoft.UI.Xaml.Controls.WebView2 CreatePlatformView() => NativeView;
+		}
+
+		[Fact]
 		public async Task DisconnectDiscardsRequestHeadersBeforeHandlerReuse()
 		{
 			await InvokeOnMainThreadAsync(() =>

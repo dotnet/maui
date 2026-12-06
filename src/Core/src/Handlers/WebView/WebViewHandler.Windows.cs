@@ -357,6 +357,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			WeakReference<Window>? _window;
 			WeakReference<WebViewHandler>? _handler;
+			WeakReference<CoreWebView2>? _navigationEventsSource;
 			WeakReference<CoreWebView2>? _requestHeaderEventsSource;
 
 			Window? Window => _window is not null && _window.TryGetTarget(out var w) ? w : null;
@@ -368,6 +369,8 @@ namespace Microsoft.Maui.Handlers
 			{
 				_handler = new(handler);
 				platformView.CoreWebView2Initialized += OnCoreWebView2Initialized;
+				if (platformView.CoreWebView2 is { } webView2)
+					ConnectNavigationEvents(webView2);
 			}
 
 			public void Connect(Window window)
@@ -380,15 +383,10 @@ namespace Microsoft.Maui.Handlers
 			{
 				platformView.CoreWebView2Initialized -= OnCoreWebView2Initialized;
 				DisconnectRequestHeaderEvents();
+				DisconnectNavigationEvents();
 
 				if (platformView.CoreWebView2 is CoreWebView2 webView2)
-				{
-					webView2.HistoryChanged -= OnHistoryChanged;
-					webView2.NavigationStarting -= OnNavigationStarting;
-					webView2.NavigationCompleted -= OnNavigationCompleted;
-					webView2.ProcessFailed -= OnProcessFailed;
 					webView2.Stop();
-				}
 
 				if (Window is Window window)
 				{
@@ -462,10 +460,7 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
-				webView2.HistoryChanged += OnHistoryChanged;
-				webView2.NavigationStarting += OnNavigationStarting;
-				webView2.NavigationCompleted += OnNavigationCompleted;
-				webView2.ProcessFailed += OnProcessFailed;
+				ConnectNavigationEvents(webView2);
 
 				if (Handler is WebViewHandler handler)
 				{
@@ -476,6 +471,33 @@ namespace Microsoft.Maui.Handlers
 						handler.SyncPlatformCookies(sender.Source.ToString()).FireAndForget();
 					}
 				}
+			}
+
+			void ConnectNavigationEvents(CoreWebView2 webView2)
+			{
+				if (_navigationEventsSource is not null && _navigationEventsSource.TryGetTarget(out var current) &&
+					ReferenceEquals(current, webView2))
+					return;
+
+				DisconnectNavigationEvents();
+				webView2.HistoryChanged += OnHistoryChanged;
+				webView2.NavigationStarting += OnNavigationStarting;
+				webView2.NavigationCompleted += OnNavigationCompleted;
+				webView2.ProcessFailed += OnProcessFailed;
+				_navigationEventsSource = new(webView2);
+			}
+
+			void DisconnectNavigationEvents()
+			{
+				if (_navigationEventsSource is not null && _navigationEventsSource.TryGetTarget(out var webView2))
+				{
+					webView2.HistoryChanged -= OnHistoryChanged;
+					webView2.NavigationStarting -= OnNavigationStarting;
+					webView2.NavigationCompleted -= OnNavigationCompleted;
+					webView2.ProcessFailed -= OnProcessFailed;
+				}
+
+				_navigationEventsSource = null;
 			}
 
 			void OnHistoryChanged(CoreWebView2 sender, object args)
