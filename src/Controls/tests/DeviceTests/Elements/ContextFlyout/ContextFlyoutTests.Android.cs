@@ -1552,7 +1552,9 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var button = new Button { Text = "Target" };
+				var button = new Button { Text = "Target", WidthRequest = 200, HeightRequest = 100 };
+				var clicks = 0;
+				button.Clicked += (_, _) => clicks++;
 				var grid = new Grid { Children = { button } };
 				var root = CreateHandler<LayoutHandler>(grid).PlatformView;
 				var view = (AView)button.Handler!.PlatformView!;
@@ -1563,29 +1565,35 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					ContextFlyoutManager.UseTouchTrackerOverride = false;
-					Assert.True(view.Clickable);
 					view.FocusableInTouchMode = true;
-					Assert.True(view.RequestFocus());
-					await AssertHelpers.AssertEventually(() => view.HasWindowFocus);
+					await AssertHelpers.AssertEventually(() => view.HasWindowFocus && view.Width > 0 && view.Height > 0,
+						message: "The embedded button must be laid out in the focused dialog");
+					Assert.True(view.Clickable, "The embedded button must receive native clicks");
+					Assert.True(view.RequestFocus() && view.HasFocus, "The embedded button must receive keyboard focus");
 
 					FlyoutBase.SetContextFlyout(grid, CreateFlyout(out _));
 					if (withChildFlyout)
 					{
 						var childFlyout = clearAfterAttach ? CreateFlyout(out _) : new MenuFlyout();
 						FlyoutBase.SetContextFlyout(button, childFlyout);
-						Assert.True(ContextFlyoutManager.Get(view)!.UsesLongClickFallback);
-						Assert.True(view.LongClickable);
+						Assert.True(ContextFlyoutManager.Get(view)!.UsesLongClickFallback, "The child flyout must use the native fallback");
+						Assert.True(view.LongClickable, "The child flyout must install a native long-click listener");
 						if (clearAfterAttach)
 							childFlyout.Clear();
 					}
 
 					var manager = ContextFlyoutManager.Get(root)!;
 					var downTime = SystemClock.UptimeMillis();
-					using var down = new KeyEvent(downTime, downTime, KeyEventActions.Down, Keycode.Enter, 0);
-					view.DispatchKeyEvent(down);
-					await AssertHelpers.AssertEventually(() => manager.Menu is not null);
-					using var up = new KeyEvent(downTime, SystemClock.UptimeMillis(), KeyEventActions.Up, Keycode.Enter, 0);
-					Assert.True(view.DispatchKeyEvent(up));
+					SendToView(KeyEventActions.Down, downTime);
+					SendToView(KeyEventActions.Up, downTime);
+					Assert.Equal(1, clicks);
+					Assert.Null(manager.Menu);
+
+					downTime = SystemClock.UptimeMillis();
+					SendToView(KeyEventActions.Down, downTime);
+					await AssertHelpers.AssertEventually(() => manager.Menu is not null, message: "Held Enter must open the ancestor flyout");
+					Assert.True(SendToView(KeyEventActions.Up, downTime), "The release that opened the flyout must be consumed");
+					Assert.Equal(1, clicks);
 				}
 				finally
 				{
@@ -1593,6 +1601,12 @@ namespace Microsoft.Maui.DeviceTests
 					FlyoutBase.SetContextFlyout(grid, null);
 					ContextFlyoutManager.UseTouchTrackerOverride = previous;
 					dialog.Dismiss();
+				}
+
+				bool SendToView(KeyEventActions action, long downTime)
+				{
+					using var key = new KeyEvent(downTime, SystemClock.UptimeMillis(), action, Keycode.Enter, 0);
+					return view.DispatchKeyEvent(key);
 				}
 			});
 		}
