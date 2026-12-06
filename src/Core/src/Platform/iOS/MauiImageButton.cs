@@ -52,6 +52,17 @@ internal sealed class MauiImageButton : UIButton
 			_boundsObservation = KeyValueObservation.ObserveBounds(Layer, UpdateCornerRadii);
 	}
 
+	void EnsureBackgroundBoundsObservation(CALayer background)
+	{
+		if (_backgroundBoundsObservation is not null)
+			return;
+
+		// The layer auto-sizes separately; observe its final bounds rather than
+		// relying on the order of the button layer's bounds observers.
+		_backgroundBoundsObservation = KeyValueObservation.ObserveBounds(background, UpdateBackgroundCornerRadius);
+		EnsureBoundsObservation();
+	}
+
 	internal void SetCornerRadius(int radius)
 	{
 		// A bare public mapper call is a native assignment, not a managed mapping.
@@ -163,6 +174,7 @@ internal sealed class MauiImageButton : UIButton
 	{
 		_backgroundRadiusObservation?.Dispose();
 		_backgroundBoundsObservation?.Dispose();
+		_backgroundBoundsObservation = null;
 		SetBackgroundRemovalCallback(_backgroundLayer, null);
 		_backgroundLayer = layer;
 		_writingBackgroundRadius = false;
@@ -174,12 +186,11 @@ internal sealed class MauiImageButton : UIButton
 		// If the app already owns the button radius, keep the gradient's own radius from Background mapping.
 		_independentBackgroundRadius = _ownsRadius ? null : layer?.CornerRadius;
 		_backgroundRadiusObservation = layer is null ? null : KeyValueObservation.ObserveCornerRadius(layer, OnBackgroundRadiusChanging, beforeChange: true);
-		// The layer auto-sizes separately; observe its final bounds rather than
-		// relying on the order of the button layer's bounds observers.
-		_backgroundBoundsObservation = layer is null ? null : KeyValueObservation.ObserveBounds(layer, UpdateBackgroundCornerRadius);
 		if (layer is not null)
 		{
-			EnsureBoundsObservation();
+			if (requestedRadius >= 0)
+				EnsureBackgroundBoundsObservation(layer);
+
 			// A retained background layer must not keep its owning button alive.
 			var owner = new WeakReference<MauiImageButton>(this);
 			SetBackgroundRemovalCallback(layer, () =>
@@ -283,6 +294,9 @@ internal sealed class MauiImageButton : UIButton
 		if (_backgroundRequestedRadius < 0 || !_ownsBackgroundRadius || _clampAfterMapping
 			|| _backgroundMappingDepth != 0 || ReferenceEquals(_suspendedBackgroundLayer, background))
 			return;
+
+		// Clipping can be turned off later without another radius mapping.
+		EnsureBackgroundBoundsObservation(background);
 
 		// During nested Background finalization, replay geometry with the same
 		// permission once the setter returns instead of clamping the outer scope.

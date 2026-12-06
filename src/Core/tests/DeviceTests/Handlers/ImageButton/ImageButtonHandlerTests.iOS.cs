@@ -17,8 +17,11 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ImageButtonHandlerTests
 	{
-		[Fact]
-		public async Task BoundsObservationStartsWhenAnArrangedButtonGetsACornerRadius()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task BoundsObservationStartsWhenAnArrangedButtonGetsACornerRadius(bool hasGradient, bool temporarilyClipped)
 		{
 			var imageButton = new ImageButtonStub
 			{
@@ -27,6 +30,8 @@ namespace Microsoft.Maui.DeviceTests
 				DesiredSize = new Size(50, 50),
 				CornerRadius = -1
 			};
+			if (hasGradient)
+				imageButton.Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue);
 
 			await GetValueAsync(imageButton, handler =>
 			{
@@ -34,9 +39,19 @@ namespace Microsoft.Maui.DeviceTests
 				LayoutImageButton(handler);
 				var button = Assert.IsType<MauiImageButton>(handler.PlatformView);
 				var observationField = GetImageButtonField("_boundsObservation");
+				var backgroundObservationField = GetImageButtonField("_backgroundBoundsObservation");
+				var background = hasGradient
+					? Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer")
+					: null;
 				Assert.NotNull(button.Window);
 				Assert.Null(observationField.GetValue(button));
+				Assert.Null(backgroundObservationField.GetValue(button));
 				Assert.NotNull(GetImageButtonField("_radiusObservation").GetValue(button));
+				if (background is not null)
+				{
+					Assert.NotNull(GetImageButtonField("_backgroundRadiusObservation").GetValue(button));
+					background.MasksToBounds = temporarilyClipped;
+				}
 
 				imageButton.CornerRadius = 100;
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
@@ -45,6 +60,16 @@ namespace Microsoft.Maui.DeviceTests
 
 				button.Bounds = new CGRect(0, 0, 40, 40);
 				Assert.Equal(20, (double)button.Layer.CornerRadius, Precision);
+				if (background is not null)
+				{
+					Assert.NotNull(backgroundObservationField.GetValue(button));
+					if (!temporarilyClipped)
+						Assert.Equal(20, (double)background.CornerRadius, Precision);
+					background.MasksToBounds = false;
+					background.Bounds = new CGRect(0, 0, 30, 30);
+					Assert.Equal(15, (double)background.CornerRadius, Precision);
+					Assert.Equal(20, (double)button.Layer.CornerRadius, Precision);
+				}
 				return true;
 			}, attachAndRun: true);
 		}
