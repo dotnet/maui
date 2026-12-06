@@ -1720,19 +1720,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.OneTime, BindingMode.OneWay)]
 		[InlineData(BindingMode.OneTime, BindingMode.OneTime)]
 		[InlineData(BindingMode.OneWay, BindingMode.OneWay, true)]
+		[InlineData(BindingMode.OneWay, BindingMode.OneWay, true, true)]
 		public void ChangingBindingContextWithTwoInputOnlySelectionsUpdatesIndexBeforeTitle(BindingMode itemMode, BindingMode indexMode,
-			bool bindSharedItems = false)
+			bool bindSharedItems = false, bool bindItemsLast = false)
 		{
 			var items = new[] { "A", "B" };
 			var picker = new Picker();
-			if (bindSharedItems)
+			if (bindSharedItems && !bindItemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
-			else
+			else if (!bindSharedItems)
 				foreach (var item in items)
 					picker.Items.Add(item);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
+			if (bindItemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.BindingContext = new PickerSelectionContext(items, "A", 0) { Caption = "First" };
 
 			var notifications = new List<(string Property, int Index, object Item)>();
