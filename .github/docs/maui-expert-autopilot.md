@@ -164,6 +164,8 @@ How the fixes are published:
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
   commits on the PR head, and the `publish_direct` job pushes the commits to the contributor's branch with
   `AUTOPILOT_PUSH_TOKEN`. gh-aw can't push to contributor forks itself.
+- **Findings without an inline anchor:** the expert review lists them in its body (under "findings without an
+  inline anchor") instead of only in run artifacts. The fix round reads the latest review body and fixes them too.
 - **Behind the base:** before an expert review or a test run, a PR branch that is behind its base (and has no
   conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
