@@ -82,21 +82,21 @@ partial class BindingBase
 		=> MissingCompiledBinding();
 
 	/// <summary>Creates a compiled binding with a cancellation-aware getter and synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, CancellationToken, TProperty> getter, Action<TSource, TProperty> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
 		=> MissingCompiledBinding();
 
 	/// <summary>Creates a compiled binding with a cancellation-aware getter and asynchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, CancellationToken, TProperty> getter, Func<TSource, TProperty, Task> asyncSetter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
 		=> MissingCompiledBinding();
 
 	/// <summary>Creates a compiled binding with a cancellation-aware getter and asynchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, CancellationToken, TProperty> getter, Func<TSource, TProperty, CancellationToken, Task> asyncSetter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
@@ -117,7 +117,7 @@ partial class BindingBase
 		=> MissingCompiledBinding();
 
 	/// <summary>Creates a compiled binding with cancellation-aware synchronous reads and writes.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, CancellationToken, TProperty> getter, Action<TSource, TProperty, CancellationToken> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)

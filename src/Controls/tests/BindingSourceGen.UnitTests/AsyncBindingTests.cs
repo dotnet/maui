@@ -676,11 +676,57 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void RawTaskGetterWithObjectSetterPreservesTask(bool create)
+	[InlineData(false, "setter: static (vm, value) => vm.LastAssigned = value")]
+	[InlineData(true, "setter: static (vm, value) => vm.LastAssigned = value")]
+	[InlineData(false, "setter: static (vm, value, ct) => vm.LastAssigned = value")]
+	[InlineData(true, "setter: static (vm, value, ct) => vm.LastAssigned = value")]
+	[InlineData(false, "asyncSetter: static (vm, value) => vm.AssignAsync(value)")]
+	[InlineData(true, "asyncSetter: static (vm, value) => vm.AssignAsync(value)")]
+	[InlineData(false, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)")]
+	[InlineData(true, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)")]
+	public void CancellationAwareAsyncGetterSupportsBroadSetter(bool create, string setter)
 	{
 		var source = $$"""
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public Task<string> ReadAsync(CancellationToken token) => Task.FromResult("ready");
+				public object LastAssigned { get; set; }
+				public Task AssignAsync(object value) { LastAssigned = value; return Task.CompletedTask; }
+			}
+			public static class Scenario
+			{
+				public static (string, object) Run()
+				{
+					var vm = new VM();
+					var target = new Entry { BindingContext = vm };
+					{{(create ? "target.SetBinding(Entry.TextProperty, Binding.Create(" : "target.SetBinding(Entry.TextProperty, ")}}
+						static async (VM vm, CancellationToken ct) => await vm.ReadAsync(ct),
+						{{setter}},
+						mode: BindingMode.TwoWay{{(create ? ")" : "")}});
+					var read = target.Text;
+					target.Text = "edited";
+					return (read, vm.LastAssigned);
+				}
+			}
+			""";
+		Assert.Equal(("ready", "edited"), Assert.IsType<(string, object)>(RunScenario(source)));
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public void RawTaskGetterPreservesTask(bool create, bool cancellationAware)
+	{
+		var (getter, setter) = cancellationAware
+			? ("static (VM vm, CancellationToken ct) => vm.Value", "static (VM vm, Task<string> value) => vm.LastAssigned = value")
+			: ("static (VM vm) => vm.Value", "static (vm, value) => vm.LastAssigned = value");
+		var source = $$"""
+			using System.Threading;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			public sealed class VM
@@ -696,7 +742,7 @@ public class AsyncBindingTests
 					var vm = new VM();
 					var target = new Scenario { BindingContext = vm };
 					{{(create ? "target.SetBinding(ResultProperty, Binding.Create(" : "target.SetBinding(ResultProperty, ")}}
-						static (VM vm) => vm.Value, setter: static (vm, value) => vm.LastAssigned = value,
+						{{getter}}, setter: {{setter}},
 						mode: BindingMode.TwoWay{{(create ? ")" : "")}});
 					var read = ReferenceEquals(vm.Value, target.GetValue(ResultProperty));
 					var edited = Task.FromResult("edited");

@@ -93,7 +93,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with a cancellation-aware getter and synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, CancellationToken, TProperty> getter, Action<TSource, TProperty> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
@@ -101,7 +101,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with a cancellation-aware getter and asynchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, CancellationToken, TProperty> getter, Func<TSource, TProperty, Task> asyncSetter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
@@ -109,7 +109,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with a cancellation-aware getter and asynchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, CancellationToken, TProperty> getter, Func<TSource, TProperty, CancellationToken, Task> asyncSetter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
@@ -133,7 +133,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with cancellation-aware synchronous reads and writes.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, CancellationToken, TProperty> getter, Action<TSource, TProperty, CancellationToken> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
