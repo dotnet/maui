@@ -41,9 +41,7 @@ namespace Maui.Controls.Sample.Issues
 					Content = stacklayout
 				};
 
-#pragma warning disable CS0618 // Type or member is obsolete
-#pragma warning disable CS0612 // Type or member is obsolete
-				Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () =>
+				Dispatcher.Dispatch(async () =>
 				{
 					await Navigation.PushModalAsync(page);
 					await Navigation.PopModalAsync();
@@ -57,8 +55,6 @@ namespace Maui.Controls.Sample.Issues
 						}
 					});
 				});
-#pragma warning restore CS0612 // Type or member is obsolete
-#pragma warning restore CS0618 // Type or member is obsolete
 			}
 		}
 	}
