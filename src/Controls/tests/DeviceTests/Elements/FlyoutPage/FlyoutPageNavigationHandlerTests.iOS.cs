@@ -39,6 +39,23 @@ namespace Microsoft.Maui.DeviceTests
 				var button = Assert.IsType<UIBarButtonItem>(controller.TopViewController?.NavigationItem.LeftBarButtonItem);
 				Assert.Equal("Open menu", button.AccessibilityLabel);
 				Assert.Equal("Shows available pages", button.AccessibilityHint);
+
+				flyout.SetValue(AutomationProperties.LegacyNameProperty, "Legacy menu");
+				flyout.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy hint");
+				Assert.Equal("Legacy menu", button.AccessibilityLabel);
+				Assert.Equal("Legacy hint", button.AccessibilityHint);
+
+				SemanticProperties.SetDescription(flyout, "Updated menu");
+				SemanticProperties.SetHint(flyout, "Updated hint");
+				flyout.ClearValue(AutomationProperties.LegacyNameProperty);
+				flyout.ClearValue(AutomationProperties.LegacyHelpTextProperty);
+				Assert.Equal("Updated menu", button.AccessibilityLabel);
+				Assert.Equal("Updated hint", button.AccessibilityHint);
+
+				flyout.ClearValue(SemanticProperties.DescriptionProperty);
+				flyout.ClearValue(SemanticProperties.HintProperty);
+				Assert.NotEqual("Updated menu", button.AccessibilityLabel);
+				Assert.NotEqual("Updated hint", button.AccessibilityHint);
 			});
 		}
 	}
