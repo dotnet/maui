@@ -1182,6 +1182,73 @@ namespace Microsoft.Maui.DeviceTests
 			})));
 		}
 
+		[Theory(DisplayName = "Holding Enter opens the ContentButton or parent flyout and cancels the button press")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HoldingEnterCancelsContentButtonPress(bool flyoutOnParent)
+		{
+			SetupBuilder(handlers => handlers.AddHandler<ContentButton, ContentButtonHandler>());
+			var button = new ContentButton { Content = new Label { Text = "Content" }, WidthRequest = 200, HeightRequest = 100 };
+			var events = new List<string>();
+			button.Pressed += (_, _) => events.Add(nameof(ContentButton.Pressed));
+			button.Released += (_, _) => events.Add(nameof(ContentButton.Released));
+			button.Clicked += (_, _) => events.Add(nameof(ContentButton.Clicked));
+			var parent = new Grid { Children = { button } };
+			FlyoutBase.SetContextFlyout(flyoutOnParent ? parent : button, CreateFlyout(out _));
+
+			await WithTouchTrackerAsync(() => AttachAndRun(parent, handler => WithKeyTracking((AView)button.Handler!.PlatformView!, async window =>
+			{
+				var view = (AView)button.Handler!.PlatformView!;
+				var anchor = flyoutOnParent ? (AView)handler.PlatformView! : view;
+				var manager = Assert.IsType<ContextFlyoutManager>(ContextFlyoutManager.Get(anchor));
+				var wasFocusableInTouchMode = view.FocusableInTouchMode;
+				view.FocusableInTouchMode = true;
+				try
+				{
+					Assert.True(view.RequestFocus());
+					await AssertHelpers.AssertEventually(() => view.HasWindowFocus && view.IsFocused,
+						message: "The ContentButton has the keyboard");
+
+					var downTime = SendKey(window, KeyEventActions.Down);
+					try
+					{
+						Assert.True(button.IsPressed);
+						Assert.True(view.Pressed);
+						Assert.Equal(new[] { nameof(ContentButton.Pressed) }, events);
+						await AssertHelpers.AssertEventually(() => manager.Menu is not null,
+							timeout: ViewConfiguration.LongPressTimeout + 1000, message: "Holding Enter opens the context flyout");
+
+						// The button must release before the real key-up, which the flyout can swallow.
+						Assert.False(button.IsPressed);
+						Assert.False(view.Pressed);
+						Assert.Equal(new[] { nameof(ContentButton.Pressed), nameof(ContentButton.Released) }, events);
+					}
+					finally
+					{
+						SendKey(window, KeyEventActions.Up, downTime);
+					}
+
+					Assert.Equal(new[] { nameof(ContentButton.Pressed), nameof(ContentButton.Released) }, events);
+					manager.Dismiss();
+					await AssertHelpers.AssertEventually(() => view.HasWindowFocus && view.IsFocused,
+						message: "The ContentButton has the keyboard again");
+
+					events.Clear();
+					downTime = SendKey(window, KeyEventActions.Down);
+					SendKey(window, KeyEventActions.Up, downTime);
+					Assert.False(button.IsPressed);
+					Assert.False(view.Pressed);
+					Assert.Equal(new[] { nameof(ContentButton.Pressed), nameof(ContentButton.Released), nameof(ContentButton.Clicked) }, events);
+					Assert.Null(manager.Menu);
+				}
+				finally
+				{
+					manager.Dismiss();
+					view.FocusableInTouchMode = wasFocusableInTouchMode;
+				}
+			})));
+		}
+
 		[Fact]
 		public async Task DisablingKeyTrackingKeepsTouchAndAccessibilityFlyoutAvailable()
 		{
