@@ -224,6 +224,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SearchBarKeepsReplacementDeleteButtonBinding(bool disconnect)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				var original = new Button { IsEnabled = true };
+				var replacement = new Button { IsEnabled = false };
+				platform.SetBinding(property, CreateBinding(original));
+				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platform));
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				Assert.Null(platform.GetBindingExpression(property));
+				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+
+				platform.SetBinding(property, CreateBinding(replacement));
+				Assert.NotNull(platform.GetBindingExpression(property));
+				if (disconnect)
+					((IElementHandler)handler).DisconnectHandler();
+				else
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+
+				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+				replacement.IsEnabled = true;
+				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platform));
+			});
+
+			static Microsoft.UI.Xaml.Data.Binding CreateBinding(Button source) => new()
+			{
+				Source = source,
+				Path = new PropertyPath(nameof(Button.IsEnabled)),
+				Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+			};
+		}
+
 		[Fact]
 		public async Task LegacySearchBarRetainsNativeDeleteButtonStyleOnHandlerReuse()
 		{

@@ -25,7 +25,17 @@ namespace Microsoft.Maui.Handlers
 
 		sealed record DeleteButtonState(object LocalValue, Binding? Binding)
 		{
-			public bool HasAppliedOverride { get; set; }
+			public bool? AppliedValue { get; set; }
+
+			public bool OwnsValue(AutoSuggestBox view, DependencyProperty property)
+			{
+				if (view.GetBindingExpression(property) is not null)
+					return false;
+
+				var local = view.ReadLocalValue(property);
+				return AppliedValue is bool value ? local is bool enabled && enabled == value
+					: local == DependencyProperty.UnsetValue;
+			}
 		}
 
 		protected override AutoSuggestBox CreatePlatformView() => new AutoSuggestBox
@@ -205,10 +215,11 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (!s_deleteButtonStates.TryGetValue(platformView, out var state))
+			var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+			if (!s_deleteButtonStates.TryGetValue(platformView, out var state) || !state.OwnsValue(platformView, property))
 			{
 				// An equal effective value can still come from a binding or style.
-				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				s_deleteButtonStates.Remove(platformView);
 				var binding = platformView.GetBindingExpression(property)?.ParentBinding;
 				state = new(platformView.ReadLocalValue(property), binding);
 				s_deleteButtonStates.Add(platformView, state);
@@ -238,10 +249,10 @@ namespace Microsoft.Maui.Handlers
 					? searchBarHandler.HasNativeQueryText(platformView)
 					: !string.IsNullOrEmpty(platformView.Text));
 			var valueUnchanged = showCancelButton == MauiTextBox.GetIsDeleteButtonEnabled(platformView);
-			if (state.HasAppliedOverride && valueUnchanged)
+			if (state.AppliedValue == showCancelButton && valueUnchanged)
 				return;
 
-			state.HasAppliedOverride = true;
+			state.AppliedValue = showCancelButton;
 			MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
 			if (valueUnchanged && !showCancelButton)
 			{
@@ -257,6 +268,9 @@ namespace Microsoft.Maui.Handlers
 
 			s_deleteButtonStates.Remove(platformView);
 			var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+			if (!state.OwnsValue(platformView, property))
+				return;
+
 			if (state.Binding is not null)
 				platformView.SetBinding(property, state.Binding);
 			else if (state.LocalValue is bool enabled)
