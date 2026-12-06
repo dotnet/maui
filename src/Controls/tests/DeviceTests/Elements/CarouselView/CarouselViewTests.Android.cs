@@ -336,6 +336,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task PositionSelectsFromSnapshotAfterQueuedPrepend()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Insert(0, "X");
+				Assert.Equal(3, handler.PlatformView.GetAdapter().ItemCount);
+				carousel.Position = 1;
+				await AssertEventually(() => carousel.Position == 1 &&
+					Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) == 1);
+			});
+		}
+
 		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change, params string[] initialItems)
 		{
 			SetupBuilder();

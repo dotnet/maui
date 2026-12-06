@@ -1058,8 +1058,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingPosition = null;
 			var request = ++_positionRequest;
 
-			if (_initialized && carouselPosition >= itemCount && carouselPosition >= 0 &&
+			if (_initialized && carouselPosition >= 0 &&
 				adapter?.CollectionChangedDispatcher is { HasPendingChanges: true } dispatcher &&
+				(carouselPosition >= itemCount || dispatcher.HasPendingMainThreadChanges) &&
 				adapter.ItemsSource is ObservableItemsSource { OriginalCollection: { } items })
 			{
 				if (HasItemAt(items, carouselPosition))
@@ -1073,6 +1074,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_pendingPosition = (carouselPosition, _applicationScrollCounter, _currentItemUpdateCounter);
 						return;
 					}
+				}
+				else if (carouselPosition < itemCount)
+				{
+					throw new IndexOutOfRangeException($"Can't set CarouselView to position {carouselPosition}. The pending ItemsSource does not have an item at that position.");
 				}
 			}
 
