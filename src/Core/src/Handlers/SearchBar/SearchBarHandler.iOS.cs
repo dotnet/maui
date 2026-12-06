@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				var isFocused = editor.IsFirstResponder;
 				if (retainedPlatformView is not null || isFocused)
-					SynchronizeRetainedFocus(handler, view, platformView, isFocused);
+					handler.SynchronizeRetainedFocus(view, platformView, isFocused);
 			}
 		}
 

@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Handlers
 					? mauiSearchView.IsNativeQueryEditorFocused
 					: searchView.FindViewById<EditText>(Resource.Id.search_src_text) is { HasFocus: true };
 				if (retainedPlatformView is not null || isFocused)
-					SynchronizeRetainedFocus(handler, view, searchView, isFocused);
+					handler.SynchronizeRetainedFocus(view, searchView, isFocused);
 			}
 		}
 

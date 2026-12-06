@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Handlers
 					((retainedPlatformView is not null || platformView.IsLoaded) &&
 						platformView.GetFirstDescendant<TextBox>() is { FocusState: not FocusState.Unfocused });
 				if (retainedPlatformView is not null || isFocused)
-					SynchronizeRetainedFocus(handler, view, platformView, isFocused);
+					handler.SynchronizeRetainedFocus(view, platformView, isFocused);
 			}
 		}
 

@@ -64,17 +64,6 @@ namespace Microsoft.Maui.Handlers
 		{
 		}
 
-		internal static void SynchronizeRetainedFocus(IElementHandler handler, IView view, object retainedPlatformView, bool isFocused)
-		{
-			if (view.IsFocused == isFocused)
-				return;
-
-			// Focus callbacks can disconnect the handler or attach it to another view.
-			view.IsFocused = isFocused;
-			if (ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, retainedPlatformView))
-				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-		}
-
 		private protected override bool StopMappingOnAttachmentChange => CancelBulkMappingOnAttachmentChange;
 
 		/// <summary>

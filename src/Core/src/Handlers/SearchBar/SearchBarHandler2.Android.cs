@@ -78,7 +78,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         {
             var isFocused = editor.HasFocus;
             if (retainedPlatformView is not null || isFocused)
-                SearchBarHandler.SynchronizeRetainedFocus(handler, view, platformView, isFocused);
+                handler.SynchronizeRetainedFocus(view, platformView, isFocused);
         }
     }
 

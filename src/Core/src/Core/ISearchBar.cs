@@ -54,6 +54,17 @@ namespace Microsoft.Maui
 
 	internal static class SearchBarVisibilityExtensions
 	{
+		internal static void SynchronizeRetainedFocus(this IElementHandler handler, IView view, object retainedPlatformView, bool isFocused)
+		{
+			if (view.IsFocused == isFocused)
+				return;
+
+			// Focus callbacks can disconnect the handler or attach it to another view.
+			view.IsFocused = isFocused;
+			if (ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, retainedPlatformView))
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+		}
+
 		internal static ClearButtonVisibility? GetClearButtonVisibilityOverride(this ISearchBar searchBar)
 		{
 			var mode = (searchBar as ISearchBarClearButtonVisibility)?.ClearButtonVisibility;
