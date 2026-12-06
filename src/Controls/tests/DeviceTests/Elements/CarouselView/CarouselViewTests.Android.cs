@@ -400,6 +400,49 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task QueuedCurrentItemUsesItsReplaySnapshot(bool removeEarlierItem)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				var positions = new List<(int Position, int ItemCount)>();
+				carousel.PositionChanged += (_, args) => positions.Add((args.CurrentPosition, recycler.GetAdapter().ItemCount));
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+				if (removeEarlierItem)
+					items.RemoveAt(0);
+				else
+					items.Insert(0, "X");
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+
+				await AssertEventually(() => layout.Targets.Contains(3) && recycler.GetAdapter().ItemCount == items.Count);
+				Assert.Contains((3, 4), positions);
+				if (!removeEarlierItem)
+					await AssertEventually(() => carousel.Position == 4 &&
+						Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task QueuedItemScrollSurvivesLoopingAdapterRebuildOnlyIfTargetRemains(bool removeTarget)
 		{
 			SetupBuilder();
