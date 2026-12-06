@@ -485,6 +485,19 @@ namespace Microsoft.Maui.Controls
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
 			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
 
+		bool CanMapItemsSourceInBindingOrder =>
+			// An early native clamp must not replace an incoming item that has already applied.
+			(!_itemBindingApplied || SelectedIndex < Items.Count) &&
+			(IsInputOnlySelectionBinding(SelectedItemProperty) || GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) &&
+			CanMapIndexInBindingOrder();
+
+		bool CanMapIndexInBindingOrder()
+		{
+			var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			return binding is null || HasExplicitSource(binding) ||
+				binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime;
+		}
+
 		bool CanUseRebuiltItemsForSelectionInOrder =>
 			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&

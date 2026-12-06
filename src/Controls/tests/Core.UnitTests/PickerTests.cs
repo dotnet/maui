@@ -1488,6 +1488,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("C", selectionAtTitle);
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public void ItemsSourceMappingUpdatesNativeItemsBeforeAppCallback(bool bindItem, bool explicitIndexSource)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			if (explicitIndexSource)
+				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
+					BindingMode.TwoWay, source: new PickerSelectionContext(null, selectedIndex: 0)));
+			else
+				picker.SetBinding(bindItem ? Picker.SelectedItemProperty : Picker.SelectedIndexProperty,
+					bindItem ? "Choice" : "Index", BindingMode.OneWay);
+			picker.BindingContext = new { Items = new[] { "A" }, Choice = "A", Index = 0 };
+
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			string nativeSelection = "A";
+			string selectionAtItemsSourceMapping = null;
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeSelection = picker.Items[picker.SelectedIndex]);
+			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => selectionAtItemsSourceMapping = nativeSelection);
+
+			picker.BindingContext = new { Items = new[] { "B" }, Choice = "B", Index = 0 };
+
+			Assert.Equal("B", selectionAtItemsSourceMapping);
+		}
+
+		[Fact]
+		public void ItemsSourceMappingPreservesAlreadyAppliedItemWhenListShrinks()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.BindingContext = new { Choice = "C", Items = new[] { "A", "B", "C" } };
+			Assert.Equal(2, picker.SelectedIndex);
+			AttachPickerReloadHandler(picker, mapItemsSource: true);
+
+			picker.BindingContext = new { Choice = "X", Items = new[] { "X", "Y" } };
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("X", picker.SelectedItem);
+		}
+
 		[Fact]
 		public void RebindingRefreshesUnboundSelectionBeforeSemanticDescriptionNotification()
 		{
@@ -2311,12 +2353,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "B") { Caption = "Second" };
 
-			var expected = new List<(string Property, int Index, object Item)> { ("Index", 1, "B") };
+			var expected = new List<(string Property, int Index, object Item)>();
 			if (attachHandler)
-			{
-				expected.Add(("Reload", 1, "B"));
+				expected.Add(("Reload", 0, "A"));
+			expected.Add(("Index", 1, "B"));
+			if (attachHandler)
 				expected.Add(("MapIndex", 1, "B"));
-			}
 			expected.Add(("Title", 1, "B"));
 			if (changeIndexInTitle)
 			{
