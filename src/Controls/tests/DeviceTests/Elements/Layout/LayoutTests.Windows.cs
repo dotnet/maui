@@ -210,6 +210,17 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
 				Assert.Null(panel.Clip);
 
+				second.IsVisible = false;
+				Arrange();
+				Assert.True(vertical ? first.Frame.Bottom > panel.ActualHeight : first.Frame.Right > panel.ActualWidth);
+				Assert.NotNull(panel.Clip);
+
+				second.IsVisible = true;
+				Arrange();
+				Assert.True(vertical ? first.Frame.Bottom > panel.ActualHeight : first.Frame.Right > panel.ActualWidth);
+				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.Null(panel.Clip);
+
 				stack.Padding = vertical ? new Thickness(0, 0, 0, 20) : new Thickness(0, 0, 20, 0);
 				Arrange();
 				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
