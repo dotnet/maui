@@ -1079,11 +1079,31 @@ namespace Microsoft.Maui.Controls
 			OnBindablePropertySetCompleted(property, true);
 		}
 
-		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
-		// one, so enclosing names go to a small stack (null-terminated, the same name can nest) that only exists while
-		// sets nest. Sets unwind in order, so the stack is released once the outermost nested set completes.
+		// Name of the innermost property whose set is raising PropertyChanged and the changed callback on this object.
+		// When sets nest (a style or binding context set applying other properties, a callback setting another
+		// property), the enclosing names go to a per-thread stack of (object, name) frames shared by all objects.
+		// Sets run synchronously and Enter/Exit are paired through try/finally, so frames unwind in LIFO order on
+		// the thread that pushed them. The stack is reused, so nesting allocates nothing once it has grown.
 		string _propertySetNotificationName;
-		string[] _outerPropertySetNotificationNames;
+
+		[ThreadStatic]
+		static OuterPropertySetNotification[] t_outerPropertySetNotifications;
+		[ThreadStatic]
+		static int t_outerPropertySetNotificationCount;
+
+		readonly struct OuterPropertySetNotification
+		{
+			public OuterPropertySetNotification(BindableObject owner, string name)
+			{
+				Owner = owner;
+				Name = name;
+			}
+
+			public BindableObject Owner { get; }
+			public string Name { get; }
+		}
+
+		internal static int OuterPropertySetNotificationCount => t_outerPropertySetNotificationCount;
 
 		string EnterPropertySetNotification(string name)
 		{
@@ -1103,51 +1123,52 @@ namespace Microsoft.Maui.Controls
 
 		void PushOuterPropertySetNotificationName(string outer)
 		{
-			var outers = _outerPropertySetNotificationNames;
-			if (outers is null)
+			var frames = t_outerPropertySetNotifications;
+			var count = t_outerPropertySetNotificationCount;
+			if (frames is null)
+				t_outerPropertySetNotifications = frames = new OuterPropertySetNotification[4];
+			else if (count == frames.Length)
 			{
-				_outerPropertySetNotificationNames = new[] { outer, null };
-				return;
+				Array.Resize(ref frames, count * 2);
+				t_outerPropertySetNotifications = frames;
 			}
 
-			var count = 0;
-			while (count < outers.Length && outers[count] is not null)
-				count++;
-			if (count == outers.Length)
-				Array.Resize(ref _outerPropertySetNotificationNames, count * 2);
-			_outerPropertySetNotificationNames[count] = outer;
+			frames[count] = new OuterPropertySetNotification(this, outer);
+			t_outerPropertySetNotificationCount = count + 1;
 		}
 
 		void PopOuterPropertySetNotificationName()
 		{
-			var outers = _outerPropertySetNotificationNames;
-			var last = 0;
-			while (last + 1 < outers.Length && outers[last + 1] is not null)
-				last++;
-			if (last == 0)
-				_outerPropertySetNotificationNames = null;
-			else
-				outers[last] = null;
+			var frames = t_outerPropertySetNotifications;
+			var last = t_outerPropertySetNotificationCount - 1;
+			System.Diagnostics.Debug.Assert(last >= 0 && ReferenceEquals(frames[last].Owner, this));
+			// Clear the frame so the stack does not keep the object alive.
+			frames[last] = default;
+			t_outerPropertySetNotificationCount = last;
 		}
 
 		bool IsOuterPropertySetNotificationName(string propertyName)
 		{
-			var outers = _outerPropertySetNotificationNames;
-			if (outers is null)
-				return false;
-			for (var i = 0; i < outers.Length && outers[i] is not null; i++)
+			var frames = t_outerPropertySetNotifications;
+			for (var i = t_outerPropertySetNotificationCount - 1; i >= 0; i--)
 			{
-				if (string.Equals(outers[i], propertyName, StringComparison.Ordinal))
+				var frame = frames[i];
+				if (ReferenceEquals(frame.Owner, this) && string.Equals(frame.Name, propertyName, StringComparison.Ordinal))
 					return true;
 			}
 			return false;
 		}
 
-		// A null name (a broadcast) is never a property being set, so it always reaches the handler.
+		// A null name (a broadcast) is never a property being set, so it always reaches the handler. Outer names only
+		// exist while an inner set on this object is raising its notification, so they are only searched then.
 		private protected bool IsRaisingPropertySetNotification(string propertyName)
-			=> propertyName is not null
-				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
+		{
+			var current = _propertySetNotificationName;
+			return propertyName is not null
+				&& current is not null
+				&& (string.Equals(current, propertyName, StringComparison.Ordinal)
 					|| IsOuterPropertySetNotificationName(propertyName));
+		}
 
 		// A context was created for a property whose value the object held itself (BindableProperty<T>.InstanceDefault):
 		// from now on the stored value is the property's value.

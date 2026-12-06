@@ -512,6 +512,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0.25, label.Opacity);
 		}
 
+		class NotifyingButton : Button
+		{
+			public void Notify(string propertyName) => OnPropertyChanged(propertyName);
+		}
+
 		class RecordingHandler : HandlerStub
 		{
 			public List<string> Log { get; set; }
@@ -616,9 +621,87 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			button.Opacity = 0.5;
 
-			var outerNames = typeof(BindableObject).GetField("_outerPropertySetNotificationNames", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-			Assert.NotNull(outerNames);
-			Assert.Null(outerNames.GetValue(button));
+			Assert.Equal(0, BindableObject.OuterPropertySetNotificationCount);
+		}
+
+		[Fact]
+		public void ThrowingNestedSetDoesNotKeepTrackingState()
+		{
+			var (button, log) = ButtonWithRecordingHandler();
+			var shouldThrow = true;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(View.Opacity))
+					button.IsVisible = false;
+				else if (e.PropertyName == nameof(View.IsVisible) && shouldThrow)
+					throw new InvalidOperationException();
+			};
+
+			Assert.Throws<InvalidOperationException>(() => button.Opacity = 0.5);
+			Assert.Equal(0, BindableObject.OuterPropertySetNotificationCount);
+
+			// Nothing is being set any more, so the next set updates its handler property.
+			shouldThrow = false;
+			log.Clear();
+			button.IsVisible = true;
+			Assert.Contains("handler:IsVisible", log);
+		}
+
+		[Fact]
+		public void OuterSetOnAnotherElementDoesNotDelayHandlerUpdate()
+		{
+			var (outer, _) = ButtonWithRecordingHandler();
+			var innerLog = new List<string>();
+			var inner = new NotifyingButton { Handler = new RecordingHandler { Log = innerLog } };
+			inner.PropertyChanged += (s, e) => innerLog.Add("changed:" + e.PropertyName);
+			outer.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(View.Opacity))
+					outer.IsVisible = false;
+				else if (e.PropertyName == nameof(View.IsVisible))
+				{
+					// Opacity is an outer name on 'outer' only: the inner element raising it must update its handler.
+					innerLog.Add("raise:Opacity");
+					inner.Notify(nameof(View.Opacity));
+				}
+			};
+
+			outer.Opacity = 0.5;
+
+			Assert.Equal(new[] { "raise:Opacity", "changed:Opacity", "handler:Opacity" }, innerLog);
+		}
+
+		[Fact]
+		public void NestedSetsDoNotAllocateTrackingState()
+		{
+			var button = new Button();
+			var toggle = false;
+			button.PropertyChanged += (s, e) =>
+			{
+				if (e.PropertyName == nameof(View.Opacity))
+				{
+					button.IsVisible = toggle;
+					button.Rotation = toggle ? 1 : 2;
+				}
+			};
+
+			// Opacity, IsVisible and Rotation are typed doubles/bools: with the names tracked inline or on a reused
+			// per-thread stack, a nested set allocates nothing.
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 100; i++)
+				{
+					toggle = !toggle;
+					button.Opacity = toggle ? 0.25 : 0.75;
+				}
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			Assert.Equal(0, allocated);
 		}
 
 		[Fact]
