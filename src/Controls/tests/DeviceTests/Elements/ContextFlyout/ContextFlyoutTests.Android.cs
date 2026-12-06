@@ -927,6 +927,107 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+		[Fact]
+		public async Task CancelledKeyCallbackDoesNotOpenFlyoutForNextPress()
+		{
+			SetupBuilder(handlers => handlers.AddHandler<Button, DeferredKeyButtonHandler>());
+			var button = new Button { Text = "Target", WidthRequest = 200, HeightRequest = 100 };
+			FlyoutBase.SetContextFlyout(button, CreateFlyout(out _));
+
+			await WithTouchTrackerAsync(() => AttachAndRun(button, handler => WithKeyTracking((AView)handler.PlatformView!, async window =>
+			{
+				var view = Assert.IsType<DeferredKeyButton>(handler.PlatformView);
+				var manager = Assert.IsType<ContextFlyoutManager>(ContextFlyoutManager.Get(view));
+				var wasFocusableInTouchMode = view.FocusableInTouchMode;
+				view.FocusableInTouchMode = true;
+				var now = SystemClock.UptimeMillis();
+				using var firstDown = new KeyEvent(now, now, KeyEventActions.Down, Keycode.Enter, 0);
+				using var firstUp = new KeyEvent(now, now, KeyEventActions.Up, Keycode.Enter, 0);
+				using var secondDown = new KeyEvent(now + 1, now + 1, KeyEventActions.Down, Keycode.Enter, 0);
+				using var secondUp = new KeyEvent(now + 1, now + 1, KeyEventActions.Up, Keycode.Enter, 0);
+				Java.Lang.IRunnable? firstCallback = null;
+				try
+				{
+					Assert.True(view.RequestFocus());
+					await AssertHelpers.AssertEventually(() => window.CurrentFocus == view && view.HasWindowFocus,
+						message: "The button has the keyboard");
+
+					view.DeferCallbacks = true;
+					Assert.False(ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, firstDown));
+					firstCallback = view.DeferredCallback;
+					Assert.NotNull(firstCallback);
+					Assert.False(ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, firstUp));
+					Assert.Equal(1, view.FailedRemovals);
+					Assert.True(firstCallback.IsAlive());
+
+					Assert.False(ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, secondDown));
+					var secondCallback = view.DeferredCallback;
+					Assert.NotNull(secondCallback);
+					Assert.NotSame(firstCallback, secondCallback);
+					view.DeferCallbacks = false;
+
+					firstCallback.Run();
+					Assert.Null(manager.Menu);
+
+					secondCallback.Run();
+					Assert.NotNull(manager.Menu);
+					Assert.True(ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, secondUp));
+				}
+				finally
+				{
+					view.DeferCallbacks = true;
+					ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, firstUp);
+					ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, secondUp);
+					view.ReleaseDeferredCallbacks(firstCallback);
+					manager.Dismiss();
+					view.FocusableInTouchMode = wasFocusableInTouchMode;
+				}
+			})));
+		}
+
+		sealed class DeferredKeyButtonHandler : ButtonHandler
+		{
+			protected override Google.Android.Material.Button.MaterialButton CreatePlatformView() =>
+				new DeferredKeyButton(Context);
+		}
+
+		sealed class DeferredKeyButton(global::Android.Content.Context context) : MauiMaterialButton(context)
+		{
+			internal bool DeferCallbacks { get; set; }
+			internal Java.Lang.IRunnable? DeferredCallback { get; private set; }
+			internal int FailedRemovals { get; private set; }
+
+			// Exercise the view queue fallback and simulate a callback that could not be removed.
+			public override Handler? Handler => DeferCallbacks ? null : base.Handler;
+
+			public override bool PostDelayed(Java.Lang.IRunnable? action, long delayMillis)
+			{
+				if (!DeferCallbacks)
+					return base.PostDelayed(action, delayMillis);
+
+				DeferredCallback = action;
+				return true;
+			}
+
+			public override bool RemoveCallbacks(Java.Lang.IRunnable? action)
+			{
+				if (!DeferCallbacks || !ReferenceEquals(action, DeferredCallback))
+					return base.RemoveCallbacks(action);
+
+				FailedRemovals++;
+				return false;
+			}
+
+			internal void ReleaseDeferredCallbacks(Java.Lang.IRunnable? firstCallback)
+			{
+				DeferCallbacks = false;
+				if (!ReferenceEquals(firstCallback, DeferredCallback))
+					firstCallback?.Dispose();
+				DeferredCallback?.Dispose();
+				DeferredCallback = null;
+			}
+		}
+
 		[Theory(DisplayName = "Holding a confirm key on a focused control opens its context menu at its center; a short press clicks")]
 		[InlineData("Button")]
 		[InlineData("TapGesture")]
