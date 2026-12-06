@@ -11,6 +11,7 @@ using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using AView = Android.Views.View;
@@ -492,6 +493,87 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					Assert.Contains(3, layout.Targets);
 			});
+		}
+
+		[Fact]
+		public async Task LoopingRebuildForQueuedPositionCallsUpdateAdapterOverride()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var originalAdapter = recycler.GetAdapter();
+
+				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 3;
+
+				await AssertEventually(() => recycler.GetAdapter() != originalAdapter &&
+					carousel.Position == 3 && Equals(carousel.CurrentItem, "D"));
+				Assert.Same(recycler.GetAdapter(), recycler.AdapterSeenByOverride);
+				recycler.Observer.Events.Clear();
+				items.Add("E");
+				await AssertEventually(() => recycler.Observer.Events.Contains("insert:4:1"));
+			});
+		}
+
+		sealed class AdapterTrackingCarouselHandler : CarouselViewHandler
+		{
+			protected override RecyclerView CreatePlatformView() =>
+				new AdapterTrackingCarouselRecyclerView(Context, GetItemsLayout, CreateAdapter);
+		}
+
+		sealed class AdapterTrackingCarouselRecyclerView(
+			global::Android.Content.Context context, Func<IItemsLayout> getItemsLayout,
+			Func<ItemsViewAdapter<CarouselView, IItemsViewSource>> getAdapter)
+			: MauiCarouselRecyclerView(context, getItemsLayout, getAdapter)
+		{
+			public RecyclerView.Adapter AdapterSeenByOverride { get; private set; }
+			public ReplacementObserver Observer { get; } = new();
+
+			public override void UpdateAdapter()
+			{
+				StopObservingAdapter();
+				base.UpdateAdapter();
+				AdapterSeenByOverride = GetAdapter();
+				AdapterSeenByOverride?.RegisterAdapterDataObserver(Observer);
+			}
+
+			protected override void Dispose(bool disposing)
+			{
+				if (disposing)
+				{
+					StopObservingAdapter();
+					Observer.Dispose();
+				}
+				base.Dispose(disposing);
+			}
+
+			void StopObservingAdapter()
+			{
+				if (AdapterSeenByOverride is { } adapter && !adapter.IsDisposed())
+					adapter.UnregisterAdapterDataObserver(Observer);
+				AdapterSeenByOverride = null;
+			}
 		}
 
 		[Theory]

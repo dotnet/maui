@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _applicationScrollCounter;
 		int _positionRequest;
 		int? _replayingCurrentItemPosition;
+		bool _preserveSelectionOnNextAdapterUpdate;
 		(int Position, int ScrollCounter, int ItemCounter)? _pendingPosition;
 		PendingItemRequest _pendingItemRequest;
 		int _currentItemUpdateCounter;
@@ -219,13 +220,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void UpdateAdapter()
 		{
-			_pendingPosition = null;
-			_pendingItemRequest = null;
-			UpdateAdapter(preservePosition: false);
-		}
+			var preservePosition = _preserveSelectionOnNextAdapterUpdate;
+			_preserveSelectionOnNextAdapterUpdate = false;
+			if (!preservePosition)
+			{
+				_pendingPosition = null;
+				_pendingItemRequest = null;
+			}
 
-		void UpdateAdapter(bool preservePosition)
-		{
 			// By default the CollectionViewAdapter creates the items at whatever size the template calls for
 			// But for the Carousel, we want it to create the items to fit the width/height of the viewport
 			// So we give it an alternate delegate for creating the views
@@ -247,6 +249,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateInitialPosition();
 
 			SubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
+		}
+
+		void RebuildAdapterPreservingSelection()
+		{
+			var previousPreserveSelection = _preserveSelectionOnNextAdapterUpdate;
+			_preserveSelectionOnNextAdapterUpdate = true;
+			try
+			{
+				UpdateAdapter();
+			}
+			finally
+			{
+				_preserveSelectionOnNextAdapterUpdate = previousPreserveSelection;
+			}
 		}
 
 		public override void UpdateItemsSource()
@@ -447,7 +463,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						observableItemsSource is ObservableItemsSource { OriginalCollection: { } liveItems } &&
 						HasLiveSelectionTarget(liveItems, _pendingItemRequest.Item, _pendingItemRequest.Scroll);
 					if (preservePosition || preserveItem)
-						UpdateAdapter(preservePosition: true);
+						RebuildAdapterPreservingSelection();
 					else
 						UpdateAdapter();
 
