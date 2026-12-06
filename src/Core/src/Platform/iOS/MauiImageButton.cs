@@ -239,7 +239,7 @@ internal sealed class MauiImageButton : UIButton
 
 	void WriteButtonCornerRadius(CALayer layer, NFloat radius, bool fromMapping = false)
 	{
-		if (layer.CornerRadius == radius && (!fromMapping || _writingButtonRadius))
+		if (!fromMapping && layer.CornerRadius == radius)
 			return;
 
 		var wasWriting = _writingButtonRadius;

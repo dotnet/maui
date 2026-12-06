@@ -1378,9 +1378,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task EqualManagedCornerRadiusWriteStillNotifiesNativeObserver(bool mapAgain)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task EqualManagedCornerRadiusWriteStillNotifiesNativeObserver(bool mapAgain, bool changeNestedRadius)
 		{
 			var imageButton = new ImageButtonStub { CornerRadius = 10 };
 			return GetValueAsync(imageButton, handler =>
@@ -1390,6 +1391,7 @@ namespace Microsoft.Maui.DeviceTests
 				var layer = button.Layer;
 				Assert.Equal(10, (double)layer.CornerRadius, Precision);
 				var equalNotifications = 0;
+				var notificationsAfterNestedUpdate = 0;
 				using var observation = KeyValueObservation.ObserveCornerRadius(layer, () =>
 				{
 					if (layer.CornerRadius != 10)
@@ -1397,14 +1399,24 @@ namespace Microsoft.Maui.DeviceTests
 
 					equalNotifications++;
 					if (mapAgain && equalNotifications == 1)
+					{
 						handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+						notificationsAfterNestedUpdate = equalNotifications;
+					}
 					else if (!mapAgain)
 						layer.CornerRadius = 3;
+					else if (changeNestedRadius && equalNotifications == 2)
+					{
+						imageButton.CornerRadius = 8;
+						handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+					}
 				});
 
 				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
-				Assert.Equal(1, equalNotifications);
-				Assert.Equal(mapAgain ? 10 : 3, (double)layer.CornerRadius, Precision);
+				Assert.Equal(mapAgain ? 2 : 1, equalNotifications);
+				if (mapAgain)
+					Assert.Equal(2, notificationsAfterNestedUpdate);
+				Assert.Equal(changeNestedRadius ? 8 : mapAgain ? 10 : 3, (double)layer.CornerRadius, Precision);
 				button.Bounds = new CGRect(0, 0, 12, 12);
 				Assert.Equal(mapAgain ? 6 : 3, (double)layer.CornerRadius, Precision);
 				return true;
