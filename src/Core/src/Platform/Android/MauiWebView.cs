@@ -157,7 +157,7 @@ namespace Microsoft.Maui.Platform
 				ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
 				_handler.SourceVersion == version)
 			{
-				_handler?.CurrentNavigationEvent = WebNavigationEvent.NewPage;
+				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 
 				if (url is not null && !url.StartsWith("/", StringComparison.InvariantCultureIgnoreCase) && !Uri.TryCreate(url, UriKind.Absolute, out _))
 				{
