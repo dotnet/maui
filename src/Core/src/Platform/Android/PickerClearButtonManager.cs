@@ -15,8 +15,7 @@ namespace Microsoft.Maui.Platform
 	{
 		readonly AppCompatEditText _view;
 		readonly Action _clearSelection;
-		readonly Action _refreshClearButton;
-		readonly PickerClearButtonClickListener _clickListener;
+		PickerClearButtonClickListener? _clickListener;
 		PickerClearAccessibilityCommand? _accessibilityCommand;
 		int _accessibilityActionId = AView.NoId;
 		Drawable? _drawable;
@@ -29,12 +28,10 @@ namespace Microsoft.Maui.Platform
 		float _touchDownY;
 		readonly int _touchSlop;
 
-		internal PickerClearButtonManager(AppCompatEditText view, Action clearSelection, Action refreshClearButton)
+		internal PickerClearButtonManager(AppCompatEditText view, Action clearSelection)
 		{
 			_view = view;
 			_clearSelection = clearSelection;
-			_refreshClearButton = refreshClearButton;
-			_clickListener = new PickerClearButtonClickListener(this);
 			var context = view.Context ?? throw new InvalidOperationException("The picker clear-button manager requires a platform context.");
 			_touchSlop = Math.Max(1, ViewConfiguration.Get(context)?.ScaledTouchSlop ?? 0);
 		}
@@ -75,6 +72,9 @@ namespace Microsoft.Maui.Platform
 
 			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } button)
 			{
+				// Replace AlertDialog's default listener so clearing does not dismiss the dialog.
+				if (visible && _clickListener is null)
+					button.SetOnClickListener(_clickListener = new PickerClearButtonClickListener(this));
 				button.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
 				button.Enabled = picker.IsEnabled;
 			}
@@ -89,17 +89,25 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		internal static void ConnectDialog(PickerClearButtonManager? manager, AppCompatAlertDialog dialog)
+		{
+			if (manager is not null)
+				manager.SetDialog(dialog);
+			else if (dialog.GetButton((int)DialogButtonType.Neutral) is { } button)
+				button.Visibility = ViewStates.Gone;
+		}
+
 		internal void SetDialog(AppCompatAlertDialog? dialog)
 		{
+			if (ReferenceEquals(_dialog, dialog))
+				return;
+
 			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } previousButton)
 				previousButton.SetOnClickListener(null);
 
 			_dialog = dialog;
-
-			// Replace AlertDialog's default listener so clearing does not dismiss the dialog.
-			_dialog?.GetButton((int)DialogButtonType.Neutral)?.SetOnClickListener(_clickListener);
-			if (_picker is not null)
-				_refreshClearButton();
+			if (_clickListener is not null)
+				_dialog?.GetButton((int)DialogButtonType.Neutral)?.SetOnClickListener(_clickListener);
 		}
 
 		internal void ClearSelection()
@@ -231,7 +239,7 @@ namespace Microsoft.Maui.Platform
 			_picker = null;
 			_drawable?.Dispose();
 			_drawable = null;
-			_clickListener.Dispose();
+			_clickListener?.Dispose();
 			_accessibilityCommand?.Dispose();
 			_accessibilityCommand = null;
 		}

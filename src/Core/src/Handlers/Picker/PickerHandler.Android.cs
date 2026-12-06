@@ -30,11 +30,6 @@ namespace Microsoft.Maui.Handlers
 			platformView.Click += OnClick;
 
 			base.ConnectHandler(platformView);
-			_clearButtonManager = new PickerClearButtonManager(
-				platformView,
-				ClearSelection,
-				() => UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible)));
-			platformView.ClearButtonManager = _clearButtonManager;
 		}
 
 		protected override void DisconnectHandler(MauiPicker platformView)
@@ -162,8 +157,24 @@ namespace Microsoft.Maui.Handlers
 
 		partial void UpdateClearButton()
 		{
-			if (VirtualView is { } picker)
-				_clearButtonManager?.Update(picker);
+			if (VirtualView is not { } picker || PlatformView is not { } platformView)
+				return;
+
+			if (_clearButtonManager is null && picker is IPickerClearButton { IsClearButtonVisible: true })
+			{
+				_clearButtonManager = new PickerClearButtonManager(platformView, ClearSelection);
+				platformView.ClearButtonManager = _clearButtonManager;
+				if (_dialog is { IsShowing: true })
+					_clearButtonManager.SetDialog(_dialog);
+			}
+
+			_clearButtonManager?.Update(picker);
+			if (_clearButtonManager is { } manager && picker is not IPickerClearButton { IsClearButtonVisible: true })
+			{
+				platformView.ClearButtonManager = null;
+				_clearButtonManager = null;
+				manager.Dispose();
+			}
 		}
 
 		void ClearSelection()
@@ -277,7 +288,9 @@ namespace Microsoft.Maui.Handlers
 				_dialog.DismissEvent += OnDialogDismiss;
 
 				_dialog.Show();
-				_clearButtonManager?.SetDialog(_dialog);
+				PickerClearButtonManager.ConnectDialog(_clearButtonManager, _dialog);
+				if (_clearButtonManager is not null)
+					UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
 
 				VirtualView.IsOpen = true;
 			}
