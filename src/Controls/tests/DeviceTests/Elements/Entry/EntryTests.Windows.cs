@@ -61,6 +61,31 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("new", nativeEntry.Text);
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TextMappingKeepsFeedbackForUnqueuedSelectionProperties(bool queueCursorPosition) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+				nativeEntry.Select(1, 2);
+				Assert.Equal(1, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+
+				entry.BatchBegin();
+				entry.Text = "abcdef";
+				if (queueCursorPosition)
+					entry.CursorPosition = 2;
+				entry.BatchCommit();
+
+				Assert.Equal(queueCursorPosition ? 2 : 6, nativeEntry.SelectionStart);
+				Assert.Equal(nativeEntry.SelectionStart, entry.CursorPosition);
+				Assert.Equal(0, nativeEntry.SelectionLength);
+				Assert.Equal(0, entry.SelectionLength);
+			});
+
 		Task<bool> GetPlatformIsVisible(EntryHandler entryHandler)
 		{
 			return InvokeOnMainThreadAsync(() =>
