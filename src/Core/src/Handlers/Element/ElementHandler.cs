@@ -465,7 +465,7 @@ namespace Microsoft.Maui.Handlers
 					var property = node.Property!;
 					_pendingPropertyUpdateHead = node.Next;
 					indices.Remove(property);
-					InvokeCurrentPropertyMapper(property);
+					InvokePropertyMapper(property);
 				}
 			}
 			finally
@@ -480,35 +480,6 @@ namespace Microsoft.Maui.Handlers
 			try
 			{
 				_mapper?.UpdateProperty(this, VirtualView!, property);
-			}
-			finally
-			{
-				_mapperExecutionDepth--;
-				FlushPendingExplicitUpdatesIfUnwound();
-			}
-		}
-
-		void InvokeCurrentPropertyMapper(string property)
-		{
-			_mapperExecutionDepth++;
-			try
-			{
-				if (!this.CanInvokeMappers())
-					return;
-
-				// Deliberately use GetProperty (a live chain walk) instead of UpdateProperty's
-				// flattened CachedMappers lookup. CachedMappers is memoized on this (the leaf)
-				// mapper instance and is only invalidated when *this* mapper's own Add/Chained
-				// setter runs -- mutating a chained mapper's registrations later (for example
-				// AppendToMapping/PrependToMapping/ModifyMapping called on the chained mapper
-				// after this handler has already snapshotted its cache) does not invalidate it.
-				// Flushed properties must resolve the mapper action current as of flush time,
-				// including such chained customization (see "Ordering and barriers" in
-				// docs/design/HandlerUpdateBatching.md and
-				// BatchedPropertyUpdatesResolveChainedMapperAtFlushTime); switching this to the
-				// cached path would silently drop any chained-mapper customization applied
-				// between when a property was queued and when it is flushed.
-				_mapper.GetProperty(property)?.Invoke(this, VirtualView!);
 			}
 			finally
 			{
