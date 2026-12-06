@@ -476,6 +476,53 @@ namespace Microsoft.Maui.DeviceTests
 			return pixels;
 		}
 #elif WINDOWS
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DisconnectPreservesReplacementIsThreeStateBinding(bool remapState) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var native = new NativeCheckBox();
+				var source = new NativeCheckBox { IsThreeState = !remapState };
+				var property = NativeCheckBox.IsThreeStateProperty;
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				try
+				{
+					Assert.Equal(Microsoft.UI.Xaml.DependencyProperty.UnsetValue, native.ReadLocalValue(property));
+					var handler = CreateHandler<TriStateCheckboxHandler>(new TriStateCheckbox());
+					try
+					{
+						Assert.True(native.IsThreeState);
+						native.SetBinding(property, new NativeBinding
+						{
+							Source = source,
+							Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.IsThreeState)),
+						});
+						Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+						Assert.Equal(!remapState, native.IsThreeState);
+						if (remapState)
+						{
+							handler.UpdateValue(nameof(ITriStateCheckbox.IsChecked));
+							Assert.True(native.IsThreeState);
+							Assert.Null(native.GetBindingExpression(property));
+						}
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+				source.IsThreeState = remapState;
+				Assert.Equal(remapState, native.IsThreeState);
+			});
+
 		[Fact]
 		public Task FactoryViewCanBeReusedByBooleanCheckBox() =>
 			InvokeOnMainThreadAsync(() =>
