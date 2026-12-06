@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _applicationScrollCounter;
 		int _positionRequest;
 		(int Position, int ScrollCounter, int ItemCounter)? _pendingPosition;
+		PendingItemRequest _pendingItemRequest;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
@@ -196,6 +197,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialized = false;
 			_lastLoopValue = null;
 			_pendingPosition = null;
+			_pendingItemRequest = null;
 
 			ClearLayoutListener();
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
@@ -217,6 +219,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void UpdateAdapter()
 		{
 			_pendingPosition = null;
+			_pendingItemRequest = null;
 			UpdateAdapter(preservePosition: false);
 		}
 
@@ -275,20 +278,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void ScrollTo(ScrollToRequestEventArgs args)
 		{
-			var position = DetermineTargetPosition(args);
-
-			if (_carouselViewLoopManager == null)
+			if (_carouselViewLoopManager == null || Carousel == null)
 				return;
 
-			_scrollToCounter++;
-			if (args is not ItemsUpdateScrollRequest)
-				_applicationScrollCounter++;
+			var position = DetermineTargetPosition(args);
+			var applicationRequest = args is not ItemsUpdateScrollRequest;
 
 			// Special case here
 			// We could have a race condition where we are scrolling our collection to center the first item
 			// And at the same time the user is requesting we go to a particular item
 			if (position == -1)
 			{
+				if (args.Mode == ScrollToMode.Element &&
+					TryQueueItemRequest(args.Item, args, requireLookupAfterReplay: true))
+					return;
+
+				// A missing element does not supersede an accepted selection.
+				if (args.Mode == ScrollToMode.Element && _initialized && (HasPendingPosition() || HasPendingItemRequest()))
+				{
+					System.Diagnostics.Debug.WriteLine("CarouselView scroll target is not in the items source.");
+					return;
+				}
+
 				_gotoPosition = -1;
 				if (Carousel.Loop)
 					_carouselViewLoopManager.AddPendingScrollTo(args);
@@ -296,6 +307,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			_scrollToCounter++;
+			if (applicationRequest && position >= 0 && position < ItemsViewAdapter.ItemCount)
+			{
+				_applicationScrollCounter++;
+				_pendingItemRequest = null;
+			}
+
+			ApplyScrollTo(args, position);
+		}
+
+		void ApplyScrollTo(ScrollToRequestEventArgs args, int position)
+		{
 			if (args.IsAnimated)
 			{
 				if (_gotoPosition == -1 && _initialized)
@@ -401,7 +424,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var preservePosition = HasPendingPosition() &&
 						observableItemsSource is ObservableItemsSource { OriginalCollection: { } items } &&
 						HasItemAt(items, _pendingPosition.Value.Position);
-					if (preservePosition)
+					var preserveItem = HasPendingItemRequest() &&
+						observableItemsSource is ObservableItemsSource { OriginalCollection: { } liveItems } &&
+						ContainsItem(liveItems, _pendingItemRequest.Item);
+					if (preservePosition || preserveItem)
 						UpdateAdapter(preservePosition: true);
 					else
 						UpdateAdapter();
@@ -412,6 +438,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
 					if (preservePosition)
 						ReplayPendingPosition(rebuiltAdapter: true);
+					else if (preserveItem)
+						ReplayPendingItemRequest(rebuiltAdapter: true);
 					else
 						ScrollToPosition(carouselPosition);
 				}
@@ -984,7 +1012,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (position == _gotoPosition)
 				_gotoPosition = -1;
 
-			if (_gotoPosition == -1 && carouselPosition != position && !HasPendingPosition())
+			if (_gotoPosition == -1 && carouselPosition != position && !HasPendingPosition() && !HasPendingItemRequest())
 				Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
 		}
 
@@ -1029,6 +1057,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_currentItemUpdateCounter++;
+			_pendingItemRequest = null;
+
+			if (TryQueueItemRequest(Carousel.CurrentItem, null, requireLookupAfterReplay: false))
+				return;
 
 			if (_isInternalPositionUpdate)
 			{
@@ -1099,6 +1131,98 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_pendingPosition = (position, _applicationScrollCounter, _currentItemUpdateCounter);
 			return true;
+		}
+
+		bool TryQueueItemRequest(object item, ScrollToRequestEventArgs scroll, bool requireLookupAfterReplay)
+		{
+			var adapter = ItemsViewAdapter;
+			if (!_initialized || adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
+				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items } ||
+				(!requireLookupAfterReplay && !dispatcher.HasPendingMainThreadChanges && adapter.ItemsSource.GetPosition(item) >= 0) ||
+				!ContainsItem(items, item))
+				return false;
+
+			return QueueItemRequest(adapter, dispatcher, item, scroll);
+		}
+
+		bool QueueItemRequest(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
+			ItemsViewCollectionChangedDispatcher dispatcher, object item, ScrollToRequestEventArgs scroll)
+		{
+			var scrollCounter = scroll != null ? _applicationScrollCounter + 1 : _applicationScrollCounter;
+			var request = new PendingItemRequest(item, scroll, _positionRequest, scrollCounter, _currentItemUpdateCounter);
+			if (!dispatcher.TryDispatchAfterPendingChanges(() =>
+			{
+				if (ItemsViewAdapter == adapter && ReferenceEquals(_pendingItemRequest, request))
+					ReplayPendingItemRequest(rebuiltAdapter: false);
+			}))
+				return false;
+
+			_pendingPosition = null;
+			_applicationScrollCounter = scrollCounter;
+			_pendingItemRequest = request;
+			return true;
+		}
+
+		static bool ContainsItem(System.Collections.IEnumerable items, object item)
+		{
+			if (items is System.Collections.IList list)
+				return list.Contains(item);
+
+			foreach (var candidate in items)
+			{
+				if (Equals(candidate, item))
+					return true;
+			}
+
+			return false;
+		}
+
+		bool HasPendingItemRequest() => _pendingItemRequest is { } pending && Carousel != null &&
+			_positionRequest == pending.PositionRequest && _applicationScrollCounter == pending.ScrollCounter &&
+			_currentItemUpdateCounter == pending.ItemCounter &&
+			(pending.Scroll != null || Equals(Carousel.CurrentItem, pending.Item));
+
+		void ReplayPendingItemRequest(bool rebuiltAdapter)
+		{
+			var hasPendingRequest = HasPendingItemRequest();
+			var pending = _pendingItemRequest;
+			_pendingItemRequest = null;
+			if (!hasPendingRequest)
+				return;
+
+			var position = ItemsViewAdapter.ItemsSource.GetPosition(pending.Item);
+			if (position < 0)
+				return;
+
+			_gotoPosition = -1;
+			_noNeedForScroll = false;
+			_scrollToCounter++;
+			if (pending.Scroll != null)
+			{
+				ApplyScrollTo(pending.Scroll, position);
+				return;
+			}
+
+			_noNeedForScroll = true;
+			Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			_noNeedForScroll = false;
+			if (Carousel?.Position != position || !Equals(Carousel.CurrentItem, pending.Item) ||
+				_applicationScrollCounter != pending.ScrollCounter || _currentItemUpdateCounter != pending.ItemCounter)
+				return;
+
+			if (rebuiltAdapter)
+				UpdateLoopCentering(ItemsViewAdapter.ItemsSource.Count);
+			else
+				ItemsView.ScrollTo(position, position: Microsoft.Maui.Controls.ScrollToPosition.Center, animate: Carousel.AnimateCurrentItemChanges);
+		}
+
+		sealed class PendingItemRequest(object item, ScrollToRequestEventArgs scroll, int positionRequest, int scrollCounter, int itemCounter)
+		{
+			public object Item { get; } = item;
+			public ScrollToRequestEventArgs Scroll { get; } = scroll;
+			public int PositionRequest { get; } = positionRequest;
+			public int ScrollCounter { get; } = scrollCounter;
+			public int ItemCounter { get; } = itemCounter;
 		}
 
 		bool HasPendingPosition() => _pendingPosition is { } pending &&

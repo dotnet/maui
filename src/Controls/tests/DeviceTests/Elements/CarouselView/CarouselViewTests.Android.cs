@@ -396,6 +396,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("current-item", false)]
+		[InlineData("newer-current-item", false)]
+		[InlineData("scroll-to-item", false)]
+		[InlineData("position-with-missing-scroll", false)]
+		[InlineData("position-with-missing-scroll", true)]
+		public async Task ExplicitSelectionUsesPendingCollection(string request, bool loop)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = loop,
+				ItemsUpdatingScrollMode = request is "current-item" or "newer-current-item"
+					? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				if (!loop)
+					Assert.Equal(3, recycler.GetAdapter().ItemCount);
+
+				string expected = "D";
+				switch (request)
+				{
+					case "current-item":
+						carousel.CurrentItem = "D";
+						break;
+					case "newer-current-item":
+						carousel.CurrentItem = "D";
+						items.Add("E");
+						carousel.CurrentItem = expected = "E";
+						break;
+					case "scroll-to-item":
+						carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+						break;
+					case "position-with-missing-scroll":
+						carousel.Position = 3;
+						carousel.ScrollTo("missing", animate: false);
+						break;
+				}
+
+				var position = items.IndexOf(expected);
+				await AssertEventually(() => carousel.Position == position && Equals(carousel.CurrentItem, expected) &&
+					GetPlatformPosition(handler) % items.Count == position);
+			});
+		}
+
 		[Fact]
 		public async Task PositionRejectsRemovedIndexFromStaleAdapterSnapshot()
 		{
