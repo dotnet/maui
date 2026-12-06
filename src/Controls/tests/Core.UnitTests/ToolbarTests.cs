@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					{
 						handler.UpdateCount++;
 						handler.LastColor = (toolbar.BarBackground as SolidColorBrush)?.Color;
-					}
+					},
+					[nameof(IToolbar.BackButtonVisible)] = (handler, _) => handler.BackButtonUpdated?.Invoke(),
 				};
 
 			public BackgroundTrackingHandler() : base(BackgroundMapper)
@@ -160,6 +161,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public int UpdateCount { get; private set; }
 			public Color LastColor { get; private set; }
+			public Action BackButtonUpdated { get; set; }
 
 			protected override object CreatePlatformElement() => new object();
 		}
@@ -228,6 +230,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var toolbar = (Toolbar)toolbarElement.Toolbar;
 			Assert.Equal(tabbedPage.Title, toolbar.Title);
+		}
+
+		[Fact]
+		public async Task InitialNavigationWaitStaysPendingDuringToolbarUpdate()
+		{
+			var startingPage = new TestNavigationPage(true, new ContentPage(), setHandler: false);
+			IToolbarElement window = new TestWindow(startingPage);
+			var toolbar = (Toolbar)window.Toolbar;
+			var waitWasPending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var toolbarHandler = new BackgroundTrackingHandler();
+			toolbar.Handler = toolbarHandler;
+			toolbarHandler.SetVirtualView(toolbar);
+			toolbarHandler.BackButtonUpdated = () =>
+				waitWasPending.TrySetResult(!startingPage.NavigatingTask.IsCompleted);
+
+			((IView)startingPage).Handler = new TestNavigationHandler();
+
+			Assert.True(await waitWasPending.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+			await startingPage.NavigatingTask.WaitAsync(TimeSpan.FromSeconds(5));
+			GC.KeepAlive(window);
 		}
 
 		[Fact]
