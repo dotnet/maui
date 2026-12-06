@@ -234,6 +234,28 @@ public class MemorySafetyRulesTests
 		}
 	}
 
+	[Theory]
+	[InlineData("static (MySourceClass sc) => ", "unsafe(sc.Child.Name)", "sc.Child.Name")]
+	[InlineData("static (MySourceClass sc, System.Threading.CancellationToken ct) => ", "unsafe(sc.Child.Name)", "sc.Child.Name")]
+	[InlineData("static async (MySourceClass sc, System.Threading.CancellationToken ct) => ",
+		"await System.Threading.Tasks.Task.FromResult(unsafe(sc.Child.Name))",
+		"await System.Threading.Tasks.Task.FromResult(sc.Child.Name)")]
+	public void GetterRequiresExplicitUnsafeExpression(string lambda, string coveredPath, string uncoveredPath)
+	{
+		const string member = "public class ChildData { public string Name { get; set; } = \"\"; } public unsafe ChildData Child = new();";
+		var covered = CreateUnsafeMemberSource(member, coveredPath, unsafeBlock: false)
+			.Replace("static (MySourceClass sc) => ", lambda, StringComparison.Ordinal);
+		var accepted = SourceGenHelpers.RunWithMemorySafetyRules(covered, updatedMemorySafetyRules: true, allowUnsafe: true);
+		Assert.Empty(accepted.SourceGeneratorDiagnostics);
+		Assert.NotEmpty(SourceGenHelpers.GetGeneratedBindingSource(accepted));
+		Assert.DoesNotContain(accepted.GeneratedCodeCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+
+		var uncovered = CreateUnsafeMemberSource(member, uncoveredPath)
+			.Replace("static (MySourceClass sc) => ", lambda, StringComparison.Ordinal);
+		var rejected = SourceGenHelpers.RunWithMemorySafetyRules(uncovered, updatedMemorySafetyRules: true, allowUnsafe: true);
+		Assert.Equal("BSG0012", Assert.Single(rejected.SourceGeneratorDiagnostics).Id);
+	}
+
 	[Fact]
 	public void UnsafeExpressionDeclaresUnsafeExternAccessors()
 	{

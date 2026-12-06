@@ -278,6 +278,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			var cancellationParameter = "__mauiCancellationToken";
 			while (lambdaResult.Value.DescendantTokens().Any(token => token.ValueText == cancellationParameter))
 				cancellationParameter += "_";
+			var updatedMemorySafetyRules = MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
 			foreach (var node in expression.DescendantNodesAndSelf())
 			{
 				var symbol = context.SemanticModel.GetSymbolInfo(node, t).Symbol;
@@ -288,8 +289,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						ancestor is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } nameOf
 						&& context.SemanticModel.GetConstantValue(nameOf, t) is { HasValue: true, Value: string }))
 					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterUsesUnboundTypeParameter(node.GetLocation()));
-				if (MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules
-					&& symbol?.RequiresUnsafeContextToRead() == true)
+				if (updatedMemorySafetyRules && symbol?.RequiresUnsafeContextToRead() == true
+					&& !PathParser.IsInUnsafeExpression(node))
 					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(node.GetLocation()));
 				if (symbol is IPropertySymbol { GetMethod: { } getter } && !getter.IsAccessible())
 					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.UnaccessiblePropertyInPath(node.GetLocation()));
