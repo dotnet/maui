@@ -822,6 +822,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task DisconnectingSearchBarRestoresNativeClearButtonMode() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiSearchBar();
+				var editor = Assert.IsAssignableFrom<UITextField>(native.GetSearchTextField());
+				editor.ClearButtonMode = UITextFieldViewMode.Always;
+
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				var handler = new SearchBarHandler();
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.Never }, handler);
+					Assert.Equal(UITextFieldViewMode.Never, editor.ClearButtonMode);
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.Equal(UITextFieldViewMode.Always, editor.ClearButtonMode);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 #if MACCATALYST
 		[Fact]
 		public async Task CancelButtonColorMappingCanReplaceViewDuringVisibilityUpdate()

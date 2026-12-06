@@ -53,6 +53,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			platformView.AttachmentVersion++;
 			_proxy.Disconnect(platformView, _editor);
+			platformView.UpdateClearButtonMode(null);
 			_editor = null;
 
 			base.DisconnectHandler(platformView);
