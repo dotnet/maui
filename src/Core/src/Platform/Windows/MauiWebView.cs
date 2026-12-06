@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
-			if (!IsCurrentLoad(version, view))
+			if (!IsCurrentLoad(version, view, allowDuringCreation: true, allowStandaloneHtml: true))
 				return;
 
 			var coreWebView = GetCoreWebView2ForNavigation();
@@ -171,9 +171,23 @@ namespace Microsoft.Maui.Platform
 		IWebView? GetVirtualView() =>
 			_handler is not null && _handler.TryGetTarget(out var handler) ? ((IElementHandler)handler).VirtualView as IWebView : null;
 
-		bool IsCurrentLoad(int version, IWebView? view, bool allowDuringCreation = false) =>
-			!_disconnected && _loadVersion == version &&
-			(_handler is null || (_handler.TryGetTarget(out var handler) && OwnsLoad(handler, view, allowDuringCreation)));
+		bool IsCurrentLoad(int version, IWebView? view, bool allowDuringCreation = false, bool allowStandaloneHtml = false)
+		{
+			if (_disconnected || _loadVersion != version)
+				return false;
+
+			if (_handler is null)
+				return true;
+
+			var standaloneHtml = allowStandaloneHtml && view is null;
+			if (!_handler.TryGetTarget(out var handler))
+				return standaloneHtml;
+
+			IElementHandler elementHandler = handler;
+			return OwnsLoad(elementHandler, view, allowDuringCreation) ||
+				(standaloneHtml && (ReferenceEquals(elementHandler.PlatformView, this) ||
+					elementHandler is { VirtualView: null, PlatformView: null }));
+		}
 
 		bool OwnsLoad(IElementHandler handler, IWebView? view, bool allowDuringCreation) =>
 			view is not null && ReferenceEquals(handler.VirtualView, view) &&

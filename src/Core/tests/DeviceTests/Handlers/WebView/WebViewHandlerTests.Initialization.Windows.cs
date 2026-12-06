@@ -5,12 +5,41 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Fact]
+		public async Task StandaloneMauiWebViewLoadsHtmlWithoutVirtualView()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new WebViewHandler();
+				var platformView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(platformView, async () =>
+					{
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						platformView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+						platformView.LoadHtml("<html><body>standalone</body></html>", null);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal("\"standalone\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
+						Assert.Null(((IElementHandler)handler).VirtualView);
+					});
+				}
+				finally
+				{
+					platformView.Close();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task DisconnectDiscardsRequestHeadersBeforeHandlerReuse()
 		{
