@@ -516,8 +516,19 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		EffectiveFlowDirection IVisualElementController.EffectiveFlowDirection => FlowController.EffectiveFlowDirection;
 
-		static readonly BindablePropertyKey WindowPropertyKey = BindableProperty<Window>.CreateReadOnlyCompatible(
-			nameof(Window), typeof(VisualElement), null, propertyChanged: OnWindowChanged);
+		WindowPropertyValue _window;
+
+		static readonly BindablePropertyKey WindowPropertyKey = CreateWindowProperty();
+
+		static BindablePropertyKey CreateWindowProperty()
+		{
+			var key = BindableProperty<Window>.CreateReadOnlyCompatible(
+				nameof(Window), typeof(VisualElement), null, propertyChanged: OnWindowChanged);
+			((BindableProperty<Window>)key.BindableProperty).WithInstanceDefault(
+				static bindable => bindable is VisualElement element ? element._window.Value : null,
+				static bindable => bindable is VisualElement element && element._window.IsSet);
+			return key;
+		}
 
 		/// <summary>Bindable property for <see cref="Window"/>.</summary>
 		public static readonly BindableProperty WindowProperty = WindowPropertyKey.BindableProperty;
@@ -531,7 +542,7 @@ namespace Microsoft.Maui.Controls
 		Window IWindowController.Window
 		{
 			get => GetValue((BindableProperty<Window>)WindowProperty);
-			set => SetValueTyped<Window>(WindowPropertyKey, value);
+			set => _window.Set(this, WindowPropertyKey, value);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -2180,6 +2191,8 @@ namespace Microsoft.Maui.Controls
 		private protected override void OnInstanceDefaultContextCreated(BindableProperty property)
 		{
 			base.OnInstanceDefaultContextCreated(property);
+			if (ReferenceEquals(property, WindowProperty))
+				_window.Value = null;
 			if (ReferenceEquals(property, XProperty) || ReferenceEquals(property, YProperty) || ReferenceEquals(property, WidthProperty) || ReferenceEquals(property, HeightProperty))
 				_frameComponentStored = true;
 		}

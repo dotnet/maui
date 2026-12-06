@@ -18,6 +18,18 @@ public double AnchorX
 
 Introduced in [#40798](https://github.com/dotnet/maui/pull/40798); framework-wide adoption in [#41047](https://github.com/dotnet/maui/pull/41047); follow-ups in [#41107](https://github.com/dotnet/maui/issues/41107).
 
+## Instance-backed Window propagation
+
+`VisualElement.Window` and `BaseShellItem.Window` use `WithInstanceDefault` to keep propagated
+values in an embedded `WindowPropertyValue` rather than allocating a property context on every
+element. Typed and object reads, `IsSet`, and the local-value enumerator still report the value.
+Property changing/changed notifications and the Window lifecycle callback run in their original
+order; reentrant propagation is queued until the current notification completes.
+
+A binding creates a context initialized from the current Window. Subsequent propagation uses
+the normal typed property setter, and the embedded value is cleared so it cannot retain an old
+Window. A binding installed during a changing notification receives the new value after publication.
+
 ## Rejected alternatives
 
 These were prototyped and measured. Don't retry them without new evidence that changes the trade-off.
