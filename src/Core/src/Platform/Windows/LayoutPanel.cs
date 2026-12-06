@@ -74,10 +74,10 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			// AndExpand uses grid slots, so only the cross-axis check applies to its arrangement.
-			if (!orientation.UsesStandardSlots ||
-				(stack.Spacing < 0 && (horizontal ? constrainWidth : constrainHeight) &&
-					StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height)))
+			bool usesStandardSlots = orientation.UsesStandardSlots;
+			double spacing = stack.Spacing;
+			if (spacing < 0 && (horizontal ? constrainWidth : constrainHeight) &&
+				(!usesStandardSlots || StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height)))
 			{
 				if (horizontal)
 					constrainWidth = false;
@@ -95,9 +95,8 @@ namespace Microsoft.Maui.Platform
 			double top = Math.Min(0, padding.Top);
 			double right = finalSize.Width - Math.Min(0, padding.Right);
 			double bottom = finalSize.Height - Math.Min(0, padding.Bottom);
-			bool constrainStackAxis = horizontal ? constrainWidth : constrainHeight;
+			bool trackStackSlots = usesStandardSlots && (horizontal ? constrainWidth : constrainHeight);
 			double slotStart = horizontal ? padding.Left : padding.Top;
-			double spacing = stack.Spacing;
 
 			for (int i = 0; i < stack.Count; i++)
 			{
@@ -111,17 +110,20 @@ namespace Microsoft.Maui.Platform
 				{
 					var frame = child.Frame;
 					var margin = child.Margin;
-					// A slot moved before the origin by spacing, padding or margins is intentional.
+					// Grid slots cannot be reconstructed from the child sizes. On their stacking
+					// axis check the trailing edge only, so an intentional leading offset is not clipped.
 					double leftLimit = horizontal ? Math.Min(0, slotStart) : left;
 					double topLimit = horizontal ? top : Math.Min(0, slotStart);
-					if ((constrainWidth && (frame.Left < leftLimit + Math.Min(0, margin.Left) || frame.Right + Math.Min(0, margin.Right) > right)) ||
-						(constrainHeight && (frame.Top < topLimit + Math.Min(0, margin.Top) || frame.Bottom + Math.Min(0, margin.Bottom) > bottom)))
+					if ((constrainWidth && (((!horizontal || usesStandardSlots) && frame.Left < leftLimit + Math.Min(0, margin.Left)) ||
+							frame.Right + Math.Min(0, margin.Right) > right)) ||
+						(constrainHeight && (((horizontal || usesStandardSlots) && frame.Top < topLimit + Math.Min(0, margin.Top)) ||
+							frame.Bottom + Math.Min(0, margin.Bottom) > bottom)))
 					{
 						return true;
 					}
 				}
 
-				if (constrainStackAxis)
+				if (trackStackSlots)
 				{
 					// Match each manager's cursor arithmetic at fractional positions.
 					if (horizontal)
