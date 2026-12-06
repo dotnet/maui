@@ -2,7 +2,10 @@ namespace Microsoft.Maui
 {
 	internal interface IStackLayoutOrientation
 	{
-		// Null when the active layout manager does not use this stack's standard arrangement.
+		// Null when this stack does not own a built-in layout manager.
 		bool? IsHorizontal { get; }
+
+		// Checked only for a known orientation after arrangement.
+		bool UsesStandardSlots { get; }
 	}
 }

@@ -17,6 +17,9 @@ namespace Microsoft.Maui.Controls
 			manager.GetType() == typeof(StackLayoutManager) &&
 			ReferenceEquals(manager.Stack, this) ? Orientation == StackOrientation.Horizontal : null;
 
+		bool IStackLayoutOrientation.UsesStandardSlots =>
+			_layoutManager is StackLayoutManager { LastArrangedUsesStandardSlots: true };
+
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
 		public static readonly BindableProperty OrientationProperty = BindableProperty.Create(nameof(Orientation), typeof(StackOrientation), typeof(StackLayout), StackOrientation.Vertical,
 			propertyChanged: OrientationChanged);
