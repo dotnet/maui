@@ -74,7 +74,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(bitmap, image.Source);
 				Assert.Equal(double.PositiveInfinity, image.MaxHeight);
 
-				var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(fontLoader: null)));
+				var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(new EmbeddedFontLoader())));
 				using var fontResult = replaceWithFont ? await fontService.GetImageSourceAsync(new FontImageSourceStub
 				{
 					Glyph = "\uE711",
@@ -116,7 +116,7 @@ namespace Microsoft.Maui.DeviceTests
 					button.UpdateImageSource(bitmap);
 					Assert.Same(bitmap, image.Source);
 
-					var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(fontLoader: null)));
+					var fontService = new FontImageSourceService(new FontManager(new FontRegistrar(new EmbeddedFontLoader())));
 					using var fontResult = await fontService.GetImageSourceAsync(new FontImageSourceStub
 					{
 						Glyph = "\uE711",
