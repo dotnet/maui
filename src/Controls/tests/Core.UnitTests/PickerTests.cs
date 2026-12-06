@@ -1458,8 +1458,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", nativeItems[nativeIndex]);
 		}
 
-		[Fact]
-		public void RebindingMapsReplacementItemsBeforeInputOnlyIndex()
+		[Theory]
+		[InlineData(0, "B")]
+		[InlineData(1, "C")]
+		public void RebindingMapsReplacementItemsBeforeInputOnlyIndex(int index, string selection)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
@@ -1467,7 +1469,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.BindingContext = new { Items = new[] { "A" }, Index = 0, Caption = "First" };
 
-			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var handler = AttachPickerReloadHandler(picker);
 			var nativeItems = new[] { "A" };
 			var nativeIndex = 0;
 			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeItems = picker.Items.ToArray());
@@ -1483,9 +1485,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					selectionAtTitle = nativeItems[nativeIndex];
 			};
 
-			picker.BindingContext = new { Items = new[] { "B", "C" }, Index = 1, Caption = "Second" };
+			picker.BindingContext = new { Items = new[] { "B", "C" }, Index = index, Caption = "Second" };
 
-			Assert.Equal("C", selectionAtTitle);
+			Assert.Equal(selection, selectionAtTitle);
 		}
 
 		[Theory]
@@ -1526,8 +1528,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			AttachPickerReloadHandler(picker, mapItemsSource: true);
 
 			picker.BindingContext = new { Choice = "X", Items = new[] { "X", "Y" } };
+
 			Assert.Equal(0, picker.SelectedIndex);
 			Assert.Equal("X", picker.SelectedItem);
+		}
+
+		[Fact]
+		public void ManualIndexMapsAfterReplacementItemsWhileRebinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(new[] { "A" }, "A") { Caption = "First" };
+			picker.BindingContext = previous;
+
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var nativeItems = new[] { "A" };
+			string mappedSelection = null;
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeItems = picker.Items.ToArray());
+			handler.When(h => h.UpdateValue(nameof(IPicker.SelectedIndex))).Do(_ => mappedSelection = nativeItems[picker.SelectedIndex]);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					picker.SelectedIndex = 1;
+					Assert.Equal("C", mappedSelection);
+				}
+			};
+
+			var next = new PickerSelectionContext(new[] { "B", "C" }, "B") { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(0, next.ChangedItemWrites);
 		}
 
 		[Fact]

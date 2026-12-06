@@ -1024,8 +1024,9 @@ namespace Microsoft.Maui.Controls
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
 			// Selection mappers can depend on the native items, including on customized handlers.
-			if (valueChanged && property == nameof(SelectedIndex) && _handlerItemsPending && Handler is not null &&
-				(!IsApplyingBindingContext || CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
+			if (property == nameof(SelectedIndex) && _handlerItemsPending && Handler is not null &&
+				((valueChanged && (!IsApplyingBindingContext || !_settingSelectedIndexInternally ||
+				 CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder)) ||
 				 (_indexRequest is { AppliedImmediately: true } && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)))
 			{
 				UpdateHandlerItems();
