@@ -578,6 +578,30 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void SetterCancellationCallbackCanRemoveBindingBeforeNextWrite()
+	{
+		var target = new MockBindable { BindingContext = new Model { Name = "initial" } };
+		var completion = new TaskCompletionSource();
+		var writes = new List<string>();
+		var removed = false;
+		CancellationTokenRegistration registration = default;
+		target.SetBinding(ValueProperty, new TypedBinding<Model, string>(model => (model.Name, true), 0, null,
+			(_, value, token) =>
+			{
+				writes.Add(value);
+				if (value == "first")
+					registration = token.Register(() => { target.RemoveBinding(ValueProperty); removed = true; });
+				return completion.Task;
+			}));
+		target.SetValue(ValueProperty, "first");
+		target.SetValue(ValueProperty, "second");
+		Assert.True(removed);
+		Assert.Equal("first", Assert.Single(writes));
+		registration.Dispose();
+		completion.SetResult();
+	}
+
+	[Fact]
 	public async Task AsyncSetterFaultIsReportedOnTargetDispatcherAndStaleFaultIsIgnored()
 	{
 		var completions = new List<TaskCompletionSource>();
