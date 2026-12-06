@@ -139,13 +139,12 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformTextChanged(object sender, TextChangedEventArgs args)
 		{
-			if (_suppressTextFeedback)
+			IElementHandler handler = this;
+			if (_suppressTextFeedback || sender is not TextBox platformView || handler.VirtualView is not IEntry entry ||
+				!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, entry))
 				return;
 
-			if (PlatformView is MauiPasswordTextBox passwordBox)
-				VirtualView?.UpdateText(passwordBox.Password);
-			else
-				VirtualView?.UpdateText(PlatformView.Text);
+			entry.UpdateText(platformView is MauiPasswordTextBox passwordBox ? passwordBox.Password : platformView.Text);
 		}
 
 		void OnPlatformLostFocus(object sender, RoutedEventArgs args)
@@ -190,7 +189,8 @@ namespace Microsoft.Maui.Handlers
 		void OnPlatformSelectionChanged(object sender, RoutedEventArgs e)
 		{
 			IElementHandler handler = this;
-			if (handler.PlatformView is not TextBox platformView || handler.VirtualView is not IEntry view)
+			if (sender is not TextBox platformView || handler.VirtualView is not IEntry view ||
+				!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, view))
 				return;
 
 			var cursorPosition = platformView.GetCursorPosition();

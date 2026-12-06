@@ -14,6 +14,38 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorTests
 	{
+		[Fact]
+		public Task TextCallbackStopsWhenPendingMappingDisconnectsEditor() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var mapper = new PropertyMapper<IEditor, IEditorHandler>(EditorHandler.Mapper);
+				mapper.AppendToMapping(nameof(Editor.Opacity), static (handler, view) =>
+				{
+					if (view.Opacity == 0.5)
+						handler.DisconnectHandler();
+				});
+				var editor = new BatchingEditor { Text = "original" };
+				var handler = new EditorHandler(mapper);
+				InitializeViewHandler(editor, handler);
+				var nativeEditor = GetPlatformControl(handler);
+				var textChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				nativeEditor.TextChanged += (_, _) =>
+				{
+					if (nativeEditor.Text == "native")
+						textChanged.TrySetResult();
+				};
+
+				editor.BatchBegin();
+				editor.Opacity = 0.5;
+				Assert.Same(handler, editor.Handler);
+				nativeEditor.Text = "native";
+				await textChanged.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Null(editor.Handler);
+				Assert.Equal("original", editor.Text);
+				editor.BatchCommit();
+			});
+
 		[Theory]
 		[InlineData(false, 6)]
 		[InlineData(true, 2)]
