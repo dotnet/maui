@@ -430,15 +430,24 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.NotNull(state.GetPendingHeaders("https://a.example.com/page"));
 		}
 
-		[Fact]
-		public void TheNavigationIsBoundByItsNormalizedUrl()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TheNavigationIsBoundByItsNormalizedUrl(bool canceled)
 		{
+			const string normalizedUrl = "https://a.example.com/";
 			var state = new WebViewRequestHeaders();
 			state.BeginRequest("https://A.Example.com", Headers());
 
-			state.OnNavigationStarting(7, "https://a.example.com/", isRedirected: false, canceled: true);
+			state.OnNavigationStarting(7, normalizedUrl, isRedirected: false, canceled);
 
-			Assert.Null(state.GetPendingHeaders("https://a.example.com/"));
+			if (canceled)
+			{
+				state.OnNavigationStarting(8, normalizedUrl, isRedirected: false, canceled: false);
+				Assert.Null(state.GetPendingHeaders(normalizedUrl));
+			}
+			else
+				Assert.NotNull(state.GetPendingHeaders(normalizedUrl));
 		}
 	}
 }
