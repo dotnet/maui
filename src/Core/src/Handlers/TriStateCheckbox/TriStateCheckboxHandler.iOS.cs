@@ -12,20 +12,21 @@ namespace Microsoft.Maui.Handlers
 			return new MauiCheckBox
 			{
 				MinimumViewSize = MinimumSize,
-				UsesManagedToggle = true,
 			};
 		}
 
 		protected override void ConnectHandler(MauiCheckBox platformView)
 		{
 			base.ConnectHandler(platformView);
+			platformView.UsesManagedToggle = true;
 			platformView.ToggleRequested += OnToggleRequested;
 		}
 
 		protected override void DisconnectHandler(MauiCheckBox platformView)
 		{
-			base.DisconnectHandler(platformView);
 			platformView.ToggleRequested -= OnToggleRequested;
+			platformView.UsesManagedToggle = false;
+			base.DisconnectHandler(platformView);
 		}
 
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
@@ -48,7 +49,9 @@ namespace Microsoft.Maui.Handlers
 
 		void OnToggleRequested(object? sender, EventArgs e)
 		{
-			if (VirtualView is { IsEnabled: true } virtualView)
+			var handler = (IElementHandler)this;
+			if (ReferenceEquals(sender, handler.PlatformView) &&
+				handler.VirtualView is ITriStateCheckbox { IsEnabled: true } virtualView)
 			{
 				virtualView.Toggle();
 			}
