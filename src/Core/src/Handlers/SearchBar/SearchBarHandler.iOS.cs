@@ -217,9 +217,8 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			var visibilityOverride = searchBar.GetClearButtonVisibilityOverride();
-			platformView.TrackCancelButtonVisibilityOverride(visibilityOverride.HasValue);
 			platformView.UpdateClearButtonMode(visibilityOverride);
-			var visibilityChanged = platformView.UpdateCancelButtonVisibility(searchBar);
+			var visibilityChanged = platformView.ApplyCancelButtonVisibility(searchBar.ShouldShowCancelButton(), visibilityOverride.HasValue);
 			if (platformView.ShowsCancelButton &&
 				(visibilityChanged || (searchBar.CancelButtonColor is not null && platformView.HasStaleCancelButtonOverlay())))
 			{

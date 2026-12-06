@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 		UITextFieldViewMode? _appliedClearButtonMode;
 		WeakReference<UITextField>? _clearButtonModeEditor;
 		bool? _cancelButtonVisibilityBeforeOverride;
+		bool? _appliedCancelButtonVisibility;
 		int _textNotificationVersion;
 
 		internal int AttachmentVersion { get; set; }
@@ -84,21 +85,32 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0001", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		internal event EventHandler? SelectionChanged;
 
-		internal void TrackCancelButtonVisibilityOverride(bool hasOverride)
+		internal bool ApplyCancelButtonVisibility(bool visible, bool hasOverride)
 		{
 			if (hasOverride)
-				_cancelButtonVisibilityBeforeOverride ??= ShowsCancelButton;
+			{
+				var current = ShowsCancelButton;
+				if (_appliedCancelButtonVisibility != current)
+					_cancelButtonVisibilityBeforeOverride = current;
+				_appliedCancelButtonVisibility = visible;
+			}
 			else
+			{
 				_cancelButtonVisibilityBeforeOverride = null;
+				_appliedCancelButtonVisibility = null;
+			}
+
+			return this.SetCancelButtonVisibility(visible);
 		}
 
 		internal void RestoreCancelButtonVisibility()
 		{
-			if (_cancelButtonVisibilityBeforeOverride is not bool visibility)
-				return;
-
+			var previous = _cancelButtonVisibilityBeforeOverride;
+			var applied = _appliedCancelButtonVisibility;
 			_cancelButtonVisibilityBeforeOverride = null;
-			this.SetCancelButtonVisibility(visibility);
+			_appliedCancelButtonVisibility = null;
+			if (previous is bool visibility && ShowsCancelButton == applied)
+				this.SetCancelButtonVisibility(visibility);
 		}
 
 		internal void UpdateClearButtonMode(ClearButtonVisibility? visibility)

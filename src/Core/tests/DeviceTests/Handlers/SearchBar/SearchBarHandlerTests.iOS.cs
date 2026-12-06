@@ -909,6 +909,41 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DisconnectingSearchBarKeepsNewerNativeVisibility(bool remapAfterNativeChange) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string text = "search";
+				using var native = new MauiSearchBar { Text = text, ShowsCancelButton = false };
+				var searchBar = new SearchBarVisibilityStub { Text = text, ClearButtonVisibility = ClearButtonVisibility.Never };
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				var handler = new SearchBarHandler();
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+					Assert.False(native.ShowsCancelButton);
+
+					native.ShowsCancelButton = true;
+					if (remapAfterNativeChange)
+					{
+						handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+						Assert.False(native.ShowsCancelButton);
+					}
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.True(native.ShowsCancelButton);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 #if MACCATALYST
 		[Fact]
 		public async Task CancelButtonColorMappingCanReplaceViewDuringVisibilityUpdate()
