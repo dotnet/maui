@@ -159,7 +159,7 @@ namespace Microsoft.Maui.Controls
 							continue;
 						if (!skipImplicitSources)
 							_proxyObject.SetValue(_bpProxies[i], values[i]);
-						else if (Bindings[i] is not (Binding { Source: null } or TypedBindingBase { Source: null }))
+						else if (!Bindings[i].UsesBindingContextSource)
 							_proxyObject.SetValueCore(_bpProxies[i], values[i],
 								SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
 								BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates,
