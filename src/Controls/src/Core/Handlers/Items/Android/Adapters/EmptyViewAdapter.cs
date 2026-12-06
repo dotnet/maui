@@ -14,12 +14,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	public class EmptyViewAdapter : RecyclerView.Adapter
 	{
 		double? _headerHeight;
+		int? _headerTemplateHeight;
 		int? _headerWidth;
 		int _headerViewType;
 		object _headerView;
 		DataTemplate _headerViewTemplate;
 
 		double? _footerHeight;
+		int? _footerTemplateHeight;
 		int? _footerWidth;
 		int _footerViewType;
 		object _footerView;
@@ -43,6 +45,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_headerView = value;
 				_headerViewType = NextViewType();
 				_headerHeight = null;
+				_headerTemplateHeight = null;
 				_headerWidth = null;
 			}
 		}
@@ -55,6 +58,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_headerViewTemplate = value;
 				_headerViewType = NextViewType();
 				_headerHeight = null;
+				_headerTemplateHeight = null;
 				_headerWidth = null;
 			}
 		}
@@ -67,6 +71,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_footerView = value;
 				_footerViewType = NextViewType();
 				_footerHeight = null;
+				_footerTemplateHeight = null;
 				_footerWidth = null;
 			}
 		}
@@ -79,6 +84,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_footerViewTemplate = value;
 				_footerViewType = NextViewType();
 				_footerHeight = null;
+				_footerTemplateHeight = null;
 				_footerWidth = null;
 			}
 		}
@@ -165,7 +171,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		static void OnCustomSideLayoutChanged(object sender, AView.LayoutChangeEventArgs e) =>
-			ReportAttachedSideWidth((AView)sender);
+			ReportAttachedSideSize((AView)sender);
 
 		public override void OnViewRecycled(Object holder)
 		{
@@ -364,9 +370,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return height;
 			}
 
-			var headerHeight = _headerHeight ??= MeasureHeight(Header, HeaderTemplate);
-			var footerHeight = _footerHeight ??= MeasureHeight(Footer, FooterTemplate);
-			var headerFooterHeight = parent.Context.ToPixels(headerHeight + footerHeight);
+			// Let RecyclerView realize both side templates before sizing the EmptyView between them.
+			if ((HeaderTemplate is not null && !_headerTemplateHeight.HasValue) ||
+				(FooterTemplate is not null && !_footerTemplateHeight.HasValue))
+			{
+				return 0;
+			}
+
+			var headerHeight = HeaderTemplate is null ? (_headerHeight ??= MeasureHeight(Header)) : 0;
+			var footerHeight = FooterTemplate is null ? (_footerHeight ??= MeasureHeight(Footer)) : 0;
+			var headerFooterHeight = parent.Context.ToPixels(headerHeight + footerHeight) +
+				_headerTemplateHeight.GetValueOrDefault() + _footerTemplateHeight.GetValueOrDefault();
 			return Math.Abs((int)(height - headerFooterHeight));
 		}
 
@@ -409,18 +423,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return 2 * halfGap * (ItemCount - 1);
 		}
 
-		void ReportSideWidth(RecyclerView parent, RecyclerView.ViewHolder holder, int width)
+		void ReportSideSize(RecyclerView parent, RecyclerView.ViewHolder holder)
 		{
 			int position = holder.BindingAdapterPosition;
 			bool isHeader = IsHeader(position);
 			if ((!isHeader && !IsFooter(position)) || holder.ItemViewType != GetItemViewType(position))
 				return;
 
-			ref int? sideWidth = ref (isHeader ? ref _headerWidth : ref _footerWidth);
-			if (sideWidth == width)
+			bool vertical = IsVerticalItemsLayout();
+			if (vertical && (isHeader ? HeaderTemplate : FooterTemplate) is null)
 				return;
 
-			sideWidth = width;
+			ref int? sideWidth = ref (isHeader ? ref _headerWidth : ref _footerWidth);
+			ref int? templateHeight = ref (isHeader ? ref _headerTemplateHeight : ref _footerTemplateHeight);
+			ref int? sideSize = ref (vertical ? ref templateHeight : ref sideWidth);
+			int size = vertical ? holder.ItemView.MeasuredHeight : holder.ItemView.MeasuredWidth;
+			if (sideSize == size)
+				return;
+
+			sideSize = size;
 
 			if (_emptyViewLayoutPending)
 			{
@@ -429,35 +450,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// A footer can be measured after the EmptyView. Request its next measure outside the current pass.
 			_emptyViewLayoutPending = true;
-			PostEmptyViewLayout(parent);
-		}
-
-		void PostEmptyViewLayout(RecyclerView parent)
-		{
 			parent.Post(() =>
 			{
 				_emptyViewLayoutPending = false;
-				InvalidateHorizontalEmptyView(parent);
+				InvalidateEmptyView(parent);
 			});
 		}
 
 		internal void InvalidateHorizontalEmptyView(RecyclerView parent)
 		{
-			if (parent.GetAdapter() == this && !IsVerticalItemsLayout())
+			if (!IsVerticalItemsLayout())
+				InvalidateEmptyView(parent);
+		}
+
+		void InvalidateEmptyView(RecyclerView parent)
+		{
+			if (parent.GetAdapter() == this)
 			{
 				parent.FindViewHolderForAdapterPosition(IsHeader(0) ? 1 : 0)?.ItemView.RequestLayout();
 			}
 		}
 
-		double MeasureHeight(object item, DataTemplate template)
+		double MeasureHeight(object item)
 		{
-			if (template is not null)
-			{
-				var view = (View)template.SelectDataTemplate(item, ItemsView).CreateContent();
-				view.BindingContext = item;
-				item = view;
-			}
-
 			if (item is IView viewToMeasure)
 			{
 				if (viewToMeasure.Handler is null)
@@ -484,7 +499,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
-				ReportAttachedSideWidth(this);
+				ReportAttachedSideSize(this);
 			}
 		}
 
@@ -493,17 +508,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
-				ReportAttachedSideWidth(this);
+				ReportAttachedSideSize(this);
 			}
 		}
 
-		static void ReportAttachedSideWidth(AView view)
+		static void ReportAttachedSideSize(AView view)
 		{
 			if (view.Parent is RecyclerView parent && parent.GetAdapter() is EmptyViewAdapter adapter &&
-				!adapter.IsVerticalItemsLayout() &&
 				parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == adapter)
 			{
-				adapter.ReportSideWidth(parent, holder, view.MeasuredWidth);
+				adapter.ReportSideSize(parent, holder);
 			}
 		}
 

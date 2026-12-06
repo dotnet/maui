@@ -441,6 +441,53 @@ namespace Microsoft.Maui.DeviceTests
 				handler => AssertVerticalEmptyViewLayout(handler.PlatformView));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerticalEmptyViewBindsOnlyDisplayedHeaderAndFooterTemplates(bool useSelector)
+		{
+			SetupBuilder();
+			var boundSides = new List<View>();
+			DataTemplate CreateSideTemplate(double height) => new DataTemplate(() =>
+			{
+				var side = new Grid { HeightRequest = height };
+				side.BindingContextChanged += (_, _) =>
+				{
+					if (side.BindingContext is not null)
+						boundSides.Add(side);
+				};
+				return side;
+			});
+
+			var headerTemplate = CreateSideTemplate(40);
+			var footerTemplate = CreateSideTemplate(48);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(false, ItemsLayoutOrientation.Vertical, 0),
+				ItemsSource = Array.Empty<string>(),
+				Header = new object(),
+				Footer = new object(),
+				HeaderTemplate = useSelector ? new EmptyViewSideTemplateSelector(headerTemplate) : headerTemplate,
+				FooterTemplate = useSelector ? new EmptyViewSideTemplateSelector(footerTemplate) : footerTemplate,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertVerticalEmptyViewLayout(recyclerView);
+				var header = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+				var footer = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(2));
+				Assert.Equal(2, boundSides.Count);
+				Assert.Contains(header.View, boundSides);
+				Assert.Contains(footer.View, boundSides);
+			});
+		}
+
 		sealed class EmptyViewSideTemplateSelector(DataTemplate template) : DataTemplateSelector
 		{
 			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => template;
