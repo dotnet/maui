@@ -526,6 +526,79 @@ namespace Microsoft.Maui.DeviceTests
 			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => template;
 		}
 
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(true, false)]
+		public async Task HorizontalEmptyViewTracksHeaderAndFooterInConcatAdapter(bool isolateViewTypes, bool hasEmptyView)
+		{
+			SetupBuilder();
+			var footer = new Grid { WidthRequest = 65, HeightRequest = 50 };
+			var collection = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				EmptyView = hasEmptyView ? new Grid() : null
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				var original = recycler.GetAdapter();
+				using var adapter = new EmptyViewAdapter(collection)
+				{
+					Header = new Grid { WidthRequest = 45, HeightRequest = 35 },
+					Footer = footer,
+					EmptyView = new Grid()
+				};
+				using var prefix = new ZeroWidthAdapter();
+				using var configBuilder = new ConcatAdapter.Config.Builder();
+				using var config = configBuilder.SetIsolateViewTypes(isolateViewTypes).Build();
+				using var concat = new ConcatAdapter(config, prefix, adapter);
+				recycler.SetAdapter(concat);
+				try
+				{
+					await AssertLayout(65);
+					footer.WidthRequest = 80;
+					await AssertLayout(80);
+				}
+				finally
+				{
+					recycler.SetAdapter(original);
+				}
+
+				Task AssertLayout(double footerWidth) => AssertEventually(() =>
+				{
+					var header = recycler.FindViewHolderForAdapterPosition(1)?.ItemView;
+					var empty = recycler.FindViewHolderForAdapterPosition(2)?.ItemView;
+					var nativeFooter = recycler.FindViewHolderForAdapterPosition(3)?.ItemView;
+					return header is not null && empty is not null && nativeFooter is not null && empty.Width > 0 &&
+						Math.Abs(header.Width - recycler.Context.ToPixels(45)) <= 2 &&
+						Math.Abs(nativeFooter.Width - recycler.Context.ToPixels(footerWidth)) <= 2 &&
+						empty.Left == header.Right && nativeFooter.Left == empty.Right &&
+						Math.Abs(nativeFooter.Right - (recycler.Width - recycler.PaddingRight)) <= 2;
+				});
+			});
+		}
+
+		sealed class ZeroWidthAdapter : RecyclerView.Adapter
+		{
+			public override int ItemCount => 1;
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+				new SimpleViewHolder(new global::Android.Views.View(parent.Context)
+				{
+					LayoutParameters = new RecyclerView.LayoutParams(0, 1)
+				}, null);
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+			}
+		}
+
 		static Task AssertVerticalEmptyViewLayout(RecyclerView recyclerView) =>
 			AssertEventually(() =>
 			{

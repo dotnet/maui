@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public void OnChildViewAttachedToWindow(AView view)
 			{
 				if (view is not (SideItemContentView or SideTextView) &&
-					FindAttachedHolder(view, out var adapter, out _) is { } holder && adapter.IsCurrentSideHolder(holder))
+					FindAttachedHolder(view, out var adapter, out var parent) is { } holder &&
+					adapter.IsCurrentSideHolder(parent, holder, holder.BindingAdapterPosition))
 				{
 					view.AddOnLayoutChangeListener(this);
 					// Reused holders can otherwise skip layout when their previous bounds still fit.
@@ -432,7 +433,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			int position = holder.BindingAdapterPosition;
 			bool isHeader = IsHeader(position);
-			if ((!isHeader && !IsFooter(position)) || holder.ItemViewType != GetItemViewType(position))
+			if (holder.BindingAdapter != this || !IsCurrentSideHolder(parent, holder, position))
 				return;
 
 			bool vertical = IsVerticalItemsLayout();
@@ -473,9 +474,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void InvalidateEmptyView(RecyclerView parent)
 		{
-			if (parent.GetAdapter() == this)
+			if (parent.GetAdapter() is not { } root)
+				return;
+
+			int emptyPosition = IsHeader(0) ? 1 : 0;
+			if (root == this)
 			{
-				parent.FindViewHolderForAdapterPosition(IsHeader(0) ? 1 : 0)?.ItemView.RequestLayout();
+				parent.FindViewHolderForAdapterPosition(emptyPosition)?.ItemView.RequestLayout();
+				return;
+			}
+
+			for (int i = 0, count = parent.ChildCount; i < count; i++)
+			{
+				var child = parent.GetChildAt(i);
+				if (parent.GetChildViewHolder(child) is { } holder && holder.BindingAdapter == this &&
+					holder.BindingAdapterPosition == emptyPosition)
+				{
+					child.RequestLayout();
+					return;
+				}
 			}
 		}
 
@@ -517,8 +534,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				// A custom binder can skip the adapter's base OnBindViewHolder after recycling.
-				if (Content is null && FindAttachedHolder(this, out var adapter, out _) is SimpleViewHolder holder &&
-					adapter.IsCurrentSideHolder(holder))
+				if (Content is null && FindAttachedHolder(this, out var adapter, out var parent) is SimpleViewHolder holder &&
+					adapter.IsCurrentSideHolder(parent, holder, holder.BindingAdapterPosition))
 				{
 					adapter.RestoreDirectSide(this, holder);
 				}
@@ -549,8 +566,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			adapter = null;
 			parent = view.Parent as RecyclerView;
-			if (parent is null || parent.GetAdapter() is not EmptyViewAdapter emptyAdapter ||
-				parent.GetChildViewHolder(view) is not { } holder || holder.BindingAdapter != emptyAdapter)
+			if (parent is null || parent.GetChildViewHolder(view) is not { } holder ||
+				holder.BindingAdapter is not EmptyViewAdapter emptyAdapter)
 			{
 				return null;
 			}
@@ -559,10 +576,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return holder;
 		}
 
-		bool IsCurrentSideHolder(RecyclerView.ViewHolder holder)
+		bool IsCurrentSideHolder(RecyclerView parent, RecyclerView.ViewHolder holder, int position)
 		{
-			int position = holder.BindingAdapterPosition;
-			return (IsHeader(position) || IsFooter(position)) && holder.ItemViewType == GetItemViewType(position);
+			if ((!IsHeader(position) && !IsFooter(position)) || parent.GetAdapter() is not { } root)
+				return false;
+
+			if (root == this)
+				return holder.ItemViewType == GetItemViewType(position);
+
+			// A composing adapter can offset positions and remap the holder's view type.
+			int absolutePosition = holder.AbsoluteAdapterPosition;
+			return absolutePosition >= 0 && absolutePosition < root.ItemCount &&
+				holder.ItemViewType == root.GetItemViewType(absolutePosition);
 		}
 
 		bool IsVerticalItemsLayout()
