@@ -16,8 +16,8 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 [Collection("XamlHotReloadTests")]
 public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 {
-	private record AdditionalXamlFile(string Path, string Content, bool EnableIncrementalHotReload = true)
-		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: null, ManifestResourceName: null, TargetFramework: null, NoWarn: null, EnableIncrementalHotReload: EnableIncrementalHotReload);
+	private record AdditionalXamlFile(string Path, string Content, bool EnableIncrementalHotReload = true, string? XamlHotReload = null)
+		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: null, ManifestResourceName: null, TargetFramework: null, NoWarn: null, EnableIncrementalHotReload: EnableIncrementalHotReload, XamlHotReload: XamlHotReload);
 
 	public CodeBehindFieldStabilityTests() => XamlHotReloadState.Reset();
 
@@ -148,11 +148,14 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		}
 	}
 
+	// With incremental Hot Reload, the InitializeComponentRuntime fallback is only generated when
+	// the IDE uses legacy XAML Hot Reload (MauiXamlHotReload=Legacy).
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void RuntimeInflation_PreservesXNameWhitespaceInNameScopeLookup(bool enableIncrementalHotReload)
 	{
+		var xamlHotReload = enableIncrementalHotReload ? "Legacy" : null;
 		const string codeBehind = """
 			using Microsoft.Maui.Controls;
 			using Microsoft.Maui.Controls.Xaml;
@@ -180,7 +183,7 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 			</ContentPage>
 			""";
 
-		var xamlFile = new AdditionalXamlFile("RuntimeXNameWhitespace.xaml", xamlV1, enableIncrementalHotReload);
+		var xamlFile = new AdditionalXamlFile("RuntimeXNameWhitespace.xaml", xamlV1, enableIncrementalHotReload, xamlHotReload);
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
 		var (_, result, updatedCompilation, diagnostics) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(compilation, ApplyChanges, xamlFile);
 		var output = GetCbOutput(result);
@@ -191,7 +194,7 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation currentCompilation)
 		{
-			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2, enableIncrementalHotReload);
+			var newXamlFile = new AdditionalXamlFile(xamlFile.Path, xamlV2, enableIncrementalHotReload, xamlHotReload);
 			return (driver.ReplaceAdditionalText(xamlFile.Text, newXamlFile.Text), currentCompilation);
 		}
 	}
