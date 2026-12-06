@@ -126,6 +126,33 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Contains("MauiSession=ready", request.GetHeader("Cookie"));
 			});
 		}
+
+		[Fact]
+		public async Task PendingWindowsCookieSyncUsesReplacementContainer()
+		{
+			SetupBuilder();
+
+			var uri = new Uri($"https://{Guid.NewGuid():N}.example.test/");
+			const string cookieName = "MauiReplacement";
+			var original = new CookieContainer();
+			original.Add(uri, new Cookie(cookieName, "original", "/"));
+			var replacement = new CookieContainer();
+			replacement.Add(uri, new Cookie(cookieName, "replacement", "/"));
+			var webView = new WebView { Cookies = original, WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var platformView = handler.PlatformView;
+				await platformView.EnsureCoreWebView2Async();
+				var sync = handler.SyncPlatformCookies(uri.AbsoluteUri);
+				Assert.False(sync.IsCompleted, "Cookie synchronization must still be waiting for WebView2.");
+				webView.Cookies = replacement;
+
+				await sync;
+				var cookies = await platformView.CoreWebView2.CookieManager.GetCookiesAsync(uri.AbsoluteUri);
+				Assert.Equal("replacement", Assert.Single(cookies, cookie => cookie.Name == cookieName).Value);
+			});
+		}
 #endif
 
 #if ANDROID

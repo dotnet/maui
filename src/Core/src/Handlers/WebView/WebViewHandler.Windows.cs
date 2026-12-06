@@ -244,79 +244,60 @@ namespace Microsoft.Maui.Handlers
 			if (uri is null)
 				return;
 
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar is null)
+			IElementHandler handler = this;
+			if (handler.VirtualView is not IWebView { Cookies: not null } view ||
+				handler.PlatformView is not WebView2 platformView ||
+				platformView.CoreWebView2 is not { } core)
 				return;
 
-			if (PlatformView.CoreWebView2 is null)
+			bool OwnsLoad() =>
+				ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView) &&
+				ReferenceEquals(platformView.CoreWebView2, core) &&
+				isCurrentLoad?.Invoke() != false;
+
+			var cookieManager = core.CookieManager;
+			while (OwnsLoad() && view.Cookies is { } cookieJar)
 			{
-				return;
-			}
-
-			await InitialCookiePreloadIfNecessary(url, isCurrentLoad);
-			if (isCurrentLoad?.Invoke() == false)
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies is null)
-				return;
-
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
-			if (isCurrentLoad?.Invoke() == false)
-				return;
-
-			foreach (Cookie cookie in cookies)
-			{
-				var createdCookie = PlatformView.CoreWebView2.CookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
-				PlatformView.CoreWebView2.CookieManager.AddOrUpdateCookie(createdCookie);
-			}
-
-			foreach (CoreWebView2Cookie cookie in retrieveCurrentWebCookies)
-			{
-				if (cookies[cookie.Name] is not null)
+				var platformCookies = await cookieManager.GetCookiesAsync(url);
+				if (!OwnsLoad())
+					return;
+				if (!ReferenceEquals(view.Cookies, cookieJar))
 					continue;
 
-				PlatformView.CoreWebView2.CookieManager.DeleteCookie(cookie);
+				if (_loadedCookies.Add(uri.Host))
+					PreloadCookies(cookieJar, uri, platformCookies);
+
+				var cookies = cookieJar.GetCookies(uri);
+				foreach (Cookie cookie in cookies)
+				{
+					var createdCookie = cookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
+					cookieManager.AddOrUpdateCookie(createdCookie);
+				}
+
+				foreach (CoreWebView2Cookie cookie in platformCookies)
+				{
+					if (cookies[cookie.Name] is null)
+						cookieManager.DeleteCookie(cookie);
+				}
+
+				return;
 			}
 		}
 
-		async Task InitialCookiePreloadIfNecessary(string url, Func<bool>? isCurrentLoad)
+		static void PreloadCookies(CookieContainer cookieJar, Uri uri, IReadOnlyList<CoreWebView2Cookie> platformCookies)
 		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar is null)
-				return;
-
-			var uri = new Uri(url);
-
-			if (_loadedCookies.Contains(uri.Host))
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies is not null)
+			var cookies = cookieJar.GetCookies(uri);
+			foreach (CoreWebView2Cookie cookie in platformCookies)
 			{
-				var existingCookies = await GetCookiesFromPlatformStore(url);
-				if (isCurrentLoad?.Invoke() == false || !_loadedCookies.Add(uri.Host))
-					return;
-
-				if (existingCookies.Count == 0)
-					return;
-
-				foreach (CoreWebView2Cookie cookie in existingCookies)
-				{
-					// TODO Ideally we use cookie.ToSystemNetCookie() here, but it's not available for some reason check back later
-					if (cookies[cookie.Name] is null)
-						myCookieJar.SetCookies(uri,
-							new Cookie(cookie.Name, cookie.Value, cookie.Path, cookie.Domain)
-							{
-								Expires = DateTimeOffset.FromUnixTimeMilliseconds((long)cookie.Expires).DateTime,
-								HttpOnly = cookie.IsHttpOnly,
-								Secure = cookie.IsSecure,
-							}.ToString());
-				}
+				// TODO Ideally we use cookie.ToSystemNetCookie() here, but it's not available for some reason check back later
+				if (cookies[cookie.Name] is null)
+					cookieJar.SetCookies(uri,
+						new Cookie(cookie.Name, cookie.Value, cookie.Path, cookie.Domain)
+						{
+							Expires = DateTimeOffset.FromUnixTimeMilliseconds((long)cookie.Expires).DateTime,
+							HttpOnly = cookie.IsHttpOnly,
+							Secure = cookie.IsSecure,
+						}.ToString());
 			}
 		}
 
