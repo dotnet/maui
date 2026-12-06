@@ -75,7 +75,7 @@ namespace Microsoft.Maui.Controls.Platform
 			// This is where we'll eventually look at GroupItemPropertyName
 			var groupItemsList = TemplatedItemSourceFactory.Create(group as IEnumerable, _itemTemplate, _container, mauiContext: _mauiContext);
 
-			return new GroupTemplateContext(groupHeaderTemplateContext, groupFooterTemplateContext, groupItemsList);
+			return new GroupTemplateContext(group, groupHeaderTemplateContext, groupFooterTemplateContext, groupItemsList);
 		}
 
 		void GroupsChanged(object sender, NotifyCollectionChangedEventArgs args)

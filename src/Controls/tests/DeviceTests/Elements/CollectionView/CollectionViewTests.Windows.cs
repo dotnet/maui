@@ -237,6 +237,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LegacyClickCaptureUsesTheDisplayedDeferredGroup()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 2).Select(_ => new[] { "A" }),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				GroupFooterTemplate = new DataTemplate(() => new Label())
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var platform = handler.PlatformView;
+				var row = Assert.IsType<ItemTemplateContext>(platform.Items[2]);
+				var footer = Assert.IsType<GroupFooterItemTemplateContext>(platform.Items[3]);
+				var tap = handler.CaptureItemClick(platform, row);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(footer.Item, tap.Group);
+				Assert.Equal(3, tap.ItemIndex);
+				Assert.Null(handler.CaptureItemClick(platform, footer));
+				return Task.CompletedTask;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
