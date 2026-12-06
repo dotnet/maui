@@ -118,6 +118,10 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformTextChanged(object sender, TextChangedEventArgs args)
 		{
+			// An earlier mapper such as MaxLength can truncate the old native text before Text is mapped.
+			if (HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)))
+				return;
+
 			if (PlatformView is MauiPasswordTextBox passwordBox)
 				VirtualView?.UpdateText(passwordBox.Password);
 			else

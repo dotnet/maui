@@ -24,6 +24,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		sealed class BatchingEntry : Entry, IPropertyUpdateBatchingElement
+		{
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+		}
+
+		[Fact]
+		public Task TextMappingPreservesPendingEntrySelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "a" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+
+				CommitTextAndSelectionBatch(entry, () => Assert.Equal("a", nativeEntry.Text));
+
+				Assert.Equal("abcdef", nativeEntry.Text);
+#if ANDROID
+				Assert.Equal(2, nativeEntry.SelectionStart);
+#else
+				Assert.Equal(2, GetPlatformCursorPosition(handler));
+#endif
+				Assert.Equal(2, GetPlatformSelectionLength(handler));
+			});
+
+		static void CommitTextAndSelectionBatch(Entry entry, Action assertBeforeCommit)
+		{
+			entry.BatchBegin();
+			entry.Text = "abcdef";
+			entry.CursorPosition = 2;
+			entry.SelectionLength = 2;
+			assertBeforeCommit();
+			entry.BatchCommit();
+
+			Assert.Equal(2, entry.CursorPosition);
+			Assert.Equal(2, entry.SelectionLength);
+		}
+
 		[Fact(
 #if WINDOWS
 		Skip = "Fails on Windows"

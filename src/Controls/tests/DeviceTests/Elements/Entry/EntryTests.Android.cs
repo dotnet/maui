@@ -121,6 +121,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task Material3TextMappingPreservesPendingEntrySelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "a" };
+				var handler = CreateHandler<EntryHandler2>(entry);
+				var nativeEntry = Assert.IsAssignableFrom<AppCompatEditText>(handler.PlatformView.EditText);
+
+				CommitTextAndSelectionBatch(entry, () => Assert.Equal("a", nativeEntry.Text));
+
+				Assert.Equal("abcdef", nativeEntry.Text);
+				Assert.Equal(2, nativeEntry.SelectionStart);
+				Assert.Equal(2, nativeEntry.GetSelectedTextLength());
+			});
+
+		[Fact]
 		public async Task Material3ClearButtonFollowsIsReadOnly()
 		{
 			var entry = new Entry

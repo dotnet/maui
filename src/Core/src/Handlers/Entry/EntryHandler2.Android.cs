@@ -349,12 +349,12 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		var cursorPosition = PlatformView.EditText?.GetCursorPosition() ?? 0;
 		var selectedTextLength = PlatformView.EditText?.GetSelectedTextLength() ?? 0;
 
-		if (VirtualView.CursorPosition != cursorPosition)
+		if (VirtualView.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
 		{
 			VirtualView.CursorPosition = cursorPosition;
 		}
 
-		if (VirtualView.SelectionLength != selectedTextLength)
+		if (VirtualView.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
 		{
 			VirtualView.SelectionLength = selectedTextLength;
 		}

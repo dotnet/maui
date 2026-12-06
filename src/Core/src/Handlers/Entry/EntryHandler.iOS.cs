@@ -315,10 +315,11 @@ namespace Microsoft.Maui.Handlers
 					var cursorPosition = platformView.GetCursorPosition();
 					var selectedTextLength = platformView.GetSelectedTextLength();
 
-					if (virtualView.CursorPosition != cursorPosition)
+					var handler = virtualView.Handler as EntryHandler;
+					if (virtualView.CursorPosition != cursorPosition && handler?.HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)) != true)
 						virtualView.CursorPosition = cursorPosition;
 
-					if (virtualView.SelectionLength != selectedTextLength)
+					if (virtualView.SelectionLength != selectedTextLength && handler?.HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)) != true)
 						virtualView.SelectionLength = selectedTextLength;
 				}
 			}

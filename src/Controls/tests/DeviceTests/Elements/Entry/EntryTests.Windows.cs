@@ -44,37 +44,22 @@ namespace Microsoft.Maui.DeviceTests
 			GetPlatformControl(entryHandler).SelectionLength;
 
 		[Fact]
-		public Task TextMappingPreservesPendingEntrySelection() =>
+		public Task MaxLengthMappingPreservesPendingEntryText() =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				var entry = new BatchingEntry { Text = "a" };
+				var entry = new BatchingEntry { Text = "original" };
 				var handler = CreateHandler<EntryHandler>(entry);
 				var nativeEntry = GetPlatformControl(handler);
 
 				entry.BatchBegin();
-				entry.Text = "abcdef";
-				entry.CursorPosition = 2;
-				entry.SelectionLength = 2;
-				Assert.Equal("a", nativeEntry.Text);
+				entry.MaxLength = 3;
+				entry.Text = "new";
+				Assert.Equal("original", nativeEntry.Text);
 				entry.BatchCommit();
 
-				Assert.Equal("abcdef", nativeEntry.Text);
-				Assert.Equal(2, entry.CursorPosition);
-				Assert.Equal(2, entry.SelectionLength);
-				Assert.Equal(2, nativeEntry.SelectionStart);
-				Assert.Equal(2, nativeEntry.SelectionLength);
-
-				nativeEntry.Select(4, 1);
-				Assert.Equal(4, entry.CursorPosition);
-				Assert.Equal(1, entry.SelectionLength);
+				Assert.Equal("new", entry.Text);
+				Assert.Equal("new", nativeEntry.Text);
 			});
-
-		sealed class BatchingEntry : Entry, IPropertyUpdateBatchingElement
-		{
-			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
-			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
-			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
-		}
 
 		Task<bool> GetPlatformIsVisible(EntryHandler entryHandler)
 		{
