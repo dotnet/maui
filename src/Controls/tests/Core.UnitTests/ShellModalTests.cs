@@ -787,6 +787,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task DeferredPlatformDismissalDoesNotRestoreRemovedModalNavigationPage()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync("ModalNavigationTestPage/ContentPage");
+			var modal = Assert.IsType<ModalNavigationTestPage>(Assert.Single(window.Navigation.ModalStack));
+			var root = modal.RootPage;
+			var details = modal.CurrentPage;
+			Assert.Equal(2, modal.Navigation.NavigationStack.Count);
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.IsType<BottomSheetTestPage>(window.Navigation.ModalStack.Last());
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+
+			try
+			{
+				Assert.Same(details, await modal.Navigation.PopAsync(false));
+				Assert.Same(root, Assert.Single(modal.Navigation.NavigationStack));
+				Assert.Same(sheet, window.Navigation.ModalStack.Last());
+			}
+			finally
+			{
+				deferral.Complete();
+			}
+
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(root, Assert.Single(modal.Navigation.NavigationStack));
+			Assert.Equal(new Page[] { modal, sheet }, window.Navigation.ModalStack);
+		}
+
+		[Fact]
 		public async Task DeferredPlatformDismissalOfAModalAlreadyPoppedDoesNothing()
 		{
 			Shell shell = new TestShell();

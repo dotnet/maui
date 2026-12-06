@@ -687,6 +687,10 @@ namespace Microsoft.Maui.Controls.Platform
 					if (modalStack.Count > 0)
 						modalStack.RemoveAt(modalStack.Count - 1);
 
+					var modalNavigationStacks = new List<Page>[modalStack.Count];
+					for (int i = 0; i < modalStack.Count; i++)
+						modalNavigationStacks[i] = new List<Page>(modalStack[i].Navigation.NavigationStack);
+
 					var result = ShellNavigationManager.GetNavigationParameters(
 						item,
 						section,
@@ -701,19 +705,35 @@ namespace Microsoft.Maui.Controls.Platform
 							item.CurrentItem != section || section.CurrentItem != content)
 							return false;
 
-						var currentStack = section.Stack;
-						if (currentStack.Count != sectionStack.Count)
+						var currentModals = section.Navigation.ModalStack;
+						if (!StacksMatch(section.Stack, sectionStack) || currentModals.Count != modalStack.Count + 1)
 							return false;
 
-						for (int i = 0; i < currentStack.Count; i++)
+						for (int i = 0; i < modalStack.Count; i++)
 						{
-							if (!ReferenceEquals(currentStack[i], sectionStack[i]))
+							// Shell encodes each surviving modal and its pushed pages, but not its root page.
+							if (!ReferenceEquals(currentModals[i], modalStack[i]) ||
+								!StacksMatch(currentModals[i].Navigation.NavigationStack, modalNavigationStacks[i], startIndex: 1))
 								return false;
 						}
 
 						return true;
 					};
 					await shell.NavigationManager.GoToAsync(result);
+
+					static bool StacksMatch(IReadOnlyList<Page> current, IReadOnlyList<Page> captured, int startIndex = 0)
+					{
+						if (current.Count != captured.Count)
+							return false;
+
+						for (int i = startIndex; i < current.Count; i++)
+						{
+							if (!ReferenceEquals(current[i], captured[i]))
+								return false;
+						}
+
+						return true;
+					}
 				}
 				else if (!canceled)
 				{
