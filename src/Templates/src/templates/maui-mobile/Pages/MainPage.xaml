@@ -81,11 +81,18 @@
                         <CollectionView ItemsSource="{Binding Tasks}"
                                         Grid.Row="5"
                                         x:Name="TasksCollectionView"
-                                        SemanticProperties.Description="Tasks"
                                         SelectionMode="Single"
                                         SelectedItem="{Binding SelectedTask}"
                                         SelectionChangedCommand="{Binding NavigateToTaskCommand}"
                                         SelectionChangedCommandParameter="{Binding SelectedTask}">
+                            <!-- VoiceOver needs to navigate the task rows, not treat the list as one element. -->
+                            <SemanticProperties.Description>
+                                <OnPlatform x:TypeArguments="x:String" Default="Tasks">
+                                    <On Platform="iOS, MacCatalyst">
+                                        <x:Null />
+                                    </On>
+                                </OnPlatform>
+                            </SemanticProperties.Description>
                             <CollectionView.ItemsLayout>
                                 <LinearItemsLayout Orientation="Vertical"
                                                    ItemSpacing="15"/>
