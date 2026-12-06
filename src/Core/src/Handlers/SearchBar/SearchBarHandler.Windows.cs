@@ -201,7 +201,8 @@ namespace Microsoft.Maui.Handlers
 				(handler is SearchBarHandler searchBarHandler
 					? searchBarHandler.HasNativeQueryText(platformView)
 					: !string.IsNullOrEmpty(platformView.Text));
-			if (!s_deleteButtonStates.TryGetValue(platformView, out _))
+			var firstOverride = !s_deleteButtonStates.TryGetValue(platformView, out _);
+			if (firstOverride)
 			{
 				// An equal effective value can still come from a binding or style.
 				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
@@ -210,12 +211,17 @@ namespace Microsoft.Maui.Handlers
 				if (binding is not null)
 					platformView.ClearValue(property);
 			}
-			else if (showCancelButton == MauiTextBox.GetIsDeleteButtonEnabled(platformView))
-			{
+
+			var valueUnchanged = showCancelButton == MauiTextBox.GetIsDeleteButtonEnabled(platformView);
+			if (!firstOverride && valueUnchanged)
 				return;
-			}
 
 			MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
+			if (valueUnchanged && !showCancelButton)
+			{
+				// An existing false value may predate the loaded template parts.
+				MauiTextBox.OnIsDeleteButtonEnabledPropertyChanged(platformView);
+			}
 		}
 
 		static void RestoreDeleteButtonEnabled(AutoSuggestBox platformView)

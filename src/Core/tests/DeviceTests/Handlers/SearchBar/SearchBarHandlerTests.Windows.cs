@@ -288,9 +288,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReplacingLoadedEditorTemplateKeepsDeleteButtonSuppressed(bool alreadyLoadedFactoryView)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ReplacingLoadedEditorTemplateKeepsDeleteButtonSuppressed(bool alreadyLoadedFactoryView, bool initiallyDisabled)
 		{
 			var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
 			if (!alreadyLoadedFactoryView)
@@ -302,9 +303,21 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var platform = new AutoSuggestBox { Text = searchBar.Text };
+				if (initiallyDisabled)
+					MauiTextBox.SetIsDeleteButtonEnabled(platform, false);
+
 				await platform.AttachAndRun(async () =>
 				{
 					await AssertEventually(() => platform.IsLoaded);
+					if (initiallyDisabled)
+					{
+						var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+						var button = ReplaceEditorTemplate(editor);
+						Assert.True(button.IsEnabled);
+						Assert.Equal(NativeVisibility.Visible, button.Visibility);
+						Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+					}
+
 					var handler = new SearchBarHandler();
 					var previousFactory = SearchBarHandler.PlatformViewFactory;
 					try
@@ -335,7 +348,21 @@ namespace Microsoft.Maui.DeviceTests
 				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
 				var original = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				Assert.False(original.IsEnabled);
+				Assert.Equal(NativeVisibility.Collapsed, original.Visibility);
 
+				var current = ReplaceEditorTemplate(editor);
+				Assert.NotSame(original, current);
+				var column = Assert.IsAssignableFrom<Grid>(current.Parent).ColumnDefinitions[1];
+				await AssertEventually(() => !current.IsEnabled &&
+					current.Visibility == NativeVisibility.Collapsed &&
+					column.Width.Value == 0);
+				Assert.Equal("search", searchBar.Text);
+				if (!alreadyLoadedFactoryView)
+					Assert.False(searchBar.IsFocused);
+			}
+
+			static Button ReplaceEditorTemplate(TextBox editor)
+			{
 				editor.Template = (ControlTemplate)XamlReader.Load(
 					"""
 					<ControlTemplate
@@ -354,15 +381,7 @@ namespace Microsoft.Maui.DeviceTests
 					</ControlTemplate>
 					""");
 				editor.ApplyTemplate();
-				var current = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
-				Assert.NotSame(original, current);
-				var column = Assert.IsAssignableFrom<Grid>(current.Parent).ColumnDefinitions[1];
-				await AssertEventually(() => !current.IsEnabled &&
-					current.Visibility == NativeVisibility.Collapsed &&
-					column.Width.Value == 0);
-				Assert.Equal("search", searchBar.Text);
-				if (!alreadyLoadedFactoryView)
-					Assert.False(searchBar.IsFocused);
+				return Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 			}
 		}
 
