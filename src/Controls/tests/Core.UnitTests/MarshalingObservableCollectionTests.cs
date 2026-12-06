@@ -35,22 +35,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void AbandonedWrapperUnsubscribesFromLiveEnumerable()
 		{
 			var source = new SubscriptionCountingEnumerable();
-			var wrapper = CreateAbandonedWrapper(source);
+			var (wrapper, snapshotItem) = CreateAbandonedWrapper(source);
 
 			GC.Collect();
 			GC.WaitForPendingFinalizers();
 
 			Assert.False(wrapper.IsAlive);
+			Assert.False(snapshotItem.IsAlive);
 			Assert.Equal(0, source.SubscriberCount);
 			GC.KeepAlive(source);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference CreateAbandonedWrapper(SubscriptionCountingEnumerable source)
+		static (WeakReference Wrapper, WeakReference SnapshotItem) CreateAbandonedWrapper(SubscriptionCountingEnumerable source)
 		{
 			var wrapper = new MarshalingObservableCollection.OwnedSnapshot(source, dispatcher: null);
 			Assert.Equal(1, source.SubscriberCount);
-			return new WeakReference(wrapper);
+			var item = new object();
+			wrapper.Add(item);
+			return (new WeakReference(wrapper), new WeakReference(item, trackResurrection: true));
 		}
 
 		sealed class SubscriptionCountingEnumerable : IEnumerable, INotifyCollectionChanged

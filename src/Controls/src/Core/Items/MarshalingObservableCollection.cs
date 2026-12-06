@@ -46,6 +46,8 @@ namespace Microsoft.Maui.Controls
 			_recoverIndexlessReplace = recoverIndexlessReplace;
 			_internalCollectionChanged = InternalCollectionChanged;
 			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
+			if (this is OwnedSnapshot owned)
+				owned.TrackProxy();
 
 			foreach (var item in _internalCollection)
 			{
@@ -61,10 +63,18 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Android item sources own these snapshots and normally dispose them with their adapters.
-		internal sealed class OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false)
-			: MarshalingObservableCollection(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace)
+		internal sealed class OwnedSnapshot : MarshalingObservableCollection
 		{
-			~OwnedSnapshot() => _proxy?.Unsubscribe();
+			WeakEventProxyFinalizer _proxyFinalizer;
+
+			internal OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false)
+				: base(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace)
+			{
+			}
+
+			internal void TrackProxy() => WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _proxy);
+
+			internal void UntrackProxy() => WeakEventProxyFinalizer.Untrack(_proxyFinalizer, _proxy);
 		}
 
 		internal sealed class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
@@ -366,7 +376,8 @@ namespace Microsoft.Maui.Controls
 		{
 			_disposed = true;
 			_proxy.Unsubscribe();
-			GC.SuppressFinalize(this);
+			if (this is OwnedSnapshot owned)
+				owned.UntrackProxy();
 		}
 	}
 }
