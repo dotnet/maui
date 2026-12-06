@@ -93,6 +93,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		bool _disposed;
 		bool _firstLayoutCompleted;
 		TaskCompletionSource<bool> _popCompletionTask;
+		Page _inactiveMorePopPage;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The root renderer is owned by this section renderer and disposed in Dispose.")]
 		IShellSectionRootRenderer _renderer;
 		ShellSection _shellSection;
@@ -591,21 +592,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var completion = _popCompletionTask = new TaskCompletionSource<bool>();
 			e.Task = completion.Task;
 
-			if (IsInMoreTab && !_shellSection.IsVisibleSection)
-			{
-				// The shared More controller can be showing another section.
-				var viewController = (page.Handler as IPlatformViewHandler)?.ViewController;
-				if (viewController == null && _trackers.TryGetValue(page, out var tracker))
-					viewController = tracker.ViewController;
-				if (viewController != null)
-					RemoveViewController(viewController);
-
-				completion.TrySetResult(true);
-			}
-			else
+			bool isInactiveMorePop = IsInMoreTab && !_shellSection.IsVisibleSection;
+			var previousInactiveMorePopPage = _inactiveMorePopPage;
+			_inactiveMorePopPage = isInactiveMorePop ? page : null;
+			try
 			{
 				PopViewController(animated);
 			}
+			finally
+			{
+				_inactiveMorePopPage = previousInactiveMorePopPage;
+			}
+
+			if (isInactiveMorePop)
+				completion.TrySetResult(true);
 
 			await completion.Task;
 
@@ -925,6 +925,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public override UIViewController PopViewController(bool animated)
 		{
+			if (_inactiveMorePopPage is { } page)
+			{
+				// The shared More controller can be showing another section.
+				var viewController = (page.Handler as IPlatformViewHandler)?.ViewController;
+				if (viewController == null && _trackers.TryGetValue(page, out var tracker))
+					viewController = tracker.ViewController;
+				if (viewController != null)
+					return RemoveViewController(viewController) ? viewController : null;
+
+				return null;
+			}
+
 			_pendingViewControllers = null;
 			if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
 			{
@@ -1004,7 +1016,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_pendingMoreViewControllers = viewControllers;
 		}
 
-		void RemoveViewController(UIViewController viewController)
+		bool RemoveViewController(UIViewController viewController)
 		{
 			var navigationController = ActiveNavigationController();
 			if (!ReferenceEquals(navigationController, this))
@@ -1015,7 +1027,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					var updatedViewControllers = viewControllers.Remove(viewController);
 					SetPendingMoreViewControllers(navigationController, updatedViewControllers);
 					navigationController.ViewControllers = updatedViewControllers;
-					return;
+					return true;
 				}
 			}
 
@@ -1024,7 +1036,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				_pendingViewControllers = sectionViewControllers;
 				ViewControllers = sectionViewControllers.Remove(viewController);
+				return true;
 			}
+
+			return false;
 		}
 
 		void InsertViewController(UIViewController beforeViewController, UIViewController viewController)

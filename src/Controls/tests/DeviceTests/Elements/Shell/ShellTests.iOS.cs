@@ -1620,6 +1620,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CompatibilityRendererUsesPopOverrideInPreloadedInactiveMoreTab(bool handlePopWithoutBase)
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var tabs = shell.Items[0];
+			var moreTab = tabs.Items[5];
+			var detail = new ContentPage();
+			await InvokeOnMainThreadAsync(() => moreTab.Navigation.PushAsync(detail, false));
+
+			await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+				var section = Assert.IsType<HeldPopSectionRenderer>(tabBar.ViewControllers[5]);
+				var more = tabBar.MoreNavigationController;
+				var moreControllers = more.ViewControllers;
+				var root = section.ViewControllers[0];
+				var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+				Assert.Same(tabs.Items[0], tabs.CurrentItem);
+				Assert.True(section.IsInMoreTab);
+				Assert.Equal(new[] { root, detailController }, section.ViewControllers);
+				int previousPopCalls = section.PopCalls;
+				section.HandlePopWithoutBase = handlePopWithoutBase;
+
+				Assert.Same(detail, await moreTab.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(5)));
+
+				Assert.Equal(previousPopCalls + 1, section.PopCalls);
+				Assert.Same(tabs.Items[0], tabs.CurrentItem);
+				Assert.Single(moreTab.Stack);
+				await AssertEventually(() => section.ViewControllers.Length == 1);
+				Assert.Same(root, Assert.Single(section.ViewControllers));
+				Assert.Equal(moreControllers, more.ViewControllers);
+			});
+		}
+
 		[Fact]
 		public async Task CompatibilityRendererPopsToRootInPreloadedInactiveMoreTab()
 		{
@@ -1896,8 +1935,10 @@ namespace Microsoft.Maui.DeviceTests
 			readonly TaskCompletionSource _popRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			public bool HoldPop { get; set; }
+			public bool HandlePopWithoutBase { get; set; }
 			public Task PopRequested => _popRequested.Task;
 			public int PopToRootCalls { get; private set; }
+			public int PopCalls { get; private set; }
 
 			public override UIViewController[] PopToRootViewController(bool animated)
 			{
@@ -1907,6 +1948,13 @@ namespace Microsoft.Maui.DeviceTests
 
 			public override UIViewController PopViewController(bool animated)
 			{
+				PopCalls++;
+				if (HandlePopWithoutBase)
+				{
+					ViewControllers = ViewControllers[..^1];
+					return null;
+				}
+
 				if (!HoldPop)
 					return base.PopViewController(animated);
 
