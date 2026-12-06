@@ -1672,5 +1672,115 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(label.HasVisualStateGroups());
 			Assert.True(VisualStateManager.GoToState(label, NormalStateName));
 		}
+
+		[Fact]
+		public void ClonedStatesKeepSettersAndTriggersIndependentOfTheSource()
+		{
+			const string selectedStateName = "Selected";
+			var setter = new Setter { Property = Label.TextProperty, Value = "selected" };
+			var trigger = new TestStateTrigger();
+			var source = new VisualStateGroupList();
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+			group.States.Add(new VisualState { Name = NormalStateName });
+			var selected = new VisualState { Name = selectedStateName };
+			selected.Setters.Add(setter);
+			selected.StateTriggers.Add(trigger);
+			group.States.Add(selected);
+			source.Add(group);
+
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, (VisualStateGroupList)source.Clone());
+			var clonedGroup = VisualStateManager.GetVisualStateGroups(label)[0];
+			var clonedNormal = clonedGroup.States[0];
+			var clonedSelected = clonedGroup.States[1];
+
+			Assert.Empty(clonedNormal.Setters);
+			Assert.Empty(clonedNormal.StateTriggers);
+			Assert.Same(setter, Assert.Single(clonedSelected.Setters));
+			Assert.Same(trigger, Assert.Single(clonedSelected.StateTriggers));
+			Assert.Same(clonedSelected, trigger.VisualState);
+			Assert.Equal(group.States[0], clonedNormal);
+			Assert.Equal(selected, clonedSelected);
+
+			// Setters added to a clone's initially empty state apply to that element only.
+			clonedNormal.Setters.Add(new Setter { Property = Label.TextProperty, Value = "normal" });
+			Assert.Empty(group.States[0].Setters);
+			Assert.NotEqual(group.States[0], clonedNormal);
+
+			Assert.True(VisualStateManager.GoToState(label, selectedStateName));
+			Assert.Equal("selected", label.Text);
+			Assert.True(VisualStateManager.GoToState(label, NormalStateName));
+			Assert.Equal("normal", label.Text);
+		}
+
+		[Fact]
+		public void TriggersAddedToAnEmptyStateAreAttachedAndActivateIt()
+		{
+			var page = new ContentPage();
+			_ = new TestWindow(page);
+			var label = new Label();
+			page.Content = label;
+			VisualStateManager.SetVisualStateGroups(label, CreateTestStateGroups());
+			var group = VisualStateManager.GetVisualStateGroups(label)[0];
+			var pressed = group.States.Single(state => state.Name == PressedStateName);
+
+			var trigger = new StateTrigger();
+			pressed.StateTriggers.Add(trigger);
+			Assert.Same(pressed, trigger.VisualState);
+
+			trigger.IsActive = true;
+
+			Assert.Equal(PressedStateName, group.CurrentState.Name);
+		}
+
+		[Fact]
+		public void CloningEmptyStatesDoesNotAllocateTheirCollections()
+		{
+			const int stateCount = 64;
+			var groups = new VisualStateGroupList();
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+			for (var i = 0; i < stateCount; i++)
+				group.States.Add(new VisualState { Name = "State" + i });
+			groups.Add(group);
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				GC.KeepAlive(groups.Clone());
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			// A cloned state is the VisualState object plus its slot in the group's list; empty setter
+			// and trigger collections (and the trigger list's delegates) must not be created.
+			var perState = allocated / stateCount;
+			Assert.True(perState <= 20 * IntPtr.Size, $"Cloning allocated {perState} bytes per state ({allocated} total).");
+		}
+
+		[Fact]
+		public void GoToStateDoesNotAllocate()
+		{
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, CreateTestStateGroups());
+			const int transitions = 200;
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < transitions / 2; i++)
+				{
+					VisualStateManager.GoToState(label, InvalidStateName);
+					VisualStateManager.GoToState(label, NormalStateName);
+				}
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			Assert.Equal(0, allocated);
+		}
 	}
 }
