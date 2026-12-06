@@ -72,6 +72,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PendingUrlLoadUsesReplacementCookieContainer()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var firstUrl = $"{server.Origin}/initial-cookies";
+			var url = $"{server.Origin}/replacement-cookies";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			var previousCookie = $"MauiPrevious{Guid.NewGuid():N}";
+			webView.Cookies.Add(new Uri(firstUrl), new Cookie(previousCookie, "old", "/"));
+			var replacement = new CookieContainer();
+			var cookieName = $"MauiReplacement{Guid.NewGuid():N}";
+			replacement.Add(new Uri(url), new Cookie(cookieName, "ready", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+				webView.Source = new UrlWebViewSource { Url = firstUrl };
+				await firstLoaded;
+				Assert.Contains($"{previousCookie}=old", Assert.Single(server.RequestsFor("/initial-cookies")).GetHeader("Cookie"));
+
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = url,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
+				webView.Cookies = replacement;
+
+				await loaded;
+				var request = Assert.Single(server.RequestsFor("/replacement-cookies"));
+				Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName));
+				var cookieHeader = request.GetHeader("Cookie");
+				Assert.Contains($"{cookieName}=ready", cookieHeader);
+				Assert.DoesNotContain($"{previousCookie}=", cookieHeader);
+			});
+		}
+
+		[Fact]
 		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
 		{
 			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("constructor load"));

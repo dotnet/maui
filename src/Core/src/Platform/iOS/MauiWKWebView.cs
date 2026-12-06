@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -210,9 +211,18 @@ namespace Microsoft.Maui.Platform
 				}
 
 				_pendingUrlLoadVersion = version;
-				await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri, () => IsCurrentLoad(handler, view, version, allowDuringCreation));
-				if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
-					return;
+				Func<bool> ownsLoad = () => IsCurrentLoad(handler, view, version, allowDuringCreation);
+				CookieContainer? cookieJar;
+				bool cookiesSynced;
+				// Cookie sync abandons a replaced jar; sync its replacement before sending the request.
+				do
+				{
+					cookieJar = view.Cookies;
+					cookiesSynced = await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri, ownsLoad);
+					if (!ownsLoad())
+						return;
+				}
+				while (!cookiesSynced || !ReferenceEquals(cookieJar, view.Cookies));
 
 				// Reloading the previous page may not supersede this Source once it can navigate.
 				++_reloadVersion;

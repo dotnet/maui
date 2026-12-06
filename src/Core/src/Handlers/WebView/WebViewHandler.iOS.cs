@@ -431,17 +431,18 @@ namespace Microsoft.Maui.Handlers
 				(platformView as MauiWKWebView)?.LoadVersion == loadVersion;
 		}
 
-		internal async Task SyncPlatformCookiesAsync(string url, Func<bool>? isCurrentLoad = null)
+		/// <returns>False if the load or cookie container changed before synchronization completed.</returns>
+		internal async Task<bool> SyncPlatformCookiesAsync(string url, Func<bool>? isCurrentLoad = null)
 		{
 			var uri = CreateUriForCookies(url);
 
 			if (uri == null)
-				return;
+				return true;
 
 			IElementHandler handler = this;
 			if (handler.PlatformView is not WKWebView platformView ||
 				handler.VirtualView is not IWebView { Cookies: { } myCookieJar } virtualView)
-				return;
+				return true;
 
 			var sourceVersion = SourceVersion;
 			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
@@ -449,19 +450,19 @@ namespace Microsoft.Maui.Handlers
 				(isCurrentLoad?.Invoke() ?? true);
 
 			if (!IsCurrentLoad())
-				return;
+				return false;
 
 			await InitialCookiePreloadIfNecessary(platformView, myCookieJar, uri, url, IsCurrentLoad);
 			if (!IsCurrentLoad())
-				return;
+				return false;
 
 			var cookies = myCookieJar.GetCookies(uri);
 			if (cookies == null)
-				return;
+				return true;
 
 			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
 			if (!IsCurrentLoad())
-				return;
+				return false;
 
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
@@ -504,8 +505,11 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			await SetCookie(platformView, cookiesToSet, IsCurrentLoad);
-			if (IsCurrentLoad())
-				await DeleteCookies(platformView, deleteCookies, IsCurrentLoad);
+			if (!IsCurrentLoad())
+				return false;
+
+			await DeleteCookies(platformView, deleteCookies, IsCurrentLoad);
+			return IsCurrentLoad();
 		}
 
 		async Task InitialCookiePreloadIfNecessary(WKWebView platformView, CookieContainer myCookieJar, Uri uri, string url, Func<bool> isCurrentLoad)
