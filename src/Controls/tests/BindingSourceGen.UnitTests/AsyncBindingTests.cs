@@ -108,17 +108,17 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
-	[InlineData("public void Refresh() => Calls++;", "", "Refresh()")]
-	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }", "Refresh()")]
-	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }", "Nested.Refresh()")]
-	public void ExplicitAsyncGetterPreservesVoidConditionalCallback(string instanceMethod, string extension, string access)
+	[InlineData("public void Refresh() => Calls++;", "", "Refresh()", 1, 0)]
+	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }", "Refresh()", 1, 0)]
+	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }", "Nested.Refresh()", 0, 1)]
+	public void ExplicitAsyncGetterPreservesVoidConditionalCallback(string instanceMethod, string extension, string access, int childCalls, int nestedCalls)
 	{
 		var source = $$"""
 			using System;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			{{(extension.Length == 0 ? "" : "using Extensions;")}}
-			public class Child { public int Calls; public Child Nested => this; {{instanceMethod}} }
+			public class Child { public int Calls; public Child Nested { get; init; } {{instanceMethod}} }
 			public class VM
 			{
 				public Child? Child { get; set; }
@@ -126,17 +126,19 @@ public class AsyncBindingTests
 			}
 			public static class Scenario
 			{
-				public static (string, int) Run()
+				public static (string, string, int, int) Run()
 				{
-					var vm = new VM { Child = new() };
-					var label = new Label { BindingContext = vm };
+					var label = new Label { BindingContext = new VM() };
 					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read(() => vm.Child?.{{access}}));
-					return (label.Text, vm.Child.Calls);
+					var missing = label.Text;
+					var child = new Child { Nested = new Child() };
+					label.BindingContext = new VM { Child = child };
+					return (missing, label.Text, child.Calls, child.Nested.Calls);
 				}
 			}
 			{{extension}}
 			""";
-		Assert.Equal(("ready", 1), Assert.IsType<(string, int)>(RunScenario(source)));
+		Assert.Equal(("ready", "ready", childCalls, nestedCalls), Assert.IsType<(string, string, int, int)>(RunScenario(source)));
 	}
 
 	[Fact]
