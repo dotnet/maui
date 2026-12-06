@@ -232,21 +232,29 @@ namespace Microsoft.Maui.Handlers
 
 		protected internal bool NavigatingCanceled(string? url)
 		{
-			if (VirtualView == null || string.IsNullOrWhiteSpace(url))
+			IElementHandler handler = this;
+			if (handler.VirtualView is not IWebView virtualView || string.IsNullOrWhiteSpace(url))
 				return true;
 
+			var platformView = handler.PlatformView as AWebView;
+			var sourceVersion = SourceVersion;
 			SyncPlatformCookies(url);
-			bool cancel = VirtualView.Navigating(CurrentNavigationEvent, url);
+			bool cancel = virtualView.Navigating(CurrentNavigationEvent, url);
 
-			// if the user disconnects from the handler we want to exit
-			if (!PlatformView.IsAlive())
+			if (handler.PlatformView is not AWebView currentPlatformView || !currentPlatformView.IsAlive())
 				return true;
 
-			PlatformView?.UpdateCanGoBackForward(VirtualView);
+			if (!OwnsNavigation())
+				return cancel;
 
-			UrlCanceled = cancel ? null : url;
+			platformView?.UpdateCanGoBackForward(virtualView);
+			if (OwnsNavigation())
+				UrlCanceled = cancel ? null : url;
 
 			return cancel;
+
+			bool OwnsNavigation() => ReferenceEquals(handler.PlatformView, platformView) &&
+				ReferenceEquals(handler.VirtualView, virtualView) && SourceVersion == sourceVersion;
 		}
 
 		static void ProcessSourceWhenReady(IWebViewHandler handler, IWebView webView)

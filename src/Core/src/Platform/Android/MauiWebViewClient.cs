@@ -61,10 +61,12 @@ namespace Microsoft.Maui.Platform
 		{
 			RefreshViewWebViewScrollCapture.Reset(view);
 
-			if (!_handler.TryGetTarget(out var handler) || handler.VirtualView == null)
-			{
+			if (!_handler.TryGetTarget(out var handler) || handler is null)
 				return;
-			}
+
+			IElementHandler elementHandler = handler;
+			if (elementHandler.VirtualView is not IWebView virtualView || !ReferenceEquals(elementHandler.PlatformView, view))
+				return;
 
 			// A new top-level document was committed, after any redirect.
 			handler.RequestHeaders.OnCommitted(url);
@@ -74,10 +76,15 @@ namespace Microsoft.Maui.Platform
 				handler.SyncPlatformCookiesToVirtualView(url);
 			}
 
+			var sourceVersion = handler.SourceVersion;
 			var cancel = false;
 
 			if (!GetValidUrl(url).Equals(handler.UrlCanceled, StringComparison.OrdinalIgnoreCase))
 				cancel = NavigatingCanceled(url);
+
+			if (!ReferenceEquals(elementHandler.PlatformView, view) ||
+				!ReferenceEquals(elementHandler.VirtualView, virtualView) || handler.SourceVersion != sourceVersion)
+				return;
 
 			handler.UrlCanceled = null;
 

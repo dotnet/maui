@@ -130,6 +130,41 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID
 		[Fact]
+		public async Task ReentrantUrlSourceWinsDuringInitialNavigation()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var obsoleteUrl = $"{server.Origin}/obsolete";
+			var replacementUrl = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var replacement = new UrlWebViewSource
+			{
+				Url = replacementUrl,
+				Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+			};
+			webView.Navigating += (_, args) =>
+			{
+				if (args.Url == obsoleteUrl && !ReferenceEquals(webView.Source, replacement))
+					webView.Source = replacement;
+			};
+			var loaded = WaitForNavigatedAsync(webView, replacementUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				webView.Source = new UrlWebViewSource
+				{
+					Url = obsoleteUrl,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = "obsolete" },
+				};
+
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				Assert.Empty(server.RequestsFor("/obsolete"));
+			});
+		}
+
+		[Fact]
 		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
 		{
 			SetupBuilder();

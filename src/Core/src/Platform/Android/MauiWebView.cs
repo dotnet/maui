@@ -146,8 +146,16 @@ namespace Microsoft.Maui.Platform
 
 		void LoadUrlCore(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
+			IElementHandler handler = _handler;
+			if (!ReferenceEquals(handler.PlatformView, this))
+				return;
+
+			var view = handler.VirtualView;
+			var version = _handler.SourceVersion;
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
-			if (!_handler.NavigatingCanceled(url))
+			if (!_handler.NavigatingCanceled(url) &&
+				ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
+				_handler.SourceVersion == version)
 			{
 				_handler?.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 

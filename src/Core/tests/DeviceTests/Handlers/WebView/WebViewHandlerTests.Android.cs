@@ -113,6 +113,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SourceAssignedDuringOnPageStartedKeepsItsNavigationMarker()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string oldUrl = "about:blank#old";
+				const string newUrl = "about:blank#new";
+				var webView = new WebViewStub();
+				var handler = CreateHandler(webView);
+
+				try
+				{
+					webView.NavigatingDelegate = (_, url) =>
+					{
+						if (url == oldUrl)
+						{
+							webView.Source = new UrlWebViewSourceStub { Url = newUrl };
+							handler.UpdateValue(nameof(IWebView.Source));
+						}
+
+						return false;
+					};
+
+					using var client = new MauiWebViewClient(handler);
+					client.OnPageStarted(handler.PlatformView, oldUrl, null);
+					Assert.Equal(newUrl, handler.UrlCanceled);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "DisconnectHandler Destroys Native WebView")]
 		public async Task DisconnectHandlerDestroysNativeWebView()
 		{
