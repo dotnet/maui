@@ -304,6 +304,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DeferredGroupedItemTappedDoesNotUseMaterializedIndexForRemovedObservableGroup()
+		{
+			SetupBuilderCollectionView2();
+			var displayedGroup = new ObservableCollection<string> { "A" };
+			var groups = new List<ObservableCollection<string>> { displayedGroup };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups.Where(_ => true)
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				groups.Clear();
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("A", rows[0]);
+				handler.ReportItemTapped(0);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(displayedGroup, tap.Group);
+				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
