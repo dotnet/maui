@@ -20,7 +20,7 @@
         FontAttributes="Bold" />
       <Label 
         Text="{Binding Text}" 
-        FontSize="12"
+        FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
         HorizontalOptions="Start"
         VerticalOptions="Start"
         Padding="0,0,15,0"/>
