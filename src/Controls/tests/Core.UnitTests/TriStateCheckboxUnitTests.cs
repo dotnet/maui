@@ -1,5 +1,7 @@
 #nullable enable
 using System.Collections.Generic;
+using Microsoft.Maui.Controls.Animations;
+using Microsoft.Maui.Controls.Core.UnitTests.Animations;
 using Xunit;
 using static Microsoft.Maui.Controls.Core.UnitTests.VisualStateTestHelpers;
 
@@ -16,6 +18,147 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void DefaultIsUnchecked()
 		{
 			Assert.False(new TriStateCheckbox().IsChecked);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DisablingDuringPropertyChangingNormalizesPendingNull(bool animated)
+		{
+			var checkbox = new TriStateCheckbox();
+			var values = new List<bool?>();
+			checkbox.CheckedChanged += (_, e) => values.Add(e.Value);
+			DisableThreeStateOnCheckedChanging(checkbox);
+
+			if (animated)
+			{
+				var owner = new AnimationTestBase.TestOwner();
+				Assert.Equal(AnimationWriteResult.Written, checkbox.SetAnimationValue(TriStateCheckbox.IsCheckedProperty, null, owner));
+				Assert.False(checkbox.IsChecked);
+				checkbox.ClearAnimationValue(TriStateCheckbox.IsCheckedProperty, owner);
+			}
+			else
+			{
+				checkbox.IsChecked = null;
+			}
+
+			Assert.False(checkbox.TriState);
+			Assert.False(checkbox.IsChecked);
+			Assert.Empty(values);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DisablingDuringClearNotifiesOnceWithNormalizedValue(bool styled)
+		{
+			var checkbox = new TriStateCheckbox { IsChecked = styled ? true : null };
+			if (styled)
+			{
+				checkbox.Style = new Style(typeof(TriStateCheckbox))
+				{
+					Setters = { new Setter { Property = TriStateCheckbox.IsCheckedProperty, Value = null } }
+				};
+			}
+
+			var values = new List<bool?>();
+			int executions = 0;
+			checkbox.Command = new Command(() => executions++);
+			checkbox.CheckedChanged += (_, e) => values.Add(e.Value);
+			DisableThreeStateOnCheckedChanging(checkbox);
+
+			checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
+
+			Assert.False(checkbox.TriState);
+			Assert.False(checkbox.IsChecked);
+			Assert.Equal(new bool?[] { false }, values);
+			Assert.Equal(1, executions);
+		}
+
+		[Theory]
+		[InlineData(null, true, true)]
+		[InlineData(true, null, false)]
+		[InlineData(false, null, false)]
+		public void DisablingDuringAnimationReleasePublishesActualFallback(bool? frame, bool? local, bool expected)
+		{
+			var checkbox = new TriStateCheckbox { IsChecked = local };
+			var owner = new AnimationTestBase.TestOwner();
+			Assert.Equal(AnimationWriteResult.Written, checkbox.SetAnimationValue(TriStateCheckbox.IsCheckedProperty, frame, owner));
+			var values = new List<bool?>();
+			int executions = 0;
+			checkbox.Command = new Command(() => executions++);
+			checkbox.CheckedChanged += (_, e) => values.Add(e.Value);
+			DisableThreeStateOnCheckedChanging(checkbox);
+
+			checkbox.ClearAnimationValue(TriStateCheckbox.IsCheckedProperty, owner);
+
+			Assert.False(checkbox.TriState);
+			Assert.False(checkbox.HasAnimationValue(TriStateCheckbox.IsCheckedProperty));
+			Assert.Equal(expected, checkbox.IsChecked);
+			Assert.Equal(frame == expected ? [] : new bool?[] { expected }, values);
+			Assert.Equal(frame == expected ? 0 : 1, executions);
+			checkbox.IsChecked = !expected;
+			Assert.Equal(!expected, checkbox.IsChecked);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void QueuedAnimationNormalizationAppliesOnlyIfFrameStillHeld(bool release)
+		{
+			var checkbox = new TriStateCheckbox { IsChecked = true };
+			var owner = new AnimationTestBase.TestOwner();
+			var property = TriStateCheckbox.IsCheckedProperty;
+			checkbox.CheckedChanged += (_, e) =>
+			{
+				if (e.Value is not null)
+					return;
+
+				checkbox.TriState = false;
+				if (release)
+					checkbox.ClearAnimationValue(property, owner);
+			};
+
+			var result = checkbox.SetAnimationValue(property, null, owner);
+
+			Assert.False(checkbox.TriState);
+			Assert.Equal(release ? AnimationWriteResult.Lost : AnimationWriteResult.Written, result);
+			Assert.Equal(!release, checkbox.HasAnimationValue(property));
+			Assert.Equal(release, checkbox.IsChecked);
+			checkbox.ClearAnimationValue(property, owner);
+			Assert.True(checkbox.IsChecked);
+		}
+
+		[Fact]
+		public void QueuedNormalizationFollowsRetainedFrameWhenOwnershipTransfers()
+		{
+			var checkbox = new TriStateCheckbox { IsChecked = true };
+			var owner = new AnimationTestBase.TestOwner();
+			var nextOwner = new AnimationTestBase.TestOwner();
+			var property = TriStateCheckbox.IsCheckedProperty;
+			checkbox.CheckedChanged += (_, e) =>
+			{
+				if (e.Value is not null)
+					return;
+
+				checkbox.TriState = false;
+				Assert.True(checkbox.ClaimAnimation(property, nextOwner));
+			};
+
+			Assert.Equal(AnimationWriteResult.Lost, checkbox.SetAnimationValue(property, null, owner));
+			Assert.Same(nextOwner, checkbox.GetAnimationOwner(property));
+			Assert.False(checkbox.IsChecked);
+			checkbox.ClearAnimationValue(property, nextOwner);
+			Assert.True(checkbox.IsChecked);
+		}
+
+		static void DisableThreeStateOnCheckedChanging(TriStateCheckbox checkbox)
+		{
+			checkbox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(TriStateCheckbox.IsChecked))
+					checkbox.TriState = false;
+			};
 		}
 
 		[Fact]

@@ -142,13 +142,12 @@ namespace Microsoft.Maui.Controls
 			// Delayed setters have already been coerced and are not coerced again when applied.
 			if (context.DelayedSetters is { } delayedSetters)
 			{
-				for (int remaining = delayedSetters.Count; remaining > 0; remaining--)
+				foreach (var setter in delayedSetters)
 				{
-					var setter = delayedSetters.Dequeue();
-					delayedSetters.Enqueue(setter.Value is null
-						? new SetValueArgs(setter.Property, setter.Context, BooleanBoxes.FalseBox,
-							setter.CurrentlyApplying, setter.Attributes, setter.Specificity)
-						: setter);
+					if (setter.Value is null)
+					{
+						setter.Value = BooleanBoxes.FalseBox;
+					}
 				}
 			}
 
@@ -163,10 +162,11 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			if (IsChecked is null)
+			var specificity = context.Values.GetSpecificity();
+			if (IsChecked is null && (specificity != SetterSpecificity.Animation || context.AnimationOwner is not null))
 			{
 				SetValueCore(IsCheckedProperty, BooleanBoxes.FalseBox, SetValueFlags.None,
-					SetValuePrivateFlags.Default, context.Values.GetSpecificity());
+					SetValuePrivateFlags.Default, specificity);
 			}
 		}
 

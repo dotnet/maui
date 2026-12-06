@@ -167,19 +167,34 @@ namespace Microsoft.Maui.Controls
 
 			var newValue = bpcontext.Values.GetClearedValue(specificity);
 			var changed = !IsSameValue(property, original.Value, newValue);
+			var oldValue = original.Value;
 			if (changed)
 			{
+				var beforeChanging = property.RecoerceAfterPropertyChanging ? bpcontext.Values.GetValue() : null;
 				property.PropertyChanging?.Invoke(this, original.Value, newValue);
 				NotifyPropertyChanging(property);
+
+				if (property.RecoerceAfterPropertyChanging)
+				{
+					var afterChanging = bpcontext.Values.GetValue();
+					if (!IsSameValue(property, beforeChanging, afterChanging))
+						oldValue = afterChanging;
+				}
 			}
 
 			bpcontext.Values.Remove(specificity);
+
+			if (property.RecoerceAfterPropertyChanging)
+			{
+				newValue = bpcontext.Values.GetValue();
+				changed = !IsSameValue(property, oldValue, newValue);
+			}
 
 			//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
 			if (property.CoerceValue != null)
 				property.CoerceValue(this, newValue);
 
-			OnBindablePropertySet(property, original.Value, newValue, changed, changed);
+			OnBindablePropertySet(property, oldValue, newValue, changed, changed);
 		}
 
 		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
@@ -873,7 +888,7 @@ namespace Microsoft.Maui.Controls
 					while (delayQueue.Count > 0)
 					{
 						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
+						if (s != null && s.CanApply)
 							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
 					}
 
@@ -904,6 +919,10 @@ namespace Microsoft.Maui.Controls
 			}
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
+			bool normalizingAnimation = specificity == SetterSpecificity.Animation;
+			var animationVersion = normalizingAnimation ? context.AnimationVersion : 0;
+			if (normalizingAnimation && !context.StillHoldsAnimationFrame(animationVersion))
+				return;
 
 			// Guarded: only while an animation holds this property (see BindableObject.Animations.cs).
 			bool holdLostToHandler = false;
@@ -993,6 +1012,15 @@ namespace Microsoft.Maui.Controls
 				property.PropertyChanging?.Invoke(this, original, value);
 
 				NotifyPropertyChanging(property);
+			}
+
+			if (normalizingAnimation && !context.StillHoldsAnimationFrame(animationVersion))
+				return;
+
+			if (!sameValue && property.RecoerceAfterPropertyChanging)
+			{
+				value = property.CoerceValue(this, value);
+				sameValue = IsSameValue(property, value, original);
 			}
 
 			values.SetValue(specificity, value);
@@ -1744,6 +1772,9 @@ namespace Microsoft.Maui.Controls
 			// object read, so box identity can't tell.
 			public int AnimationVersion => _rare?.AnimationVersion ?? 0;
 
+			public bool StillHoldsAnimationFrame(int version) =>
+				AnimationOwner is not null && AnimationVersion == version && Values.GetSpecificity() == SetterSpecificity.Animation;
+
 			public void IncrementAnimationVersion() => Rare.AnimationVersion++;
 
 			// The number of values a typed context stores. Here rather than in TypedBindablePropertyContext so it shares
@@ -1900,12 +1931,16 @@ namespace Microsoft.Maui.Controls
 
 		internal sealed class SetValueArgs
 		{
+			readonly int _animationVersion;
 			public readonly SetValueFlags Attributes;
 			public readonly BindablePropertyContext Context;
 			public readonly bool CurrentlyApplying;
 			public readonly BindableProperty Property;
-			public readonly object Value;
+			public object Value { get; set; }
 			public readonly SetterSpecificity Specificity;
+
+			public bool CanApply => Specificity != SetterSpecificity.Animation ||
+				Context.StillHoldsAnimationFrame(_animationVersion);
 
 			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
 			{
@@ -1915,6 +1950,8 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
+				if (specificity == SetterSpecificity.Animation)
+					_animationVersion = context.AnimationVersion;
 			}
 		}
 	}

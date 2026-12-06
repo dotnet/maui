@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls
 	{
 		static TriStateCheckbox()
 		{
+			IsCheckedProperty.RecoerceAfterPropertyChanging = true;
 			CommandProperty.DependsOn(CommandParameterProperty);
 		}
 
