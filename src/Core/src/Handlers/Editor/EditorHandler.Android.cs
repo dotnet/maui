@@ -121,7 +121,7 @@ namespace Microsoft.Maui.Handlers
 		void OnTextChanged(object? sender, TextChangedEventArgs e)
 		{
 			if (((IElementHandler)this).VirtualView is IEditor editor)
-				UpdateTextInputFromPlatform(editor, e, flushPendingUpdates: false);
+				UpdateTextInputFromPlatform(editor, e);
 		}
 
 		private void OnSelectionChanged(object? sender, EventArgs e)

@@ -11,6 +11,31 @@ namespace Microsoft.Maui.DeviceTests
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	public partial class EditorTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TransformedNativeEditorTextPreservesCursorWithAutomaticBatching(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor
+				{
+					AutomaticBatching = true,
+					Text = "TET",
+					TextTransform = TextTransform.Uppercase
+				};
+				var nativeEditor = GetPlatformControl(editor, material3);
+
+				nativeEditor.SetSelection(2);
+				editor.TextChanged += (_, _) => editor.TextColor = Graphics.Colors.Red;
+				using var inserted = new Java.Lang.String("s");
+				nativeEditor.EditableText.Replace(2, 2, inserted);
+
+				Assert.Equal("TEST", editor.Text);
+				Assert.Equal("TEST", nativeEditor.Text);
+				Assert.Equal(3, nativeEditor.SelectionStart);
+				Assert.Equal(3, nativeEditor.SelectionEnd);
+			});
+
 		AppCompatEditText GetPlatformControl(Editor editor, bool material3) =>
 			material3
 				? CreateHandler<EditorHandler2>(editor).PlatformView
