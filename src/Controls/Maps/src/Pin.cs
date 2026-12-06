@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls.Maps
 		{
 			if (ImageSource is not null &&
 				ReferenceEquals(ImageSource.Parent, this) &&
-				ReferenceEquals(ImageSource.BindingContext, _lastImageSourceBindingContext))
+				ReferenceEquals(ImageSource.GetInheritedBindingContext(), _lastImageSourceBindingContext))
 			{
 				_lastImageSourceBindingContext = BindingContext;
 				SetInheritedBindingContext(ImageSource, BindingContext);
@@ -127,7 +127,7 @@ namespace Microsoft.Maui.Controls.Maps
 
 			if (ReferenceEquals(oldSource.Parent, this))
 			{
-				var inheritedContext = oldSource.BindingContext;
+				var inheritedContext = oldSource.GetInheritedBindingContext();
 				bool contextWasReplaced = !ReferenceEquals(inheritedContext, _lastImageSourceBindingContext);
 				oldSource.Parent = null;
 				SetInheritedBindingContext(oldSource, contextWasReplaced ? inheritedContext : null);

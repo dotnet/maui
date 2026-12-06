@@ -381,10 +381,10 @@ namespace Microsoft.Maui.Controls
 			if (bpContext != null && bpContext.Values.GetSpecificity() >= SetterSpecificity.ManualValueSetter)
 				return;
 
-			if (ReferenceEquals(bindable._inheritedContext?.Target, value))
-				return;
-
 			var binding = bpContext?.Bindings.GetValue();
+			if (ReferenceEquals(bindable._inheritedContext?.Target, value) &&
+				(binding is null || ReferenceEquals(binding.Context, value)))
+				return;
 
 			if (binding != null)
 			{
@@ -399,6 +399,12 @@ namespace Microsoft.Maui.Controls
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
 			}
+		}
+
+		internal object GetInheritedBindingContext()
+		{
+			var binding = GetContext(BindingContextProperty)?.Bindings.GetValue();
+			return binding is null ? _inheritedContext?.Target : binding.Context;
 		}
 
 		/// <summary>
