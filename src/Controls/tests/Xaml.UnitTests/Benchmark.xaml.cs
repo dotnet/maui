@@ -13,6 +13,9 @@ public partial class Benchmark : ContentPage
 			case "Runtime":
 				InitializeComponentRuntime();
 				break;
+			case "XamlC":
+				InitializeComponentXamlC();
+				break;
 			case "SourceGen":
 				InitializeComponentSourceGen();
 				break;
@@ -105,6 +108,21 @@ public partial class Benchmark : ContentPage
 			Assert.True(diagAfter.ResolvedKeys.Contains("Microsoft.Maui.Controls.Label"), "Label style should be resolved");
 		}
 
+		[Fact]
+		public void ResourceDictionaryDiagnostics_XamlC()
+		{
+			var page = new Benchmark("XamlC");
+			var diag = page.Resources.GetDiagnostics();
+
+			_output.WriteLine($"=== ResourceDictionary Diagnostics (XamlC - no lazy) ===");
+			_output.WriteLine($"Total resources: {diag.TotalCount}");
+			_output.WriteLine($"  Eager: {diag.EagerCount}");
+			_output.WriteLine($"  Lazy: {diag.LazyCount}");
+
+			// XamlC doesn't use lazy resources
+			Assert.Equal(0, diag.LazyCount);
+			Assert.Equal(diag.TotalCount, diag.EagerCount);
+		}
 #endif
 	}
 }

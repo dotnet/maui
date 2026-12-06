@@ -172,32 +172,35 @@ namespace Microsoft.Maui.Controls
 		{
 			bool anySet = false;
 
+			var dataSet = pivot.GetValues<Color>(s_ingestArray);
 			for (int i = 0; i < s_ingestArray.Length; i++)
 			{
-				if (_colorArray[i] == null && pivot.TryGetNonDefaultValue(s_ingestArray[i], out Color color))
+				if (_colorArray[i] == null && dataSet[i].IsSet)
 				{
 					anySet = true;
-					_colorArray[i] = color;
+					_colorArray[i] = dataSet[i].Value;
 				}
 			}
 
+			var brushDataSet = pivot.GetValues<Brush>(s_ingestBrushArray);
 			for (int i = 0; i < s_ingestBrushArray.Length; i++)
 			{
-				if (Brush.IsNullOrEmpty(_brushArray[i]) && pivot.TryGetNonDefaultValue(s_ingestBrushArray[i], out Brush brush))
+				if (Brush.IsNullOrEmpty(_brushArray[i]) && brushDataSet[i].IsSet)
 				{
 					anySet = true;
-					_brushArray[i] = brush;
-					if (i == 1 && brush is not null && brush is not ImmutableBrush)
+					_brushArray[i] = brushDataSet[i].Value;
+					if (i == 1 && brushDataSet[i].Value is Brush brush && brush is not ImmutableBrush)
 						AddBackgroundBrush(brush);
 				}
 			}
 
+			var doubleDataSet = pivot.GetValues<double>(s_ingestDoubleArray);
 			for (int i = 0; i < s_ingestDoubleArray.Length; i++)
 			{
-				if (_doubleArray[i] == -1 && pivot.TryGetNonDefaultValue(s_ingestDoubleArray[i], out double value))
+				if (_doubleArray[i] == -1 && doubleDataSet[i].IsSet)
 				{
 					anySet = true;
-					_doubleArray[i] = value;
+					_doubleArray[i] = doubleDataSet[i].Value;
 				}
 			}
 
