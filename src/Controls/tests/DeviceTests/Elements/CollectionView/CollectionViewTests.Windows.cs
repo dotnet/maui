@@ -22,6 +22,43 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TemplatedGroupedItemTappedUsesDisplayedGroupAfterEarlierGroupGrows(bool groupTemplates)
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new List<string> { "A" };
+			var secondGroup = new List<string> { "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				GroupHeaderTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null,
+				GroupFooterTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				firstGroup.Add("X");
+				var row = groupTemplates ? 4 : 1;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", Assert.IsType<ItemTemplateContext2>(rows[row]).Item);
+				handler.ReportItemTapped(row);
+				if (groupTemplates)
+					handler.ReportItemTapped(row + 1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(4, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

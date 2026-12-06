@@ -235,11 +235,22 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		var item = entry is ItemTemplateContext2 context ? context.Item : entry;
-		var tap = TryGetUntemplatedGroupRow(index, out var group, out var occurrence, out var snapshotIndex)
-			? new ItemTappedEventArgs(group, item, GetUntemplatedGroupedItemIndex(itemsView.ItemsSource, group, occurrence, item, snapshotIndex))
-			: TryGetItemPosition(itemsView, index, out var groupIndex, out var indexInGroup)
+		ItemTappedEventArgs tap;
+		if (entry is ItemTemplateContext2 { GroupEntry: { } groupEntry })
+		{
+			var indexInProjection = GetIndexInProjectedGroup(rows, index, groupEntry);
+			tap = CreateGroupedTap(groupEntry.Group, groupEntry.Occurrence, indexInProjection);
+		}
+		else if (TryGetUntemplatedGroupRow(index, out var group, out var occurrence, out var snapshotIndex))
+		{
+			tap = CreateGroupedTap(group, occurrence, snapshotIndex);
+		}
+		else
+		{
+			tap = TryGetItemPosition(itemsView, index, out var groupIndex, out var indexInGroup)
 				? itemsView.CreateItemTappedEventArgs(item, null, groupIndex, indexInGroup)
 				: itemsView.CreateItemTappedEventArgs(item, null, -1, -1);
+		}
 
 		// The platform selection is synced to the MAUI selection on the dispatcher; report the tap after that
 		var dispatcherQueue = PlatformView?.DispatcherQueue;
@@ -251,9 +262,29 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		{
 			itemsView.SendItemTapped(tap);
 		}
+
+		ItemTappedEventArgs CreateGroupedTap(object? displayedGroup, int groupOccurrence, int projectedIndex) =>
+			new(displayedGroup, item, GetGroupedItemIndex(itemsView.ItemsSource, displayedGroup, groupOccurrence, item, projectedIndex));
 	}
 
-	static int GetUntemplatedGroupedItemIndex(IEnumerable? groups, object? group, int occurrence, object? item, int snapshotIndex)
+	static int GetIndexInProjectedGroup(ICollectionView rows, int index, GroupedItemTemplateCollection2.GroupEntry group)
+	{
+		// The rows with this occurrence token are contiguous; find their first item without walking the whole group.
+		var start = 0;
+		var end = index;
+		while (start < end)
+		{
+			var middle = start + (end - start) / 2;
+			if (rows[middle] is ItemTemplateContext2 row && ReferenceEquals(row.GroupEntry, group))
+				end = middle;
+			else
+				start = middle + 1;
+		}
+
+		return index - start;
+	}
+
+	static int GetGroupedItemIndex(IEnumerable? groups, object? group, int occurrence, object? item, int snapshotIndex)
 	{
 		if (groups is null)
 			return -1;
@@ -313,7 +344,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// <summary>
 	/// Maps a row of the flattened platform list to the item's position in the items source. When grouped,
 	/// the list holds each group's header (if there is a header template), its items and its footer (if there is a
-	/// footer template). Untemplated grouped snapshots are resolved separately.
+	/// footer template). Rows carrying grouped projection metadata are resolved separately.
 	/// </summary>
 	static bool TryGetItemPosition(SelectableItemsView itemsView, int flatIndex, out int groupIndex, out int indexInGroup)
 	{
