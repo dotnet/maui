@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		static readonly bool s_shouldBeDelayed = DeviceInfo.Idiom != DeviceIdiom.Desktop;
 		bool _set;
+		bool _suppressTextFeedback;
 
 		// Some Windows IMEs use Enter to confirm the current composition.
 		// Those Enter presses should not trigger Entry.Completed.
@@ -83,8 +84,28 @@ namespace Microsoft.Maui.Handlers
 		public static void MapIsSpellCheckEnabled(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdateIsSpellCheckEnabled(entry);
 
-		public static void MapMaxLength(IEntryHandler handler, IEntry entry) =>
-			handler.PlatformView?.UpdateMaxLength(entry);
+		public static void MapMaxLength(IEntryHandler handler, IEntry entry)
+		{
+			if (handler.PlatformView is not TextBox platformView)
+				return;
+
+			if (handler is not EntryHandler entryHandler || !entryHandler.HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)))
+			{
+				platformView.UpdateMaxLength(entry);
+				return;
+			}
+
+			var previous = entryHandler._suppressTextFeedback;
+			entryHandler._suppressTextFeedback = true;
+			try
+			{
+				platformView.UpdateMaxLength(entry);
+			}
+			finally
+			{
+				entryHandler._suppressTextFeedback = previous;
+			}
+		}
 
 		public static void MapPlaceholder(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdatePlaceholder(entry);
@@ -118,8 +139,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformTextChanged(object sender, TextChangedEventArgs args)
 		{
-			// An earlier mapper such as MaxLength can truncate the old native text before Text is mapped.
-			if (HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)))
+			if (_suppressTextFeedback)
 				return;
 
 			if (PlatformView is MauiPasswordTextBox passwordBox)

@@ -62,6 +62,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task TextTransformMappingKeepsFeedbackForPendingText() =>
+			VerifyTextTransformMappingKeepsFeedbackForPendingText();
+
+		[Fact]
 		public Task MaxLengthMappingKeepsFeedbackWhenTextIsNotQueued() =>
 			InvokeOnMainThreadAsync(() =>
 			{

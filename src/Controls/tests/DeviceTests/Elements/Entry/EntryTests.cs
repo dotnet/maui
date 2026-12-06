@@ -142,6 +142,26 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(2, entry.SelectionLength);
 		}
 
+#if WINDOWS || IOS || MACCATALYST
+		Task VerifyTextTransformMappingKeepsFeedbackForPendingText()
+		{
+			var entry = new BatchingEntry { Text = "original" };
+			return AttachAndRun<EntryHandler>(entry, async handler =>
+			{
+				var nativeEntry = GetPlatformControl(handler);
+
+				entry.BatchBegin();
+				entry.TextTransform = TextTransform.Uppercase;
+				entry.Text = "new";
+				Assert.Equal("original", nativeEntry.Text);
+				entry.BatchCommit();
+
+				Assert.Equal("NEW", nativeEntry.Text);
+				await AssertionExtensions.AssertEventually(() => entry.Text == "NEW");
+			});
+		}
+#endif
+
 		[Fact(
 #if WINDOWS
 		Skip = "Fails on Windows"
