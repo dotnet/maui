@@ -13,6 +13,57 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class SearchBarTests
 	{
 		[Fact]
+		public Task Material3TextWriteMovesUnfocusedCaretToEnd() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBar { Text = "before" };
+				var previousMapper = SearchBarHandler2.Mapper;
+				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper)
+				{
+					[nameof(ISearchBar.Text)] = (handler, view) => SearchBar.MapText(handler, Assert.IsType<SearchBar>(view)),
+				};
+				SearchBarHandler2 handler;
+				try
+				{
+					SearchBarHandler2.Mapper = mapper;
+					handler = new SearchBarHandler2();
+				}
+				finally
+				{
+					SearchBarHandler2.Mapper = previousMapper;
+				}
+
+				InitializeViewHandler(searchBar, handler, MauiContext);
+				bool seededSelection = false;
+				handler.QueryEditor.TextChanged += OnTextChanged;
+				try
+				{
+					Assert.False(searchBar.IsFocused);
+					searchBar.Text = "updated";
+
+					Assert.True(seededSelection);
+					Assert.Same(searchBar, handler.VirtualView);
+					Assert.Equal("updated", handler.QueryEditor.Text);
+					Assert.Equal(searchBar.Text.Length, handler.QueryEditor.SelectionStart);
+					Assert.Equal(handler.QueryEditor.SelectionStart, handler.QueryEditor.SelectionEnd);
+				}
+				finally
+				{
+					handler.QueryEditor.TextChanged -= OnTextChanged;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				void OnTextChanged(object sender, Android.Text.TextChangedEventArgs args)
+				{
+					if (seededSelection || args.Text?.ToString() != "updated")
+						return;
+
+					seededSelection = true;
+					handler.QueryEditor.SetSelection(1, 3);
+				}
+			});
+
+		[Fact]
 		public Task Material3TextWritePreservesReplacementSearchBarSelection() =>
 			InvokeOnMainThreadAsync(() =>
 			{
