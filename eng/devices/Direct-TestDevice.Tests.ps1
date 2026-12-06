@@ -721,11 +721,10 @@ Describe 'HybridWebView startup polling budget' {
         $constants = [regex]::Matches($source,
             'const int (?:MaxWaitTimes|WaitTimeInMS|PageLoadWaitTimes) = \d+;').Value -join "`n"
         $retry = [regex]::Match($source,
-            '(?s)(?:private|internal) static async Task Retry\(.*?(?=\r?\n\t\tpublic static async Task WaitForHybridWebViewLoaded)').Value
+            '(?s)private static async Task Retry\(.*?(?=\r?\n\t\tpublic static async Task WaitForHybridWebViewLoaded)').Value
         if (!('HybridReadinessBudgetRegression' -as [type])) {
             Add-Type -TypeDefinition @"
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 public static class HybridReadinessBudgetRegression
 {
