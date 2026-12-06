@@ -342,23 +342,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var consumed = _headerWidth.GetValueOrDefault() + _footerWidth.GetValueOrDefault() +
-				(int)parent.Context.ToPixels(GetTotalItemSpacing());
+				GetTotalItemSpacing((RecyclerView)parent);
 			return Math.Max(0, width - consumed);
 		}
 
-		double GetTotalItemSpacing()
+		int GetTotalItemSpacing(RecyclerView parent)
 		{
-			if (ItemsView is not CollectionView collectionView)
-				return 0;
-
-			double spacing = collectionView.ItemsLayout switch
+			int halfGap = 0;
+			int count = parent.ItemDecorationCount;
+			for (int i = 0; i < count; i++)
 			{
-				LinearItemsLayout linearLayout => linearLayout.ItemSpacing,
-				GridItemsLayout gridItemsLayout => gridItemsLayout.HorizontalItemSpacing,
-				_ => 0
-			};
+				if (parent.GetItemDecorationAt(i) is SpacingItemDecoration spacing)
+				{
+					halfGap += spacing.HorizontalOffset;
+				}
+			}
 
-			return spacing * (ItemCount - 1);
+			return 2 * halfGap * (ItemCount - 1);
 		}
 
 		void ReportSideWidth(RecyclerView parent, int viewType, int width)

@@ -219,7 +219,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 
-			const double spacing = 12;
+			double spacing = contentKind == 4 ? 0.1 : 12;
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 300,
