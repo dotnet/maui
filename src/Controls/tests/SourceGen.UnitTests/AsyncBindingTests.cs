@@ -117,24 +117,24 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		}
 		""";
 
-	static string PageXaml(string expression, bool raw = false) => $$"""
+	static string PageXaml(string expression, bool raw = false, bool nameRoot = false) => $$"""
 		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			xmlns:test="clr-namespace:Test"
-			x:Class="Test.TestPage" x:DataType="test:VM">
+			x:Class="Test.TestPage" x:DataType="test:VM"{{(nameRoot ? " x:Name=\"Root\"" : "")}}>
 			{{(raw ? $"<test:ValueView Value=\"{expression}\" />" : $"<Entry Text=\"{expression}\" />")}}
 		</ContentPage>
 		""";
 
 	static (ContentPage Page, string Output, object Model) Compile(string expression, bool raw = false,
-		string modelCode = ModelCode, string? attribute = null, string? sibling = null)
+		string modelCode = ModelCode, string? attribute = null, string? sibling = null, bool nameRoot = false)
 	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ExplicitAsyncXaml_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(modelCode, cancellationToken: TestContext.Current.CancellationToken));
 		if (attribute is not null)
 			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(attribute, cancellationToken: TestContext.Current.CancellationToken));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
-			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), PageXaml(expression, raw)),
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), PageXaml(expression, raw, nameRoot)),
 			assertNoCompilationErrors: sibling is null);
 		Assert.Empty(result.Diagnostics);
 		var output = result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
@@ -176,6 +176,14 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		var (page, output, _) = Compile("{Binding Path=await Read('prefix, ', ct), Mode=OneWay}");
 		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
 		Assert.Equal("prefix, ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
+	public void ExplicitBindingPathProjectsBindingContextOfXReference()
+	{
+		var (page, output, _) = Compile("{Binding Path=await BindingContext.Value, Source={x:Reference Root}}", nameRoot: true);
+		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 	}
 
 	[Theory]

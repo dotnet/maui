@@ -1711,7 +1711,8 @@ static class SetPropertyHelpers
 			?? SyntaxFactory.ParseExpression(expression);
 
 	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
-		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error)
+		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error,
+		ITypeSymbol? referencedBindingContextType = null)
 	{
 		binding = "";
 		error = null;
@@ -1731,6 +1732,18 @@ static class SetPropertyHelpers
 
 		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
 		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation, hasCancellationToken: isAsync);
+		if (isAsync && referencedBindingContextType is not null
+			&& TryGetOwnerExpression("__source.BindingContext", dataType, context: null, compilation, out _, out var contextType)
+			&& contextType?.SpecialType == SpecialType.System_Object)
+		{
+			var transformed = ParseBindingExpression(analysis.TransformedExpression);
+			var contextReads = transformed.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>().Where(static member =>
+				member is { Expression: IdentifierNameSyntax { Identifier.ValueText: "__source" }, Name.Identifier.ValueText: "BindingContext" });
+			var typeName = referencedBindingContextType.ToFQDisplayString();
+			transformed = transformed.ReplaceNodes(contextReads, (member, _) => SyntaxFactory.ParseExpression(
+				referencedBindingContextType.IsReferenceType ? $"({member} as {typeName})" : $"(({typeName}){member})").WithTriviaFrom(member));
+			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable);
+		}
 		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten);
 		var contextualSetterType = (legacySetter ?? tokenSetter)?.Parameters[0].Type;
 		if (!isAsync && bindBack is not null && contextualSetterType is not null)

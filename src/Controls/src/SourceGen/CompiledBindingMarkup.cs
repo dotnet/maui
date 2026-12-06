@@ -252,7 +252,7 @@ internal struct CompiledBindingMarkup
 			return false;
 
 		if (SetPropertyHelpers.TryGetExplicitBinding(_path, bindBack, sourceType, _context.RootType, _context.Compilation,
-			out var explicitBinding, out var analysis, out var error))
+			out var explicitBinding, out var analysis, out var error, ReferencedBindingContextType))
 		{
 			if (error is not null || analysis.HasLocalCaptures)
 			{
