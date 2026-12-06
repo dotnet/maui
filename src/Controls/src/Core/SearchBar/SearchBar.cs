@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty CancelButtonColorProperty = BindableProperty<Color>.CreateCompatible(nameof(CancelButtonColor), typeof(SearchBar), default(Color));
 
 		/// <summary>Bindable property for <see cref="ClearButtonVisibility"/>.</summary>
-		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty.Create(nameof(ClearButtonVisibility), typeof(ClearButtonVisibility), typeof(SearchBar), ClearButtonVisibility.WhileEditing);
+		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty<ClearButtonVisibility>.CreateCompatible(nameof(ClearButtonVisibility), typeof(SearchBar), ClearButtonVisibility.WhileEditing);
 
 		/// <summary>Bindable property for <see cref="SearchIconColor"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty SearchIconColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SearchIconColor), typeof(SearchBar), default(Color));
@@ -167,8 +167,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ClearButtonVisibility ClearButtonVisibility
 		{
-			get => (ClearButtonVisibility)GetValue(ClearButtonVisibilityProperty);
-			set => SetValue(ClearButtonVisibilityProperty, value);
+			get => GetValue((BindableProperty<ClearButtonVisibility>)ClearButtonVisibilityProperty);
+			set => SetValue((BindableProperty<ClearButtonVisibility>)ClearButtonVisibilityProperty, value);
 		}
 
 		/// <summary>
