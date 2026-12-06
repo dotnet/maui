@@ -46,7 +46,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public string Name => User.Name;
 			public bool Active => true;
 			public int Count => 1;
-			public string Prefix => "";
+			string prefix = "";
+			public string Prefix { get => prefix; set { prefix = value; PropertyChanged?.Invoke(this, new(nameof(Prefix))); } }
 			public Task<string> Value { get; } = Task.FromResult("ready");
 			public ValueTask<string> Deferred => new("ready");
 			public Values Changes { get; } = new();
@@ -262,6 +263,19 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		var (page, _, _) = Compile(expression);
 		Assert.Equal(text, Assert.IsType<Entry>(page.Content).Text);
 		Assert.Equal(calls, page.GetType().GetProperty("Loads")!.GetValue(page));
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=await Read(Prefix, ct)}")]
+	[InlineData("{= await Read(Prefix, ct)}")]
+	[InlineData("{= await this.LoadAsync(Prefix, ct)}")]
+	public void AsyncBindingRefreshesWhenOnlyTheMethodArgumentChanges(string expression)
+	{
+		var (page, _, model) = Compile(expression);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		model.GetType().GetProperty("Prefix")!.SetValue(model, "changed ");
+		Assert.Equal("changed ready", entry.Text);
 	}
 
 	[Theory]
