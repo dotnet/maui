@@ -399,6 +399,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// A footer can be measured after the EmptyView. Request its next measure outside the current pass.
 			_emptyViewLayoutPending = true;
+			PostEmptyViewLayout(parent);
+		}
+
+		void PostEmptyViewLayout(RecyclerView parent)
+		{
 			parent.Post(() =>
 			{
 				_emptyViewLayoutPending = false;
