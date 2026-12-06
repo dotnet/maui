@@ -179,7 +179,8 @@ namespace Microsoft.Maui.Controls
 			// Wrap before UIKit can move a child out of the NavigationPage's stack.
 			if (page is NavigationPage && controller is UINavigationController navigationController &&
 				UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Phone &&
-				Children.Count > 5 && Children.IndexOf(page) >= 4)
+				Children.Count > 5 && Children.IndexOf(page) >= 4 &&
+				RuntimeFeature.WrapiOSMoreNavigationPageControllers)
 			{
 				container = new TabNavigationContainer(page, navigationController);
 				_tabNavigationContainers ??= new();
