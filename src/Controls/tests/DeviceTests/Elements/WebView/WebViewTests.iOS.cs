@@ -340,14 +340,21 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, handler => AssertNativeManagedBundleLoad(handler, useAbsoluteUrl: false));
 		}
 
-		[Fact]
-		public async Task SecondNativeManagedWebViewLoadsHttpUrlWithoutCookies()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondNativeManagedWebViewLoadsHttpUrlWithoutCookiesToSync(bool withEmptyCookieContainer)
 		{
 			SetupBuilder();
 
 			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
 			var url = $"{server.Origin}/plain";
-			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var webView = new WebView
+			{
+				WidthRequest = 100,
+				HeightRequest = 100,
+				Cookies = withEmptyCookieContainer ? new CookieContainer() : null,
+			};
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{

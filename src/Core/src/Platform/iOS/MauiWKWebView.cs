@@ -206,8 +206,10 @@ namespace Microsoft.Maui.Platform
 						if (!Uri.TryCreate(url, UriKind.Absolute, out var nativeUri))
 							LoadBundledFile(url, handler);
 						else if ((nativeUri.IsFile && nativeUri.Host.Length == 0) ||
-							(view is { Cookies: null } && ((IElementHandler?)handler)?.PlatformView is WKWebView owner &&
-								!ReferenceEquals(owner, this)))
+							(view is not null && ((IElementHandler?)handler)?.PlatformView is WKWebView owner &&
+								!ReferenceEquals(owner, this) &&
+								(view.Cookies is null || (view.Cookies is { Count: 0 } &&
+									(nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps)))))
 							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
 					}
 
