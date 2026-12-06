@@ -30,14 +30,6 @@ namespace Microsoft.Maui.Platform
 		bool _nativeDismissing;
 		bool _nativeActionInvoked;
 		bool _closing;
-#if MACCATALYST
-		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The notification observers are removed when the native menu closes.")]
-		NSObject? _menuBeginTrackingObserver;
-		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The notification observers are removed when the native menu closes.")]
-		NSObject? _menuEndTrackingObserver;
-		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The AppKit menu is released when its tracking ends or the native menu closes.")]
-		NSObject? _trackedAppKitMenu;
-#endif
 
 		internal bool IsNativeMenuPresented { get; private set; }
 
@@ -171,9 +163,6 @@ namespace Microsoft.Maui.Platform
 			target.AddSubview(button);
 			target.AddInteraction(this);
 			ObserveUnload(target);
-#if MACCATALYST
-			ObserveAppKitMenuTracking();
-#endif
 			// UIKit can insert transient siblings when opening the menu. They are not renderer content.
 			var existingSubviews = target.Subviews;
 			button.PerformPrimaryAction();
@@ -289,10 +278,6 @@ namespace Microsoft.Maui.Platform
 			View?.RemoveInteraction(this);
 			if (_nativeButton is { Held: true } button && !_nativeDismissing)
 			{
-#if MACCATALYST
-				// Catalyst tracks the pull-down in AppKit, where UIKit's DismissMenu leaves the menu open.
-				CancelAppKitMenuTracking();
-#endif
 				button.ContextMenuInteraction?.DismissMenu();
 			}
 			// Explicit removal must not depend on UIKit delivering a dismissal completion.
@@ -313,9 +298,6 @@ namespace Microsoft.Maui.Platform
 			_nativeButton = null;
 			_nativeFlyout = null;
 			_nativeSections = null;
-#if MACCATALYST
-			StopObservingAppKitMenuTracking();
-#endif
 			var target = button.Superview;
 			var menu = button.Menu;
 			button.Menu = null;
@@ -327,71 +309,6 @@ namespace Microsoft.Maui.Platform
 				UIAccessibility.PostNotification(UIAccessibilityPostNotification.ScreenChanged, target);
 			Dispose();
 		}
-
-#if MACCATALYST
-		static readonly NativeHandle CancelTrackingWithoutAnimationSelector = ObjCRuntime.Selector.GetHandle("cancelTrackingWithoutAnimation");
-
-		internal bool IsAppKitMenuTracking => _trackedAppKitMenu is not null;
-
-		// UIKit opens Catalyst pull-down menus in an AppKit tracking loop. The notification object is that NSMenu.
-		void ObserveAppKitMenuTracking()
-		{
-			StopObservingAppKitMenuTracking();
-			var owner = new WeakReference<MauiContextFlyoutPopover>(this);
-			var center = NSNotificationCenter.DefaultCenter;
-			_menuBeginTrackingObserver = center.AddObserver(new NSString("NSMenuDidBeginTrackingNotification"), notification =>
-			{
-				if (owner.TryGetTarget(out var presenter) && presenter._trackedAppKitMenu is null &&
-					presenter._nativeButton is not null && !presenter._closing && notification.Object is { } menu)
-					presenter._trackedAppKitMenu = menu;
-			});
-			_menuEndTrackingObserver = center.AddObserver(new NSString("NSMenuDidEndTrackingNotification"), notification =>
-			{
-				if (owner.TryGetTarget(out var presenter) && presenter._trackedAppKitMenu is { } menu &&
-					ReferenceEquals(notification.Object, menu))
-					presenter._trackedAppKitMenu = null;
-			});
-		}
-
-		void StopObservingAppKitMenuTracking()
-		{
-			var center = NSNotificationCenter.DefaultCenter;
-			if (_menuBeginTrackingObserver is { } begin)
-				center.RemoveObserver(begin);
-			if (_menuEndTrackingObserver is { } end)
-				center.RemoveObserver(end);
-			_menuBeginTrackingObserver = null;
-			_menuEndTrackingObserver = null;
-			_trackedAppKitMenu = null;
-		}
-
-		/// <summary>Ends AppKit tracking of the open menu, which UIKit reports as a native dismissal.</summary>
-		internal bool CancelAppKitMenuTracking()
-		{
-			var menu = _trackedAppKitMenu;
-			if (menu is null)
-				return false;
-
-			_trackedAppKitMenu = null;
-			// SAFETY: menu is the live NSMenu posted with NSMenuDidBeginTrackingNotification and is kept alive by
-			// this local reference for the call. -cancelTrackingWithoutAnimation takes no arguments and returns void,
-			// which matches the declared objc_msgSend signature.
-			unsafe
-			{
-				void_objc_msgSend(menu.Handle, CancelTrackingWithoutAnimationSelector);
-			}
-			GC.KeepAlive(menu);
-			return true;
-		}
-
-		/// <summary>Sends a message that takes no arguments and returns void.</summary>
-		/// <safety>
-		/// <paramref name="receiver"/> must be a live Objective-C object, and <paramref name="selector"/>
-		/// must name a method on it with exactly this signature.
-		/// </safety>
-		[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-		static unsafe extern void void_objc_msgSend(NativeHandle receiver, NativeHandle selector);
-#endif
 
 		static void DisposeNativeMenu(UIMenu menu)
 		{
