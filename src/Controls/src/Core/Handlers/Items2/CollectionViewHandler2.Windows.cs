@@ -350,6 +350,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				index++;
 			}
 
+			// A deferred inner group can remake the rows without changing its own identity.
+			if (firstMatch < 0 && items is not ICollection and not INotifyCollectionChanged && snapshotIndex < index)
+				return offset + snapshotIndex;
+
 			return firstMatch;
 		}
 

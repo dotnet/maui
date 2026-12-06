@@ -334,6 +334,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredInnerGroupTapUsesItsMaterializedRowAndIndex(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var group = Enumerable.Range(0, 2).Select(_ => new object());
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var row = rows[1];
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count == 1);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(row is ItemTemplateContext2 context ? context.Item : row, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(2, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
