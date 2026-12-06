@@ -79,8 +79,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				var size = new global::Windows.Foundation.Size(80, 80);
@@ -119,8 +118,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				var size = new global::Windows.Foundation.Size(80, 80);
@@ -166,8 +164,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { child }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				void Arrange()
@@ -216,8 +213,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				void Arrange()
@@ -336,8 +332,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				void Arrange()
@@ -392,8 +387,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				void Arrange()
@@ -464,8 +458,7 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			stack.Add(label);
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 160 : 80, vertical ? 80 : 160);
@@ -536,8 +529,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { overflowing, translated }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 80 : 60, vertical ? 60 : 80);
@@ -627,8 +619,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { overflowing, outer }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 80 : 60, vertical ? 60 : 80);
@@ -679,8 +670,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { child }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
@@ -747,8 +737,7 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(stack, (LayoutHandler handler) =>
 			{
 				var panel = handler.PlatformView;
 				void Arrange()
