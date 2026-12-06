@@ -107,6 +107,8 @@ internal class TabbedViewManager
     /// </summary>
     public Action<int> OnTabReselected { get; set; }
 
+    internal Func<bool> ShouldReselectMoreTab { get; set; }
+
     /// <summary>
     /// Delegate for creating a custom "More" bottom sheet when 5+ tabs overflow.
     /// Receives the select callback and tab items list; returns the configured BottomSheetDialog.
@@ -1222,9 +1224,11 @@ internal class TabbedViewManager
     {
         if (selectedIndex >= 0 && Element.Tabs.Count > selectedIndex)
         {
-            if (selectedIndex == Element.CurrentTabIndex)
+            if (OnTabReselected is { } reselect &&
+                selectedIndex == Element.CurrentTabIndex &&
+                ShouldReselectMoreTab?.Invoke() == true)
             {
-                OnTabReselected?.Invoke(selectedIndex);
+                reselect(selectedIndex);
             }
             else if (_bottomNavigationView.SelectedItemId != selectedIndex)
             {
