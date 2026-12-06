@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		ColorStateList? _defaultTint;
 		PorterDuff.Mode? _defaultTintMode;
-		bool _hasManagedTint;
+		ColorStateList? _appliedTint;
 
 		protected override MauiTriStateCheckBox CreatePlatformView() =>
 			new MauiTriStateCheckBox(MauiMaterialContextThemeWrapper.Create(Context));
@@ -18,8 +18,6 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(MauiTriStateCheckBox platformView)
 		{
 			base.ConnectHandler(platformView);
-			_defaultTint = platformView.ButtonTintList;
-			_defaultTintMode = platformView.ButtonTintMode;
 			platformView.CheckedStateChanged += OnCheckedStateChanged;
 			platformView.ToggleRequested += OnToggleRequested;
 		}
@@ -29,8 +27,6 @@ namespace Microsoft.Maui.Handlers
 			platformView.CheckedStateChanged -= OnCheckedStateChanged;
 			platformView.ToggleRequested -= OnToggleRequested;
 			RestoreDefaultTint(platformView);
-			_defaultTint = null;
-			_defaultTintMode = null;
 			base.DisconnectHandler(platformView);
 		}
 
@@ -60,9 +56,7 @@ namespace Microsoft.Maui.Handlers
 			}
 			else if (foreground is SolidPaint solid)
 			{
-				triStateHandler._hasManagedTint = true;
-				platformView.ButtonTintList = ColorStateListExtensions.CreateCheckBox(solid.Color.ToPlatform());
-				platformView.ButtonTintMode = PorterDuff.Mode.SrcIn;
+				triStateHandler.ApplyManagedTint(platformView, solid.Color);
 			}
 			else if (foreground is null)
 			{
@@ -70,14 +64,32 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
+		void ApplyManagedTint(MauiTriStateCheckBox platformView, Graphics.Color color)
+		{
+			var tint = platformView.ButtonTintList;
+			var mode = platformView.ButtonTintMode;
+			if (_appliedTint is null || !Equals(tint, _appliedTint))
+				_defaultTint = tint;
+			if (_appliedTint is null || !Equals(mode, PorterDuff.Mode.SrcIn))
+				_defaultTintMode = mode;
+
+			_appliedTint = ColorStateListExtensions.CreateCheckBox(color.ToPlatform());
+			platformView.ButtonTintList = _appliedTint;
+			platformView.ButtonTintMode = PorterDuff.Mode.SrcIn;
+		}
+
 		void RestoreDefaultTint(MauiTriStateCheckBox platformView)
 		{
-			if (!_hasManagedTint)
+			if (_appliedTint is null)
 				return;
 
-			platformView.ButtonTintList = _defaultTint;
-			platformView.ButtonTintMode = _defaultTintMode;
-			_hasManagedTint = false;
+			if (Equals(platformView.ButtonTintList, _appliedTint))
+				platformView.ButtonTintList = _defaultTint;
+			if (Equals(platformView.ButtonTintMode, PorterDuff.Mode.SrcIn))
+				platformView.ButtonTintMode = _defaultTintMode;
+			_appliedTint = null;
+			_defaultTint = null;
+			_defaultTintMode = null;
 		}
 
 		static int GetPlatformCheckedState(bool? state) => state switch

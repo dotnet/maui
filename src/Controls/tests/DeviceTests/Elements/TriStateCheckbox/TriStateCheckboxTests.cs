@@ -301,6 +301,68 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public Task ManagedTintResetPreservesIndependentNativeReplacement(bool replaceTintList, bool disconnect, bool retint) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new CustomAndroidCheckBox(MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, false));
+				using var originalTint = global::Android.Content.Res.ColorStateList.ValueOf(Color.Red);
+				using var replacementTint = global::Android.Content.Res.ColorStateList.ValueOf(Color.Green);
+				native.ButtonTintList = originalTint;
+				native.ButtonTintMode = PorterDuff.Mode.Multiply;
+				var checkbox = new TriStateCheckbox { Color = Graphics.Colors.Blue };
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				try
+				{
+					var handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+					try
+					{
+						Assert.Equal(Color.Blue.ToArgb(), native.ButtonTintList!.DefaultColor);
+						Assert.Equal(PorterDuff.Mode.SrcIn, native.ButtonTintMode);
+						if (replaceTintList)
+							native.ButtonTintList = replacementTint;
+						else
+							native.ButtonTintMode = PorterDuff.Mode.Screen;
+
+						if (retint)
+						{
+							checkbox.Color = Graphics.Colors.Yellow;
+							Assert.Equal(Color.Yellow.ToArgb(), native.ButtonTintList!.DefaultColor);
+							Assert.Equal(PorterDuff.Mode.SrcIn, native.ButtonTintMode);
+						}
+
+						if (!disconnect)
+						{
+							checkbox.Color = null;
+							AssertNativeTint();
+						}
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				AssertNativeTint();
+
+				void AssertNativeTint()
+				{
+					Assert.Equal((replaceTintList ? replacementTint : originalTint).DefaultColor, native.ButtonTintList!.DefaultColor);
+					Assert.Equal(replaceTintList ? PorterDuff.Mode.Multiply : PorterDuff.Mode.Screen, native.ButtonTintMode);
+				}
+			});
+
 		[Fact]
 		public Task FactoryViewCyclesAndIgnoresNativeToggleWhileDisabled() =>
 			InvokeOnMainThreadAsync(() =>
