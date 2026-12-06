@@ -986,6 +986,14 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
+			if (!string.IsNullOrEmpty(e.PropertyName) && AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+			{
+				int menuIndex = currentToolbarItems.IndexOf(toolbarItem);
+				if (menuIndex >= 0 && menuIndex < currentMenuItems.Count && currentMenuItems[menuIndex].IsAlive())
+					currentMenuItems[menuIndex].SetTitleOrContentDescription(toolbarItem);
+				return;
+			}
+
 			if (!e.IsOneOf(MenuItem.TextProperty, MenuItem.IconImageSourceProperty, MenuItem.IsEnabledProperty))
 				return;
 			var context = mauiContext.Context;

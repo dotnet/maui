@@ -119,6 +119,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		AImageButton _clearButton;
 		AImageButton _clearPlaceholderButton;
 		AImageButton _searchButton;
+		ImageSource _queryIcon;
 		AppCompatAutoCompleteTextView _textBlock;
 		bool _disposed;
 		SearchHandlerAppearanceTracker _searchHandlerAppearanceTracker;
@@ -152,6 +153,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_disposed = true;
 
 				SearchHandler.PropertyChanged -= OnSearchHandlerPropertyChanged;
+				TrackQueryIcon(null);
 
 				_textBlock.ItemClick -= OnTextBlockItemClicked;
 				_textBlock.RemoveTextChangedListener(this);
@@ -207,6 +209,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			int padding = (int)context.ToPixels(8);
 
 			_searchButton = CreateImageButton(context, searchHandler, SearchHandler.QueryIconProperty, Resource.Drawable.abc_ic_search_api_material, padding, 0, "SearchIcon", searchHandler.TextColor?.ToPlatform());
+			TrackQueryIcon(searchHandler.QueryIcon);
 
 			lp = new LinearLayout.LayoutParams(0, LP.MatchParent)
 			{
@@ -274,6 +277,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == SearchHandler.QueryIconProperty.PropertyName)
 			{
+				TrackQueryIcon(SearchHandler.QueryIcon);
+				if (_queryIcon == null)
+					_searchButton.ContentDescription = null;
 				ApplyImageSource(
 					_searchButton,
 					SearchHandler.QueryIcon,
@@ -320,6 +326,25 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				_textBlock.ShowDropDown();
 			}
+		}
+
+		void TrackQueryIcon(ImageSource image)
+		{
+			if (ReferenceEquals(_queryIcon, image))
+				return;
+
+			if (_queryIcon != null)
+				_queryIcon.PropertyChanged -= OnQueryIconPropertyChanged;
+			_queryIcon = image;
+			if (_queryIcon != null)
+				_queryIcon.PropertyChanged += OnQueryIconPropertyChanged;
+		}
+
+		void OnQueryIconPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			if (!_disposed && ReferenceEquals(sender, _queryIcon) &&
+				AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+				AutomationPropertiesProvider.SetBasicContentDescription(_searchButton, _queryIcon, null);
 		}
 
 		void ApplyImageSource(AImageButton button, ImageSource image, int defaultImage, AColor? tint = null)

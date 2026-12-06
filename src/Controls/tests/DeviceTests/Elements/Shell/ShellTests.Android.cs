@@ -12,6 +12,7 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Shape;
+using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
@@ -33,6 +34,36 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTransitionTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task AttachedShellContentTabUsesSemanticText()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler(typeof(Shell), typeof(ShellRenderer));
+			}));
+
+			var page = new ContentPage();
+			var first = new ShellContent { Title = "First", Content = page };
+			var second = new ShellContent { Title = "Second", Content = new ContentPage() };
+			SemanticProperties.SetDescription(first, "Home tab");
+			SemanticProperties.SetHint(first, "Shows home");
+			var shell = await InvokeOnMainThreadAsync(() =>
+			{
+				var value = new Shell();
+				value.Items.Add(new ShellSection { Items = { first, second } });
+				return value;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var drawer = ((IShellContext)shell.Handler).CurrentDrawerLayout;
+				await AssertEventually(() =>
+					drawer.GetFirstChildOfType<TabLayout>()?.GetTabAt(0)?.View?.ContentDescription == "Home tab. Shows home");
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -260,6 +291,66 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
+
+		[Fact]
+		public async Task AttachedToolbarAndSearchIconsUpdateAndClearSemanticText()
+		{
+			SetupBuilder();
+
+			var flyoutIcon = new FontImageSource { Glyph = "\u2630" };
+			var queryIcon = new FontImageSource { Glyph = "\u2315" };
+			var toolbarItem = new ToolbarItem { Text = "Options", Order = ToolbarItemOrder.Secondary };
+			var page = new ContentPage { ToolbarItems = { toolbarItem } };
+			var searchHandler = new SearchHandler
+			{
+				SearchBoxVisibility = SearchBoxVisibility.Expanded,
+				QueryIcon = queryIcon
+			};
+			Shell.SetSearchHandler(page, searchHandler);
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutIcon = flyoutIcon;
+				shell.Items.Add(new FlyoutItem { Items = { page } });
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = GetShellToolbar(shell.Handler);
+				using var searchTag = new Java.Lang.String("SearchIcon");
+				await AssertEventually(() => toolbar.NavigationIcon is not null &&
+					!string.IsNullOrEmpty(toolbar.NavigationContentDescription) &&
+					toolbar.FindViewWithTag(searchTag) is not null &&
+					toolbar.Menu.Size() == 1);
+				var defaultNavigationDescription = toolbar.NavigationContentDescription;
+				using var searchButton = toolbar.FindViewWithTag(searchTag);
+				using var overflowItem = toolbar.Menu.GetItem(0);
+
+				SemanticProperties.SetDescription(flyoutIcon, "Drawer description");
+				SemanticProperties.SetHint(queryIcon, "Search hint");
+				SemanticProperties.SetDescription(toolbarItem, "Overflow description");
+				Assert.Equal("Drawer description", toolbar.NavigationContentDescription);
+				Assert.Equal("Search hint", searchButton.ContentDescription);
+				Assert.Equal("Options. Overflow description", MenuItemCompat.GetContentDescription(overflowItem)?.ToString());
+
+				flyoutIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				queryIcon.ClearValue(SemanticProperties.HintProperty);
+				toolbarItem.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal(defaultNavigationDescription, toolbar.NavigationContentDescription);
+				Assert.True(string.IsNullOrEmpty(searchButton.ContentDescription));
+				Assert.Null(MenuItemCompat.GetContentDescription(overflowItem));
+
+				var replacement = new FontImageSource { Glyph = "\u2315" };
+				SemanticProperties.SetDescription(replacement, "Replacement search");
+				searchHandler.QueryIcon = replacement;
+				SemanticProperties.SetHint(queryIcon, "Stale query hint");
+				Assert.Equal("Replacement search", searchButton.ContentDescription);
+
+				searchHandler.QueryIcon = null;
+				Assert.True(string.IsNullOrEmpty(searchButton.ContentDescription));
+			});
+		}
 
 		[Fact(DisplayName = "Collapsible SearchHandler Icon Uses ForegroundColor Set On Parent Shell Element")]
 		public async Task CollapsibleSearchHandlerIconUsesForegroundColorSetOnParentShellElement()

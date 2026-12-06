@@ -80,6 +80,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		Toolbar _shellRootToolBar;
 		Shell _shell;
+		ImageSource _accessibilityIcon;
 
 		public ShellToolbarTracker(IShellContext shellContext, AToolbar toolbar, DrawerLayout drawerLayout)
 		{
@@ -204,6 +205,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_shellRootToolBar.PropertyChanged -= OnToolbarPropertyChanged;
 				_shell.Navigated -= OnShellNavigated;
 				_shell.PropertyChanged -= HandleShellPropertyChanged;
+				TrackAccessibilityIcon(null);
 				UpdateTitleView(ShellContext.AndroidContext, _platformToolbar, null);
 
 				if (_searchView != null)
@@ -306,6 +308,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					if (_toolbar is Toolbar toolbar)
 						ApplyToolbarChanges(shellToolbar, toolbar);
 				}
+			}
+			else
+			{
+				TrackAccessibilityIcon(null);
 			}
 		}
 
@@ -689,20 +695,25 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			var backButtonHandler = Shell.GetEffectiveBackButtonBehavior(Page);
 			var image = GetFlyoutIcon(backButtonHandler, Page);
+			TrackAccessibilityIcon(image);
 			var text = backButtonHandler.GetPropertyIfSet(BackButtonBehavior.TextOverrideProperty, String.Empty);
 
 			var accessibilityLabel = backButtonHandler.GetPropertyIfSet<string>(
 				BackButtonBehavior.AccessibilityLabelProperty, null);
 
 			var automationId = image?.AutomationId ?? text;
+			var description = image is null ? null : AutomationPropertiesProvider.ConcatenateNameAndHelpText(image);
 
 			//if AutomationId was specified the user wants to use UITests and interact with FlyoutIcon
 			if (!string.IsNullOrEmpty(automationId))
 			{
 				toolbar.NavigationContentDescription = automationId;
 			}
-			else if (image == null ||
-				toolbar.SetNavigationContentDescription(image) == null)
+			else if (!string.IsNullOrWhiteSpace(description))
+			{
+				toolbar.NavigationContentDescription = description;
+			}
+			else
 			{
 				if (CanNavigateBack)
 					toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_navigate_up_description);
@@ -715,6 +726,25 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				toolbar.NavigationContentDescription = accessibilityLabel;
 			}
+		}
+
+		void TrackAccessibilityIcon(ImageSource image)
+		{
+			if (ReferenceEquals(_accessibilityIcon, image))
+				return;
+
+			if (_accessibilityIcon != null)
+				_accessibilityIcon.PropertyChanged -= OnAccessibilityIconPropertyChanged;
+			_accessibilityIcon = image;
+			if (_accessibilityIcon != null)
+				_accessibilityIcon.PropertyChanged += OnAccessibilityIconPropertyChanged;
+		}
+
+		void OnAccessibilityIconPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			if (!_disposed && ReferenceEquals(sender, _accessibilityIcon) &&
+				AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+				UpdateToolbarIconAccessibilityText(_platformToolbar, _shell);
 		}
 
 		protected virtual Task UpdateDrawerArrowFromBackButtonBehavior(Context context, AToolbar toolbar, DrawerLayout drawerLayout, BackButtonBehavior backButtonHandler)

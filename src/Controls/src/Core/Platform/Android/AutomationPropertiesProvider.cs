@@ -51,9 +51,7 @@ namespace Microsoft.Maui.Controls.Platform
 			else if (!String.IsNullOrEmpty(Element.Text))
 				elemValue = String.Join(". ", Element.Text, elemValue);
 
-			if (!string.IsNullOrWhiteSpace(elemValue))
-				AMenuItemCompat.SetContentDescription(Control, elemValue);
-
+			AMenuItemCompat.SetContentDescription(Control, string.IsNullOrWhiteSpace(elemValue) ? null : elemValue);
 		}
 
 
@@ -247,10 +245,14 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			var name = element.GetValue(AutomationProperties.LegacyNameProperty);
 			var hint = element.GetValue(AutomationProperties.LegacyHelpTextProperty);
-			return element is ImageSource or MenuItem
+			return element is ImageSource or MenuItem or ShellContent
 				? (name ?? SemanticProperties.GetDescription(element), hint ?? SemanticProperties.GetHint(element))
 				: (name, hint);
 		}
+
+		internal static bool IsAccessibilityTextProperty(PropertyChangedEventArgs e) =>
+			e.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
+				AutomationProperties.LegacyNameProperty, AutomationProperties.LegacyHelpTextProperty);
 
 		internal static void SetupDefaults(AView control, ref string defaultContentDescription)
 		{
