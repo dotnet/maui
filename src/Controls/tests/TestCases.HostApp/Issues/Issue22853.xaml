@@ -11,35 +11,38 @@
     ColumnSpacing="2">
 
     <Label
+      x:Name="DescriptionLabel"
       AutomationId="WaitForStubControl"
       BackgroundColor="DarkSlateGray"
       Grid.Column="0"
       HorizontalOptions="Start"
       LineBreakMode="WordWrap"
       LineHeight="1"
-      FontSize="12"
+      FontSize="{OnPlatform 12, MacCatalyst=18}"
       Text="Svorna, Mikeondoko Nananom Dadadadodo Septop"
       TextColor="White"
       VerticalOptions="Start"
       VerticalTextAlignment="Start" />
 
     <Label
+      x:Name="SeparatorLabel"
       BackgroundColor="DarkGreen"
       Grid.Column="1"
       Text=" • "
       TextColor="White"
       LineHeight="1"
-      FontSize="12"
+      FontSize="{OnPlatform 12, MacCatalyst=18}"
       VerticalOptions="Start"
       HorizontalOptions="Center"
       HorizontalTextAlignment="Center"
       VerticalTextAlignment="Start" />
 
     <Label
+      x:Name="DateLabel"
       BackgroundColor="DarkRed"
       Grid.Column="2"
       LineHeight="1"
-      FontSize="12"
+      FontSize="{OnPlatform 12, MacCatalyst=18}"
       Text="May 32-Jun 33, 2069"
       TextColor="White"
       VerticalOptions="Start"
