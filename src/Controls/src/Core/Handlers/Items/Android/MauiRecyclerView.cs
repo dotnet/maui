@@ -63,6 +63,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Deferred requests compete with newer application scrolls, not with collection adjustments.
 		long _nextScrollRequest;
 		long _lastAcceptedScrollRequest;
+		long _itemsLayoutGeneration;
 
 		CollectionViewAccessibilityMetadata _accessibilityMetadata;
 
@@ -464,6 +465,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_layoutPropertyChangedProxy?.Unsubscribe();
 			ItemsLayout = itemsLayout;
+			_itemsLayoutGeneration++;
 
 			// Keep track of the ItemsLayout's property changes
 			if (ItemsLayout is not null)
@@ -663,14 +665,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryQueueScroll(TAdapter adapter, ScrollToRequestEventArgs args, long requestId)
 		{
-			var layout = GetLayoutManager();
+			var layoutGeneration = _itemsLayoutGeneration;
 			return adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
 			{
 				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
-				if (ItemsViewAdapter == adapter && GetLayoutManager() == layout && requestId > _lastAcceptedScrollRequest)
+				if (requestId > _lastAcceptedScrollRequest && CanReplayScroll(adapter, layoutGeneration))
 					ScrollTo(args, requestId, retryIfPending: false);
 			});
 		}
+
+		// An EmptyView can replace the native layout manager without changing the application layout.
+		bool CanReplayScroll(TAdapter adapter, long layoutGeneration) =>
+			ItemsViewAdapter == adapter && GetAdapter() == adapter && _itemsLayoutGeneration == layoutGeneration;
 
 		bool CanRetryScroll(ScrollToRequestEventArgs args, int position, bool isItem, TAdapter adapter)
 		{
@@ -1075,7 +1081,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool RequestEdgeScroll(bool end, bool animate)
 		{
-			if (GetLayoutManager() is not { } layout)
+			if (GetLayoutManager() is null)
 			{
 				return false;
 			}
@@ -1083,7 +1089,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var requestId = ++_nextScrollRequest;
 			var adapter = ItemsViewAdapter;
 			if (adapter?.CollectionChangedDispatcher.HasPendingMainThreadChanges == true &&
-				TryQueueEdgeScroll(adapter, layout, end, animate, requestId))
+				TryQueueEdgeScroll(adapter, end, animate, requestId))
 			{
 				return true;
 			}
@@ -1091,12 +1097,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return ScrollToEdge(end, animate, requestId);
 		}
 
-		bool TryQueueEdgeScroll(TAdapter adapter, LayoutManager layout, bool end, bool animate, long requestId) =>
-			adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+		bool TryQueueEdgeScroll(TAdapter adapter, bool end, bool animate, long requestId)
+		{
+			var layoutGeneration = _itemsLayoutGeneration;
+			return adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
 			{
-				if (ItemsViewAdapter == adapter && GetLayoutManager() == layout)
+				if (CanReplayScroll(adapter, layoutGeneration))
 					ScrollToEdge(end, animate, requestId);
 			});
+		}
 
 		bool ScrollToEdge(bool end, bool animate, long requestId)
 		{

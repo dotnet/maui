@@ -1446,6 +1446,58 @@ namespace Microsoft.Maui.DeviceTests
 			}, reachesAppend: false, expectedFirst: 0);
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task QueuedScrollSurvivesTemporaryEmptyView(bool toEdge)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.EmptyView = new Label { Text = "Empty" };
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var manager = new ReentrantLayoutManager(recycler.Context, () =>
+				{
+					Assert.True(recycler.IsComputingLayout);
+					items.Clear();
+					for (int i = 0; i < 100; i++)
+						items.Add($"Refilled {i}");
+				});
+				try
+				{
+					recycler.SetLayoutManager(manager);
+					Layout(recycler);
+					Assert.True(manager.Invoked);
+					Assert.Equal("0", adapter.ItemsSource.GetItem(0));
+
+					if (toEdge)
+						view.ScrollToEnd(animate: false);
+					else
+						view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Layout(recycler);
+					var restoredManager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+					Assert.NotSame(manager, restoredManager);
+					Assert.Same(adapter, recycler.GetAdapter());
+					Assert.Equal("Refilled 0", adapter.ItemsSource.GetItem(0));
+					if (toEdge)
+						Assert.Equal(99, restoredManager.FindLastVisibleItemPosition());
+					else
+						Assert.Equal(60, restoredManager.FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					if (recycler.GetLayoutManager() == manager)
+						recycler.SetLayoutManager(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
