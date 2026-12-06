@@ -330,7 +330,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage)
+		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage, bool reconcileMoreStack)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -368,6 +368,10 @@ namespace Microsoft.Maui.Controls
 					{
 						bool isLast = i == globalRoutes.Count - 1;
 						int navIndex = i + 1;
+						// Earlier inserts may have shifted the retained destination past its expected index.
+						if (reconcileMoreStack && isLast && pagesToInsert.Count == 0)
+							RemoveExcessPathsBeforeRoute(i, navIndex);
+
 						// Routes match so don't do anything
 						if (navIndex < _navStack.Count && Routing.GetRoute(_navStack[navIndex]) == globalRoutes[i])
 						{
@@ -503,22 +507,20 @@ namespace Microsoft.Maui.Controls
 				// //route/page1/page2 => //route/page2
 				// Let's just remove page1 instead of pop, pop, add
 				for (int i = 0; i < globalRoutes.Count; i++)
-				{
-					int foundMatchAt = -1;
-					for (int j = 1; j < _navStack.Count; j++)
-					{
-						if (Routing.GetRoute(_navStack[j]) == globalRoutes[i])
-						{
-							foundMatchAt = j;
-							break;
-						}
-					}
+					RemoveExcessPathsBeforeRoute(i);
+			}
 
-					// If we found a matching route then let's remove all the middle pages
-					for (int j = foundMatchAt - 1; j >= (i + 1); j--)
-					{
-						OnRemovePage(_navStack[j]);
-					}
+			void RemoveExcessPathsBeforeRoute(int routeIndex, int startIndex = 1)
+			{
+				for (int j = startIndex; j < _navStack.Count; j++)
+				{
+					if (Routing.GetRoute(_navStack[j]) != globalRoutes[routeIndex])
+						continue;
+
+					for (int k = j - 1; k > routeIndex; k--)
+						OnRemovePage(_navStack[k]);
+
+					break;
 				}
 			}
 		}
@@ -549,7 +551,7 @@ namespace Microsoft.Maui.Controls
 			GetOrCreateFromRoute(request.Request.GlobalRoutes[0], request.Request.ResolvedGlobalRoutes?.FirstOrDefault(),
 				queryData, services, request.Request.GlobalRoutes.Count == 1, false);
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null)
+		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null, bool reconcileMoreStack = false)
 		{
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
@@ -563,7 +565,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, firstGlobalRoutePage);
+			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, firstGlobalRoutePage, reconcileMoreStack);
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();

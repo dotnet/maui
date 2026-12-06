@@ -1265,6 +1265,72 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MoreTabAbsoluteRouteRetainsLastPageWhenReplacingEarlierPage(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detail = "more-tab-original-detail";
+			const string replacement = "more-tab-replacement-detail";
+			const string sub = "more-tab-retained-sub";
+			const string tab = "//MoreTabs/Tab6";
+			Routing.RegisterRoute(detail, typeof(ContentPage));
+			Routing.RegisterRoute(replacement, typeof(ContentPage));
+			Routing.RegisterRoute(sub, typeof(MoreTabAppearancePage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+
+				async Task VerifyAsync()
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					await shell.GoToAsync($"{tab}/{detail}/{sub}", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var original = Assert.IsType<MoreTabAppearancePage>(shell.CurrentPage);
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+
+					var appeared = new List<Page>();
+					MoreTabAppearancePage.Appeared = appeared.Add;
+					try
+					{
+						await shell.GoToAsync($"{tab}/{replacement}/{sub}", false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(original, shell.CurrentPage);
+						Assert.Equal(replacement, Routing.GetRoute(shell.CurrentItem.CurrentItem.Stack[1]));
+						Assert.Same(original, Assert.Single(appeared));
+					}
+					finally
+					{
+						MoreTabAppearancePage.Appeared = null;
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(sub);
+				Routing.UnRegisterRoute(replacement);
+				Routing.UnRegisterRoute(detail);
+			}
+		}
+
+		sealed class MoreTabAppearancePage : ContentPage
+		{
+			public static Action<Page>? Appeared { get; set; }
+
+			protected override void OnAppearing()
+			{
+				base.OnAppearing();
+				Appeared?.Invoke(this);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
