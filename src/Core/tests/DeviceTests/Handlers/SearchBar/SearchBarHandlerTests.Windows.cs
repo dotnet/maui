@@ -26,13 +26,13 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => handler.PlatformView.IsLoaded);
 				var editor = Assert.IsAssignableFrom<TextBox>(handler.PlatformView.GetFirstDescendant<TextBox>());
 				if (disconnectOnFocus)
-					searchBar.Focused += (_, _) => handler.DisconnectHandler();
+					searchBar.Focused += (_, _) => ((IElementHandler)handler).DisconnectHandler();
 
 				editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
 				if (!disconnectOnFocus)
 				{
 					await AssertEventually(() => searchBar.IsFocused);
-					searchBar.Unfocused += (_, _) => handler.DisconnectHandler();
+					searchBar.Unfocused += (_, _) => ((IElementHandler)handler).DisconnectHandler();
 					searchBar.Unfocus();
 				}
 
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (replace)
 						handler.SetVirtualView(replacement);
 					else
-						handler.DisconnectHandler();
+						((IElementHandler)handler).DisconnectHandler();
 				});
 				InitializeViewHandler(searchBar, handler);
 				try
@@ -85,7 +85,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					handler.DisconnectHandler();
+					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
 
@@ -156,7 +156,7 @@ namespace Microsoft.Maui.DeviceTests
 				void Disconnect(object sender, object args)
 				{
 					platform.LayoutUpdated -= Disconnect;
-					handler.DisconnectHandler();
+					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
 		}
@@ -472,7 +472,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					handler.DisconnectHandler();
+					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
 
@@ -603,7 +603,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
-						handler.DisconnectHandler();
+						((IElementHandler)handler).DisconnectHandler();
 					}
 				}, MauiContext);
 			});
