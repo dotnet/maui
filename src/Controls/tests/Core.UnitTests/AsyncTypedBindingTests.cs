@@ -435,24 +435,28 @@ public class AsyncTypedBindingTests : IDisposable
 	[Fact]
 	public void ContextDependencyNotificationUsesCapturedTargetDispatcher()
 	{
-		var model = new Model { Name = "first" };
-		var target = new MockBindable { BindingContext = model };
+		var target = new MockBindable();
 		var otherDispatcher = new QueueDispatcher();
 		DispatcherProvider.SetCurrent(otherDispatcher);
+		var model = new MockBindable();
+		model.SetValue(ValueProperty, "first");
+		target.BindingContext = model;
+		Assert.Same(_dispatcher, target.Dispatcher);
+		Assert.Same(otherDispatcher, model.Dispatcher);
 		var reads = 0;
-		target.SetBinding(ValueProperty, new TypedBinding<Model, string>((source, context, token) =>
+		target.SetBinding(ValueProperty, new TypedBinding<MockBindable, string>((source, context, token) =>
 		{
 			reads++;
-			return Task.FromResult(context.Listen(source, nameof(Model.Name)).Name);
-		}, 1, null));
+			return Task.FromResult((string)context.Listen(source, ValueProperty.PropertyName).GetValue(ValueProperty));
+		}, 1, null) { Converter = new Converter() });
 		_dispatcher.Drain();
-		Assert.Equal("first", target.GetValue(ValueProperty));
-		model.Name = "changed";
-		model.Raise(nameof(Model.Name));
+		Assert.Equal("converted first", target.GetValue(ValueProperty));
+		model.SetValue(ValueProperty, "changed");
 		Assert.Equal(1, reads);
+		Assert.Equal(0, otherDispatcher.PendingCount);
 		_dispatcher.Drain();
 		Assert.Equal(2, reads);
-		Assert.Equal("changed", target.GetValue(ValueProperty));
+		Assert.Equal("converted changed", target.GetValue(ValueProperty));
 	}
 
 	[Fact]
@@ -911,6 +915,7 @@ public class AsyncTypedBindingTests : IDisposable
 	{
 		readonly ConcurrentQueue<Action> _queue = new();
 		readonly SemaphoreSlim _delivery = new(0);
+		public int PendingCount => _queue.Count;
 		public IDispatcher GetForCurrentThread() => this;
 		public bool IsDispatchRequired { get; set; } = true;
 		public bool Dispatch(Action action) { _queue.Enqueue(action); _delivery.Release(); return true; }
