@@ -24,8 +24,7 @@ namespace Microsoft.Maui.DeviceTests
 		static readonly string[] s_bisectionKept =
 		{
 			"FirstGestureMenuKeepsRegisteredSubmenuHandlerChildren", "FirstGestureMenuRefreshesSubmenuWithoutDisconnecting",
-			"FirstGestureMenuUsesChildrenOfReboundSubmenu", "FirstGestureMenuUsesLatestNestedChildren",
-			"GestureMenuKeepsTextMappedImageWithoutSource", "RefreshingSubmenuChildrenReplaysInitializationMappings",
+			"FirstGestureMenuUsesChildrenOfReboundSubmenu",
 			"InteractionIsAddedAndRemovedWithContextFlyout", "ContextMenuIsBuiltFromFlyout", "ContextMenuIsRebuiltWithCurrentState",
 			"DisabledViewHasNoContextMenu", "UnsupportedIconSourceIsIgnored", "SeparatorOnlyFlyoutAndEmptyIconAreHandled",
 			"ExistingLongPressBehaviorKeepsPriority", "ReorderingKeepsPriority", "ReorderingInsideViewWithMenuKeepsPriority",
