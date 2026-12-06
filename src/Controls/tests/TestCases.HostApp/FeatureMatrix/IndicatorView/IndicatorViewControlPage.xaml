@@ -41,13 +41,13 @@
                             </Grid.RowDefinitions>
                             <Label Grid.Row="0"
                                    Text="{Binding Title}"
-                                   FontSize="18"
+                                   FontSize="{OnPlatform 18, iOS=22, MacCatalyst=22, WinUI=32}"
                                    TextColor="Black"
                                    HorizontalTextAlignment="Center"
                                    VerticalOptions="Center"/>
                             <Label Grid.Row="1"
                                    Text="{Binding Description}"
-                                   FontSize="12"
+                                   FontSize="{OnPlatform 12, iOS=14, MacCatalyst=14, WinUI=18.667}"
                                    TextColor="DarkGray"
                                    HorizontalTextAlignment="Center"
                                    VerticalOptions="Center"/>
