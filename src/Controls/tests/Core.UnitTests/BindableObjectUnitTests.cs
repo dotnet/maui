@@ -1759,6 +1759,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(exception);
 		}
 
+		[Theory]
+		[InlineData(0)]
+		[InlineData(17)]
+		public void DefaultValueCreatorThatSetsItsOwnPropertyReplacesTheReentrantContext(int existingPropertyCount)
+		{
+			var bindable = new MockBindable36744();
+			for (int i = 0; i < existingPropertyCount; i++)
+				bindable.SetValue(ManyProperties[i], i);
+
+			BindableProperty property = null;
+			bool settingValue = false;
+			property = BindableProperty.Create("Reentrant", typeof(string), typeof(MockBindable36744), null,
+				defaultValueCreator: target =>
+				{
+					if (settingValue)
+						return "inner default";
+
+					settingValue = true;
+					target.SetValue(property, "inner value");
+					Assert.Equal("inner value", target.GetValue(property));
+					return "outer default";
+				});
+
+			Assert.Equal("outer default", bindable.GetValue(property));
+			Assert.Equal("outer default", bindable.GetValue(property));
+
+			var entries = new List<BindableObject.LocalValueEntry>();
+			using var enumerator = bindable.GetLocalValueEnumerator();
+			while (enumerator.MoveNext())
+				if (enumerator.Current.Property == property)
+					entries.Add(enumerator.Current);
+
+			Assert.Equal("outer default", Assert.Single(entries).Value);
+		}
+
 		[Fact]
 		public void BindingAddedToExistingContextWhileApplyingBindingsIsAppliedInSamePass()
 		{
