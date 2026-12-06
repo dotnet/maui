@@ -90,6 +90,10 @@ namespace Microsoft.Maui.Handlers
 				_queryEditorKeyListener?.Dispose();
 				_queryEditorKeyListener = null;
 			}
+
+			platformView.RestoreCancelButtonVisibility();
+
+			base.DisconnectHandler(platformView);
 		}
 
 		public static void MapBackground(ISearchBarHandler handler, ISearchBar searchBar)

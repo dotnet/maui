@@ -147,14 +147,17 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateCancelButtonVisibility(this SearchView searchView, ISearchBar searchBar)
 		{
-			s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride);
 			var mode = searchBar.GetClearButtonVisibilityOverride();
+			if (mode is null)
+			{
+				searchView.RestoreCancelButtonVisibility();
+				return;
+			}
+
+			s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride);
 			var allowsCancelButton = mode == ClearButtonVisibility.WhileEditing && searchBar.IsFocused;
 			if (searchView is MauiSearchView mauiSearchView)
-				mauiSearchView.PreserveMappedCancelButtonVisibility = mode is not null && !allowsCancelButton;
-
-			if (mode is null && previousOverride is null)
-				return;
+				mauiSearchView.PreserveMappedCancelButtonVisibility = !allowsCancelButton;
 
 			var cancelButton = searchView.GetCancelButton();
 			if (previousOverride is not null && !ReferenceEquals(previousOverride.Button, cancelButton))
@@ -166,21 +169,8 @@ namespace Microsoft.Maui.Platform
 			if (cancelButton is null)
 				return;
 
-			var editor = searchView.FindViewById<EditText>(Resource.Id.search_src_text);
-			var hasQuery = editor is not null ? editor.Length() > 0 : !string.IsNullOrEmpty(searchView.Query);
+			var hasQuery = HasQuery(searchView);
 			var visibility = cancelButton.Visibility;
-			if (mode is null)
-			{
-				if (previousOverride is not null)
-				{
-					s_closeButtonOverrides.Remove(searchView);
-					if (hasQuery == previousOverride.HasQuery && visibility == previousOverride.AppliedVisibility &&
-						visibility != previousOverride.NativeVisibility)
-						cancelButton.Visibility = previousOverride.NativeVisibility;
-				}
-
-				return;
-			}
 
 			var desiredVisibility = allowsCancelButton && hasQuery
 				? ViewStates.Visible
@@ -200,6 +190,29 @@ namespace Microsoft.Maui.Platform
 			if (visibility != desiredVisibility)
 				cancelButton.Visibility = desiredVisibility;
 		}
+
+		internal static void RestoreCancelButtonVisibility(this SearchView searchView)
+		{
+			if (searchView is MauiSearchView mauiSearchView)
+				mauiSearchView.PreserveMappedCancelButtonVisibility = false;
+
+			if (!s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride))
+				return;
+
+			s_closeButtonOverrides.Remove(searchView);
+			if (ReferenceEquals(searchView.GetCancelButton(), previousOverride.Button) &&
+				HasQuery(searchView) == previousOverride.HasQuery &&
+				previousOverride.Button.Visibility == previousOverride.AppliedVisibility &&
+				previousOverride.AppliedVisibility != previousOverride.NativeVisibility)
+			{
+				previousOverride.Button.Visibility = previousOverride.NativeVisibility;
+			}
+		}
+
+		static bool HasQuery(SearchView searchView) =>
+			searchView.FindViewById<EditText>(Resource.Id.search_src_text) is EditText editor
+				? editor.Length() > 0
+				: !string.IsNullOrEmpty(searchView.Query);
 
 		public static void UpdateCancelButtonColor(this SearchView searchView, ISearchBar searchBar)
 		{

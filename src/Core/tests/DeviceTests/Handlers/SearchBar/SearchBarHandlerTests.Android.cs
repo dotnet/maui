@@ -82,6 +82,59 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(ViewStates.Visible, cancel.Visibility);
 			});
 
+		[Theory]
+		[InlineData(false, false, ViewStates.Visible)]
+		[InlineData(true, false, ViewStates.Invisible)]
+		[InlineData(false, true, ViewStates.Gone)]
+		public Task DisconnectingMaterial2SearchBarReleasesNativeCancelButton(
+			bool appChangesVisibility, bool appClearsQuery, ViewStates expectedVisibility) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiSearchView(MauiContext.Context);
+				var searchBar = new SearchBarVisibilityStub { Text = "query", ClearButtonVisibility = ClearButtonVisibility.Never };
+				native.SetQuery(searchBar.Text, false);
+				var cancelButton = Assert.IsAssignableFrom<ImageView>(native.GetCancelButton());
+				cancelButton.Visibility = ViewStates.Visible;
+
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				var skipVisibilityMapping = false;
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.ModifyMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (current, view, previous) =>
+				{
+					if (!skipVisibilityMapping)
+						previous?.Invoke(current, view);
+				});
+				var handler = new SearchBarHandler(mapper);
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+					Assert.Equal(ViewStates.Gone, cancelButton.Visibility);
+					Assert.True(native.PreserveMappedCancelButtonVisibility);
+
+					if (appChangesVisibility)
+						cancelButton.Visibility = ViewStates.Invisible;
+					if (appClearsQuery)
+					{
+						// Leave the last mapped snapshot intact when the native query changes.
+						skipVisibilityMapping = true;
+						native.SetQuery(string.Empty, false);
+						Assert.Equal(string.Empty, native.Query);
+						Assert.Equal(ViewStates.Gone, cancelButton.Visibility);
+					}
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.Equal(expectedVisibility, cancelButton.Visibility);
+					Assert.False(native.PreserveMappedCancelButtonVisibility);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		[Fact]
 		public Task ReusedMaterial2HandlerRestoresFocusFromTheNativeQueryEditor() =>
 			InvokeOnMainThreadAsync(async () =>
