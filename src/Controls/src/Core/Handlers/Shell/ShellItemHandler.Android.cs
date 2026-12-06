@@ -437,6 +437,10 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         protected virtual void OnTabReselected(ShellSection shellSection)
         {
+            if (((IElementHandler)this).VirtualView is ShellItem shellItem)
+            {
+                shellItem.SendTabReselectedAsync(shellSection).FireAndForget(this);
+            }
         }
 
         /// <summary>

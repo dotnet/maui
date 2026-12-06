@@ -1196,11 +1196,14 @@ internal class TabbedViewManager
 
     void OnMoreSheetDismissedInternal(BottomSheetDialog dialog)
     {
-        var index = Element.CurrentTabIndex;
+        if (Element is not { CurrentTabIndex: var index } || index < 0)
+        {
+            return;
+        }
 
         var menu = _bottomNavigationView?.Menu;
 
-        if (menu is null || index < 0)
+        if (menu is null)
         {
             return;
         }
@@ -1217,9 +1220,16 @@ internal class TabbedViewManager
 
     void OnMoreItemSelectedInternal(int selectedIndex, BottomSheetDialog dialog)
     {
-        if (selectedIndex >= 0 && _bottomNavigationView.SelectedItemId != selectedIndex && Element.Tabs.Count > selectedIndex)
+        if (selectedIndex >= 0 && Element.Tabs.Count > selectedIndex)
         {
-            Element.CurrentTab = Element.Tabs[selectedIndex];
+            if (selectedIndex == Element.CurrentTabIndex)
+            {
+                OnTabReselected?.Invoke(selectedIndex);
+            }
+            else if (_bottomNavigationView.SelectedItemId != selectedIndex)
+            {
+                Element.CurrentTab = Element.Tabs[selectedIndex];
+            }
         }
 
         OnMoreItemSelected?.Invoke(selectedIndex, dialog);

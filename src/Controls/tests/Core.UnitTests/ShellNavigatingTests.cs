@@ -1371,6 +1371,339 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabReselectionRaisesNavigatingWithRootTargetAndPopsToRoot(bool explicitRoutes)
+		{
+			Routing.RegisterRoute("Detail1", typeof(ContentPage));
+			Routing.RegisterRoute("Detail2", typeof(ContentPage));
+
+			var tabBar = new TabBar();
+			var homeTab = new Tab { Title = "Home" };
+			if (explicitRoutes)
+			{
+				tabBar.Route = "tabs";
+				homeTab.Route = "home";
+			}
+
+			var homeContent = new ShellContent
+			{
+				Route = "MainPage",
+				Content = new ContentPage()
+			};
+			homeTab.Items.Add(homeContent);
+			tabBar.Items.Add(homeTab);
+
+			var shell = new TestShell(tabBar);
+			var firstPushed = new ContentPage();
+			var secondPushed = new ContentPage();
+			Routing.SetRoute(firstPushed, "Detail1");
+			Routing.SetRoute(secondPushed, "Detail2");
+
+			await shell.Navigation.PushAsync(firstPushed);
+			await shell.Navigation.PushAsync(secondPushed);
+
+			var expectedRoot = explicitRoutes ? "//tabs/home/MainPage" : "//MainPage";
+			var expectedDeep = $"{expectedRoot}/Detail1/Detail2";
+			Assert.Equal(expectedDeep, shell.CurrentState.Location.ToString());
+			Assert.Equal(3, shell.Navigation.NavigationStack.Count);
+
+			var navigatingEvents = new List<ShellNavigatingEventArgs>();
+			var navigatedEvents = new List<ShellNavigatedEventArgs>();
+			shell.Navigating += (_, args) => navigatingEvents.Add(args);
+			shell.Navigated += (_, args) => navigatedEvents.Add(args);
+
+			await shell.CurrentItem.SendTabReselectedAsync(shell.CurrentSection);
+
+			var navigating = Assert.Single(navigatingEvents);
+			Assert.Equal(ShellNavigationSource.ShellSectionChanged, navigating.Source);
+			Assert.Equal(expectedDeep, navigating.Current.Location.ToString());
+			Assert.Equal(expectedRoot, navigating.Target.Location.ToString());
+			Assert.True(navigating.CanCancel);
+
+			Assert.Single(shell.Navigation.NavigationStack);
+			Assert.Equal(expectedRoot, shell.CurrentState.Location.ToString());
+
+			var navigated = Assert.Single(navigatedEvents);
+			Assert.Equal(ShellNavigationSource.PopToRoot, navigated.Source);
+			Assert.Equal(expectedDeep, navigated.Previous.Location.ToString());
+			Assert.Equal(expectedRoot, navigated.Current.Location.ToString());
+		}
+
+		[Fact]
+		public async Task TabReselectionCanBeCancelledInOnNavigating()
+		{
+			var tabBar = new TabBar();
+			var homeTab = new Tab { Title = "Home" };
+			homeTab.Items.Add(new ShellContent
+			{
+				Route = "MainPage",
+				ContentTemplate = new DataTemplate(() => new ContentPage())
+			});
+			tabBar.Items.Add(homeTab);
+
+			var shell = new TestShell(tabBar);
+			var pushedPage = new ContentPage();
+			await shell.Navigation.PushAsync(pushedPage);
+
+			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+			var expectedDeep = shell.CurrentState.Location.ToString();
+			Assert.NotEqual("//MainPage", expectedDeep);
+
+			bool navigatedFired = false;
+			ShellNavigatingEventArgs capturedNavigating = null;
+			shell.Navigating += (_, args) =>
+			{
+				capturedNavigating = args;
+				if (args.Source == ShellNavigationSource.ShellSectionChanged)
+				{
+					args.Cancel();
+				}
+			};
+			shell.Navigated += (_, _) => navigatedFired = true;
+
+			await shell.CurrentItem.SendTabReselectedAsync(shell.CurrentSection);
+
+			Assert.NotNull(capturedNavigating);
+			Assert.Equal(expectedDeep, capturedNavigating.Current.Location.ToString());
+			Assert.Equal("//MainPage", capturedNavigating.Target.Location.ToString());
+			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+			Assert.Equal(expectedDeep, shell.CurrentState.Location.ToString());
+			Assert.False(navigatedFired);
+		}
+
+		[Fact]
+		public async Task TabReselectionAtRootRaisesNavigatingWithoutPopping()
+		{
+			var tabBar = new TabBar();
+			var homeTab = new Tab { Title = "Home" };
+			homeTab.Items.Add(new ShellContent
+			{
+				Route = "MainPage",
+				Content = new ContentPage()
+			});
+			tabBar.Items.Add(homeTab);
+
+			var shell = new TestShell(tabBar);
+			ShellNavigatingEventArgs capturedNavigating = null;
+			bool navigatedFired = false;
+
+			shell.Navigating += (_, args) => capturedNavigating = args;
+			shell.Navigated += (_, _) => navigatedFired = true;
+
+			await shell.CurrentItem.SendTabReselectedAsync(shell.CurrentSection);
+
+			Assert.NotNull(capturedNavigating);
+			Assert.Equal(ShellNavigationSource.ShellSectionChanged, capturedNavigating.Source);
+			Assert.Equal("//MainPage", capturedNavigating.Current.Location.ToString());
+			Assert.Equal("//MainPage", capturedNavigating.Target.Location.ToString());
+			Assert.False(navigatedFired);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task TabReselectionHonorsControllerVeto(bool isNative, bool vetoInTabBar)
+		{
+			var tab = new Tab();
+			tab.Items.Add(new ShellContent { Route = "VetoReselectionRoot", Content = new ContentPage() });
+			var tabBar = vetoInTabBar ? new VetoReselectionTabBar() : new TabBar();
+			tabBar.Items.Add(tab);
+			var shell = vetoInTabBar ? new TestShell(tabBar) : new VetoReselectionShell(tabBar);
+			var detail = new ContentPage();
+			await shell.Navigation.PushAsync(detail);
+
+			shell.Navigating += (_, _) => Assert.Fail("A controller veto must prevent the navigation proposal.");
+			if (isNative)
+				Assert.False(shell.CurrentItem.ProposeTabReselection(tab));
+			else
+				await shell.CurrentItem.SendTabReselectedAsync(tab);
+
+			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+			Assert.Same(detail, shell.Navigation.NavigationStack[1]);
+		}
+
+		[Fact]
+		public async Task NativeTabReselectionDoesNotRewriteReentrantPopProposal()
+		{
+			var tabBar = new VetoReselectionTabBar();
+			var section = MakeSimpleShellSection("reentrant", "root");
+			tabBar.Items.Add(section);
+			var shell = new TestShell(tabBar);
+			var firstPage = new ContentPage();
+			await shell.Navigation.PushAsync(firstPage);
+			var intermediateState = shell.CurrentState.Location;
+			await shell.Navigation.PushAsync(new ContentPage());
+
+			var proposals = new List<ShellNavigatingEventArgs>();
+			shell.Navigating += (_, args) => proposals.Add(args);
+			tabBar.BeforeVeto = () => shell.Controller.ProposeNavigation(ShellNavigationSource.Pop, tabBar,
+				section, section.CurrentItem, new Page[] { null, firstPage }, canCancel: true);
+
+			Assert.False(tabBar.ProposeTabReselection(section));
+			var proposal = Assert.Single(proposals);
+			Assert.Equal(ShellNavigationSource.Pop, proposal.Source);
+			Assert.Equal(intermediateState, proposal.Target.Location);
+			Assert.Equal(3, shell.Navigation.NavigationStack.Count);
+		}
+
+		sealed class VetoReselectionTabBar : TabBar, IShellItemController
+		{
+			public Action BeforeVeto { get; set; }
+
+			bool IShellItemController.ProposeSection(ShellSection shellSection, bool setValue)
+			{
+				Assert.Same(CurrentItem, shellSection);
+				Assert.False(setValue);
+				BeforeVeto?.Invoke();
+				return false;
+			}
+		}
+
+		sealed class VetoReselectionShell(ShellItem item) : TestShell(item), IShellController
+		{
+			bool IShellController.ProposeNavigation(ShellNavigationSource source, ShellItem shellItem,
+				ShellSection shellSection, ShellContent shellContent, IReadOnlyList<Page> stack, bool canCancel)
+			{
+				if (source != ShellNavigationSource.ShellSectionChanged)
+					return true;
+
+				Assert.Same(shellSection.Stack, stack);
+				Assert.True(canCancel);
+				return false;
+			}
+		}
+
+		[Fact]
+		public async Task TabReselectionOptOutPreservesStackAndSkipsNavigationEvents()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled";
+			var original = !AppContext.TryGetSwitch(switchName, out bool enabled) || enabled;
+			try
+			{
+				AppContext.SetSwitch(switchName, false);
+				var shell = new TestShell(CreateShellItem<TabBar>());
+				var detail = new ContentPage();
+				await shell.Navigation.PushAsync(detail);
+				shell.Navigating += (_, _) => Assert.Fail("Opted-out reselection must not raise Navigating.");
+				shell.Navigated += (_, _) => Assert.Fail("Opted-out reselection must not raise Navigated.");
+
+				await shell.CurrentItem.SendTabReselectedAsync(shell.CurrentSection);
+
+				Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+				Assert.Same(detail, shell.Navigation.NavigationStack[1]);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, original);
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DeferredTabReselectionWaitsForApproval(bool isNative, bool cancel)
+		{
+			const string rootRoute = "DeferredReselectionRoot";
+			const string firstRoute = "DeferredReselectionFirst";
+			const string secondRoute = "DeferredReselectionSecond";
+			Routing.RegisterRoute(firstRoute, typeof(ContentPage));
+			Routing.RegisterRoute(secondRoute, typeof(ContentPage));
+			var shell = new TestShell(new TabBar
+			{
+				Items = { new Tab { Items = { new ShellContent { Route = rootRoute, Content = new ContentPage() } } } }
+			});
+			await shell.GoToAsync($"{firstRoute}/{secondRoute}");
+			var deepState = $"//{rootRoute}/{firstRoute}/{secondRoute}";
+			var stack = shell.Navigation.NavigationStack.ToArray();
+			var proposals = new List<ShellNavigatingEventArgs>();
+			var notifications = new List<ShellNavigatedEventArgs>();
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, args) =>
+			{
+				proposals.Add(args);
+				deferral = args.GetDeferral();
+			};
+			shell.Navigated += (_, args) => notifications.Add(args);
+
+			if (isNative)
+				Assert.False(shell.CurrentItem.ProposeTabReselection(shell.CurrentSection));
+			else
+				await shell.CurrentItem.SendTabReselectedAsync(shell.CurrentSection);
+
+			var proposal = Assert.Single(proposals);
+			Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+			Assert.Equal(deepState, proposal.Current.Location.ToString());
+			Assert.Equal($"//{rootRoute}", proposal.Target.Location.ToString());
+			Assert.Equal(stack, shell.Navigation.NavigationStack);
+			Assert.Empty(notifications);
+
+			var deferredTask = proposal.DeferredTask;
+			Assert.NotNull(deferredTask);
+			if (cancel)
+				Assert.True(proposal.Cancel());
+			deferral.Complete();
+			Assert.Equal(!cancel, await deferredTask.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Single(proposals);
+
+			if (cancel)
+			{
+				Assert.Equal(stack, shell.Navigation.NavigationStack);
+				Assert.Equal(deepState, shell.CurrentState.Location.ToString());
+				Assert.Empty(notifications);
+			}
+			else
+			{
+				Assert.Same(stack[0], Assert.Single(shell.Navigation.NavigationStack));
+				Assert.Equal($"//{rootRoute}", shell.CurrentState.Location.ToString());
+				Assert.Equal(ShellNavigationSource.PopToRoot, Assert.Single(notifications).Source);
+			}
+		}
+
+		[Fact]
+		public async Task DeferredNativePopKeepsIntermediatePage()
+		{
+			const string rootRoute = "NativePopRoot";
+			const string firstRoute = "NativePopFirst";
+			const string secondRoute = "NativePopSecond";
+			Routing.RegisterRoute(firstRoute, typeof(ContentPage));
+			Routing.RegisterRoute(secondRoute, typeof(ContentPage));
+
+			var shell = new TestShell(new TabBar
+			{
+				Items = { new Tab { Items = { new ShellContent { Route = rootRoute, Content = new ContentPage() } } } }
+			});
+			await shell.GoToAsync($"{firstRoute}/{secondRoute}");
+			var firstPage = shell.Navigation.NavigationStack[1];
+			var secondPage = shell.Navigation.NavigationStack[2];
+
+			ShellNavigatingDeferral deferral = null;
+			ShellNavigatingEventArgs proposal = null;
+			var navigated = new TaskCompletionSource<ShellNavigatedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+			shell.Navigating += (_, args) =>
+			{
+				proposal = args;
+				deferral = args.GetDeferral();
+			};
+			shell.Navigated += (_, args) => navigated.TrySetResult(args);
+			var section = shell.CurrentSection;
+			var accepted = shell.Controller.ProposeNavigation(ShellNavigationSource.Pop, shell.CurrentItem,
+				section, section.CurrentItem, new Page[] { null, firstPage }, true);
+
+			Assert.False(accepted);
+			Assert.Equal($"//{rootRoute}/{firstRoute}", proposal.Target.Location.ToString());
+			Assert.Same(secondPage, shell.Navigation.NavigationStack[2]);
+			deferral.Complete();
+			Assert.Equal(ShellNavigationSource.Pop, (await navigated.Task.WaitAsync(TimeSpan.FromSeconds(5))).Source);
+			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
+			Assert.Equal($"//{rootRoute}/{firstRoute}", shell.CurrentState.Location.ToString());
+		}
+
 		ShellNavigatingEventArgs CreateShellNavigatedEventArgs() =>
 			new ShellNavigatingEventArgs("..", "../newstate", ShellNavigationSource.Push, true);
 	}
