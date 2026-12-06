@@ -43,23 +43,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await OnLoadedAsync(tabbedPage.Children[0]);
 				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IPlatformViewHandler)tabbedPage.Handler).ViewController);
-				var more = tabBar.MoreNavigationController;
-				tabBar.SelectedViewController = more;
-				await AssertEventually(() => more.TopViewController?.View is UITableView { Window: not null });
-				var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
-
-				var selectionDelegate = Assert.IsAssignableFrom<NSObject>(table.WeakDelegate);
-				using var row = NSIndexPath.FromRowSection(1, 0);
-				const string selectRow = "tableView:didSelectRowAtIndexPath:";
-				Assert.True(selectionDelegate.RespondsToSelector(new Selector(selectRow)));
-				// SAFETY: UIKit supplied the live delegate and table; the checked selector takes two objects and returns void.
-				unsafe
-				{
-					SelectNativeMoreRow(selectionDelegate.Handle, Selector.GetHandle(selectRow), table.Handle, row.Handle);
-				}
-				GC.KeepAlive(selectionDelegate);
-				GC.KeepAlive(table);
-				GC.KeepAlive(row);
+				await SelectNativeMoreRowAsync(tabBar, 1);
 
 				await AssertEventually(() => tabbedPage.CurrentPage == overflow);
 				Assert.Equal(1, navigatedTo);
@@ -78,6 +62,118 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(1, navigatedTo);
 				}
 			});
+		}
+
+		[Fact]
+		public async Task OverflowNavigationPagePreservesDetailThroughTabAndHandlerChanges()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var navigationPage = new NavigationPage(root) { Title = "Navigation" };
+			var tabbedPage = CreateBasicTabbedPage(pages: Enumerable.Range(1, 4)
+				.Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(navigationPage));
+			var first = tabbedPage.Children[0];
+			tabbedPage.CurrentPage = navigationPage;
+			var window = new Window(tabbedPage);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var oldHandler = (IPlatformViewHandler)tabbedPage.Handler;
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(oldHandler.ViewController);
+				var navigation = GetNavigationController();
+				Assert.Same(navigation, tabBar.ViewControllers[4]);
+
+				await navigationPage.PushAsync(detail, false).WaitAsync(TimeSpan.FromSeconds(10));
+				await OnLoadedAsync(detail);
+				tabbedPage.CurrentPage = first;
+				await OnLoadedAsync(first);
+				tabbedPage.Children.Add(new ContentPage { Title = "Tab 6" });
+				var firstWrapper = AssertWrapped(tabBar);
+				await SelectAndAssertDetail(tabBar, firstWrapper);
+
+				tabbedPage.CurrentPage = first;
+				await OnLoadedAsync(first);
+				tabbedPage.Children.Remove(navigationPage);
+				Assert.Empty(firstWrapper.ChildViewControllers);
+				Assert.DoesNotContain(firstWrapper, tabBar.ViewControllers);
+				tabbedPage.Children.Insert(4, navigationPage);
+				Assert.Same(first, tabbedPage.CurrentPage);
+				var secondWrapper = AssertWrapped(tabBar);
+				Assert.NotSame(firstWrapper, secondWrapper);
+				await SelectAndAssertDetail(tabBar, secondWrapper);
+
+				tabbedPage.CurrentPage = first;
+				await OnLoadedAsync(first);
+				window.Page = new ContentPage();
+				tabbedPage.Handler?.DisconnectHandler();
+				Assert.Null(tabbedPage.Handler);
+				Assert.Empty(secondWrapper.ChildViewControllers);
+
+				window.Page = tabbedPage;
+				await OnLoadedAsync(first);
+				Assert.NotSame(oldHandler, tabbedPage.Handler);
+				Assert.Same(first, tabbedPage.CurrentPage);
+				var reattachedTabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var reattachedWrapper = AssertWrapped(reattachedTabBar);
+				Assert.NotSame(secondWrapper, reattachedWrapper);
+				await SelectAndAssertDetail(reattachedTabBar, reattachedWrapper);
+			});
+
+			UINavigationController GetNavigationController() => Assert.IsAssignableFrom<UINavigationController>(
+				((IPlatformViewHandler)navigationPage.Handler).ViewController);
+
+			UIViewController AssertWrapped(UITabBarController tabBar)
+			{
+				var navigation = GetNavigationController();
+				var controllers = tabBar.ViewControllers;
+				Assert.Equal(6, controllers.Length);
+				var wrapper = controllers[4];
+				Assert.NotSame(navigation, wrapper);
+				Assert.Same(navigation, Assert.Single(wrapper.ChildViewControllers));
+				Assert.Same(wrapper, navigation.ParentViewController);
+				return wrapper;
+			}
+
+			async Task SelectAndAssertDetail(UITabBarController tabBar, UIViewController wrapper)
+			{
+				await SelectNativeMoreRowAsync(tabBar, 0);
+				await AssertEventually(() => tabbedPage.CurrentPage == navigationPage);
+				await OnLoadedAsync(detail);
+				Assert.Same(wrapper, tabBar.MoreNavigationController.TopViewController);
+				Assert.Same(detail, navigationPage.CurrentPage);
+				Assert.Collection(navigationPage.Navigation.NavigationStack,
+					page => Assert.Same(root, page),
+					page => Assert.Same(detail, page));
+			}
+		}
+
+		static async Task SelectNativeMoreRowAsync(UITabBarController tabBar, int index)
+		{
+			var more = tabBar.MoreNavigationController;
+			tabBar.SelectedViewController = more;
+			if (more.ViewControllers.Length > 1)
+				more.PopToRootViewController(false);
+			await AssertEventually(() => more.TopViewController?.View is UITableView { Window: not null });
+			var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+
+			var selectionDelegate = Assert.IsAssignableFrom<NSObject>(table.WeakDelegate);
+			using var row = NSIndexPath.FromRowSection(index, 0);
+			const string selectRow = "tableView:didSelectRowAtIndexPath:";
+			Assert.True(selectionDelegate.RespondsToSelector(new Selector(selectRow)));
+			// SAFETY: UIKit supplied the live delegate and table; the checked selector takes two objects and returns void.
+			unsafe
+			{
+				SelectNativeMoreRow(selectionDelegate.Handle, Selector.GetHandle(selectRow), table.Handle, row.Handle);
+			}
+			GC.KeepAlive(selectionDelegate);
+			GC.KeepAlive(table);
+			GC.KeepAlive(row);
 		}
 
 		/// <safety>
