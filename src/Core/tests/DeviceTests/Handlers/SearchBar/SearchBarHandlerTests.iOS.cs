@@ -412,7 +412,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
-						handler.DisconnectHandler();
+						((IElementHandler)handler).DisconnectHandler();
 					}
 				});
 			});
@@ -478,7 +478,7 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					platformView.TextSetOrChanged -= ReplaceSearchBar;
-					handler.DisconnectHandler();
+					((IElementHandler)handler).DisconnectHandler();
 				}
 
 				void ReplaceSearchBar(object? sender, UISearchBarTextChangedEventArgs args)
@@ -529,7 +529,7 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					platformView.OnEditingStarted -= ReplaceAndBlur;
-					handler.DisconnectHandler();
+					((IElementHandler)handler).DisconnectHandler();
 				}
 
 				void ReplaceAndBlur(object? sender, EventArgs e)
