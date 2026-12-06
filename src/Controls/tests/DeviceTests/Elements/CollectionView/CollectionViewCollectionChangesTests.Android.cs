@@ -1268,6 +1268,36 @@ namespace Microsoft.Maui.DeviceTests
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
 				(view, _) => view.ScrollTo(60, position: ScrollToPosition.Start, animate: false), reachesAppend: false, expectedFirst: 60);
 
+		[Theory]
+		[InlineData(100, true)]
+		[InlineData(101, false)]
+		public Task AnimatedIndexScrollWaitsOnlyForValidQueuedAppend(int index, bool expectedToWait)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var manager = new ReentrantLayoutManager(recycler.Context, () => items[99] = "replacement");
+				recycler.SetLayoutManager(manager);
+				Layout(recycler);
+				Assert.True(manager.Invoked);
+				items.Add("appended");
+				Assert.Equal(100, adapter.ItemCount);
+
+				view.ScrollTo(index, position: ScrollToPosition.Start, animate: true);
+				Assert.Equal(expectedToWait ? RecyclerView.NoPosition : index, manager.LastSmoothScrollTarget);
+
+				await DispatchBarrier(view);
+				Assert.Equal(101, adapter.ItemCount);
+				Layout(recycler);
+				Assert.Equal(index, manager.LastSmoothScrollTarget);
+			});
+		}
+
 		[Fact]
 		public Task BackgroundAppendAdjustmentWinsOverEarlierScrollToExistingIndex()
 		{
@@ -1634,10 +1664,17 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			Action _duringLayout;
 			public bool Invoked { get; private set; }
+			public int LastSmoothScrollTarget { get; private set; } = RecyclerView.NoPosition;
 
 			public ReentrantLayoutManager(Context context, Action duringLayout) : base(context)
 			{
 				_duringLayout = duringLayout;
+			}
+
+			public override void StartSmoothScroll(RecyclerView.SmoothScroller smoothScroller)
+			{
+				LastSmoothScrollTarget = smoothScroller.TargetPosition;
+				base.StartSmoothScroll(smoothScroller);
 			}
 
 			public override void OnLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state)

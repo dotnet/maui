@@ -674,7 +674,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (args.Mode == ScrollToMode.Element)
 				return position < 0;
 
-			return args.Index >= 0 && (position < 0 || !args.IsAnimated);
+			// Preserve the native animated fallback when the requested index is out of range.
+			return args.Index >= 0 && (position < 0 || !args.IsAnimated ||
+				(adapter.ItemsSource is UngroupedItemsSource && ItemsView.ItemsSource is { } items && HasItemAt(items, args.Index)));
 		}
 
 		// The animated scroll to an item that a ScrollTo starts once the view is laid out.
