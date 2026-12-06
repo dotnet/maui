@@ -321,6 +321,25 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("{= (await GetUserDataAsync(ct)) is { } ? 'ready' : 'empty'}")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)) is { } ? 'ready' : 'empty'}")]
+	public void ExplicitAsyncGetterAcceptsEmptyPropertyPattern(string expression)
+	{
+		var (page, _, _) = Compile(expression);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Theory]
+	[InlineData("{= (await GetUserDataAsync(ct)) is { Name: 'ready' }}")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)) is { Name: 'ready' }}")]
+	public void ExplicitAsyncGetterRejectsUnobservablePropertyPattern(string expression)
+	{
+		var (result, _) = RunGenerator(PageXaml(expression), ModelCode);
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error
+			&& diagnostic.GetMessage().Contains("cannot observe members read by a property pattern", StringComparison.Ordinal));
+	}
+
+	[Theory]
 	[InlineData("{Binding Path=(await GetPendingUserDataAsync(ct)).Name, FallbackValue=pending}")]
 	[InlineData("{= (await GetPendingUserDataAsync(ct)).Name}")]
 	public async Task PendingAwaitTracksResultPropertiesAndCancelsSupersededEvaluation(string expression)

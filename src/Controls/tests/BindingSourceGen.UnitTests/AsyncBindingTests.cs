@@ -27,6 +27,29 @@ public class AsyncBindingTests
 		Assert.Equal("BSG0015", Assert.Single(result.SourceGeneratorDiagnostics).Id);
 	}
 
+	[Fact]
+	public void ExplicitAsyncGetterAcceptsEmptyPropertyPattern()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public Task<VM> ReadAsync() => Task.FromResult(this);
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => (await vm.ReadAsync()) is { } ? "ready" : "empty");
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
 	[Theory]
 	[InlineData("static user => user.Name", "ready")]
 	[InlineData("static delegate (User user) { return user.Name; }", "ready")]
