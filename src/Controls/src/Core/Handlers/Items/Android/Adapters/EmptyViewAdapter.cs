@@ -407,11 +407,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			parent.Post(() =>
 			{
 				_emptyViewLayoutPending = false;
-				if (parent.GetAdapter() == this && !IsVerticalItemsLayout())
-				{
-					parent.FindViewHolderForAdapterPosition(IsHeader(0) ? 1 : 0)?.ItemView.RequestLayout();
-				}
+				InvalidateHorizontalEmptyView(parent);
 			});
+		}
+
+		internal void InvalidateHorizontalEmptyView(RecyclerView parent)
+		{
+			if (parent.GetAdapter() == this && !IsVerticalItemsLayout())
+			{
+				parent.FindViewHolderForAdapterPosition(IsHeader(0) ? 1 : 0)?.ItemView.RequestLayout();
+			}
 		}
 
 		double MeasureHeight(object item, DataTemplate template)
