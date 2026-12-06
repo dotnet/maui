@@ -818,7 +818,7 @@ namespace Microsoft.Maui.Platform
 			/// <remarks>
 			/// The items of sub menus count too: looking an item up by id searches them as well.
 			/// </remarks>
-			public void AvoidIdsOf(AMenu menu)
+			public void AvoidIdsOf(AMenu menu, Action<AMenuItem>? onExistingItem = null)
 			{
 				var count = menu.Size();
 				if (count == 0)
@@ -834,9 +834,10 @@ namespace Microsoft.Maui.Platform
 
 					_usedItemIds.Add(item.ItemId);
 					_usedGroupIds.Add(item.GroupId);
+					onExistingItem?.Invoke(item);
 
 					if (item.HasSubMenu && item.SubMenu is AMenu subMenu)
-						AvoidIdsOf(subMenu);
+						AvoidIdsOf(subMenu, onExistingItem);
 				}
 			}
 

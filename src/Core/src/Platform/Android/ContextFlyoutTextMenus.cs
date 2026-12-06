@@ -93,6 +93,8 @@ namespace Microsoft.Maui.Platform
 
 			Dictionary<int, (int GroupId, HashSet<int>? EarlierGroups, WeakReference<IMenuElement> Element)>? _items;
 			ConditionalWeakTable<AMenuItem, WeakReference<IMenuElement>>? _issuedItems;
+			Dictionary<(int ItemId, int GroupId), WeakReference<IMenuElement>>? _issuedIds;
+			List<AMenuItem>? _appItemsWithIssuedIds;
 
 			// The items this callback added to the toolbar itself (sub menus go with their item). They're removed by
 			// identity: the app's callback may have replaced them with items that reuse their ids.
@@ -135,29 +137,51 @@ namespace Microsoft.Maui.Platform
 				// A retained native item can only activate its original, still-present element.
 				if (item is not null && _issuedItems?.TryGetValue(item, out var obsolete) == true)
 				{
-					if (_items is not null && obsolete.TryGetTarget(out var original) && original.IsEnabled)
+					ClickIfCurrent(mode, obsolete);
+					return true;
+				}
+
+				if (item is not null && _issuedIds?.TryGetValue((item.ItemId, item.GroupId), out var queued) == true)
+				{
+					// An app may have claimed the IDs, but only its actual menu item is known to be current.
+					if (_appItemsWithIssuedIds is not null)
 					{
-						foreach (var current in _items.Values)
+						foreach (var appItem in _appItemsWithIssuedIds)
 						{
-							if (current.Element.TryGetTarget(out var element) && ReferenceEquals(element, original))
-							{
-								original.Clicked();
-								mode?.Finish();
-								break;
-							}
+							if (appItem.Equals(item))
+								return _inner?.OnActionItemClicked(mode, item) ?? false;
 						}
 					}
 
+					ClickIfCurrent(mode, queued);
 					return true;
 				}
 
 				return _inner?.OnActionItemClicked(mode, item) ?? false;
 			}
 
+			void ClickIfCurrent(ActionMode? mode, WeakReference<IMenuElement> issued)
+			{
+				if (_items is null || !issued.TryGetTarget(out var original) || !original.IsEnabled)
+					return;
+
+				foreach (var current in _items.Values)
+				{
+					if (current.Element.TryGetTarget(out var element) && ReferenceEquals(element, original))
+					{
+						original.Clicked();
+						mode?.Finish();
+						break;
+					}
+				}
+			}
+
 			public void OnDestroyActionMode(ActionMode? mode)
 			{
 				_items = null;
 				_issuedItems = null;
+				_issuedIds = null;
+				_appItemsWithIssuedIds = null;
 				_rootItems = null;
 				_inner?.OnDestroyActionMode(mode);
 			}
@@ -219,6 +243,7 @@ namespace Microsoft.Maui.Platform
 
 					items[itemId] = (groupId, earlierGroups, target);
 					(_issuedItems ??= new()).Add(menuItem, target);
+					(_issuedIds ??= new())[(itemId, groupId)] = target;
 				})
 				{
 					FirstGroupId = FirstGroupId,
@@ -228,13 +253,20 @@ namespace Microsoft.Maui.Platform
 				};
 
 				// The text's and the app's items are already there: the flyout items get ids they don't use
-				writer.AvoidIdsOf(menu);
+				_appItemsWithIssuedIds = null;
+				writer.AvoidIdsOf(menu, _issuedIds is not null ? TrackAppItemWithIssuedIds : null);
 				writer.Write(menu, flyouts);
 				s_nextItemId = writer.NextItemId;
 
 				_items = items;
 				_rootItems = writer.RootItems;
 				return changed || items.Count > 0;
+			}
+
+			void TrackAppItemWithIssuedIds(AMenuItem item)
+			{
+				if (_issuedIds?.ContainsKey((item.ItemId, item.GroupId)) == true)
+					(_appItemsWithIssuedIds ??= new()).Add(item);
 			}
 
 		}

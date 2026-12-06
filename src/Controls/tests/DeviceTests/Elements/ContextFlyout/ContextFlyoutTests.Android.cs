@@ -635,6 +635,9 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(callback.OnCreateActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
 				var earlierCopy = FindItem(menu, "Copy");
+				using var queuedToolbar = new global::AndroidX.AppCompat.Widget.PopupMenu(editText.Context!, editText);
+				var queuedCopy = queuedToolbar.Menu.Add(earlierCopy.GroupId, earlierCopy.ItemId, 0, "Copy")!;
+				Assert.NotSame(earlierCopy, queuedCopy);
 
 				// An app can replace its menu and claim the IDs the writer would reuse for Copy.
 				menu.Clear();
@@ -647,21 +650,24 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotEqual(appItem.GroupId, currentCopy.GroupId);
 				Assert.True(callback.OnActionItemClicked(null, earlierCopy));
 				Assert.Equal(1, copyClicks);
+				Assert.True(callback.OnActionItemClicked(null, queuedCopy));
+				Assert.Equal(2, copyClicks);
+				Assert.Equal(0, appCallback.Clicks);
 
 				// Disabled items do nothing, also when they were disabled after the toolbar was built
 				Assert.True(callback.OnActionItemClicked(null, FindItem(menu, "Disabled")));
 				Assert.Equal(0, disabledClicks);
 				copy.IsEnabled = false;
 				Assert.True(callback.OnActionItemClicked(null, earlierCopy));
-				Assert.Equal(1, copyClicks);
+				Assert.Equal(2, copyClicks);
 				copy.IsEnabled = true;
 
 				// Both the app item and the newly built flyout item still dispatch to their owners.
 				Assert.True(callback.OnActionItemClicked(null, appItem));
 				Assert.Equal(1, appCallback.Clicks);
-				Assert.Equal(1, copyClicks);
-				Assert.True(callback.OnActionItemClicked(null, currentCopy));
 				Assert.Equal(2, copyClicks);
+				Assert.True(callback.OnActionItemClicked(null, currentCopy));
+				Assert.Equal(3, copyClicks);
 
 				callback.OnDestroyActionMode(null);
 				Assert.True(appCallback.Destroyed);
@@ -686,12 +692,16 @@ namespace Microsoft.Maui.DeviceTests
 				FlyoutBase.SetContextFlyout(entry, changingFlyout);
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				var obsoleteItem = FindItem(menu, "A");
+				var queuedItem = queuedToolbar.Menu.Add(obsoleteItem.GroupId, obsoleteItem.ItemId, 0, "A")!;
+				Assert.NotSame(obsoleteItem, queuedItem);
 
 				changingFlyout.Remove(a);
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "B", "Parent" }, GetTitles(menu));
 				Assert.True(callback.OnActionItemClicked(null, obsoleteItem));
+				Assert.Equal(1, appCallback.Clicks);
+				Assert.True(callback.OnActionItemClicked(null, queuedItem));
 				Assert.Equal(0, aClicks);
 				Assert.Equal(0, bClicks);
 				Assert.Equal(1, appCallback.Clicks);
