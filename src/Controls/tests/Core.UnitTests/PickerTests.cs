@@ -1752,6 +1752,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
 
+		[Fact]
+		public void IncomingIndexSetterRunsBeforeSelectionObserversAndLaterBindings()
+		{
+			var items = new[] { "A", "B" };
+			var previous = new IndexCaptionContext(items, 0, "First");
+			var next = new IndexCaptionContext(items, 1, "Second");
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(IndexCaptionContext.Index), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(IndexCaptionContext.Caption));
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(IndexCaptionContext.Items));
+			picker.BindingContext = previous;
+			string captionAtSelection = null;
+			picker.SelectedIndexChanged += (_, _) => captionAtSelection = next.Caption;
+
+			picker.BindingContext = next;
+
+			Assert.Equal("Selected 1", captionAtSelection);
+			Assert.Equal("Selected 1", picker.Title);
+		}
+
+		sealed class IndexCaptionContext(string[] items, int index, string caption)
+		{
+			public string[] Items { get; } = items;
+			public string Caption { get; private set; } = caption;
+
+			public int Index
+			{
+				get => index;
+				set
+				{
+					index = value;
+					Caption = $"Selected {value}";
+				}
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -1832,7 +1868,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(-1, picker.SelectedIndex);
 			Assert.Null(picker.SelectedItem);
 			Assert.Equal(-1, next.SelectedIndex);
-			Assert.Equal(1, next.IndexWrites);
+			// A changed incoming index is written in binding order, before the later removal corrects it.
+			Assert.Equal(replaceItems ? 2 : 1, next.IndexWrites);
 			Assert.Equal(replaceItems ? 0 : 1, previous.SelectedIndex);
 		}
 
@@ -2672,7 +2709,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("D", picker.SelectedItem);
 			Assert.Equal(-1, previous.SelectedIndex);
 			Assert.Equal(0, next.SelectedIndex);
-			Assert.Equal(1, next.IndexWrites);
+			// An index applied before the list replacement writes the request, then the final clamp.
+			Assert.Equal(bindSelectionFirst ? 2 : 1, next.IndexWrites);
 		}
 
 		[Theory]

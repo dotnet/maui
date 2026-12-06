@@ -289,7 +289,7 @@ namespace Microsoft.Maui.Controls
 		bool _indexRequestedAfterItemChange;
 		bool _manualIndexAfterBindingRequest;
 		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
-			bool WasPending, bool AppliedImmediately, BindingBase DeferredWriteBinding)? _indexRequest;
+			bool WasPending, bool AppliedImmediately)? _indexRequest;
 
 		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
@@ -394,19 +394,8 @@ namespace Microsoft.Maui.Controls
 				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || CanApplyInputOnlySelectionInOrder) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
-			var requestedPrivateAttributes = privateAttributes;
-			BindingBase deferredWriteBinding = null;
-			// The context-relative list may still change. Only the final replay may write a coerced index back.
-			if (applyImmediately && indexMode == BindingMode.TwoWay && !explicitItemsSource &&
-				(privateAttributes & (SetValuePrivateFlags.SkipSourceUpdate | SetValuePrivateFlags.Silent)) == 0)
-			{
-				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
-				if ((SelectedIndex != index || (attributes & SetValueFlags.RaiseOnEqual) != 0) &&
-					!IsIndexBindingOverridden(context, specificity))
-					deferredWriteBinding = context.Bindings.GetValue();
-			}
-			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
-				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
+			_indexRequest = (index, attributes, privateAttributes, specificity,
+				itemCount == 0 && index >= 0, applyImmediately);
 			_itemSelectedAfterIndexRequest = false;
 			_manualIndexAfterBindingRequest = false;
 			_itemsResetAfterIndexRequest = false;
@@ -919,12 +908,6 @@ namespace Microsoft.Maui.Controls
 						SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
 							indexRequest.PrivateAttributes, indexRequest.Specificity);
 					}
-
-					if (!keepPendingIndex && indexRequest.DeferredWriteBinding is { } binding &&
-						previousIndex == indexRequest.Index && SelectedIndex == previousIndex &&
-						(!itemsChanged || (indexRequest.Attributes & SetValueFlags.RaiseOnEqual) == 0) &&
-						GetContext(SelectedIndexProperty)?.Bindings.GetValue() == binding)
-						ApplyBindingFromTarget(binding);
 				}
 				finally
 				{
