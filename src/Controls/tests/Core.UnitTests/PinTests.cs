@@ -190,6 +190,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, notifications);
 		}
 
+		[Fact]
+		public void ActiveImageCellWithNullContextPreventsPinAdoption()
+		{
+			var source = new FontImageSource { Glyph = "X" };
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinItem.Color));
+			var cell = new ImageCell { ImageSource = source };
+			var originalColor = source.Color;
+
+			Assert.Null(cell.BindingContext);
+			Assert.Null(source.BindingContext);
+			Assert.Null(source.Parent);
+
+			var pin = new Pin { BindingContext = new PinItem(), ImageSource = source };
+
+			Assert.Same(source, pin.ImageSource);
+			Assert.Null(source.Parent);
+			Assert.Null(source.BindingContext);
+			Assert.Equal(originalColor, source.Color);
+			Assert.Same(source, cell.ImageSource);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
