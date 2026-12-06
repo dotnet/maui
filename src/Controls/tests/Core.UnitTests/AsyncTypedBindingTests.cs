@@ -749,6 +749,36 @@ public class AsyncTypedBindingTests : IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void SourceRefreshQueuedBehindTargetEditDoesNotStartAnotherSetter(bool typed)
+	{
+		var completion = new TaskCompletionSource();
+		var writes = new List<string>();
+		var model = new Model { Name = "initial" };
+		BindableProperty property = typed ? TypedValueProperty : ValueProperty;
+		var binding = new TypedBinding<Model, string>(source => (source.Name, true), 1,
+			static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name)),
+			(_, value, _) => { writes.Add(value); return completion.Task; });
+		var target = new MockBindable { BindingContext = model };
+		target.SetBinding(property, binding);
+		target.PropertyChanged += (_, args) =>
+		{
+			if (args.PropertyName == property.PropertyName && Equals(target.GetValue(property), "edited"))
+			{
+				model.Name = "source";
+				model.Raise(nameof(Model.Name));
+				_dispatcher.Drain();
+			}
+		};
+		target.SetValue(property, "edited");
+		Assert.Equal("source", target.GetValue(property));
+		Assert.Equal("edited", Assert.Single(writes));
+		target.RemoveBinding(property);
+		completion.SetResult();
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void ThrowingCallbackDuringSuppressedBindingDeliveryDoesNotLeaveTypedPropertyStuck(bool beforeStore)
 	{
 		var model = new Model { Name = "initial" };
