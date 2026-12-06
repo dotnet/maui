@@ -48,5 +48,46 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(UIMenuElementAttributes.Disabled, disabled.Attributes);
 					});
 			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ImageButtonTouchCancelReleasesWithoutActivating(bool hasMenu) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var pressed = 0;
+				var released = 0;
+				var clicked = 0;
+				var executed = 0;
+				var button = new ImageButton { Command = new Command(() => executed++) };
+				button.Pressed += (_, _) => pressed++;
+				button.Released += (_, _) => released++;
+				button.Clicked += (_, _) => clicked++;
+				if (hasMenu)
+					FlyoutBase.SetMenu(button, new MenuFlyout { new MenuFlyoutItem { Text = "Open" } });
+
+				var handler = CreateHandler<ImageButtonHandler>(button);
+				var native = handler.PlatformView;
+				native.SendActionForControlEvents(UIControlEvent.TouchDown);
+				Assert.Equal(1, pressed);
+				Assert.True(button.IsPressed);
+
+				native.SendActionForControlEvents(UIControlEvent.TouchCancel);
+				Assert.Equal(1, released);
+				Assert.False(button.IsPressed);
+				Assert.Equal(0, clicked);
+				Assert.Equal(0, executed);
+
+				handler.DisconnectHandler();
+				native.SendActionForControlEvents(UIControlEvent.TouchDown);
+				Assert.Equal(1, pressed);
+				Assert.False(button.IsPressed);
+
+				button.SetIsPressed(true);
+				native.SendActionForControlEvents(UIControlEvent.TouchCancel);
+				Assert.Equal(1, released);
+				Assert.True(button.IsPressed);
+				button.SetIsPressed(false);
+			});
 	}
 }
