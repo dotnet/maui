@@ -140,6 +140,45 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+
+		[Fact]
+		public async Task BoundItemsRemovalUpdatesAttachedSelectionBeforeCollectionObservers()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items", source: new { Items = items }));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(CollectionSelectionContext.Choice), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(CollectionSelectionContext.Caption));
+			var previous = new CollectionSelectionContext("First");
+			picker.BindingContext = previous;
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var observed = new List<(string, int, object)>();
+					picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+					items.CollectionChanged += (_, _) => observed.Add(("Items", picker.SelectedIndex, picker.SelectedItem));
+					picker.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName == nameof(Picker.Title))
+							items.RemoveAt(0);
+					};
+
+					picker.BindingContext = new CollectionSelectionContext("Second");
+
+					Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+					Assert.Equal("B", handler.PlatformView.Text);
+					Assert.Equal("B", previous.Choice);
+				});
+			});
+		}
+
+		sealed class CollectionSelectionContext(string caption)
+		{
+			public string Caption { get; } = caption;
+			public string Choice { get; set; } = "B";
+		}
 #endif
 
 		sealed class PickerOption(string text)

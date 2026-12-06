@@ -318,7 +318,7 @@ namespace Microsoft.Maui.Controls
 			  (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem)));
 
 		bool CanReconcileWithReattachedItem =>
-			Handler is null && !_hasPendingSelectedIndex &&
+			(Handler is null || HandlerReadsManagedPickerItems) && !_hasPendingSelectedIndex &&
 			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
 			SelectedItem is { } selectedItem && GetIndexOfItem(selectedItem) >= 0;
