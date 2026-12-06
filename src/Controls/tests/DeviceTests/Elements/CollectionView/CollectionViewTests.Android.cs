@@ -397,16 +397,75 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.Header = header;
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
 
-				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Vertical, 24);
-				await AssertEventually(() =>
-					recyclerView.GetLayoutManager() is LinearLayoutManager manager &&
-					manager.Orientation == LinearLayoutManager.Vertical &&
-					recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0);
+				header.HeightRequest = 40;
+				footer.HeightRequest = 48;
+				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Vertical, 0);
+				await AssertVerticalEmptyViewLayout(recyclerView);
 
 				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 24);
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
 			});
 		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task VerticalEmptyViewFitsBetweenBoundHeaderAndFooter(bool gridLayout, bool useSelector)
+		{
+			SetupBuilder();
+
+			var template = new DataTemplate(() =>
+			{
+				var view = new Grid();
+				view.SetBinding(VisualElement.HeightRequestProperty, ".");
+				return view;
+			});
+			DataTemplate sideTemplate = useSelector ? new EmptyViewSideTemplateSelector(template) : template;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Vertical, 0),
+				Header = 40d,
+				Footer = 48d,
+				HeaderTemplate = sideTemplate,
+				FooterTemplate = sideTemplate,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView,
+				handler => AssertVerticalEmptyViewLayout(handler.PlatformView));
+		}
+
+		sealed class EmptyViewSideTemplateSelector(DataTemplate template) : DataTemplateSelector
+		{
+			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => template;
+		}
+
+		static Task AssertVerticalEmptyViewLayout(RecyclerView recyclerView) =>
+			AssertEventually(() =>
+			{
+				if (recyclerView.GetLayoutManager() is not LinearLayoutManager { Orientation: LinearLayoutManager.Vertical })
+					return false;
+
+				var header = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+				var empty = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+				var footer = recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView;
+				if (header is null || empty is null || footer is null)
+					return false;
+
+				return Math.Abs(header.Height - (int)recyclerView.Context.ToPixels(40)) <= 2 &&
+					Math.Abs(footer.Height - (int)recyclerView.Context.ToPixels(48)) <= 2 &&
+					header.Top == recyclerView.PaddingTop &&
+					empty.Top == header.Bottom && empty.Height > 0 &&
+					footer.Top == empty.Bottom &&
+					Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2 &&
+					!recyclerView.CanScrollVertically(-1) && !recyclerView.CanScrollVertically(1);
+			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the vertical viewport.");
 
 		[Theory]
 		[InlineData(false)]
