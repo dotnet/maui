@@ -387,7 +387,7 @@ namespace Microsoft.Maui.Controls
 			set => SetParent(value);
 		}
 
-		internal void SetParent(Element value, bool preserveInheritedBindingContext = false)
+		void SetParent(Element value)
 		{
 			Element realParent = TryGetRealParent(false);
 
@@ -425,7 +425,7 @@ namespace Microsoft.Maui.Controls
 			{
 				value.SetChildInheritedBindingContext(this, context);
 			}
-			else if (!preserveInheritedBindingContext)
+			else
 			{
 				SetInheritedBindingContext(this, null);
 			}

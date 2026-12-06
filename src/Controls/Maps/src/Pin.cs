@@ -41,7 +41,7 @@ namespace Microsoft.Maui.Controls.Maps
 		protected override void OnBindingContextChanged()
 		{
 			if (ImageSource is { } source &&
-				ReferenceEquals(source.Parent, this) &&
+				ReferenceEquals(source.BindingContextOwner, this) &&
 				!HasExternalImageSourceBindingContext(source))
 			{
 				_lastImageSourceBindingContext = BindingContext;
@@ -125,9 +125,13 @@ namespace Microsoft.Maui.Controls.Maps
 
 			oldSource.SourceChanged -= OnImageSourceSourceChanged;
 
-			if (ReferenceEquals(oldSource.Parent, this))
+			if (ReferenceEquals(oldSource.BindingContextOwner, this))
 			{
-				oldSource.SetParent(null, preserveInheritedBindingContext: HasExternalImageSourceBindingContext(oldSource));
+				oldSource.BindingContextOwner = null;
+				if (!HasExternalImageSourceBindingContext(oldSource))
+				{
+					SetInheritedBindingContext(oldSource, null);
+				}
 			}
 
 			_lastImageSourceBindingContext = null;
@@ -144,20 +148,20 @@ namespace Microsoft.Maui.Controls.Maps
 
 			newSource.SourceChanged += OnImageSourceSourceChanged;
 
-			// Some consumers (such as ImageCell) supply a binding context without setting Parent.
-			if (newSource.Parent is null && newSource.BindingContext is null && !newSource.HasBindingContextConsumer)
+			// Inherit the context without changing which resources the image source can see.
+			if (newSource.Parent is null &&
+				newSource.BindingContextOwner is null &&
+				newSource.BindingContext is null &&
+				!newSource.HasBindingContextConsumer)
 			{
-				_lastImageSourceBindingContext = BindingContext;
-				newSource.Parent = this;
-			}
-			else if (ReferenceEquals(newSource.Parent, this) && !newSource.HasBindingContextConsumer)
-			{
+				newSource.BindingContextOwner = this;
 				_lastImageSourceBindingContext = BindingContext;
 				SetInheritedBindingContext(newSource, BindingContext);
 			}
 		}
 
 		bool HasExternalImageSourceBindingContext(ImageSource source) =>
+			source.Parent is not null ||
 			source.HasBindingContextConsumer ||
 			!ReferenceEquals(source.GetInheritedBindingContext(), _lastImageSourceBindingContext);
 

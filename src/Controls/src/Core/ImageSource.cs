@@ -26,6 +26,14 @@ namespace Microsoft.Maui.Controls
 
 		internal bool HasBindingContextConsumer => _weakEventManager.HasSubscriber<IBindingContextConsumer>(nameof(SourceChanged));
 
+		WeakReference<Element> _bindingContextOwner;
+
+		internal Element BindingContextOwner
+		{
+			get => _bindingContextOwner is not null && _bindingContextOwner.TryGetTarget(out var owner) ? owner : null;
+			set => _bindingContextOwner = value is null ? null : new WeakReference<Element>(value);
+		}
+
 		protected ImageSource()
 		{
 			_mergedStyle = new MergedStyle(GetType(), this);
