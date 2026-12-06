@@ -9,6 +9,72 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class ShellParameterPassingTests : ShellTestBase
 	{
 		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(true, false)]
+		public async Task RetainedMoreTabQueryPreviewStopsAfterStackMutation(bool previewUsesCopy, bool replaceStack)
+		{
+			const string firstRoute = "query-preview-first";
+			const string secondRoute = "query-preview-second";
+			Routing.RegisterRoute(firstRoute, typeof(QueryPreviewPage));
+			Routing.RegisterRoute(secondRoute, typeof(QueryPreviewPage));
+			var shell = new Shell();
+			var tabs = new TabBar { Route = "tabs" };
+			var destination = MakeSimpleShellSection("destination", "root");
+			tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+			tabs.Items.Add(destination);
+			shell.Items.Add(tabs);
+			Assert.NotSame(destination, tabs.CurrentItem);
+
+			if (previewUsesCopy)
+				await destination.Navigation.PushAsync(new ContentPage(), false);
+
+			var first = new QueryPreviewPage();
+			var second = new QueryPreviewPage();
+			Routing.SetRoute(first, firstRoute);
+			Routing.SetRoute(second, secondRoute);
+			await destination.Navigation.PushAsync(first, false);
+			await destination.Navigation.PushAsync(second, false);
+
+			var replacement = new QueryPreviewPage();
+			Routing.SetRoute(replacement, secondRoute);
+			Task mutation = null;
+			first.OnQuery = () =>
+			{
+				if (replaceStack)
+				{
+					mutation = destination.Navigation.PopToRootAsync(false);
+				}
+				else
+				{
+					destination.Navigation.RemovePage(second);
+					mutation = destination.Navigation.PushAsync(replacement, false);
+				}
+			};
+			bool secondQueried = false;
+			second.OnQuery = () => secondQueried = true;
+			var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{firstRoute}/{secondRoute}"));
+			var query = new ShellRouteParameters { [$"{firstRoute}.id"] = "first", ["id"] = "second" };
+
+			destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+
+			Assert.NotNull(mutation);
+			await mutation;
+			if (replaceStack)
+				Assert.Single(destination.Stack);
+			else
+				Assert.Same(replacement, destination.Stack[^1]);
+			Assert.False(secondQueried);
+		}
+
+		public class QueryPreviewPage : ContentPage, IQueryAttributable
+		{
+			public Action OnQuery { get; set; }
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query) => OnQuery?.Invoke();
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task ReNavigatingToCurrentLocationPassesParameters(bool useDataTemplates)

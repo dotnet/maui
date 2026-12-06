@@ -563,7 +563,9 @@ namespace Microsoft.Maui.Controls
 		{
 			var routes = request.Request.GlobalRoutes;
 			var resolved = request.Request.ResolvedGlobalRoutes;
-			var stack = _navStack;
+			var sourceStack = _navStack;
+			var stack = sourceStack;
+			Page[] snapshot = null;
 			(Page Page, bool Created)[] prepared = null;
 			for (int i = 0; i < routes.Count && i + 1 < stack.Count; i++)
 			{
@@ -589,9 +591,10 @@ namespace Microsoft.Maui.Controls
 					if (isLast || !ContainsRetainedRoute(i + 1, navIndex))
 						break;
 
+					snapshot ??= sourceStack.ToArray();
 					page = GetOrCreateFromRoute(routes[i], resolved?.Count > i ? resolved[i] : null, queryData, services, false, false);
 					(prepared ??= new (Page, bool)[routes.Count])[i] = (page, true);
-					if (IsModal(page))
+					if (IsModal(page) || SourceStackChanged())
 						break;
 
 					stack.Insert(navIndex, page);
@@ -600,10 +603,18 @@ namespace Microsoft.Maui.Controls
 
 				if (resolved?.Count > i && Routing.IsTemplateRoute(routes[i]))
 					Routing.SetResolvedRoute(page, resolved[i]);
+				if (!isLast && navIndex + 1 < stack.Count)
+					snapshot ??= sourceStack.ToArray();
 				ShellNavigationManager.ApplyQueryAttributes(page, queryData, isLast, false);
 				(prepared ??= new (Page, bool)[routes.Count])[i] = (page, false);
+				if (snapshot != null && SourceStackChanged())
+					break;
 			}
 			return prepared;
+
+			bool SourceStackChanged() =>
+				!ReferenceEquals(sourceStack, _navStack) ||
+				!sourceStack.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance);
 
 			bool ContainsRetainedRoute(int firstRoute, int startIndex)
 			{
