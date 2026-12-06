@@ -220,8 +220,10 @@ namespace Microsoft.Maui.Controls
 				var stack = modalStack.Count == 0
 					? nextActiveSection.Stack
 					: BuildFlattenedNavigationStack(nextActiveSection.Stack, modalStack);
-				// Reusing the entire stack needs no native push. Apply queries before notifying selection.
-				if (StackMatchesGlobalRoutes(stack, navigationRequest.Request.GlobalRoutes))
+				var routes = navigationRequest.Request.GlobalRoutes;
+				// Reusing the stack or extending a retained first modal needs no native More push.
+				if (StackMatchesGlobalRoutes(stack, routes) ||
+					(nextActiveSection.Stack.Count == 1 && modalStack.Count > 0 && Routing.GetRoute(modalStack[0]) == routes[0]))
 				{
 					deferGlobalRouteUntilMoreTabIsSelected = false;
 				}
@@ -249,6 +251,11 @@ namespace Microsoft.Maui.Controls
 			{
 				using var deferAppearance = deferGlobalRouteUntilMoreTabIsSelected
 					? nextActiveSection.DeferMoreTabPageAppearance()
+					: null;
+
+				var preparedPages = deferGlobalRouteUntilMoreTabIsSelected && !isRelativePopping &&
+					navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt
+					? nextActiveSection.ApplyRetainedMoreTabRouteQueries(navigationRequest, parameters)
 					: null;
 
 				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
@@ -338,7 +345,7 @@ namespace Microsoft.Maui.Controls
 								return Task.CompletedTask;
 							}
 
-							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, firstGlobalRoutePage, reconcileMoreStack: true);
+							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, firstGlobalRoutePage, reconcileMoreStack: true, preparedPages: preparedPages);
 						}
 
 						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
