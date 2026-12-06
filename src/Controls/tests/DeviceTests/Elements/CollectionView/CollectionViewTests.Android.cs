@@ -542,6 +542,70 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewFitsWhenHeaderAndFooterShareAViewType(bool gridLayout)
+		{
+			SetupBuilder();
+			var template = CreateWidthRequestTemplate();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 0),
+				Header = 45d,
+				Footer = 65d,
+				HeaderTemplate = template,
+				FooterTemplate = template,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var originalAdapter = recyclerView.GetAdapter();
+				using var adapter = new SharedSideViewTypeEmptyViewAdapter(collectionView);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 0);
+					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(0).ItemView.Width -
+						(int)recyclerView.Context.ToPixels(45)), 0, 2);
+					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(2).ItemView.Width -
+						(int)recyclerView.Context.ToPixels(65)), 0, 2);
+				}
+				finally
+				{
+					recyclerView.SetAdapter(originalAdapter);
+				}
+			});
+		}
+
+		sealed class SharedSideViewTypeEmptyViewAdapter : EmptyViewAdapter
+		{
+			const int SideViewType = -1000;
+
+			internal SharedSideViewTypeEmptyViewAdapter(CollectionView collectionView) : base(collectionView)
+			{
+				Header = collectionView.Header;
+				Footer = collectionView.Footer;
+				HeaderTemplate = collectionView.HeaderTemplate;
+				FooterTemplate = collectionView.FooterTemplate;
+				EmptyView = collectionView.EmptyView;
+			}
+
+			public override int GetItemViewType(int position) =>
+				position is 0 or 2 ? SideViewType : base.GetItemViewType(position);
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+				viewType == SideViewType
+					? CreateHeaderFooterViewHolder(Header, HeaderTemplate, parent.Context)
+					: base.OnCreateViewHolder(parent, viewType);
+		}
+
 		sealed class ProtectedSideHelpersEmptyViewAdapter : EmptyViewAdapter
 		{
 			readonly bool _useCustomViewTypes;

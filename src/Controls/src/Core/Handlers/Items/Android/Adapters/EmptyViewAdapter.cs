@@ -155,10 +155,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool UsesCustomSideView(RecyclerView.ViewHolder holder) =>
-			holder.ItemView is not (SideItemContentView or SideTextView) &&
-			(IsHeader(0) && holder.ItemViewType == GetItemViewType(0) ||
-				IsFooter(ItemCount - 1) && holder.ItemViewType == GetItemViewType(ItemCount - 1));
+		bool UsesCustomSideView(RecyclerView.ViewHolder holder)
+		{
+			if (holder.ItemView is SideItemContentView or SideTextView)
+				return false;
+
+			int position = holder.BindingAdapterPosition;
+			return (IsHeader(position) || IsFooter(position)) && holder.ItemViewType == GetItemViewType(position);
+		}
 
 		static void OnCustomSideLayoutChanged(object sender, AView.LayoutChangeEventArgs e) =>
 			ReportAttachedSideWidth((AView)sender);
@@ -405,22 +409,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return 2 * halfGap * (ItemCount - 1);
 		}
 
-		void ReportSideWidth(RecyclerView parent, int viewType, int width)
+		void ReportSideWidth(RecyclerView parent, RecyclerView.ViewHolder holder, int width)
 		{
-			// Match the same view types RecyclerView uses, including overrides in derived adapters.
-			if (IsHeader(0) && viewType == GetItemViewType(0) && _headerWidth != width)
-			{
-				_headerWidth = width;
-			}
-			else if ((Footer != null || FooterTemplate != null) &&
-				viewType == GetItemViewType(ItemCount - 1) && _footerWidth != width)
-			{
-				_footerWidth = width;
-			}
-			else
-			{
+			int position = holder.BindingAdapterPosition;
+			bool isHeader = IsHeader(position);
+			if ((!isHeader && !IsFooter(position)) || holder.ItemViewType != GetItemViewType(position))
 				return;
-			}
+
+			ref int? sideWidth = ref (isHeader ? ref _headerWidth : ref _footerWidth);
+			if (sideWidth == width)
+				return;
+
+			sideWidth = width;
 
 			if (_emptyViewLayoutPending)
 			{
@@ -503,7 +503,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				!adapter.IsVerticalItemsLayout() &&
 				parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == adapter)
 			{
-				adapter.ReportSideWidth(parent, holder.ItemViewType, view.MeasuredWidth);
+				adapter.ReportSideWidth(parent, holder, view.MeasuredWidth);
 			}
 		}
 
