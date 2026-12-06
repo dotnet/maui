@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Embedding;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 
 #if ANDROID
@@ -100,7 +101,13 @@ public static class EmbeddingExtensions
 		if (wndProvider is not null && wndProvider.Window is EmbeddedWindow wnd && element is VisualElement visual)
 			wnd.AddLogicalChild(visual);
 
-		return element.ToPlatform(context);
+		var platformView = element.ToPlatform(context);
+#if ANDROID
+		// A native host may not expose a MAUI visual tree, even after the embedded root becomes focusable.
+		if (element.Handler is IViewHandler handler)
+			ViewHandler.RememberForFocusTracking(handler);
+#endif
+		return platformView;
 	}
 
 	/// <summary>

@@ -10,6 +10,7 @@ using Android.Views;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Embedding;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -19,6 +20,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using Xunit.Sdk;
+using LinearLayout = Android.Widget.LinearLayout;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -128,6 +130,73 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(firstPlatformView.IsFocused, first.IsFocused);
 					Assert.Equal(new[] { "first focused", "first unfocused", "second focused", "second unfocused" }, events.Take(4));
 				});
+			});
+		}
+
+		[Fact]
+		public Task NativeFocusTracksEmbeddedLabelMadeFocusableByMapper()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ILabel.Text), (handler, label) =>
+				{
+					var focusable = !string.IsNullOrEmpty(label.Text);
+					handler.PlatformView.Focusable = focusable;
+					handler.PlatformView.FocusableInTouchMode = focusable;
+				});
+				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
+				handlers.AddHandler<Entry, EntryHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var entry = new Entry { Text = "Entry" };
+				var label = new Label { Text = string.Empty, IsTextSelectable = false };
+				var nativeEntry = entry.ToPlatformEmbedded(MauiContext);
+				var nativeLabel = label.ToPlatformEmbedded(MauiContext);
+
+				using var host = new LinearLayout(nativeEntry.Context)
+				{
+					Orientation = global::Android.Widget.Orientation.Vertical,
+					FocusableInTouchMode = true
+				};
+				host.AddView(nativeEntry);
+				host.AddView(nativeLabel);
+
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						Assert.False(nativeLabel.Focusable);
+						Assert.Null(nativeLabel.GetVisualTreeElement(searchAncestors: false));
+						Assert.True(host.RequestFocus());
+						Assert.True(host.IsFocused);
+						Assert.True(entry.Focus());
+						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused);
+
+						var focusedCount = 0;
+						var unfocusedCount = 0;
+						label.Focused += (_, _) => focusedCount++;
+						label.Unfocused += (_, _) => unfocusedCount++;
+						label.Text = "Label";
+
+						Assert.True(nativeLabel.FocusableInTouchMode);
+						Assert.True(nativeLabel.RequestFocus());
+						await AssertHelpers.AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
+						Assert.Equal(1, focusedCount);
+
+						Assert.True(nativeEntry.RequestFocus());
+						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused && !label.IsFocused);
+						Assert.Equal(1, unfocusedCount);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					label.Handler?.DisconnectHandler();
+					entry.Handler?.DisconnectHandler();
+				}
 			});
 		}
 
