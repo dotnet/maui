@@ -214,18 +214,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(false, true, null)]
-		[InlineData(true, false, true)]
-		[InlineData(true, true, null)]
-		public void LegacyStackReportsOrientationOnlyForItsExactManagerType(
-			bool horizontal, bool useDerivedManager, bool? expectedOrientation)
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, false, null)]
+		[InlineData(false, true, true, null)]
+		[InlineData(true, true, false, true)]
+		[InlineData(true, false, false, null)]
+		[InlineData(true, true, true, null)]
+		public void LegacyStackReportsOrientationOnlyForItsOwnExactManagerType(
+			bool horizontal, bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
 		{
 			var stack = new StackLayout { Orientation = horizontal ? StackOrientation.Horizontal : StackOrientation.Vertical };
+			var managerStack = managerOwnsStack ? stack : new StackLayout { Orientation = stack.Orientation };
 			var factory = Substitute.For<ILayoutManagerFactory>();
 			factory.CreateLayoutManager(stack).Returns(useDerivedManager
-				? new DerivedLegacyStackLayoutManager(stack)
-				: new Controls.StackLayoutManager(stack));
+				? new DerivedLegacyStackLayoutManager(managerStack)
+				: new Controls.StackLayoutManager(managerStack));
 			var context = SetupContext(factory);
 			var handler = Substitute.For<IViewHandler>();
 			handler.MauiContext.Returns(context);
