@@ -155,8 +155,9 @@ namespace Microsoft.Maui.Platform
 			var version = _handler.SourceVersion;
 			if (!ReferenceEquals(platformView, this))
 			{
-				if (headers is not { Count: > 0 } && view is IWebView { Cookies: null } nativeManagedView &&
+				if (headers is not { Count: > 0 } && view is IWebView nativeManagedView &&
 					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url) &&
+					(nativeManagedView.Cookies is null || WebViewHandler.CreateUriForCookies(url) is null) &&
 					!nativeManagedView.Navigating(_handler.CurrentNavigationEvent, url) &&
 					ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
 					_handler.SourceVersion == version && attachedView.IsAlive() && this.IsAlive())

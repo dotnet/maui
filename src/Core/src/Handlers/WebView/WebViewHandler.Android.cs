@@ -411,7 +411,7 @@ namespace Microsoft.Maui.Handlers
 			return existingCookies.GetCookies(uri);
 		}
 
-		static Uri? CreateUriForCookies(string url)
+		internal static Uri? CreateUriForCookies(string? url)
 		{
 			if (url == null)
 				return null;

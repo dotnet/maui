@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
@@ -113,22 +114,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl()
+		[Theory]
+		[InlineData("about:blank#second", false, "about:blank#second")]
+		[InlineData("index.html", true, MauiWebView.AssetBaseUrl + "index.html")]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, string expectedUrl)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
-				const string url = "about:blank#second";
 				string navigatingUrl = null;
-				var stub = new WebViewStub
-				{
-					NavigatingDelegate = (_, requestedUrl) =>
-					{
-						navigatingUrl = requestedUrl;
-						return false;
-					}
-				};
-				var handler = CreateHandler(stub);
+				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
+				webView.Navigating += (_, args) => navigatingUrl = args.Url;
+				var handler = CreateHandler<WebViewHandler>(webView);
 
 				try
 				{
@@ -139,7 +135,7 @@ namespace Microsoft.Maui.DeviceTests
 					((IWebViewDelegate)view).LoadUrl(url);
 
 					Assert.Equal(url, navigatingUrl);
-					Assert.Equal(url, view.RequestedUrl);
+					Assert.Equal(expectedUrl, view.RequestedUrl);
 				}
 				finally
 				{
