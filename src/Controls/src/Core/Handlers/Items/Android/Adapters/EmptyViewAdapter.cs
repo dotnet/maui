@@ -376,10 +376,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// Preserve the first allocation for plain templates without binding an undisplayed view.
-			var headerHeight = _headerTemplateHeight.HasValue ? 0 : (_headerHeight ??= MeasureHeight(HeaderTemplate ?? Header));
-			var footerHeight = _footerTemplateHeight.HasValue ? 0 : (_footerHeight ??= MeasureHeight(FooterTemplate ?? Footer));
-			if ((HeaderTemplate is not null && !_headerTemplateHeight.HasValue && headerHeight <= 0) ||
-				(FooterTemplate is not null && !_footerTemplateHeight.HasValue && footerHeight <= 0))
+			var headerHeight = _headerTemplateHeight.HasValue ? 0 : (_headerHeight ??= MeasureHeight(HeaderTemplate ?? Header, HeaderTemplate is not null));
+			var footerHeight = _footerTemplateHeight.HasValue ? 0 : (_footerHeight ??= MeasureHeight(FooterTemplate ?? Footer, FooterTemplate is not null));
+			if (double.IsNaN(headerHeight) || double.IsNaN(footerHeight))
 			{
 				// A template can get its height from binding. Leave room to realize it.
 				return 0;
@@ -480,7 +479,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		double MeasureHeight(object item)
+		double MeasureHeight(object item, bool isTemplate)
 		{
 			if (item is DataTemplate template and not DataTemplateSelector)
 				item = template.CreateContent() as IView;
@@ -492,7 +491,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					TemplateHelpers.GetHandler(viewToMeasure as View, ItemsView.FindMauiContext());
 				}
 
-				return viewToMeasure.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
+				double height = viewToMeasure.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
+				if (!isTemplate || height > 0 ||
+					(viewToMeasure is VisualElement { HeightRequest: 0 } element && !element.GetIsBound(VisualElement.HeightRequestProperty)))
+				{
+					return height;
+				}
+
+				return double.NaN;
 			}
 
 			if (item is string text)
@@ -503,7 +509,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return label.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			}
 
-			return 0;
+			return isTemplate ? double.NaN : 0;
 		}
 
 		sealed class SideItemContentView(Context context) : ItemContentView(context)

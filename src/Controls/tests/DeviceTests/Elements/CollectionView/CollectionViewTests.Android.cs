@@ -488,8 +488,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate()
+		[Theory]
+		[InlineData(0)]
+		[InlineData(48)]
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double footerHeight)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -503,16 +505,18 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
-				FooterTemplate = new DataTemplate(() => new Grid { HeightRequest = 48 }),
+				FooterTemplate = new DataTemplate(() => new Grid { HeightRequest = footerHeight }),
 				EmptyView = empty
 			};
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
+				var recyclerView = handler.PlatformView;
+				var footerPixels = recyclerView.Context.ToPixels(footerHeight);
 				await AssertEventually(() => allocatedHeights.Count > 0 &&
-					handler.PlatformView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0);
-				var expectedHeight = handler.PlatformView.Context.FromPixels(
-					handler.PlatformView.Height - handler.PlatformView.Context.ToPixels(48));
+					recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height > 0 &&
+					(footerHeight == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
+				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
 			});
 		}
