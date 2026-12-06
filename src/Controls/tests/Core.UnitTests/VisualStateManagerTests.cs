@@ -1838,7 +1838,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void GoToStateDoesNotAllocate()
 		{
 			var label = new Label();
-			VisualStateManager.SetVisualStateGroups(label, CreateTestStateGroups());
+			var groups = CreateTestStateGroups();
+			// Setters on both states exercise the apply/unapply loops on each transition.
+			groups[0].States.Single(state => state.Name == NormalStateName).Setters.Add(new Setter { Property = Label.TextProperty, Value = "normal" });
+			groups[0].States.Single(state => state.Name == InvalidStateName).Setters.Add(new Setter { Property = Label.TextProperty, Value = "invalid" });
+			VisualStateManager.SetVisualStateGroups(label, groups);
 			const int transitions = 200;
 
 			var allocated = long.MaxValue;
@@ -1856,6 +1860,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			Assert.Equal(0, allocated);
+			Assert.Equal("normal", label.Text);
 		}
 	}
 }
