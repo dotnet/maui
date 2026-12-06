@@ -152,6 +152,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReturningToSidebarTabbedPageReappliesDisplayModeMapping()
+		{
+			const string description = "Custom tab navigation";
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+					{
+						var layout = handler.MauiContext.GetNavigationRootManager().RootView?
+							.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+						var sidebar = layout?.GetFirstChildOfType<NavigationView>();
+						if (sidebar is not null)
+							sidebar.ContentDescription = description;
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+
+			var tabs = CreateBasicTabbedPage(false);
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(tabs);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var layout = handler.MauiContext.GetNavigationRootManager().RootView
+					.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.ContentDescription == description);
+
+				await navigation.PushAsync(new ContentPage(), false);
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is null);
+				await navigation.PopAsync(false);
+
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.ContentDescription == description);
+			});
+		}
+
+		[Fact]
 		public async Task AutomaticRespondsToWindowWidthWithoutChangingSelection()
 		{
 			const string sidebarDescription = "Custom tab navigation";

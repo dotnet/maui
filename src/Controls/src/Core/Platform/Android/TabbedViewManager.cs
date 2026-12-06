@@ -96,7 +96,7 @@ internal class TabbedViewManager
     internal void UpdateTabBarDisplayMode()
     {
         if (_tabsVisible)
-            SetTabLayout();
+            SetTabLayout(replayDisplayModeMapping: false);
     }
 
     void OnNavigationLayoutChanged(object sender, AView.LayoutChangeEventArgs e)
@@ -469,7 +469,9 @@ internal class TabbedViewManager
         }
     }
 
-    public void SetTabLayout()
+    public void SetTabLayout() => SetTabLayout(replayDisplayModeMapping: true);
+
+    void SetTabLayout(bool replayDisplayModeMapping)
     {
         _tabsVisible = true;
 
@@ -507,6 +509,8 @@ internal class TabbedViewManager
                 _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
                 _sidebar.Attach(rootManager.RootView);
                 UpdateSidebarAppearance();
+                if (replayDisplayModeMapping && _sidebar.IsAttached)
+                    Element?.Owner?.Handler?.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
             }
             return;
         }
