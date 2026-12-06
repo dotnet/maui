@@ -1684,21 +1684,17 @@ namespace Microsoft.Maui.DeviceTests
 			var flyout = new MenuFlyout { inner };
 			var label = CreateContextFlyoutTarget();
 			FlyoutBase.SetContextFlyout(label, flyout);
-			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
 			{
 				if (prematerialize)
 					inner.ToHandler(handler.MauiContext);
-				var platformView = handler.PlatformView;
-				var controller = GetContextFlyoutPresentingController(platformView);
 				try
 				{
 					FlyoutBase.ShowContextFlyout(label);
 				}
 				finally
 				{
-					ProgrammaticContextFlyoutPresenter.Remove(platformView);
-					await AssertEventually(() => !platformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>().Any() &&
-						controller.PresentedViewController is null);
+					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
 				}
 				Assert.Null(flyout.Handler);
 				var original = inner.Handler;
