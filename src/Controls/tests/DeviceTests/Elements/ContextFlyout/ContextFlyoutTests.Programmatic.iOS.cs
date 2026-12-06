@@ -23,8 +23,7 @@ namespace Microsoft.Maui.DeviceTests
 		// programmatic-file tests that ran only in the leaking run 1709928 (the gesture-menu half).
 		static readonly string[] s_bisectionKept =
 		{
-			"FirstGestureMenuKeepsRegisteredSubmenuHandlerChildren", "FirstGestureMenuRefreshesSubmenuWithoutDisconnecting",
-			"FirstGestureMenuUsesChildrenOfReboundSubmenu",
+			"FirstGestureMenuKeepsRegisteredSubmenuHandlerChildren",
 			"InteractionIsAddedAndRemovedWithContextFlyout", "ContextMenuIsBuiltFromFlyout", "ContextMenuIsRebuiltWithCurrentState",
 			"DisabledViewHasNoContextMenu", "UnsupportedIconSourceIsIgnored", "SeparatorOnlyFlyoutAndEmptyIconAreHandled",
 			"ExistingLongPressBehaviorKeepsPriority", "ReorderingKeepsPriority", "ReorderingInsideViewWithMenuKeepsPriority",
