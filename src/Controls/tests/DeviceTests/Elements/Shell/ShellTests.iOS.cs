@@ -14,6 +14,7 @@ using Foundation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Controls.PlatformConfiguration;
@@ -1019,6 +1020,101 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(childPage, shell.CurrentPage);
 			});
 		}
+
+#if !MACCATALYST
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MoreTabPopToRootCompletesAndAllowsSubsequentNavigation(bool useShellHandler, bool animated)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(AddMoreTabs);
+
+			if (useShellHandler)
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+			else
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+			async Task VerifyAsync(IShellContext context)
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+				var rootPage = shell.CurrentPage;
+				await OnLoadedAsync(rootPage).WaitAsync(TimeSpan.FromSeconds(5));
+				var section = shell.CurrentItem.CurrentItem;
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+				var sectionController = Assert.IsAssignableFrom<UINavigationController>(tabBar.ViewControllers[5]);
+				var root = sectionController.ViewControllers[0];
+				var more = tabBar.MoreNavigationController;
+				await AssertEventually(() => more.TopViewController == root);
+
+				var first = new ContentPage();
+				var second = new ContentPage();
+				await shell.Navigation.PushAsync(first, false).WaitAsync(TimeSpan.FromSeconds(5));
+				await AssertEventually(() => more.TopViewController == ((IPlatformViewHandler)first.Handler).ViewController);
+				await shell.Navigation.PushAsync(second, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var secondController = ((IPlatformViewHandler)second.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == secondController && secondController.View.Window is not null);
+
+				Task? requestTask = null;
+				bool requestCompletedSynchronously = false;
+				var controller = (IShellSectionController)section;
+				controller.NavigationRequested += OnNavigationRequested;
+				try
+				{
+					await shell.Navigation.PopToRootAsync(animated).WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					controller.NavigationRequested -= OnNavigationRequested;
+				}
+
+				Assert.NotNull(requestTask);
+				if (useShellHandler)
+					Assert.True(requestCompletedSynchronously);
+
+				Assert.Same(rootPage, shell.CurrentPage);
+				await AssertEventually(() => more.TopViewController == root && more.GetTransitionCoordinator() is null);
+				var next = new ContentPage();
+				await shell.Navigation.PushAsync(next, false).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(next, shell.CurrentPage);
+				Assert.Equal(new Page[] { null, next }, section.Navigation.NavigationStack);
+				await AssertEventually(() => more.TopViewController == ((IPlatformViewHandler)next.Handler).ViewController);
+
+				void OnNavigationRequested(object? sender, NavigationRequestedEventArgs args)
+				{
+					if (args.RequestType == NavigationRequestType.PopToRoot)
+					{
+						requestTask = args.Task;
+						requestCompletedSynchronously = requestTask?.IsCompletedSuccessfully == true;
+					}
+				}
+			}
+		}
+
+		static void AddMoreTabs(Shell shell)
+		{
+			var tabs = new TabBar { Route = "MoreTabs" };
+			for (int i = 1; i <= 7; i++)
+			{
+				var title = $"Tab{i}";
+				tabs.Items.Add(new Tab
+				{
+					Route = title,
+					Title = title,
+					Items = { new ShellContent { Content = new ContentPage { Title = title } } }
+				});
+			}
+
+			shell.Items.Add(tabs);
+		}
+#endif
 
 		void SetupShellHandlerHierarchy() =>
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
