@@ -363,8 +363,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NewerScrollToSupersedesQueuedPosition()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NewerScrollToSupersedesQueuedPosition(bool byItem)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -372,7 +374,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = false,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -388,10 +390,14 @@ namespace Microsoft.Maui.DeviceTests
 				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
 				carousel.Position = 3;
-				carousel.ScrollTo(1, animate: false);
-				Assert.Contains(1, layout.Targets);
+				if (byItem)
+					carousel.ScrollTo("B", position: ScrollToPosition.Center, animate: false);
+				else
+					carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
 
-				await AssertEventually(() => recyclerView.GetAdapter().ItemCount == 4);
+				await AssertEventually(() => recyclerView.GetAdapter().ItemCount == 4 &&
+					carousel.Position == 1 && Equals(carousel.CurrentItem, "B") && GetPlatformPosition(handler) == 1);
+				Assert.Contains(1, layout.Targets);
 				Assert.DoesNotContain(3, layout.Targets);
 			});
 		}
@@ -400,6 +406,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("current-item", false)]
 		[InlineData("newer-current-item", false)]
 		[InlineData("scroll-to-item", false)]
+		[InlineData("scroll-to-appended-index", false)]
+		[InlineData("removed-item-after-scroll", false)]
 		[InlineData("position-with-missing-scroll", false)]
 		[InlineData("position-with-missing-scroll", true)]
 		public async Task ExplicitSelectionUsesPendingCollection(string request, bool loop)
@@ -439,6 +447,13 @@ namespace Microsoft.Maui.DeviceTests
 						break;
 					case "scroll-to-item":
 						carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+						break;
+					case "scroll-to-appended-index":
+						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+						break;
+					case "removed-item-after-scroll":
+						carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+						carousel.ScrollTo("C", position: ScrollToPosition.Center, animate: false);
 						break;
 					case "position-with-missing-scroll":
 						carousel.Position = 3;
