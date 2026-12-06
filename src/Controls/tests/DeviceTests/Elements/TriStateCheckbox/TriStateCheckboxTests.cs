@@ -14,6 +14,9 @@ using NativeCheckBox = Microsoft.UI.Xaml.Controls.CheckBox;
 
 namespace Microsoft.Maui.DeviceTests
 {
+#if ANDROID
+	[Collection(nameof(Material3HandlerResolutionTests))]
+#endif
 	[Category(TestCategory.CheckBox)]
 	public class TriStateCheckboxTests : ControlsHandlerTestBase
 	{
@@ -260,6 +263,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID
+		[Fact]
+		public Task FactoryViewKeepsNativeButtonTintUntilManagedColorIsSet() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string material3Switch = "Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled";
+				System.AppContext.TryGetSwitch(material3Switch, out var originalMaterial3);
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				using var native = new CustomAndroidCheckBox(MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, false));
+				using var tint = global::Android.Content.Res.ColorStateList.ValueOf(Color.Red);
+				native.ButtonTintList = tint;
+				var checkbox = new TriStateCheckbox();
+				try
+				{
+					System.AppContext.SetSwitch(material3Switch, false);
+					TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+					var handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+					try
+					{
+						Assert.Equal(tint.DefaultColor, native.ButtonTintList!.DefaultColor);
+						checkbox.Color = Graphics.Colors.Blue;
+						Assert.NotEqual(tint.DefaultColor, native.ButtonTintList!.DefaultColor);
+						checkbox.Color = null;
+						Assert.Equal(tint.DefaultColor, native.ButtonTintList!.DefaultColor);
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+					System.AppContext.SetSwitch(material3Switch, originalMaterial3);
+				}
+			});
+
 		[Fact]
 		public Task FactoryViewCyclesAndIgnoresNativeToggleWhileDisabled() =>
 			InvokeOnMainThreadAsync(() =>
