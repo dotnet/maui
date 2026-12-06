@@ -228,14 +228,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, pinNotifications);
 		}
 
-		[Fact]
-		public void PinFirstImageCellSourceKeepsItsBindingContext()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PinFirstImageCellSourceKeepsItsBindingContext(bool sameContext)
 		{
 			var source = new FontImageSource { Glyph = "X" };
 			source.SetBinding(FontImageSource.ColorProperty, nameof(PinItem.Color));
-			var pin = new Pin { BindingContext = new PinItem(), ImageSource = source };
 			var cellItem = new PinItem();
 			cellItem.Select();
+			var pin = new Pin { BindingContext = sameContext ? cellItem : new PinItem(), ImageSource = source };
 			var cell = new ImageCell { BindingContext = cellItem, ImageSource = source };
 
 			Assert.Same(pin, source.Parent);
@@ -276,6 +278,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		sealed record PinImageContext(PinItem Appearance);
+
+		[Fact]
+		public void PinCanInheritContextAfterImageCellReleasesSource()
+		{
+			var source = new FontImageSource { Glyph = "X" };
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinItem.Color));
+			var cell = new ImageCell { ImageSource = source };
+			cell.ImageSource = null;
+
+			var item = new PinItem();
+			var pin = new Pin { BindingContext = item, ImageSource = source };
+			Assert.Same(pin, source.Parent);
+			Assert.PropertyChanged(pin, nameof(Pin.ImageSource), item.Select);
+			Assert.Equal(Colors.Red, source.Color);
+		}
 
 		[Fact]
 		public void SharedPinSourceKeepsItsFirstPinAsOwner()

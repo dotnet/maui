@@ -21,6 +21,11 @@ namespace Microsoft.Maui.Controls
 
 		internal readonly MergedStyle _mergedStyle;
 
+		// Some consumers supply an inherited context without parenting the source.
+		internal interface IBindingContextConsumer { }
+
+		internal bool HasBindingContextConsumer => _weakEventManager.HasSubscriber<IBindingContextConsumer>(nameof(SourceChanged));
+
 		protected ImageSource()
 		{
 			_mergedStyle = new MergedStyle(GetType(), this);

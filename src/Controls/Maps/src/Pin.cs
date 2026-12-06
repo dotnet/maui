@@ -40,12 +40,12 @@ namespace Microsoft.Maui.Controls.Maps
 
 		protected override void OnBindingContextChanged()
 		{
-			if (ImageSource is not null &&
-				ReferenceEquals(ImageSource.Parent, this) &&
-				ReferenceEquals(ImageSource.GetInheritedBindingContext(), _lastImageSourceBindingContext))
+			if (ImageSource is { } source &&
+				ReferenceEquals(source.Parent, this) &&
+				!HasExternalImageSourceBindingContext(source))
 			{
 				_lastImageSourceBindingContext = BindingContext;
-				SetInheritedBindingContext(ImageSource, BindingContext);
+				SetInheritedBindingContext(source, BindingContext);
 			}
 
 			base.OnBindingContextChanged();
@@ -127,10 +127,7 @@ namespace Microsoft.Maui.Controls.Maps
 
 			if (ReferenceEquals(oldSource.Parent, this))
 			{
-				var inheritedContext = oldSource.GetInheritedBindingContext();
-				bool contextWasReplaced = !ReferenceEquals(inheritedContext, _lastImageSourceBindingContext);
-				oldSource.Parent = null;
-				SetInheritedBindingContext(oldSource, contextWasReplaced ? inheritedContext : null);
+				oldSource.SetParent(null, preserveInheritedBindingContext: HasExternalImageSourceBindingContext(oldSource));
 			}
 
 			_lastImageSourceBindingContext = null;
@@ -148,17 +145,21 @@ namespace Microsoft.Maui.Controls.Maps
 			newSource.SourceChanged += OnImageSourceSourceChanged;
 
 			// Some consumers (such as ImageCell) supply a binding context without setting Parent.
-			if (newSource.Parent is null && newSource.BindingContext is null)
+			if (newSource.Parent is null && newSource.BindingContext is null && !newSource.HasBindingContextConsumer)
 			{
+				_lastImageSourceBindingContext = BindingContext;
 				newSource.Parent = this;
 			}
-
-			if (ReferenceEquals(newSource.Parent, this))
+			else if (ReferenceEquals(newSource.Parent, this) && !newSource.HasBindingContextConsumer)
 			{
 				_lastImageSourceBindingContext = BindingContext;
 				SetInheritedBindingContext(newSource, BindingContext);
 			}
 		}
+
+		bool HasExternalImageSourceBindingContext(ImageSource source) =>
+			source.HasBindingContextConsumer ||
+			!ReferenceEquals(source.GetInheritedBindingContext(), _lastImageSourceBindingContext);
 
 		void OnImageSourceSourceChanged(object? sender, EventArgs e)
 		{
