@@ -72,8 +72,12 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => manager.IsSidebarVisible);
 				var layout = handler.MauiContext!.GetNavigationRootManager().RootView!;
 				var container = layout.FindViewById<AndroidX.CoordinatorLayout.Widget.CoordinatorLayout>(Resource.Id.navigation_layout)!;
-				var sidebar = container.GetFirstChildOfType<Google.Android.Material.Navigation.NavigationView>();
+				var sidebar = Assert.IsType<Google.Android.Material.Navigation.NavigationView>(
+					container.GetFirstChildOfType<Google.Android.Material.Navigation.NavigationView>());
 				Assert.Equal(7, sidebar.Menu.Size());
+
+				bool IsChecked(int id) =>
+					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(id)).IsChecked;
 
 				void CancelNavigation(object? sender, ShellNavigatingEventArgs args) => args.Cancel();
 				shell.Navigating += CancelNavigation;
@@ -81,8 +85,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					sidebar.Menu.PerformIdentifierAction(6, 0);
 					Assert.Same(tabs.Items[0], tabs.CurrentItem);
-					Assert.True(sidebar.Menu.FindItem(0).IsChecked);
-					Assert.False(sidebar.Menu.FindItem(6).IsChecked);
+					Assert.True(IsChecked(0));
+					Assert.False(IsChecked(6));
 				}
 				finally
 				{
@@ -91,11 +95,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				sidebar.Menu.PerformIdentifierAction(6, 0);
 				await AssertEventually(() => tabs.CurrentItem == tabs.Items[6]);
-				Assert.True(sidebar.Menu.FindItem(6).IsChecked);
-				Assert.False(sidebar.Menu.FindItem(0).IsChecked);
+				Assert.True(IsChecked(6));
+				Assert.False(IsChecked(0));
 				tabs.Items[5].IsVisible = false;
 				Assert.Equal(6, sidebar.Menu.Size());
-				Assert.True(sidebar.Menu.FindItem(5).IsChecked);
+				Assert.True(IsChecked(5));
 				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
 				await AssertEventually(() => !manager.IsSidebarVisible);
 				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
