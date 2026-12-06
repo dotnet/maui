@@ -803,7 +803,8 @@ namespace Microsoft.Maui.Controls
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
 			var itemsReset = _itemsResetWhileApplyingBindingContext;
 			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
-			var resetAfterItemSelection = _itemsResetAfterIndexRequest && _itemSelectedAfterIndexRequest;
+			var itemSupersedesIndex = _itemSelectedAfterIndexRequest &&
+				(_itemsResetAfterIndexRequest || _indexRequest is { AppliedImmediately: false });
 			var updateHandlerIndex = _deferredHandlerIndexUpdate;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
@@ -837,14 +838,14 @@ namespace Microsoft.Maui.Controls
 				request = null;
 			}
 
-			bool reconcileItemAfterDeferredIndex = resetAfterItemSelection && request is { AppliedImmediately: false };
-			if (resetAfterItemSelection)
+			bool reconcileItemAfterDeferredIndex = itemSupersedesIndex && request is { AppliedImmediately: false };
+			if (itemSupersedesIndex)
 				request = null;
 
 			bool keepPendingIndex = (!selectedItemChanged || indexRequestedAfterItemChange) &&
 				request is { Index: >= 0 } pending && (Items.Count == 0 ||
 					(pending.WasPending && !itemsReset && pending.Index >= Items.Count));
-			var itemBinding = itemsChanged && !resetAfterItemSelection && (request is null || request.Value.Index == SelectedIndex)
+			var itemBinding = itemsChanged && !itemSupersedesIndex && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
 			bool useLaterIndex = !reconcileItemAfterDeferredIndex &&

@@ -1887,13 +1887,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void EqualManualItemSelectionSupersedesDeferredBoundIndexWhenItemsChange(bool reorderItems)
+		[InlineData(false, false)]
+		[InlineData(false, false, true)]
+		public void EqualManualItemSelectionOverridesOnlyEarlierDeferredBoundIndex(bool reorderItems, bool replaceItems = true,
+			bool bindTitleFirst = false)
 		{
 			var picker = new Picker();
+			var originalItems = replaceItems ? new[] { "A" } : new[] { "A", "B" };
+			if (bindTitleFirst)
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
-			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (!bindTitleFirst)
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
-			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(originalItems, selectedIndex: 0) { Caption = "First" };
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName != nameof(Picker.Title))
@@ -1905,11 +1912,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					picker.SelectedItem = "A";
 			};
 
-			var items = reorderItems ? new[] { "C", "A", "D" } : new[] { "A", "C", "D" };
-			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 2) { Caption = "Second" };
+			var items = !replaceItems ? originalItems : reorderItems ? new[] { "C", "A", "D" } : new[] { "A", "C", "D" };
+			var next = new PickerSelectionContext(items, selectedIndex: 2) { Caption = "Second" };
+			picker.BindingContext = next;
 
-			Assert.Equal(reorderItems ? 1 : 0, picker.SelectedIndex);
-			Assert.Equal("A", picker.SelectedItem);
+			Assert.Equal(reorderItems || bindTitleFirst ? 1 : 0, picker.SelectedIndex);
+			Assert.Equal(bindTitleFirst ? "B" : "A", picker.SelectedItem);
+			if (!replaceItems)
+				Assert.Equal(bindTitleFirst ? 1 : 0, next.IndexWrites);
 		}
 
 		[Fact]
