@@ -96,6 +96,39 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(newText, nativeEntry.Text);
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TextMappingStopsWhenPendingMaxLengthDisconnectsEntry(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry
+				{
+					Text = "old",
+					UseMaterial3TextMappings = material3,
+					TestMapper = new()
+					{
+						[nameof(Entry.MaxLength)] = (handler, view) =>
+						{
+							if (view.MaxLength == 12)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var nativeEntry = CreateBatchingEntryControl(entry, material3);
+
+				entry.BatchBegin();
+				entry.MaxLength = 10;
+				entry.Text = "abcdef";
+				entry.MaxLength = 12;
+				Assert.NotNull(entry.Handler);
+				entry.BatchCommit();
+
+				Assert.Null(entry.Handler);
+				Assert.Equal("old", nativeEntry.Text);
+				Assert.Equal("abcdef", entry.Text);
+			});
+
 		static Task<string> GetPlatformText(EntryHandler handler)
 		{
 			return InvokeOnMainThreadAsync(() => GetPlatformControl(handler).Text);
