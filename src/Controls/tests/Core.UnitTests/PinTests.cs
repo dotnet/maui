@@ -337,6 +337,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		sealed record PinImageContext(PinItem Appearance);
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ImageSourceSelfBindingClearsWithInheritedContext(bool detachImageSource)
+		{
+			var source = new FontImageSource { Glyph = "X" };
+			var defaultColor = source.Color;
+			source.SetBinding(BindableObject.BindingContextProperty, ".");
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinItem.Color));
+			var item = new PinItem();
+			var pin = new Pin { BindingContext = item, ImageSource = source };
+
+			Assert.Same(item, source.BindingContext);
+			Assert.Equal(Colors.Blue, source.Color);
+
+			if (detachImageSource)
+				pin.ImageSource = null;
+			else
+				pin.BindingContext = null;
+
+			Assert.Null(source.BindingContext);
+			Assert.Equal(defaultColor, source.Color);
+			item.Select();
+			Assert.Equal(defaultColor, source.Color);
+		}
+
 		[Fact]
 		public void PinCanInheritContextAfterImageCellReleasesSource()
 		{

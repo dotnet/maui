@@ -843,7 +843,11 @@ namespace Microsoft.Maui.Controls
 
 			var specificity = kvp.Key;
 			binding.Unapply(fromBindingContextChanged);
-			binding.Apply(BindingContext, this, context.Property, fromBindingContextChanged, specificity);
+			// An inherited update to BindingContext must use its input, not its previous result.
+			var sourceContext = fromBindingContextChanged && ReferenceEquals(context.Property, BindingContextProperty)
+				? binding.Context
+				: BindingContext;
+			binding.Apply(sourceContext, this, context.Property, fromBindingContextChanged, specificity);
 		}
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)

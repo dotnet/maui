@@ -204,8 +204,7 @@ namespace Microsoft.Maui.Controls
 
 			if (ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty))
 			{
-				// When bound to BindingContextProperty, the context passed in is the target's own BindingContext
-				// (i.e. the result of this binding); the inherited context is stored in Context instead (#10792).
+				// For a BindingContext target, prefer the inherited input over a possibly resolved context (#10792).
 				// The target value is computed right below, so don't let each child binding update it on its own.
 				// This is restricted to BindingContext: for other targets, child updates must keep flowing so that
 				// a value previously written at ManualValueSetter specificity gets replaced by the new context's one.
