@@ -54,6 +54,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(Button platformView)
 		{
+			_menu?.Dispose();
+			_menu = null;
+
 			if (_image != null)
 			{
 				_image.ImageOpened -= OnImageOpened;
@@ -107,7 +110,8 @@ namespace Microsoft.Maui.Handlers
 
 		void OnClick(object sender, RoutedEventArgs e)
 		{
-			VirtualView?.Clicked();
+			if (VirtualView is { Menu: null } button)
+				button.Clicked();
 		}
 
 		void OnPointerPressed(object sender, PointerRoutedEventArgs e)
