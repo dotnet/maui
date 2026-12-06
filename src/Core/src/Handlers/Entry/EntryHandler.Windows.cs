@@ -165,14 +165,20 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformSelectionChanged(object sender, RoutedEventArgs e)
 		{
-			var cursorPosition = PlatformView.GetCursorPosition();
-			var selectedTextLength = PlatformView.SelectionLength;
+			IElementHandler handler = this;
+			if (handler.PlatformView is not TextBox platformView || handler.VirtualView is not IEntry view)
+				return;
 
-			if (VirtualView.CursorPosition != cursorPosition)
-				VirtualView.CursorPosition = cursorPosition;
+			var cursorPosition = platformView.GetCursorPosition();
+			var selectedTextLength = platformView.SelectionLength;
 
-			if (VirtualView.SelectionLength != selectedTextLength)
-				VirtualView.SelectionLength = selectedTextLength;
+			// An earlier mapper (such as Text) can reset native selection before the
+			// queued selection mappers have applied the application's values.
+			if (view.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
+				view.CursorPosition = cursorPosition;
+
+			if (view.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
+				view.SelectionLength = selectedTextLength;
 		}
 
 		void OnPlatformViewSizeChanged(object sender, SizeChangedEventArgs e) =>

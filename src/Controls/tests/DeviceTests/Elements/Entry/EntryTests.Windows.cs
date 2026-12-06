@@ -43,6 +43,39 @@ namespace Microsoft.Maui.DeviceTests
 		static int GetPlatformSelectionLength(EntryHandler entryHandler) =>
 			GetPlatformControl(entryHandler).SelectionLength;
 
+		[Fact]
+		public Task TextMappingPreservesPendingEntrySelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "a" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+
+				entry.BatchBegin();
+				entry.Text = "abcdef";
+				entry.CursorPosition = 2;
+				entry.SelectionLength = 2;
+				Assert.Equal("a", nativeEntry.Text);
+				entry.BatchCommit();
+
+				Assert.Equal("abcdef", nativeEntry.Text);
+				Assert.Equal(2, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+				Assert.Equal(2, nativeEntry.SelectionStart);
+				Assert.Equal(2, nativeEntry.SelectionLength);
+
+				nativeEntry.Select(4, 1);
+				Assert.Equal(4, entry.CursorPosition);
+				Assert.Equal(1, entry.SelectionLength);
+			});
+
+		sealed class BatchingEntry : Entry, IPropertyUpdateBatchingElement
+		{
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+		}
+
 		Task<bool> GetPlatformIsVisible(EntryHandler entryHandler)
 		{
 			return InvokeOnMainThreadAsync(() =>
