@@ -1101,6 +1101,66 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteReusesMatchingModal(bool useShellHandler, bool extendModalStack)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string route = "more-tab-retained-modal";
+			const string secondRoute = "more-tab-additional-modal";
+			Routing.RegisterRoute(route, typeof(MoreTabModalPage));
+			Routing.RegisterRoute(secondRoute, typeof(MoreTabModalPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+
+				async Task VerifyAsync()
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					await shell.GoToAsync($"//MoreTabs/Tab1/{route}", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var modal = Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
+					modal.Title = "Unsaved edit";
+					var moreTab = shell.CurrentItem.Items[5];
+					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
+
+					try
+					{
+						var destination = $"//MoreTabs/Tab6/{route}";
+						if (extendModalStack)
+							destination += $"/{secondRoute}";
+
+						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
+
+						Assert.Same(moreTab, shell.CurrentItem.CurrentItem);
+						Assert.Equal(extendModalStack ? 2 : 1, shell.Navigation.ModalStack.Count);
+						Assert.Same(modal, shell.Navigation.ModalStack[0]);
+						Assert.Equal("Unsaved edit", modal.Title);
+					}
+					finally
+					{
+						while (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(secondRoute);
+				Routing.UnRegisterRoute(route);
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
 		public async Task MoreTabAbsoluteRouteAppearsOnlyPreparedDestination(bool useShellHandler, bool extendStack)
 		{
 			if (useShellHandler)
