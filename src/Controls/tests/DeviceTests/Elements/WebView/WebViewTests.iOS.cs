@@ -271,24 +271,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task StandaloneWebViewLoadsRelativeBundleFile()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StandaloneWebViewLoadsBundleFile(bool useAbsoluteUrl)
 		{
-			await InvokeOnMainThreadAsync(async () =>
-			{
-				var handler = new WebViewHandler();
-				using var view = new MauiWKWebView(handler);
-				using var nativeDelegate = new StandaloneNavigationDelegate();
-				view.NavigationDelegate = nativeDelegate;
-				var expected = NSBundle.MainBundle.GetUrlForResource("index", "html", "HybridTestRoot").AbsoluteString;
+			await InvokeOnMainThreadAsync(() => AssertNativeManagedBundleLoad(new WebViewHandler(), useAbsoluteUrl));
+		}
 
-				await view.AttachAndRun(async () =>
-				{
-					view.LoadUrl("HybridTestRoot/index.html");
-					Assert.Equal(expected, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
-				});
-				GC.KeepAlive(handler);
+		[Fact]
+		public async Task SecondNativeManagedWebViewLoadsRelativeBundleFile()
+		{
+			SetupBuilder();
+
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, handler => AssertNativeManagedBundleLoad(handler, useAbsoluteUrl: false));
+		}
+
+		static async Task AssertNativeManagedBundleLoad(WebViewHandler handler, bool useAbsoluteUrl)
+		{
+			using var view = new MauiWKWebView(handler);
+			using var nativeDelegate = new StandaloneNavigationDelegate();
+			view.NavigationDelegate = nativeDelegate;
+			var expected = NSBundle.MainBundle.GetUrlForResource("index", "html", "HybridTestRoot").AbsoluteString;
+
+			await view.AttachAndRun(async () =>
+			{
+				view.LoadUrl(useAbsoluteUrl ? expected : "HybridTestRoot/index.html");
+				Assert.Equal(expected, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
 			});
+			GC.KeepAlive(handler);
 		}
 
 		sealed class StandaloneNavigationDelegate : WKNavigationDelegate

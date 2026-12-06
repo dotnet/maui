@@ -191,26 +191,27 @@ namespace Microsoft.Maui.Platform
 		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			var version = BeginLoad();
-			if (!_handler.TryGetTarget(out var handler) || ((IElementHandler)handler).VirtualView is not IWebView view)
-			{
-				// A standalone native-managed view does not need a handler to load a bundled file.
-				if (!_hasDisconnected && headers is null && ((IElementHandler?)handler)?.PlatformView is null &&
-					NavigationDelegate is not MauiWebViewNavigationDelegate && !string.IsNullOrEmpty(url) &&
-					!Uri.TryCreate(url, UriKind.Absolute, out _))
-				{
-					LoadBundledFile(url, handler);
-				}
-
-				return;
-			}
-
+			_handler.TryGetTarget(out var handler);
+			var view = ((IElementHandler?)handler)?.VirtualView as IWebView;
 			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
 			bool allowDuringCreation = headers is null;
-			if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
-				return;
-
 			try
 			{
+				if (handler is null || view is null || !IsCurrentLoad(handler, view, version, allowDuringCreation))
+				{
+					// Native-managed file loads never use the handler's cookies or request headers.
+					if (!_hasDisconnected && headers is null && NavigationDelegate is not MauiWebViewNavigationDelegate &&
+						!string.IsNullOrEmpty(url))
+					{
+						if (!Uri.TryCreate(url, UriKind.Absolute, out var fileUri))
+							LoadBundledFile(url, handler);
+						else if (fileUri.IsFile && fileUri.Host.Length == 0)
+							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
+					}
+
+					return;
+				}
+
 				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
 				// A hostless URL, such as an absolute bundle file URL, does not use the cookie store.
 				allowDuringCreation &= view.Cookies is null || safeFullUri.Host.Length == 0;
@@ -254,7 +255,8 @@ namespace Microsoft.Maui.Platform
 				// someone is passing in a local bundled file page. If we can find a better way
 				// to detect that scenario, we should use it; until then, we'll fall back to 
 				// local file loading here and see if that works:
-				if (!string.IsNullOrEmpty(url) && IsCurrentLoad(handler, view, version, allowDuringCreation))
+				if (!string.IsNullOrEmpty(url) && handler is not null && view is not null &&
+					IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
 					++_reloadVersion;
 					LoadBundledFile(url, handler);
@@ -262,7 +264,7 @@ namespace Microsoft.Maui.Platform
 			}
 			catch (Exception exc)
 			{
-				handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
+				handler?.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
 			}
 			finally
 			{
