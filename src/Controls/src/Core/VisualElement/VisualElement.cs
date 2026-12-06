@@ -643,8 +643,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Height
 		{
-			get { return _mockHeight == -1 ? GetValue((BindableProperty<double>)HeightProperty) : _mockHeight; }
-			private set { SetValueTyped(HeightPropertyKey, value); }
+			get { return _mockHeight == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)HeightProperty) : CoerceSize(PublishedFrame.Height)) : _mockHeight; }
 		}
 
 		/// <summary>
@@ -985,8 +984,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Width
 		{
-			get { return _mockWidth == -1 ? GetValue((BindableProperty<double>)WidthProperty) : _mockWidth; }
-			private set { SetValueTyped(WidthPropertyKey, value); }
+			get { return _mockWidth == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)WidthProperty) : CoerceSize(PublishedFrame.Width)) : _mockWidth; }
 		}
 
 		/// <summary>
@@ -1024,8 +1022,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double X
 		{
-			get { return _mockX == -1 ? GetValue((BindableProperty<double>)XProperty) : _mockX; }
-			private set { SetValueTyped(XPropertyKey, value); }
+			get { return _mockX == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)XProperty) : PublishedFrame.X) : _mockX; }
 		}
 
 		/// <summary>
@@ -1043,8 +1040,7 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double Y
 		{
-			get { return _mockY == -1 ? GetValue((BindableProperty<double>)YProperty) : _mockY; }
-			private set { SetValueTyped(YPropertyKey, value); }
+			get { return _mockY == -1 ? (_frameComponentStored ? GetValue((BindableProperty<double>)YProperty) : PublishedFrame.Y) : _mockY; }
 		}
 
 		/// <summary>
@@ -2028,110 +2024,231 @@ namespace Microsoft.Maui.Controls
 			if (_frame == bounds)
 				return;
 
+			if (_publishingFrame && IsRaisingFrameComponentNotification())
+			{
+				var pending = t_framePublication ??= new FramePublication();
+				pending.PendingFrames ??= new Queue<(VisualElement Element, Rect Bounds)>();
+				pending.PendingFrames.Enqueue((this, bounds));
+				_frameVersion++;
+				return;
+			}
+
 			// Readers of X, Y, Width and Height see the previous frame until each component is announced, as when they
 			// were stored one after the other.
-			var published = PublishedFrame;
+			var previous = PublishedFrame;
+			var previousWidth = Width;
+			var previousHeight = Height;
+			_publishedFrame = previous;
 			_frame = bounds;
 			_frameAssigned = true;
+			int version = ++_frameVersion;
 
-			var outerOwner = t_publishingFrameOwner;
-			var outerPublished = t_publishedFrame;
+			var publication = t_framePublication ??= new FramePublication();
+			var outerOwner = publication.Owner;
+			var outerPublished = publication.Published;
 			var wasPublishing = _publishingFrame;
-			t_publishingFrameOwner = this;
-			t_publishedFrame = published;
+			publication.Owner = this;
+			publication.Published = previous;
 			_publishingFrame = true;
 
 			BatchBegin();
+
 			try
 			{
-				var previousWidth = Width;
-				var previousHeight = Height;
-
-				// A notification handler may lay this element out again: that nested update announces the rest.
-				if (PublishFrameComponent(XProperty, XPropertyKey, bounds)
-					&& PublishFrameComponent(YProperty, YPropertyKey, bounds)
-					&& PublishFrameComponent(WidthProperty, WidthPropertyKey, bounds)
-					&& PublishFrameComponent(HeightProperty, HeightPropertyKey, bounds)
-					&& (previousHeight != Height || previousWidth != Width))
+				bool completed;
+				try
 				{
-					SizeAllocated(Width, Height);
-					SizeChanged?.Invoke(this, EventArgs.Empty);
+					completed = PublishFrameComponent(publication, version, FramePart.X, previous.X, bounds.X)
+						&& PublishFrameComponent(publication, version, FramePart.Y, previous.Y, bounds.Y)
+						&& PublishFrameComponent(publication, version, FramePart.Width, CoerceSize(previous.Width), CoerceSize(bounds.Width))
+						&& PublishFrameComponent(publication, version, FramePart.Height, CoerceSize(previous.Height), CoerceSize(bounds.Height));
 				}
+				finally
+				{
+					// An outer update of this element continues from what this one announced.
+					if (ReferenceEquals(outerOwner, this))
+						outerPublished = _frame;
+					publication.Owner = outerOwner;
+					publication.Published = outerPublished;
+					_publishingFrame = wasPublishing;
+				}
+
+				if (previousHeight != Height || previousWidth != Width)
+				{
+					if (completed)
+					{
+						SizeAllocated(Width, Height);
+						SizeChanged?.Invoke(this, EventArgs.Empty);
+					}
+					else
+					{
+						publication.PendingSizes ??= new Queue<(VisualElement Element, double Width, double Height)>();
+						publication.PendingSizes.Enqueue((this, previousWidth, previousHeight));
+					}
+				}
+
+				if (outerOwner is null)
+					DrainPendingFrameUpdates(publication);
 			}
 			finally
 			{
-				// An outer update of this element continues from what this one announced.
-				if (ReferenceEquals(outerOwner, this))
-					outerPublished = _frame;
-				t_publishingFrameOwner = outerOwner;
-				t_publishedFrame = outerPublished;
-				_publishingFrame = wasPublishing;
-
 				BatchCommit();
 			}
 		}
 
+		bool IsRaisingFrameComponentNotification()
+			=> IsRaisingPropertySetNotification(nameof(X))
+				|| IsRaisingPropertySetNotification(nameof(Y))
+				|| IsRaisingPropertySetNotification(nameof(Width))
+				|| IsRaisingPropertySetNotification(nameof(Height));
+
+		static void DrainPendingFrameUpdates(FramePublication publication)
+		{
+			if (publication.IsDrainingPendingFrames)
+				return;
+
+			publication.IsDrainingPendingFrames = true;
+			try
+			{
+				while (publication.PendingFrames is { Count: > 0 } || publication.PendingSizes is { Count: > 0 })
+				{
+					if (publication.PendingFrames is { Count: > 0 })
+					{
+						var update = publication.PendingFrames.Dequeue();
+						update.Element.UpdateBoundsComponents(update.Bounds);
+					}
+					else if (publication.PendingSizes is { Count: > 0 })
+					{
+						var size = publication.PendingSizes.Dequeue();
+						if (size.Width != size.Element.Width || size.Height != size.Element.Height)
+						{
+							size.Element.SizeAllocated(size.Element.Width, size.Element.Height);
+							size.Element.SizeChanged?.Invoke(size.Element, EventArgs.Empty);
+						}
+					}
+				}
+			}
+			finally
+			{
+				publication.IsDrainingPendingFrames = false;
+			}
+		}
+
+		enum FramePart
+		{
+			X,
+			Y,
+			Width,
+			Height,
+		}
+
 		// The element whose frame is being announced on this thread, and the components announced so far. Nested
 		// updates of other elements save and restore them.
+		sealed class FramePublication
+		{
+			public VisualElement Owner;
+			public Rect Published;
+			public Queue<(VisualElement Element, Rect Bounds)> PendingFrames;
+			public Queue<(VisualElement Element, double Width, double Height)> PendingSizes;
+			public bool IsDrainingPendingFrames;
+		}
+
 		[ThreadStatic]
-		static VisualElement t_publishingFrameOwner;
-		[ThreadStatic]
-		static Rect t_publishedFrame;
+		static FramePublication t_framePublication;
+
 		bool _publishingFrame;
 
 		// Set by the first frame: X, Y, Width and Height then count as set, as when the frame stored them.
 		bool _frameAssigned;
 
-		// What X, Y, Width and Height return when they aren't stored. While an element of another layout pass, nested in
-		// this element's announcement, announces its frame, the components of this one not announced yet read as new.
-		Rect PublishedFrame => _publishingFrame && ReferenceEquals(t_publishingFrameOwner, this) ? t_publishedFrame : _frame;
+		// Set once something created a context for X, Y, Width or Height (a binding to one, for example): their getters
+		// then go through the property store.
+		bool _frameComponentStored;
 
-		// Announces one component of bounds: as the stored property it was, if something created a context for it,
-		// otherwise by raising the notifications of a set around making the new value readable. Returns false when a
-		// notification handler changed the frame, which leaves the rest to that nested update.
-		bool PublishFrameComponent(BindableProperty property, BindablePropertyKey key, Rect bounds)
+		// Tells an update whether a notification handler started another one.
+		int _frameVersion;
+
+		Rect _publishedFrame;
+
+		// What X, Y, Width and Height are when they aren't stored. While an element laid out from one of this element's
+		// notifications announces its own frame, readers on this element see only the components already announced.
+		Rect PublishedFrame => _publishingFrame ? GetPublishingFrame() : _frame;
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		Rect GetPublishingFrame() => _publishedFrame;
+
+		private protected override void OnInstanceDefaultContextCreated(BindableProperty property)
 		{
-			var typed = (BindableProperty<double>)property;
-			double value = ReferenceEquals(property, XProperty) ? bounds.X
-				: ReferenceEquals(property, YProperty) ? bounds.Y
-				: ReferenceEquals(property, WidthProperty) ? CoerceSize(bounds.Width)
-				: CoerceSize(bounds.Height);
-
-			if (GetContext(property) is not null)
-			{
-				SetFrameComponent(ref t_publishedFrame, property, value);
-				SetValueTyped(key, value);
-			}
-			else
-			{
-				double original = GetValue(typed);
-				// The same comparison as a typed set's.
-				if (original.Equals(value))
-				{
-					SetFrameComponent(ref t_publishedFrame, property, value);
-					return _frame == bounds;
-				}
-
-				OnUnstoredPropertyChanging(typed, original, value);
-				if (_frame != bounds)
-					return false;
-				SetFrameComponent(ref t_publishedFrame, property, value);
-				OnUnstoredPropertyChanged(typed, original, value);
-			}
-
-			return _frame == bounds;
+			base.OnInstanceDefaultContextCreated(property);
+			if (ReferenceEquals(property, XProperty) || ReferenceEquals(property, YProperty) || ReferenceEquals(property, WidthProperty) || ReferenceEquals(property, HeightProperty))
+				_frameComponentStored = true;
 		}
 
-		static void SetFrameComponent(ref Rect frame, BindableProperty property, double value)
+		// Announces one component: as the stored property it was, if something created a context for it, otherwise by
+		// raising the notifications of a set around making the new value readable. Returns false when a notification
+		// handler laid the element out again, which leaves the rest to that nested update.
+		bool PublishFrameComponent(FramePublication publication, int version, FramePart component, double original, double value)
 		{
-			if (ReferenceEquals(property, XProperty))
-				frame.X = value;
-			else if (ReferenceEquals(property, YProperty))
-				frame.Y = value;
-			else if (ReferenceEquals(property, WidthProperty))
-				frame.Width = value;
-			else
-				frame.Height = value;
+			var (property, key) = component switch
+			{
+				FramePart.X => (XProperty, XPropertyKey),
+				FramePart.Y => (YProperty, YPropertyKey),
+				FramePart.Width => (WidthProperty, WidthPropertyKey),
+				_ => (HeightProperty, HeightPropertyKey),
+			};
+
+			if (_frameComponentStored && GetContext(property) is not null)
+			{
+				SetPublished(publication, component, value);
+				SetValueTyped(key, value);
+				return _frameVersion == version;
+			}
+
+			// The same comparison as a typed set's.
+			if (original.Equals(value))
+			{
+				SetPublished(publication, component, value);
+				return true;
+			}
+
+			var typed = (BindableProperty<double>)property;
+			OnUnstoredPropertyChanging(typed, original, value);
+			if (_frameVersion != version)
+				return false;
+
+			SetPublished(publication, component, value);
+			if (_frameComponentStored && GetContext(property) is { } storedContext)
+			{
+				var typedContext = (BindablePropertyContext<double>)storedContext;
+				typedContext.SetValue(SetterSpecificity.ManualValueSetter, value);
+				typedContext.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
+				OnUnstoredPropertyChanged(typed, original, value);
+				return _frameVersion == version;
+			}
+
+			OnUnstoredPropertyChanged(typed, original, value);
+			return _frameVersion == version;
+		}
+
+		void SetPublished(FramePublication publication, FramePart component, double value)
+		{
+			switch (component)
+			{
+				case FramePart.X:
+					publication.Published.X = value;
+					break;
+				case FramePart.Y:
+					publication.Published.Y = value;
+					break;
+				case FramePart.Width:
+					publication.Published.Width = value;
+					break;
+				default:
+					publication.Published.Height = value;
+					break;
+			}
+
+			_publishedFrame = publication.Published;
 		}
 
 #nullable enable

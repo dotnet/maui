@@ -198,7 +198,9 @@ jobs:
             const number = Number(process.env.PR_NUMBER);
             if (!Number.isSafeInteger(number) || number < 1) return;
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
-            if (!labels.some(l => l.name === 's/autopilot-running')) {
+            // A PR merged or closed during the step ends the loop: no retry, and no Retrying comment.
+            const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (!labels.some(l => l.name === 's/autopilot-running') || pull.state !== 'open') {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;

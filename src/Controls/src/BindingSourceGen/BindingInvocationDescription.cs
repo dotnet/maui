@@ -16,7 +16,8 @@ public sealed record BindingInvocationDescription(
 	bool RequiresAllUnsafeGetters = false,
 	UnsafeAccessorDeclarationMode UnsafeAccessorMode = UnsafeAccessorDeclarationMode.Legacy,
 	bool AcceptsUnsafeContextObligations = false,
-	bool HasBindBack = false)
+	bool HasBindBack = false,
+	TargetTypedBindingDescription? TargetTypedBinding = null)
 {
 	public TypeDescription? AsyncResultType { get; init; }
 	public string? AsyncKind { get; init; }

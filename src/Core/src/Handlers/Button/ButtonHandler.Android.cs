@@ -57,7 +57,6 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = this;
 			platformView.SetOnTouchListener(TouchListener);
 
-			platformView.FocusChange += OnNativeViewFocusChange;
 			platformView.LayoutChange += OnPlatformViewLayoutChange;
 
 			// Capture Material theme defaults before MAUI property mapping is applied
@@ -75,7 +74,6 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = null;
 			platformView.SetOnTouchListener(null);
 
-			platformView.FocusChange -= OnNativeViewFocusChange;
 			platformView.LayoutChange -= OnPlatformViewLayoutChange;
 
 			_defaultTextColors = null;
@@ -262,14 +260,6 @@ namespace Microsoft.Maui.Handlers
 		static void OnClick(IButton? button, AView? v)
 		{
 			button?.Clicked();
-		}
-
-		void OnNativeViewFocusChange(object? sender, AView.FocusChangeEventArgs e)
-		{
-			if (VirtualView != null)
-			{
-				VirtualView.IsFocused = e.HasFocus;
-			}
 		}
 
 		void OnPlatformViewLayoutChange(object? sender, AView.LayoutChangeEventArgs e)
