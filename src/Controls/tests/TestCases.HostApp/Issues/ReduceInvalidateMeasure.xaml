@@ -61,7 +61,7 @@
       <Label 
         x:Name="UpdateVisibilityLabel"
         AutomationId="UpdateVisibilityLabel"
-        FontSize="14"
+        FontSize="{OnPlatform 14, iOS=17, MacCatalyst=17, WinUI=22.667}"
         TextColor="Orange"
         Text="Lorem ipsum dolor sit amet, consectetur adipiscing elit."
         LineBreakMode="WordWrap"/>
