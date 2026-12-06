@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -130,6 +131,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls
+		[Fact]
+		public async Task NativeFocusTracksLegacyTableViewCellView()
+		{
+			EnsureFocusHandlersCreated();
+
+			var first = new Entry { HeightRequest = 60 };
+			var second = new Entry { HeightRequest = 60 };
+			var tableView = new TableView
+			{
+				HeightRequest = 300,
+				RowHeight = 100,
+				Root = new TableRoot
+				{
+					new TableSection
+					{
+						new ViewCell { View = first },
+						new ViewCell { View = second }
+					}
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(tableView, async _ =>
+			{
+				await AssertHelpers.AssertEventually(() => first.Handler is not null && second.Handler is not null);
+
+				var firstPlatformView = first.ToPlatform();
+				var secondPlatformView = second.ToPlatform();
+				await AssertHelpers.AssertEventually(
+					() => firstPlatformView.IsAttachedToWindow && secondPlatformView.IsAttachedToWindow,
+					message: "Both TableView cell roots were not attached");
+				Assert.Same(first, firstPlatformView.GetVisualTreeElement(searchAncestors: false));
+				Assert.Same(second, secondPlatformView.GetVisualTreeElement(searchAncestors: false));
+			});
+		}
+#pragma warning restore CS0618
+
 		[Fact(DisplayName = "IsFocused Is Reset When The Focused View Is Removed")]
 		public async Task IsFocusedIsResetWhenFocusedViewIsRemoved()
 		{
@@ -169,13 +207,17 @@ namespace Microsoft.Maui.DeviceTests
 					var firstPlatformView = MakeFocusable(first);
 					var secondPlatformView = MakeFocusable(second);
 
+					Assert.True(secondPlatformView.RequestFocus());
+					await AssertHelpers.AssertEventually(() => second.IsFocused);
+
 					var listener = new RecordingFocusListener();
 					firstPlatformView.OnFocusChangeListener = listener;
-					var secondChanges = new List<bool>();
-					secondPlatformView.FocusChange += (_, e) => secondChanges.Add(e.HasFocus);
 
 					Assert.True(first.Focus());
 					await AssertHelpers.AssertEventually(() => first.IsFocused);
+
+					var secondChanges = new List<bool>();
+					secondPlatformView.FocusChange += (_, e) => secondChanges.Add(e.HasFocus);
 					Assert.True(secondPlatformView.RequestFocus());
 					await AssertHelpers.AssertEventually(() => second.IsFocused && !first.IsFocused);
 
@@ -226,6 +268,10 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<Layout, LayoutHandler>();
 					handlers.AddHandler<Button, ButtonHandler>();
 					handlers.AddHandler<ImageButton, ImageButtonHandler>();
+#pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls
+					handlers.AddHandler<TableView, TableViewRenderer>();
+					handlers.AddHandler<ViewCell, ViewCellRenderer>();
+#pragma warning restore CS0618
 				});
 			});
 

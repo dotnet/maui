@@ -70,8 +70,13 @@ namespace Microsoft.Maui.Handlers
 			return PlatformViewFactory?.Invoke(this) ?? CreatePlatformView();
 		}
 
-		private protected override void OnConnectHandler(PlatformView platformView) =>
+		private protected override void OnConnectHandler(PlatformView platformView)
+		{
 			ConnectHandler((TPlatformView)platformView);
+#if ANDROID
+			ViewHandler.RememberFocusableForFocusTracking(this);
+#endif
+		}
 
 		private protected override void OnDisconnectHandler(PlatformView platformView) =>
 			DisconnectHandler((TPlatformView)platformView);

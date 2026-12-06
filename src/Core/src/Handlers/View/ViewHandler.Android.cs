@@ -8,8 +8,17 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class ViewHandler
 	{
-		// Views outside MAUI layouts can't be found by the focus tracker, so it remembers the views focused programmatically
-		static void RememberForFocusTracking(IViewHandler handler)
+		internal static void RememberFocusableForFocusTracking(IViewHandler handler)
+		{
+			if (handler.VirtualView is not null &&
+				handler.PlatformView is PlatformView { Focusable: true } platformView)
+			{
+				PlatformFocusTracker.Remember(platformView, handler);
+				PlatformFocusTracker.Observe(platformView);
+			}
+		}
+
+		internal static void RememberForFocusTracking(IViewHandler handler)
 		{
 			if (handler.PlatformView is PlatformView platformView)
 				PlatformFocusTracker.Remember(platformView, handler);

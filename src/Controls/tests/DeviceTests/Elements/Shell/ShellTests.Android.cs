@@ -258,6 +258,77 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public async Task NativeFocusTracksSelectableShellTitleView()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var titleView = new Label { Text = "Title", IsTextSelectable = true };
+			Shell.SetTitleView(page, titleView);
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Content = page } }
+			}));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow);
+
+				var platformView = titleView.ToPlatform();
+				platformView.ClearFocus();
+				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
+				Assert.True(platformView.RequestFocus());
+				await AssertEventually(() => platformView.HasFocus);
+				await AssertEventually(() => titleView.IsFocused);
+			});
+		}
+
+		[Fact]
+		public async Task NativeFocusTracksLateGestureShellTitleView()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var entry = new Entry();
+			page.Content = entry;
+			var titleView = new Label { Text = "Title" };
+			Shell.SetTitleView(page, titleView);
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Content = page } }
+			}));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
+					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
+
+				var platformView = titleView.ToPlatform();
+				Assert.False(platformView.Focusable);
+				platformView.ClearFocus();
+				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
+				Assert.True(entry.ToPlatform().RequestFocus());
+				await AssertEventually(() => entry.IsFocused);
+
+				titleView.GestureRecognizers.Add(new LongPressGestureRecognizer());
+
+				await AssertEventually(
+					() => platformView.Focusable,
+					message: "The late-added gesture did not make the title view focusable");
+				platformView.FocusableInTouchMode = true;
+				Assert.True(platformView.RequestFocus());
+				await AssertEventually(() => platformView.HasFocus);
+				await AssertEventually(
+					() => titleView.IsFocused,
+					message: "The focus tracker did not observe the title view's native focus");
+			});
+		}
+
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
 

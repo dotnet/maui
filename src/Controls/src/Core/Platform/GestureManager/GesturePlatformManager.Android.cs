@@ -10,6 +10,7 @@ using AndroidX.Core.View;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using static Android.Views.View;
 using AView = Android.Views.View;
@@ -308,6 +309,8 @@ namespace Microsoft.Maui.Controls.Platform
 					_keyPressHandlerAdded = true;
 					_focusableDefaultValue ??= platformView.Focusable;
 					platformView.Focusable = true;
+					if (_handler is { } handler)
+						ViewHandler.RememberFocusableForFocusTracking(handler);
 				}
 			}
 			else

@@ -13,9 +13,8 @@ namespace Microsoft.Maui.Platform
 	/// <para>
 	/// The handler of a focused platform view is resolved when the focus changes, by walking up the platform hierarchy to
 	/// the nearest MAUI layout and back down the visual tree (see <see cref="VisualTreeElementExtensions.GetVisualTreeElement(AView, bool)"/>).
-	/// Views aren't registered when their handler connects: few views are ever focused, and a global table of every
-	/// view would cost a dependent GC handle per view. Views that are outside any MAUI layout are only found after
-	/// <see cref="IView.Focus"/> or <see cref="IView.Unfocus"/> is called on them, which remembers them.
+	/// Focusable views are remembered when their handlers connect, and views that are focused programmatically are
+	/// remembered as well. This avoids a dependent GC handle for every connected view.
 	/// </para>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
@@ -24,13 +23,12 @@ namespace Microsoft.Maui.Platform
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
-		// Only views that Focus() or Unfocus() was called on, for views that can't be found through a MAUI layout
+		// Focusable views and views focused programmatically that can't be found through a MAUI layout
 		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
 
 		/// <summary>
-		/// Remembers the handler of a view that is focused or unfocused programmatically, so that it is found even when
-		/// it isn't hosted in a MAUI layout.
+		/// Remembers a platform view's handler when it may not be found through the MAUI visual tree.
 		/// </summary>
 		internal static void Remember(AView platformView, IViewHandler handler) =>
 			s_remembered.AddOrUpdate(platformView, handler);
