@@ -1407,7 +1407,7 @@ namespace Microsoft.Maui.DeviceTests
 			const string replacement = "more-tab-replacement-detail";
 			const string sub = "more-tab-retained-sub";
 			const string tab = "//MoreTabs/Tab6";
-			Routing.RegisterRoute(detail, typeof(ContentPage));
+			Routing.RegisterRoute(detail, typeof(MoreTabQueryPage));
 			Routing.RegisterRoute(replacement, typeof(ContentPage));
 			Routing.RegisterRoute(sub, typeof(MoreTabAppearancePage));
 			try
@@ -1421,22 +1421,41 @@ namespace Microsoft.Maui.DeviceTests
 				async Task VerifyAsync()
 				{
 					await OnLoadedAsync(shell.CurrentPage);
-					await shell.GoToAsync($"{tab}/{detail}/{sub}", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync($"{tab}/{detail}/{sub}?{detail}.id=old-detail&id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var original = Assert.IsType<MoreTabAppearancePage>(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.CurrentItem;
+					var discarded = Assert.IsType<MoreTabQueryPage>(moreTab.Stack[1]);
 					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal("old", original.Id);
+					Assert.Equal("old-detail", discarded.Id);
+					int previousQueryCount = original.QueryCount;
+					int discardedQueryCount = discarded.QueryCount;
 
 					var appeared = new List<Page>();
+					var selectionIds = new List<string>();
 					MoreTabAppearancePage.Appeared = appeared.Add;
+					tabs.PropertyChanged += OnSelectionChanged;
 					try
 					{
-						await shell.GoToAsync($"{tab}/{replacement}/{sub}", false).WaitAsync(TimeSpan.FromSeconds(5));
+						await shell.GoToAsync($"{tab}/{replacement}/{sub}?{detail}.id=discarded&id=new", false).WaitAsync(TimeSpan.FromSeconds(5));
 						Assert.Same(original, shell.CurrentPage);
 						Assert.Equal(replacement, Routing.GetRoute(shell.CurrentItem.CurrentItem.Stack[1]));
 						Assert.Same(original, Assert.Single(appeared));
+						Assert.Equal("new", Assert.Single(selectionIds));
+						Assert.Equal(previousQueryCount + 1, original.QueryCount);
+						Assert.Equal(discardedQueryCount, discarded.QueryCount);
 					}
 					finally
 					{
+						tabs.PropertyChanged -= OnSelectionChanged;
 						MoreTabAppearancePage.Appeared = null;
+					}
+
+					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selectionIds.Add(original.Id);
 					}
 				}
 			}
@@ -1448,7 +1467,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		sealed class MoreTabAppearancePage : ContentPage
+		sealed class MoreTabAppearancePage : MoreTabQueryPage
 		{
 			public static Action<Page>? Appeared { get; set; }
 
