@@ -195,8 +195,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Incremental Pins Mapper Loads Custom Pin Image")]
-		public async Task IncrementalPinsMapperLoadsCustomPinImage()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IncrementalPinsMapperSupportsCustomPinImages(bool useCustomAnnotationDelegate)
 		{
 			var mapper = new PropertyMapper<IMap, IMapHandler>(MapHandler.Mapper)
 			{
@@ -219,10 +221,7 @@ namespace Microsoft.Maui.DeviceTests
 				Location = location,
 				ImageSource = ImageSource.FromFile("red.png"),
 			};
-			var map = new Map
-			{
-				Pins = { pin }
-			};
+			var map = new Map();
 
 			await AttachAndRun<MapHandler>(map, async handler =>
 			{
@@ -230,11 +229,32 @@ namespace Microsoft.Maui.DeviceTests
 				platformView.Frame = new CoreGraphics.CGRect(0, 0, 320, 480);
 				map.MoveToRegion(new MapSpan(location, 0.01, 0.01));
 
+				using var initialImage = useCustomAnnotationDelegate ? UIImage.FromBundle("red.png") : null;
+				if (useCustomAnnotationDelegate)
+				{
+					Assert.NotNull(initialImage);
+					((MKMapView)platformView).GetViewForAnnotation = (_, annotation) =>
+						annotation is MKPointAnnotation ? new MKAnnotationView(annotation, "app-pin") { Image = initialImage } : null;
+				}
+
+				map.Pins.Add(pin);
 				var annotation = Assert.IsAssignableFrom<IMKAnnotation>(pin.MarkerId);
 				await AssertEventually(
 					() => platformView.ViewForAnnotation(annotation)?.Image is not null,
 					timeout: 5000,
 					message: "Timed out waiting for the incrementally added pin's custom image.");
+
+				var view = Assert.IsType<MKAnnotationView>(platformView.ViewForAnnotation(annotation));
+				var oldImage = Assert.IsType<UIImage>(view.Image);
+				if (useCustomAnnotationDelegate)
+					Assert.Equal(initialImage.Handle, oldImage.Handle);
+
+				pin.ImageSource = ImageSource.FromFile("black.png");
+				await AssertEventually(
+					() => view.Image is { } image && image.Handle != oldImage.Handle,
+					timeout: 5000,
+					message: "Timed out waiting for the custom view's pin image to update.");
+				Assert.Equal(view.Handle, platformView.ViewForAnnotation(annotation)?.Handle);
 			});
 		}
 
