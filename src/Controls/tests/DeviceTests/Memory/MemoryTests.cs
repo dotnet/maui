@@ -185,7 +185,20 @@ public class MemoryTests : ControlsHandlerTestBase
 			await navPage.Navigation.PopModalAsync();
 		});
 
+#if MACCATALYST
+		CatalystLeakDiagnostics.Dump($"pages-before-gc {type.Name}/{includeNavigationViewHandler}");
+		try
+		{
+			await AssertionExtensions.WaitForGC(references.ToArray());
+		}
+		catch
+		{
+			CatalystLeakDiagnostics.Dump($"pages-leaked {type.Name}/{includeNavigationViewHandler} alive={string.Join(",", references.Where(r => r.IsAlive).Select(r => r.Target?.GetType().Name))}");
+			throw;
+		}
+#else
 		await AssertionExtensions.WaitForGC(references.ToArray());
+#endif
 	}
 
 #if ANDROID

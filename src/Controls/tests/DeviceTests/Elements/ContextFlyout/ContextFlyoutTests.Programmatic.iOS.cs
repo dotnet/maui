@@ -1683,22 +1683,29 @@ namespace Microsoft.Maui.DeviceTests
 			var flyout = new MenuFlyout { inner };
 			var label = CreateContextFlyoutTarget();
 			FlyoutBase.SetContextFlyout(label, flyout);
-			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
 			{
 				if (prematerialize)
 					inner.ToHandler(handler.MauiContext);
+				CatalystLeakDiagnostics.Dump("culprit-before-show");
 				try
 				{
 					FlyoutBase.ShowContextFlyout(label);
+					CatalystLeakDiagnostics.Dump("culprit-after-show");
 				}
 				finally
 				{
 					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
 				}
+				CatalystLeakDiagnostics.Dump("culprit-after-remove");
 				Assert.Null(flyout.Handler);
 				// Bisection: stop after programmatic show/remove.
 				if (!prematerialize)
+				{
+					await Task.Delay(1000);
+					CatalystLeakDiagnostics.Dump("culprit-after-remove-1s");
 					return;
+				}
 				var original = inner.Handler;
 				if (!prematerialize)
 				{
