@@ -1,5 +1,4 @@
 #nullable enable
-using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Maui.Graphics;
@@ -11,7 +10,7 @@ namespace Microsoft.Maui
 	/// </summary>
 	[DebuggerDisplay("Left={Left}, Top={Top}, Right={Right}, Bottom={Bottom}, HorizontalThickness={HorizontalThickness}, VerticalThickness={VerticalThickness}")]
 	[TypeConverter(typeof(Converters.ThicknessTypeConverter))]
-	public struct Thickness : IEquatable<Thickness>
+	public struct Thickness
 	{
 		/// <summary>
 		/// Gets or sets the thickness of the left edge.
@@ -163,12 +162,7 @@ namespace Microsoft.Maui
 			return !left.Equals(right);
 		}
 
-		/// <summary>
-		/// Determines whether this instance and another <see cref="Thickness"/> have the same values.
-		/// </summary>
-		/// <param name="other">The thickness to compare with this instance.</param>
-		/// <returns><see langword="true"/> if <paramref name="other"/> is equal to this instance; otherwise, <see langword="false"/>.</returns>
-		public bool Equals(Thickness other)
+		bool Equals(Thickness other)
 		{
 			return Left.Equals(other.Left) && Top.Equals(other.Top) && Right.Equals(other.Right) && Bottom.Equals(other.Bottom);
 		}

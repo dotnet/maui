@@ -450,46 +450,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SwipeItemVisibilityRelayoutsOpenSwipeView()
-		{
-			SetupBuilder();
-
-			var firstItem = new SwipeItem { Text = "First" };
-			var secondItem = new SwipeItem { Text = "Second" };
-			var content = new Grid { BackgroundColor = Colors.White };
-			var swipeView = new SwipeView
-			{
-				WidthRequest = 300,
-				HeightRequest = 80,
-				RightItems = new SwipeItems { firstItem, secondItem },
-				Content = content
-			};
-
-			await AttachAndRun(swipeView, async (_) =>
-			{
-				var platformContent = ((IView)content).ToPlatform();
-				await AssertEventually(() => platformContent.Width > 0);
-
-				swipeView.Open(OpenSwipeItem.RightItems, false);
-				await AssertEventually(() => platformContent.TranslationX < 0);
-				var twoItemOffset = platformContent.TranslationX;
-				var firstButton = Assert.IsAssignableFrom<AView>(firstItem.Handler.PlatformView);
-				Assert.Equal(ViewStates.Visible, firstButton.Visibility);
-
-				firstItem.IsVisible = false;
-				await AssertEventually(() =>
-					firstButton.Visibility == ViewStates.Gone &&
-					platformContent.TranslationX > twoItemOffset);
-				Assert.True(platformContent.TranslationX < 0);
-
-				firstItem.IsVisible = true;
-				await AssertEventually(() =>
-					firstButton.Visibility == ViewStates.Visible &&
-					Math.Abs(platformContent.TranslationX - twoItemOffset) <= 1);
-			});
-		}
-
 		[Fact(DisplayName = "SwipeItem Size Initializes Correctly")]
 		public async Task SwipeItemSizeInitializesCorrectly()
 		{

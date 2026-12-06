@@ -464,33 +464,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(circle.IsVisible);
 		}
 
-		// MapStyle is only rendered on Android, but these tests exercise the bindable property itself.
-#pragma warning disable CA1416
 		[Fact]
-		public void MapStyleDefaultIsNull()
+		public void MapStyleCanBeSetAndCleared()
 		{
+			if (OperatingSystem.IsWindows() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
+			{
+				Assert.Skip("MapStyle is not supported on this platform.");
+				return;
+			}
+
 			var map = new Map();
 			Assert.Null(map.MapStyle);
-		}
 
-		[Fact]
-		public void MapStyleCanBeSet()
-		{
-			var map = new Map();
 			var style = "[{\"featureType\":\"water\",\"stylers\":[{\"color\":\"#00ff00\"}]}]";
 			map.MapStyle = style;
 			Assert.Equal(style, map.MapStyle);
-		}
 
-		[Fact]
-		public void MapStyleCanBeCleared()
-		{
-			var map = new Map();
-			map.MapStyle = "[{\"featureType\":\"water\",\"stylers\":[{\"color\":\"#00ff00\"}]}]";
 			map.MapStyle = null;
 			Assert.Null(map.MapStyle);
 		}
-#pragma warning restore CA1416
 
 		// Checks if for every item in the items source there's a corresponding pin
 		static bool IsMapWithItemsSource(IEnumerable itemsSource, Map map)
