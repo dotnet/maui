@@ -32,6 +32,10 @@ its body still needs an explicit unsafe context.
   `safe` or `unsafe`. Use `safe` only when native behavior and marshalling leave no caller obligations;
   otherwise use `unsafe` and document them in `/// <safety>`. Null/length checks alone don't validate
   arbitrary pointers; don't hide obligations behind safe wrappers.
+- Don't import C functions on Microsoft's banned list (`strcpy`, `memcpy`, `CopyMemory`, `lstrlen`,
+  `wsprintf` and so on) with `[DllImport]` or `[LibraryImport]`. `eng/BannedCApis.txt` has the list, and the
+  Pack stage fails when a package ships such an import (`eng/scripts/Assert-NoBannedPInvokes.ps1`). Use a
+  managed alternative.
 - Source generators must preserve annotations/comments, respect consumer language and feature settings,
   and test both opted-in and opted-out consumers.
 
