@@ -73,7 +73,7 @@ internal class InvocationParser
 				|| methodSymbol.Name != "SetBinding"
 				|| !methodSymbol.IsGenericMethod
 				|| methodSymbol.TypeParameters.Length != 2
-				|| (methodSymbol.Parameters.Length != 9 && !(methodSymbol.Parameters.Length == 10 && methodSymbol.Parameters[2].Name == SetterParameterName))
+				|| (methodSymbol.Parameters.Length != 9 && !(methodSymbol.Parameters.Length == 10 && IsSetterParameter(methodSymbol.Parameters[2].Name)))
 				|| methodSymbol.ContainingType?.Name != "BindableObjectExtensions"
 				|| methodSymbol.ContainingType?.ContainingNamespace.ToDisplayString() is not "Microsoft.Maui.Controls")
 			{
@@ -109,7 +109,7 @@ internal class InvocationParser
 		return Result<InterceptedMethodType>.Success(InterceptedMethodType.SetBinding);
 	}
 
-	internal const string SetterParameterName = "setter";
+	internal static bool IsSetterParameter(string? name) => name is "setter" or "asyncSetter";
 
 	/// <summary>
 	/// Whether the invocation calls the overload with an explicit <c>setter</c> delegate after the getter.
@@ -118,7 +118,7 @@ internal class InvocationParser
 	{
 		if (_context.SemanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol methodSymbol)
 		{
-			return methodSymbol.Parameters.Any(p => p.Name == SetterParameterName);
+			return methodSymbol.Parameters.Any(p => IsSetterParameter(p.Name));
 		}
 
 		// Without the method symbol (see VerifyCorrectOverloadSetBinding), recognize the overload from the syntax: either a
@@ -169,7 +169,7 @@ internal class InvocationParser
 		var arguments = invocation.ArgumentList.Arguments;
 		foreach (var argument in arguments)
 		{
-			if (argument.NameColon?.Name.Identifier.ValueText == SetterParameterName)
+			if (IsSetterParameter(argument.NameColon?.Name.Identifier.ValueText))
 				return argument;
 		}
 

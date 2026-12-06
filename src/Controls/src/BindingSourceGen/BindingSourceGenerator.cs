@@ -247,7 +247,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		if (hasBindBack)
 		{
 			var method = context.SemanticModel.GetSymbolInfo(invocation, t).Symbol as IMethodSymbol;
-			bindBackType = method?.Parameters.FirstOrDefault(p => p.Name == InvocationParser.SetterParameterName)?.Type as INamedTypeSymbol;
+			bindBackType = method?.Parameters.FirstOrDefault(p => InvocationParser.IsSetterParameter(p.Name))?.Type as INamedTypeSymbol;
 			if (bindBackType is null && InvocationParser.GetBindBackArgument(invocation, interceptedMethodTypeResult.Value) is { } argument)
 				bindBackType = context.SemanticModel.GetTypeInfo(argument.Expression, t).ConvertedType as INamedTypeSymbol;
 		}

@@ -311,6 +311,41 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void LegacyActionSetterStillDiscardsReturnedTask(bool create, bool named)
+	{
+		var arguments = named
+			? "getter: static (VM vm) => vm.Name, setter: static (VM vm, string value) => vm.SaveAsync(value)"
+			: "static (VM vm) => vm.Name, static (VM vm, string value) => vm.SaveAsync(value)";
+		var binding = create ? $"Binding.Create({arguments})" : arguments;
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public string Name => "initial";
+				public string? Written { get; private set; }
+				public Task SaveAsync(string value) { Written = value; return Task.CompletedTask; }
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var entry = new Entry { BindingContext = vm };
+					entry.SetBinding(Entry.TextProperty, {{binding}});
+					entry.Text = "edit";
+					return (entry.Text, vm.Written);
+				}
+			}
+			""";
+		Assert.Equal(("edit", "edit"), Assert.IsType<(string, string)>(RunScenario(source)));
+	}
+
+	[Theory]
 	[InlineData("static (VM vm) => vm.Value")]
 	[InlineData("static (VM vm, CancellationToken ct) => vm.Read(ct)")]
 	[InlineData("static async (VM vm) => await vm.ReadAsync()")]
@@ -327,7 +362,8 @@ public class AsyncBindingTests
 		{
 			foreach (var create in new[] { false, true })
 			{
-				var arguments = $"getter: {getter}, setter: {setter}, mode: BindingMode.TwoWay";
+				var setterName = setter.Contains("async", StringComparison.Ordinal) ? "asyncSetter" : "setter";
+				var arguments = $"getter: {getter}, {setterName}: {setter}, mode: BindingMode.TwoWay";
 				var binding = create ? $"Binding.Create({arguments})" : arguments;
 				var source = $$"""
 					using System.Threading;
