@@ -41,6 +41,7 @@ public class MacTemplateTest : BaseTemplateTests
 	}
 
 	[Fact]
+	[Trait("Category", Categories.Build)]
 	public void DefaultRestoreSupportsMacCatalystReleaseBuildWithoutRestore()
 	{
 		Assert.SkipUnless(TestEnvironment.IsMacOS, "Running Mac Catalyst templates is only supported on macOS.");
