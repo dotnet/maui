@@ -9,9 +9,10 @@ namespace Microsoft.Maui.Controls
 	/// <remarks>
 	/// Most elements register one to three records (their implicit-style levels and a few style setters), so a
 	/// dictionary's object, bucket and entry arrays cost several times the records themselves. The records live in
-	/// a single array that grows by one up to <see cref="ExactCapacityLimit"/> records and then doubles; unused
-	/// trailing slots have a null property. The records of a property are contiguous and ordered from lowest to
-	/// highest specificity. Lookups are linear, which is cheaper than hashing at these sizes.
+	/// a single array that grows by one up to <see cref="ExactCapacityLimit"/> records and then doubles.
+	/// Each property's records are contiguous and ordered from lowest to highest specificity. Removing a
+	/// property's last record leaves a vacancy so a new property can reuse it in the old dictionary's order.
+	/// Lookups are linear, which is cheaper than hashing at these sizes.
 	/// </remarks>
 	internal struct DynamicResourceRegistrations
 	{
@@ -19,10 +20,19 @@ namespace Microsoft.Maui.Controls
 
 		Registration[]? _registrations;
 
-		public readonly bool IsEmpty => _registrations is null || _registrations[0].Property is null;
+		public readonly bool IsEmpty => _registrations is null || !_registrations[0].IsUsed;
 
 		/// <summary>Gets the number of records (not properties).</summary>
-		public readonly int Count => GetCount(_registrations);
+		public readonly int Count
+		{
+			get
+			{
+				var count = 0;
+				foreach (var registration in this)
+					count++;
+				return count;
+			}
+		}
 
 		/// <summary>Returns whether <paramref name="property"/> has any record.</summary>
 		public readonly bool Contains(BindableProperty property) => IndexOf(property) >= 0;
@@ -75,12 +85,22 @@ namespace Microsoft.Maui.Controls
 		public void Set(BindableProperty property, SetterSpecificity specificity, string key)
 		{
 			var registrations = _registrations;
-			var count = GetCount(registrations);
-			var insertAt = count;
-			var i = IndexOf(property);
-			if (i >= 0)
+			var usedLength = GetUsedLength(registrations);
+			var insertAt = usedLength;
+			var vacancy = -1;
+			for (var i = 0; i < usedLength; i++)
 			{
-				for (; i < count && ReferenceEquals(registrations![i].Property, property); i++)
+				ref readonly var record = ref registrations![i];
+				if (record.Property is null)
+				{
+					if (vacancy < 0 || record.Specificity > registrations[vacancy].Specificity)
+						vacancy = i;
+					continue;
+				}
+				if (!ReferenceEquals(record.Property, property))
+					continue;
+
+				for (; i < usedLength && ReferenceEquals(registrations[i].Property, property); i++)
 				{
 					var existing = registrations[i].Specificity;
 					if (existing == specificity)
@@ -94,22 +114,30 @@ namespace Microsoft.Maui.Controls
 				}
 
 				insertAt = i;
+				vacancy = -1;
+				break;
 			}
 
-			if (registrations is null || count == registrations.Length)
+			if (vacancy >= 0)
+			{
+				registrations![vacancy] = new Registration(property, specificity, key);
+				return;
+			}
+
+			if (registrations is null || usedLength == registrations.Length)
 			{
 				var length = registrations is null ? 0 : registrations.Length;
 				var expanded = new Registration[length < ExactCapacityLimit ? length + 1 : length * 2];
 				if (registrations is not null)
 				{
 					Array.Copy(registrations, expanded, insertAt);
-					Array.Copy(registrations, insertAt, expanded, insertAt + 1, count - insertAt);
+					Array.Copy(registrations, insertAt, expanded, insertAt + 1, usedLength - insertAt);
 				}
 				_registrations = registrations = expanded;
 			}
-			else if (insertAt < count)
+			else if (insertAt < usedLength)
 			{
-				Array.Copy(registrations, insertAt, registrations, insertAt + 1, count - insertAt);
+				Array.Copy(registrations, insertAt, registrations, insertAt + 1, usedLength - insertAt);
 			}
 
 			registrations[insertAt] = new Registration(property, specificity, key);
@@ -123,20 +151,31 @@ namespace Microsoft.Maui.Controls
 			if (i < 0)
 				return;
 
-			var count = GetCount(registrations);
-			for (; i < count && ReferenceEquals(registrations![i].Property, property); i++)
+			var usedLength = GetUsedLength(registrations);
+			var start = i;
+			for (; i < usedLength && ReferenceEquals(registrations![i].Property, property); i++)
 			{
 				if (registrations[i].Specificity != specificity)
 					continue;
 
-				if (count == 1)
+				if (i == start && (i + 1 == usedLength || !ReferenceEquals(registrations[i + 1].Property, property)))
 				{
-					_registrations = null;
+					// Reuse vacancies last-freed-first, like Dictionary. Their ranks remain
+					// consecutive even when moving slots to make room for more specificities.
+					var rank = 1;
+					for (var slot = 0; slot < usedLength; slot++)
+						if (registrations[slot].Property is null)
+							rank++;
+
+					if (rank == usedLength)
+						_registrations = null;
+					else
+						registrations[i] = Registration.Vacated(rank);
 					return;
 				}
 
-				Array.Copy(registrations, i + 1, registrations, i, count - i - 1);
-				registrations[count - 1] = default;
+				Array.Copy(registrations, i + 1, registrations, i, usedLength - i - 1);
+				registrations[usedLength - 1] = default;
 				return;
 			}
 		}
@@ -152,25 +191,25 @@ namespace Microsoft.Maui.Controls
 
 			for (var i = 0; i < registrations.Length; i++)
 			{
-				var registered = registrations[i].Property;
-				if (registered is null)
+				ref readonly var registration = ref registrations[i];
+				if (!registration.IsUsed)
 					break;
-				if (ReferenceEquals(registered, property))
+				if (ReferenceEquals(registration.Property, property))
 					return i;
 			}
 
 			return -1;
 		}
 
-		static int GetCount(Registration[]? registrations)
+		static int GetUsedLength(Registration[]? registrations)
 		{
 			if (registrations is null)
 				return 0;
-			if (registrations[registrations.Length - 1].Property is not null)
+			if (registrations[registrations.Length - 1].IsUsed)
 				return registrations.Length;
 
 			var count = 0;
-			while (registrations[count].Property is not null)
+			while (registrations[count].IsUsed)
 				count++;
 			return count;
 		}
@@ -180,6 +219,12 @@ namespace Microsoft.Maui.Controls
 			public readonly BindableProperty Property = property;
 			public readonly SetterSpecificity Specificity = specificity;
 			public readonly string Key = key;
+
+			// A vacancy has no property or key. Use its specificity field for the rank
+			// so live registrations do not grow to hold vacancy bookkeeping.
+			internal static Registration Vacated(int rank) => new Registration(null!, new SetterSpecificity((ulong)rank), null!);
+
+			internal bool IsUsed => Property is not null || !Specificity.IsDefault;
 		}
 
 		public struct Enumerator
@@ -199,12 +244,16 @@ namespace Microsoft.Maui.Controls
 				if (registrations is null)
 					return false;
 
-				var next = _index + 1;
-				if (next >= registrations.Length || registrations[next].Property is null)
-					return false;
+				for (var next = _index + 1; next < registrations.Length && registrations[next].IsUsed; next++)
+				{
+					if (registrations[next].Property is null)
+						continue;
 
-				_index = next;
-				return true;
+					_index = next;
+					return true;
+				}
+
+				return false;
 			}
 
 			public readonly Registration Current => _registrations![_index];

@@ -1533,6 +1533,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedDynamicResourceKeepsNotificationOrderWhenPropertyIsRegisteredAgain()
+		{
+			var label = new Label();
+			label.Resources["shared"] = "old";
+			label.SetDynamicResource(Label.TextProperty, "shared");
+			label.SetDynamicResource(Label.FontFamilyProperty, "shared");
+			label.RemoveDynamicResource(Label.TextProperty);
+			label.SetDynamicResource(Label.TextProperty, "shared");
+
+			var fontFamilyAtTextChange = new List<string>();
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.Text))
+					fontFamilyAtTextChange.Add(label.FontFamily);
+			};
+
+			label.Resources["shared"] = "new";
+
+			Assert.Equal(new[] { "old" }, fontFamilyAtTextChange);
+			Assert.Equal("new", label.Text);
+			Assert.Equal("new", label.FontFamily);
+		}
+
+		[Fact]
 		public void ManyDynamicResourcesKeepTrackingAfterRemovingSome()
 		{
 			var properties = new BindableProperty[12];
