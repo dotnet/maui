@@ -9,6 +9,7 @@ using Foundation;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using PassKit;
 using UIKit;
 
@@ -47,6 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		VisualElement _emptyViewFormsElement;
 		List<string> _cellReuseIds = new List<string>();
 		CGSize _previousContentSize;
+		CGSize _emptyViewSlotSize;
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		protected UICollectionViewDelegateFlowLayout Delegator { get; set; }
@@ -606,7 +608,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (_emptyViewDisplayed)
 			{
-				return _emptyUIView.Frame.Size.ToSize();
+				// Preserve empty-slot measurement independently of the template's rendered size.
+				return _emptyViewSlotSize.ToSize();
 			}
 
 			return CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
@@ -791,6 +794,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			_emptyUIView = null;
 			_emptyViewFormsElement = null;
+			_emptyViewSlotSize = CGSize.Empty;
 		}
 
 		virtual internal CGRect LayoutEmptyView()
@@ -801,25 +805,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var frame = DetermineEmptyViewFrame();
+			_emptyViewSlotSize = frame.Size;
+			var isWrapped = _emptyUIView is GeneralWrapperView;
+			var nativeFrame = frame;
 
-			if (_emptyViewFormsElement != null && ((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
+			// Direct templates use collection-local coordinates, retaining the header offset.
+			if (!isWrapped && _emptyViewFormsElement != null)
 			{
-				if (frame.Width > 0 && frame.Height > 0)
-				{
-					_emptyViewFormsElement.Measure(frame.Width, frame.Height);
+				nativeFrame.X = CollectionView.Bounds.X;
+				nativeFrame.Y -= CollectionView.Frame.Y;
+			}
 
-					// Arrange in the native container's local coordinate space (0,0).
-					// The native container (_emptyUIView) is already positioned correctly by iOS,
-					// so the MAUI element just needs to fill its container without additional offset.
-					_emptyViewFormsElement.Arrange(new Rect(0, 0, frame.Width, frame.Height));
+			// Frame is only defined without the RTL transform; AlignEmptyView restores it below.
+			_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
+
+			if (frame.Width > 0 && frame.Height > 0 && _emptyViewFormsElement != null &&
+				((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
+			{
+				_emptyViewFormsElement.Measure(frame.Width, frame.Height);
+
+				// Only wrapped content uses local coordinates; templates are direct CollectionView children.
+				var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : nativeFrame.ToRectangle();
+				_emptyViewFormsElement.Arrange(bounds);
+
+				if (!isWrapped)
+				{
+					var clippedFrame = CGRect.Intersect(_emptyUIView.Frame, nativeFrame);
+					nativeFrame = clippedFrame.IsEmpty
+						? new CGRect(nativeFrame.Location, CGSize.Empty)
+						: clippedFrame;
 				}
 			}
 
-			if (!_emptyUIView.Frame.Equals(frame))
+			if (!_emptyUIView.Frame.Equals(nativeFrame))
 			{
-				// UIKit's Frame is undefined under a non-identity transform.
-				_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
-				_emptyUIView.Frame = frame;
+				_emptyUIView.Frame = nativeFrame;
 			}
 
 			AlignEmptyView();
