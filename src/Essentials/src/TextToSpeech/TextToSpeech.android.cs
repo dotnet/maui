@@ -128,11 +128,13 @@ namespace Microsoft.Maui.Media
 
 			if (!string.IsNullOrWhiteSpace(options?.Locale?.Language))
 			{
-				JavaLocale locale = null;
-				if (!string.IsNullOrWhiteSpace(options.Locale.Country))
-					locale = new JavaLocale(options.Locale.Language, options.Locale.Country);
+				var language = options.Locale.Language;
+				var country = options.Locale.Country;
+				JavaLocale locale;
+				if (OperatingSystem.IsAndroidVersionAtLeast(36))
+					locale = string.IsNullOrWhiteSpace(country) ? JavaLocale.Of(language) : JavaLocale.Of(language, country);
 				else
-					locale = new JavaLocale(options.Locale.Language);
+					locale = string.IsNullOrWhiteSpace(country) ? new JavaLocale(language) : new JavaLocale(language, country);
 
 				tts.SetLanguage(locale);
 			}

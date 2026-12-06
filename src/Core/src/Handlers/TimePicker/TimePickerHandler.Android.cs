@@ -71,16 +71,12 @@ namespace Microsoft.Maui.Handlers
 		{
 			void onTimeSetCallback(object? obj, TimePickerDialog.TimeSetEventArgs args)
 			{
-				if (VirtualView == null || PlatformView == null)
+				if (((IElementHandler)this).VirtualView is not ITimePicker timePicker ||
+					((IElementHandler)this).PlatformView is null)
 					return;
 
-				VirtualView.Time = new TimeSpan(args.HourOfDay, args.Minute, 0);
-				VirtualView.IsFocused = false;
-
-				if (_dialog != null)
-				{
-					_dialog = null;
-				}
+				timePicker.Time = new TimeSpan(args.HourOfDay, args.Minute, 0);
+				timePicker.IsFocused = false;
 			}
 
 			var dialog = new TimePickerDialog(Context!, onTimeSetCallback, hour, minute, Use24HourView);
@@ -182,19 +178,35 @@ namespace Microsoft.Maui.Handlers
 
 		void HidePickerDialog()
 		{
-			if (_dialog is not null)
+			var dialog = _dialog;
+			_dialog = null;
+
+			if (dialog is not null)
 			{
-				_dialog.DismissEvent -= OnDialogDismiss;
-				_dialog.Hide();
+				dialog.DismissEvent -= OnDialogDismiss;
+				dialog.Dismiss();
 			}
 
-			_dialog = null;
-			VirtualView.IsOpen = false;
+			if (((IElementHandler)this).VirtualView is ITimePicker timePicker)
+			{
+				timePicker.IsOpen = false;
+			}
 		}
 
 		void OnDialogDismiss(object? sender, EventArgs e)
 		{
-			HidePickerDialog();
+			if (!ReferenceEquals(sender, _dialog) || _dialog is null)
+			{
+				return;
+			}
+
+			_dialog.DismissEvent -= OnDialogDismiss;
+			_dialog = null;
+
+			if (((IElementHandler)this).VirtualView is ITimePicker timePicker)
+			{
+				timePicker.IsOpen = false;
+			}
 		}
 
 		// "HH" (uppercase) is the .NET 24-hour specifier; "hh" (lowercase) is 12-hour.
