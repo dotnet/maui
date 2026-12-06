@@ -237,6 +237,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			IToolbarElement toolbarElement = window;
 			var startingPage = new TestNavigationPage(true, new ContentPage());
 			window.Page = startingPage;
+			await startingPage.NavigatingTask;
 			startingPage.Navigation.InsertPageBefore(new ContentPage(), startingPage.RootPage);
 			await Task.Delay(50);
 			Assert.True(toolbarElement.Toolbar.BackButtonVisible);
@@ -249,6 +250,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			IToolbarElement toolbarElement = window;
 			var startingPage = new TestNavigationPage(true, new ContentPage());
 			window.Page = startingPage;
+			// The test handler completes the initial navigation on a thread-pool thread; wait for it so its
+			// stack sync can't drop the page pushed below.
+			await startingPage.NavigatingTask;
 			await startingPage.Navigation.PushAsync(new ContentPage());
 			startingPage.Navigation.RemovePage(startingPage.RootPage);
 			await Task.Delay(50);
