@@ -54,6 +54,7 @@ namespace Microsoft.Maui.Handlers
 			_proxy.Disconnect(platformView, _editor);
 			platformView.UpdateClearButtonMode(null);
 			platformView.RestoreCancelButtonVisibility();
+			platformView.RestoreClearButtonVisibility();
 			_editor = null;
 
 			base.DisconnectHandler(platformView);

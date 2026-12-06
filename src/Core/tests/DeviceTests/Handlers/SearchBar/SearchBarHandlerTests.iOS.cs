@@ -946,6 +946,46 @@ namespace Microsoft.Maui.DeviceTests
 
 #if MACCATALYST
 		[Fact]
+		public Task DisconnectingSearchBarRestoresInnerClearButtonHiddenState() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiSearchBar { Text = "search" };
+				var searchBar = new Controls.SearchBar
+				{
+					Text = "search",
+					ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
+				};
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				var handler = new SearchBarHandler();
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+					var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+					editor.ClearButtonMode = UITextFieldViewMode.WhileEditing;
+					native.ShowsCancelButton = false;
+					var button = Assert.IsAssignableFrom<UIButton>(native.GetClearButton());
+					button.Hidden = false;
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+					Assert.False(searchBar.IsFocused);
+					Assert.Same(button, native.GetClearButton());
+					Assert.True(button.Hidden);
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.False(native.ShowsCancelButton);
+					Assert.Equal(UITextFieldViewMode.WhileEditing, editor.ClearButtonMode);
+					Assert.False(button.Hidden);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public async Task CancelButtonColorMappingCanReplaceViewDuringVisibilityUpdate()
 		{
 			await InvokeOnMainThreadAsync(async () =>

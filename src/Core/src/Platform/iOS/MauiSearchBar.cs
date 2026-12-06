@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Platform
 		UITextFieldViewMode _defaultClearButtonMode;
 		UITextFieldViewMode? _appliedClearButtonMode;
 		WeakReference<UITextField>? _clearButtonModeEditor;
+		WeakReference<UIButton>? _clearButtonWithHiddenOverride;
+		bool _appliedClearButtonHidden;
 		bool? _cancelButtonVisibilityBeforeOverride;
 		bool? _appliedCancelButtonVisibility;
 		int _textNotificationVersion;
@@ -111,6 +113,41 @@ namespace Microsoft.Maui.Platform
 			_appliedCancelButtonVisibility = null;
 			if (previous is bool visibility && ShowsCancelButton == applied)
 				this.SetCancelButtonVisibility(visibility);
+		}
+
+		internal void UpdateClearButtonVisibility(ISearchBar searchBar)
+		{
+			if (!OperatingSystem.IsMacCatalyst())
+				return;
+
+			var button = this.GetClearButton();
+			if (_clearButtonWithHiddenOverride is { } tracked &&
+				(!tracked.TryGetTarget(out var previous) || previous != button))
+				RestoreClearButtonVisibility();
+
+			if (button is null)
+				return;
+
+			var shouldHide = !searchBar.AllowsCancelButton() || string.IsNullOrEmpty(searchBar.Text);
+			var hidden = button.Hidden;
+			if (hidden != _appliedClearButtonHidden)
+				_clearButtonWithHiddenOverride = null;
+			if (hidden == shouldHide)
+				return;
+
+			// Reversing our last write restores the original value instead of taking ownership again.
+			_clearButtonWithHiddenOverride = _clearButtonWithHiddenOverride is null ? new(button) : null;
+			_appliedClearButtonHidden = shouldHide;
+			button.Hidden = shouldHide;
+		}
+
+		internal void RestoreClearButtonVisibility()
+		{
+			var tracked = _clearButtonWithHiddenOverride;
+			_clearButtonWithHiddenOverride = null;
+			if (tracked?.TryGetTarget(out var button) == true && button.Handle != default &&
+				button.Hidden == _appliedClearButtonHidden)
+				button.Hidden = !_appliedClearButtonHidden;
 		}
 
 		internal void UpdateClearButtonMode(ClearButtonVisibility? visibility)

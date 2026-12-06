@@ -102,24 +102,6 @@ namespace Microsoft.Maui.Platform
 			textField.UpdateFont(textStyle, fontManager);
 		}
 
-		internal static void UpdateClearButtonVisibility(this UISearchBar uiSearchBar, ISearchBar searchBar)
-		{
-			if (OperatingSystem.IsMacCatalyst())
-			{
-				var clearButton = uiSearchBar.GetClearButton();
-
-				if (clearButton != null)
-				{
-					var shouldHide = !searchBar.AllowsCancelButton() || string.IsNullOrEmpty(searchBar.Text);
-
-					if (clearButton.Hidden != shouldHide)
-					{
-						clearButton.Hidden = shouldHide;
-					}
-				}
-			}
-		}
-
 		public static void UpdateVerticalTextAlignment(this UISearchBar uiSearchBar, ISearchBar searchBar)
 		{
 			uiSearchBar.UpdateVerticalTextAlignment(searchBar, null);
