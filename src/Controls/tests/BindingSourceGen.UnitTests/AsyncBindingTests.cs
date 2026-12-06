@@ -64,6 +64,38 @@ public class AsyncBindingTests
 		Assert.Equal(("ready", 1), Assert.IsType<(string, int)>(RunScenario(source)));
 	}
 
+	[Fact]
+	public void ExplicitAsyncGetterKeepsFallbackWhenReceiverIsMissing()
+	{
+		const string source = """
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class Child { public Task<string> Name { get; } = Task.FromResult("restored"); }
+			public sealed class VM : INotifyPropertyChanged
+			{
+				public Child? Child { get; private set; }
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Restore() { Child = new(); PropertyChanged?.Invoke(this, new(nameof(Child))); }
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					var binding = Binding.Create(static async (VM vm) => await vm.Child!.Name);
+					binding.FallbackValue = "pending";
+					label.SetBinding(Label.TextProperty, binding);
+					var pending = label.Text;
+					vm.Restore();
+					return (pending, label.Text);
+				}
+			}
+			""";
+		Assert.Equal(("pending", "restored"), Assert.IsType<(string, string)>(RunScenario(source)));
+	}
+
 	[Theory]
 	[InlineData("vm.Values[0]", "Values[0]")]
 	[InlineData("vm.Values?[0]", "Values[]")]

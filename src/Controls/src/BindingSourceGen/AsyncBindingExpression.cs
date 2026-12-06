@@ -66,7 +66,8 @@ public static class AsyncBindingExpression
 			if (symbol is IPropertySymbol or IFieldSymbol or IMethodSymbol
 				&& model.GetTypeInfo(node.Expression).Type is not { IsValueType: true }
 				&& !UsesPreservedConditionalReceiver(node.Expression))
-				receiver = Track(receiver, symbol.Name);
+				receiver = Track(receiver, symbol.Name, required: symbol is not IMethodSymbol { MethodKind: MethodKind.ReducedExtension }
+					&& model.GetTypeInfo(node.Expression).Type is { IsReferenceType: true });
 			return node.WithExpression(receiver).WithName((SimpleNameSyntax)Visit(node.Name)!);
 		}
 
@@ -112,7 +113,8 @@ public static class AsyncBindingExpression
 			var rewritten = (ElementAccessExpressionSyntax)base.VisitElementAccessExpression(node)!;
 			return model.GetTypeInfo(node.Expression).Type is { IsValueType: true } || UsesPreservedConditionalReceiver(node.Expression)
 				? rewritten
-				: rewritten.WithExpression(Track(rewritten.Expression, GetIndexerDependency(node, node.ArgumentList)));
+				: rewritten.WithExpression(Track(rewritten.Expression, GetIndexerDependency(node, node.ArgumentList),
+					required: model.GetTypeInfo(node.Expression).Type is { IsReferenceType: true }));
 		}
 
 		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
@@ -146,9 +148,9 @@ public static class AsyncBindingExpression
 			return receiver is MemberBindingExpressionSyntax or ElementBindingExpressionSyntax;
 		}
 
-		ExpressionSyntax Track(ExpressionSyntax receiver, string propertyName)
+		ExpressionSyntax Track(ExpressionSyntax receiver, string propertyName, bool required = false)
 			=> SyntaxFactory.InvocationExpression(
-				SyntaxFactory.ParseExpression($"{contextName}.Listen"),
+				SyntaxFactory.ParseExpression($"{contextName}.{(required ? "ListenRequired" : "Listen")}"),
 				SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(new[]
 				{
 					SyntaxFactory.Argument(receiver.WithoutTrivia()),

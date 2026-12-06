@@ -91,6 +91,16 @@ public sealed class AsyncBindingContext
 		return source;
 	}
 
+	/// <summary>Observes a receiver that must be present to evaluate an unguarded binding path.</summary>
+	/// <param name="source">The required receiver.</param>
+	/// <param name="propertyName">The property or method name to observe.</param>
+	/// <typeparam name="T">The type of the receiver.</typeparam>
+	/// <returns><paramref name="source"/>, unchanged.</returns>
+	public T ListenRequired<T>(T source, string propertyName) =>
+		source is null ? throw new MissingReceiverException() : Listen(source, propertyName);
+
+	internal sealed class MissingReceiverException : NullReferenceException;
+
 	internal Exception? Stop()
 	{
 		lock (_gate)

@@ -29,12 +29,19 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		namespace Test;
 		public class User : INotifyPropertyChanged
 		{
+			public Task<string> NameTask { get; init; } = Task.FromResult("restored");
 			string name = "ready";
 			public string Name { get => name; set { name = value; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
 			public event PropertyChangedEventHandler? PropertyChanged;
 		}
 		public class VM : INotifyPropertyChanged
 		{
+			public User? Child { get; private set; }
+			public void RestoreChild(bool faulted)
+			{
+				Child = faulted ? new User { NameTask = Task.FromException<string>(new NullReferenceException("producer fault")) } : new User();
+				PropertyChanged?.Invoke(this, new(nameof(Child)));
+			}
 			public User User { get; } = new();
 			public string Name => User.Name;
 			public string Prefix => "";
@@ -257,6 +264,40 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
 			}
 		});
+	}
+
+	[Theory]
+	[InlineData("{Binding Path=await Child.NameTask, FallbackValue=pending}", "pending")]
+	[InlineData("{= await Child.NameTask}", null)]
+	public void GeneratedMissingReceiverKeepsFallbackWithoutMaskingProducerFault(string expression, string? fallback)
+	{
+		var failures = new System.Collections.Generic.List<string>();
+		void OnFailure(object? _, Microsoft.Maui.Controls.Xaml.Diagnostics.BindingBaseErrorEventArgs args)
+		{
+			if (args.Binding.GetType().GenericTypeArguments.FirstOrDefault()?.FullName == "Test.VM")
+				failures.Add(args.Message);
+		}
+		const string key = "Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics";
+		AppContext.TryGetSwitch(key, out var previous);
+		AppContext.SetSwitch(key, true);
+		Microsoft.Maui.Controls.Xaml.Diagnostics.BindingDiagnostics.BindingFailed += OnFailure;
+		try
+		{
+			var (page, _, model) = Compile(expression);
+			Assert.Equal(fallback, Assert.IsType<Entry>(page.Content).Text);
+			Assert.Empty(failures);
+			var restore = model.GetType().GetMethod("RestoreChild")!;
+			restore.Invoke(model, [true]);
+			Assert.Equal(fallback, Assert.IsType<Entry>(page.Content).Text);
+			Assert.Contains("producer fault", Assert.Single(failures), StringComparison.Ordinal);
+			restore.Invoke(model, [false]);
+			Assert.Equal("restored", Assert.IsType<Entry>(page.Content).Text);
+		}
+		finally
+		{
+			Microsoft.Maui.Controls.Xaml.Diagnostics.BindingDiagnostics.BindingFailed -= OnFailure;
+			AppContext.SetSwitch(key, previous);
+		}
 	}
 
 	[Theory]
