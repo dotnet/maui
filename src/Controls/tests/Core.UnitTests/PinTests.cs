@@ -254,6 +254,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ImageSourceBindingContextBindingFollowsPinContext()
+		{
+			var source = new FontImageSource { Glyph = "X" };
+			source.SetBinding(BindableObject.BindingContextProperty, nameof(PinImageContext.Appearance));
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinItem.Color));
+			var first = new PinItem();
+			var second = new PinItem();
+			second.Select();
+			var pin = new Pin { BindingContext = new PinImageContext(first), ImageSource = source };
+
+			Assert.Same(first, source.BindingContext);
+			Assert.Equal(Colors.Blue, source.Color);
+
+			Assert.PropertyChanged(pin, nameof(Pin.ImageSource), () => pin.BindingContext = new PinImageContext(second));
+			Assert.Same(second, source.BindingContext);
+			Assert.Equal(Colors.Red, source.Color);
+
+			pin.ImageSource = null;
+			Assert.Null(source.BindingContext);
+		}
+
+		sealed record PinImageContext(PinItem Appearance);
+
+		[Fact]
 		public void SharedPinSourceKeepsItsFirstPinAsOwner()
 		{
 			var source = new FontImageSource { Glyph = "X" };
