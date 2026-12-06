@@ -40,6 +40,7 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 	[Theory]
 	[InlineData("http://schemas.microsoft.com/dotnet/maui/global", "m:")]
 	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "")]
+	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "")]
 	public void SimplificationRejectsRetiredUwpPropertyElement(string propertyNamespace, string extensionPrefix)
 	{
 		var xaml = $$"""

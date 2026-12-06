@@ -10,6 +10,11 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 static class XmlTypeExtensions
 {
+	public static SimplifyOnPlatformVisitor CreateOnPlatformSimplifier(string? targetFramework, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache)
+		=> new(targetFramework, xmlType =>
+			xmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var owner) &&
+			SymbolEqualityComparer.Default.Equals(owner, compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.OnPlatformExtension")));
+
 	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, SourceGenContext context)
 		=> xmlType.GetTypeSymbol(context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache);
 

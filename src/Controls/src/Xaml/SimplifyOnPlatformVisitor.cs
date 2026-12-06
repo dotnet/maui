@@ -8,9 +8,12 @@ namespace Microsoft.Maui.Controls.Xaml;
 
 class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 {
-	public SimplifyOnPlatformVisitor(string targetFramework)
+	readonly Func<XmlType, bool> _isOnPlatformExtension;
+
+	public SimplifyOnPlatformVisitor(string targetFramework, Func<XmlType, bool> isOnPlatformExtension)
 	{
 		Target = GetTargetPlatform(targetFramework);
+		_isOnPlatformExtension = isOnPlatformExtension;
 	}
 
 	/// <summary>
@@ -47,16 +50,18 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 	{
 		// Validate before the bottom-up traversal can remove a nested value.
 		if (Target is not null && node is ElementNode element &&
-			element.XmlType is { Name: "OnPlatformExtension", NamespaceUri: XamlParser.MauiUri or XamlParser.MauiGlobalUri } &&
-			(element.Properties.TryGetValue(new XmlName("", "UWP"), out var uwp) ||
-			 element.Properties.TryGetValue(new XmlName(null, "UWP"), out uwp) ||
-			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "UWP"), out uwp) ||
-			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiGlobalUri, "UWP"), out uwp) ||
-			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "OnPlatformExtension.UWP"), out uwp) ||
-			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiGlobalUri, "OnPlatformExtension.UWP"), out uwp)))
+			element.XmlType is { Name: "OnPlatformExtension", NamespaceUri: XamlParser.MauiUri or XamlParser.MauiGlobalUri })
 		{
-			throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
-				(System.Xml.IXmlLineInfo)uwp);
+			foreach (var property in element.Properties)
+			{
+				var name = property.Key;
+				if ((name.LocalName == "UWP" && name.NamespaceURI is null or "" or XamlParser.MauiUri or XamlParser.MauiGlobalUri) ||
+					(name.LocalName == "OnPlatformExtension.UWP" && _isOnPlatformExtension(new XmlType(name.NamespaceURI ?? "", "OnPlatformExtension", null))))
+				{
+					throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
+						(System.Xml.IXmlLineInfo)property.Value);
+				}
+			}
 		}
 
 		return false;
