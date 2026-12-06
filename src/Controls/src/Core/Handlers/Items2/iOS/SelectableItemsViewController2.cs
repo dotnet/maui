@@ -29,6 +29,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
 		public override void ItemSelected(UICollectionView collectionView, NSIndexPath indexPath)
 		{
+			if (_itemTapDisconnected)
+				return;
+
 			var preparedTap = _preparedTap;
 			_preparedTap = null;
 			var capturedTap = preparedTap is { } prepared && prepared.Section == indexPath.Section && prepared.Item == indexPath.Item
@@ -50,7 +53,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
 		public override void ItemDeselected(UICollectionView collectionView, NSIndexPath indexPath)
 		{
-			if (ItemsView?.ItemsSource is null || !ItemsView.IsEnabled)
+			if (_itemTapDisconnected || ItemsView?.ItemsSource is null || !ItemsView.IsEnabled)
 			{
 				return;
 			}
@@ -63,6 +66,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// _Only_ called if the user initiates the selection change; will not be called for programmatic selection
 		internal bool ShouldSelectItemCore(NSIndexPath indexPath)
 		{
+			if (_itemTapDisconnected)
+				return false;
+
 			// Leave native selection policy to UIKit unless the app opts in to ItemTapped.
 			if (ItemsView is { IsItemTapEnabled: false })
 			{
@@ -92,6 +98,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		(nint Section, nint Item, object Source, ItemTappedEventArgs Tap)? _preparedTap;
 		bool _pendingTapSelected;
 		bool _isTapQueued;
+		bool _itemTapDisconnected;
+
+		internal void DisconnectItemTaps()
+		{
+			_itemTapDisconnected = true;
+			_pendingTap = null;
+			_preparedTap = null;
+		}
 
 		// One click or tap can make UIKit deselect other items besides selecting the tapped one: the previous item in
 		// Single mode, and on Mac Catalyst every other item in Multiple mode, because a plain click replaces the
@@ -99,7 +113,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// otherwise the deselected item (a tap that deselects it in Multiple mode).
 		void QueueItemTapped(ItemTappedEventArgs tap, bool selected)
 		{
-			if (tap is null)
+			if (tap is null || _itemTapDisconnected)
 			{
 				return;
 			}
@@ -115,21 +129,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void EnsureTapDispatch()
 		{
-			if (!_isTapQueued)
+			if (!_isTapQueued && !_itemTapDisconnected && ItemsView?.Handler is { } handler)
 			{
 				_isTapQueued = true;
-				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(SendPendingItemTapped);
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => SendPendingItemTapped(handler));
 			}
 		}
 
-		void SendPendingItemTapped()
+		void SendPendingItemTapped(IElementHandler handler)
 		{
 			var tap = _pendingTap;
 			_pendingTap = null;
 			_preparedTap = null;
 			_isTapQueued = false;
 
-			ItemsView?.SendItemTapped(tap);
+			if (!_itemTapDisconnected && ItemsView is { } itemsView && ReferenceEquals(itemsView.Handler, handler))
+				itemsView.SendItemTapped(tap);
 		}
 
 		ItemTappedEventArgs CreateItemTappedEventArgs(NSIndexPath indexPath)

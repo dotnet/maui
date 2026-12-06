@@ -93,6 +93,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 	public partial class CollectionViewHandler2 : ItemsViewHandler2<ReorderableItemsView>, IScrollToEdgeHandler
 	{
+		protected override void DisconnectHandler(UIView platformView)
+		{
+			(Controller as SelectableItemsViewController2<ReorderableItemsView>)?.DisconnectItemTaps();
+			base.DisconnectHandler(platformView);
+		}
+
 		// Reorderable
 		protected override ItemsViewController2<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
 			 => new ReorderableItemsViewController2<ReorderableItemsView>(itemsView, layout);

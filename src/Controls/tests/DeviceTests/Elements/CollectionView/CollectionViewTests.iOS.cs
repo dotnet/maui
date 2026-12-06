@@ -1474,6 +1474,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ItemTappedDoesNotFireWhenSelectionDisconnectsHandler(bool useItems2)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "A" },
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<object>();
+			collectionView.ItemTapped += (_, e) => taps.Add(e.Item);
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+#pragma warning restore CS0618
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				collectionView.SelectionChanged += (_, _) => handler.DisconnectHandler();
+				using var a = NSIndexPath.FromItemSection(0, 0);
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, a));
+				selectionDelegate.ItemSelected(platform, a);
+				Assert.Null(handler.PlatformView);
+
+				var drained = new TaskCompletionSource();
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+				await drained.Task;
+				Assert.Empty(taps);
+			});
+		}
+
 		[Fact]
 		public async Task ChangingSelectionModeToNoneClearsButtonTraitFromNestedAccessibilityElement()
 		{
