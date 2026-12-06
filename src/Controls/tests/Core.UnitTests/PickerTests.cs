@@ -1965,6 +1965,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
 
+		[Fact]
+		public void ChangingBindingContextWithReplacementItemsUpdatesOneWaySelectionBeforeTitle()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "A") { Caption = "First" };
+
+			var notifications = new List<(string Property, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+			};
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "B") { Caption = "Second" };
+
+			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
