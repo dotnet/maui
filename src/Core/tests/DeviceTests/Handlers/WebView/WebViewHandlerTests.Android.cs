@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Threading;
@@ -136,6 +137,36 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.Equal(url, navigatingUrl);
 					Assert.Equal(expectedUrl, view.RequestedUrl);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadHtmlKeepsAttachedRequestPending()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new WebViewStub());
+				try
+				{
+					var state = handler.GetOrCreateRequestHeaders();
+					state.BeginRequest("https://example.test/attached", new Dictionary<string, string> { ["X-Maui-Test"] = "attached" });
+					var pending = state.PendingScope;
+					Assert.NotNull(pending);
+					handler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+
+					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+
+					((IWebViewDelegate)view).LoadHtml("<html><body>second view</body></html>", null);
+
+					Assert.Same(pending, state.PendingScope);
+					Assert.Equal(WebNavigationEvent.Refresh, handler.CurrentNavigationEvent);
 				}
 				finally
 				{

@@ -137,8 +137,11 @@ namespace Microsoft.Maui.Platform
 
 		void IWebViewDelegate.LoadHtml(string? html, string? baseUrl)
 		{
-			_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
-			_handler.RequestHeaders?.BeginOtherNavigation();
+			if (ReferenceEquals(((IElementHandler)_handler).PlatformView, this))
+			{
+				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
+				_handler.RequestHeaders?.BeginOtherNavigation();
+			}
 
 			LoadDataWithBaseURL(baseUrl ?? AssetBaseUrl, html ?? string.Empty, "text/html", "UTF-8", null);
 		}
