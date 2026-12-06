@@ -468,13 +468,15 @@ namespace Microsoft.Maui.DeviceTests
 			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the vertical viewport.");
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(true, true, false)]
-		[InlineData(false, false, true)]
-		[InlineData(true, true, true)]
-		public async Task HorizontalEmptyViewFitsWithProtectedSideHelpers(bool gridLayout, bool useCustomBinding, bool useCustomViewTypes)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, true, true, true)]
+		public async Task HorizontalEmptyViewFitsWithProtectedSideHelpers(bool gridLayout, bool useCustomBinding, bool useCustomViewTypes, bool useCustomSideHolders)
 		{
 			SetupBuilder();
 
@@ -496,7 +498,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
 				var originalAdapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
-				using var adapter = new ProtectedSideHelpersEmptyViewAdapter(collectionView, useCustomViewTypes);
+				using var adapter = new ProtectedSideHelpersEmptyViewAdapter(collectionView, useCustomViewTypes, useCustomSideHolders);
 				recyclerView.SetAdapter(adapter);
 				try
 				{
@@ -504,6 +506,24 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(0).ItemView.Width -
 						(int)recyclerView.Context.ToPixels(useCustomBinding ? 60 : 45)), 0, 2);
 					Assert.True(recyclerView.FindViewHolderForAdapterPosition(2).ItemView.Width > 0);
+
+					if (useCustomSideHolders)
+					{
+						var header = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+						var footer = Assert.IsType<TextView>(recyclerView.FindViewHolderForAdapterPosition(2).ItemView);
+						header.View.WidthRequest = 72;
+						footer.SetMinimumWidth((int)recyclerView.Context.ToPixels(90));
+						await AssertEventually(() =>
+							header.ItemView.Width == (int)recyclerView.Context.ToPixels(72) &&
+							footer.Width == (int)recyclerView.Context.ToPixels(90));
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+
+						recyclerView.SwapAdapter(originalAdapter, true);
+						adapter.Footer = collectionView.Footer;
+						recyclerView.SwapAdapter(adapter, true);
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+						Assert.Same(footer, recyclerView.FindViewHolderForAdapterPosition(2).ItemView);
+					}
 
 					if (useCustomBinding)
 					{
@@ -525,10 +545,12 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class ProtectedSideHelpersEmptyViewAdapter : EmptyViewAdapter
 		{
 			readonly bool _useCustomViewTypes;
+			readonly bool _useCustomSideHolders;
 
-			internal ProtectedSideHelpersEmptyViewAdapter(CollectionView collectionView, bool useCustomViewTypes) : base(collectionView)
+			internal ProtectedSideHelpersEmptyViewAdapter(CollectionView collectionView, bool useCustomViewTypes, bool useCustomSideHolders) : base(collectionView)
 			{
 				_useCustomViewTypes = useCustomViewTypes;
+				_useCustomSideHolders = useCustomSideHolders;
 				Header = collectionView.Header;
 				HeaderTemplate = collectionView.HeaderTemplate;
 				Footer = collectionView.Footer;
@@ -537,6 +559,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			public override int GetItemViewType(int position)
 			{
+				if (_useCustomSideHolders && position == 2)
+					return -1000;
 				int viewType = base.GetItemViewType(position);
 				return _useCustomViewTypes && (position is 0 or 2) ? viewType - 1000 : viewType;
 			}
@@ -544,9 +568,13 @@ namespace Microsoft.Maui.DeviceTests
 			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
 			{
 				if (viewType == GetItemViewType(0))
-					return CreateHeaderFooterViewHolder(Header, HeaderTemplate, parent.Context);
+					return _useCustomSideHolders
+						? new TemplatedItemViewHolder(new ItemContentView(parent.Context), HeaderTemplate, isSelectionEnabled: false)
+						: CreateHeaderFooterViewHolder(Header, HeaderTemplate, parent.Context);
 				if (viewType == GetItemViewType(2))
-					return CreateHeaderFooterViewHolder(Footer, FooterTemplate, parent.Context);
+					return _useCustomSideHolders
+						? new SimpleViewHolder(new TextView(parent.Context) { Text = (string)Footer }, null)
+						: CreateHeaderFooterViewHolder(Footer, FooterTemplate, parent.Context);
 				return base.OnCreateViewHolder(parent, viewType);
 			}
 

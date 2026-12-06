@@ -1,10 +1,12 @@
 ﻿#nullable disable
 using System;
+using System.Collections.Generic;
 using Android.Content;
 using Android.Views;
 using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls.Internals;
+using AView = Android.Views.View;
 using Object = Java.Lang.Object;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -27,6 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		object _emptyView;
 		DataTemplate _emptyViewTemplate;
 		bool _emptyViewLayoutPending;
+		HashSet<AView> _customSideViews;
 
 		// The view types are negative and never reused, so they can't match the view types of the items adapter,
 		// whose view holders RecyclerView reuses from the same pool when it swaps between the two adapters
@@ -124,8 +127,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// -1 is RecyclerView.InvalidType, so the first view type is -2
 		int NextViewType() => --_lastViewType;
 
+		public override void OnViewAttachedToWindow(Object holder)
+		{
+			base.OnViewAttachedToWindow(holder);
+
+			if (holder is RecyclerView.ViewHolder viewHolder && UsesCustomSideView(viewHolder) &&
+				(_customSideViews ??= new()).Add(viewHolder.ItemView))
+			{
+				viewHolder.ItemView.LayoutChange += OnCustomSideLayoutChanged;
+				// Reused holders can otherwise skip layout when their previous bounds still fit.
+				viewHolder.ItemView.ForceLayout();
+			}
+		}
+
+		public override void OnViewDetachedFromWindow(Object holder)
+		{
+			StopObservingCustomSideView(holder);
+			base.OnViewDetachedFromWindow(holder);
+		}
+
+		void StopObservingCustomSideView(Object holder)
+		{
+			if (_customSideViews is not null && holder is RecyclerView.ViewHolder viewHolder &&
+				_customSideViews.Remove(viewHolder.ItemView))
+			{
+				viewHolder.ItemView.LayoutChange -= OnCustomSideLayoutChanged;
+			}
+		}
+
+		bool UsesCustomSideView(RecyclerView.ViewHolder holder) =>
+			holder.ItemView is not (SideItemContentView or SideTextView) &&
+			(IsHeader(0) && holder.ItemViewType == GetItemViewType(0) ||
+				IsFooter(ItemCount - 1) && holder.ItemViewType == GetItemViewType(ItemCount - 1));
+
+		static void OnCustomSideLayoutChanged(object sender, AView.LayoutChangeEventArgs e) =>
+			ReportAttachedSideWidth((AView)sender);
+
 		public override void OnViewRecycled(Object holder)
 		{
+			StopObservingCustomSideView(holder);
+
 			if (holder is TemplatedItemViewHolder templatedItemViewHolder)
 			{
 				templatedItemViewHolder.Recycle(ItemsView);
@@ -456,7 +497,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		static void ReportAttachedSideWidth(global::Android.Views.View view)
+		static void ReportAttachedSideWidth(AView view)
 		{
 			if (view.Parent is RecyclerView parent && parent.GetAdapter() is EmptyViewAdapter adapter &&
 				!adapter.IsVerticalItemsLayout() &&
