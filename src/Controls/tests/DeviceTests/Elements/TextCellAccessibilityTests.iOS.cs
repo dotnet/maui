@@ -40,6 +40,39 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task RecycledTextCellIgnoresPreviousOwnersSemanticChanges() => InvokeOnMainThreadAsync(() =>
+		{
+			using var table = new UITableView();
+			var previous = new TextCell { TableView = table };
+			SemanticProperties.SetDescription(previous, "Previous label");
+			SemanticProperties.SetHint(previous, "Previous hint");
+			var previousRenderer = new TextCellRenderer();
+			previousRenderer.SetVirtualView(previous);
+			using var nativeCell = previousRenderer.PlatformView;
+
+			var current = new TextCell { TableView = table, ReusableCell = nativeCell };
+			SemanticProperties.SetDescription(current, "Current label");
+			SemanticProperties.SetHint(current, "Current hint");
+			var currentRenderer = new TextCellRenderer();
+			currentRenderer.SetVirtualView(current);
+			Assert.Same(nativeCell, currentRenderer.PlatformView);
+			Assert.Same(nativeCell, previousRenderer.PlatformView);
+			Assert.Same(previousRenderer, previous.Handler);
+			Assert.Same(current, Assert.IsType<CellTableViewCell>(nativeCell).Cell);
+			Assert.Equal("Current label", nativeCell.AccessibilityLabel);
+			Assert.Equal("Current hint", nativeCell.AccessibilityHint);
+
+			SemanticProperties.SetDescription(previous, "Stale update");
+			Assert.Equal("Current label", nativeCell.AccessibilityLabel);
+			previous.ClearValue(SemanticProperties.HintProperty);
+			Assert.Equal("Current label", nativeCell.AccessibilityLabel);
+			Assert.Equal("Current hint", nativeCell.AccessibilityHint);
+
+			previousRenderer.DisconnectHandler();
+			currentRenderer.DisconnectHandler();
+		});
+
+		[Fact]
 		public Task AttachedViewCellUpdatesAndClearsSemanticProperties() => InvokeOnMainThreadAsync(() =>
 		{
 			using var table = new UITableView();
