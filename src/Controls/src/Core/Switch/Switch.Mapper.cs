@@ -8,19 +8,15 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class Switch
 	{
-		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
+		static Switch() => RemapForControls();
 
-		internal override void RemapForControls()
+		private new static void RemapForControls()
 		{
-			base.RemapForControls();
-			s_remappedForControls.InvokeOnce();
-		}
+			VisualElement.RemapIfNeeded();
 
-		static void RemapForControlsOnce()
-		{
 #if IOS || MACCATALYST
-			// Prepended, so an OnColor mapping that an app adds before the first Switch is attached to a handler still runs
-			SwitchHandler.Mapper.PrependToMappingForControls<Switch, ISwitchHandler>(nameof(OnColor), MapOnColor);
+			// Prepended, so an OnColor mapping that an app adds before the first Switch is created still runs
+			SwitchHandler.Mapper.PrependToMapping<Switch, ISwitchHandler>(nameof(OnColor), MapOnColor);
 #endif
 		}
 

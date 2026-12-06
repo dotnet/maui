@@ -1,6 +1,5 @@
 using System.Text.Json;
 using MauiApp._1.Models;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
 namespace MauiApp._1.Data;
@@ -59,13 +58,7 @@ public class SeedDataService
 			throw;
 		}
 
-		// Reset and seed every table in one transaction so a failure leaves the
-		// existing data intact and SQLite commits once instead of once per row.
-		await using var connection = new SqliteConnection(Constants.DatabasePath);
-		await connection.OpenAsync();
-		await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
-
-		await ResetTablesAsync(connection, transaction);
+		await ClearTablesAsync();
 
 		try
 		{
@@ -78,18 +71,18 @@ public class SeedDataService
 
 				if (project.Category is not null)
 				{
-					await _categoryRepository.SaveItemAsync(project.Category, connection, transaction);
+					await _categoryRepository.SaveItemAsync(project.Category);
 					project.CategoryID = project.Category.ID;
 				}
 
-				await _projectRepository.SaveItemAsync(project, connection, transaction);
+				await _projectRepository.SaveItemAsync(project);
 
 				if (project.Tasks is not null)
 				{
 					foreach (var task in project.Tasks)
 					{
 						task.ProjectID = project.ID;
-						await _taskRepository.SaveItemAsync(task, connection, transaction);
+						await _taskRepository.SaveItemAsync(task);
 					}
 				}
 
@@ -97,12 +90,10 @@ public class SeedDataService
 				{
 					foreach (var tag in project.Tags)
 					{
-						await _tagRepository.SaveItemAsync(tag, project.ID, connection, transaction);
+						await _tagRepository.SaveItemAsync(tag, project.ID);
 					}
 				}
 			}
-
-			await transaction.CommitAsync();
 		}
 		catch (Exception e)
 		{
@@ -176,14 +167,13 @@ public class SeedDataService
 		element.GetProperty(propertyName).GetString()
 			?? throw new InvalidDataException($"Seed data property '{propertyName}' was null.");
 
-	private async Task ResetTablesAsync(SqliteConnection connection, SqliteTransaction transaction)
+	private async Task ClearTablesAsync()
 	{
 		try
 		{
-			await _projectRepository.ResetTableAsync(connection, transaction);
-			await _taskRepository.ResetTableAsync(connection, transaction);
-			await _tagRepository.ResetTableAsync(connection, transaction);
-			await _categoryRepository.ResetTableAsync(connection, transaction);
+			// ProjectRepository also drops the related task and tag tables.
+			await _projectRepository.DropTableAsync();
+			await _categoryRepository.DropTableAsync();
 		}
 		catch (Exception e)
 		{
