@@ -61,6 +61,23 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("new", nativeEntry.Text);
 			});
 
+		[Fact]
+		public Task MaxLengthMappingKeepsFeedbackWhenTextIsNotQueued() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+
+				entry.BatchBegin();
+				entry.MaxLength = 3;
+				Assert.Equal("original", nativeEntry.Text);
+				entry.BatchCommit();
+
+				Assert.Equal("ori", entry.Text);
+				Assert.Equal("ori", nativeEntry.Text);
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
