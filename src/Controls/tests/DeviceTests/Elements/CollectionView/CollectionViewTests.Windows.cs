@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -99,6 +100,44 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(secondGroup, tap.Group);
 				Assert.Equal(expectedIndex, tap.ItemIndex);
 			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupedItemTappedUsesIndexedPositionWithoutEnumeratingGroup()
+		{
+			SetupBuilderCollectionView2();
+			var group = new EnumerationTrackingList { 10, 20, 30 };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var enumerations = group.EnumerationCount;
+				handler.ReportItemTapped(2);
+				Assert.Equal(enumerations, group.EnumerationCount);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(30, tap.Item);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		sealed class EnumerationTrackingList : ArrayList
+		{
+			public int EnumerationCount { get; private set; }
+
+			public override IEnumerator GetEnumerator()
+			{
+				EnumerationCount++;
+				return base.GetEnumerator();
+			}
 		}
 
 		[Theory]

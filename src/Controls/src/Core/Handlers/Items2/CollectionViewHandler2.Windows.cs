@@ -277,13 +277,18 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				continue;
 			}
 
+			var isValueType = item?.GetType().IsValueType == true;
+			if (items is IList list && (uint)snapshotIndex < (uint)list.Count &&
+				IsSameItem(list[snapshotIndex], item, isValueType))
+			{
+				return offset + snapshotIndex;
+			}
+
 			var index = 0;
 			var firstMatch = -1;
-			var isValueType = item?.GetType().IsValueType == true;
 			foreach (var current in items)
 			{
-				// Don't mistake an equal replacement object for the row that was tapped.
-				if (ReferenceEquals(current, item) || (isValueType && Equals(current, item)))
+				if (IsSameItem(current, item, isValueType))
 				{
 					if (index == snapshotIndex)
 						return offset + index;
@@ -299,6 +304,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 
 		return -1;
+
+		// Don't mistake an equal replacement object for the row that was tapped.
+		static bool IsSameItem(object? current, object? item, bool isValueType) =>
+			ReferenceEquals(current, item) || (isValueType && Equals(current, item));
 	}
 
 	/// <summary>
