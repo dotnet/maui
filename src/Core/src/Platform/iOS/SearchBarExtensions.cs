@@ -198,9 +198,11 @@ namespace Microsoft.Maui.Platform
 			return size.Width > 0 && size.Height > 0;
 		}
 
-		internal static bool UpdateCancelButtonVisibility(this UISearchBar uiSearchBar, ISearchBar searchBar)
+		internal static bool UpdateCancelButtonVisibility(this UISearchBar uiSearchBar, ISearchBar searchBar) =>
+			uiSearchBar.SetCancelButtonVisibility(searchBar.ShouldShowCancelButton());
+
+		internal static bool SetCancelButtonVisibility(this UISearchBar uiSearchBar, bool showCancelButton)
 		{
-			var showCancelButton = searchBar.ShouldShowCancelButton();
 			var changed = uiSearchBar.ShowsCancelButton != showCancelButton;
 			if (changed)
 				uiSearchBar.ShowsCancelButton = showCancelButton;

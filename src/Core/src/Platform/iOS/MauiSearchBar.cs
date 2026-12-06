@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Platform
 		SearchEditorDelegate? _searchEditorDelegate;
 		UITextFieldViewMode _defaultClearButtonMode;
 		bool _clearButtonModeOverridden;
+		bool? _cancelButtonVisibilityBeforeOverride;
 		int _textNotificationVersion;
 
 		internal int AttachmentVersion { get; set; }
@@ -81,6 +82,23 @@ namespace Microsoft.Maui.Platform
 		// Mirrors the MauiTextField.SelectionChanged pattern for Entry.
 		[UnconditionalSuppressMessage("Memory", "MEM0001", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		internal event EventHandler? SelectionChanged;
+
+		internal void TrackCancelButtonVisibilityOverride(bool hasOverride)
+		{
+			if (hasOverride)
+				_cancelButtonVisibilityBeforeOverride ??= ShowsCancelButton;
+			else
+				_cancelButtonVisibilityBeforeOverride = null;
+		}
+
+		internal void RestoreCancelButtonVisibility()
+		{
+			if (_cancelButtonVisibilityBeforeOverride is not bool visibility)
+				return;
+
+			_cancelButtonVisibilityBeforeOverride = null;
+			this.SetCancelButtonVisibility(visibility);
+		}
 
 		internal void UpdateClearButtonMode(ClearButtonVisibility? visibility)
 		{

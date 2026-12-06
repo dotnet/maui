@@ -822,25 +822,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task DisconnectingSearchBarRestoresNativeClearButtonMode() =>
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task DisconnectingSearchBarRestoresNativeButtonVisibility(bool initiallyVisible) =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				using var native = new MauiSearchBar();
+				const string text = "search";
+				using var native = new MauiSearchBar { Text = text, ShowsCancelButton = initiallyVisible };
 				var editor = Assert.IsAssignableFrom<UITextField>(native.GetSearchTextField());
 				editor.ClearButtonMode = UITextFieldViewMode.Always;
+				var searchBar = new SearchBarVisibilityStub
+				{
+					Text = text,
+					ClearButtonVisibility = initiallyVisible ? ClearButtonVisibility.Never : ClearButtonVisibility.WhileEditing,
+				};
 
 				var previousFactory = SearchBarHandler.PlatformViewFactory;
 				var handler = new SearchBarHandler();
 				try
 				{
 					SearchBarHandler.PlatformViewFactory = _ => native;
-					InitializeViewHandler(new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.Never }, handler);
-					Assert.Equal(UITextFieldViewMode.Never, editor.ClearButtonMode);
+					InitializeViewHandler(searchBar, handler);
+					if (!initiallyVisible)
+					{
+						searchBar.IsFocused = true;
+						handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+					}
+
+					Assert.Equal(initiallyVisible ? UITextFieldViewMode.Never : UITextFieldViewMode.WhileEditing, editor.ClearButtonMode);
+					Assert.Equal(!initiallyVisible, native.ShowsCancelButton);
 
 					((IElementHandler)handler).DisconnectHandler();
 
 					Assert.Equal(UITextFieldViewMode.Always, editor.ClearButtonMode);
+					Assert.Equal(initiallyVisible, native.ShowsCancelButton);
 				}
 				finally
 				{

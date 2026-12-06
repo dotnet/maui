@@ -54,6 +54,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.AttachmentVersion++;
 			_proxy.Disconnect(platformView, _editor);
 			platformView.UpdateClearButtonMode(null);
+			platformView.RestoreCancelButtonVisibility();
 			_editor = null;
 
 			base.DisconnectHandler(platformView);
@@ -216,7 +217,9 @@ namespace Microsoft.Maui.Handlers
 				elementHandler.PlatformView is not MauiSearchBar platformView)
 				return;
 
-			platformView.UpdateClearButtonMode(searchBar.GetClearButtonVisibilityOverride());
+			var visibilityOverride = searchBar.GetClearButtonVisibilityOverride();
+			platformView.TrackCancelButtonVisibilityOverride(visibilityOverride.HasValue);
+			platformView.UpdateClearButtonMode(visibilityOverride);
 			var visibilityChanged = platformView.UpdateCancelButtonVisibility(searchBar);
 			if (platformView.ShowsCancelButton &&
 				(visibilityChanged || (searchBar.CancelButtonColor is not null && platformView.HasStaleCancelButtonOverlay())))
