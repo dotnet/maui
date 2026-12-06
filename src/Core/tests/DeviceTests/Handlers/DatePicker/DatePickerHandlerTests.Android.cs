@@ -40,6 +40,26 @@ namespace Microsoft.Maui.DeviceTests
 					handler.UpdateValue(nameof(IDatePicker.IsOpen));
 					await AssertEventually(() => dialog.IsShowing && dialog.DatePicker.DateTime.Date == datePicker.Date);
 
+					var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					EventHandler onDismiss = (_, _) => dismissed.TrySetResult();
+					dialog.DismissEvent += onDismiss;
+					try
+					{
+						// Reopen in the same UI turn, before Android delivers the dismissal.
+						datePicker.IsOpen = false;
+						handler.UpdateValue(nameof(IDatePicker.IsOpen));
+						datePicker.IsOpen = true;
+						handler.UpdateValue(nameof(IDatePicker.IsOpen));
+
+						await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.True(datePicker.IsOpen);
+						Assert.True(dialog.IsShowing);
+					}
+					finally
+					{
+						dialog.DismissEvent -= onDismiss;
+					}
+
 					dialog.Cancel();
 					await AssertEventually(() => !datePicker.IsOpen);
 
