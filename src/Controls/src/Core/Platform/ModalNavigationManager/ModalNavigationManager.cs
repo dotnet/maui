@@ -699,14 +699,18 @@ namespace Microsoft.Maui.Controls.Platform
 						modalStack);
 
 					// Replaying the captured route could undo a new Shell selection or restore a removed page.
-					result.DismissalStillApplies = () =>
+					result.DismissalStillApplies = () => IsTopModalRequest(request) && SurvivingStacksMatch(dismissed: false);
+					result.DismissalDestinationStillApplies = () => !_modalPages.Contains(request) && SurvivingStacksMatch(dismissed: true);
+					await shell.NavigationManager.GoToAsync(result);
+
+					bool SurvivingStacksMatch(bool dismissed)
 					{
-						if (!IsTopModalRequest(request) || shell.CurrentItem != item ||
+						if (shell.CurrentItem != item ||
 							item.CurrentItem != section || section.CurrentItem != content)
 							return false;
 
 						var currentModals = section.Navigation.ModalStack;
-						if (!StacksMatch(section.Stack, sectionStack) || currentModals.Count != modalStack.Count + 1)
+						if (!StacksMatch(section.Stack, sectionStack) || currentModals.Count != modalStack.Count + (dismissed ? 0 : 1))
 							return false;
 
 						for (int i = 0; i < modalStack.Count; i++)
@@ -718,8 +722,7 @@ namespace Microsoft.Maui.Controls.Platform
 						}
 
 						return true;
-					};
-					await shell.NavigationManager.GoToAsync(result);
+					}
 
 					static bool StacksMatch(IReadOnlyList<Page> current, IReadOnlyList<Page> captured, int startIndex = 0)
 					{

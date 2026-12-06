@@ -749,6 +749,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task PlatformDismissalDoesNotRestoreShellPageRemovedFromModalPopped()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			var section = shell.CurrentItem.CurrentItem;
+
+			await shell.GoToAsync("ContentPage");
+			var details = shell.CurrentPage;
+			Assert.Same(details, section.Stack.Last());
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+
+			window.ModalPopped += (_, e) =>
+			{
+				Assert.Same(sheet, e.Modal);
+				section.Navigation.RemovePage(details);
+				Assert.Single(section.Stack);
+			};
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Single(section.Stack);
+			shell.AssertCurrentStateEquals("//NewRoute/Section/Content");
+		}
+
+		[Fact]
+		public async Task PlatformDismissalKeepsShellPagePushedFromModalPopped()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			var section = shell.CurrentItem.CurrentItem;
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+			var details = shell.RegisterPage("PushedFromModalPopped");
+			Task push = null;
+
+			window.ModalPopped += (_, e) =>
+			{
+				Assert.Same(sheet, e.Modal);
+				push = section.Navigation.PushAsync(details, false);
+			};
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(push);
+			await push;
+
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Same(details, section.Stack.Last());
+			shell.AssertCurrentStateEquals("//NewRoute/Section/Content/PushedFromModalPopped");
+		}
+
+		[Fact]
 		public async Task DeferredPlatformDismissalDoesNotRestoreRemovedShellPage()
 		{
 			var shell = new TestShell();

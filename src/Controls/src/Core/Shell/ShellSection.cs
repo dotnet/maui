@@ -349,7 +349,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Func<bool> dismissalStillApplies)
+		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Func<bool> dismissalStillApplies, Func<bool> dismissalDestinationStillApplies)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -475,7 +475,7 @@ namespace Microsoft.Maui.Controls
 
 								if (Navigation.ModalStack.Contains(navStack[navStack.Count - 1]))
 								{
-									if (await PopModalAsync(isAnimated) is null)
+									if (await PopModalAsync(isAnimated) is null || dismissalDestinationStillApplies?.Invoke() == false)
 										return false;
 								}
 								else
@@ -565,7 +565,7 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Func<bool> dismissalStillApplies = null)
+		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Func<bool> dismissalStillApplies = null, Func<bool> dismissalDestinationStillApplies = null)
 		{
 			if (dismissalStillApplies?.Invoke() == false)
 				return false;
@@ -582,7 +582,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, dismissalStillApplies))
+			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, dismissalStillApplies, dismissalDestinationStillApplies))
 				return false;
 
 			List<Page> modalPageStacks = new List<Page>();
