@@ -749,6 +749,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task DeferredPlatformDismissalDoesNotRestoreRemovedShellPage()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			var section = shell.CurrentItem.CurrentItem;
+
+			await shell.GoToAsync("ContentPage");
+			var details = shell.CurrentPage;
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+
+			Assert.Same(details, section.Stack.Last());
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+
+			try
+			{
+				section.Navigation.RemovePage(details);
+				Assert.Single(section.Stack);
+				Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			}
+			finally
+			{
+				deferral.Complete();
+			}
+
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Single(section.Stack);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+		}
+
+		[Fact]
 		public async Task DeferredPlatformDismissalOfAModalAlreadyPoppedDoesNothing()
 		{
 			Shell shell = new TestShell();
