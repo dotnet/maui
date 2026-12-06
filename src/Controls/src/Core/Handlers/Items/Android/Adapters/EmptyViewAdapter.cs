@@ -538,7 +538,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// An explicit, unbound height constrains the root even when descendants have bindings.
 				if (!isTemplate || height > 0 ||
 					(viewToMeasure is VisualElement { HeightRequest: 0 } fixedHeight && !fixedHeight.GetIsBound(VisualElement.HeightRequestProperty)) ||
-					(viewToMeasure is Element element && !HasBindingsInSubtree(element)))
+					(viewToMeasure is Element element && !HasPotentialSizingBindings(element)))
 				{
 					return height;
 				}
@@ -557,15 +557,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return isTemplate ? double.NaN : 0;
 		}
 
-		static bool HasBindingsInSubtree(Element element)
+		static bool HasPotentialSizingBindings(Element element)
 		{
-			if (element.HasBindings())
+			// Opacity does not affect the size of a plain, childless Grid. Keep custom views and other bindings conservative.
+			var ignoredProperty = element is Grid { Count: 0 } && element.GetType() == typeof(Grid) ? VisualElement.OpacityProperty : null;
+			if (element.HasBindingsOtherThan(ignoredProperty))
 				return true;
 
 			var children = element.LogicalChildrenInternal;
 			for (int i = 0; i < children.Count; i++)
 			{
-				if (HasBindingsInSubtree(children[i]))
+				if (HasPotentialSizingBindings(children[i]))
 					return true;
 			}
 

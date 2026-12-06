@@ -517,11 +517,11 @@ namespace Microsoft.Maui.Controls
 			return bpcontext != null && bpcontext.Bindings.Count > 0;
 		}
 
-		internal bool HasBindings()
+		internal bool HasBindingsOtherThan(BindableProperty ignoredProperty)
 		{
 			foreach (var context in _properties.Values)
 			{
-				if (context.Bindings.Count > 0)
+				if (context.Property != ignoredProperty && context.Bindings.Count > 0)
 					return true;
 			}
 

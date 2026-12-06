@@ -496,10 +496,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(null)]
-		[InlineData(0)]
-		[InlineData(48)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight)
+		[InlineData(null, false)]
+		[InlineData(null, true)]
+		[InlineData(0, false)]
+		[InlineData(48, false)]
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, bool bindFooterOpacity)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -513,7 +514,13 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
-				FooterTemplate = new DataTemplate(() => footerHeight is double height ? new Grid { HeightRequest = height } : new Grid()),
+				FooterTemplate = new DataTemplate(() =>
+				{
+					var footer = footerHeight is double height ? new Grid { HeightRequest = height } : new Grid();
+					if (bindFooterOpacity)
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 1d));
+					return footer;
+				}),
 				EmptyView = empty
 			};
 
