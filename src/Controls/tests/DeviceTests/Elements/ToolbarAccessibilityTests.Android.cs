@@ -42,5 +42,22 @@ namespace Microsoft.Maui.DeviceTests
 			label.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy hint");
 			Assert.Equal("Legacy name. Legacy hint", AutomationPropertiesProvider.ConcatenateNameAndHelpText(label));
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeMenuItemUsesSemanticText(bool secondaryToolbarItem) => InvokeOnMainThreadAsync(() =>
+		{
+			MenuItem item = secondaryToolbarItem ? new ToolbarItem { Order = ToolbarItemOrder.Secondary } : new MenuItem();
+			item.Text = "Open";
+			SemanticProperties.SetDescription(item, "Open menu");
+			SemanticProperties.SetHint(item, "Shows available pages");
+
+			using var toolbar = new AToolbar(global::Android.App.Application.Context);
+			using var nativeTitle = new Java.Lang.String(item.Text);
+			using var nativeItem = toolbar.Menu.Add(0, 0, 0, nativeTitle);
+			nativeItem.SetTitleOrContentDescription(item);
+			Assert.Equal("Open. Open menu. Shows available pages", AndroidX.Core.View.MenuItemCompat.GetContentDescription(nativeItem)?.ToString());
+		});
 	}
 }
