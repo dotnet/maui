@@ -806,6 +806,8 @@ namespace Microsoft.Maui.Controls
 			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
 			if (context.IsTyped && (privateAttributes & (SetValuePrivateFlags.Silent | SetValuePrivateFlags.SuppressBindingWriteBack)) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
 				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
+			else if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack) != 0)
+				SetValueTypedFallback(property, context, value, attributes, privateAttributes, specificity);
 			else
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
 		}

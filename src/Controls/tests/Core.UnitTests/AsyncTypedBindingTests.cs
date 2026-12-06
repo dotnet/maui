@@ -746,6 +746,40 @@ public class AsyncTypedBindingTests : IDisposable
 		completion.SetResult();
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ThrowingCallbackDuringSuppressedBindingDeliveryDoesNotLeaveTypedPropertyStuck(bool beforeStore)
+	{
+		var model = new Model { Name = "initial" };
+		var target = new MockBindable { BindingContext = model };
+		var binding = new TypedBinding<Model, string>(source => (source.Name, true), 1,
+			static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name)),
+			static (_, _, _) => Task.CompletedTask);
+		target.SetBinding(TypedValueProperty, binding);
+		void ThrowForValue(string propertyName)
+		{
+			if (propertyName == TypedValueProperty.PropertyName)
+				throw new InvalidOperationException("target callback");
+		}
+		PropertyChangingEventHandler changing = (_, args) => ThrowForValue(args.PropertyName);
+		PropertyChangedEventHandler changed = (_, args) => ThrowForValue(args.PropertyName);
+		if (beforeStore)
+			target.PropertyChanging += changing;
+		else
+			target.PropertyChanged += changed;
+		model.Name = "first";
+		model.Raise(nameof(Model.Name));
+		Assert.Equal("target callback", Assert.Throws<InvalidOperationException>(_dispatcher.Drain).Message);
+		target.PropertyChanging -= changing;
+		target.PropertyChanged -= changed;
+
+		model.Name = "second";
+		model.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal("second", target.GetValue(TypedValueProperty));
+	}
+
 	[Fact]
 	public void SyncGetterWithAsyncSetterDoesNotWriteBackTypedTargetRefresh()
 	{
