@@ -9,34 +9,33 @@ namespace Microsoft.Maui.DeviceTests
 	public class TextCellAccessibilityTests : ControlsHandlerTestBase
 	{
 		[Fact]
-		public Task SemanticPropertiesReplaceLegacyValuesOnReusedCell() => InvokeOnMainThreadAsync(() =>
+		public Task AttachedCellUpdatesAndClearsSemanticProperties() => InvokeOnMainThreadAsync(() =>
 		{
-			using var nativeCell = new UITableViewCell();
+			using var table = new UITableView();
 			var renderer = new TextCellRenderer();
-			var cell = new TextCell();
+			var cell = new TextCell { TableView = table };
 			AutomationProperties.SetIsInAccessibleTree(cell, true);
-			cell.SetValue(AutomationProperties.LegacyNameProperty, "Legacy description");
-			cell.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy hint");
-			renderer.SetAccessibility(nativeCell, cell);
-			Assert.Equal("Legacy description", nativeCell.AccessibilityLabel);
-			Assert.Equal("Legacy hint", nativeCell.AccessibilityHint);
+			renderer.SetVirtualView(cell);
+			var nativeCell = renderer.PlatformView;
 
 			SemanticProperties.SetDescription(cell, "Semantic description");
 			SemanticProperties.SetHint(cell, "Semantic hint");
-			renderer.SetAccessibility(nativeCell, cell);
 			Assert.True(nativeCell.IsAccessibilityElement);
 			Assert.Equal("Semantic description", nativeCell.AccessibilityLabel);
 			Assert.Equal("Semantic hint", nativeCell.AccessibilityHint);
 
-			SemanticProperties.SetDescription(cell, null);
-			SemanticProperties.SetHint(cell, null);
-			renderer.SetAccessibility(nativeCell, cell);
+			cell.SetValue(AutomationProperties.LegacyNameProperty, "Legacy description");
+			cell.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy hint");
 			Assert.Equal("Legacy description", nativeCell.AccessibilityLabel);
 			Assert.Equal("Legacy hint", nativeCell.AccessibilityHint);
 
-			renderer.SetAccessibility(nativeCell, new TextCell());
+			cell.ClearValue(AutomationProperties.LegacyNameProperty);
+			cell.ClearValue(AutomationProperties.LegacyHelpTextProperty);
+			cell.ClearValue(SemanticProperties.DescriptionProperty);
+			cell.ClearValue(SemanticProperties.HintProperty);
 			Assert.Null(nativeCell.AccessibilityLabel);
 			Assert.Null(nativeCell.AccessibilityHint);
+			renderer.DisconnectHandler();
 		});
 	}
 }
