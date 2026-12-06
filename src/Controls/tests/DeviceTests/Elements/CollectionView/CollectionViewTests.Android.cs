@@ -22,6 +22,46 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task NativeFocusTracksCollectionViewItemRoots()
+		{
+			SetupBuilder();
+
+			var items = new List<ContentView>();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "First", "Second" },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new ContentView { HeightRequest = 80 };
+					items.Add(item);
+					return item;
+				})
+			};
+			var page = new ContentPage { Content = collectionView };
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				await AssertEventually(() => items.Count >= 2 && items[0].IsLoaded && items[1].IsLoaded);
+
+				var first = items[0];
+				var second = items[1];
+				var firstPlatformView = first.ToPlatform();
+				var secondPlatformView = second.ToPlatform();
+				firstPlatformView.Focusable = secondPlatformView.Focusable = true;
+				firstPlatformView.FocusableInTouchMode = secondPlatformView.FocusableInTouchMode = true;
+
+				Assert.True(firstPlatformView.RequestFocus());
+				await AssertEventually(() => first.IsFocused && !second.IsFocused);
+
+				Assert.True(secondPlatformView.RequestFocus());
+				await AssertEventually(() => second.IsFocused && !first.IsFocused);
+
+				Assert.True(firstPlatformView.RequestFocus());
+				await AssertEventually(() => first.IsFocused && !second.IsFocused);
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
