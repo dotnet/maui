@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls
 		readonly Shell _shell;
 		ShellNavigatedEventArgs _accumulatedEvent;
 		bool _accumulateNavigatedEvents;
+		ShellSection _nativeTabReselectionSection;
 		internal bool LastProposedAnimate { get; private set; } = true;
 		public bool AccumulateNavigatedEvents => _accumulateNavigatedEvents;
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
@@ -522,6 +523,20 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal bool ProposeNativeTabReselection(ShellItem shellItem, ShellSection shellSection)
+		{
+			var previousReselection = _nativeTabReselectionSection;
+			_nativeTabReselectionSection = shellSection;
+			try
+			{
+				return ((IShellItemController)shellItem).ProposeSection(shellSection, setValue: false);
+			}
+			finally
+			{
+				_nativeTabReselectionSection = previousReselection;
+			}
+		}
+
 		// This is used for cases where the user is navigating via native UI navigation i.e. clicking on Tabs
 		// If the user defers this type of navigation we generate the equivalent GotoAsync call
 		// so when the deferral is completed the same navigation can complete
@@ -535,6 +550,19 @@ namespace Microsoft.Maui.Controls
 			bool isAnimated,
 			bool isTabReselection = false)
 		{
+			// Consume the native intent before invoking application code in Navigating.
+			if (!isTabReselection &&
+				_nativeTabReselectionSection is not null &&
+				source == ShellNavigationSource.ShellSectionChanged &&
+				ReferenceEquals(shellSection, _nativeTabReselectionSection) &&
+				ReferenceEquals(shellItem, shellSection.Parent) &&
+				ReferenceEquals(shellContent, shellSection.CurrentItem) &&
+				ReferenceEquals(stack, shellSection.Stack))
+			{
+				_nativeTabReselectionSection = null;
+				isTabReselection = true;
+			}
+
 			if (AccumulateNavigatedEvents)
 				return true;
 
