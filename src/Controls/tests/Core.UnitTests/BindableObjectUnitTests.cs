@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Maui.Controls.Internals;
@@ -1791,6 +1792,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => value;
+		}
+
+		static readonly BindableProperty[] ManyProperties = CreateManyProperties(40);
+
+		static BindableProperty[] CreateManyProperties(int count)
+		{
+			var properties = new BindableProperty[count];
+			for (int i = 0; i < count; i++)
+				properties[i] = BindableProperty.Create($"Many{i}", typeof(int), typeof(BindableObjectUnitTests), -1);
+			return properties;
+		}
+
+		// The property store scans a few contexts and indexes many; growing past both must keep every context reachable
+		// and enumerate them in the order they were stored.
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ManyStoredPropertiesStayReachableInInsertionOrder(bool isElement)
+		{
+			BindableObject bindable = isElement ? new Label() : new MockBindable36744();
+			var baseline = new HashSet<BindableProperty>();
+			using (var enumerator = bindable.GetLocalValueEnumerator())
+				while (enumerator.MoveNext())
+					baseline.Add(enumerator.Current.Property);
+
+			for (int i = 0; i < ManyProperties.Length; i++)
+			{
+				bindable.SetValue(ManyProperties[i], i);
+				for (int j = 0; j <= i; j++)
+					Assert.Equal(j, bindable.GetValue(ManyProperties[j]));
+				for (int j = i + 1; j < ManyProperties.Length; j++)
+					Assert.False(bindable.IsSet(ManyProperties[j]));
+			}
+
+			var stored = new List<BindableProperty>();
+			using (var enumerator = bindable.GetLocalValueEnumerator())
+				while (enumerator.MoveNext())
+					if (!baseline.Contains(enumerator.Current.Property))
+						stored.Add(enumerator.Current.Property);
+
+			Assert.Equal(ManyProperties, stored);
 		}
 	}
 

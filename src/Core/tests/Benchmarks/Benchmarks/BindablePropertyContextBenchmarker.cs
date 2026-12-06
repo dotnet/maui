@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 
 		VisualElement _element;
 		Label _label;
+		Label _busyLabel;
 		Target _target;
 		StackLayout _parent;
 		Label _child;
@@ -43,6 +44,43 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			_target.SetValue(ObjectProperty, "x");
 			_parent = new StackLayout();
 			_child = new Label();
+			// An element holding a few dozen contexts; the measured reads hit early, late and absent properties.
+			_busyLabel = new Label
+			{
+				Text = "Hello",
+				FontSize = 14,
+				TextColor = Colors.Red,
+				BackgroundColor = Colors.Blue,
+				Padding = new Thickness(1),
+				Margin = new Thickness(2),
+				LineHeight = 1.2,
+				MaxLines = 2,
+				HorizontalTextAlignment = TextAlignment.Center,
+				VerticalTextAlignment = TextAlignment.Center,
+				Opacity = 0.5,
+				Rotation = 1,
+				Scale = 2,
+				TranslationX = 1,
+				TranslationY = 1,
+				AnchorX = 0.1,
+				AnchorY = 0.1,
+				MinimumWidthRequest = 1,
+				MinimumHeightRequest = 1,
+				WidthRequest = 100,
+				HeightRequest = 20,
+				IsVisible = true,
+				InputTransparent = false,
+				AutomationId = "a",
+				ClassId = "c",
+				StyleId = "s",
+				FontFamily = "f",
+				CharacterSpacing = 1,
+				HorizontalOptions = LayoutOptions.Center,
+			};
+			_ = _busyLabel.LineBreakMode;
+			_ = _busyLabel.TextDecorations;
+			_ = _busyLabel.TextTransform;
+			_ = _busyLabel.FlowDirection;
 			_binding = new Binding(nameof(Source.Value), source: new Source());
 		}
 
@@ -83,6 +121,17 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 
 		[Benchmark]
 		public object FrameReadThroughObjectApi() => _element.GetValue(VisualElement.WidthProperty);
+
+		/// <summary>Reads from an element holding a few dozen contexts.</summary>
+		[Benchmark]
+		public double ReadFromBusyElement()
+		{
+			double sum = 0;
+			var label = _busyLabel;
+			for (int i = 0; i < Iterations; i++)
+				sum += label.FontSize + label.CharacterSpacing + label.Opacity + label.MaxLines + (int)label.FlowDirection + label.ScaleX;
+			return sum;
+		}
 
 		/// <summary>Reparenting: refreshes IsEnabled and InputTransparent and the navigation proxy.</summary>
 		[Benchmark]
