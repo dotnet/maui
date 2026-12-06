@@ -5,11 +5,11 @@ using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	internal sealed class ItemsViewCollectionChangedDispatcher : IDispatcher, IDisposable
+	internal sealed class ItemsViewCollectionChangedDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher, IDisposable
 	{
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
-		enum PendingKind { FollowUp, BackgroundChange, MainThreadChange }
+		enum PendingKind { FollowUp, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
 		readonly Queue<(Action Action, PendingKind Kind)> _pending = new();
 		RecyclerView? _recyclerView;
@@ -17,6 +17,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _scheduled;
 		volatile int _pendingChangeCount;
 		volatile int _pendingMainThreadChangeCount;
+		int _pendingReentrantReplacementCount;
+		bool _deliveringBackgroundChange;
 		bool _disposed;
 
 		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher)
@@ -30,6 +32,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool HasPendingChanges => _pendingChangeCount > 0;
 		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
+		internal bool HasPendingMainThreadChangesBeforeIndexScroll =>
+			_pendingMainThreadChangeCount > _pendingReentrantReplacementCount;
 
 		internal bool TryDispatchAfterPendingChanges(Action action)
 		{
@@ -47,7 +51,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// EmptyView temporarily replaces the adapter, but its collection still belongs to this RecyclerView.
 		internal void Attach(RecyclerView recyclerView) => _recyclerView = recyclerView;
 
-		public bool Dispatch(Action action)
+		public bool Dispatch(Action action) => DispatchChange(action, preservesIndices: false);
+
+		void MarshalingObservableCollection.ICollectionChangeDispatcher.DispatchChange(Action action, bool preservesIndices)
+			=> DispatchChange(action, preservesIndices);
+
+		bool DispatchChange(Action action, bool preservesIndices)
 		{
 			lock (_pending)
 			{
@@ -58,7 +67,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingChangeCount++;
 				var kind = _dispatcher.IsDispatchRequired ? PendingKind.BackgroundChange : PendingKind.MainThreadChange;
 				if (kind == PendingKind.MainThreadChange)
+				{
 					_pendingMainThreadChangeCount++;
+					if (preservesIndices && _deliveringBackgroundChange && _recyclerView?.IsComputingLayout != true)
+					{
+						kind = PendingKind.ReentrantReplacement;
+						_pendingReentrantReplacementCount++;
+					}
+				}
 				_pending.Enqueue((action, kind));
 				if (_scheduled)
 					return true;
@@ -77,7 +93,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			while (true)
 			{
-				Action action;
+				(Action Action, PendingKind Kind) pending;
 				lock (_pending)
 				{
 					if (_pending.Count == 0)
@@ -96,22 +112,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						return;
 					}
 
-					var pending = _pending.Dequeue();
-					action = pending.Action;
+					pending = _pending.Dequeue();
 					if (pending.Kind != PendingKind.FollowUp)
 						_pendingChangeCount--;
-					if (pending.Kind == PendingKind.MainThreadChange)
+					if (pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement)
 						_pendingMainThreadChangeCount--;
+					if (pending.Kind == PendingKind.ReentrantReplacement)
+						_pendingReentrantReplacementCount--;
 				}
 
 				try
 				{
-					action();
+					_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
+					pending.Action();
 				}
 				catch
 				{
 					Dispose();
 					throw;
+				}
+				finally
+				{
+					_deliveringBackgroundChange = false;
 				}
 			}
 		}
@@ -128,6 +150,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pending.Clear();
 				_pendingChangeCount = 0;
 				_pendingMainThreadChangeCount = 0;
+				_pendingReentrantReplacementCount = 0;
 				_recyclerView = null;
 				ItemsInsertedWithReset = null;
 				_scheduled = false;

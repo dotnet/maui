@@ -1298,8 +1298,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task BackgroundAppendAdjustmentWinsOverEarlierScrollToExistingIndex()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task BackgroundAppendAndApplicationIndexScrollKeepTheirOrder(bool replaceFirst, bool prependFirst)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var view = CreateCollectionView(items);
@@ -1309,8 +1312,15 @@ namespace Microsoft.Maui.DeviceTests
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
-				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2, recordItems: false,
-					onFirstInsert: _ => view.ScrollTo(60, position: ScrollToPosition.Start, animate: false));
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, replaceFirst || prependFirst ? 3 : 2, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						if (replaceFirst)
+							items[0] = "replacement";
+						if (prependFirst)
+							items.Insert(0, "prepended");
+						view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
 				try
@@ -1325,7 +1335,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(100, adapter.ItemCount);
 					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 					Layout(recycler);
-					Assert.Equal(0, Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+					Assert.Equal(prependFirst ? 60 : 0, Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
 				}
 				finally
 				{

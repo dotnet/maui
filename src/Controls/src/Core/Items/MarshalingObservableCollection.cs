@@ -55,6 +55,11 @@ namespace Microsoft.Maui.Controls
 
 		internal IEnumerable OriginalCollection => _internalCollection;
 
+		internal interface ICollectionChangeDispatcher
+		{
+			void DispatchChange(Action action, bool preservesIndices);
+		}
+
 		// Android item sources own these snapshots and normally dispose them with their adapters.
 		internal sealed class OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false)
 			: MarshalingObservableCollection(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace)
@@ -111,7 +116,17 @@ namespace Microsoft.Maui.Controls
 				args = new ResetNotifyCollectionChangedEventArgs(items, originalChange);
 			}
 
-			_dispatcher.DispatchIfRequired(() => HandleCollectionChange(args));
+			if (_dispatcher is ICollectionChangeDispatcher dispatcher && _dispatcher.IsDispatchRequired)
+			{
+				var preservesIndices = args.Action == NotifyCollectionChangedAction.Replace &&
+					args.OldStartingIndex >= 0 && args.NewStartingIndex == args.OldStartingIndex &&
+					args.OldItems?.Count == args.NewItems?.Count;
+				dispatcher.DispatchChange(() => HandleCollectionChange(args), preservesIndices);
+			}
+			else
+			{
+				_dispatcher.DispatchIfRequired(() => HandleCollectionChange(args));
+			}
 		}
 
 		void HandleCollectionChange(NotifyCollectionChangedEventArgs args)

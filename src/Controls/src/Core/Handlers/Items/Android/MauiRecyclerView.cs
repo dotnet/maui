@@ -667,9 +667,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!adapter.CollectionChangedDispatcher.HasPendingChanges)
 				return false;
 
-			// A resolvable request should not jump over later background-only insertion adjustments.
+			// A valid index jump in a background observer precedes later insertion adjustments,
+			// even when the observer queued a replacement that doesn't change item indices.
 			if (isItem)
-				return adapter.CollectionChangedDispatcher.HasPendingMainThreadChanges;
+				return args.Mode == ScrollToMode.Position && !args.IsAnimated
+					? adapter.CollectionChangedDispatcher.HasPendingMainThreadChangesBeforeIndexScroll
+					: adapter.CollectionChangedDispatcher.HasPendingMainThreadChanges;
 
 			if (args.Mode == ScrollToMode.Element)
 				return position < 0;
