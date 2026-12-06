@@ -390,6 +390,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void UpdateTabBarDisplayMode()
 		{
+			if (_disposed)
+				return;
+
 			this.UpdateTabBarDisplayMode(Tabbed?.TabBarDisplayMode ?? TabBarDisplayMode.Default, _displayMode);
 			UpdateTabBarVisibility();
 		}

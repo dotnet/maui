@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using UIKit;
@@ -10,6 +11,27 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TabbedPageTests
 	{
+		[Fact]
+		public Task CompatibilityRendererCanBeDisposedDuringDisplayModeChange() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+					return;
+
+				var page = new TabbedPage();
+				using var renderer = new TabbedRenderer();
+				page.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(TabbedPage.TabBarDisplayMode))
+						renderer.Dispose();
+				};
+				renderer.SetElement(page);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+				Assert.Equal(IntPtr.Zero, renderer.Handle);
+			});
+
 		[Theory]
 		[InlineData(TabBarDisplayMode.Automatic)]
 		[InlineData(TabBarDisplayMode.TabBar)]
