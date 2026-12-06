@@ -415,7 +415,7 @@ namespace Microsoft.Maui.Controls
 				return (implicitWrite, independentWrite);
 			}
 
-			return binding is Binding { Source: null } or TypedBindingBase { Source: null } ? (true, false) : (false, true);
+			return binding.UsesBindingContextSource ? (true, false) : (false, true);
 		}
 
 		bool HasExplicitItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is

@@ -2570,13 +2570,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.TwoWay, true, true, false)]
 		[InlineData(BindingMode.TwoWay, true, false, true)]
 		[InlineData(BindingMode.TwoWay, true, true, true)]
-		public void ManualIndexDuringRebindingDoesNotWriteToOutgoingItemSource(BindingMode mode, bool multiBinding, bool nested, bool includeExplicitSource)
+		[InlineData(BindingMode.TwoWay, false, false, false, true)]
+		[InlineData(BindingMode.TwoWay, true, false, true, true)]
+		[InlineData(BindingMode.TwoWay, true, true, true, true)]
+		public void ManualIndexDuringRebindingDoesNotWriteToOutgoingItemSource(BindingMode mode, bool multiBinding,
+			bool nested, bool includeExplicitSource, bool ancestor = false)
 		{
 			var picker = new Picker();
+			var owner = ancestor ? new ContentView { Content = picker } : (BindableObject)picker;
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			BindingBase itemBinding = new Binding(nameof(PickerSelectionContext.SelectedItem),
-				mode: multiBinding ? BindingMode.Default : mode);
+			var childMode = multiBinding ? BindingMode.Default : mode;
+			BindingBase itemBinding = new Binding(nameof(PickerSelectionContext.SelectedItem), childMode, source: ancestor
+				? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+				: null);
 			var explicitSource = new PickerSelectionContext(null, "Y");
 			if (multiBinding)
 			{
@@ -2588,7 +2595,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
 			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y") { Caption = "First" };
-			picker.BindingContext = previous;
+			owner.BindingContext = previous;
 			if (mode == BindingMode.OneWayToSource)
 				picker.SelectedIndex = 2;
 			Assert.Equal("Y", picker.SelectedItem);
@@ -2599,8 +2606,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					picker.SelectedIndex = 0;
 			};
 
-			var next = new PickerSelectionContext(new[] { "B", "C" }, multiBinding ? "B" : "C") { Caption = "Second" };
-			picker.BindingContext = next;
+			var next = new PickerSelectionContext(new[] { "B", "C" }, mode == BindingMode.TwoWay ? "B" : "C") { Caption = "Second" };
+			owner.BindingContext = next;
 
 			Assert.Equal("Y", previous.SelectedItem);
 			Assert.Equal(previousWrites, previous.ChangedItemWrites);
@@ -2608,6 +2615,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (includeExplicitSource)
 				Assert.Equal("B", explicitSource.SelectedItem);
 			Assert.Equal("B", picker.SelectedItem);
+			picker.SelectedIndex = 1;
+			Assert.Equal("C", next.SelectedItem);
+			Assert.Equal("Y", previous.SelectedItem);
 
 			static MultiBinding WrapItemBinding(params BindingBase[] children) => new()
 			{
