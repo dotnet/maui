@@ -858,13 +858,13 @@ namespace Microsoft.Maui.Controls
 
 		// Both collections are created on first access: many states (and their per-element clones) have
 		// no setters and almost none have state triggers.
-		ObservableCollection<Setter> _setters;
+		SetterCollection _setters;
 		WatchList<StateTriggerBase> _stateTriggers;
 
 		/// <summary>
 		/// Gets the collection of <see cref="Setter"/> objects that define property values for this state.
 		/// </summary>
-		public IList<Setter> Setters => _setters ??= new ObservableCollection<Setter>();
+		public IList<Setter> Setters => _setters ??= new SetterCollection();
 
 		// Read-only access that doesn't create the collection.
 		internal int SetterCount => _setters?.Count ?? 0;
@@ -881,21 +881,36 @@ namespace Microsoft.Maui.Controls
 		internal List<StateTriggerBase> StateTriggerList => _stateTriggers?.UnderlyingList ?? s_noStateTriggers;
 
 		internal void ApplySetters(VisualElement visualElement, SetterSpecificity specificity)
-		{
-			if (_setters is not { } setters)
-				return;
-
-			for (var i = 0; i < setters.Count; i++)
-				setters[i].Apply(visualElement, specificity);
-		}
+			=> _setters?.ApplyOrUnApply(visualElement, specificity, apply: true);
 
 		internal void UnApplySetters(VisualElement visualElement, SetterSpecificity specificity)
-		{
-			if (_setters is not { } setters)
-				return;
+			=> _setters?.ApplyOrUnApply(visualElement, specificity, apply: false);
 
-			for (var i = 0; i < setters.Count; i++)
-				setters[i].UnApply(visualElement, specificity);
+		sealed class SetterCollection : ObservableCollection<Setter>
+		{
+			internal void ApplyOrUnApply(VisualElement visualElement, SetterSpecificity specificity, bool apply)
+			{
+				// Keep the list's mutation checks without boxing its enumerator.
+				if (Items is List<Setter> list)
+				{
+					foreach (var setter in list)
+						UpdateSetter(setter, visualElement, specificity, apply);
+				}
+				else
+				{
+					// If the runtime uses different backing storage, preserve its normal enumeration behavior.
+					foreach (var setter in this)
+						UpdateSetter(setter, visualElement, specificity, apply);
+				}
+
+				static void UpdateSetter(Setter setter, VisualElement visualElement, SetterSpecificity specificity, bool apply)
+				{
+					if (apply)
+						setter.Apply(visualElement, specificity);
+					else
+						setter.UnApply(visualElement, specificity);
+				}
+			}
 		}
 
 		/// <summary>

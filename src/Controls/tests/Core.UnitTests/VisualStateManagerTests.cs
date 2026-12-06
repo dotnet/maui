@@ -1862,5 +1862,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, allocated);
 			Assert.Equal("normal", label.Text);
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void GoToStateThrowsWhenPropertyChangedRemovesASetter(bool unapply)
+		{
+			var groups = CreateTestStateGroups();
+			var state = groups[0].States.Single(state => state.Name == InvalidStateName);
+			state.Setters.Add(new Setter { Property = Label.TextProperty, Value = "invalid" });
+			state.Setters.Add(new Setter { Property = Label.TextColorProperty, Value = Colors.Red });
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, groups);
+			if (unapply)
+				Assert.True(VisualStateManager.GoToState(label, InvalidStateName));
+
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.Text))
+					state.Setters.RemoveAt(0);
+			};
+
+			Assert.Throws<InvalidOperationException>(() =>
+				VisualStateManager.GoToState(label, unapply ? NormalStateName : InvalidStateName));
+			Assert.Same(Label.TextColorProperty, Assert.Single(state.Setters).Property);
+		}
 	}
 }
