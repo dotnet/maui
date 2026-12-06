@@ -1731,6 +1731,11 @@ static class SetPropertyHelpers
 			?.InstanceConstructors.Any(static constructor => constructor.Parameters.Length == 4
 				&& constructor.Parameters[0].Name == "getter" && constructor.Parameters[3].Name == "asyncSetter") != true))
 			return false;
+		if (isAsync && syntax.DescendantNodesAndSelf().Any(static node => node is PropertyPatternClauseSyntax { Subpatterns.Count: > 0 }))
+		{
+			error = "Explicit asynchronous bindings cannot observe members read by a property pattern. Read the properties directly instead.";
+			return true;
+		}
 
 		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
 		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation, hasCancellationToken: isAsync);

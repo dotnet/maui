@@ -11,6 +11,23 @@ namespace BindingSourceGen.UnitTests;
 public class AsyncBindingTests
 {
 	[Fact]
+	public void ExplicitAsyncGetterRejectsUnobservablePropertyPattern()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			_ = Binding.Create(static async (VM vm) => (await vm.ReadAsync()) is { Active: true } ? "active" : "inactive");
+			public class VM
+			{
+				public bool Active => true;
+				public Task<VM> ReadAsync() => Task.FromResult(this);
+			}
+			""";
+		var result = SourceGenHelpers.Run(source, [new BindingSourceGenerator()]);
+		Assert.Equal("BSG0015", Assert.Single(result.SourceGeneratorDiagnostics).Id);
+	}
+
+	[Fact]
 	public void ExplicitAsyncGetterPreservesStructMutationAndLocalConstants()
 	{
 		const string source = """

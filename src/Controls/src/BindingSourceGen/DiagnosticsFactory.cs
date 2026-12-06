@@ -134,6 +134,17 @@ internal static class DiagnosticsFactory
 	public static DiagnosticInfo AsyncGetterUsesUnboundTypeParameter(Location location)
 		=> new DiagnosticInfo(AsyncGetterUsesUnboundTypeParameterDescriptor, location);
 
+	static readonly DiagnosticDescriptor AsyncGetterUsesUnsupportedPropertyPatternDescriptor = new(
+		id: "BSG0015",
+		title: "Asynchronous getter uses a property pattern",
+		messageFormat: "Generated asynchronous bindings cannot observe the members read by a property pattern. Read the properties directly in the binding expression instead.",
+		category: "Usage",
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static DiagnosticInfo AsyncGetterUsesUnsupportedPropertyPattern(Location location)
+		=> new DiagnosticInfo(AsyncGetterUsesUnsupportedPropertyPatternDescriptor, location);
+
 	public static DiagnosticInfo UnableToResolvePath(Location location)
 		=> new DiagnosticInfo(UnableToResolvePathDescriptor, location);
 
