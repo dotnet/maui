@@ -1502,9 +1502,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NativeTabReselectionHonorsControllerVeto(bool vetoInTabBar)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task TabReselectionHonorsControllerVeto(bool isNative, bool vetoInTabBar)
 		{
 			var tab = new Tab();
 			tab.Items.Add(new ShellContent { Route = "VetoReselectionRoot", Content = new ContentPage() });
@@ -1514,7 +1516,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var detail = new ContentPage();
 			await shell.Navigation.PushAsync(detail);
 
-			Assert.False(shell.CurrentItem.ProposeTabReselection(tab));
+			shell.Navigating += (_, _) => Assert.Fail("A controller veto must prevent the navigation proposal.");
+			if (isNative)
+				Assert.False(shell.CurrentItem.ProposeTabReselection(tab));
+			else
+				await shell.CurrentItem.SendTabReselectedAsync(tab);
+
+			Assert.Equal(2, shell.Navigation.NavigationStack.Count);
 			Assert.Same(detail, shell.Navigation.NavigationStack[1]);
 		}
 

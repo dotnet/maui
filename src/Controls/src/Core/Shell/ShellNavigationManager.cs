@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls
 		readonly Shell _shell;
 		ShellNavigatedEventArgs _accumulatedEvent;
 		bool _accumulateNavigatedEvents;
-		ShellSection _nativeTabReselectionSection;
+		ShellSection _tabReselectionSection;
 		internal bool LastProposedAnimate { get; private set; } = true;
 		public bool AccumulateNavigatedEvents => _accumulateNavigatedEvents;
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
@@ -523,17 +523,17 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal bool ProposeNativeTabReselection(ShellItem shellItem, ShellSection shellSection)
+		internal bool ProposeTabReselection(ShellItem shellItem, ShellSection shellSection)
 		{
-			var previousReselection = _nativeTabReselectionSection;
-			_nativeTabReselectionSection = shellSection;
+			var previousReselection = _tabReselectionSection;
+			_tabReselectionSection = shellSection;
 			try
 			{
 				return ((IShellItemController)shellItem).ProposeSection(shellSection, setValue: false);
 			}
 			finally
 			{
-				_nativeTabReselectionSection = previousReselection;
+				_tabReselectionSection = previousReselection;
 			}
 		}
 
@@ -547,21 +547,17 @@ namespace Microsoft.Maui.Controls
 			ShellContent shellContent,
 			IReadOnlyList<Page> stack,
 			bool canCancel,
-			bool isAnimated,
-			bool isTabReselection = false)
+			bool isAnimated)
 		{
-			// Consume the native intent before invoking application code in Navigating.
-			if (!isTabReselection &&
-				_nativeTabReselectionSection is not null &&
+			// Consume the reselection intent before invoking application code in Navigating.
+			bool isTabReselection = _tabReselectionSection is not null &&
 				source == ShellNavigationSource.ShellSectionChanged &&
-				ReferenceEquals(shellSection, _nativeTabReselectionSection) &&
+				ReferenceEquals(shellSection, _tabReselectionSection) &&
 				ReferenceEquals(shellItem, shellSection.Parent) &&
 				ReferenceEquals(shellContent, shellSection.CurrentItem) &&
-				ReferenceEquals(stack, shellSection.Stack))
-			{
-				_nativeTabReselectionSection = null;
-				isTabReselection = true;
-			}
+				ReferenceEquals(stack, shellSection.Stack);
+			if (isTabReselection)
+				_tabReselectionSection = null;
 
 			if (AccumulateNavigatedEvents)
 				return true;
