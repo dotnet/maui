@@ -418,6 +418,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task NativeTextNotificationDoesNotOverwriteReplacementSearchBar() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = new SearchBarHandler();
+				using var platformView = new MauiSearchBar();
+				bool replaceOnTextSet = false;
+				platformView.TextSetOrChanged += ReplaceSearchBar;
+				try
+				{
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platformView;
+						InitializeViewHandler(original, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					replaceOnTextSet = true;
+					platformView.Text = "outgoing";
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Equal("replacement", replacement.Text);
+					Assert.Equal("replacement", platformView.Text);
+
+					platformView.Text = "new query";
+					Assert.Equal("new query", replacement.Text);
+				}
+				finally
+				{
+					platformView.TextSetOrChanged -= ReplaceSearchBar;
+					handler.DisconnectHandler();
+				}
+
+				void ReplaceSearchBar(object? sender, UISearchBarTextChangedEventArgs args)
+				{
+					if (!replaceOnTextSet)
+						return;
+
+					replaceOnTextSet = false;
+					handler.SetVirtualView(replacement);
+				}
+			});
+
+		[Fact]
 		public Task ReusedHandlerSynchronizesFocusForFactorySearchBar() =>
 			InvokeOnMainThreadAsync(async () =>
 			{

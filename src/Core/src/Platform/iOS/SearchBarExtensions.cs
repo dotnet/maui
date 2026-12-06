@@ -537,10 +537,10 @@ namespace Microsoft.Maui.Platform
 
 		static void DispatchSelectionUpdate(UITextField textField, int cursorPosition, int selectionLength, MauiSearchBar? platformView)
 		{
-			var attachmentVersion = platformView?.SelectionAttachmentVersion;
+			var attachmentVersion = platformView?.AttachmentVersion;
 			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
 			{
-				if (attachmentVersion == platformView?.SelectionAttachmentVersion)
+				if (attachmentVersion == platformView?.AttachmentVersion)
 					UpdateSelection(textField, cursorPosition, selectionLength);
 			});
 		}

@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Handlers
 			var retainedPlatformView = handler.PlatformView as MauiSearchBar;
 			var replacing = !ReferenceEquals(handler.VirtualView, view);
 			if (replacing && retainedPlatformView is not null)
-				retainedPlatformView.SelectionAttachmentVersion++;
+				retainedPlatformView.AttachmentVersion++;
 
 			base.SetVirtualView(view);
 
@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MauiSearchBar platformView)
 		{
-			platformView.SelectionAttachmentVersion++;
+			platformView.AttachmentVersion++;
 			_proxy.Disconnect(platformView, _editor);
 			_editor = null;
 
@@ -305,15 +305,14 @@ namespace Microsoft.Maui.Handlers
 
 			void OnTextPropertySet(object? sender, UISearchBarTextChangedEventArgs a)
 			{
-				if (VirtualView is ISearchBar virtualView)
-				{
-					virtualView.UpdateText(a.SearchText);
+				if (sender is not MauiSearchBar { IsTextNotificationCurrent: true } platformView ||
+					Handler is not SearchBarHandler handler ||
+					!ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) ||
+					((IViewHandler)handler).VirtualView is not ISearchBar virtualView)
+					return;
 
-					if (Handler is SearchBarHandler handler)
-					{
-						handler.UpdateButtonVisibility();
-					}
-				}
+				virtualView.UpdateText(a.SearchText);
+				handler.UpdateButtonVisibility();
 			}
 
 			bool ShouldChangeText(UISearchBar searchBar, NSRange range, string text)

@@ -14,8 +14,10 @@ namespace Microsoft.Maui.Platform
 		SearchEditorDelegate? _searchEditorDelegate;
 		UITextFieldViewMode _defaultClearButtonMode;
 		bool _clearButtonModeOverridden;
+		int _textNotificationVersion;
 
-		internal int SelectionAttachmentVersion { get; set; }
+		internal int AttachmentVersion { get; set; }
+		internal bool IsTextNotificationCurrent => _textNotificationVersion == AttachmentVersion;
 
 		public MauiSearchBar() : this(RectangleF.Empty)
 		{
@@ -48,13 +50,24 @@ namespace Microsoft.Maui.Platform
 			get => base.Text;
 			set
 			{
+				var attachmentVersion = AttachmentVersion;
 				var old = base.Text;
 
 				base.Text = value;
 
-				if (old != value)
+				if (old != value && TextSetOrChanged is { } textSetOrChanged)
 				{
-					TextSetOrChanged?.Invoke(this, new UISearchBarTextChangedEventArgs(value ?? String.Empty));
+					// Subscribers can set Text again before the outer notification is delivered.
+					var previousVersion = _textNotificationVersion;
+					_textNotificationVersion = attachmentVersion;
+					try
+					{
+						textSetOrChanged(this, new UISearchBarTextChangedEventArgs(value ?? String.Empty));
+					}
+					finally
+					{
+						_textNotificationVersion = previousVersion;
+					}
 				}
 			}
 		}
