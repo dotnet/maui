@@ -352,6 +352,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReloadingHeaderSourceDoesNotAddHistoryEntries()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var firstUrl = $"{server.Origin}/first";
+			var secondUrl = $"{server.Origin}/second";
+			var webView = CreateWebViewWithHeaders(secondUrl);
+			var headerSource = webView.Source;
+			webView.Source = new UrlWebViewSource { Url = firstUrl };
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await firstLoaded;
+				var secondLoaded = WaitForNavigatedAsync(webView, secondUrl);
+				webView.Source = headerSource;
+				await secondLoaded;
+
+				for (int i = 0; i < 2; i++)
+				{
+					var reloaded = WaitForNavigatedAsync(webView, secondUrl);
+					webView.Reload();
+					await reloaded;
+					Assert.True(webView.CanGoBack);
+					Assert.False(webView.CanGoForward);
+				}
+				AssertAllCarryHeader(server.RequestsFor("/second"), expectedCount: 3);
+
+				var wentBack = WaitForNavigatedAsync(webView, firstUrl);
+				webView.GoBack();
+				await wentBack;
+				Assert.False(webView.CanGoBack);
+				Assert.True(webView.CanGoForward);
+				await AssertPageTextAsync(webView, "/first");
+
+				var wentForward = WaitForNavigatedAsync(webView, secondUrl);
+				webView.GoForward();
+				await wentForward;
+				Assert.True(webView.CanGoBack);
+				Assert.False(webView.CanGoForward);
+				await AssertPageTextAsync(webView, "/second");
+			});
+		}
+
 		[Fact(DisplayName = "UrlWebViewSource Headers are not sent to the target of a cross-origin redirect, nor on its Reload")]
 		public async Task UrlWebViewSourceHeadersDoNotFollowCrossOriginRedirect()
 		{
