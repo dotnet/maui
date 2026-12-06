@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Dispatching;
@@ -17,7 +16,7 @@ internal sealed class AsyncBindingOperation<T>
 	readonly object _gate = new();
 	bool _completed;
 	bool _stopped;
-	Queue<(T Value, Exception? Error)>? _deliveries;
+	(T Value, Exception? Error)? _delivery;
 	internal AsyncBindingContext? Context { get; set; }
 
 	internal AsyncBindingOperation(IDispatcher dispatcher, Action<AsyncBindingOperation<T>, T, Exception?> publish)
@@ -30,71 +29,17 @@ internal sealed class AsyncBindingOperation<T>
 	internal CancellationToken Token => _token;
 	internal bool IsStopped { get { lock (_gate) return _stopped; } }
 
-	void EnqueueDelivery(T value, Exception? error)
+	void Deliver()
 	{
-		Queue<(T Value, Exception? Error)> deliveries;
+		(T Value, Exception? Error) delivery;
 		lock (_gate)
 		{
-			if (_stopped)
+			if (_stopped || _delivery is not { } pending)
 				return;
-			if (_deliveries is not null)
-			{
-				_deliveries.Enqueue((value, error));
-				return;
-			}
-			_deliveries = deliveries = new();
-			deliveries.Enqueue((value, error));
+			delivery = pending;
+			_delivery = null;
 		}
-
-		// Once a drain is scheduled, even notifications from the UI thread join that drain.
-		try
-		{
-			if (!_dispatcher.IsDispatchRequired)
-				DrainDeliveries(deliveries);
-			else if (!_dispatcher.Dispatch(() => DrainDeliveries(deliveries)))
-				throw new InvalidOperationException("The dispatcher rejected an asynchronous binding update.");
-		}
-		catch
-		{
-			ResetDeliveries(deliveries);
-			throw;
-		}
-	}
-
-	void DrainDeliveries(Queue<(T Value, Exception? Error)> deliveries)
-	{
-		try
-		{
-			while (true)
-			{
-				(T Value, Exception? Error) delivery;
-				lock (_gate)
-				{
-					if (!deliveries.TryDequeue(out delivery))
-					{
-						if (ReferenceEquals(_deliveries, deliveries))
-							_deliveries = null;
-						return;
-					}
-				}
-				_publish(this, delivery.Value, delivery.Error);
-			}
-		}
-		catch
-		{
-			ResetDeliveries(deliveries);
-			throw;
-		}
-	}
-
-	void ResetDeliveries(Queue<(T Value, Exception? Error)> deliveries)
-	{
-		lock (_gate)
-		{
-			deliveries.Clear();
-			if (ReferenceEquals(_deliveries, deliveries))
-				_deliveries = null;
-		}
+		_publish(this, delivery.Value, delivery.Error);
 	}
 
 	// Like other binding callbacks, delivery exceptions surface on the dispatcher rather than in an unobserved Task.
@@ -151,8 +96,21 @@ internal sealed class AsyncBindingOperation<T>
 			if (_completed || _stopped)
 				return;
 			_completed = true;
+			_delivery = (value, error);
 		}
-		EnqueueDelivery(value, error);
+		try
+		{
+			if (!_dispatcher.IsDispatchRequired)
+				Deliver();
+			else if (!_dispatcher.Dispatch(Deliver))
+				throw new InvalidOperationException("The dispatcher rejected an asynchronous binding update.");
+		}
+		catch
+		{
+			lock (_gate)
+				_delivery = null;
+			throw;
+		}
 	}
 
 	internal void Complete()
@@ -171,7 +129,7 @@ internal sealed class AsyncBindingOperation<T>
 				return null;
 			_stopped = true;
 			_completed = true;
-			_deliveries?.Clear();
+			_delivery = null;
 		}
 		Exception? error = null;
 		// Invalidate registrations before invoking user cancellation callbacks or continuations.
