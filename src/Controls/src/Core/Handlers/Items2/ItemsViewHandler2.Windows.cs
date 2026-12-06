@@ -45,7 +45,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
-	List<(object Group, int Occurrence, int Start, int Count, int GroupIndex)>? _untemplatedGroupRows;
 	ItemFactory? _itemFactory;
 
 	FrameworkElement? _emptyView;
@@ -250,7 +249,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	protected override void DisconnectHandler(WItemsView platformView)
 	{
-		_untemplatedGroupRows = null;
 
 		// Phase 1: Unsubscribe ALL events first to prevent callbacks during cleanup
 		if (platformView is MauiItemsView mauiItemsView)
@@ -387,7 +385,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			return new CollectionViewSource
 			{
-				Source = SnapshotUntemplatedGroupRows(itemsSource),
+				Source = new GroupedItemTemplateCollection2(itemsSource, null, null, null, Element),
 				IsSourceGrouped = false
 			};
 		}
@@ -423,66 +421,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			ToList();
 	}
 
-	IList SnapshotUntemplatedGroupRows(IEnumerable groups)
-	{
-		var rows = new List<object?>();
-		_untemplatedGroupRows = new();
-		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
-		Dictionary<(Type, object), int>? valueOccurrences = null;
-		var groupIndex = 0;
-		foreach (var group in groups)
-		{
-			if (group is not IEnumerable items || group is string)
-				continue;
-
-			// Track occurrences within each identity rather than absolute group positions, which can shift.
-			var groupType = group.GetType();
-			int occurrence;
-			if (groupType.IsValueType)
-			{
-				valueOccurrences ??= new();
-				var key = (groupType, group);
-				valueOccurrences.TryGetValue(key, out occurrence);
-				valueOccurrences[key] = occurrence + 1;
-			}
-			else
-			{
-				referenceOccurrences.TryGetValue(group, out occurrence);
-				referenceOccurrences[group] = occurrence + 1;
-			}
-			var start = rows.Count;
-			rows.AddRange(items.Cast<object?>());
-			if (rows.Count > start)
-				_untemplatedGroupRows.Add((group, occurrence, start, rows.Count - start, groupIndex));
-			groupIndex++;
-		}
-
-		return rows;
-	}
-
-	internal bool TryGetUntemplatedGroupRow(int row, out object? group, out int occurrence, out int indexInGroup, out int materializedIndex)
-	{
-		if (_untemplatedGroupRows is not null)
-		{
-			foreach (var (candidate, groupOccurrence, start, count, groupIndex) in _untemplatedGroupRows)
-			{
-				if (row >= start && row - start < count)
-				{
-					group = candidate;
-					occurrence = groupOccurrence;
-					indexInGroup = row - start;
-					materializedIndex = row + groupIndex + 1;
-					return true;
-				}
-			}
-		}
-
-		group = null;
-		occurrence = -1;
-		indexInGroup = -1;
-		materializedIndex = -1;
-		return false;
-	}
+	internal GroupedItemTemplateCollection2? GroupedRows =>
+		_collectionViewSource?.Source as GroupedItemTemplateCollection2;
 
 	protected virtual void UpdateItemsSource()
 	{
@@ -549,8 +489,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void CleanUpCollectionViewSource()
 	{
-		_untemplatedGroupRows = null;
-
 		if (PlatformView is MauiItemsView mauiItemsViewClean)
 		{
 			mauiItemsViewClean.FlatTemplateCollection = null;

@@ -11,10 +11,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// Holds its owner and source event subscriptions weakly so a long-lived group
 /// or WinUI projection cannot retain a removed CollectionView.
 /// </summary>
-internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplateContext2>
+internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 {
 	readonly IEnumerable _itemsSource;
-	readonly DataTemplate _itemTemplate;
+	readonly DataTemplate? _itemTemplate;
 	readonly DataTemplate? _groupHeaderTemplate;
 	readonly DataTemplate? _groupFooterTemplate;
 	readonly WeakReference<BindableObject> _container;
@@ -38,7 +38,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	~GroupedItemTemplateCollection2() => CleanUp();
 
 	public GroupedItemTemplateCollection2(IEnumerable itemsSource,
-		DataTemplate itemTemplate, DataTemplate groupHeaderTemplate, DataTemplate groupFooterTemplate,
+		DataTemplate? itemTemplate, DataTemplate? groupHeaderTemplate, DataTemplate? groupFooterTemplate,
 		BindableObject container, IMauiContext? mauiContext = null)
 	{
 		_itemsSource = itemsSource;
@@ -65,8 +65,31 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		}
 	}
 
-	ItemTemplateContext2 CreateItemContext(object item, GroupEntry group) =>
-		new(_itemTemplate, item, _container, mauiContext: _mauiContext) { GroupEntry = group };
+	object? CreateItemRow(object? item, GroupEntry group) =>
+		_itemTemplate is null ? item :
+			new ItemTemplateContext2(_itemTemplate, item, _container, mauiContext: _mauiContext) { GroupEntry = group };
+
+	internal bool TryGetUntemplatedGroupRow(int row, out GroupEntry? group, out int indexInGroup)
+	{
+		if (_itemTemplate is null)
+		{
+			foreach (var entry in _groupEntries)
+			{
+				if (row < entry.ItemCount)
+				{
+					group = entry;
+					indexInGroup = row;
+					return true;
+				}
+
+				row -= entry.ItemCount;
+			}
+		}
+
+		group = null;
+		indexInGroup = -1;
+		return false;
+	}
 
 	ItemTemplateContext2? CreateHeaderContext(object group) =>
 		_groupHeaderTemplate is not null
@@ -166,7 +189,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 
 			foreach (var item in itemsList)
 			{
-				Items.Add(CreateItemContext(item, groupEntry));
+				Items.Add(CreateItemRow(item, groupEntry));
 				groupEntry.ItemCount++;
 			}
 
@@ -250,12 +273,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			ResetWithoutResubscribe();
 			return;
 		}
-		var newItems = new List<ItemTemplateContext2>(e.NewItems.Count);
+		var newItems = new List<object?>(e.NewItems.Count);
 
 		_suppressNotifications = true;
 		foreach (var item in e.NewItems)
 		{
-			var newItem = CreateItemContext(item, group);
+			var newItem = CreateItemRow(item, group);
 			newItems.Add(newItem);
 			Items.Insert(insertIndex++, newItem);
 		}
@@ -276,7 +299,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			ResetWithoutResubscribe();
 			return;
 		}
-		var removedItems = new List<ItemTemplateContext2>(e.OldItems.Count);
+		var removedItems = new List<object?>(e.OldItems.Count);
 
 		_suppressNotifications = true;
 		for (int i = 0; i < e.OldItems.Count; i++)
@@ -301,18 +324,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			ResetWithoutResubscribe();
 			return;
 		}
-		var oldItems = new List<ItemTemplateContext2>(e.NewItems.Count);
-		var newItems = new List<ItemTemplateContext2>(e.NewItems.Count);
+		var oldItems = new List<object?>(e.NewItems.Count);
+		var newItems = new List<object?>(e.NewItems.Count);
 
 		_suppressNotifications = true;
 		for (int i = 0; i < e.NewItems.Count; i++)
 		{
 			oldItems.Add(Items[replaceIndex + i]);
 			var item = e.NewItems[i];
-			if (item is null)
-				continue;
-
-			var newItem = CreateItemContext(item, group);
+			var newItem = CreateItemRow(item, group);
 			newItems.Add(newItem);
 			Items[replaceIndex + i] = newItem;
 		}
@@ -334,7 +354,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			ResetWithoutResubscribe();
 			return;
 		}
-		var movedItems = new List<ItemTemplateContext2>(e.OldItems.Count);
+		var movedItems = new List<object?>(e.OldItems.Count);
 
 		_suppressNotifications = true;
 		for (int i = 0; i < e.OldItems.Count; i++)

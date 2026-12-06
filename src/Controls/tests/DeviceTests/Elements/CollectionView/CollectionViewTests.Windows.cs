@@ -305,6 +305,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedGroupingKeepsRepeatedRowsInSyncWithObservableChanges()
+		{
+			SetupBuilderCollectionView2();
+			var item = new object();
+			var inserted = new object();
+			var group = new ObservableCollection<object> { item, item };
+			var groups = new ObservableCollection<ObservableCollection<object>> { group, group };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				group.Insert(0, inserted);
+				Assert.Equal(6, rows.Count);
+				Assert.Same(inserted, rows[0]);
+				Assert.Same(inserted, rows[3]);
+				handler.ReportItemTapped(2);
+				handler.ReportItemTapped(5);
+
+				groups.RemoveAt(0);
+				Assert.Equal(3, rows.Count);
+				Assert.Same(item, rows[2]);
+				handler.ReportItemTapped(2);
+
+				group.RemoveAt(2);
+				Assert.Equal(2, rows.Count);
+				handler.ReportItemTapped(2);
+				handler.ReportItemTapped(1);
+
+				await AssertEventually(() => taps.Count == 4);
+				Assert.All(taps, tap =>
+				{
+					Assert.Same(group, tap.Group);
+					Assert.Same(item, tap.Item);
+				});
+				Assert.Equal(new[] { 3, 7, 3, 2 }, taps.Select(tap => tap.ItemIndex));
+			});
+		}
+
+		[Fact]
 		public async Task DeferredGroupedItemTappedDoesNotUseMaterializedIndexForRemovedObservableGroup()
 		{
 			SetupBuilderCollectionView2();
@@ -410,8 +452,8 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task UntemplatedGroupedItemTappedKeepsDisplayedRowsGroupAfterMutation(bool moveItem, bool removeItem, int expectedIndex)
 		{
 			SetupBuilderCollectionView2();
-			var firstGroup = new ObservableCollection<string> { "A" };
-			var secondGroup = new ObservableCollection<string> { "B" };
+			var firstGroup = new List<string> { "A" };
+			var secondGroup = new List<string> { "B" };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,

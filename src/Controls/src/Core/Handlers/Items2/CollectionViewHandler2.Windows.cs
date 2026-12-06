@@ -245,9 +245,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			var indexInProjection = GetIndexInProjectedGroup(rows, index, groupEntry);
 			tap = CreateGroupedTap(groupEntry.Group, groupEntry.Occurrence, indexInProjection, index + groupEntry.ItemIndexAdjustment);
 		}
-		else if (TryGetUntemplatedGroupRow(index, out var group, out var occurrence, out var snapshotIndex, out var materializedIndex))
+		else if (GroupedRows is { } groupedRows &&
+			groupedRows.TryGetUntemplatedGroupRow(index, out var group, out var indexInProjection) && group is not null)
 		{
-			tap = CreateGroupedTap(group, occurrence, snapshotIndex, materializedIndex);
+			tap = CreateGroupedTap(group.Group, group.Occurrence, indexInProjection, index + group.ItemIndexAdjustment);
 		}
 		else
 		{
