@@ -945,6 +945,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GroupedTapUsesTheMaterializedGroupFromTheAdapter()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 2).Select(_ => new[] { new object() })
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				LayoutAndGetViewHolder(platform);
+				var holder = platform.FindViewHolderForAdapterPosition(1);
+				Assert.NotNull(holder);
+				Assert.True(holder.ItemView.PerformClick());
+
+				var tap = Assert.Single(taps);
+				Assert.Same(tap.Item, Assert.Single(Assert.IsType<object[]>(tap.Group)));
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
 		[Fact(DisplayName = "Rebinding a visible item does not report its next tap twice")]
 		public async Task RebindingAVisibleItemDoesNotDuplicateTaps()
 		{

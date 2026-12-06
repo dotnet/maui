@@ -268,6 +268,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (groupIndex >= 0)
 				{
+					if (groupableSource is ObservableGroupedSource groupedSource)
+					{
+						return groupedSource.CreateItemTappedEventArgs(item, adapterPosition, groupIndex);
+					}
+
 					// Positions within a group include the group header, when there is one
 					if (groupableSource.GetGroupItemsViewSource(groupIndex)?.HasHeader == true)
 					{
@@ -275,7 +280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 
 					// The shared resolver uses filtered group indices, like GetGroupAndIndex.
-					return ItemsView.CreateItemTappedEventArgs(item, null, groupIndex, indexInGroup);
+					return ItemsView.CreateItemTappedEventArgs(item, groupableSource.GetGroup(groupIndex), groupIndex, indexInGroup);
 				}
 			}
 

@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
+		readonly List<object> _displayedGroups = new();
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		bool _disposed;
@@ -144,6 +145,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return _groupSource[groupIndex];
 		}
 
+		internal ItemTappedEventArgs CreateItemTappedEventArgs(object item, int position, int groupIndex)
+		{
+			// The adapter position includes the collection header and group footers, and may omit group headers.
+			var itemIndex = position - (HasHeader ? 1 : 0) - (_hasGroupFooters ? groupIndex : 0) +
+				(_hasGroupHeaders ? 0 : groupIndex + 1);
+
+			return new ItemTappedEventArgs(_displayedGroups[groupIndex], item, itemIndex);
+		}
+
 		public IItemsViewSource GetGroupItemsViewSource(int groupIndex)
 		{
 			// The uint cast is being used as an optimization to handle both negative numbers and out-of-bounds indices in a single comparison
@@ -243,12 +253,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					source.HasFooter = _hasGroupFooters;
 					source.HasHeader = _hasGroupHeaders;
 					_groups.Add(source);
+					_displayedGroups.Add(group);
 				}
 			}
 		}
 
 		void ClearGroupTracking()
 		{
+			_displayedGroups.Clear();
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
