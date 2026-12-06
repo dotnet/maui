@@ -13,7 +13,8 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe: delegate is cleared in WillMoveToWindow(null) before view is released")]
 		SearchEditorDelegate? _searchEditorDelegate;
 		UITextFieldViewMode _defaultClearButtonMode;
-		bool _clearButtonModeOverridden;
+		UITextFieldViewMode? _appliedClearButtonMode;
+		WeakReference<UITextField>? _clearButtonModeEditor;
 		bool? _cancelButtonVisibilityBeforeOverride;
 		int _textNotificationVersion;
 
@@ -102,25 +103,31 @@ namespace Microsoft.Maui.Platform
 
 		internal void UpdateClearButtonMode(ClearButtonVisibility? visibility)
 		{
-			if (this.GetSearchTextField() is not UITextField editor)
-				return;
-
-			if (visibility is ClearButtonVisibility mode)
+			var editor = this.GetSearchTextField();
+			var sameEditor = _clearButtonModeEditor?.TryGetTarget(out var previousEditor) == true &&
+				ReferenceEquals(editor, previousEditor);
+			if (visibility is ClearButtonVisibility mode && editor is not null)
 			{
-				if (!_clearButtonModeOverridden)
-					_defaultClearButtonMode = editor.ClearButtonMode;
+				var currentMode = editor.ClearButtonMode;
+				if (!sameEditor)
+					_clearButtonModeEditor = new(editor);
+				if (!sameEditor || _appliedClearButtonMode != currentMode)
+					_defaultClearButtonMode = currentMode;
 
-				_clearButtonModeOverridden = true;
 				var platformMode = mode == ClearButtonVisibility.WhileEditing
 					? UITextFieldViewMode.WhileEditing
 					: UITextFieldViewMode.Never;
-				if (editor.ClearButtonMode != platformMode)
+				_appliedClearButtonMode = platformMode;
+				if (currentMode != platformMode)
 					editor.ClearButtonMode = platformMode;
 			}
-			else if (_clearButtonModeOverridden)
+			else if (visibility is null)
 			{
-				editor.ClearButtonMode = _defaultClearButtonMode;
-				_clearButtonModeOverridden = false;
+				var applied = _appliedClearButtonMode;
+				_appliedClearButtonMode = null;
+				_clearButtonModeEditor = null;
+				if (sameEditor && editor is not null && editor.ClearButtonMode == applied && applied != _defaultClearButtonMode)
+					editor.ClearButtonMode = _defaultClearButtonMode;
 			}
 		}
 

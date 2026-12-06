@@ -823,6 +823,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SearchBarKeepsReplacementNativeClearButtonMode(bool disconnect) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiSearchBar { Text = "search" };
+				var editor = Assert.IsAssignableFrom<UITextField>(native.GetSearchTextField());
+				editor.ClearButtonMode = UITextFieldViewMode.Always;
+				var searchBar = new Controls.SearchBar { Text = native.Text, ClearButtonVisibility = ClearButtonVisibility.Never };
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				var handler = new SearchBarHandler();
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+					Assert.Equal(UITextFieldViewMode.Never, editor.ClearButtonMode);
+
+					editor.ClearButtonMode = UITextFieldViewMode.UnlessEditing;
+					if (disconnect)
+						((IElementHandler)handler).DisconnectHandler();
+					else
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+
+					Assert.Equal(UITextFieldViewMode.UnlessEditing, editor.ClearButtonMode);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public Task DisconnectingSearchBarRestoresNativeButtonVisibility(bool initiallyVisible) =>
