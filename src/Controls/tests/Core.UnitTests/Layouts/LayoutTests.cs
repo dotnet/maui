@@ -35,6 +35,100 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void InsertAfterNonElementKeepsLogicalChildrenInViewOrder()
+		{
+			var layout = new VerticalStackLayout();
+			var coreView = Substitute.For<IView>();
+			var first = new Label();
+			var inserted = new Label();
+			var handler = Substitute.For<ILayoutHandler>();
+			layout.Handler = handler;
+			layout.Add(coreView);
+			layout.Add(first);
+
+			layout.Insert(1, inserted);
+
+			Assert.Equal(new IView[] { coreView, inserted, first }, layout.Children);
+			Assert.Equal(new IVisualTreeElement[] { inserted, first }, ((IVisualTreeElement)layout).GetVisualChildren());
+			Assert.Same(layout, inserted.Parent);
+			handler.Received().Invoke(nameof(ILayoutHandler.Insert),
+				Arg.Is<LayoutHandlerUpdate>(update => update.Index == 1 && update.View == inserted));
+		}
+
+		[Fact]
+		public void InsertAtEndAfterNonElementsDoesNotThrow()
+		{
+			var layout = new VerticalStackLayout();
+			var first = new Label();
+			var inserted = new Label();
+			layout.Add(first);
+			layout.Add(Substitute.For<IView>());
+			layout.Add(Substitute.For<IView>());
+
+			layout.Insert(3, inserted);
+
+			Assert.Equal(new IVisualTreeElement[] { first, inserted }, ((IVisualTreeElement)layout).GetVisualChildren());
+			Assert.Same(layout, inserted.Parent);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ReplacingViewAfterNonElementKeepsLogicalChildrenInViewOrder(bool replaceElement)
+		{
+			var layout = new VerticalStackLayout();
+			var old = new Label();
+			var last = new Label();
+			var replacement = new Label();
+			layout.Add(Substitute.For<IView>());
+			layout.Add(replaceElement ? old : Substitute.For<IView>());
+			layout.Add(last);
+
+			layout[1] = replacement;
+
+			Assert.Equal(new IVisualTreeElement[] { replacement, last }, ((IVisualTreeElement)layout).GetVisualChildren());
+			Assert.Null(old.Parent);
+			Assert.Same(layout, replacement.Parent);
+		}
+
+		[Fact]
+		public void InsertPreservesLogicalOnlyChildrenWhenPossible()
+		{
+			var layout = new VerticalStackLayout();
+			var standIn = new Label();
+			var first = new Label();
+			var inserted = new Label();
+			layout.Add(Substitute.For<IView>());
+			layout.AddLogicalChild(standIn);
+			layout.Add(first);
+
+			layout.Insert(1, inserted);
+
+			Assert.Equal(new IVisualTreeElement[] { standIn, inserted, first }, ((IVisualTreeElement)layout).GetVisualChildren());
+		}
+
+		[Fact]
+		public void InsertAfterElementAccountsForEarlierLogicalOnlyChildren()
+		{
+			var layout = new VerticalStackLayout();
+			var logicalOnly1 = new Label();
+			var logicalOnly2 = new Label();
+			var first = new Label();
+			var last = new Label();
+			var inserted = new Label();
+			layout.AddLogicalChild(logicalOnly1);
+			layout.AddLogicalChild(logicalOnly2);
+			layout.Add(first);
+			layout.Add(Substitute.For<IView>());
+			layout.Add(last);
+
+			layout.Insert(2, inserted);
+
+			Assert.Equal(new IVisualTreeElement[] { logicalOnly1, logicalOnly2, first, inserted, last },
+				((IVisualTreeElement)layout).GetVisualChildren());
+		}
+
+		[Fact]
 		public void ClearUpdatesParent()
 		{
 			var layout = new VerticalStackLayout();

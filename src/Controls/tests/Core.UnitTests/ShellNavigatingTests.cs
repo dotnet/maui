@@ -122,6 +122,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(Routing.GetOrCreateContent(registeredRoute));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UnsuccessfulRelativePopRestoresRepeatedImplicitRoute(bool lookupFails)
+		{
+			const string destinationRoute = "rollbackDestination";
+			var item = CreateShellItem(shellContentRoute: "root");
+			var otherSection = CreateShellSection(shellContentRoute: "inactive");
+			item.Items.Add(otherSection);
+			var shell = new TestShell(item);
+			var otherShell = new TestShell(CreateShellItem(shellContentRoute: "otherRoot"));
+			var activePage = new ContentPage();
+			var inactivePage = new ContentPage();
+			var otherPage = new ContentPage();
+			var sharedRoute = Routing.GetRoute(activePage);
+			Routing.SetRoute(inactivePage, sharedRoute);
+			Routing.SetRoute(otherPage, sharedRoute);
+
+			if (lookupFails)
+			{
+				Routing.RegisterRoute(destinationRoute, typeof(ContentPage));
+				await shell.GoToAsync(destinationRoute);
+			}
+			else
+			{
+				await shell.Navigation.PushAsync(new ContentPage());
+			}
+
+			await shell.Navigation.PushAsync(activePage);
+			await otherSection.Navigation.PushAsync(inactivePage);
+			await otherShell.Navigation.PushAsync(otherPage);
+			Assert.Same(activePage, shell.CurrentPage);
+			Assert.Same(inactivePage, otherSection.Navigation.NavigationStack.Last());
+			Assert.Same(otherPage, Routing.GetOrCreateContent(sharedRoute));
+
+			if (lookupFails)
+				Routing.UnRegisterRoute(destinationRoute);
+
+			var navigating = false;
+			shell.Navigating += (_, args) =>
+			{
+				navigating = true;
+				Assert.Same(otherPage, Routing.GetOrCreateContent(sharedRoute));
+				args.Cancel();
+			};
+
+			if (lookupFails)
+				await Assert.ThrowsAsync<ArgumentException>(() => shell.GoToAsync(".."));
+			else
+				await shell.GoToAsync("..");
+
+			Assert.Equal(!lookupFails, navigating);
+			Assert.Same(otherPage, Routing.GetOrCreateContent(sharedRoute));
+			Assert.Same(activePage, shell.CurrentPage);
+		}
+
 		[Fact]
 		public void CancelNavigationOccurringOutsideGotoAsyncWithoutDelay()
 		{
@@ -135,7 +191,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.Items[0].Items[0].Items.Add(navigatingToShellContent);
 
 			bool executed = false;
-			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>();
+			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			ShellContent contentActiveBeforeCompletingDeferral = null;
 			shell.Navigating += (_, args) =>
@@ -167,7 +223,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.Items[0].Items[0].Items.Add(navigatingToShellContent);
 
 			bool executed = false;
-			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>();
+			TaskCompletionSource<object> taskCompletionSource = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			ShellContent contentActiveBeforeCompletingDeferral = null;
 
@@ -240,7 +296,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				_token.Complete();
 			};
 
-			var source = new TaskCompletionSource<object>();
+			// Navigated is raised before Shell resets the implicit page routes. xUnit v3 has no async
+			// test synchronization context, so an inline continuation would let this test (and the
+			// next ones) run inside that callback and have their routes reset underneath them.
+			var source = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 			shell.Navigated += (_, args) =>
 			{
 				source.SetResult(true);

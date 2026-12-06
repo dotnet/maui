@@ -160,17 +160,9 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 
 		public static IList<XmlnsPrefixAttribute> GetXmlnsPrefixAttributes(ModuleDefinition module)
 		{
-			var xmlnsPrefixes = new List<XmlnsPrefixAttribute>();
-			foreach (var ca in module.Assembly.CustomAttributes)
-			{
-				if (ca.AttributeType.FullName == typeof(XmlnsPrefixAttribute).FullName)
-				{
-					var attr = new XmlnsPrefixAttribute(
-						ca.ConstructorArguments[0].Value as string,
-						ca.ConstructorArguments[1].Value as string);
-					xmlnsPrefixes.Add(attr);
-				}
-			}
+			var xmlnsPrefixes = new List<(string AssemblyName, XmlnsPrefixAttribute Prefix)>();
+			var definedXmlNamespaces = new HashSet<string>(StringComparer.Ordinal);
+			GatherXmlnsPrefixAttributes(module.Assembly, xmlnsPrefixes, definedXmlNamespaces);
 
 			if (module.AssemblyReferences?.Count > 0)
 			{
@@ -181,16 +173,7 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 					try
 					{
 						var asmDef = module.AssemblyResolver.Resolve(asmRef);
-						foreach (var ca in asmDef.CustomAttributes)
-						{
-							if (ca.AttributeType.FullName == typeof(XmlnsPrefixAttribute).FullName)
-							{
-								var attr = new XmlnsPrefixAttribute(
-									ca.ConstructorArguments[0].Value as string,
-									ca.ConstructorArguments[1].Value as string);
-								xmlnsPrefixes.Add(attr);
-							}
-						}
+						GatherXmlnsPrefixAttributes(asmDef, xmlnsPrefixes, definedXmlNamespaces);
 					}
 					catch (System.Exception)
 					{
@@ -198,7 +181,30 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 					}
 				}
 			}
-			return xmlnsPrefixes;
+
+			var normalizedPrefixes = new List<XmlnsPrefixAttribute>(xmlnsPrefixes.Count);
+			foreach (var (assemblyName, prefix) in xmlnsPrefixes)
+			{
+				var xmlNamespace = XmlnsHelper.NormalizePrefixXmlNamespace(prefix.XmlNamespace, assemblyName, definedXmlNamespaces.Contains);
+				normalizedPrefixes.Add(xmlNamespace == prefix.XmlNamespace ? prefix : new XmlnsPrefixAttribute(xmlNamespace, prefix.Prefix));
+			}
+			return normalizedPrefixes;
+		}
+
+		static void GatherXmlnsPrefixAttributes(AssemblyDefinition asmDef, List<(string AssemblyName, XmlnsPrefixAttribute Prefix)> xmlnsPrefixes, HashSet<string> definedXmlNamespaces)
+		{
+			foreach (var ca in asmDef.CustomAttributes)
+			{
+				if (ca.AttributeType.FullName == typeof(XmlnsPrefixAttribute).FullName)
+				{
+					var attr = new XmlnsPrefixAttribute(
+						ca.ConstructorArguments[0].Value as string,
+						ca.ConstructorArguments[1].Value as string);
+					xmlnsPrefixes.Add((asmDef.Name.Name, attr));
+				}
+				else if (ca.AttributeType.FullName == _xmlnsDefinitionName && ca.ConstructorArguments[0].Value is string xmlNamespace)
+					definedXmlNamespaces.Add(xmlNamespace);
+			}
 		}
 	}
 }

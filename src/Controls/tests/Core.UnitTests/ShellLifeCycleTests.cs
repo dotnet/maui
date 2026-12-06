@@ -438,6 +438,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(appearing);
 		}
 
+		[Fact]
+		public async Task PushedPageDisappearsBeforeNewShellItemAppears()
+		{
+			var destinationPage = new ContentPage();
+			var shell = new TestShell(
+				CreateShellItem<FlyoutItem>(shellItemRoute: "one"),
+				CreateShellItem<FlyoutItem>(destinationPage, shellItemRoute: "two"));
+			var detailPage = shell.RegisterPage("detail");
+			var events = new List<string>();
+			detailPage.Disappearing += (_, _) => events.Add("Detail disappearing");
+			destinationPage.Appearing += (_, _) => events.Add("Two appearing");
+
+			await shell.GoToAsync("detail");
+			Assert.Same(detailPage, shell.CurrentPage);
+
+			await shell.GoToAsync("//two");
+
+			Assert.Equal(new[] { "Detail disappearing", "Two appearing" }, events);
+		}
+
 
 		[Fact]
 		public void OnNavigatedOnlyFiresOnce()
@@ -578,7 +598,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public bool Appearing;
 			public bool ParentSet;
 			public Task AppearingTask => _appearingTaskCompletionSource.Task.WaitAsync(TimeSpan.FromSeconds(5));
-			TaskCompletionSource<bool> _appearingTaskCompletionSource = new TaskCompletionSource<bool>();
+			TaskCompletionSource<bool> _appearingTaskCompletionSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 
 			protected override void OnAppearing()

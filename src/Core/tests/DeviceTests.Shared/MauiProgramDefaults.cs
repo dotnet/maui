@@ -19,11 +19,11 @@ namespace Microsoft.Maui.DeviceTests
 
 		public static IApplication DefaultTestApp { get; private set; }
 
-		public static MauiApp CreateMauiApp(List<Assembly> testAssemblies)
+		public static MauiApp CreateMauiApp(Assembly testAssembly)
 		{
 			return CreateMauiApp((_) => new TestOptions
 			{
-				Assemblies = testAssemblies
+				TestAssembly = testAssembly
 			});
 		}
 
@@ -43,7 +43,9 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						android.OnCreate((a, b) =>
 						{
-							DefaultContext = a;
+							// Tests may launch helper activities; keep the live host activity as the default context.
+							if (DefaultContext is not global::Android.App.Activity { IsFinishing: false, IsDestroyed: false })
+								DefaultContext = a;
 						});
 					});
 #elif WINDOWS
@@ -55,28 +57,10 @@ namespace Microsoft.Maui.DeviceTests
 				})
 				.ConfigureTests(options);
 
-#if WINDOWS
-			if (options(null).Assemblies.Any(a => a.FullName.Contains("Controls.DeviceTests",
-				StringComparison.OrdinalIgnoreCase)))
-			{
-				appBuilder.UseControlsHeadlessRunner(new HeadlessRunnerOptions
-				{
-					RequiresUIContext = true,
-				});
-			}
-			else
-			{
-				appBuilder.UseHeadlessRunner(new HeadlessRunnerOptions
-				{
-					RequiresUIContext = true,
-				});
-			}
-#else
 			appBuilder.UseHeadlessRunner(new HeadlessRunnerOptions
 			{
 				RequiresUIContext = true,
 			});
-#endif
 
 #if IOS || MACCATALYST
 
@@ -87,8 +71,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 #endif
-			appBuilder.UseVisualRunner();
-
 			appBuilder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions
 			{
 				ValidateOnBuild = true,

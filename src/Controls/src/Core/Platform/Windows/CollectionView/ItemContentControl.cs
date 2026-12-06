@@ -24,6 +24,8 @@ namespace Microsoft.Maui.Controls.Platform
 			IsTabStop = false;
 		}
 
+		internal bool IsHeaderOrFooter => DataContext is ItemTemplateContext { IsHeaderOrFooter: true };
+
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
 			nameof(MauiContext), typeof(IMauiContext), typeof(ItemContentControl),
 			new PropertyMetadata(default(IMauiContext), MauiContextChanged));
@@ -226,7 +228,7 @@ namespace Microsoft.Maui.Controls.Platform
 				Content = new ContentLayoutPanel(_handler.VirtualView);
 			}
 
-			if (itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
+			if (!IsHeaderOrFooter && itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
 			{
 				bool isSelected = false;
 				if (selectableItemsView.SelectionMode == SelectionMode.Single)
@@ -379,6 +381,11 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		internal VisualElement GetVisualElement() => _visualElement;
+
+		internal void ReleaseContent()
+		{
+			Content = null;
+		}
 
 		partial class ContentLayoutPanel : Panel
 		{

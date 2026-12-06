@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Android.Content;
 using Android.Util;
 using Android.Views;
+using Android.Widget;
 using AndroidX.Core.View;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Platform;
@@ -85,6 +86,80 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0)]
+		[InlineData(100)]
+		public async Task AnimatedAndSettledImeInsetsUseTheSameWindowFrame(int gapToWindowBottom)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int windowTop = 50;
+				const int gapToScreenBottom = 200;
+				var context = MauiProgram.DefaultContext;
+				var (screenWidth, screenHeight) = GetScreenSize(context);
+				var windowHeight = screenHeight - windowTop - gapToScreenBottom;
+				using var window = new FrameLayout(context);
+				using var view = new WindowedView(context, windowLeftOnScreen: 0, windowTopOnScreen: windowTop);
+				window.AddView(view);
+				window.Layout(0, 0, screenWidth, windowHeight);
+				view.Layout(0, 0, screenWidth, windowHeight - gapToWindowBottom);
+				Assert.True(view.Height > 0);
+				var viewLocation = new int[2];
+				view.GetLocationOnScreen(viewLocation);
+				Assert.Equal(gapToScreenBottom + gapToWindowBottom, screenHeight - (viewLocation[1] + view.Height));
+
+				using var builder = new WindowInsetsCompat.Builder();
+				using var ime = AInsets.Of(0, 0, 0, ImeBottom);
+				using var insets = builder.SetInsets(WindowInsetsCompat.Type.Ime(), ime).Build();
+				var layout = new SafeAreaLayoutStub { Regions = SafeAreaRegions.SoftInput };
+				var expectedBottomInset = ImeBottom - gapToWindowBottom;
+
+				Assert.True(SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(insets, layout, context, view, isImeOpening: true));
+				Assert.Equal(expectedBottomInset, view.PaddingBottom);
+
+				using var remainingInsets = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(insets, layout, context, view);
+				Assert.Equal(expectedBottomInset, view.PaddingBottom);
+			});
+		}
+
+		const int CutoutWidth = 80;
+		const int NavigationBarOverlap = 50;
+
+		// On Android 14 and earlier a landscape window doesn't extend into the display cutout, so the
+		// window starts or ends short of the screen edge, and a navigation bar on the cutout's side
+		// only partly overlaps it. The insets are relative to that window, not to the screen.
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task InsetsAreMeasuredAgainstTheWindowWhenItDoesNotCoverTheScreen(bool cutoutOnLeft)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var context = MauiProgram.DefaultContext;
+				var (screenWidth, screenHeight) = GetScreenSize(context);
+				var windowWidth = screenWidth - CutoutWidth;
+
+				using var window = new FrameLayout(context);
+				using var view = new WindowedView(context, windowLeftOnScreen: cutoutOnLeft ? CutoutWidth : 0);
+				window.AddView(view);
+				window.Layout(0, 0, windowWidth, screenHeight);
+				view.Layout(0, 0, windowWidth, screenHeight);
+
+				using var builder = new WindowInsetsCompat.Builder();
+				using var systemBars = cutoutOnLeft
+					? AInsets.Of(NavigationBarOverlap, 0, 0, 0)
+					: AInsets.Of(0, 0, NavigationBarOverlap, 0);
+				using var insets = builder
+					.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars)
+					.Build();
+				using var remainingInsets = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(
+					insets, new SafeAreaLayoutStub(), context, view);
+
+				Assert.Equal(cutoutOnLeft ? NavigationBarOverlap : 0, view.PaddingLeft);
+				Assert.Equal(cutoutOnLeft ? 0 : NavigationBarOverlap, view.PaddingRight);
+			});
+		}
+
 		static (int Width, int Height) GetScreenSize(Context context)
 		{
 			// Resolve the typed Java peer before the inset helper calls GetSystemService.
@@ -129,6 +204,26 @@ namespace Microsoft.Maui.DeviceTests
 				ArgumentNullException.ThrowIfNull(outLocation);
 				outLocation[0] = 0;
 				outLocation[1] = _top;
+			}
+		}
+
+		class WindowedView : AView
+		{
+			readonly int _windowLeftOnScreen;
+			readonly int _windowTopOnScreen;
+
+			public WindowedView(Context context, int windowLeftOnScreen, int windowTopOnScreen = 0) : base(context)
+			{
+				_windowLeftOnScreen = windowLeftOnScreen;
+				_windowTopOnScreen = windowTopOnScreen;
+			}
+
+			public override void GetLocationOnScreen(int[] outLocation)
+			{
+				ArgumentNullException.ThrowIfNull(outLocation);
+				base.GetLocationInWindow(outLocation);
+				outLocation[0] += _windowLeftOnScreen;
+				outLocation[1] += _windowTopOnScreen;
 			}
 		}
 	}

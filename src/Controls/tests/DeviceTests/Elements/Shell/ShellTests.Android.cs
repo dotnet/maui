@@ -1,7 +1,12 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Android.Views;
+using AndroidX.AppCompat.Graphics.Drawable;
+using Android.Views.Animations;
+using AndroidX.AppCompat.App;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -12,6 +17,7 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Shape;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
@@ -24,10 +30,172 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AActivity = Android.App.Activity;
+using AActivityAttribute = Android.App.ActivityAttribute;
+using AAnimation = Android.Views.Animations.Animation;
+using ABundle = Android.OS.Bundle;
+using AFragment = AndroidX.Fragment.App.Fragment;
+using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
+using AFrameLayout = Android.Widget.FrameLayout;
+using AIntent = Android.Content.Intent;
 using AView = Android.Views.View;
+using ShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
+using ShellItemHandler = Microsoft.Maui.Controls.Handlers.ShellItemHandler;
+using ShellSectionHandler = Microsoft.Maui.Controls.Handlers.ShellSectionHandler;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[Category(TestCategory.Shell)]
+	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellHandler)]
+	public class ShellStoppedStartupTests : ControlsHandlerTestBase
+	{
+		static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(15);
+
+		[Fact]
+		public Task FirstPageLoadsWhenShellAttachesWithFragmentStateSaved()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellHandler>();
+				handlers.AddHandler<ShellItem, ShellItemHandler>();
+				handlers.AddHandler<ShellSection, ShellSectionHandler>();
+				// The default test stub never calls SetContentView on the test activity.
+				handlers.AddHandler<Controls.Window, WindowHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var activity = await ShellStoppedStartupActivity.LaunchAsync(MauiContext.Context.GetActivity());
+				ShellStoppedStartupActivity cover = null;
+				Controls.Window window = null;
+				IServiceScope scope = null;
+				try
+				{
+					await WaitForStartupStepAsync(activity.ContentHostAttached.Task, "The test activity's content host did not attach.");
+					var manager = activity.SupportFragmentManager;
+					Assert.Empty(manager.Fragments);
+
+					var label = new Label { Text = "Shell content" };
+					var page = new ContentPage { Content = label };
+					var shell = new Shell { Items = { page } };
+					window = new Controls.Window(shell);
+					var context = MauiContext.MakeWindowScope(activity, out scope);
+					activity.SetWindowHandler(window, context);
+
+					Assert.Same(activity, Assert.IsType<WindowHandler>(window.Handler).PlatformView);
+					var handler = Assert.IsType<ShellHandler>(shell.Handler);
+					Assert.Empty(manager.Fragments);
+					Assert.False(handler.PlatformView.IsAttachedToWindow);
+
+					using var savedState = new ABundle();
+					activity.SaveStateForTest(savedState);
+					Assert.True(manager.IsStateSaved);
+					activity.AttachHeldContent();
+					Assert.True(handler.PlatformView.IsAttachedToWindow);
+					Assert.True(manager.IsStateSaved);
+					Assert.Empty(manager.Fragments);
+
+					cover = await ShellStoppedStartupActivity.LaunchAsync(activity);
+					cover.Finish();
+
+					await WaitForStartupStepAsync(activity.ResumedAgain.Task, "The test activity did not resume after closing the covering activity.");
+					Assert.False(manager.IsStateSaved);
+					await OnLoadedAsync(label, StartupTimeout);
+					Assert.True(((AView)label.Handler.PlatformView).IsAttachedToWindow);
+					Assert.NotEmpty(manager.Fragments);
+				}
+				finally
+				{
+					cover?.Finish();
+					window?.Handler?.DisconnectHandler();
+					activity.Finish();
+					scope?.Dispose();
+				}
+			});
+		}
+
+		static async Task WaitForStartupStepAsync(Task step, string message)
+		{
+			try
+			{
+				await step.WaitAsync(StartupTimeout);
+			}
+			catch (TimeoutException ex)
+			{
+				throw new TimeoutException(message, ex);
+			}
+		}
+	}
+
+	[AActivityAttribute(Theme = "@style/Maui.MainTheme.NoActionBar", Exported = false)]
+	public class ShellStoppedStartupActivity : AppCompatActivity
+	{
+		static TaskCompletionSource<ShellStoppedStartupActivity> _launch;
+		AFrameLayout _contentHost;
+		AView _heldContent;
+		bool _hasResumed;
+
+		internal TaskCompletionSource ContentHostAttached { get; } =
+			new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		internal TaskCompletionSource ResumedAgain { get; } =
+			new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		internal static async Task<ShellStoppedStartupActivity> LaunchAsync(AActivity host)
+		{
+			var launch = new TaskCompletionSource<ShellStoppedStartupActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_launch = launch;
+			try
+			{
+				using var intent = new AIntent(host, typeof(ShellStoppedStartupActivity));
+				host.StartActivity(intent);
+				return await launch.Task.WaitAsync(TimeSpan.FromSeconds(15));
+			}
+			finally
+			{
+				_launch = null;
+			}
+		}
+
+		protected override void OnCreate(ABundle savedInstanceState)
+		{
+			base.OnCreate(savedInstanceState);
+			_contentHost = new AFrameLayout(this);
+			_contentHost.OnLoaded(() => ContentHostAttached.TrySetResult());
+			base.SetContentView(_contentHost);
+		}
+
+		protected override void OnPostResume()
+		{
+			base.OnPostResume();
+			if (_hasResumed)
+			{
+				ResumedAgain.TrySetResult();
+			}
+			else
+			{
+				_hasResumed = true;
+				_launch?.TrySetResult(this);
+			}
+		}
+
+		public override void SetContentView(AView view) => _heldContent = view;
+
+		// Save real AndroidX fragment state without depending on a covered window staying attached.
+		internal void SaveStateForTest(ABundle state) => base.OnSaveInstanceState(state);
+
+		internal void AttachHeldContent()
+		{
+			if (_heldContent is not { } view)
+				throw new InvalidOperationException("The test activity did not receive a MAUI root view.");
+
+			_heldContent = null;
+			_contentHost.AddView(view);
+		}
+	}
+
 	[Category(TestCategory.Shell)]
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
@@ -260,6 +428,342 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
+
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft, false, false)]
+		[InlineData(FlowDirection.RightToLeft, FlowDirection.LeftToRight, false, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.LeftToRight, false, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.RightToLeft, false, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.LeftToRight, true, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.RightToLeft, true, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.LeftToRight, true, true)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.RightToLeft, true, true)]
+		public async Task ShellRouteSlidesSecondStepInsideModalNavigationPage(
+			FlowDirection flowDirection, FlowDirection inheritedDirection, bool updateDirection, bool inheritFromShell)
+		{
+			SetupBuilder();
+			const string flowRoute = "Issue21749Flow";
+			const string nextStepRoute = "Issue21749NextStep";
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var window = shell.Window;
+				var hadWindowFlowDirection = window.IsSet(Controls.Window.FlowDirectionProperty);
+				var originalWindowFlowDirection = window.FlowDirection;
+				var hadShellFlowDirection = shell.IsSet(VisualElement.FlowDirectionProperty);
+				var originalShellFlowDirection = shell.FlowDirection;
+				try
+				{
+					Routing.RegisterRoute(flowRoute, typeof(Issue21749ModalFlow));
+					Routing.RegisterRoute(nextStepRoute, typeof(Issue21749FlowEndPage));
+					if (inheritFromShell)
+					{
+						shell.FlowDirection = inheritedDirection;
+						window.FlowDirection = FlowDirection.MatchParent;
+					}
+					else
+						window.FlowDirection = inheritedDirection;
+
+					await shell.GoToAsync(flowRoute, animate: true).WaitAsync(TimeSpan.FromSeconds(5));
+					var flow = Assert.IsType<Issue21749ModalFlow>(Assert.Single(shell.Navigation.ModalStack));
+					var startPage = flow.CurrentPage;
+					if (flowDirection != FlowDirection.MatchParent)
+						flow.FlowDirection = flowDirection;
+					Assert.Equal(flowDirection, flow.FlowDirection);
+					var manager = Assert.IsType<NavigationViewHandler>(flow.Handler).StackNavigationManager;
+					manager.SetNavigationViewFragmentType(typeof(SlideProbeFragment));
+
+					await VerifyPushAndPopAsync();
+					if (updateDirection)
+					{
+						// Change direction while the same modal is open, rather than recreating it.
+						inheritedDirection = inheritedDirection == FlowDirection.LeftToRight
+							? FlowDirection.RightToLeft
+							: FlowDirection.LeftToRight;
+						if (inheritFromShell)
+							shell.FlowDirection = inheritedDirection;
+						else
+							window.FlowDirection = inheritedDirection;
+						await VerifyPushAndPopAsync();
+					}
+
+					async Task VerifyPushAndPopAsync()
+					{
+						if (inheritFromShell)
+						{
+							Assert.Equal(FlowDirection.MatchParent, window.FlowDirection);
+							Assert.Equal(inheritedDirection, ((IWindow)window).FlowDirection);
+						}
+						var effectiveDirection = flowDirection == FlowDirection.MatchParent ? inheritedDirection : flowDirection;
+						var nativeDirection = effectiveDirection == FlowDirection.RightToLeft ? LayoutDirection.Rtl : LayoutDirection.Ltr;
+						await AssertEventually(() => ((AView)flow.Handler.PlatformView).LayoutDirection == nativeDirection,
+							timeout: 5000, message: "The modal navigation view did not inherit the expected layout direction.");
+
+						await shell.GoToAsync(nextStepRoute, animate: true).WaitAsync(TimeSpan.FromSeconds(5));
+
+						Assert.Same(flow, Assert.Single(shell.Navigation.ModalStack));
+						Assert.Collection(flow.Navigation.NavigationStack,
+							page => Assert.Same(startPage, page),
+							page => Assert.IsType<Issue21749FlowEndPage>(page));
+						SlideProbeFragment fragment = null;
+						await AssertEventually(() =>
+							(fragment = manager.NavHost.ChildFragmentManager.PrimaryNavigationFragment as SlideProbeFragment)?.EnterAnimation != null &&
+							fragment.View?.IsAttachedToWindow == true,
+							timeout: 5000, message: "Step 2 did not create an enter animation on an attached fragment.");
+						var enterAnimation = fragment.EnterAnimation;
+
+						// Do not Reset/GetTransformation until Android itself has rendered the animation.
+						// Otherwise a captured but never started animation could make this test pass.
+						await AssertEventually(() => enterAnimation.HasStarted && enterAnimation.HasEnded,
+							timeout: 5000, message: "Step 2's enter animation did not start and finish.");
+						Assert.True(fragment.View.IsAttachedToWindow);
+
+						await shell.GoToAsync("..", animate: true).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(startPage, flow.CurrentPage);
+						Assert.Same(startPage, Assert.Single(flow.Navigation.NavigationStack));
+						Assert.Same(flow, Assert.Single(shell.Navigation.ModalStack));
+						await AssertEventually(() => fragment.ExitAnimation != null,
+							timeout: 5000, message: "Step 2 did not create a back-navigation exit animation.");
+						var exitAnimation = fragment.ExitAnimation;
+						await AssertEventually(() => exitAnimation.HasStarted && exitAnimation.HasEnded,
+							timeout: 5000, message: "Step 2's back-navigation exit animation did not start and finish.");
+						await OnLoadedAsync(startPage).WaitAsync(TimeSpan.FromSeconds(5));
+
+						var expectedOffsetSign = effectiveDirection == FlowDirection.RightToLeft ? -1 : 1;
+						AssertSlideOffset(enterAnimation, expectedOffsetSign, "forward enter");
+						AssertSlideOffset(exitAnimation, expectedOffsetSign, "back exit");
+					}
+				}
+				finally
+				{
+					try
+					{
+						while (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+					finally
+					{
+						if (hadShellFlowDirection)
+							shell.FlowDirection = originalShellFlowDirection;
+						else
+							shell.ClearValue(VisualElement.FlowDirectionProperty);
+						if (hadWindowFlowDirection)
+							window.FlowDirection = originalWindowFlowDirection;
+						else
+							window.ClearValue(Controls.Window.FlowDirectionProperty);
+						Routing.UnRegisterRoute(nextStepRoute);
+						Routing.UnRegisterRoute(flowRoute);
+					}
+				}
+			});
+		}
+
+		static void AssertSlideOffset(AAnimation animation, int expectedOffsetSign, string transition)
+		{
+			// Rendering has completed; sampling cannot interfere with Android's animation clock.
+			const int size = 200;
+			animation.Reset();
+			animation.Initialize(size, size, size, size);
+			animation.StartTime = 0;
+			using var transformation = new Transformation();
+			animation.GetTransformation(animation.ComputeDurationHint() / 2, transformation);
+			var origin = new float[2];
+			transformation.Matrix.MapPoints(origin);
+
+			Assert.True(origin[0] * expectedOffsetSign > 0,
+				$"Expected {transition} to have a {(expectedOffsetSign > 0 ? "positive" : "negative")} horizontal offset, but it was {origin[0]}.");
+			Assert.InRange(transformation.Alpha, 0.01f, 0.99f);
+		}
+
+		public class SlideProbeFragment : NavigationViewFragment
+		{
+			internal AAnimation EnterAnimation { get; private set; }
+			internal AAnimation ExitAnimation { get; private set; }
+
+			public override AAnimation OnCreateAnimation(int transit, bool enter, int nextAnim)
+			{
+				var animation = base.OnCreateAnimation(transit, enter, nextAnim);
+				if (enter)
+					EnterAnimation = animation;
+				else
+					ExitAnimation = animation;
+
+				return animation;
+			}
+		}
+
+		class Issue21749ModalFlow : NavigationPage
+		{
+			public Issue21749ModalFlow() : base(new ContentPage { Title = "Step 1" })
+			{
+				Shell.SetPresentationMode(this, PresentationMode.ModalAnimated);
+			}
+		}
+
+		class Issue21749FlowEndPage : ContentPage
+		{
+			public Issue21749FlowEndPage()
+			{
+				Title = "Step 2";
+			}
+		}
+
+		[Fact]
+		public async Task NestedShellRendersAfterReturningToItsShellContent()
+		{
+			SetupBuilder();
+
+			var firstPage = new ContentPage { Content = new Label { Text = "First tab" } };
+			var secondPage = new ContentPage { Content = new Label { Text = "Second tab" } };
+			var firstTab = new Tab { Title = "First", Items = { new ShellContent { Content = firstPage } } };
+			var secondTab = new Tab { Title = "Second", Items = { new ShellContent { Content = secondPage } } };
+			var nestedShell = new Shell
+			{
+				FlyoutBehavior = FlyoutBehavior.Disabled,
+				Items = { new TabBar { Items = { firstTab, secondTab } } }
+			};
+			var mainPage = new ContentPage();
+			var shell = await CreateShellAsync(outer =>
+			{
+				outer.FlyoutBehavior = FlyoutBehavior.Disabled;
+				outer.Items.Add(new FlyoutItem
+				{
+					Route = "MainPage",
+					Items = { new ShellSection { Items = { new ShellContent { Content = mainPage } } } }
+				});
+				outer.Items.Add(new TabBar
+				{
+					Route = "Dashboard",
+					Items = { new Tab { Items = { new ShellContent { ContentTemplate = new DataTemplate(() => nestedShell) } } } }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(mainPage);
+				for (int i = 0; i < 3; i++)
+				{
+					await shell.GoToAsync("//Dashboard");
+					await AssertEventually(() => nestedShell.CurrentPage == firstPage && IsRendered(firstPage) &&
+						(nestedShell.Handler?.PlatformView as ViewGroup)?.GetFirstChildOfType<BottomNavigationView>() is { IsAttachedToWindow: true });
+
+					nestedShell.CurrentItem.CurrentItem = secondTab;
+					await AssertEventually(() => nestedShell.CurrentPage == secondPage && IsRendered(secondPage));
+					nestedShell.CurrentItem.CurrentItem = firstTab;
+					await AssertEventually(() => nestedShell.CurrentPage == firstPage && IsRendered(firstPage));
+
+					await shell.GoToAsync("//MainPage");
+					await AssertEventually(() => IsRendered(mainPage));
+				}
+			});
+
+			static bool IsRendered(Page page) =>
+				page.Handler?.PlatformView is AView { IsAttachedToWindow: true, Width: > 0, Height: > 0 };
+		}
+
+		[Fact]
+		public async Task NestedShellWithManualDisconnectPolicyKeepsHandlerWhenHostViewIsDestroyed()
+		{
+			SetupBuilder();
+
+			var mainPage = new ContentPage();
+			var nestedPage = new ContentPage();
+			var nestedShell = new Shell { FlyoutBehavior = FlyoutBehavior.Disabled, Items = { nestedPage } };
+			HandlerProperties.SetDisconnectPolicy(nestedShell, HandlerDisconnectPolicy.Manual);
+
+			var shell = await CreateShellAsync(outer =>
+			{
+				outer.FlyoutBehavior = FlyoutBehavior.Disabled;
+				outer.Items.Add(new FlyoutItem
+				{
+					Route = "MainPage",
+					Items = { new ShellSection { Items = { new ShellContent { Content = mainPage } } } }
+				});
+				outer.Items.Add(new TabBar
+				{
+					Route = "Dashboard",
+					Items = { new Tab { Items = { new ShellContent { ContentTemplate = new DataTemplate(() => nestedShell) } } } }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				try
+				{
+					await OnLoadedAsync(mainPage);
+					await shell.GoToAsync("//Dashboard");
+					await AssertEventually(() => nestedShell.CurrentPage == nestedPage &&
+						nestedPage.Handler?.PlatformView is AView { IsAttachedToWindow: true });
+
+					var handler = Assert.IsAssignableFrom<IElementHandler>(nestedShell.Handler);
+					var platformView = Assert.IsAssignableFrom<AView>(handler.PlatformView);
+					var host = FindHostFragment(shell.Handler.MauiContext.GetFragmentManager(), platformView);
+					Assert.NotNull(host);
+
+					// Observe OnDestroyView completion, not just removal of the nested view from the window.
+					var manager = host.ParentFragmentManager;
+					using var observer = new HostViewDestructionObserver(host);
+					manager.RegisterFragmentLifecycleCallbacks(observer, false);
+					try
+					{
+						await shell.GoToAsync("//MainPage");
+						await AssertEventually(() => observer.ViewDestroyed, timeout: 3000,
+							message: "The Dashboard host fragment did not destroy its view.");
+
+						Assert.Same(handler, nestedShell.Handler);
+						Assert.Same(platformView, handler.PlatformView);
+					}
+					finally
+					{
+						manager.UnregisterFragmentLifecycleCallbacks(observer);
+					}
+				}
+				finally
+				{
+					nestedShell.Handler?.DisconnectHandler();
+				}
+
+				Assert.Null(nestedShell.Handler);
+			});
+
+			static AFragment FindHostFragment(AFragmentManager manager, AView nestedView)
+			{
+				foreach (var fragment in manager.Fragments)
+				{
+					if (fragment.View is not { } fragmentView)
+						continue;
+
+					for (var view = nestedView; view is not null; view = view.Parent as AView)
+					{
+						if (view != fragmentView)
+							continue;
+
+						if (fragment is ShellFragmentContainer or Controls.Handlers.ShellContentNavigationFragment)
+							return fragment;
+
+						var host = FindHostFragment(fragment.ChildFragmentManager, nestedView);
+						if (host is not null)
+							return host;
+
+						break;
+					}
+				}
+
+				return null;
+			}
+		}
+
+		sealed class HostViewDestructionObserver(AFragment host) : AFragmentManager.FragmentLifecycleCallbacks
+		{
+			public bool ViewDestroyed { get; private set; }
+
+			public override void OnFragmentViewDestroyed(AFragmentManager manager, AFragment fragment)
+			{
+				if (fragment == host)
+					ViewDestroyed = true;
+			}
+		}
 
 		[Fact(DisplayName = "Collapsible SearchHandler Icon Uses ForegroundColor Set On Parent Shell Element")]
 		public async Task CollapsibleSearchHandlerIconUsesForegroundColorSetOnParentShellElement()
@@ -523,6 +1027,157 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.False(GetDrawnBounds(backButtonBitmap).IsEmpty);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ThrowingNavigationIconStreamFallsBackToDefault(bool useBackButton)
+		{
+			SetupBuilder();
+
+			var rootPage = new ContentPage();
+			var customIcon = new FontImageSource { Glyph = "\u2039" };
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { rootPage } };
+				shell.FlyoutBehavior = useBackButton ? FlyoutBehavior.Disabled : FlyoutBehavior.Flyout;
+				if (!useBackButton)
+					shell.FlyoutIcon = customIcon;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(rootPage);
+
+				var backButton = new BackButtonBehavior { IconOverride = customIcon };
+				if (useBackButton)
+				{
+					var detailPage = new ContentPage();
+					Shell.SetBackButtonBehavior(detailPage, backButton);
+					await shell.Navigation.PushAsync(detailPage);
+				}
+
+				// Start from a custom icon so the fallback check cannot pass on the initial default.
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() != typeof(DrawerArrowDrawable));
+
+				var streamRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var failingIcon = ImageSource.FromStream(_ =>
+				{
+					streamRequested.TrySetResult();
+					return Task.FromException<Stream>(new IOException("Simulated navigation icon load failure."));
+				});
+
+				if (useBackButton)
+					backButton.IconOverride = failingIcon;
+				else
+					shell.FlyoutIcon = failingIcon;
+
+				await AssertEventually(() => streamRequested.Task.IsCompleted,
+					message: "Shell did not request the failing icon stream.");
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() == typeof(DrawerArrowDrawable) && icon.Progress == (useBackButton ? 1f : 0f),
+					message: "Shell did not restore the default navigation icon after the stream failed.");
+			});
+		}
+
+		[Fact]
+		public async Task SupersededNavigationIconCancellationDoesNotReplaceNewIcon()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { page } };
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+
+				var firstRequestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var firstRequestCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var replacementRequestServed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var iconBytes = CreateTestIconBytes();
+				var requestCount = 0;
+				var iconSource = ImageSource.FromStream(async cancellationToken =>
+				{
+					var request = Interlocked.Increment(ref requestCount);
+					if (request == 1)
+					{
+						firstRequestStarted.TrySetResult();
+						try
+						{
+							await Task.Delay(Timeout.Infinite, cancellationToken);
+						}
+						catch (OperationCanceledException)
+						{
+							firstRequestCanceled.TrySetResult();
+							throw;
+						}
+					}
+
+					replacementRequestServed.TrySetResult();
+					return new MemoryStream(iconBytes);
+				});
+
+				shell.FlyoutIcon = iconSource;
+				await AssertEventually(() => firstRequestStarted.Task.IsCompleted,
+					message: "Shell did not start the first icon load.");
+
+				Shell.SetForegroundColor(shell, Colors.Red);
+
+				await AssertEventually(() => firstRequestCanceled.Task.IsCompleted,
+					message: "The foreground-color update did not cancel the superseded icon load.");
+				await AssertEventually(() => replacementRequestServed.Task.IsCompleted,
+					message: "Shell did not serve the replacement icon request.");
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() != typeof(DrawerArrowDrawable),
+					message: "The replacement icon was not installed after the superseded load was canceled.");
+			});
+		}
+
+		[Fact]
+		public async Task CurrentNavigationIconCancellationFallsBackToDefault()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { page } };
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+
+				var streamRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				shell.FlyoutIcon = ImageSource.FromStream(_ =>
+				{
+					streamRequested.TrySetResult();
+					return Task.FromException<Stream>(new OperationCanceledException("Simulated current icon-load cancellation."));
+				});
+
+				await AssertEventually(() => streamRequested.Task.IsCompleted,
+					message: "Shell did not request the canceled icon stream.");
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() == typeof(DrawerArrowDrawable) && icon.Progress == 0f,
+					message: "Shell did not restore the default hamburger icon after the current load was canceled.");
+			});
+		}
+
+		static byte[] CreateTestIconBytes()
+		{
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(1, 1, global::Android.Graphics.Bitmap.Config.Argb8888);
+			bitmap.EraseColor(global::Android.Graphics.Color.Red);
+			using var stream = new MemoryStream();
+			bitmap.Compress(global::Android.Graphics.Bitmap.CompressFormat.Png, 100, stream);
+			return stream.ToArray();
 		}
 
 		static global::Android.Graphics.Rect GetDrawnBounds(global::Android.Graphics.Bitmap bitmap)
