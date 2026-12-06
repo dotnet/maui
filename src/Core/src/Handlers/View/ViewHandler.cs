@@ -152,9 +152,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			// What ElementHandler.Invoke does, which this handler doesn't override.
-			if (handler.VirtualView is IElement virtualView)
-				handler._commandMapper?.InvokeBoxingArgsIfRead(handler, virtualView, nameof(IView.Frame), frame, BuiltInFrameCommand);
+			handler.InvokeBoxingArgsIfRead(nameof(IView.Frame), frame, BuiltInFrameCommand);
 		}
 
 		/// <summary>

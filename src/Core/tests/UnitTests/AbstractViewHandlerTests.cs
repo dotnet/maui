@@ -1261,6 +1261,61 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Equal(new Rect(1, 2, 3, 4), Assert.IsType<Rect>(handler.FrameArgs));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BuiltInInvokeFrameFlushesAndMapsCommandDependenciesSynchronously(bool automatic)
+		{
+			var calls = new List<string>();
+			var frame = new Rect(1, 2, 3, 4);
+			var beforeFrame = automatic ? new[] { "Leading", "BeforeFrame" } : new[] { "BeforeFrame" };
+			string[] afterFrame = [.. beforeFrame, "DuringFrame", "DuringFrame"];
+			var mapper = new PropertyMapper<IButton, ButtonHandler>
+			{
+				["Leading"] = (_, _) => calls.Add("Leading"),
+				["BeforeFrame"] = (_, _) => calls.Add("BeforeFrame"),
+				["DuringFrame"] = (_, _) => calls.Add("DuringFrame"),
+			};
+			var commands = new CommandMapper<IButton, ButtonHandler>
+			{
+				[nameof(IView.Frame)] = (handler, _, args) =>
+				{
+					Assert.Equal(frame, Assert.IsType<Rect>(args));
+					Assert.Equal(beforeFrame, calls);
+					handler.UpdateValue("DuringFrame");
+					handler.UpdateValue("DuringFrame");
+					Assert.Equal(afterFrame, calls);
+				},
+			};
+			var originalFactory = ButtonHandler.PlatformViewFactory;
+			try
+			{
+				ButtonHandler.PlatformViewFactory = _ => new object();
+				var handler = new ButtonHandler(mapper, commands);
+				var dispatcher = new QueuedDispatcher();
+				var collection = new MauiHandlersCollection();
+				collection.TryAddSingleton<IMauiHandlersFactory>(new MauiHandlersFactory(collection));
+				collection.TryAddSingleton<IDispatcher>(dispatcher);
+				handler.SetMauiContext(new HandlersContextStub(new MauiFactory(collection)));
+				handler.SetVirtualView(automatic ? new AutomaticBatchingButton() : new AlwaysBatchingButton());
+				calls.Clear();
+
+				if (automatic)
+					handler.UpdateValue("Leading");
+				handler.UpdateValue("BeforeFrame");
+				Assert.Equal(automatic ? new[] { "Leading" } : Array.Empty<string>(), calls);
+				ViewHandler.InvokeFrame(handler, frame);
+
+				if (automatic)
+					dispatcher.RunNext();
+				Assert.Equal(afterFrame, calls);
+			}
+			finally
+			{
+				ButtonHandler.PlatformViewFactory = originalFactory;
+			}
+		}
+
 		[Fact]
 		public void CoreHandlersDoNotOverrideInvoke()
 		{

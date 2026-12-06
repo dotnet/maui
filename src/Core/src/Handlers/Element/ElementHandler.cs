@@ -257,15 +257,31 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			// Every command -- including InvalidateMeasure -- flushes pending property updates
-			// first. Otherwise a platform command (e.g. a layout pass triggered by
-			// InvalidateMeasure) could observe a platform view that still holds stale values
-			// for properties queued earlier in the same batch. InvalidateMeasure itself is
-			// still dispatched synchronously and is never queued/coalesced.
-			if (_mapperExecutionDepth == 0)
-				FlushPendingPropertyUpdates();
-
 			InvokeCommandMapper(command, args);
+		}
+
+		private protected void InvokeBoxingArgsIfRead<TArgs>(string command, TArgs args, CommandMapper.FrameworkCell? argsIgnoringCommand)
+			where TArgs : struct
+		{
+			if (VirtualView is not IElement virtualView)
+				return;
+
+			if (!_isExplicitPropertyUpdateBatching && !_isAutomaticPropertyUpdateBatchingEnabled)
+			{
+				_commandMapper?.InvokeBoxingArgsIfRead(this, virtualView, command, args, argsIgnoringCommand);
+				return;
+			}
+
+			BeginCommandMapping();
+			try
+			{
+				if (VirtualView is IElement currentView)
+					_commandMapper?.InvokeBoxingArgsIfRead(this, currentView, command, args, argsIgnoringCommand);
+			}
+			finally
+			{
+				EndCommandMapping();
+			}
 		}
 
 		void QueuePropertyUpdate(string property)
@@ -479,16 +495,32 @@ namespace Microsoft.Maui.Handlers
 
 		void InvokeCommandMapper(string command, object? args)
 		{
-			_mapperExecutionDepth++;
+			BeginCommandMapping();
 			try
 			{
-				_commandMapper?.Invoke(this, VirtualView!, command, args);
+				if (VirtualView is IElement virtualView)
+					_commandMapper?.Invoke(this, virtualView, command, args);
 			}
 			finally
 			{
-				_mapperExecutionDepth--;
-				FlushPendingExplicitUpdatesIfUnwound();
+				EndCommandMapping();
 			}
+		}
+
+		void BeginCommandMapping()
+		{
+			// A command can observe properties queued before it, and any mappings it triggers
+			// must run synchronously rather than joining the batch.
+			if (_mapperExecutionDepth == 0)
+				FlushPendingPropertyUpdates();
+
+			_mapperExecutionDepth++;
+		}
+
+		void EndCommandMapping()
+		{
+			_mapperExecutionDepth--;
+			FlushPendingExplicitUpdatesIfUnwound();
 		}
 
 		void ClearPendingPropertyUpdates()
