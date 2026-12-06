@@ -123,6 +123,17 @@ internal static class DiagnosticsFactory
 	public static DiagnosticInfo AsyncGetterRequiresAwait(Location location)
 		=> new DiagnosticInfo(AsyncGetterRequiresAwaitDescriptor, location);
 
+	static readonly DiagnosticDescriptor AsyncGetterUsesUnboundTypeParameterDescriptor = new(
+		id: "BSG0014",
+		title: "Asynchronous getter uses an enclosing type parameter",
+		messageFormat: "This type parameter is not available in the generated binding. Move the generic operation to a member of the binding source or use a concrete type.",
+		category: "Usage",
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static DiagnosticInfo AsyncGetterUsesUnboundTypeParameter(Location location)
+		=> new DiagnosticInfo(AsyncGetterUsesUnboundTypeParameterDescriptor, location);
+
 	public static DiagnosticInfo UnableToResolvePath(Location location)
 		=> new DiagnosticInfo(UnableToResolvePathDescriptor, location);
 

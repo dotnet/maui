@@ -281,6 +281,13 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			foreach (var node in expression.DescendantNodesAndSelf())
 			{
 				var symbol = context.SemanticModel.GetSymbolInfo(node, t).Symbol;
+				if (symbol is ITypeParameterSymbol parameter
+					&& !SymbolEqualityComparer.Default.Equals(parameter, lambdaParamTypeResult.Value)
+					&& !SymbolEqualityComparer.Default.Equals(parameter, lambdaSymbol.ReturnType)
+					&& !node.Ancestors().Any(ancestor =>
+						ancestor is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } nameOf
+						&& context.SemanticModel.GetConstantValue(nameOf, t) is { HasValue: true, Value: string }))
+					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterUsesUnboundTypeParameter(node.GetLocation()));
 				if (MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules
 					&& symbol?.RequiresUnsafeContextToRead() == true)
 					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(node.GetLocation()));

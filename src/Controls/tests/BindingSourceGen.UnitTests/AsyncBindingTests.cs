@@ -433,6 +433,45 @@ public class AsyncBindingTests
 		Assert.Equal("ready", RunScenario(source));
 	}
 
+	[Fact]
+	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public Task<string> ReadAsync<T>() => Task.FromResult("ready"); }
+			public class Program
+			{
+				public static BindingBase Make<T>() => Binding.Create(static async (VM vm) => await vm.ReadAsync<T>());
+				public static void Main() { }
+			}
+			""";
+		var diagnostic = Assert.Single(SourceGenHelpers.Run(source).SourceGeneratorDiagnostics);
+		Assert.Equal("BSG0014", diagnostic.Id);
+		Assert.Equal("T", source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+	}
+
+	[Fact]
+	public void ExplicitAsyncGetterCanUseNameofAnEnclosingTypeParameter()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public Task<string> ReadAsync(string name) => Task.FromResult(name); }
+			public static class Scenario
+			{
+				public static string Run() => Make<int>();
+				static string Make<T>()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.ReadAsync(nameof(T)));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("T", RunScenario(source));
+	}
+
 	[Theory]
 	[InlineData("static (VM vm) => vm.Value")]
 	[InlineData("static (VM vm, CancellationToken ct) => vm.Read(ct)")]
