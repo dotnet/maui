@@ -210,7 +210,7 @@ namespace Microsoft.Maui.Platform
 				}
 
 				_pendingUrlLoadVersion = version;
-				await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
+				await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri, () => IsCurrentLoad(handler, view, version, allowDuringCreation));
 				if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
 					return;
 

@@ -115,18 +115,21 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			var version = mauiWebView?.BeginReload() ?? 0;
+			bool IsCurrentReload() =>
+				ReferenceEquals(elementHandler.PlatformView, platformView) && ReferenceEquals(elementHandler.VirtualView, webView) &&
+				(mauiWebView is null || mauiWebView.IsCurrentReload(version));
+
 			try
 			{
 				if (url != null)
-					await platformHandler.SyncPlatformCookiesAsync(url);
+					await platformHandler.SyncPlatformCookiesAsync(url, IsCurrentReload);
 			}
 			catch (Exception exc)
 			{
 				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning(exc, "Syncing Existing Cookies Failed");
 			}
 
-			if (!ReferenceEquals(elementHandler.PlatformView, platformView) || !ReferenceEquals(elementHandler.VirtualView, webView) ||
-				(mauiWebView is not null && !mauiWebView.IsCurrentReload(version)))
+			if (!IsCurrentReload())
 				return;
 
 			if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
@@ -370,9 +373,9 @@ namespace Microsoft.Maui.Handlers
 			if (string.IsNullOrWhiteSpace(url))
 				return;
 
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
+			IElementHandler handler = this;
+			if (handler.PlatformView is not WKWebView platformView ||
+				handler.VirtualView is not IWebView { Cookies: { } myCookieJar } virtualView)
 				return;
 
 			var uri = CreateUriForCookies(url);
@@ -380,8 +383,13 @@ namespace Microsoft.Maui.Handlers
 			if (uri == null)
 				return;
 
+			var sourceVersion = SourceVersion;
+			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
+			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion);
 			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
+			if (!IsCurrentLoad())
+				return;
 
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
@@ -412,27 +420,48 @@ namespace Microsoft.Maui.Handlers
 					cookie.Value = nSHttpCookie.Value;
 			}
 
-			await SyncPlatformCookiesAsync(url);
+			await SyncPlatformCookiesAsync(url, IsCurrentLoad);
 		}
 
-		internal async Task SyncPlatformCookiesAsync(string url)
+		bool OwnsCookieSync(WKWebView platformView, IWebView virtualView, CookieContainer cookieJar, int sourceVersion, int? loadVersion)
+		{
+			IElementHandler handler = this;
+			return ReferenceEquals(handler.PlatformView, platformView) && ReferenceEquals(handler.VirtualView, virtualView) &&
+				ReferenceEquals(virtualView.Cookies, cookieJar) && SourceVersion == sourceVersion &&
+				(platformView as MauiWKWebView)?.LoadVersion == loadVersion;
+		}
+
+		internal async Task SyncPlatformCookiesAsync(string url, Func<bool>? isCurrentLoad = null)
 		{
 			var uri = CreateUriForCookies(url);
 
 			if (uri == null)
 				return;
 
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
+			IElementHandler handler = this;
+			if (handler.PlatformView is not WKWebView platformView ||
+				handler.VirtualView is not IWebView { Cookies: { } myCookieJar } virtualView)
 				return;
 
-			await InitialCookiePreloadIfNecessary(url);
+			var sourceVersion = SourceVersion;
+			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
+			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion) &&
+				(isCurrentLoad?.Invoke() ?? true);
+
+			if (!IsCurrentLoad())
+				return;
+
+			await InitialCookiePreloadIfNecessary(platformView, myCookieJar, uri, url, IsCurrentLoad);
+			if (!IsCurrentLoad())
+				return;
+
 			var cookies = myCookieJar.GetCookies(uri);
 			if (cookies == null)
 				return;
 
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
+			if (!IsCurrentLoad())
+				return;
 
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
@@ -474,31 +503,25 @@ namespace Microsoft.Maui.Handlers
 					cookiesToSet.Add(cookie);
 			}
 
-			await SetCookie(cookiesToSet);
-			await DeleteCookies(deleteCookies);
+			await SetCookie(platformView, cookiesToSet, IsCurrentLoad);
+			if (IsCurrentLoad())
+				await DeleteCookies(platformView, deleteCookies, IsCurrentLoad);
 		}
 
-		async Task InitialCookiePreloadIfNecessary(string url)
+		async Task InitialCookiePreloadIfNecessary(WKWebView platformView, CookieContainer myCookieJar, Uri uri, string url, Func<bool> isCurrentLoad)
 		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			if (!_loadedCookies.Add(uri.Host))
+			if (_loadedCookies.Contains(uri.Host))
 				return;
 
 			// Pre ios 11 we sync cookies after navigated
 			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
 				return;
 
+			var existingCookies = await GetCookiesFromPlatformStore(platformView, url);
+			if (!isCurrentLoad() || !_loadedCookies.Add(uri.Host))
+				return;
+
 			var cookies = myCookieJar.GetCookies(uri);
-			var existingCookies = await GetCookiesFromPlatformStore(url);
 			foreach (var nscookie in existingCookies)
 			{
 				if (cookies[nscookie.Name] == null)
@@ -509,13 +532,13 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(string url)
+		static async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(WKWebView platformView, string url)
 		{
 			NSHttpCookie[]? _initialCookiesLoaded = null;
 
 			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
-				_initialCookiesLoaded = await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+				_initialCookiesLoaded = await platformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
 			}
 			else
 			{
@@ -545,32 +568,40 @@ namespace Microsoft.Maui.Handlers
 			return existingCookies;
 		}
 
-		async Task SetCookie(List<Cookie> cookies)
+		static async Task SetCookie(WKWebView platformView, List<Cookie> cookies, Func<bool> isCurrentLoad)
 		{
 			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
 				foreach (var cookie in cookies)
-					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.SetCookieAsync(new NSHttpCookie(cookie));
+				{
+					if (!isCurrentLoad())
+						return;
+					await platformView.Configuration.WebsiteDataStore.HttpCookieStore.SetCookieAsync(new NSHttpCookie(cookie));
+				}
 			}
 			else
 			{
-				PlatformView.Configuration.UserContentController.RemoveAllUserScripts();
+				platformView.Configuration.UserContentController.RemoveAllUserScripts();
 
 				if (cookies.Count > 0)
 				{
 					WKUserScript wKUserScript = new WKUserScript(new NSString(GetCookieString(cookies)), WKUserScriptInjectionTime.AtDocumentStart, false);
 
-					PlatformView.Configuration.UserContentController.AddUserScript(wKUserScript);
+					platformView.Configuration.UserContentController.AddUserScript(wKUserScript);
 				}
 			}
 		}
 
-		async Task DeleteCookies(List<NSHttpCookie> cookies)
+		static async Task DeleteCookies(WKWebView platformView, List<NSHttpCookie> cookies, Func<bool> isCurrentLoad)
 		{
 			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
 				foreach (var cookie in cookies)
-					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.DeleteCookieAsync(cookie);
+				{
+					if (!isCurrentLoad())
+						return;
+					await platformView.Configuration.WebsiteDataStore.HttpCookieStore.DeleteCookieAsync(cookie);
+				}
 			}
 			else
 			{
@@ -583,6 +614,9 @@ namespace Microsoft.Maui.Handlers
 					.DefaultDataStore
 					.FetchDataRecordsOfTypes(WKWebsiteDataStore.AllWebsiteDataTypes, (NSArray records) =>
 					{
+						if (!isCurrentLoad())
+							return;
+
 						for (nuint i = 0; i < records.Count; i++)
 						{
 							var record = records.GetItem<WKWebsiteDataRecord>(i);
