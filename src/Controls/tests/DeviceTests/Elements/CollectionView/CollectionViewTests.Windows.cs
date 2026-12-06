@@ -67,7 +67,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var unrelated = projection[5];
 					var changes = new List<(NotifyCollectionChangedAction Action, int Index)>();
-					projection.CollectionChanged += (_, args) => changes.Add((args.Action, args.NewStartingIndex));
+					projection.CollectionChanged += (_, args) => changes.Add(
+						(args.Action, args.Action == NotifyCollectionChangedAction.Remove ? args.OldStartingIndex : args.NewStartingIndex));
 
 					repeated[0] = "C";
 					Assert.Equal(new[] { (NotifyCollectionChangedAction.Replace, 1), (NotifyCollectionChangedAction.Replace, 8) }, changes);
@@ -82,11 +83,64 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal("D", projection[2].Item);
 					Assert.Equal("D", projection[10].Item);
 
+					changes.Clear();
+					repeated.RemoveAt(2);
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Remove, 3), (NotifyCollectionChangedAction.Remove, 10) }, changes);
+					Assert.Same(unrelated, projection[5]);
+
+					changes.Clear();
+					repeated.Move(1, 0);
+					Assert.Equal(new[]
+					{
+						(NotifyCollectionChangedAction.Remove, 2), (NotifyCollectionChangedAction.Add, 1),
+						(NotifyCollectionChangedAction.Remove, 9), (NotifyCollectionChangedAction.Add, 8)
+					}, changes);
+					Assert.Equal(new object[] { "D", "C", "Unrelated", "D", "C" },
+						projection.Where(row => !row.IsHeader && !row.IsFooter).Select(row => row.Item));
+					Assert.Same(unrelated, projection[5]);
+
+					changes.Clear();
+					repeated.Clear();
+					Assert.Equal((NotifyCollectionChangedAction.Reset, -1), Assert.Single(changes));
+					Assert.Equal("Unrelated", Assert.Single(projection.Where(row => !row.IsHeader && !row.IsFooter)).Item);
+
+					repeated.Add("C");
 					groups.RemoveAt(0);
 					changes.Clear();
 					repeated[0] = "E";
 					Assert.Equal((NotifyCollectionChangedAction.Replace, 4), Assert.Single(changes));
 					Assert.Equal("E", projection[4].Item);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task RepeatedTemplatedGroupDoesNotReplayAddAfterReentrantRebuild() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var repeated = new ObservableCollection<string> { "A" };
+				var owner = new CollectionView();
+				var template = new Controls.DataTemplate(() => new Label());
+				var groups = new ObservableCollection<object> { repeated, new[] { "Unrelated" }, repeated };
+				var projection = new GroupedItemTemplateCollection2(groups, template, null, null, owner);
+				try
+				{
+					var changes = new List<(NotifyCollectionChangedAction Action, int Index)>();
+					projection.CollectionChanged += (_, args) =>
+					{
+						changes.Add((args.Action, args.NewStartingIndex));
+						if (changes.Count == 1 && args.Action == NotifyCollectionChangedAction.Add)
+							groups.Insert(0, new[] { "New group item" });
+					};
+
+					repeated.Add("B");
+
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Add, 1), (NotifyCollectionChangedAction.Reset, -1) }, changes);
+					Assert.Equal(new object[] { "New group item", "A", "B", "Unrelated", "A", "B" }, projection.Select(row => row.Item));
 				}
 				finally
 				{
