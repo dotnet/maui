@@ -12,7 +12,8 @@ namespace Microsoft.Maui.Controls
 			validateValue: (bindable, value) => bindable is Button || bindable is ImageButton
 				? true
 				: throw new ArgumentException("Primary-action menus are supported only on Button and ImageButton.", nameof(bindable)),
-			propertyChanged: (bindable, oldValue, newValue) => bindable.AddRemoveLogicalChildren(oldValue, newValue));
+			propertyChanged: (bindable, oldValue, newValue) =>
+				UpdateLogicalChildren(bindable, oldValue, newValue, GetContextFlyout(bindable)));
 
 		/// <summary>Sets the menu opened by a <see cref="Button"/> or <see cref="ImageButton"/> primary action.</summary>
 		/// <remarks>
@@ -33,8 +34,15 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty ContextFlyoutProperty = BindableProperty<FlyoutBase>.CreateCompatible("ContextFlyout", typeof(FlyoutBase), null,
 			propertyChanged: (bo, oldV, newV) =>
 			{
-				bo.AddRemoveLogicalChildren(oldV, newV);
+				UpdateLogicalChildren(bo, oldV, newV, bo is Button or ImageButton ? GetMenu(bo) : null);
 			});
+
+		static void UpdateLogicalChildren(BindableObject owner, object oldValue, object newValue, FlyoutBase otherMenu)
+		{
+			owner.AddRemoveLogicalChildren(
+				ReferenceEquals(oldValue, otherMenu) ? null : oldValue,
+				ReferenceEquals(newValue, otherMenu) ? null : newValue);
+		}
 
 		/// <summary>Sets the context menu that is shown for an element.</summary>
 		/// <param name="b">The element that shows the context menu.</param>

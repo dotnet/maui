@@ -28,7 +28,13 @@ namespace Microsoft.Maui.Handlers
 			button.Flyout?.Hide();
 			button.Flyout = _originalFlyout;
 			_originalFlyout = null;
-			_menu.Handler?.DisconnectHandler();
+
+			// The native context flyout can share the same handler and item subscriptions.
+			if (_menu.Handler is { } menuHandler &&
+				(_handler.PlatformView is null || !ReferenceEquals(menuHandler.PlatformView, button.ContextFlyout)))
+			{
+				menuHandler.DisconnectHandler();
+			}
 		}
 	}
 }

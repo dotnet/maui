@@ -38,6 +38,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void SharedMenuKeepsItsParentUntilBothPropertiesAreCleared(bool imageButton, bool clearPrimaryFirst)
+		{
+			var button = CreateButton(imageButton);
+			var item = new MenuFlyoutItem();
+			var menu = new MenuFlyout { item };
+			var first = clearPrimaryFirst ? FlyoutBase.MenuProperty : FlyoutBase.ContextFlyoutProperty;
+			var second = clearPrimaryFirst ? FlyoutBase.ContextFlyoutProperty : FlyoutBase.MenuProperty;
+
+			button.SetValue(first, menu);
+			button.SetValue(second, menu);
+			Assert.Same(menu, Assert.Single(button.LogicalChildrenInternal));
+
+			button.ClearValue(first);
+			var context = new object();
+			button.BindingContext = context;
+			Assert.Same(button, menu.Parent);
+			Assert.Same(context, item.BindingContext);
+
+			button.ClearValue(second);
+			Assert.Null(menu.Parent);
+			Assert.Empty(button.LogicalChildrenInternal);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void MenuReplacesClickedAndCommandUntilRemoved(bool imageButton)
