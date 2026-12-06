@@ -16,8 +16,8 @@ namespace Microsoft.Maui.Platform
 	/// <see cref="AView.KeyPress"/> subscribers) keep working as they do without a context flyout. Keys aren't consumed unless a menu was opened: the view still shows its pressed state and clicks
 	/// when the key is released early. Once the menu opened, the view gets a cancelled release, like it does when
 	/// another window takes the keyboard, and the rest of the key press is swallowed, so it doesn't click.
-	/// Embedded windows without a MAUI dispatch hook instead listen on the focused view when it cannot open the
-	/// flyout through a native long click.
+	/// Embedded windows without a MAUI dispatch hook instead listen on the focused view and defer to native long
+	/// clicks when they can open the applicable flyout.
 	/// </remarks>
 	internal static class ContextFlyoutKeyTracker
 	{
@@ -220,7 +220,9 @@ namespace Microsoft.Maui.Platform
 			s_pendingView = null;
 
 			// Look up the menu again: it may have been removed while the key was held
-			if (ContextFlyoutManager.FindForFocusedView(focused) is not { } manager || !manager.ShowForKey(focused))
+			if (ContextFlyoutManager.FindForFocusedView(focused) is not { } manager ||
+				(window is null && ContextFlyoutManager.GetNativeLongClickManager(focused) == manager) ||
+				!manager.ShowForKey(focused))
 				return;
 
 			manager.PerformHapticFeedback();
@@ -273,9 +275,13 @@ namespace Microsoft.Maui.Platform
 
 			internal void Update(AView? focused)
 			{
+				// Keep tracking when an ancestor can supply a flyout: the focused view's own menu may be emptied
+				// without a focus change.
 				if (!RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled ||
-					!ContextFlyoutManager.HasFlyoutFor(focused) || ContextFlyoutManager.HasNativeFlyoutLongClick(focused) ||
-					ContextFlyoutTextMenus.IsTextView(focused))
+					!ContextFlyoutManager.HasFlyoutFor(focused) ||
+					ContextFlyoutTextMenus.IsTextView(focused) ||
+					(ContextFlyoutManager.GetNativeLongClickManager(focused) is not null &&
+						!ContextFlyoutManager.HasFlyoutFor(focused.Parent as AView)))
 					focused = null;
 
 				if (_listenedView is not null && _listenedView.TryGetTarget(out var listened))

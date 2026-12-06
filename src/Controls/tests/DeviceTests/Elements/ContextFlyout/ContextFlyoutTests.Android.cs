@@ -1435,8 +1435,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task EmbeddedKeyboardOpensAncestorFlyoutFromClickableChild()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task EmbeddedKeyboardOpensAncestorFlyoutFromClickableChild(bool withChildFlyout, bool clearAfterAttach)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
@@ -1448,14 +1451,26 @@ namespace Microsoft.Maui.DeviceTests
 				using var dialog = new global::Android.App.Dialog(root.Context!.GetActivity()!);
 				dialog.SetContentView(root);
 				dialog.Show();
+				var previous = ContextFlyoutManager.UseTouchTrackerOverride;
 				try
 				{
+					ContextFlyoutManager.UseTouchTrackerOverride = false;
 					Assert.True(view.Clickable);
 					view.FocusableInTouchMode = true;
 					Assert.True(view.RequestFocus());
 					await AssertHelpers.AssertEventually(() => view.HasWindowFocus);
 
 					FlyoutBase.SetContextFlyout(grid, CreateFlyout(out _));
+					if (withChildFlyout)
+					{
+						var childFlyout = clearAfterAttach ? CreateFlyout(out _) : new MenuFlyout();
+						FlyoutBase.SetContextFlyout(button, childFlyout);
+						Assert.True(ContextFlyoutManager.Get(view)!.UsesLongClickFallback);
+						Assert.True(view.LongClickable);
+						if (clearAfterAttach)
+							childFlyout.Clear();
+					}
+
 					var manager = ContextFlyoutManager.Get(root)!;
 					var downTime = SystemClock.UptimeMillis();
 					using var down = new KeyEvent(downTime, downTime, KeyEventActions.Down, Keycode.Enter, 0);
@@ -1466,7 +1481,9 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					FlyoutBase.SetContextFlyout(button, null);
 					FlyoutBase.SetContextFlyout(grid, null);
+					ContextFlyoutManager.UseTouchTrackerOverride = previous;
 					dialog.Dismiss();
 				}
 			});
