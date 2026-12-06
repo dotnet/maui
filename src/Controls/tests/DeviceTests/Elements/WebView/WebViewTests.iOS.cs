@@ -84,10 +84,17 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AttachAndRun(webView, async handler =>
 			{
-				Assert.IsType<ConstructionLoadWebViewHandler>(handler);
+				var webViewHandler = Assert.IsType<ConstructionLoadWebViewHandler>(handler);
 				Assert.Null(webView.Source);
+				Assert.Null(webViewHandler.RequestHeaders);
 				await loaded;
 				await AssertPageTextAsync(webView, "constructor load");
+				Assert.Null(webViewHandler.RequestHeaders);
+
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				Assert.Null(webViewHandler.RequestHeaders);
 			});
 		}
 
@@ -135,9 +142,11 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				var loaded = WaitForNavigatedAsync(webView, url);
+				Assert.Null(handler.RequestHeaders);
 				((IWebViewRequestDelegate)handler.PlatformView).LoadUrl(url, headers);
 				headers.Clear();
 				await loaded;
+				Assert.NotNull(handler.RequestHeaders);
 
 				var reloaded = WaitForNavigatedAsync(webView, url);
 				webView.Reload();

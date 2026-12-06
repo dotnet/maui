@@ -16,6 +16,14 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		static KeyValuePair<string, string>[] Sent(string token = "Bearer secret") =>
 			new KeyValuePair<string, string>[] { new("Authorization", token), new("X-Tenant", "42"), new("Accept", "text/html") };
 
+		[Fact]
+		public void NewHandlerDoesNotAllocateRequestHeaderState()
+		{
+			var handler = new WebViewHandler();
+
+			Assert.Null(handler.RequestHeaders);
+		}
+
 		[Theory]
 		[InlineData("https://example.test:8443//path/to/page?x=a%2Fb#section", "https://example.test:8443//path/to/page?x=a%2Fb#section")]
 		[InlineData("https://reader@example.test/path", "https://example.test/path")]

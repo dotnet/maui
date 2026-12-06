@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (PlatformView is MauiWKWebView view)
 				view.DisconnectRequestLoads();
-			RequestHeaders.Clear();
+			ClearRequestHeaders();
 			_lastCleanedUrl = null;
 			_headerRetryUrl = null;
 			_headerRetryInterruptPending = false;
@@ -208,7 +208,7 @@ namespace Microsoft.Maui.Handlers
 				return false;
 
 			var url = nsUrl.AbsoluteString;
-			if (RequestHeaders.GetReloadHeaders(url) is not { } headers)
+			if (RequestHeaders?.GetReloadHeaders(url) is not { } headers)
 				return false;
 
 			if (webView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
@@ -231,7 +231,7 @@ namespace Microsoft.Maui.Handlers
 		internal (bool Cancel, NSUrlRequest? Retry) CheckLeakedRequestHeaders(NSUrlRequest request)
 		{
 			var url = request.Url?.AbsoluteString;
-			if (request.Headers is not { Count: > 0 } headers || request.Url is not { } nsUrl)
+			if (RequestHeaders is not { } state || request.Headers is not { Count: > 0 } headers || request.Url is not { } nsUrl)
 			{
 				_lastCleanedUrl = null;
 				return (false, null);
@@ -241,7 +241,7 @@ namespace Microsoft.Maui.Handlers
 			foreach (var header in headers)
 				pairs.Add(new(header.Key.ToString(), header.Value?.ToString() ?? string.Empty));
 
-			var leaked = RequestHeaders.FindLeakedHeaders(url, pairs);
+			var leaked = state.FindLeakedHeaders(url, pairs);
 			if (leaked.Count == 0)
 			{
 				_lastCleanedUrl = null;
@@ -315,7 +315,7 @@ namespace Microsoft.Maui.Handlers
 		/// <summary>A new top-level document was committed, after any redirect.</summary>
 		internal void OnRequestHeadersCommitted(string? url, WebViewRequestHeaderScope? scope)
 		{
-			RequestHeaders.OnCommitted(url, scope);
+			RequestHeaders?.OnCommitted(url, scope);
 			_headerRetryInterruptPending = false;
 		}
 

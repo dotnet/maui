@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Handlers
 		void Disconnect(WebView2 platformView)
 		{
 			(platformView as MauiWebView)?.Disconnect();
-			RequestHeaders.Clear();
+			ClearRequestHeaders();
 			platformView.Loaded -= OnWebViewLoaded;
 			_proxy.Disconnect(platformView);
 			if (platformView.CoreWebView2 is not null)
@@ -445,7 +445,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (!ReferenceEquals(sender, RequestHeaderEventsSource) ||
 					args.ResourceContext != CoreWebView2WebResourceContext.Document ||
-					Handler?.RequestHeaders.GetPendingHeaders(args.Request.Uri) is not { } headers)
+					Handler?.RequestHeaders?.GetPendingHeaders(args.Request.Uri) is not { } headers)
 				{
 					return;
 				}
@@ -457,7 +457,7 @@ namespace Microsoft.Maui.Handlers
 			void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
 			{
 				if (ReferenceEquals(sender, RequestHeaderEventsSource))
-					Handler?.RequestHeaders.OnWindowsContentLoading(args.NavigationId, sender.Source);
+					Handler?.RequestHeaders?.OnWindowsContentLoading(args.NavigationId, sender.Source);
 			}
 
 			void OnWindowClosed(object sender, WindowEventArgs args)
@@ -508,7 +508,7 @@ namespace Microsoft.Maui.Handlers
 			void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
 			{
 				// Drop the headers of a navigation that ended without a commit (failure or stop) before anything else.
-				Handler?.RequestHeaders.OnNavigationCompleted(args.NavigationId);
+				Handler?.RequestHeaders?.OnNavigationCompleted(args.NavigationId);
 
 				if (Handler is WebViewHandler handler && handler._navigationResult is not WebNavigationResult.Cancel)
 				{
@@ -523,11 +523,12 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (Handler is WebViewHandler handler)
 				{
-					var pendingScope = handler.RequestHeaders.PendingScope;
+					var state = handler.RequestHeaders;
+					var pendingScope = state?.PendingScope;
 					handler.OnNavigationStarting(sender, args);
 
-					if (ReferenceEquals(Handler, handler))
-						handler.RequestHeaders.OnWindowsNavigationStarting(pendingScope, args.NavigationId, args.Uri, args.IsRedirected, args.Cancel);
+					if (state is not null && ReferenceEquals(Handler, handler) && ReferenceEquals(state, handler.RequestHeaders))
+						state.OnWindowsNavigationStarting(pendingScope, args.NavigationId, args.Uri, args.IsRedirected, args.Cancel);
 				}
 			}
 

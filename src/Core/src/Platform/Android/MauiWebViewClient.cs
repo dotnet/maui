@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Platform
 			var isRedirect = OperatingSystem.IsAndroidVersionAtLeast(24) && request.IsRedirect;
 			if (!isRedirect)
 			{
-				handler.RequestHeaders.BeginOtherNavigation();
+				handler.RequestHeaders?.BeginOtherNavigation();
 				return false;
 			}
 
@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Platform
 			// The redirect is dropped and its target loaded without them. Only GET: a 307 keeps the method and body,
 			// LoadUrl cannot. Navigating was raised above for this URL and is not raised again by OnPageStarted.
 			if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase) &&
-				handler.RequestHeaders.MustDropOnRedirect(url))
+				handler.RequestHeaders?.MustDropOnRedirect(url) == true)
 			{
 				view.LoadUrl(url!);
 				return true;
@@ -69,7 +69,7 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			// A new top-level document was committed, after any redirect.
-			handler.RequestHeaders.OnCommitted(url);
+			handler.RequestHeaders?.OnCommitted(url);
 
 			if (!string.IsNullOrWhiteSpace(url))
 			{

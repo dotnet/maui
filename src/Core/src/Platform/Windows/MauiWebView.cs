@@ -147,7 +147,7 @@ namespace Microsoft.Maui.Platform
 					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
 					// redirects to any origin, and removing them in NavigationStarting does not stop that.
 					handler.EnsureRequestHeaderEvents(coreWebView);
-					handler.RequestHeaders.BeginRequest(uri.AbsoluteUri, headerSnapshot);
+					handler.GetOrCreateRequestHeaders().BeginRequest(uri.AbsoluteUri, headerSnapshot);
 					coreWebView.Navigate(uri.AbsoluteUri);
 				}
 				else
@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Platform
 					if (!IsCurrentLoad(version, view, allowDuringCreation))
 						return;
 
-					handler?.RequestHeaders.BeginOtherNavigation();
+					handler?.RequestHeaders?.BeginOtherNavigation();
 					Source = uri;
 				}
 			}
@@ -224,11 +224,11 @@ namespace Microsoft.Maui.Platform
 				return false;
 
 			var url = coreWebView.Source;
-			if (handler.RequestHeaders.GetReloadHeaders(url) is not { } headers)
+			if (handler.RequestHeaders is not { } state || state.GetReloadHeaders(url) is not { } headers)
 				return false;
 
 			handler.EnsureRequestHeaderEvents(coreWebView);
-			handler.RequestHeaders.BeginRequest(url, headers);
+			state.BeginRequest(url, headers);
 			coreWebView.Navigate(url);
 			return true;
 		}

@@ -119,7 +119,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(replacement, handler.VirtualView);
 					Assert.Same(platformView, handler.PlatformView);
 					Assert.False(attemptedNavigation);
-					Assert.Null(handler.RequestHeaders.PendingScope);
+					Assert.Null(handler.RequestHeaders?.PendingScope);
 				});
 			});
 		}
@@ -167,7 +167,7 @@ namespace Microsoft.Maui.DeviceTests
 					await initialized.Task.WaitAsync(TimeSpan.FromSeconds(10));
 					await source.LoadTask.WaitAsync(TimeSpan.FromSeconds(10));
 					Assert.False(attemptedNavigation);
-					Assert.Null(handler.RequestHeaders.PendingScope);
+					Assert.Null(handler.RequestHeaders?.PendingScope);
 				});
 			});
 		}

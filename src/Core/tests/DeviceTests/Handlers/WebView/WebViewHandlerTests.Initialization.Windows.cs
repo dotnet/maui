@@ -48,7 +48,8 @@ namespace Microsoft.Maui.DeviceTests
 				const string url = "https://example.test/page";
 				var handler = CreateHandler(new WebViewStub());
 				var platformView = handler.PlatformView;
-				var state = handler.RequestHeaders;
+				Assert.Null(handler.RequestHeaders);
+				var state = handler.GetOrCreateRequestHeaders();
 				var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "first" };
 				state.BeginRequest(url, headers);
 				state.OnNavigationStarting(1, url, isRedirected: false, canceled: false);
@@ -64,8 +65,7 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 					handler.SetVirtualView(new WebViewStub());
 
-					Assert.Null(handler.RequestHeaders.GetReloadHeaders(url));
-					Assert.Null(handler.RequestHeaders.GetPendingHeaders(url));
+					Assert.Null(handler.RequestHeaders);
 				}
 				finally
 				{

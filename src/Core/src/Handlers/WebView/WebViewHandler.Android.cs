@@ -222,10 +222,10 @@ namespace Microsoft.Maui.Handlers
 		bool ReloadWithRequestHeaders()
 		{
 			var url = PlatformView?.Url;
-			if (PlatformView is null || url is null || RequestHeaders.GetReloadHeaders(url) is not { } headers)
+			if (PlatformView is null || url is null || RequestHeaders is not { } state || state.GetReloadHeaders(url) is not { } headers)
 				return false;
 
-			RequestHeaders.BeginRequest(url, headers);
+			state.BeginRequest(url, headers);
 			PlatformView.LoadUrl(url, new Dictionary<string, string>(headers));
 			return true;
 		}

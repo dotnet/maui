@@ -56,7 +56,11 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		/// <summary>Where the headers of <see cref="IWebViewRequestDelegate.LoadUrl"/> may be sent (see WebViewRequestHeaders.cs).</summary>
-		internal WebViewRequestHeaders RequestHeaders { get; } = new();
+		internal WebViewRequestHeaders? RequestHeaders { get; private set; }
+
+		internal WebViewRequestHeaders GetOrCreateRequestHeaders() => RequestHeaders ??= new();
+
+		void ClearRequestHeaders() => RequestHeaders = null;
 
 		internal static Uri CreateAbsoluteRequestUri(string? url)
 		{
