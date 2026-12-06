@@ -306,6 +306,47 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task AndroidClearButtonDoesNotRetintOnSelectionOnlyChange(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0, IsClearButtonVisible = true };
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var field = handler is PickerHandler2 materialHandler
+					? (AppCompatEditText)materialHandler.PlatformView.Picker
+					: ((PickerHandler)handler).PlatformView;
+				var drawable = field.GetCompoundDrawablesRelative()[2];
+				Assert.NotNull(drawable);
+				using var filter = new global::Android.Graphics.PorterDuffColorFilter(
+					global::Android.Graphics.Color.Magenta, global::Android.Graphics.PorterDuff.Mode.SrcIn);
+				drawable.SetColorFilter(filter);
+				Assert.Same(filter, drawable.ColorFilter);
+
+				picker.SelectedIndex = 1;
+
+				Assert.Equal("Two", field.Text);
+				Assert.Same(filter, drawable.ColorFilter);
+
+				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+				Assert.NotSame(filter, drawable.ColorFilter);
+
+				drawable.SetColorFilter(filter);
+				handler.UpdateValue(nameof(IPicker.TextColor));
+				Assert.NotSame(filter, drawable.ColorFilter);
+
+				drawable.SetColorFilter(filter);
+				picker.TextColor = Colors.Red;
+				Assert.NotSame(filter, drawable.ColorFilter);
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ClearButtonIsExposedAsAccessibilityAction(bool material)
 		{
 			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 1, IsClearButtonVisible = true };
@@ -402,6 +443,8 @@ namespace Microsoft.Maui.DeviceTests
 						picker.IsClearButtonVisible = true;
 					}
 					Assert.Equal(ViewStates.Visible, clearButton.Visibility);
+					picker.SelectedIndex = 0;
+					Assert.Equal(0, dialog.ListView.CheckedItemPosition);
 					clearButton.PerformClick();
 
 					Assert.Equal(-1, picker.SelectedIndex);
