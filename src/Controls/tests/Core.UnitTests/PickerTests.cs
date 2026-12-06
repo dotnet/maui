@@ -2022,10 +2022,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindItems && !explicitSource)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.BindingContext = new PickerSelectionContext(items, "A") { Caption = "First" };
-			if (attachHandler)
-				AttachPickerReloadHandler(picker);
-
 			var notifications = new List<(string Property, int Index, object Item)>();
+			if (attachHandler)
+			{
+				var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+				handler.When(h => h.UpdateValue(nameof(IPicker.SelectedIndex))).Do(_ =>
+					notifications.Add(("MapIndex", picker.SelectedIndex, picker.SelectedItem)));
+			}
 			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
 			picker.PropertyChanged += (_, args) =>
 			{
@@ -2034,7 +2037,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "Second" };
 
-			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
+			if (attachHandler)
+				Assert.Equal(new[] { ("Index", 1, (object)"B"), ("MapIndex", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
+			else
+				Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
 
 		[Theory]
