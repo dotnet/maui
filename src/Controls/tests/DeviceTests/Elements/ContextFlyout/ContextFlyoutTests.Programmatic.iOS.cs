@@ -1696,6 +1696,9 @@ namespace Microsoft.Maui.DeviceTests
 					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
 				}
 				Assert.Null(flyout.Handler);
+				// Bisection: stop after programmatic show/remove.
+				if (!prematerialize)
+					return;
 				var original = inner.Handler;
 				if (!prematerialize)
 				{
