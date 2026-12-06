@@ -76,6 +76,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class BindableObjectUnitTests : BaseTestFixture
 	{
 		[Fact]
+		public void ConvertBackFailureDoesNotBlockSourceUpdatesForOtherProperties()
+		{
+			var source = new MockBindable { Text = "initial text", Foo = "initial placeholder" };
+			var target = new Entry { BindingContext = source };
+			target.SetBinding(Entry.TextProperty, new Binding(nameof(MockBindable.Text), BindingMode.TwoWay,
+				converter: new ThrowingConvertBackConverter()));
+			target.SetBinding(Entry.PlaceholderProperty, new Binding(nameof(MockBindable.Foo), BindingMode.TwoWay));
+
+			Assert.Throws<InvalidOperationException>(() => target.Text = "rejected");
+			Assert.Equal("initial text", source.Text);
+
+			target.Placeholder = "updated placeholder";
+
+			Assert.Equal("updated placeholder", source.Foo);
+		}
+
+		sealed class ThrowingConvertBackConverter : IValueConverter
+		{
+			public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value;
+
+			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+				=> value is "rejected" ? throw new InvalidOperationException() : value;
+		}
+
+		[Fact]
 		public void TriggerSpecificityIsNotAllocatedWithoutTriggers()
 		{
 			var mock = new MockBindable();
