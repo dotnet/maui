@@ -334,6 +334,12 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	internal void UpdateAppearance(ColorStateList? textColors, ColorStateList? iconColors,
 		ADrawable? background)
 	{
+		UpdateForeground(textColors, iconColors);
+		UpdateBackground(background);
+	}
+
+	internal void UpdateForeground(ColorStateList? textColors, ColorStateList? iconColors)
+	{
 		if (_view is null)
 			return;
 
@@ -355,6 +361,14 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		}
 		oldTextColors?.Dispose();
 		oldIconColors?.Dispose();
+	}
+
+	internal void UpdateBackground(ADrawable? background)
+	{
+		if (_view is null)
+			return;
+
+		var source = _getSource();
 		if (source?.BarBackground is Microsoft.Maui.Controls.Brush brush && !Brush.IsNullOrEmpty(brush))
 			_view.UpdateBackground(brush);
 		else if (source?.BarBackgroundColor is Graphics.Color color)

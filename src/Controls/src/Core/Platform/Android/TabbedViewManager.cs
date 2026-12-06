@@ -139,6 +139,9 @@ internal class TabbedViewManager
             IsBottomTabPlacement ? _bottomNavigationView?.Background : _tabLayout?.Background);
     }
 
+    void UpdateSidebarBackground() =>
+        _sidebar?.UpdateBackground(IsBottomTabPlacement ? _bottomNavigationView?.Background : _tabLayout?.Background);
+
     /// <summary>
     /// Callback invoked when a tab is selected. The consumer (Shell, TabbedPageManager) 
     /// handles the actual navigation/selection.
@@ -1063,7 +1066,7 @@ internal class TabbedViewManager
             }
         }
 
-        UpdateSidebarAppearance();
+        UpdateSidebarBackground();
         UpdateSystemChrome();
     }
 
@@ -1132,7 +1135,7 @@ internal class TabbedViewManager
             }
         }
 
-        UpdateSidebarAppearance();
+        UpdateSidebarBackground();
         UpdateSystemChrome();
     }
 
@@ -1402,7 +1405,9 @@ internal class TabbedViewManager
     internal void UpdateTabItemStyle()
     {
         UpdateStyleForTabItem();
-        UpdateSidebarAppearance();
+        _sidebar?.UpdateForeground(
+            IsBottomTabPlacement ? _bottomNavigationView?.ItemTextColor : _tabLayout?.TabTextColors,
+            IsBottomTabPlacement ? _bottomNavigationView?.ItemIconTintList : _tabLayout?.TabIconTint);
     }
 
     void UpdateBarTextColor()

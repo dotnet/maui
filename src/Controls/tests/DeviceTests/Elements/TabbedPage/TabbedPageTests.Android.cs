@@ -57,6 +57,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SidebarGradientChangeKeepsForegroundColors()
+		{
+			SetupBuilder();
+			var gradientStop = new GradientStop(Colors.Red, 0);
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			page.BarBackground = new LinearGradientBrush
+			{
+				GradientStops = new GradientStopCollection { gradientStop, new GradientStop(Colors.Blue, 1) }
+			};
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+				var textColors = sidebar.ItemTextColor;
+				var background = sidebar.Background;
+
+				gradientStop.Color = Colors.Green;
+
+				Assert.NotNull(textColors);
+				Assert.NotSame(background, sidebar.Background);
+				Assert.Same(textColors, sidebar.ItemTextColor);
+			});
+		}
+
 		sealed class CountingSidebarSource : Controls.Handlers.ITabbedViewSource, ITab
 		{
 			readonly ITab[] _tabs;
