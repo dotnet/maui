@@ -6,8 +6,11 @@ namespace BindingSourceGen.UnitTests;
 
 public class BindingCodeWriterTests
 {
-	[Fact]
-	public void AsyncSetterFallbackAcceptsAwaitedValue()
+	[Theory]
+	[InlineData(false, false, "global::System.Action<global::VM, string>")]
+	[InlineData(true, false, "global::System.Func<global::VM, string, global::System.Threading.Tasks.Task>")]
+	[InlineData(true, true, "global::System.Func<global::VM, string, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>")]
+	public void AsyncSetterFallbackAcceptsAwaitedValue(bool returnsTask, bool takesToken, string expected)
 	{
 		var binding = new BindingInvocationDescription(
 			InterceptableLocation: null,
@@ -24,10 +27,12 @@ public class BindingCodeWriterTests
 			AsyncResultType = new TypeDescription("string"),
 			AsyncExpression = "await source.ReadAsync()",
 			GetterIsAsync = true,
+			BindBackReturnsTask = returnsTask,
+			BindBackHasCancellationToken = takesToken,
 		};
 		var code = BindingCodeWriter.GenerateBindingMethod(binding, "SetBinding");
 		Assert.Contains("global::System.Func<global::VM, global::System.Threading.Tasks.Task<string>> getter", code, StringComparison.Ordinal);
-		Assert.Contains("global::System.Action<global::VM, string> setter", code, StringComparison.Ordinal);
+		Assert.Contains($"{expected} setter", code, StringComparison.Ordinal);
 	}
 
 	[Fact]

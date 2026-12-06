@@ -244,18 +244,27 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		var isAsyncLambda = lambdaResult.Value.Modifiers.Any(SyntaxKind.AsyncKeyword);
 		var hasToken = lambdaSymbol?.Parameters.Length == 2;
 		INamedTypeSymbol? bindBackType = null;
+		ArgumentSyntax? bindBackArgument = null;
 		if (hasBindBack)
 		{
 			var method = context.SemanticModel.GetSymbolInfo(invocation, t).Symbol as IMethodSymbol;
 			bindBackType = method?.Parameters.FirstOrDefault(p => InvocationParser.IsSetterParameter(p.Name))?.Type as INamedTypeSymbol;
-			if (bindBackType is null && InvocationParser.GetBindBackArgument(invocation, interceptedMethodTypeResult.Value) is { } argument)
-				bindBackType = context.SemanticModel.GetTypeInfo(argument.Expression, t).ConvertedType as INamedTypeSymbol;
+			if (bindBackType is null && (bindBackArgument = InvocationParser.GetBindBackArgument(invocation, interceptedMethodTypeResult.Value)) is { } argument)
+			{
+				var info = context.SemanticModel.GetTypeInfo(argument.Expression, t);
+				var arity = InvocationParser.GetBindBackArity(argument.Expression);
+				bindBackType = info.ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } converted
+					&& (arity == 0 || invoke.Parameters.Length == arity)
+						? converted : info.Type as INamedTypeSymbol;
+			}
 		}
 		var bindBackInvoke = bindBackType?.DelegateInvokeMethod;
 		if (bindBackInvoke is null)
 			bindBackType = null;
-		var bindBackHasToken = bindBackInvoke?.Parameters.Length == 3;
-		var bindBackReturnsTask = bindBackInvoke is { ReturnsVoid: false };
+		var bindBackHasToken = bindBackInvoke is not null ? bindBackInvoke.Parameters.Length == 3
+			: bindBackArgument is not null && InvocationParser.GetBindBackArity(bindBackArgument.Expression) == 3;
+		var bindBackReturnsTask = bindBackInvoke is not null ? !bindBackInvoke.ReturnsVoid
+			: bindBackArgument?.NameColon?.Name.Identifier.ValueText == "asyncSetter";
 		if (!isAsyncLambda && lambdaSymbol is not null && bindBackInvoke is { Parameters.Length: >= 2 }
 			&& AsyncBindingType.Get(lambdaSymbol.ReturnType).Kind is "Task" or "ValueTask"
 			&& !context.SemanticModel.Compilation.ClassifyConversion(lambdaSymbol.ReturnType, bindBackInvoke.Parameters[1].Type).IsImplicit)

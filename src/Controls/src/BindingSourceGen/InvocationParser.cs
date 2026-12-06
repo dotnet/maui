@@ -111,6 +111,13 @@ internal class InvocationParser
 
 	internal static bool IsSetterParameter(string? name) => name is "setter" or "asyncSetter";
 
+	internal static int GetBindBackArity(ExpressionSyntax expression) => UnwrapBindBackArgument(expression) switch
+	{
+		ParenthesizedLambdaExpressionSyntax lambda => lambda.ParameterList.Parameters.Count,
+		AnonymousMethodExpressionSyntax method => method.ParameterList?.Parameters.Count ?? 0,
+		_ => 0,
+	};
+
 	/// <summary>
 	/// Whether the invocation calls the overload with an explicit <c>setter</c> delegate after the getter.
 	/// </summary>

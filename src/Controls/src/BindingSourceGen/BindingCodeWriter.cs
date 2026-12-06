@@ -591,7 +591,11 @@ public static class BindingCodeWriter
 			if (binding.HasBindBack)
 			{
 				var setterValueType = binding.AsyncResultType ?? binding.PropertyType;
-				AppendLine($"{binding.BindBackDelegateType ?? $"global::System.Action<{binding.SourceType}, {setterValueType}>"} setter,");
+				var setterToken = binding.BindBackHasCancellationToken ? ", global::System.Threading.CancellationToken" : "";
+				var setterType = binding.BindBackReturnsTask
+					? $"global::System.Func<{binding.SourceType}, {setterValueType}{setterToken}, global::System.Threading.Tasks.Task>"
+					: $"global::System.Action<{binding.SourceType}, {setterValueType}{setterToken}>";
+				AppendLine($"{binding.BindBackDelegateType ?? setterType} setter,");
 			}
 
 			AppendLines($$"""

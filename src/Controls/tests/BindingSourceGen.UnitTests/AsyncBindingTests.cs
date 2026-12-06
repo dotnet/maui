@@ -87,6 +87,81 @@ public class AsyncBindingTests
 	}
 
 	[Fact]
+	public void AsyncGetterRefreshesWhenOnlyTheMethodArgumentChanges()
+	{
+		const string source = """
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public class VM : INotifyPropertyChanged
+			{
+				public string Prefix { get; private set; } = "before";
+				public Task<string> Read(string value) => Task.FromResult(value);
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void ChangePrefix()
+				{
+					Prefix = "after";
+					PropertyChanged?.Invoke(this, new(nameof(Prefix)));
+				}
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read(vm.Prefix));
+					var before = label.Text;
+					vm.ChangePrefix();
+					return (before, label.Text);
+				}
+			}
+			""";
+		Assert.Equal(("before", "after"), Assert.IsType<(string, string)>(RunScenario(source)));
+	}
+
+	[Fact]
+	public void AsyncSetterOnGeneratedNamedTargetPreservesDelegateKindAndArity()
+	{
+		const string source = """
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public class VM
+			{
+				public Task<string> Value => Task.FromResult("ready");
+				public string Written { get; private set; } = "";
+				public Task SaveAsync(string value, CancellationToken token = default)
+				{
+					Written = token.CanBeCanceled ? "token:" + value : value;
+					return Task.CompletedTask;
+				}
+			}
+			public partial class Scenario
+			{
+				public static string Run()
+				{
+					var vm = new VM();
+					var scenario = new Scenario();
+					scenario.Named.BindingContext = vm;
+					scenario.Named.SetBinding(Entry.TextProperty, static async (VM vm) => await vm.Value,
+						asyncSetter: static async (vm, value) => await vm.SaveAsync(value));
+					scenario.Named.Text = "first";
+					var first = vm.Written;
+					scenario.Named.SetBinding(Entry.TextProperty, static async (VM vm) => await vm.Value,
+						asyncSetter: static async (vm, value, token) => await vm.SaveAsync(value, token));
+					scenario.Named.Text = "second";
+					return first + "," + vm.Written;
+				}
+			}
+			""";
+		const string sibling = """
+			public partial class Scenario { private Microsoft.Maui.Controls.Entry Named = new(); }
+			""";
+		Assert.Equal("first,token:second", RunScenario(source, sibling));
+	}
+
+	[Fact]
 	public void ExplicitAsyncGetterKeepsFallbackWhenReceiverIsMissing()
 	{
 		const string source = """
@@ -652,7 +727,7 @@ public class AsyncBindingTests
 		Assert.Equal(0, subscriptionCount);
 	}
 
-	static object? RunScenario(string source)
+	static object? RunScenario(string source, string? sibling = null)
 	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.AddReferences(MetadataReference.CreateFromFile(typeof(System.ComponentModel.INotifyPropertyChanged).Assembly.Location))
@@ -662,6 +737,8 @@ public class AsyncBindingTests
 		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, TestContext.Current.CancellationToken);
 		Assert.Empty(diagnostics);
+		if (sibling is not null)
+			output = output.AddSyntaxTrees(CSharpSyntaxTree.ParseText(sibling, (CSharpParseOptions)compilation.SyntaxTrees.First().Options));
 		using var stream = new MemoryStream();
 		var emitted = output.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
