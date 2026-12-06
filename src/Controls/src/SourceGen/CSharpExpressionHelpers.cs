@@ -1378,7 +1378,13 @@ static class CSharpExpressionHelpers
 
 		while (i < code.Length)
 		{
-			if (code[i] == '\'')
+			if (TryMatchStringStart(code, i, out _, out var delimiter, out _, out _) && delimiter == '"')
+			{
+				int end = SkipQuotedLiteral(code, i);
+				result.Append(code, i, end - i);
+				i = end;
+			}
+			else if (code[i] == '\'')
 			{
 				// Find the end of the single-quoted string
 				int start = i;
