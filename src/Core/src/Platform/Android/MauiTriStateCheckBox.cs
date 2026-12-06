@@ -6,8 +6,10 @@ using Google.Android.Material.CheckBox;
 namespace Microsoft.Maui.Platform
 {
 	/// <summary>Routes native checkbox activation through the managed three-state cycle.</summary>
-	internal class MauiTriStateCheckBox : MaterialCheckBox
+	/// <remarks>Android platform view factories for the tri-state checkbox can return this view or a subclass.</remarks>
+	public class MauiTriStateCheckBox : MaterialCheckBox
 	{
+		/// <summary>Creates a native tri-state checkbox using the supplied Android context.</summary>
 		public MauiTriStateCheckBox(Context context) : base(context)
 		{
 			SoundEffectsEnabled = false;
@@ -23,12 +25,14 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		/// <inheritdoc/>
 		protected MauiTriStateCheckBox(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
 		{
 		}
 
 		internal event EventHandler? ToggleRequested;
 
+		/// <inheritdoc/>
 		public override void Toggle()
 		{
 			if (ToggleRequested is { } handler)

@@ -3,28 +3,22 @@ using Google.Android.Material.CheckBox;
 
 namespace Microsoft.Maui.Handlers
 {
-	public partial class TriStateCheckboxHandler : ViewHandler<ITriStateCheckbox, MaterialCheckBox>
+	public partial class TriStateCheckboxHandler : ViewHandler<ITriStateCheckbox, MauiTriStateCheckBox>
 	{
-		protected override MaterialCheckBox CreatePlatformView() =>
+		protected override MauiTriStateCheckBox CreatePlatformView() =>
 			new MauiTriStateCheckBox(MauiMaterialContextThemeWrapper.Create(Context));
 
-		protected override void ConnectHandler(MaterialCheckBox platformView)
+		protected override void ConnectHandler(MauiTriStateCheckBox platformView)
 		{
 			base.ConnectHandler(platformView);
 			platformView.CheckedStateChanged += OnCheckedStateChanged;
-			if (platformView is MauiTriStateCheckBox triState)
-			{
-				triState.ToggleRequested += OnToggleRequested;
-			}
+			platformView.ToggleRequested += OnToggleRequested;
 		}
 
-		protected override void DisconnectHandler(MaterialCheckBox platformView)
+		protected override void DisconnectHandler(MauiTriStateCheckBox platformView)
 		{
 			platformView.CheckedStateChanged -= OnCheckedStateChanged;
-			if (platformView is MauiTriStateCheckBox triState)
-			{
-				triState.ToggleRequested -= OnToggleRequested;
-			}
+			platformView.ToggleRequested -= OnToggleRequested;
 			base.DisconnectHandler(platformView);
 		}
 

@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using Xunit;
 #if ANDROID
+using Microsoft.Maui.Platform;
 using NativeCheckBox = Google.Android.Material.CheckBox.MaterialCheckBox;
 #elif WINDOWS
 using NativeCheckBox = Microsoft.UI.Xaml.Controls.CheckBox;
@@ -256,6 +257,69 @@ namespace Microsoft.Maui.DeviceTests
 			((Microsoft.UI.Xaml.Automation.Provider.IToggleProvider)peer).Toggle();
 #endif
 		}
+
+#if ANDROID
+		[Fact]
+		public Task FactoryViewCyclesAndIgnoresNativeToggleWhileDisabled() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var source = new StateHolder { State = true };
+				var checkbox = new TriStateCheckbox { BindingContext = source };
+				checkbox.SetBinding(TriStateCheckbox.IsCheckedProperty, nameof(StateHolder.State));
+				var values = new List<bool?>();
+				int executions = 0;
+				checkbox.Command = new Command(() => executions++);
+				checkbox.CheckedChanged += (_, e) => values.Add(e.Value);
+
+				using var native = new CustomAndroidCheckBox(MauiMaterialContextThemeWrapper.Create(MauiContext.Context!));
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				TriStateCheckboxHandler handler;
+				try
+				{
+					handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				try
+				{
+					Assert.Same(native, handler.PlatformView);
+					int clicks = 0;
+					native.Click += (_, _) => clicks++;
+					ActivateNative(native);
+					Assert.Null(checkbox.IsChecked);
+					Assert.Null(GetNativeState(native));
+					Assert.Null(source.State);
+					checkbox.IsEnabled = false;
+					Assert.False(native.Enabled);
+					native.Toggle();
+					Assert.Null(checkbox.IsChecked);
+					Assert.Null(GetNativeState(native));
+					Assert.Null(source.State);
+					Assert.Equal(new bool?[] { null }, values);
+					Assert.Equal(1, executions);
+					checkbox.IsEnabled = true;
+					ActivateNative(native);
+					ActivateNative(native);
+					Assert.True(checkbox.IsChecked);
+					Assert.True(GetNativeState(native));
+					Assert.True(source.State);
+					Assert.Equal(new bool?[] { null, false, true }, values);
+					Assert.Equal(3, executions);
+					Assert.Equal(3, clicks);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		class CustomAndroidCheckBox(global::Android.Content.Context context) : MauiTriStateCheckBox(context);
+
+#endif
 
 #if WINDOWS
 		[Theory]

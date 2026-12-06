@@ -84,7 +84,7 @@ static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.I
 override Microsoft.Maui.Platform.MauiMaterialButton.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 override Microsoft.Maui.Platform.MauiShapeableImageView.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 Microsoft.Maui.Handlers.ITriStateCheckboxHandler
-Microsoft.Maui.Handlers.ITriStateCheckboxHandler.PlatformView.get -> Google.Android.Material.CheckBox.MaterialCheckBox!
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler.PlatformView.get -> Microsoft.Maui.Platform.MauiTriStateCheckBox!
 Microsoft.Maui.Handlers.ITriStateCheckboxHandler.VirtualView.get -> Microsoft.Maui.ITriStateCheckbox!
 Microsoft.Maui.Handlers.TriStateCheckboxHandler
 Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler() -> void
@@ -97,11 +97,15 @@ Microsoft.Maui.ITriStateCheckbox.IsChecked.set -> void
 Microsoft.Maui.ITriStateCheckbox.TriState.get -> bool
 Microsoft.Maui.ITriStateCheckbox.TriState.set -> void
 Microsoft.Maui.ITriStateCheckbox.Toggle() -> void
-override Microsoft.Maui.Handlers.TriStateCheckboxHandler.CreatePlatformView() -> Google.Android.Material.CheckBox.MaterialCheckBox!
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.CreatePlatformView() -> Microsoft.Maui.Platform.MauiTriStateCheckBox!
 static Microsoft.Maui.Handlers.TriStateCheckboxHandler.CommandMapper -> Microsoft.Maui.CommandMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!
 static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapForeground(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
 static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapIsChecked(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
 static Microsoft.Maui.Handlers.TriStateCheckboxHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!
-override Microsoft.Maui.Handlers.TriStateCheckboxHandler.ConnectHandler(Google.Android.Material.CheckBox.MaterialCheckBox! platformView) -> void
-override Microsoft.Maui.Handlers.TriStateCheckboxHandler.DisconnectHandler(Google.Android.Material.CheckBox.MaterialCheckBox! platformView) -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.ConnectHandler(Microsoft.Maui.Platform.MauiTriStateCheckBox! platformView) -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.DisconnectHandler(Microsoft.Maui.Platform.MauiTriStateCheckBox! platformView) -> void
 static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapBackground(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
+Microsoft.Maui.Platform.MauiTriStateCheckBox
+Microsoft.Maui.Platform.MauiTriStateCheckBox.MauiTriStateCheckBox(Android.Content.Context! context) -> void
+Microsoft.Maui.Platform.MauiTriStateCheckBox.MauiTriStateCheckBox(nint javaReference, Android.Runtime.JniHandleOwnership transfer) -> void
+override Microsoft.Maui.Platform.MauiTriStateCheckBox.Toggle() -> void

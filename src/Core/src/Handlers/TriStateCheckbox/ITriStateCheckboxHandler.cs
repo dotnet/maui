@@ -2,7 +2,7 @@
 #if __IOS__ || MACCATALYST
 using PlatformView = Microsoft.Maui.Platform.MauiCheckBox;
 #elif __ANDROID__
-using PlatformView = Google.Android.Material.CheckBox.MaterialCheckBox;
+using PlatformView = Microsoft.Maui.Platform.MauiTriStateCheckBox;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.CheckBox;
 #elif (NETSTANDARD || !PLATFORM)
