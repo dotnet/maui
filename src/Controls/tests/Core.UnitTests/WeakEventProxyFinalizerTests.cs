@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Shapes;
@@ -240,9 +239,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		static int PropertyChangedSubscriberCount(BindableObject source)
-		{
-			var field = typeof(BindableObject).GetField(nameof(BindableObject.PropertyChanged), BindingFlags.Instance | BindingFlags.NonPublic);
-			return (field.GetValue(source) as PropertyChangedEventHandler)?.GetInvocationList().Length ?? 0;
-		}
+			=> source.GetPropertyChangedInvocationList().Length;
 	}
 }

@@ -69,7 +69,17 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when a property value changes.
 		/// </summary>
-		public event PropertyChangedEventHandler PropertyChanged;
+		public event PropertyChangedEventHandler PropertyChanged
+		{
+			add => _propertyChanged.Add(value);
+			remove => _propertyChanged.Remove(value);
+		}
+
+		// Every binding whose source is this object subscribes here, e.g. one per item for a RelativeSource binding
+		// to a shared ancestor.
+		ScalableEventHandler<PropertyChangedEventHandler> _propertyChanged;
+
+		internal Delegate[] GetPropertyChangedInvocationList() => _propertyChanged.GetInvocationList();
 
 		/// <summary>
 		/// Occurs when a property value is changing.
@@ -79,7 +89,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when the value of the <see cref="BindingContext"/> property changes.
 		/// </summary>
-		public event EventHandler BindingContextChanged;
+		public event EventHandler BindingContextChanged
+		{
+			add => _bindingContextChanged.Add(value);
+			remove => _bindingContextChanged.Remove(value);
+		}
+
+		// Every RelativeSource ancestor binding in an items layout subscribes to its shared ancestors.
+		ScalableEventHandler<EventHandler> _bindingContextChanged;
 
 		/// <summary>
 		/// Clears any value that is previously set for a bindable property.
@@ -207,14 +224,14 @@ namespace Microsoft.Maui.Controls
 		internal sealed class LocalValueEnumerator : IEnumerator<LocalValueEntry>
 		{
 			readonly BindableObject _bindableObject;
-			Dictionary<int, BindablePropertyContext>.ValueCollection.Enumerator _propertiesEnumerator;
+			Dictionary<int, BindablePropertyContext>.Enumerator _propertiesEnumerator;
 			bool _propertiesDone;
 			int _instanceDefaultIndex;
 
 			internal LocalValueEnumerator(BindableObject bindableObject)
 			{
 				_bindableObject = bindableObject;
-				_propertiesEnumerator = bindableObject._properties.Values.GetEnumerator();
+				_propertiesEnumerator = bindableObject._properties.GetEnumerator();
 			}
 
 			object IEnumerator.Current => Current;
@@ -226,7 +243,7 @@ namespace Microsoft.Maui.Controls
 				{
 					if (_propertiesEnumerator.MoveNext())
 					{
-						var context = _propertiesEnumerator.Current;
+						var context = _propertiesEnumerator.Current.Value;
 						if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0 && context.Values.GetSpecificity() == SetterSpecificity.DefaultValue)
 							_bindableObject.CreateDeferredDefaultValue(context);
 						Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
@@ -491,7 +508,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected virtual void OnBindingContextChanged()
 		{
-			BindingContextChanged?.Invoke(this, EventArgs.Empty);
+			_bindingContextChanged.Invoke(this, EventArgs.Empty);
 		}
 
 		/// <summary>
@@ -499,7 +516,10 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="propertyName">The name of the property that has changed.</param>
 		protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-			=> PropertyChanged?.Invoke(this, ChangedEventArgsFor(propertyName));
+		{
+			if (_propertyChanged.HasHandlers)
+				_propertyChanged.Invoke(this, ChangedEventArgsFor(propertyName));
+		}
 
 		/// <summary>
 		/// Raises the <see cref="PropertyChanging"/> event.
@@ -572,7 +592,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected void UnapplyBindings()
 		{
-			foreach (var context in _properties.Values)
+			foreach (var (_, context) in _properties)
 				context.Bindings.GetValue()?.Unapply();
 			(this as Element)?.AppThemeSetterValues?.Suspend();
 		}
@@ -1147,7 +1167,7 @@ namespace Microsoft.Maui.Controls
 			// With no bound context, ApplyBinding would be a no-op for every context and could not run
 			// user code, so skipping the snapshot is equivalent.
 			bool hasBinding = false;
-			foreach (var context in _properties.Values)
+			foreach (var (_, context) in _properties)
 			{
 				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
 				{
@@ -1189,7 +1209,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Snapshot every context: applying a binding can add contexts or bind an existing one.
 			var index = 0;
-			foreach (var propertyContext in _properties.Values)
+			foreach (var (_, propertyContext) in _properties)
 				propertyContexts[index++] = propertyContext;
 
 			for (int i = 0; i < propertyCount; i++)
@@ -1209,7 +1229,7 @@ namespace Microsoft.Maui.Controls
 		internal void ReapplyRelativeSourceBindings()
 		{
 			List<BindablePropertyContext> contexts = null;
-			foreach (var context in _properties.Values)
+			foreach (var (_, context) in _properties)
 			{
 				if (context.Bindings.Count != 0
 					&& context.Bindings.GetSpecificityAndValue().Value is Binding { Source: RelativeBindingSource } or TypedBindingBase { Source: RelativeBindingSource })
