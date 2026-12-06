@@ -284,6 +284,7 @@ namespace Microsoft.Maui.Controls
 		bool _deferredHandlerIndexUpdate;
 		bool _itemBindingApplied;
 		BindingBase _reattachedItemBinding;
+		BindingBase _reattachedItemsSourceBinding;
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		bool _manualIndexAfterBindingRequest;
@@ -309,13 +310,27 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanReconcileIndependentCollectionInOrder =>
-			!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false } &&
-			(HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding) &&
-			((IsInputOnlySelectionBinding(SelectedIndexProperty) &&
-			  GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) ||
-			 (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-			  (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem)));
+		bool CanReconcileIndependentCollectionInOrder
+		{
+			get
+			{
+				if (_itemsChangedWhileApplyingBindingContext || _indexRequest is { AppliedImmediately: false })
+					return false;
+
+				bool indexIsUnbound = GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
+				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding)
+				{
+					return (IsInputOnlySelectionBinding(SelectedIndexProperty) &&
+							GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) ||
+						(indexIsUnbound && (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem));
+				}
+
+				return Handler is null && indexIsUnbound && _reattachedItemsSourceBinding is not null &&
+					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
+					_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+					IsInputOnlySelectionBinding(SelectedItemProperty);
+			}
+		}
 
 		bool CanReconcileWithReattachedItem =>
 			(Handler is null || HandlerReadsManagedPickerItems) && !_hasPendingSelectedIndex &&
@@ -405,6 +420,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (property == SelectedItemProperty)
 				_reattachedItemBinding = binding;
+			else if (property == ItemsSourceProperty)
+				_reattachedItemsSourceBinding = binding;
 		}
 
 		static (bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
@@ -820,6 +837,7 @@ namespace Microsoft.Maui.Controls
 			_deferredHandlerIndexUpdate = false;
 			_itemBindingApplied = false;
 			_reattachedItemBinding = null;
+			_reattachedItemsSourceBinding = null;
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
 			_manualIndexAfterBindingRequest = false;

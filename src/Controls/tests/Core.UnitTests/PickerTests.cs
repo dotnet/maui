@@ -2199,6 +2199,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedBoundItemsRemovalUpdatesSelectionBeforeCollectionObservers()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst: false, mode: BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "First" };
+			Assert.Equal(1, picker.SelectedIndex);
+
+			var observed = new List<(int Index, object Item)>();
+			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "Second" };
+
+			Assert.Equal(new[] { (0, (object)"B") }, observed);
+		}
+
+		[Fact]
 		public void ExplicitItemsSourceRemovalReconcilesBeforeLaterIndexBinding()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
