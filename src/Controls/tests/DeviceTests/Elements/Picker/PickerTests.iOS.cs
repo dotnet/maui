@@ -275,6 +275,42 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(0, picker.SelectedIndex);
 		});
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task ClearButtonPreservesLaterNativeMode(bool refresh, bool disconnect) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
+			IElementHandler handler = CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var native = (MauiPicker)handler.PlatformView;
+				native.ClearButtonMode = UITextFieldViewMode.Never;
+				picker.IsClearButtonVisible = true;
+				Assert.Equal(UITextFieldViewMode.Always, native.ClearButtonMode);
+
+				native.ClearButtonMode = UITextFieldViewMode.WhileEditing;
+				if (refresh)
+				{
+					picker.SelectedIndex = 1;
+					Assert.Equal(UITextFieldViewMode.Always, native.ClearButtonMode);
+				}
+
+				if (disconnect)
+					handler.DisconnectHandler();
+				else
+					picker.IsClearButtonVisible = false;
+
+				Assert.Equal(UITextFieldViewMode.WhileEditing, native.ClearButtonMode);
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
 		sealed class CustomClearModePickerHandler : PickerHandler
 		{
 			protected override MauiPicker CreatePlatformView()

@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Handlers
 		UITapGestureRecognizer? _tapGestureRecognizer;
 		IPicker? _pickerWithClearedSelection;
 		UITextFieldViewMode _originalClearButtonMode;
-		bool _isClearButtonModeOverridden;
+		UITextFieldViewMode? _installedClearButtonMode;
 		PickerClearButtonImages? _clearButtonImages;
 		static readonly NSString ClearButtonKey = new("clearButton");
 		UIButton? _emptySelectionClearButton;
@@ -356,12 +356,12 @@ namespace Microsoft.Maui.Handlers
 
 			if (clearButtonFeatureEnabled)
 			{
-				if (!_isClearButtonModeOverridden)
-				{
-					_originalClearButtonMode = platformView.ClearButtonMode;
-					_isClearButtonModeOverridden = true;
+				var currentMode = platformView.ClearButtonMode;
+				if (currentMode != _installedClearButtonMode)
+					_originalClearButtonMode = currentMode;
+
+				if (_installedClearButtonMode is null)
 					_proxy.ConnectClearButton(platformView);
-				}
 
 				var shouldShowClearButton = picker.ShouldShowClearButton();
 				// UIKit does not display its built-in button when the selected item's text is empty.
@@ -370,7 +370,8 @@ namespace Microsoft.Maui.Handlers
 				var mode = shouldShowClearButton
 					? UITextFieldViewMode.Always
 					: UITextFieldViewMode.Never;
-				if (platformView.ClearButtonMode != mode)
+				_installedClearButtonMode = mode;
+				if (currentMode != mode)
 					platformView.ClearButtonMode = mode;
 				if (shouldShowClearButton)
 				{
@@ -403,7 +404,7 @@ namespace Microsoft.Maui.Handlers
 
 		void RestoreClearButton(MauiPicker platformView)
 		{
-			if (!_isClearButtonModeOverridden)
+			if (_installedClearButtonMode is not { } installedMode)
 				return;
 
 			RestoreClearButtonImages();
@@ -415,8 +416,9 @@ namespace Microsoft.Maui.Handlers
 				_emptySelectionClearButton = null;
 			}
 			_proxy.DisconnectClearButton(platformView);
-			platformView.ClearButtonMode = _originalClearButtonMode;
-			_isClearButtonModeOverridden = false;
+			if (platformView.ClearButtonMode == installedMode)
+				platformView.ClearButtonMode = _originalClearButtonMode;
+			_installedClearButtonMode = null;
 		}
 
 		void UpdateEmptySelectionClearButton(MauiPicker platformView, IPicker picker, bool show)
