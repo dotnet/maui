@@ -484,12 +484,21 @@ function Invoke-ExpertGather {
     })
     $riskDirectory = Join-Path $OutputDirectory 'regression-check'
     if ($implementationPaths.Count) {
-        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Find-RegressionRisks.ps1') `
-            -PRNumber $PRNumber -Repo $Repository -BaseBranch $base `
-            -DiffFile (Join-Path $OutputDirectory 'pr.diff') -StrictEvidence `
-            -ChangedPathsFile (Join-Path $OutputDirectory 'changed-paths.json') `
-            -OutputDir $riskDirectory *> (Join-Path $OutputDirectory 'regression-collection.log')
-        if ($LASTEXITCODE -ne 0) {
+        # It makes one or more sequential gh calls per recent PR touching each file, which can exceed the
+        # collector step's 10-minute limit on long-lived files. Bound it so the review proceeds with a recorded gap.
+        $riskArguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'Find-RegressionRisks.ps1'),
+            '-PRNumber', $PRNumber, '-Repo', $Repository, '-BaseBranch', $base,
+            '-DiffFile', (Join-Path $OutputDirectory 'pr.diff'), '-StrictEvidence',
+            '-ChangedPathsFile', (Join-Path $OutputDirectory 'changed-paths.json'), '-OutputDir', $riskDirectory)
+        $riskProcess = Start-Process -FilePath 'pwsh' -ArgumentList $riskArguments -NoNewWindow -PassThru `
+            -RedirectStandardOutput (Join-Path $OutputDirectory 'regression-collection.log') `
+            -RedirectStandardError (Join-Path $OutputDirectory 'regression-collection.err.log')
+        $null = $riskProcess.Handle
+        $riskFinished = $riskProcess.WaitForExit(300000)
+        if (-not $riskFinished) { $riskProcess.Kill($true); $riskProcess.WaitForExit() }
+        if (-not $riskFinished) {
+            $gaps.Add('Historical regression cross-reference exceeded its 5-minute bound; do not infer CLEAN from missing evidence.')
+        } elseif ($riskProcess.ExitCode -ne 0) {
             $gaps.Add('Historical regression cross-reference failed; do not infer CLEAN from missing evidence.')
         } else {
             $risks = Read-ExpertJson (Join-Path $riskDirectory 'risks.json')
