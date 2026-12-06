@@ -1269,6 +1269,42 @@ namespace Microsoft.Maui.DeviceTests
 				(view, _) => view.ScrollTo(60, position: ScrollToPosition.Start, animate: false), reachesAppend: false, expectedFirst: 60);
 
 		[Fact]
+		public Task BackgroundAppendAdjustmentWinsOverEarlierScrollToExistingIndex()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2, recordItems: false,
+					onFirstInsert: _ => view.ScrollTo(60, position: ScrollToPosition.Start, animate: false));
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items.Add("first");
+						items.Add("second");
+					}).GetAwaiter().GetResult();
+					Assert.Equal(100, adapter.ItemCount);
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Layout(recycler);
+					Assert.Equal(0, Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task ScrollToStartSupersedesDeferredScrollToQueuedAppend() =>
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset, (view, appended) =>
 			{

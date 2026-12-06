@@ -9,11 +9,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
-		readonly Queue<(Action Action, bool IsCollectionChange)> _pending = new();
+		enum PendingKind { FollowUp, BackgroundChange, MainThreadChange }
+
+		readonly Queue<(Action Action, PendingKind Kind)> _pending = new();
 		RecyclerView? _recyclerView;
 		internal Action? ItemsInsertedWithReset { get; set; }
 		bool _scheduled;
 		volatile int _pendingChangeCount;
+		volatile int _pendingMainThreadChangeCount;
 		bool _disposed;
 
 		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher)
@@ -26,6 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public bool IsDispatchRequired => _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 || _recyclerView?.IsComputingLayout == true;
 
 		internal bool HasPendingChanges => _pendingChangeCount > 0;
+		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
 
 		internal bool TryDispatchAfterPendingChanges(Action action)
 		{
@@ -35,7 +39,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 
 				// The collection changes have already scheduled a drain; this follow-up isn't itself a mutation.
-				_pending.Enqueue((action, false));
+				_pending.Enqueue((action, PendingKind.FollowUp));
 				return true;
 			}
 		}
@@ -52,7 +56,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
 				_pendingChangeCount++;
-				_pending.Enqueue((action, true));
+				var kind = _dispatcher.IsDispatchRequired ? PendingKind.BackgroundChange : PendingKind.MainThreadChange;
+				if (kind == PendingKind.MainThreadChange)
+					_pendingMainThreadChangeCount++;
+				_pending.Enqueue((action, kind));
 				if (_scheduled)
 					return true;
 
@@ -91,8 +98,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					var pending = _pending.Dequeue();
 					action = pending.Action;
-					if (pending.IsCollectionChange)
+					if (pending.Kind != PendingKind.FollowUp)
 						_pendingChangeCount--;
+					if (pending.Kind == PendingKind.MainThreadChange)
+						_pendingMainThreadChangeCount--;
 				}
 
 				try
@@ -118,6 +127,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_disposed = true;
 				_pending.Clear();
 				_pendingChangeCount = 0;
+				_pendingMainThreadChangeCount = 0;
 				_recyclerView = null;
 				ItemsInsertedWithReset = null;
 				_scheduled = false;

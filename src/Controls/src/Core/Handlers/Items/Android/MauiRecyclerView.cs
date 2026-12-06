@@ -584,9 +584,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var isItem = position >= 0 && position < adapter.ItemCount &&
 				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
 
-			if (retryIfPending && ItemsView is CollectionView &&
-				(isItem || (args.Mode == ScrollToMode.Element ? position < 0 : args.Index >= 0 && (position < 0 || !args.IsAnimated))) &&
-				adapter is not null &&
+			if (retryIfPending && ItemsView is CollectionView && CanRetryScroll(args, position, isItem, adapter) &&
 				adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
 			{
 				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
@@ -662,6 +660,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
+		}
+
+		bool CanRetryScroll(ScrollToRequestEventArgs args, int position, bool isItem, TAdapter adapter)
+		{
+			if (!adapter.CollectionChangedDispatcher.HasPendingChanges)
+				return false;
+
+			// A resolvable request should not jump over later background-only insertion adjustments.
+			if (isItem)
+				return adapter.CollectionChangedDispatcher.HasPendingMainThreadChanges;
+
+			if (args.Mode == ScrollToMode.Element)
+				return position < 0;
+
+			return args.Index >= 0 && (position < 0 || !args.IsAnimated);
 		}
 
 		// The animated scroll to an item that a ScrollTo starts once the view is laid out.
