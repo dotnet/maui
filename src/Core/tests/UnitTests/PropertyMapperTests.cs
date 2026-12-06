@@ -65,6 +65,29 @@ namespace Microsoft.Maui.UnitTests
 				Assert.Null(((IElementHandler)handler).PlatformView);
 				Assert.Equal(ElementHandlerState.Disconnected, ((IElementHandlerStateExhibitor)handler).State);
 			}
+
+			mappedViews.Clear();
+			var freshButton = new Button();
+			new HandlerStub(mapper).SetVirtualView(freshButton);
+			Assert.Same(freshButton, Assert.Single(mappedViews));
+		}
+
+		[Fact]
+		public void SettingSameSearchBarDoesNotCancelBulkMapping()
+		{
+			var searchBar = new SearchBar();
+			var mappedViews = new List<IView>();
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["SetSameView"] = (handler, view) => handler.SetVirtualView(view),
+				["MapRemainingProperty"] = (_, view) => mappedViews.Add(view),
+			};
+			var handler = new SearchBarHandlerStub(mapper);
+
+			handler.SetVirtualView(searchBar);
+
+			Assert.Same(searchBar, handler.VirtualView);
+			Assert.Same(searchBar, Assert.Single(mappedViews));
 		}
 
 		sealed class SearchBarHandlerStub(IPropertyMapper mapper) : SearchBarHandler(mapper)
