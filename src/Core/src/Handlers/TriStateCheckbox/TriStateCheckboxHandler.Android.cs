@@ -1,6 +1,7 @@
 using System;
 using Android.Content.Res;
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Google.Android.Material.CheckBox;
 using Microsoft.Maui.Graphics;
 
@@ -11,6 +12,9 @@ namespace Microsoft.Maui.Handlers
 		ColorStateList? _defaultTint;
 		PorterDuff.Mode? _defaultTintMode;
 		ColorStateList? _appliedTint;
+		Drawable? _defaultBackground;
+		Drawable? _appliedBackground;
+		bool _hasManagedBackground;
 
 		protected override MauiTriStateCheckBox CreatePlatformView() =>
 			new MauiTriStateCheckBox(MauiMaterialContextThemeWrapper.Create(Context));
@@ -27,12 +31,63 @@ namespace Microsoft.Maui.Handlers
 			platformView.CheckedStateChanged -= OnCheckedStateChanged;
 			platformView.ToggleRequested -= OnToggleRequested;
 			RestoreDefaultTint(platformView);
+			RestoreDefaultBackground(platformView);
 			base.DisconnectHandler(platformView);
 		}
 
 		public static partial void MapBackground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			handler.PlatformView?.UpdateCheckBoxBackground(checkbox);
+			if (handler.PlatformView is not { } platformView)
+				return;
+
+			var paint = checkbox.Background;
+			if (handler is TriStateCheckboxHandler triStateHandler)
+			{
+				if (paint.IsNullOrEmpty())
+					triStateHandler.RestoreDefaultBackground(platformView);
+				else
+					triStateHandler.ApplyManagedBackground(platformView, paint);
+			}
+			else if (!paint.IsNullOrEmpty())
+			{
+				platformView.UpdateCheckBoxBackground(checkbox);
+			}
+		}
+
+		void ApplyManagedBackground(MauiTriStateCheckBox platformView, Graphics.Paint? paint)
+		{
+			// Assign a separate drawable so a native ColorDrawable isn't mutated by SetBackgroundColor.
+			var transparent = paint.IsTransparent();
+			var background = transparent ? null : paint is SolidPaint { Color: { } color }
+				? new ColorDrawable(color.ToPlatform())
+				: paint.ToDrawable(platformView.Context);
+			if (!transparent && background is null)
+				return;
+
+			var previous = _appliedBackground;
+			var current = platformView.Background;
+			if (!_hasManagedBackground || !Equals(current, previous))
+				_defaultBackground = current;
+
+			platformView.Background = background;
+			_appliedBackground = background;
+			_hasManagedBackground = true;
+			previous?.Dispose();
+		}
+
+		void RestoreDefaultBackground(MauiTriStateCheckBox platformView)
+		{
+			if (!_hasManagedBackground)
+				return;
+
+			var background = _appliedBackground;
+			if (Equals(platformView.Background, background))
+				platformView.Background = _defaultBackground;
+
+			_hasManagedBackground = false;
+			_appliedBackground = null;
+			_defaultBackground = null;
+			background?.Dispose();
 		}
 
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)

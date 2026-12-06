@@ -6,6 +6,7 @@ using Microsoft.Maui.Handlers;
 using Xunit;
 #if ANDROID
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Microsoft.Maui.Platform;
 using NativeCheckBox = Google.Android.Material.CheckBox.MaterialCheckBox;
 #elif WINDOWS
@@ -265,6 +266,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public Task FactoryBackgroundSurvivesManagedOverride(bool solid, bool disconnect) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new CustomAndroidCheckBox(MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, false));
+				using var stateful = new StateListDrawable();
+				using var enabled = new ColorDrawable(Color.Red);
+				using var disabled = new ColorDrawable(Color.Green);
+				stateful.AddState([global::Android.Resource.Attribute.StateEnabled], enabled);
+				stateful.AddState([], disabled);
+				Drawable background = solid ? enabled : stateful;
+				native.Background = background;
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				try
+				{
+					var checkbox = new TriStateCheckbox();
+					var handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+					try
+					{
+						Assert.Equal(background, native.Background);
+						Assert.Equal(Color.Red, Assert.IsType<ColorDrawable>(solid ? background : stateful.Current).Color);
+						checkbox.BackgroundColor = Graphics.Colors.Blue;
+						Assert.Equal(Color.Blue, Assert.IsType<ColorDrawable>(native.Background).Color);
+						Assert.Equal(Color.Red, enabled.Color);
+						if (disconnect)
+						{
+							checkbox.BackgroundColor = Graphics.Colors.Transparent;
+							Assert.Null(native.Background);
+						}
+						else
+						{
+							checkbox.ClearValue(VisualElement.BackgroundColorProperty);
+							Assert.Equal(background, native.Background);
+						}
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+
+					Assert.Equal(background, native.Background);
+					if (!solid)
+					{
+						native.Enabled = false;
+						Assert.Equal(Color.Green, Assert.IsType<ColorDrawable>(stateful.Current).Color);
+					}
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+			});
+
 		[Fact]
 		public Task FactoryViewKeepsNativeButtonTintUntilManagedColorIsSet() =>
 			InvokeOnMainThreadAsync(() =>
