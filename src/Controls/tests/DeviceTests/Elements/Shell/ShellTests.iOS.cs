@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -1209,6 +1210,66 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new[] { controllers[0], insertedController, detailController }, sectionController.ViewControllers);
 				Assert.Equal(moreControllers, more.ViewControllers);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AbsoluteRouteDoesNotPushAfterMoreTabSelectionIsRedirected(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "redirected-more-detail";
+			const string subRoute = "redirected-more-sub";
+			Routing.RegisterRoute(detailRoute, typeof(ContentPage));
+			Routing.RegisterRoute(subRoute, typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+
+				async Task VerifyAsync()
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var redirectTab = tabs.Items[0];
+					bool redirected = false;
+					tabs.PropertyChanged += RedirectOnSelection;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}/{subRoute}", false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.True(redirected);
+						Assert.Same(redirectTab, tabs.CurrentItem);
+						Assert.Single(redirectTab.Stack);
+						Assert.Single(moreTab.Stack);
+					}
+					finally
+					{
+						tabs.PropertyChanged -= RedirectOnSelection;
+					}
+
+					void RedirectOnSelection(object sender, PropertyChangedEventArgs args)
+					{
+						if (!redirected && args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+						{
+							redirected = true;
+							tabs.CurrentItem = redirectTab;
+						}
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(detailRoute);
+				Routing.UnRegisterRoute(subRoute);
+			}
 		}
 
 		static void AddMoreTabs(Shell shell)
