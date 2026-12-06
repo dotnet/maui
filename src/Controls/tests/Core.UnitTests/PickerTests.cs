@@ -2212,7 +2212,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public void UnboundItemsRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool useItemsSource, bool bindIndex)
+		[InlineData(false, false, true)]
+		public void UnboundItemsRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool useItemsSource, bool bindIndex, bool bindItem = false)
 		{
 			var picker = new Picker();
 			IList<string> items;
@@ -2230,10 +2231,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			if (bindIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			else if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
 			else
 				picker.SelectedIndex = 1;
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
 			var observed = new List<(string Notification, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
 			((INotifyCollectionChanged)items).CollectionChanged += (_, _) =>
@@ -2244,7 +2247,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					items.RemoveAt(0);
 			};
 
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
 
 			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
 		}

@@ -525,7 +525,10 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
-			if (ShouldDeferItemsForBindingContext)
+			if (ShouldDeferItemsForBindingContext &&
+				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+				  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+				  IsInputOnlySelectionBinding(SelectedItemProperty)))
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_handlerItemsPending = true;
