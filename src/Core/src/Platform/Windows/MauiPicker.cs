@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Platform
 		DependencyProperty[]? _selectionPlacementProperties;
 		long[]? _selectionPlacementTokens;
 		Border? _popupBorder;
+		Grid? _popupHost;
 		Border? _popupSlot;
 		FrameworkElement? _popupContent;
 		bool _clearButtonsEnabled;
@@ -263,6 +264,7 @@ namespace Microsoft.Maui.Platform
 			_selectionSlot = selectionSlot;
 			_selectionPresenter = presenter;
 			_popupBorder = popupBorder;
+			_popupHost = popupHost;
 			_popupSlot = popupSlot;
 			_popupContent = popupContent;
 			ClearButton = clearButton;
@@ -330,7 +332,8 @@ namespace Microsoft.Maui.Platform
 			if (_popupBorder is not null && _popupSlot is not null && _popupContent is not null)
 			{
 				_popupSlot.Child = null;
-				_popupBorder.Child = _popupContent;
+				if (ReferenceEquals(_popupBorder.Child, _popupHost))
+					_popupBorder.Child = _popupContent;
 			}
 
 			ClearButton = null;
@@ -342,6 +345,7 @@ namespace Microsoft.Maui.Platform
 			_selectionPlacementProperties = null;
 			_selectionPlacementTokens = null;
 			_popupBorder = null;
+			_popupHost = null;
 			_popupSlot = null;
 			_popupContent = null;
 		}

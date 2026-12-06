@@ -474,8 +474,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task WindowsClearButtonsPreserveTemplateGridBindings()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WindowsClearButtonsPreserveTemplateGridBindings(bool replacePopupChild)
 		{
 			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
 			await AttachAndRun<PickerHandler>(picker, async handler =>
@@ -530,6 +532,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				picker.IsClearButtonVisible = true;
 				var host = Assert.IsType<WGrid>(VisualTreeHelper.GetParent(native.ClearButton));
+				Assert.NotSame(popupContent, popupBorder.Child);
 				Assert.Same(originalParent, VisualTreeHelper.GetParent(host));
 				Assert.NotNull(presenter.GetBindingExpression(WGrid.ColumnProperty));
 				Assert.NotNull(popupContent.GetBindingExpression(WGrid.RowProperty));
@@ -537,9 +540,15 @@ namespace Microsoft.Maui.DeviceTests
 				source.SelectedIndex = 1;
 				await AssertEventually(() => GetPlacement(host) == (1, 1, 1, 1, 1) && WGrid.GetRow(popupContent) == 1);
 
+				var replacement = replacePopupChild ? new ScrollViewer() : null;
+				if (replacement is not null)
+					popupBorder.Child = replacement;
+
 				picker.IsClearButtonVisible = false;
 				Assert.Same(originalParent, VisualTreeHelper.GetParent(presenter));
-				Assert.Same(popupContent, popupBorder.Child);
+				Assert.Same(replacement ?? popupContent, popupBorder.Child);
+				if (replacement is not null)
+					Assert.Null(VisualTreeHelper.GetParent(popupContent));
 				Assert.NotNull(presenter.GetBindingExpression(WGrid.ColumnProperty));
 				Assert.NotNull(presenter.GetBindingExpression(Canvas.ZIndexProperty));
 				Assert.NotNull(popupContent.GetBindingExpression(WGrid.RowProperty));
