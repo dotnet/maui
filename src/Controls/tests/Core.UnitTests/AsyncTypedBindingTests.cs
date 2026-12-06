@@ -726,6 +726,37 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public async Task PendingOneWayToSourceSetterDoesNotRefreshOrWriteAgain()
+	{
+		var completion = new TaskCompletionSource();
+		var reads = 0;
+		var writes = new List<string>();
+		var binding = new TypedBinding<Model, string>(
+			source =>
+			{
+				reads++;
+				return (source.Name, true);
+			}, 0, null,
+			(source, value, _) =>
+			{
+				writes.Add(value);
+				return writes.Count == 1 ? completion.Task : new TaskCompletionSource().Task;
+			})
+		{ Mode = BindingMode.OneWayToSource };
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetValue(ValueProperty, "edit");
+		target.SetBinding(ValueProperty, binding);
+		Assert.Equal("edit", Assert.Single(writes));
+		Assert.Equal(0, reads);
+
+		completion.SetResult();
+		await _dispatcher.WaitForDelivery();
+		_dispatcher.Drain();
+		Assert.Equal("edit", Assert.Single(writes));
+		Assert.Equal(0, reads);
+	}
+
+	[Fact]
 	public async Task SetterDoesNotPublishAnOlderQueuedContextGetterResult()
 	{
 		var read = new TaskCompletionSource<string>();
