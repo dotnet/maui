@@ -60,6 +60,9 @@ namespace Microsoft.Maui.Platform
 			if (_disconnected)
 				return;
 
+			bool nativeManaged = _handler is not null && _handler.TryGetTarget(out var handler) &&
+				((IElementHandler)handler).PlatformView is WebView2 attachedView && !ReferenceEquals(attachedView, this);
+
 			var mapBaseDirectory = false;
 			if (string.IsNullOrEmpty(baseUrl))
 			{
@@ -68,7 +71,8 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
-			if (!IsCurrentLoad(version, view, allowDuringCreation: true, allowStandalone: true))
+			if (nativeManaged ? _disconnected || _loadVersion != version :
+				!IsCurrentLoad(version, view, allowDuringCreation: true, allowStandalone: true))
 				return;
 
 			var coreWebView = GetCoreWebView2ForNavigation();

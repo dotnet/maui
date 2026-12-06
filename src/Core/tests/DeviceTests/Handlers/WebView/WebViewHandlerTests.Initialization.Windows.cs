@@ -82,6 +82,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadsHtml()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(new WebViewStub());
+				var secondView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(secondView, async () =>
+					{
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						secondView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+						secondView.LoadHtml("<html><body>second view</body></html>", null);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal("\"second view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
+					});
+				}
+				finally
+				{
+					secondView.Close();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task DisconnectDiscardsRequestHeadersBeforeHandlerReuse()
 		{
 			await InvokeOnMainThreadAsync(() =>
