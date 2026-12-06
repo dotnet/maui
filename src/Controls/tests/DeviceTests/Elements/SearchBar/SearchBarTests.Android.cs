@@ -12,6 +12,63 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Fact]
+		public Task Material3TextWritePreservesReplacementSearchBarSelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new SearchBar { Text = "original" };
+				var replacement = new SearchBar { Text = "replacement" };
+				bool replaceOnTextChanged = false;
+				var previousMapper = SearchBarHandler2.Mapper;
+				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper)
+				{
+					[nameof(ISearchBar.Text)] = (handler, view) => SearchBar.MapText(handler, Assert.IsType<SearchBar>(view)),
+				};
+				mapper.AppendToMapping(nameof(SearchBar.ClearButtonVisibility), (handler, view) =>
+				{
+					if (!replaceOnTextChanged || !ReferenceEquals(view, original))
+						return;
+
+					replaceOnTextChanged = false;
+					Assert.Equal("outgoing", handler.QueryEditor.Text);
+					handler.SetVirtualView(replacement);
+					replacement.CursorPosition = 1;
+					replacement.SelectionLength = 2;
+					Assert.Equal(1, handler.QueryEditor.SelectionStart);
+					Assert.Equal(3, handler.QueryEditor.SelectionEnd);
+				});
+
+				SearchBarHandler2 handler;
+				try
+				{
+					SearchBarHandler2.Mapper = mapper;
+					handler = new SearchBarHandler2();
+				}
+				finally
+				{
+					SearchBarHandler2.Mapper = previousMapper;
+				}
+
+				InitializeViewHandler(original, handler, MauiContext);
+				try
+				{
+					Assert.False(original.IsFocused);
+					replaceOnTextChanged = true;
+					original.Text = "outgoing";
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Equal("replacement", handler.QueryEditor.Text);
+					Assert.Equal(1, handler.QueryEditor.SelectionStart);
+					Assert.Equal(3, handler.QueryEditor.SelectionEnd);
+					Assert.Equal(1, replacement.CursorPosition);
+					Assert.Equal(2, replacement.SelectionLength);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		static SearchView GetPlatformControl(SearchBarHandler handler) =>
 			handler.PlatformView;
 

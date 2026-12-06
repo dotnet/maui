@@ -46,6 +46,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public EditText? QueryEditor => PlatformView?.EditText;
 
+    internal int AttachmentVersion { get; private set; }
+
     private protected override bool StopMappingOnAttachmentChange => CancelBulkMappingOnAttachmentChange;
 
     /// <summary>
@@ -64,6 +66,9 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         var handler = (IElementHandler)this;
         var retainedPlatformView = handler.PlatformView as MauiMaterialSearchBarTextInputLayout;
         var replacing = !ReferenceEquals(handler.VirtualView, view);
+        if (replacing)
+            AttachmentVersion++;
+
         base.SetVirtualView(view);
 
         if (replacing && ReferenceEquals(handler.VirtualView, view) &&
@@ -107,6 +112,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     protected override void DisconnectHandler(MauiMaterialSearchBarTextInputLayout platformView)
     {
+        AttachmentVersion++;
+
         if (platformView.EditText is not null)
         {
             platformView.EditText.TextChanged -= OnTextChanged;
