@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls
 		readonly IDispatcher _dispatcher;
 		readonly bool _recoverIndexlessAdd;
 		readonly bool _recoverIndexlessReplace;
+		readonly bool _isGroupedRoot;
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
 		bool _disposed;
@@ -35,7 +36,7 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		internal MarshalingObservableCollection(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false)
+		internal MarshalingObservableCollection(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false, bool isGroupedRoot = false)
 		{
 			if (!(list is INotifyCollectionChanged incc))
 				throw new ArgumentException($"{nameof(list)} must implement {nameof(INotifyCollectionChanged)}");
@@ -44,6 +45,7 @@ namespace Microsoft.Maui.Controls
 			_dispatcher = dispatcher;
 			_recoverIndexlessAdd = recoverIndexlessAdd;
 			_recoverIndexlessReplace = recoverIndexlessReplace;
+			_isGroupedRoot = isGroupedRoot;
 			_internalCollectionChanged = InternalCollectionChanged;
 			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
 			if (this is OwnedSnapshot owned)
@@ -67,8 +69,8 @@ namespace Microsoft.Maui.Controls
 		{
 			WeakEventProxyFinalizer _proxyFinalizer;
 
-			internal OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false)
-				: base(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace)
+			internal OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false, bool isGroupedRoot = false)
+				: base(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace, isGroupedRoot)
 			{
 			}
 
@@ -128,7 +130,7 @@ namespace Microsoft.Maui.Controls
 
 			if (_dispatcher is ICollectionChangeDispatcher dispatcher && _dispatcher.IsDispatchRequired)
 			{
-				var preservesIndices = args.Action == NotifyCollectionChangedAction.Replace &&
+				var preservesIndices = !_isGroupedRoot && args.Action == NotifyCollectionChangedAction.Replace &&
 					args.OldStartingIndex >= 0 && args.NewStartingIndex == args.OldStartingIndex &&
 					args.OldItems?.Count == args.NewItems?.Count;
 				dispatcher.DispatchChange(() => HandleCollectionChange(args), preservesIndices);

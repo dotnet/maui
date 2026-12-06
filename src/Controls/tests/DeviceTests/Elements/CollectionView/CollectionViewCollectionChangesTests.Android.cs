@@ -1349,6 +1349,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task GroupedScrollResolvesAfterReentrantRootReplacement()
+		{
+			var tail = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new ObservableCollection<ObservableCollection<string>> { new() { "a" }, tail };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						groups[0] = new() { "x", "y" };
+						view.ScrollTo(0, groupIndex: 1, position: ScrollToPosition.Start, animate: false);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						groups.Add(new() { "first" });
+						groups.Add(new() { "second" });
+					}).GetAwaiter().GetResult();
+					await DispatchBarrier(view);
+					Layout(recycler);
+					Assert.Equal(2, Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task ScrollToEndWinsOverQueuedAppendAdjustment() =>
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
 				(view, _) => view.ScrollToEnd(animate: false), reachesAppend: true);
