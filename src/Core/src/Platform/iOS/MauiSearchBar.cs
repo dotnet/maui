@@ -12,6 +12,14 @@ namespace Microsoft.Maui.Platform
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe: delegate is cleared in WillMoveToWindow(null) before view is released")]
 		SearchEditorDelegate? _searchEditorDelegate;
+		UITextFieldViewMode _defaultClearButtonMode;
+		UITextFieldViewMode? _appliedClearButtonMode;
+		WeakReference<UITextField>? _clearButtonModeEditor;
+		bool? _cancelButtonVisibilityBeforeOverride;
+		int _textNotificationVersion;
+
+		internal int AttachmentVersion { get; set; }
+		internal bool IsTextNotificationCurrent => _textNotificationVersion == AttachmentVersion;
 
 		public MauiSearchBar() : this(RectangleF.Empty)
 		{
@@ -44,13 +52,24 @@ namespace Microsoft.Maui.Platform
 			get => base.Text;
 			set
 			{
+				var attachmentVersion = AttachmentVersion;
 				var old = base.Text;
 
 				base.Text = value;
 
-				if (old != value)
+				if (old != value && TextSetOrChanged is { } textSetOrChanged)
 				{
-					TextSetOrChanged?.Invoke(this, new UISearchBarTextChangedEventArgs(value ?? String.Empty));
+					// Subscribers can set Text again before the outer notification is delivered.
+					var previousVersion = _textNotificationVersion;
+					_textNotificationVersion = attachmentVersion;
+					try
+					{
+						textSetOrChanged(this, new UISearchBarTextChangedEventArgs(value ?? String.Empty));
+					}
+					finally
+					{
+						_textNotificationVersion = previousVersion;
+					}
 				}
 			}
 		}
@@ -64,6 +83,53 @@ namespace Microsoft.Maui.Platform
 		// Mirrors the MauiTextField.SelectionChanged pattern for Entry.
 		[UnconditionalSuppressMessage("Memory", "MEM0001", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		internal event EventHandler? SelectionChanged;
+
+		internal void TrackCancelButtonVisibilityOverride(bool hasOverride)
+		{
+			if (hasOverride)
+				_cancelButtonVisibilityBeforeOverride ??= ShowsCancelButton;
+			else
+				_cancelButtonVisibilityBeforeOverride = null;
+		}
+
+		internal void RestoreCancelButtonVisibility()
+		{
+			if (_cancelButtonVisibilityBeforeOverride is not bool visibility)
+				return;
+
+			_cancelButtonVisibilityBeforeOverride = null;
+			this.SetCancelButtonVisibility(visibility);
+		}
+
+		internal void UpdateClearButtonMode(ClearButtonVisibility? visibility)
+		{
+			var editor = this.GetSearchTextField();
+			var sameEditor = _clearButtonModeEditor?.TryGetTarget(out var previousEditor) == true &&
+				ReferenceEquals(editor, previousEditor);
+			if (visibility is ClearButtonVisibility mode && editor is not null)
+			{
+				var currentMode = editor.ClearButtonMode;
+				if (!sameEditor)
+					_clearButtonModeEditor = new(editor);
+				if (!sameEditor || _appliedClearButtonMode != currentMode)
+					_defaultClearButtonMode = currentMode;
+
+				var platformMode = mode == ClearButtonVisibility.WhileEditing
+					? UITextFieldViewMode.WhileEditing
+					: UITextFieldViewMode.Never;
+				_appliedClearButtonMode = platformMode;
+				if (currentMode != platformMode)
+					editor.ClearButtonMode = platformMode;
+			}
+			else if (visibility is null)
+			{
+				var applied = _appliedClearButtonMode;
+				_appliedClearButtonMode = null;
+				_clearButtonModeEditor = null;
+				if (sameEditor && editor is not null && editor.ClearButtonMode == applied && applied != _defaultClearButtonMode)
+					editor.ClearButtonMode = _defaultClearButtonMode;
+			}
+		}
 
 		public override void WillMoveToWindow(UIWindow? window)
 		{

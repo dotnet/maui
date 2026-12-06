@@ -7,6 +7,8 @@ using Android.Views;
 using Android.Views.InputMethods;
 using Android.Widget;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AColor = Android.Graphics.Color;
@@ -16,6 +18,304 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material3SearchBarSubclassCanPreserveLegacyBulkMapping(bool replace) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarStub();
+				var replacement = new SearchBarStub();
+				var handler = new LegacyMappingMaterial3SearchBarHandler();
+				ISearchBar notified = null;
+				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>
+				{
+					["Detach"] = (current, _) =>
+					{
+						if (replace)
+							current.SetVirtualView(replacement);
+						else
+							((IElementHandler)current).DisconnectHandler();
+					},
+					["Notify"] = (_, view) => notified = view,
+				};
+
+				InitializeViewHandler(searchBar, handler);
+				try
+				{
+					mapper.UpdateProperties(handler, searchBar);
+
+					Assert.Same(searchBar, notified);
+					Assert.Same(replace ? replacement : null, ((IElementHandler)handler).VirtualView);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		sealed class LegacyMappingMaterial3SearchBarHandler : SearchBarHandler2
+		{
+			protected override bool CancelBulkMappingOnAttachmentChange => false;
+		}
+
+		[Fact]
+		public Task Material2CancelButtonFollowsQueryEditorRatherThanFirstEditor() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var context = new ContextThemeWrapper(MauiContext.Context, Resource.Style.MauiSearchBarTwoEditorTheme);
+				using var searchView = new MauiSearchView(context);
+				var auxiliary = Assert.IsAssignableFrom<EditText>(searchView.FindViewById(Resource.Id.auxiliary_search_editor));
+				var query = Assert.IsAssignableFrom<EditText>(searchView.FindViewById(Resource.Id.search_src_text));
+				var cancel = Assert.IsAssignableFrom<ImageView>(searchView.GetCancelButton());
+				Assert.Same(auxiliary, searchView.GetFirstChildOfType<EditText>());
+				var searchBar = new SearchBarVisibilityStub { IsFocused = true };
+
+				query.Text = string.Empty;
+				auxiliary.Text = "auxiliary";
+				searchView.UpdateCancelButtonVisibility(searchBar);
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+
+				query.Text = "query";
+				auxiliary.Text = string.Empty;
+				searchView.UpdateCancelButtonVisibility(searchBar);
+				Assert.Equal(ViewStates.Visible, cancel.Visibility);
+			});
+
+		[Theory]
+		[InlineData(false, false, ViewStates.Visible)]
+		[InlineData(true, false, ViewStates.Invisible)]
+		[InlineData(false, true, ViewStates.Gone)]
+		public Task DisconnectingMaterial2SearchBarReleasesNativeCancelButton(
+			bool appChangesVisibility, bool appClearsQuery, ViewStates expectedVisibility) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiSearchView(MauiContext.Context);
+				var searchBar = new SearchBarVisibilityStub { Text = "query", ClearButtonVisibility = ClearButtonVisibility.Never };
+				native.SetQuery(searchBar.Text, false);
+				var cancelButton = Assert.IsAssignableFrom<ImageView>(native.GetCancelButton());
+				cancelButton.Visibility = ViewStates.Visible;
+
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				var skipVisibilityMapping = false;
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.ModifyMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (current, view, previous) =>
+				{
+					if (!skipVisibilityMapping)
+						previous?.Invoke(current, view);
+				});
+				var handler = new SearchBarHandler(mapper);
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+					Assert.Equal(ViewStates.Gone, cancelButton.Visibility);
+					Assert.True(native.PreserveMappedCancelButtonVisibility);
+
+					if (appChangesVisibility)
+						cancelButton.Visibility = ViewStates.Invisible;
+					if (appClearsQuery)
+					{
+						// Leave the last mapped snapshot intact when the native query changes.
+						skipVisibilityMapping = true;
+						native.SetQuery(string.Empty, false);
+						Assert.Equal(string.Empty, native.Query);
+						Assert.Equal(ViewStates.Gone, cancelButton.Visibility);
+					}
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.Equal(expectedVisibility, cancelButton.Visibility);
+					Assert.False(native.PreserveMappedCancelButtonVisibility);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
+		public Task ReusedMaterial2HandlerRestoresFocusFromTheNativeQueryEditor() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var context = new ContextThemeWrapper(MauiContext.Context, Resource.Style.MauiSearchBarTwoEditorTheme);
+				var mauiContext = new MauiContext(MauiContext.Services, context);
+				var original = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = new SearchBarHandler();
+				InitializeViewHandler(original, handler, mauiContext);
+				var native = handler.PlatformView;
+				var query = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.search_src_text));
+				var auxiliary = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.auxiliary_search_editor));
+				Assert.Same(auxiliary, handler.QueryEditor);
+
+				await native.AttachAndRun(async () =>
+				{
+					Assert.True(query.RequestFocus());
+					await AssertEventually(() => original.IsFocused && IsClearButtonVisible(handler));
+					Assert.False(auxiliary.HasFocus);
+					Assert.False(replacement.IsFocused);
+
+					handler.SetVirtualView(replacement);
+
+					Assert.True(query.HasFocus);
+					Assert.True(replacement.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+				});
+			});
+
+		[Fact]
+		public Task ReusedMaterial2HandlerRestoresFocusForFactorySearchView() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new SearchBarVisibilityStub { Text = "search" };
+				var replacement = new SearchBarVisibilityStub { Text = original.Text };
+				var handler = new SearchBarHandler();
+				using var native = new SearchView(MauiContext.Context);
+				native.SetIconifiedByDefault(false);
+
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(original, handler);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+				}
+
+				var editor = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.search_src_text));
+				await native.AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => original.IsFocused && IsClearButtonVisible(handler));
+					Assert.False(replacement.IsFocused);
+
+					handler.SetVirtualView(replacement);
+
+					Assert.Same(native, handler.PlatformView);
+					Assert.True(editor.HasFocus);
+					Assert.True(replacement.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+				});
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task InitialHandlerSynchronizesFocusForFactoryEditor(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				using var nativeSearchView = material3 ? null : new SearchView(MauiContext.Context);
+				using var nativeMaterialLayout = material3 ? new MauiMaterialSearchBarTextInputLayout(MauiContext.Context) : null;
+				if (nativeSearchView is not null)
+				{
+					nativeSearchView.SetIconifiedByDefault(false);
+					nativeSearchView.SetQuery(searchBar.Text, false);
+				}
+				else
+				{
+					var input = new MauiMaterialSearchBarTextInputEditText(MauiContext.Context) { Text = searchBar.Text };
+					nativeMaterialLayout!.AddView(input);
+				}
+
+				var native = (View)nativeSearchView ?? nativeMaterialLayout;
+				var editor = Assert.IsAssignableFrom<EditText>(nativeMaterialLayout?.EditText ??
+					nativeSearchView?.FindViewById<EditText>(Resource.Id.search_src_text));
+				await native.AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => editor.HasFocus);
+					Assert.False(searchBar.IsFocused);
+
+					var previousMaterial2Factory = SearchBarHandler.PlatformViewFactory;
+					var previousMaterial3Factory = SearchBarHandler2.PlatformViewFactory;
+					IViewHandler handler;
+					try
+					{
+						if (nativeMaterialLayout is not null)
+							SearchBarHandler2.PlatformViewFactory = _ => nativeMaterialLayout;
+						else
+							SearchBarHandler.PlatformViewFactory = _ => nativeSearchView!;
+						handler = CreateSearchBarHandler(searchBar, material3);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousMaterial2Factory;
+						SearchBarHandler2.PlatformViewFactory = previousMaterial3Factory;
+					}
+
+					Assert.Same(native, handler.PlatformView);
+					Assert.True(editor.HasFocus);
+					Assert.True(searchBar.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+				});
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SearchViewPreservesDefaultCancelButtonVisibility(bool useMauiSearchView) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+				var handler = new SearchBarHandler();
+				using SearchView native = useMauiSearchView ? new MauiSearchView(MauiContext.Context) : new SearchView(MauiContext.Context);
+				native.SetIconifiedByDefault(false);
+
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+				}
+
+				var cancel = Assert.IsAssignableFrom<ImageView>(native.GetCancelButton());
+				cancel.Visibility = ViewStates.Invisible;
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.Equal(ViewStates.Invisible, cancel.Visibility);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Invisible, cancel.Visibility);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+				cancel.Visibility = ViewStates.Visible;
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Visible, cancel.Visibility);
+
+				handler.SetVirtualView(new SearchBarStub { Text = searchBar.Text });
+				cancel.Visibility = ViewStates.Gone;
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+
+				handler.SetVirtualView(searchBar);
+				cancel.Visibility = ViewStates.Visible;
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+
+				searchBar.Text = string.Empty;
+				handler.UpdateValue(nameof(ISearchBar.Text));
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				Assert.Equal(ViewStates.Gone, cancel.Visibility);
+			});
+
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
 		{
@@ -113,11 +413,76 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal((1, 4), selection);
 		}
 
-		IViewHandler CreateSearchBarHandler(SearchBarStub searchBar, bool material3) =>
+		IViewHandler CreateSearchBarHandler(ISearchBar searchBar, bool material3) =>
 			material3 ? CreateHandler<SearchBarHandler2>(searchBar) : CreateHandler<SearchBarHandler>(searchBar);
+
+		[Fact]
+		public Task Material3FocusCallbackUsesAttachedSearchBarReadOnlyPolicy() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new FocusReplacingSearchBarStub { Text = "search", IsReadOnly = true };
+				var replacement = new FocusReplacingSearchBarStub { Text = original.Text };
+				var handler = CreateSearchBarHandler(original, material3: true);
+				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget);
+				layout.AddView(Assert.IsAssignableFrom<View>(handler.PlatformView));
+
+				await layout.AttachAndRun(async () =>
+				{
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => focusTarget.HasFocus && !editor.HasFocus);
+					original.OnFocused = () =>
+					{
+						handler.SetVirtualView(replacement);
+						original.TrackReadOnlyReads = replacement.TrackReadOnlyReads = true;
+					};
+
+					Assert.True(editor.RequestFocus());
+					Assert.True(original.TrackReadOnlyReads);
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.True(replacement.IsFocused);
+					Assert.Equal(0, original.ReadOnlyReads);
+					Assert.Equal(1, replacement.ReadOnlyReads);
+				});
+			});
+
+		sealed class FocusReplacingSearchBarStub : SearchBarStub, IView, ITextInput
+		{
+			internal Action OnFocused { get; set; }
+			internal bool TrackReadOnlyReads { get; set; }
+			internal int ReadOnlyReads { get; private set; }
+
+			bool IView.IsFocused
+			{
+				get => IsFocused;
+				set
+				{
+					IsFocused = value;
+					if (value)
+						OnFocused?.Invoke();
+				}
+			}
+
+			bool ITextInput.IsReadOnly
+			{
+				get
+				{
+					if (TrackReadOnlyReads)
+						ReadOnlyReads++;
+					return IsReadOnly;
+				}
+			}
+		}
 
 		static EditText GetQueryEditText(IViewHandler handler) =>
 			handler is SearchBarHandler2 handler2 ? handler2.QueryEditor! : ((SearchView)handler.PlatformView).GetChildrenOfType<EditText>().First();
+
+		static bool IsClearButtonVisible(IViewHandler handler) =>
+			handler is SearchBarHandler2 handler2
+				? handler2.PlatformView.EndIconVisible
+				: Assert.IsAssignableFrom<ImageView>(((SearchView)handler.PlatformView).GetCancelButton()).Visibility == ViewStates.Visible;
 
 		[Fact(DisplayName = "Deferred Selection Update After Disconnect Does Not Crash (Issue 37425)")]
 		public async Task DeferredSelectionUpdateAfterDisconnectDoesNotCrash()
@@ -148,6 +513,360 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(selectionLength, searchBar.SelectionLength);
 			});
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacySearchBarShowsClearButtonWithTextWithoutFocus(bool material3)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarStub { Text = "search" };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				Assert.False(searchBar.IsFocused);
+				Assert.True(IsClearButtonVisible(handler));
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(false, true, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(true, false, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(true, true, nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility))]
+		[InlineData(false, true, nameof(ISearchBar.IsReadOnly))]
+		[InlineData(true, true, nameof(ISearchBar.IsReadOnly))]
+		[InlineData(false, true, nameof(ISearchBar.Keyboard))]
+		[InlineData(true, true, nameof(ISearchBar.Keyboard))]
+		[InlineData(false, true, null)]
+		[InlineData(true, true, null)]
+		public Task PrependedVisibilityMapperHandlesAttachmentChanges(bool material3, bool disconnect, string property) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string key = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+				var original = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+				var replacement = new Controls.SearchBar { Text = original.Text, ClearButtonVisibility = ClearButtonVisibility.Never };
+				bool changeAttachment = false;
+
+				IViewHandler handler;
+				if (material3)
+				{
+					var previousMapper = SearchBarHandler2.Mapper;
+					var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper);
+					mapper.PrependToMapping(key, (current, _) => ChangeAttachment(current));
+					try
+					{
+						SearchBarHandler2.Mapper = mapper;
+						handler = new SearchBarHandler2();
+					}
+					finally
+					{
+						SearchBarHandler2.Mapper = previousMapper;
+					}
+				}
+				else
+				{
+					var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+					mapper.PrependToMapping(key, (current, _) => ChangeAttachment(current));
+					handler = new SearchBarHandler(mapper);
+				}
+
+				InitializeViewHandler(original, handler);
+				if (handler is SearchBarHandler2 materialHandler)
+					materialHandler.PlatformView.EndIconVisible = true;
+				else
+					Assert.IsAssignableFrom<ImageView>(((SearchView)handler.PlatformView).GetCancelButton()).Visibility = ViewStates.Visible;
+				Assert.True(IsClearButtonVisible(handler));
+
+				changeAttachment = true;
+				if (property is null)
+					handler.SetVirtualView(replacement);
+				else
+					handler.UpdateValue(property);
+
+				if (disconnect)
+				{
+					Assert.Null(handler.PlatformView);
+					Assert.Null(handler.VirtualView);
+				}
+				else
+				{
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.False(IsClearButtonVisible(handler));
+				}
+
+				void ChangeAttachment(IViewHandler current)
+				{
+					if (!changeAttachment)
+						return;
+
+					changeAttachment = false;
+					if (disconnect)
+						current.DisconnectHandler();
+					else
+						current.SetVirtualView(replacement);
+				}
+			});
+
+		[Fact]
+		public async Task Material2LayoutPreservesAppendedClearButtonVisibility()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "search" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				var calls = 0;
+				mapper.AppendToMapping(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility), (handler, _) =>
+				{
+					calls++;
+					Assert.IsAssignableFrom<ImageView>(handler.PlatformView.GetCancelButton()).Visibility = ViewStates.Visible;
+				});
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+
+				var native = handler.PlatformView;
+				var button = Assert.IsAssignableFrom<ImageView>(native.GetCancelButton());
+				Assert.False(searchBar.IsFocused);
+				Assert.Equal(ViewStates.Visible, button.Visibility);
+				var callsBeforeLayout = calls;
+				var spec = View.MeasureSpec.MakeMeasureSpec(300, MeasureSpecMode.Exactly);
+				native.Measure(spec, spec);
+				native.Layout(0, 0, 300, 300);
+				Assert.Equal(ViewStates.Visible, button.Visibility);
+				Assert.Equal(callsBeforeLayout, calls);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReusedHandlerSynchronizesTheClearButtonWithNativeFocus(bool material3)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
+				layout.AddView(Assert.IsAssignableFrom<View>(handler.PlatformView),
+					new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
+
+				await layout.AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused && IsClearButtonVisible(handler));
+					Assert.False(replacement.IsFocused);
+
+					handler.SetVirtualView(replacement);
+
+					Assert.True(editor.HasFocus);
+					Assert.True(replacement.IsFocused);
+					Assert.True(IsClearButtonVisible(handler));
+
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !editor.HasFocus && !replacement.IsFocused && !IsClearButtonVisible(handler));
+					Assert.True(searchBar.IsFocused);
+
+					handler.SetVirtualView(searchBar);
+
+					Assert.True(focusTarget.HasFocus);
+					Assert.False(editor.HasFocus);
+					Assert.False(searchBar.IsFocused);
+					Assert.False(IsClearButtonVisible(handler));
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReusedUnfocusedHandlerKeepsTheClearButtonHidden(bool material3)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
+				layout.AddView(Assert.IsAssignableFrom<View>(handler.PlatformView),
+					new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
+
+				await layout.AttachAndRun(async () =>
+				{
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => focusTarget.HasFocus && !editor.HasFocus &&
+						!searchBar.IsFocused && !IsClearButtonVisible(handler));
+
+					handler.SetVirtualView(replacement);
+
+					Assert.Same(editor, GetQueryEditText(handler));
+					Assert.Equal("replacement", editor.Text);
+					Assert.True(focusTarget.HasFocus);
+					Assert.False(editor.HasFocus);
+					Assert.False(replacement.IsFocused);
+					Assert.False(IsClearButtonVisible(handler));
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearButtonVisibilityDoesNotCopyLongNativeQuery(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const int iterations = 32;
+				var query = new string('x', 8192);
+				var searchBar = new SearchBarVisibilityStub { Text = query };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var editor = GetQueryEditText(handler);
+				await ((View)handler.PlatformView).AttachAndRun(async () =>
+				{
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused && IsClearButtonVisible(handler));
+					Assert.Equal(query.Length, editor.Length());
+					const string key = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+
+					for (int i = 0; i < iterations; i++)
+						handler.UpdateValue(key);
+
+					var before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < iterations; i++)
+						handler.UpdateValue(key);
+					var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+					Assert.True(allocated < iterations * query.Length,
+						$"Visibility remapped {iterations} times and allocated {allocated} bytes.");
+				});
+			});
+
+		[Theory]
+		[InlineData(false, ClearButtonVisibility.Never)]
+		[InlineData(false, ClearButtonVisibility.WhileEditing)]
+		[InlineData(true, ClearButtonVisibility.Never)]
+		[InlineData(true, ClearButtonVisibility.WhileEditing)]
+		public async Task ClearButtonVisibilityFollowsRuntimeChanges(bool material3, ClearButtonVisibility visibility)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = visibility };
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
+				layout.AddView(Assert.IsAssignableFrom<View>(handler.PlatformView),
+					new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 150));
+
+				await layout.AttachAndRun(async () =>
+				{
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !searchBar.IsFocused && !IsClearButtonVisible(handler));
+
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused &&
+						IsClearButtonVisible(handler) == (visibility == ClearButtonVisibility.WhileEditing));
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					Assert.False(IsClearButtonVisible(handler));
+
+					editor.Text = "typed";
+					await AssertEventually(() => searchBar.Text == "typed" && !IsClearButtonVisible(handler));
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+					Assert.True(IsClearButtonVisible(handler));
+					Assert.Equal("typed", editor.Text);
+
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !searchBar.IsFocused && !IsClearButtonVisible(handler));
+
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused && IsClearButtonVisible(handler));
+
+					searchBar.Text = string.Empty;
+					Assert.False(IsClearButtonVisible(handler));
+					searchBar.Text = null;
+					Assert.False(IsClearButtonVisible(handler));
+					searchBar.Text = " ";
+					Assert.True(IsClearButtonVisible(handler));
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					searchBar.Text = "again";
+					Assert.False(IsClearButtonVisible(handler));
+
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !searchBar.IsFocused);
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+					Assert.True(IsClearButtonVisible(handler));
+					searchBar.Text = string.Empty;
+					Assert.False(IsClearButtonVisible(handler));
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material3FocusPreservesNativeEndIconVisibility(bool hasVisibilityProperty) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var visibilityStub = hasVisibilityProperty
+					? new SearchBarVisibilityStub { ClearButtonVisibility = ClearButtonVisibility.PlatformDefault }
+					: null;
+				SearchBarStub searchBar = visibilityStub ?? new SearchBarStub();
+				searchBar.Text = "search";
+				var handler = Assert.IsType<SearchBarHandler2>(CreateSearchBarHandler(searchBar, material3: true));
+				var native = handler.PlatformView;
+				var editor = GetQueryEditText(handler);
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget);
+				layout.AddView(native);
+
+				await layout.AttachAndRun(async () =>
+				{
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => focusTarget.HasFocus);
+					native.EndIconVisible = false;
+
+					Assert.True(editor.RequestFocus());
+					await AssertEventually(() => searchBar.IsFocused);
+					Assert.False(native.EndIconVisible);
+
+					if (visibilityStub is not null)
+					{
+						const string visibilityKey = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+						handler.UpdateValue(visibilityKey);
+						Assert.True(native.EndIconVisible);
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+						handler.UpdateValue(visibilityKey);
+						Assert.False(native.EndIconVisible);
+
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.Never;
+						handler.UpdateValue(visibilityKey);
+						native.EndIconVisible = true;
+						handler.UpdateValue(visibilityKey);
+						Assert.False(native.EndIconVisible);
+						visibilityStub.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+						handler.UpdateValue(visibilityKey);
+						Assert.True(native.EndIconVisible);
+						native.EndIconVisible = false;
+					}
+
+					Assert.True(focusTarget.RequestFocus());
+					await AssertEventually(() => !searchBar.IsFocused);
+					Assert.False(native.EndIconVisible);
+
+					editor.Text = "changed";
+					await AssertEventually(() => searchBar.Text == "changed" && native.EndIconVisible);
+				});
+			});
 
 		// Regression tests for https://github.com/dotnet/maui/issues/30779
 		// SearchBar.CursorPosition and SelectionLength were not updated when the user typed

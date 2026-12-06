@@ -12,6 +12,139 @@ namespace Microsoft.Maui.UnitTests
 	[Category(TestCategory.Core, TestCategory.PropertyMapping)]
 	public class PropertyMapperTests
 	{
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public void AttachmentChangesOnlyCancelSearchBarBulkMapping(bool searchBar, bool replace, bool restoreOriginal)
+		{
+			View view = searchBar ? new SearchBar() : new Button();
+			View replacement = searchBar ? new SearchBar() : new Button();
+			var mappedViews = new List<IView>();
+			bool changedAttachment = false;
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["ChangeAttachment"] = (handler, current) =>
+				{
+					if (changedAttachment || !ReferenceEquals(current, view))
+						return;
+
+					changedAttachment = true;
+					if (replace)
+					{
+						handler.SetVirtualView(replacement);
+						if (restoreOriginal)
+							handler.SetVirtualView(view);
+					}
+					else
+						handler.DisconnectHandler();
+				},
+				["MapRemainingProperty"] = (_, current) => mappedViews.Add(current),
+			};
+			IViewHandler handler = searchBar ? new SearchBarHandlerStub(mapper) : new HandlerStub(mapper);
+
+			handler.SetVirtualView((IView)view);
+
+			if (restoreOriginal)
+			{
+				Assert.Same(view, handler.VirtualView);
+				Assert.Equal(new IView[] { replacement, view }, mappedViews);
+			}
+			else if (replace)
+			{
+				Assert.Null(view.Handler);
+				Assert.Equal(searchBar ? new IView[] { replacement } : [replacement, view], mappedViews);
+				Assert.Same(replacement, handler.VirtualView);
+			}
+			else
+			{
+				Assert.Null(view.Handler);
+				Assert.Equal(searchBar ? Array.Empty<IView>() : [view], mappedViews);
+				Assert.Null(((IElementHandler)handler).PlatformView);
+				Assert.Equal(ElementHandlerState.Disconnected, ((IElementHandlerStateExhibitor)handler).State);
+			}
+		}
+
+		sealed class SearchBarHandlerStub(IPropertyMapper mapper) : SearchBarHandler(mapper)
+		{
+			protected override object CreatePlatformView() => new();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SearchBarSubclassCanPreserveLegacyBulkMapping(bool replace)
+		{
+			var searchBar = new SearchBar();
+			var replacement = new SearchBar();
+			var mappedViews = new List<IView>();
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["Detach"] = (handler, view) =>
+				{
+					if (!ReferenceEquals(view, searchBar))
+						return;
+
+					if (replace)
+						handler.SetVirtualView(replacement);
+					else
+						handler.DisconnectHandler();
+				},
+				["Notify"] = (_, view) => mappedViews.Add(view),
+			};
+			var handler = new LegacyMappingSearchBarHandler(mapper);
+
+			handler.SetVirtualView(searchBar);
+
+			Assert.Equal(replace ? new IView[] { replacement, searchBar } : [searchBar], mappedViews);
+			Assert.Same(replace ? replacement : null, ((IElementHandler)handler).VirtualView);
+		}
+
+		sealed class LegacyMappingSearchBarHandler(IPropertyMapper mapper) : SearchBarHandler(mapper)
+		{
+			protected override object CreatePlatformView() => new();
+			protected override bool CancelBulkMappingOnAttachmentChange => false;
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void DetachingSearchBarCancelsOnlyItsNestedMapperPasses(bool sameHandler)
+		{
+			var searchBar = new SearchBar();
+			bool nestedRan = false;
+			bool nestedContinued = false;
+			bool outerContinued = false;
+			var nestedMapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["Detach"] = (handler, _) =>
+				{
+					nestedRan = true;
+					handler.DisconnectHandler();
+				},
+				["AfterDetach"] = (_, _) => nestedContinued = true,
+			};
+			var searchHandler = new SearchBarHandlerStub(new PropertyMapper<IView, IViewHandler>());
+			searchHandler.SetVirtualView(searchBar);
+
+			var outerMapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["RunNestedPass"] = (_, _) => nestedMapper.UpdateProperties(searchHandler, searchBar),
+				["AfterNestedPass"] = (_, _) => outerContinued = true,
+			};
+			if (sameHandler)
+				outerMapper.UpdateProperties(searchHandler, searchBar);
+			else
+				new HandlerStub(outerMapper).SetVirtualView(new Button());
+
+			Assert.True(nestedRan);
+			Assert.False(nestedContinued);
+			Assert.Equal(!sameHandler, outerContinued);
+			Assert.Null(((IElementHandler)searchHandler).VirtualView);
+		}
+
 		[Fact]
 		public void MapperRetainsInsertionOrder()
 		{
