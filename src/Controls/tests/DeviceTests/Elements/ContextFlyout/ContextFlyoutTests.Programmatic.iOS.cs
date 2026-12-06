@@ -1692,6 +1692,17 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					FlyoutBase.ShowContextFlyout(label);
 					CatalystLeakDiagnostics.Dump("culprit-after-show");
+#if MACCATALYST
+					// Remove does not close AppKit's menu tracking loop, which retains later tests' pages.
+					if (OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+					{
+						var presenter = Assert.Single(handler.PlatformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+						await AssertEventually(() => presenter.IsNativeMenuPresented);
+						PostEscapeToApplication();
+						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any());
+						CatalystLeakDiagnostics.Dump("culprit-after-escape");
+					}
+#endif
 				}
 				finally
 				{
