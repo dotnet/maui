@@ -258,6 +258,8 @@ namespace Microsoft.Maui.Handlers
 				ReferenceEquals(handler.VirtualView, virtualView) && NavigationVersion == navigationVersion;
 		}
 
+		internal int BeginNavigation() => ++NavigationVersion;
+
 		static void ProcessSourceWhenReady(IWebViewHandler handler, IWebView webView)
 		{
 			//We want to load the source after making sure the mapper for settings was called already
@@ -270,7 +272,7 @@ namespace Microsoft.Maui.Handlers
 			if (webView.Source is not null ? webViewDelegate is not null :
 				platformView is MauiWebView mauiWebView && mauiWebView.NeedsLayoutPage())
 			{
-				++platformHandler.NavigationVersion;
+				platformHandler.BeginNavigation();
 			}
 
 			platformView?.UpdateSource(webView, webViewDelegate);

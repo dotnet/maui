@@ -502,6 +502,35 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID
 		[Fact]
+		public async Task ReentrantRequestDelegateLoadKeepsNewRequest()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new RecordingWebViewHandler())));
+
+			const string oldUrl = "https://example.test/older";
+			const string newUrl = "https://example.test/newer";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<RecordingWebViewHandler>(webView, handler =>
+			{
+				var platformView = Assert.IsType<RecordingMauiWebView>(handler.PlatformView);
+				var requestDelegate = (IWebViewRequestDelegate)platformView;
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url == oldUrl)
+						requestDelegate.LoadUrl(newUrl, new Dictionary<string, string> { [RequestHeaderName] = "new" });
+				};
+
+				requestDelegate.LoadUrl(oldUrl, new Dictionary<string, string> { [RequestHeaderName] = "old" });
+
+				Assert.Equal(newUrl, handler.UrlCanceled);
+				Assert.Equal(newUrl, platformView.RequestedUrl);
+				Assert.Equal("new", platformView.RequestHeaders?[RequestHeaderName]);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task HeaderBearingSourceUsesNativeLoadUrlOverride()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
