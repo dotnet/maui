@@ -1499,15 +1499,25 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var shell = await CreateShellAsync(AddMoreTabs);
 				if (useShellHandler)
-					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync((IShellContext)handler));
 				else
-					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync((IShellContext)handler));
 
-				async Task VerifyAsync()
+				async Task VerifyAsync(IShellContext context)
 				{
 					await OnLoadedAsync(shell.CurrentPage);
-					await shell.GoToAsync($"{tab}/{detail}/{sub}?{detail}.id=old-detail&id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+					var moreSection = Assert.IsAssignableFrom<UINavigationController>(tabBar.ViewControllers[5]);
+					var rootController = moreSection.ViewControllers[0];
+					await shell.GoToAsync(tab, false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => more.TopViewController == rootController && more.GetTransitionCoordinator() is null);
+					var root = shell.CurrentPage;
+					await shell.GoToAsync($"{detail}?id=old-detail", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync($"{sub}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var original = Assert.IsType<MoreTabAppearancePage>(shell.CurrentPage);
+					var originalController = ((IPlatformViewHandler)original.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == originalController && more.GetTransitionCoordinator() is null);
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.CurrentItem;
 					var discarded = Assert.IsType<MoreTabQueryPage>(moreTab.Stack[1]);
@@ -1518,7 +1528,7 @@ namespace Microsoft.Maui.DeviceTests
 					int discardedQueryCount = discarded.QueryCount;
 
 					var appeared = new List<Page>();
-					var selectionIds = new List<string>();
+					var selection = new List<(Page Prefix, string Id)>();
 					MoreTabAppearancePage.Appeared = appeared.Add;
 					tabs.PropertyChanged += OnSelectionChanged;
 					try
@@ -1527,9 +1537,27 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(original, shell.CurrentPage);
 						Assert.Equal(replacement, Routing.GetRoute(shell.CurrentItem.CurrentItem.Stack[1]));
 						Assert.Same(original, Assert.Single(appeared));
-						Assert.Equal("new", Assert.Single(selectionIds));
+						var selected = Assert.Single(selection);
+						Assert.Same(moreTab.Navigation.NavigationStack[1], selected.Prefix);
+						Assert.Equal(replacement, Routing.GetRoute(selected.Prefix));
+						Assert.Equal("new", selected.Id);
 						Assert.Equal(previousQueryCount + 1, original.QueryCount);
 						Assert.Equal(discardedQueryCount, discarded.QueryCount);
+
+						await AssertEventually(() => more.TopViewController == originalController && more.GetTransitionCoordinator() is null);
+						var replacementController = ((IPlatformViewHandler)selected.Prefix.Handler).ViewController;
+						await shell.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(selected.Prefix, shell.CurrentPage);
+						await AssertEventually(() => more.TopViewController == replacementController && more.GetTransitionCoordinator() is null);
+						if (OperatingSystem.IsIOSVersionAtLeast(16))
+							Assert.NotNull(replacementController.NavigationItem.BackAction);
+
+						if (useShellHandler)
+							Assert.IsType<Controls.Handlers.ShellSectionHandler>(moreTab.Handler).SendPop(replacementController);
+						else
+							Assert.IsAssignableFrom<ShellSectionRenderer>(moreSection).SendPop(replacementController);
+
+						await AssertEventually(() => shell.CurrentPage == root && more.TopViewController == rootController);
 					}
 					finally
 					{
@@ -1540,7 +1568,7 @@ namespace Microsoft.Maui.DeviceTests
 					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selectionIds.Add(original.Id);
+							selection.Add((moreTab.Navigation.NavigationStack[1], original.Id));
 					}
 				}
 			}

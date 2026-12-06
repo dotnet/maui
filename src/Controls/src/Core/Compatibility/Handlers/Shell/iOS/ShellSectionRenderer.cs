@@ -1048,21 +1048,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (!ReferenceEquals(navigationController, this))
 			{
 				var viewControllers = PendingMoreViewControllers(navigationController);
-				var index = Array.IndexOf(viewControllers, beforeViewController);
-				if (index < 0)
+				if (viewControllers.Contains(_renderer.ViewController))
 				{
-					throw new InvalidOperationException("The view controller to insert before is not in the More navigation stack.");
-				}
+					var index = Array.IndexOf(viewControllers, beforeViewController);
+					if (index < 0)
+						throw new InvalidOperationException("The view controller to insert before is not in the More navigation stack.");
 
-				var updatedViewControllers = viewControllers.Insert(index, viewController);
-				SetPendingMoreViewControllers(navigationController, updatedViewControllers);
-				navigationController.ViewControllers = updatedViewControllers;
-				if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
-				{
-					SetMoreNavigationBackAction(viewController, tabBarController.MoreNavigationController);
+					var updatedViewControllers = viewControllers.Insert(index, viewController);
+					SetPendingMoreViewControllers(navigationController, updatedViewControllers);
+					navigationController.ViewControllers = updatedViewControllers;
+					SetMoreNavigationBackAction(viewController, navigationController);
+					return;
 				}
-
-				return;
 			}
 
 			var activeViewControllers = ActiveViewControllers();
@@ -1074,6 +1071,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_pendingViewControllers = activeViewControllers.Insert(activeIndex, viewController);
 			ViewControllers = _pendingViewControllers;
+			if (!ReferenceEquals(navigationController, this))
+				SetMoreNavigationBackAction(viewController, navigationController);
 		}
 
 		void SetMoreNavigationBackAction(UIViewController viewController, UINavigationController moreNavigationController)
