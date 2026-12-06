@@ -55,6 +55,56 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task AppleMenuSnapshotsKeepSourceMappingAttributes(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var originalMapper = MenuFlyoutItemHandler.Mapper;
+				var mapper = new PropertyMapper<IMenuFlyoutItem, IMenuFlyoutItemHandler>(originalMapper);
+				mapper.AppendToMapping(nameof(IMenuElement.Source), (handler, _) =>
+					Assert.IsType<UIAction>(handler.PlatformView).Attributes |= UIMenuElementAttributes.Destructive);
+				MenuFlyoutItemHandler.Mapper = mapper;
+				try
+				{
+					var clicks = 0;
+					View button = imageButton ? new ImageButton() : new Button();
+					var item = new MenuFlyoutItem { Text = "Delete", IsEnabled = false };
+					var menu = new MenuFlyout { item };
+					FlyoutBase.SetMenu(button, menu);
+					var first = GetAction();
+					item.Text = "Remove";
+					item.IsEnabled = true;
+					var second = GetAction();
+
+					Assert.Equal("Delete", first.Title);
+					Assert.Equal("Remove", second.Title);
+					Assert.Equal(UIMenuElementAttributes.Destructive | UIMenuElementAttributes.Disabled, first.Attributes);
+					Assert.Equal(UIMenuElementAttributes.Destructive, second.Attributes);
+					Assert.NotEqual(Assert.IsType<UIAction>(item.Handler.PlatformView).Handle, second.Handle);
+
+					using var sender = new UIButton();
+					sender.SendAction(second);
+					Assert.Equal(1, clicks);
+					menu.Remove(item);
+					sender.SendAction(second);
+					Assert.Equal(1, clicks);
+					GC.KeepAlive(item);
+					GC.KeepAlive(menu);
+
+					UIAction GetAction()
+					{
+						var section = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.CreateElements(menu, MauiContext, true, _ => clicks++)));
+						return Assert.IsType<UIAction>(Assert.Single(section.Children));
+					}
+				}
+				finally
+				{
+					MenuFlyoutItemHandler.Mapper = originalMapper;
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task AppleMenuSnapshotIsCollectedAfterTeardown(bool imageButton)
 		{
 			var references = await InvokeOnMainThreadAsync(() => CreateAndDetachAppleMenuSnapshot(imageButton));

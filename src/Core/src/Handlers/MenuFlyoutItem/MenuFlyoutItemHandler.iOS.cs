@@ -84,7 +84,10 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsEnabled(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
 		{
-			handler.PlatformView?.UpdateIsEnabled(view);
+			if (handler.PlatformView is UIAction action)
+				action.Attributes = (action.Attributes & ~UIMenuElementAttributes.Disabled) | view.IsEnabled.ToUIMenuElementAttributes();
+			else
+				handler.PlatformView?.UpdateIsEnabled(view);
 		}
 
 		public override void SetVirtualView(IElement view)

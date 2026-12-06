@@ -28,7 +28,10 @@ namespace Microsoft.Maui.Platform
 {
 	public static partial class ElementExtensions
 	{
-		public static IElementHandler ToHandler(this IElement view, IMauiContext context)
+		public static IElementHandler ToHandler(this IElement view, IMauiContext context) =>
+			view.ToHandler(context, required: true)!;
+
+		internal static IElementHandler? ToHandler(this IElement view, IMauiContext context, bool required)
 		{
 			_ = view ?? throw new ArgumentNullException(nameof(view));
 			_ = context ?? throw new ArgumentNullException(nameof(context));
@@ -49,7 +52,11 @@ namespace Microsoft.Maui.Platform
 			}
 
 			if (handler == null)
-				throw new HandlerNotFoundException(view);
+			{
+				if (required)
+					throw new HandlerNotFoundException(view);
+				return null;
+			}
 
 			handler.SetMauiContext(context);
 

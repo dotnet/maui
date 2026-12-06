@@ -60,6 +60,28 @@ namespace Microsoft.Maui.Handlers
 
 		internal static UIMenuElement[] CreateElements(IList<IMenuElement> items, IMauiContext context, bool isEnabled, Action<IMenuElement> clicked)
 		{
+			var weakItems = new WeakReference<IList<IMenuElement>>(items);
+			return CreateSnapshot(items, context, isEnabled, item =>
+			{
+				if (weakItems.TryGetTarget(out var current) && ContainsEnabledItem(current, item))
+					clicked(item);
+			});
+		}
+
+		static bool ContainsEnabledItem(IList<IMenuElement> items, IMenuElement target)
+		{
+			for (int i = 0; i < items.Count; i++)
+			{
+				var item = items[i];
+				if (item.IsEnabled && (ReferenceEquals(item, target) ||
+					item is IMenuFlyoutSubItem submenu && ContainsEnabledItem(submenu, target)))
+					return true;
+			}
+			return false;
+		}
+
+		static UIMenuElement[] CreateSnapshot(IList<IMenuElement> items, IMauiContext context, bool isEnabled, Action<IMenuElement> clicked)
+		{
 			var elements = new List<UIMenuElement>();
 			var section = new List<UIMenuElement>();
 			foreach (var item in items)
@@ -71,22 +93,14 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				var enabled = isEnabled && item.IsEnabled;
-				var image = item.Source.GetPlatformContextMenuImage(context);
 				if (item is IMenuFlyoutSubItem subItem && enabled)
 				{
-					section.Add(UIMenu.Create(item.Text, image, UIMenuIdentifier.None, 0,
-						CreateElements(subItem, context, enabled, clicked)));
+					section.Add(UIMenu.Create(item.Text, item.Source.GetPlatformContextMenuImage(context), UIMenuIdentifier.None, 0,
+						CreateSnapshot(subItem, context, enabled, clicked)));
 				}
 				else
 				{
-					var weakItem = new WeakReference<IMenuElement>(item);
-					var action = UIAction.Create(item.Text, image, null, _ =>
-					{
-						if (enabled && weakItem.TryGetTarget(out var target) && target.IsEnabled)
-							clicked(target);
-					});
-					action.Attributes = enabled.ToUIMenuElementAttributes();
-					section.Add(action);
+					section.Add(CreateAction(item, context, enabled, clicked));
 				}
 			}
 
@@ -101,6 +115,39 @@ namespace Microsoft.Maui.Handlers
 				elements.Add(UIMenu.Create(string.Empty, null, UIMenuIdentifier.None,
 					UIMenuOptions.DisplayInline, section.ToArray()));
 				section.Clear();
+			}
+
+			static UIAction CreateAction(IMenuElement item, IMauiContext context, bool enabled, Action<IMenuElement> clicked)
+			{
+				UIAction? mapped = null;
+				if (item is IMenuFlyoutItem and not IMenuFlyoutSubItem && item.IsInContextFlyout())
+				{
+					var handler = item.ToHandler(context, required: false);
+					if (handler is MenuFlyoutItemHandler actionHandler)
+					{
+						actionHandler.TryRefreshContextPlatformView();
+						actionHandler.PrepareForProgrammaticPresentation();
+					}
+					mapped = handler?.PlatformView as UIAction;
+				}
+
+				// Keep mapped appearance in the snapshot, but not the handler action or its callback.
+				var weakItem = new WeakReference<IMenuElement>(item);
+				var action = UIAction.Create(mapped?.Title ?? item.Text,
+					mapped is null ? item.Source.GetPlatformContextMenuImage(context) : mapped.Image,
+					mapped?.Identifier, selected =>
+					{
+						if ((selected.Attributes & (UIMenuElementAttributes.Disabled | UIMenuElementAttributes.Hidden)) == 0 &&
+							enabled && weakItem.TryGetTarget(out var target) && target.IsEnabled)
+							clicked(target);
+					});
+				action.Attributes = (mapped?.Attributes ?? 0) | enabled.ToUIMenuElementAttributes();
+				if (mapped is not null)
+				{
+					action.DiscoverabilityTitle = mapped.DiscoverabilityTitle;
+					action.State = mapped.State;
+				}
+				return action;
 			}
 		}
 	}
