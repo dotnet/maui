@@ -660,7 +660,7 @@ static class CSharpExpressionHelpers
 		return true;
 	}
 
-	static string TransformInterpolationHoles(string code, Func<string, string> transformHole)
+	static string TransformInterpolationHoles(string code, Func<string, string>? transformHole, bool normalizeQuotes = false)
 	{
 		var result = new StringBuilder(code.Length);
 		int i = 0;
@@ -671,15 +671,21 @@ static class CSharpExpressionHelpers
 			{
 				if (!isInterpolated)
 				{
-					// Non-interpolated string/char/raw literal: copy verbatim so its contents are never
-					// mistaken for interpolation structure.
+					// Consume the whole literal so its contents are never mistaken for interpolation structure.
 					int literalEnd = SkipQuotedLiteral(code, i);
-					result.Append(code, i, literalEnd - i);
+					if (normalizeQuotes && delimiter == '\'')
+						result.Append(TransformNonInterpolatedQuotes(code.Substring(i, literalEnd - i)));
+					else
+						result.Append(code, i, literalEnd - i);
 					i = literalEnd;
 					continue;
 				}
 
-				result.Append(code, i, prefixLength);
+				bool normalizeDelimiter = normalizeQuotes && delimiter == '\'';
+				if (normalizeDelimiter)
+					result.Append(code, i, prefixLength - 1).Append('"');
+				else
+					result.Append(code, i, prefixLength);
 				i += prefixLength;
 
 				// Walk the interpolated string body until the unescaped closing delimiter.
@@ -689,7 +695,8 @@ static class CSharpExpressionHelpers
 
 					if (!isVerbatim && c == '\\' && i + 1 < code.Length)
 					{
-						result.Append(c);
+						if (!normalizeDelimiter || code[i + 1] != '\'')
+							result.Append(c);
 						result.Append(code[i + 1]);
 						i += 2;
 						continue;
@@ -714,13 +721,15 @@ static class CSharpExpressionHelpers
 
 						if (isVerbatim && i + 1 < code.Length && code[i + 1] == delimiter)
 						{
-							result.Append(c);
-							result.Append(delimiter);
+							if (normalizeDelimiter)
+								result.Append(delimiter);
+							else
+								result.Append(c).Append(delimiter);
 							i += 2;
 							continue;
 						}
 
-						result.Append(c);
+						result.Append(normalizeDelimiter ? '"' : c);
 						i++;
 						break;
 					}
@@ -763,12 +772,28 @@ static class CSharpExpressionHelpers
 						int j = FindHoleEnd(code, holeStart, interpolationBraceCount);
 						string holeContent = code.Substring(holeStart, j - holeStart);
 
-						// Recurse so nested interpolated strings are handled too.
-						holeContent = TransformInterpolationHoles(holeContent, transformHole);
-						holeContent = transformHole(holeContent);
-
 						result.Append('{', interpolationBraceCount);
-						result.Append(holeContent);
+						int clause = normalizeQuotes ? TryFindInterpolationClauseIndex(holeContent) : -1;
+						if (clause >= 0)
+						{
+							result.Append(TransformInterpolationHoles(holeContent.Substring(0, clause), transformHole, normalizeQuotes));
+							// Alignment is C#; format text follows the enclosing string's escaping rules.
+							int format = -1;
+							if (normalizeDelimiter)
+								format = holeContent[clause] == ':' ? clause : TryFindInterpolationClauseIndex(holeContent, formatOnly: true);
+							if (format >= 0)
+							{
+								result.Append(holeContent, clause, format - clause);
+								AppendSingleQuotedInterpolationFormat(result, holeContent, format, isVerbatim);
+							}
+							else
+								result.Append(holeContent, clause, holeContent.Length - clause);
+						}
+						else
+						{
+							holeContent = TransformInterpolationHoles(holeContent, transformHole, normalizeQuotes);
+							result.Append(transformHole is null ? holeContent : transformHole(holeContent));
+						}
 						if (HasConsecutiveChars(code, j, '}', interpolationBraceCount))
 						{
 							result.Append('}', interpolationBraceCount);
@@ -789,6 +814,8 @@ static class CSharpExpressionHelpers
 						continue;
 					}
 
+					if (normalizeDelimiter && c == '"')
+						result.Append(isVerbatim ? '"' : '\\');
 					result.Append(c);
 					i++;
 				}
@@ -801,6 +828,25 @@ static class CSharpExpressionHelpers
 		}
 
 		return result.ToString();
+	}
+
+	static void AppendSingleQuotedInterpolationFormat(StringBuilder result, string hole, int start, bool isVerbatim)
+	{
+		for (int i = start; i < hole.Length; i++)
+		{
+			char c = hole[i];
+			if (!isVerbatim && c == '\\' && i + 1 < hole.Length)
+			{
+				if (hole[i + 1] != '\'')
+					result.Append(c);
+				c = hole[++i];
+			}
+			else if (isVerbatim && c == '\'' && i + 1 < hole.Length && hole[i + 1] == '\'')
+				i++;
+			else if (c == '"')
+				result.Append(isVerbatim ? '"' : '\\');
+			result.Append(c);
+		}
 	}
 
 	/// <summary>
@@ -1018,7 +1064,7 @@ static class CSharpExpressionHelpers
 		return false;
 	}
 
-	static int TryFindInterpolationClauseIndex(string expr)
+	static int TryFindInterpolationClauseIndex(string expr, bool formatOnly = false)
 	{
 		string masked = MaskAliasQualifiers(expr);
 		int maxConsecutiveQuotes = CountMaxConsecutive(masked, '"');
@@ -1037,7 +1083,7 @@ static class CSharpExpressionHelpers
 			&& interpolation.CloseBraceToken.SpanStart == prefix.Length + masked.Length
 			&& !interpolation.ContainsDiagnostics)
 		{
-			if (interpolation.AlignmentClause != null)
+			if (!formatOnly && interpolation.AlignmentClause != null)
 				return interpolation.AlignmentClause.SpanStart - prefix.Length;
 
 			if (interpolation.FormatClause != null)
@@ -1046,7 +1092,7 @@ static class CSharpExpressionHelpers
 			return -1;
 		}
 
-		return FindInterpolationClauseIndexFallback(expr);
+		return FindInterpolationClauseIndexFallback(expr, formatOnly);
 	}
 
 	static string MaskAliasQualifiers(string expr)
@@ -1111,7 +1157,7 @@ static class CSharpExpressionHelpers
 		return max;
 	}
 
-	static int FindInterpolationClauseIndexFallback(string expr)
+	static int FindInterpolationClauseIndexFallback(string expr, bool formatOnly)
 	{
 		int depth = 0;
 		int i = 0;
@@ -1166,7 +1212,7 @@ static class CSharpExpressionHelpers
 					return i;
 				}
 
-				if (c == ',')
+				if (!formatOnly && c == ',')
 					return i;
 			}
 
@@ -1377,12 +1423,7 @@ static class CSharpExpressionHelpers
 			return code;
 
 		if (code.IndexOf('$') >= 0)
-			code = TransformInterpolationHoles(code, static hole =>
-			{
-				var format = TryFindInterpolationClauseIndex(hole);
-				return format < 0 ? TransformNonInterpolatedQuotes(hole)
-					: TransformNonInterpolatedQuotes(hole.Substring(0, format)) + hole.Substring(format);
-			});
+			return TransformInterpolationHoles(code, transformHole: null, normalizeQuotes: true);
 		return TransformNonInterpolatedQuotes(code);
 	}
 

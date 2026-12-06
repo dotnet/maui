@@ -207,12 +207,16 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(expected, Assert.IsType<Entry>(page.Content).Text);
 	}
 
-	[Fact]
-	public void AsyncInterpolationTranslatesOnlyQuotesInExpressionHoles()
+	[Theory]
+	[InlineData("{= $&quot;it's {await Read('prefix, ', ct)}&quot;}", "it's prefix, ready")]
+	[InlineData("{= $'{await Read('prefix, ', ct)}'}", "prefix, ready")]
+	[InlineData("{= $'&quot;{await Read($'prefix {1}, ', ct)}&quot;'}", "\"prefix 1, ready\"")]
+	[InlineData("{= $@'it''s &quot;quoted&quot; {await Read('prefix, ', ct)}'}", "it's \"quoted\" prefix, ready")]
+	public void AsyncInterpolationTranslatesQuotesInLiteralTextAndExpressionHoles(string expression, string expected)
 	{
-		var (page, output, _) = Compile("{= $&quot;it's {await Read('prefix, ', ct)}&quot;}");
+		var (page, output, _) = Compile(expression);
 		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
-		Assert.Equal("it's prefix, ready", Assert.IsType<Entry>(page.Content).Text);
+		Assert.Equal(expected, Assert.IsType<Entry>(page.Content).Text);
 	}
 
 	[Fact]
