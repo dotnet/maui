@@ -607,21 +607,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task WindowsClearButtonsForwardBoundZIndexForOtherPanels()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WindowsClearButtonsForwardBoundPanelPlacement(bool useWrapGrid)
 		{
 			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
 			await AttachAndRun<PickerHandler>(picker, async handler =>
 			{
 				var native = Assert.IsType<MauiPicker>(handler.PlatformView);
 				await AssertEventually(() => native.IsLoaded);
-				native.Template = (UI.Xaml.Controls.ControlTemplate)XamlReader.Load("""
+				var panel = useWrapGrid ? "VariableSizedWrapGrid" : "StackPanel";
+				var spans = useWrapGrid
+					? """VariableSizedWrapGrid.RowSpan="{Binding SelectedIndex}" VariableSizedWrapGrid.ColumnSpan="{Binding SelectedIndex}" """
+					: string.Empty;
+				native.Template = (UI.Xaml.Controls.ControlTemplate)XamlReader.Load($$"""
 					<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 					                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 					                 TargetType="ComboBox">
-					    <StackPanel>
+					    <{{panel}}>
 					        <ContentPresenter x:Name="ContentPresenter"
-					                          Canvas.ZIndex="{Binding SelectedIndex}" />
+					                          Canvas.ZIndex="{Binding SelectedIndex}" {{spans}} />
 					        <Popup x:Name="Popup">
 					            <Border x:Name="PopupBorder">
 					                <ScrollViewer x:Name="ScrollViewer">
@@ -629,30 +635,34 @@ namespace Microsoft.Maui.DeviceTests
 					                </ScrollViewer>
 					            </Border>
 					        </Popup>
-					    </StackPanel>
+					    </{{panel}}>
 					</ControlTemplate>
 					""");
 				var source = new ComboBox { ItemsSource = new[] { "Zero", "One", "Two" }, SelectedIndex = 2 };
 				native.DataContext = source;
 				native.ApplyTemplate();
 				var presenter = native.GetDescendantByName<ContentPresenter>("ContentPresenter");
-				var stack = Assert.IsType<StackPanel>(VisualTreeHelper.GetParent(presenter));
-				await AssertEventually(() => Canvas.GetZIndex(presenter) == 2);
+				var parent = Assert.IsAssignableFrom<Panel>(VisualTreeHelper.GetParent(presenter));
+				await AssertEventually(() => HasPlacement(presenter, 2));
 
 				picker.IsClearButtonVisible = true;
 				var host = Assert.IsType<WGrid>(VisualTreeHelper.GetParent(native.ClearButton));
-				Assert.Same(stack, VisualTreeHelper.GetParent(host));
-				Assert.Equal(2, Canvas.GetZIndex(host));
+				Assert.Same(parent, VisualTreeHelper.GetParent(host));
+				Assert.True(HasPlacement(host, 2));
 
 				source.SelectedIndex = 1;
-				await AssertEventually(() => Canvas.GetZIndex(host) == 1);
+				await AssertEventually(() => HasPlacement(host, 1));
 
 				picker.IsClearButtonVisible = false;
-				Assert.Same(stack, VisualTreeHelper.GetParent(presenter));
+				Assert.Same(parent, VisualTreeHelper.GetParent(presenter));
 				Assert.NotNull(presenter.GetBindingExpression(Canvas.ZIndexProperty));
 				source.SelectedIndex = 2;
-				await AssertEventually(() => Canvas.GetZIndex(presenter) == 2);
-				Assert.Equal(1, Canvas.GetZIndex(host));
+				await AssertEventually(() => HasPlacement(presenter, 2));
+				Assert.True(HasPlacement(host, 1));
+
+				bool HasPlacement(UI.Xaml.FrameworkElement element, int value) =>
+					Canvas.GetZIndex(element) == value && (!useWrapGrid ||
+						(VariableSizedWrapGrid.GetRowSpan(element) == value && VariableSizedWrapGrid.GetColumnSpan(element) == value));
 			});
 		}
 
