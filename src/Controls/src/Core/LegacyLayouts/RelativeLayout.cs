@@ -16,19 +16,19 @@ namespace Microsoft.Maui.Controls.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 		/// <summary>Bindable property for attached property <c>XConstraint</c>.</summary>
-		public static readonly BindableProperty XConstraintProperty = BindableProperty.CreateAttached("XConstraint", typeof(Constraint), typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
+		public static readonly BindableProperty XConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("XConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>YConstraint</c>.</summary>
-		public static readonly BindableProperty YConstraintProperty = BindableProperty.CreateAttached("YConstraint", typeof(Constraint), typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
+		public static readonly BindableProperty YConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("YConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>WidthConstraint</c>.</summary>
-		public static readonly BindableProperty WidthConstraintProperty = BindableProperty.CreateAttached("WidthConstraint", typeof(Constraint), typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
+		public static readonly BindableProperty WidthConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("WidthConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>HeightConstraint</c>.</summary>
-		public static readonly BindableProperty HeightConstraintProperty = BindableProperty.CreateAttached("HeightConstraint", typeof(Constraint), typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
+		public static readonly BindableProperty HeightConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("HeightConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>BoundsConstraint</c>.</summary>
-		public static readonly BindableProperty BoundsConstraintProperty = BindableProperty.CreateAttached("BoundsConstraint", typeof(BoundsConstraint), typeof(RelativeLayout), null);
+		public static readonly BindableProperty BoundsConstraintProperty = BindableProperty<BoundsConstraint>.CreateCompatible("BoundsConstraint", typeof(RelativeLayout), null);
 
 		readonly RelativeElementCollection _children;
 
@@ -120,52 +120,52 @@ namespace Microsoft.Maui.Controls.Compatibility
 
 		public static BoundsConstraint GetBoundsConstraint(BindableObject bindable)
 		{
-			return (BoundsConstraint)bindable.GetValue(BoundsConstraintProperty);
+			return bindable.GetValue((BindableProperty<BoundsConstraint>)BoundsConstraintProperty);
 		}
 
 		public static Constraint GetHeightConstraint(BindableObject bindable)
 		{
-			return (Constraint)bindable.GetValue(HeightConstraintProperty);
+			return bindable.GetValue((BindableProperty<Constraint>)HeightConstraintProperty);
 		}
 
 		public static Constraint GetWidthConstraint(BindableObject bindable)
 		{
-			return (Constraint)bindable.GetValue(WidthConstraintProperty);
+			return bindable.GetValue((BindableProperty<Constraint>)WidthConstraintProperty);
 		}
 
 		public static Constraint GetXConstraint(BindableObject bindable)
 		{
-			return (Constraint)bindable.GetValue(XConstraintProperty);
+			return bindable.GetValue((BindableProperty<Constraint>)XConstraintProperty);
 		}
 
 		public static Constraint GetYConstraint(BindableObject bindable)
 		{
-			return (Constraint)bindable.GetValue(YConstraintProperty);
+			return bindable.GetValue((BindableProperty<Constraint>)YConstraintProperty);
 		}
 
 		public static void SetBoundsConstraint(BindableObject bindable, BoundsConstraint value)
 		{
-			bindable.SetValue(BoundsConstraintProperty, value);
+			bindable.SetValue((BindableProperty<BoundsConstraint>)BoundsConstraintProperty, value);
 		}
 
 		public static void SetHeightConstraint(BindableObject bindable, Constraint value)
 		{
-			bindable.SetValue(HeightConstraintProperty, value);
+			bindable.SetValue((BindableProperty<Compatibility.Constraint>)HeightConstraintProperty, value);
 		}
 
 		public static void SetWidthConstraint(BindableObject bindable, Constraint value)
 		{
-			bindable.SetValue(WidthConstraintProperty, value);
+			bindable.SetValue((BindableProperty<Compatibility.Constraint>)WidthConstraintProperty, value);
 		}
 
 		public static void SetXConstraint(BindableObject bindable, Constraint value)
 		{
-			bindable.SetValue(XConstraintProperty, value);
+			bindable.SetValue((BindableProperty<Compatibility.Constraint>)XConstraintProperty, value);
 		}
 
 		public static void SetYConstraint(BindableObject bindable, Constraint value)
 		{
-			bindable.SetValue(YConstraintProperty, value);
+			bindable.SetValue((BindableProperty<Compatibility.Constraint>)YConstraintProperty, value);
 		}
 
 #pragma warning disable CS0672 // Member overrides obsolete member

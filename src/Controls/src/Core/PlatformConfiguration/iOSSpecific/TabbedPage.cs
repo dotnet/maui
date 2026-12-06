@@ -8,20 +8,20 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	{
 		/// <summary>Bindable property for <see cref="TranslucencyMode"/>.</summary>
 		public static readonly BindableProperty TranslucencyModeProperty =
-			BindableProperty.Create("TranslucencyMode",
-				typeof(TranslucencyMode), typeof(TabbedPage), TranslucencyMode.Default);
+			BindableProperty<TranslucencyMode>.CreateCompatible("TranslucencyMode",
+				typeof(TabbedPage), TranslucencyMode.Default);
 
 		/// <summary>Gets the tab bar translucency mode on iOS.</summary>
 		/// <param name="element">The element to get the value from.</param>
 		/// <returns>The translucency mode.</returns>
 		public static TranslucencyMode GetTranslucencyMode(BindableObject element)
-			=> (TranslucencyMode)element.GetValue(TranslucencyModeProperty);
+			=> element.GetValue((BindableProperty<TranslucencyMode>)TranslucencyModeProperty);
 
 		/// <summary>Sets the tab bar translucency mode on iOS.</summary>
 		/// <param name="element">The element to set the value on.</param>
 		/// <param name="value">The translucency mode to apply.</param>
 		public static void SetTranslucencyMode(BindableObject element, TranslucencyMode value)
-			=> element.SetValue(TranslucencyModeProperty, value);
+			=> element.SetValue((BindableProperty<TranslucencyMode>)TranslucencyModeProperty, value);
 
 		/// <summary>Gets the tab bar translucency mode on iOS.</summary>
 		/// <param name="config">The platform configuration.</param>

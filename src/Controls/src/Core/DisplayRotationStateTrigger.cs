@@ -106,18 +106,18 @@ public sealed class DisplayRotationStateTrigger : StateTriggerBase
 	/// </remarks>
 	public DisplayRotation Rotation
 	{
-		get => (DisplayRotation)GetValue(RotationProperty);
-		set => SetValue(RotationProperty, value);
+		get => GetValue((BindableProperty<DisplayRotation>)RotationProperty);
+		set => SetValue((BindableProperty<DisplayRotation>)RotationProperty, value);
 	}
 
 	/// <summary>
 	/// Identifies the <see cref="Rotation"/> bindable property.
 	/// </summary>
 	public static readonly BindableProperty RotationProperty =
-		BindableProperty.Create(nameof(Rotation), typeof(DisplayRotation), typeof(DisplayRotationStateTrigger), DisplayRotation.Unknown,
+		BindableProperty<DisplayRotation>.CreateCompatible(nameof(Rotation), typeof(DisplayRotationStateTrigger), DisplayRotation.Unknown,
 			propertyChanged: OnRotationChanged);
 
-	static void OnRotationChanged(BindableObject bindable, object oldvalue, object newvalue)
+	static void OnRotationChanged(BindableObject bindable, DisplayRotation oldvalue, DisplayRotation newvalue)
 	{
 		((DisplayRotationStateTrigger)bindable).UpdateState();
 	}

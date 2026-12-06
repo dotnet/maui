@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public TypedBindingUnitTests()
 		{
 			_enableDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			ApplicationExtensions.CreateAndSetMockApplication();
 		}
 
@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			if (disposing)
 			{
-				RuntimeFeature.EnableMauiDiagnostics = _enableDiagnosticsInitialState;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", _enableDiagnosticsInitialState);
 				Application.ClearCurrent();
 			}
 

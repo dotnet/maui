@@ -111,8 +111,8 @@ publishes the checks and comments on the PR.
 
 ## Device tests (`/review run-device-tests`)
 
-You decide which .NET MAUI device tests (the `maui-pr-devicetests` pipeline, run on
-Helix devices and simulators) must run for this PR. The whole suite takes hours.
+You decide which .NET MAUI device tests (the `maui-pr-devicetests` pipeline, run directly
+with `dotnet test` on devices and simulators) must run for this PR. The whole suite takes hours.
 
 `inventory.categories` lists the selectable units:
 

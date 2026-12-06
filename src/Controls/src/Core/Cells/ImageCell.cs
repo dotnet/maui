@@ -11,9 +11,9 @@ namespace Microsoft.Maui.Controls
 	public class ImageCell : TextCell
 	{
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
-		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(ImageCell), null,
-			propertyChanging: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanging((ImageSource)oldvalue, (ImageSource)newvalue),
-			propertyChanged: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanged((ImageSource)oldvalue, (ImageSource)newvalue));
+		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ImageSource), typeof(ImageCell), null,
+			propertyChanging: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanging(oldvalue, newvalue),
+			propertyChanged: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanged(oldvalue, newvalue));
 
 		/// <summary>Initializes a new instance of the ImageCell class.</summary>
 		public ImageCell()
@@ -30,8 +30,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource ImageSource
 		{
-			get { return (ImageSource)GetValue(ImageSourceProperty); }
-			set { SetValue(ImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)ImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)ImageSourceProperty, value); }
 		}
 
 		protected override void OnBindingContextChanged()

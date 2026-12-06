@@ -376,6 +376,7 @@ Microsoft.Maui.Controls.Label.IsTextSelectable.set -> void
 ~Microsoft.Maui.Controls.Style.LazyInitialization.set -> void
 ~Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.TypedBinding(System.Func<TSource, (TProperty value, bool success)> getter, System.Action<TSource, TProperty> setter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource> subscriber) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners
+static Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(Microsoft.Maui.Controls.BindableProperty! property) -> bool
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.Listen<T>(T part, string! propertyName) -> void
 Microsoft.Maui.Controls.Internals.TypedBindingListeners.TypedBindingListeners() -> void
 Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>
@@ -418,6 +419,60 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
+~Microsoft.Maui.Controls.Style.Style(string assemblyQualifiedTargetTypeName) -> void
+Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
+~static readonly Microsoft.Maui.Controls.Picker.PresentationModeProperty -> Microsoft.Maui.Controls.BindableProperty
+static Microsoft.Maui.Controls.BindableObjectExtensions.SetBinding<TSource, TProperty>(this Microsoft.Maui.Controls.BindableObject! self, Microsoft.Maui.Controls.BindableProperty! targetProperty, System.Func<TSource, TProperty>! getter, System.Action<TSource, TProperty>! setter, Microsoft.Maui.Controls.BindingMode mode = Microsoft.Maui.Controls.BindingMode.Default, Microsoft.Maui.Controls.IValueConverter? converter = null, object? converterParameter = null, string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null) -> void
+static Microsoft.Maui.Controls.BindingBase.Create<TSource, TProperty>(System.Func<TSource, TProperty>! getter, System.Action<TSource, TProperty>! setter, Microsoft.Maui.Controls.BindingMode mode = Microsoft.Maui.Controls.BindingMode.Default, Microsoft.Maui.Controls.IValueConverter? converter = null, object? converterParameter = null, string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null) -> Microsoft.Maui.Controls.BindingBase!
+~Microsoft.Maui.Controls.ControlTemplate.TargetType.get -> System.Type
+~Microsoft.Maui.Controls.ControlTemplate.TargetType.set -> void
+Microsoft.Maui.Controls.Button.HorizontalTextAlignment.get -> Microsoft.Maui.TextAlignment
+Microsoft.Maui.Controls.Button.HorizontalTextAlignment.set -> void
+Microsoft.Maui.Controls.Button.VerticalTextAlignment.get -> Microsoft.Maui.TextAlignment
+Microsoft.Maui.Controls.Button.VerticalTextAlignment.set -> void
+~static Microsoft.Maui.Controls.Button.MapHorizontalTextAlignment(Microsoft.Maui.Handlers.ButtonHandler handler, Microsoft.Maui.Controls.Button button) -> void
+~static Microsoft.Maui.Controls.Button.MapVerticalTextAlignment(Microsoft.Maui.Handlers.ButtonHandler handler, Microsoft.Maui.Controls.Button button) -> void
+~static readonly Microsoft.Maui.Controls.Button.HorizontalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.Button.VerticalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
+static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Controls.VisualElement! target) -> void
+~Microsoft.Maui.Controls.Span.StyleClass.get -> System.Collections.Generic.IList<string>
+~Microsoft.Maui.Controls.Span.StyleClass.set -> void
+~Microsoft.Maui.Controls.Span.class.get -> System.Collections.Generic.IList<string>
+~Microsoft.Maui.Controls.Span.class.set -> void
+override Microsoft.Maui.Controls.Border.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint
+~override Microsoft.Maui.Controls.StructuredItemsView.ComputeConstraintForView(Microsoft.Maui.Controls.View view) -> Microsoft.Maui.Controls.LayoutConstraint
+~Microsoft.Maui.Controls.Internals.PromptArguments.InitialSelection.get -> Microsoft.Maui.Controls.PromptTextSelection
+~Microsoft.Maui.Controls.Internals.PromptArguments.PromptArguments(string title, string message, string accept, string cancel, string placeholder, int maxLength, Microsoft.Maui.Keyboard keyboard, string initialValue, Microsoft.Maui.Controls.PromptTextSelection initialSelection) -> void
+~Microsoft.Maui.Controls.Page.DisplayPromptAsync(string title, string message, string accept, string cancel, string placeholder, int maxLength, Microsoft.Maui.Keyboard keyboard, string initialValue, Microsoft.Maui.Controls.PromptTextSelection initialSelection) -> System.Threading.Tasks.Task<string>
+~Microsoft.Maui.Controls.Page.DisplayPromptAsync(string title, string message, string accept, string cancel, string placeholder, int maxLength, Microsoft.Maui.Keyboard keyboard, string initialValue, Microsoft.Maui.Controls.PromptTextSelectionPreset initialSelection) -> System.Threading.Tasks.Task<string>
+~Microsoft.Maui.Controls.Platform.PromptDialog.InitialSelection.get -> Microsoft.Maui.Controls.PromptTextSelection
+~Microsoft.Maui.Controls.Platform.PromptDialog.InitialSelection.set -> void
+Microsoft.Maui.Controls.PromptTextSelection
+Microsoft.Maui.Controls.PromptTextSelection.Equals(Microsoft.Maui.Controls.PromptTextSelection? other) -> bool
+Microsoft.Maui.Controls.PromptTextSelection.IsAll.get -> bool
+Microsoft.Maui.Controls.PromptTextSelection.IsNone.get -> bool
+Microsoft.Maui.Controls.PromptTextSelection.Length.get -> int
+Microsoft.Maui.Controls.PromptTextSelection.PromptTextSelection(int start, int length) -> void
+Microsoft.Maui.Controls.PromptTextSelection.Start.get -> int
+Microsoft.Maui.Controls.PromptTextSelectionPreset
+Microsoft.Maui.Controls.PromptTextSelectionPreset.All = 0 -> Microsoft.Maui.Controls.PromptTextSelectionPreset
+Microsoft.Maui.Controls.PromptTextSelectionPreset.None = 1 -> Microsoft.Maui.Controls.PromptTextSelectionPreset
+override Microsoft.Maui.Controls.PromptTextSelection.Equals(object? obj) -> bool
+override Microsoft.Maui.Controls.PromptTextSelection.GetHashCode() -> int
+static Microsoft.Maui.Controls.PromptTextSelection.All.get -> Microsoft.Maui.Controls.PromptTextSelectionPreset
+static Microsoft.Maui.Controls.PromptTextSelection.FromPreset(Microsoft.Maui.Controls.PromptTextSelectionPreset initialSelection) -> Microsoft.Maui.Controls.PromptTextSelection!
+static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Controls.PromptTextSelectionPreset
+*REMOVED*Microsoft.Maui.Controls.Border.~Border() -> void
+*REMOVED*Microsoft.Maui.Controls.BoxView.~BoxView() -> void
+*REMOVED*Microsoft.Maui.Controls.GradientBrush.~GradientBrush() -> void
+*REMOVED*Microsoft.Maui.Controls.IndicatorView.~IndicatorView() -> void
+*REMOVED*Microsoft.Maui.Controls.Label.~Label() -> void
+*REMOVED*Microsoft.Maui.Controls.Picker.~Picker() -> void
+*REMOVED*Microsoft.Maui.Controls.Shapes.Shape.~Shape() -> void
+*REMOVED*Microsoft.Maui.Controls.ShellContent.~ShellContent() -> void
+*REMOVED*Microsoft.Maui.Controls.SwipeView.~SwipeView() -> void
+*REMOVED*Microsoft.Maui.Controls.VisualElement.~VisualElement() -> void
 Microsoft.Maui.Controls.TabBarDisplayMode
 Microsoft.Maui.Controls.TabBarDisplayMode.Automatic = 1 -> Microsoft.Maui.Controls.TabBarDisplayMode
 Microsoft.Maui.Controls.TabBarDisplayMode.Default = 0 -> Microsoft.Maui.Controls.TabBarDisplayMode

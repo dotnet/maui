@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <OutputType>Exe</OutputType>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
@@ -8,12 +9,11 @@
     <AssemblyName>Microsoft.Maui.Controls.Xaml.UnitTests</AssemblyName>
     <WarningLevel>4</WarningLevel>
     <NoWarn>$(NoWarn);0672;0219;0414;CS0436;CS0618;CA2252;MAUIANIM0001</NoWarn>
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);MAUIG2045;MAUID1000;MAUIX2005;MAUIX2017;MAUIX2025</WarningsNotAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);MAUID1000;MAUIX2017</WarningsNotAsErrors>
     <IsPackable>false</IsPackable>
     <!-- Exercise trimmable (lazy) styles for SourceGen; they are otherwise only on by default with PublishAot. -->
     <MauiXamlTrimmableStyles>true</MauiXamlTrimmableStyles>
     <DisableMSBuildAssemblyCopyCheck>true</DisableMSBuildAssemblyCopyCheck>
-    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
     <EnablePreviewFeatures>true</EnablePreviewFeatures>
     <DefineConstants>$(DefineConstants)</DefineConstants>
     <ReportAnalyzer>true</ReportAnalyzer>
@@ -34,9 +34,9 @@
     <PackageReference Include="NSubstitute" Version="$(NSubstitutePackageVersion)" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="$(XunitPackageVersion)" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.1.0" />
-    <!-- C# 14 extension-block source symbols require Roslyn 5; the generator itself still targets 4.12. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all" Publish="true" />
-    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" PrivateAssets="all" Publish="true" />
+    <!-- Must be at least the Roslyn version the in-process XAML source generator is built against. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0-1.26523.103" PrivateAssets="all" Publish="true" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="5.13.0-1.26511.1" PrivateAssets="all" Publish="true" />
   </ItemGroup>
 
   <ItemGroup>
@@ -77,7 +77,17 @@
     <MauiXaml Update="Issues\Issue1438.xaml" NoWarn="0612;0618" />
     <MauiXaml Update="Issues\Issue2578.xaml" NoWarn="0612;0618" />
     <MauiXaml Update="Issues\Issue2659.xaml" NoWarn="0612;0618" />
+    <!-- These fixtures intentionally contain invalid bindings to verify fallback behavior. -->
+    <MauiXaml Update="BindingsCompiler.xaml" NoWarn="MAUIG2045" />
+    <MauiXaml Update="Issues\Gh2517.xaml" NoWarn="MAUIG2045" />
+    <MauiXaml Update="Issues\Maui20768.xaml" NoWarn="MAUIG2045" />
+    <!-- This fixture verifies obsolete named sizes still inflate correctly. -->
+    <MauiXaml Update="Issues\Maui33623.xaml" NoWarn="MAUIX2025" />
+    <!-- This fixture exercises best-effort XAML support for required members. -->
+    <MauiXaml Update="Required.xaml" NoWarn="MAUIX2005" />
     <MauiXaml Update="XmlnsCollision.rt.xaml" NoWarn="2020" />
+    <!-- Intentionally binds TwoWay to a read-only property to test runtime binding diagnostics -->
+    <MauiXaml Update="BindingDiagnosticsInvalidTwoWayBinding.xaml" NoWarn="MAUIG2046" />
     
     <!-- Suppress MAUIX2017 (property set multiple times) for test files that intentionally test this scenario -->
     <MauiXaml Update="Issues\Bz40906.xaml" NoWarn="67;2017" />

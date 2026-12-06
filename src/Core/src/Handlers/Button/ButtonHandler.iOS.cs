@@ -24,6 +24,18 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		readonly ButtonEventProxy _proxy = new ButtonEventProxy();
+		UIControlContentHorizontalAlignment _defaultHorizontalAlignment;
+		UIControlContentVerticalAlignment _defaultVerticalAlignment;
+		UITextAlignment _defaultTitleAlignment;
+		bool _horizontalTextAlignmentSet;
+		bool _verticalTextAlignmentSet;
+		(NSDirectionalRectEdge Placement, nfloat Spacing)? _defaultConfiguredImageLayout;
+		(nfloat Leading, nfloat Trailing)? _defaultConfiguredHorizontalInsets;
+		(nfloat Top, nfloat Bottom)? _defaultConfiguredVerticalInsets;
+		(UIEdgeInsets Image, UIEdgeInsets Title, UIEdgeInsets AppliedImage, UIEdgeInsets AppliedTitle)? _legacyAlignmentInsets;
+
+		internal bool OwnsHorizontalTextAlignment => _horizontalTextAlignmentSet;
+		internal bool OwnsVerticalTextAlignment => _verticalTextAlignmentSet;
 
 		protected override void SetupContainer()
 		{
@@ -36,6 +48,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(UIButton platformView)
 		{
+			_horizontalTextAlignmentSet = _verticalTextAlignmentSet = false;
 			_proxy.Connect(VirtualView, platformView);
 
 			base.ConnectHandler(platformView);
@@ -44,8 +57,170 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(UIButton platformView)
 		{
 			_proxy.Disconnect(platformView);
+			RestoreLegacyAlignmentInsets(platformView);
+			UpdateHorizontalTextAlignment(platformView, null);
+			UpdateVerticalTextAlignment(platformView, null);
+			UpdateConfiguredImageLayout(platformView, null);
+			UpdateConfiguredContentInsets(platformView, null);
 
 			base.DisconnectHandler(platformView);
+		}
+
+		internal void RecordLegacyAlignmentInsets(UIEdgeInsets image, UIEdgeInsets title,
+			UIEdgeInsets appliedImage, UIEdgeInsets appliedTitle) =>
+			_legacyAlignmentInsets = (image, title, appliedImage, appliedTitle);
+
+		internal void ForgetLegacyAlignmentInsets() => _legacyAlignmentInsets = null;
+
+		internal void RestoreLegacyAlignmentInsets(UIButton platformView)
+		{
+			if (_legacyAlignmentInsets is not { } insets)
+				return;
+
+			_legacyAlignmentInsets = null;
+#pragma warning disable CA1416, CA1422
+			if (platformView.ImageEdgeInsets == insets.AppliedImage)
+				platformView.ImageEdgeInsets = insets.Image;
+			if (platformView.TitleEdgeInsets == insets.AppliedTitle)
+				platformView.TitleEdgeInsets = insets.Title;
+#pragma warning restore CA1416, CA1422
+		}
+
+		internal void UpdateConfiguredImageLayout(UIButton platformView,
+			(NSDirectionalRectEdge Placement, nfloat Spacing)? imageLayout)
+		{
+			if (platformView.Configuration is not { } config)
+			{
+				_defaultConfiguredImageLayout = null;
+				return;
+			}
+
+			if (imageLayout.HasValue)
+			{
+				_defaultConfiguredImageLayout ??= (config.ImagePlacement, config.ImagePadding);
+			}
+			if ((imageLayout ?? _defaultConfiguredImageLayout) is { } layout &&
+				(config.ImagePlacement != layout.Placement || config.ImagePadding != layout.Spacing))
+			{
+				config.ImagePlacement = layout.Placement;
+				config.ImagePadding = layout.Spacing;
+				platformView.Configuration = config;
+			}
+			if (!imageLayout.HasValue)
+			{
+				_defaultConfiguredImageLayout = null;
+			}
+		}
+
+		internal bool HasConfiguredContentInsetsOverride =>
+			_defaultConfiguredHorizontalInsets.HasValue || _defaultConfiguredVerticalInsets.HasValue;
+
+		internal void UpdateConfiguredContentInsets(UIButton platformView,
+			(NSDirectionalEdgeInsets Insets, bool Horizontal, bool Vertical)? requested)
+		{
+			if (platformView.Configuration is not { } config)
+			{
+				_defaultConfiguredHorizontalInsets = null;
+				_defaultConfiguredVerticalInsets = null;
+				return;
+			}
+
+			var current = config.ContentInsets;
+			var horizontal = (current.Leading, current.Trailing);
+			var vertical = (current.Top, current.Bottom);
+			if (requested is { Horizontal: true } h)
+			{
+				_defaultConfiguredHorizontalInsets ??= horizontal;
+				horizontal = (h.Insets.Leading, h.Insets.Trailing);
+			}
+			else if (_defaultConfiguredHorizontalInsets is { } originalHorizontal)
+			{
+				horizontal = originalHorizontal;
+				_defaultConfiguredHorizontalInsets = null;
+			}
+
+			if (requested is { Vertical: true } v)
+			{
+				_defaultConfiguredVerticalInsets ??= vertical;
+				vertical = (v.Insets.Top, v.Insets.Bottom);
+			}
+			else if (_defaultConfiguredVerticalInsets is { } originalVertical)
+			{
+				vertical = originalVertical;
+				_defaultConfiguredVerticalInsets = null;
+			}
+
+			var contentInsets = new NSDirectionalEdgeInsets(vertical.Top, horizontal.Leading, vertical.Bottom, horizontal.Trailing);
+			if (!current.Equals(contentInsets))
+			{
+				config.ContentInsets = contentInsets;
+				platformView.Configuration = config;
+			}
+		}
+
+		internal void UpdateHorizontalTextAlignment(TextAlignment? horizontal)
+		{
+			if (PlatformView is { } platformView)
+			{
+				UpdateHorizontalTextAlignment(platformView, horizontal);
+			}
+		}
+
+		void UpdateHorizontalTextAlignment(UIButton platformView, TextAlignment? horizontal)
+		{
+			if (horizontal.HasValue && !_horizontalTextAlignmentSet)
+			{
+				_defaultHorizontalAlignment = platformView.HorizontalAlignment;
+				_defaultTitleAlignment = platformView.TitleLabel.TextAlignment;
+			}
+
+			var horizontalAlignment = horizontal.HasValue
+				? horizontal.Value switch
+				{
+					TextAlignment.Justify => UIControlContentHorizontalAlignment.Fill,
+					TextAlignment.Start => UIControlContentHorizontalAlignment.Leading,
+					TextAlignment.End => UIControlContentHorizontalAlignment.Trailing,
+					_ => UIControlContentHorizontalAlignment.Center
+				}
+				: _horizontalTextAlignmentSet ? _defaultHorizontalAlignment : platformView.HorizontalAlignment;
+			var titleAlignment = horizontal.HasValue
+				? horizontal.Value.ToPlatformHorizontal(platformView.EffectiveUserInterfaceLayoutDirection)
+				: _horizontalTextAlignmentSet ? _defaultTitleAlignment : platformView.TitleLabel.TextAlignment;
+			_horizontalTextAlignmentSet = horizontal.HasValue;
+
+			if (platformView.HorizontalAlignment != horizontalAlignment || platformView.TitleLabel.TextAlignment != titleAlignment)
+			{
+				platformView.HorizontalAlignment = horizontalAlignment;
+				platformView.TitleLabel.TextAlignment = titleAlignment;
+				platformView.SetNeedsLayout();
+			}
+		}
+
+		internal void UpdateVerticalTextAlignment(TextAlignment? vertical)
+		{
+			if (PlatformView is { } platformView)
+			{
+				UpdateVerticalTextAlignment(platformView, vertical);
+			}
+		}
+
+		void UpdateVerticalTextAlignment(UIButton platformView, TextAlignment? vertical)
+		{
+			if (vertical.HasValue && !_verticalTextAlignmentSet)
+			{
+				_defaultVerticalAlignment = platformView.VerticalAlignment;
+			}
+
+			var verticalAlignment = vertical.HasValue
+				? vertical.Value.ToPlatformVertical()
+				: _verticalTextAlignmentSet ? _defaultVerticalAlignment : platformView.VerticalAlignment;
+			_verticalTextAlignmentSet = vertical.HasValue;
+
+			if (platformView.VerticalAlignment != verticalAlignment)
+			{
+				platformView.VerticalAlignment = verticalAlignment;
+				platformView.SetNeedsLayout();
+			}
 		}
 
 #if MACCATALYST
@@ -62,14 +237,21 @@ namespace Microsoft.Maui.Handlers
 						Color backgroundColor = solidPaint.Color;
 
 						if (backgroundColor == null)
+						{
 							config.BaseBackgroundColor = ColorExtensions.BackgroundColor;
+						}
 						else
+						{
 							config.BaseBackgroundColor = backgroundColor.ToPlatform();
+						}
 
 					}
 				}
+
 				if (handler.PlatformView != null)
+				{
 					handler.PlatformView.Configuration = config;
+				}
 			}
 			else
 			{
@@ -113,9 +295,14 @@ namespace Microsoft.Maui.Handlers
 			{
 				var config = handler.PlatformView?.Configuration ?? UIButtonConfiguration.BorderedButtonConfiguration;
 				if (button?.TextColor != null && handler.PlatformView != null)
+				{
 					config.BaseForegroundColor = button?.TextColor.ToPlatform();
+				}
+
 				if (handler.PlatformView != null)
+				{
 					handler.PlatformView.Configuration = config;
+				}
 			}
 			else
 			{
@@ -216,8 +403,14 @@ namespace Microsoft.Maui.Handlers
 		{
 			public override void SetImageSource(UIImage? platformImage)
 			{
-				if (Handler?.PlatformView is not UIButton button)
+				if (Handler is not ButtonHandler handler)
 					return;
+
+				IElementHandler connection = handler;
+				if (connection.PlatformView is not UIButton button || connection.VirtualView is not IButton view)
+				{
+					return;
+				}
 
 				platformImage = platformImage?.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
 
@@ -227,6 +420,15 @@ namespace Microsoft.Maui.Handlers
 				// Instead, the image is set internally and only applied to ImageView when the button is rendered.
 				// To ensure SizeThatFits is correct, and avoid race conditions, we have to force a layout.
 				button.LayoutIfNeeded();
+				// Layout and app mappers can disconnect the handler or rebind it to a new button.
+				if (ReferenceEquals(connection.VirtualView, view) && ReferenceEquals(connection.PlatformView, button))
+				{
+					if (handler.OwnsHorizontalTextAlignment || view is IButtonTextAlignment { HasHorizontalTextAlignment: true })
+						handler.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
+					if (ReferenceEquals(connection.VirtualView, view) && ReferenceEquals(connection.PlatformView, button) &&
+						(handler.OwnsVerticalTextAlignment || view is IButtonTextAlignment { HasVerticalTextAlignment: true }))
+						handler.UpdateValue(nameof(ITextAlignment.VerticalTextAlignment));
+				}
 			}
 		}
 	}

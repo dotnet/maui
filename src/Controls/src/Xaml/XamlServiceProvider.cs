@@ -164,7 +164,7 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		readonly INameScope[] scopes;
 
 		[Obsolete("Use the other ctor")]
-		//used by XamlC
+		// Retained for compatibility with existing compiled XAML.
 		public SimpleValueTargetProvider(object[] objectAndParents, object targetProperty, INameScope scope)
 			: this(objectAndParents, targetProperty, [scope], false)
 		{
@@ -374,8 +374,10 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 
 			static bool DoesNotInheritDataType(ElementNode node, HydrationContext context)
 			{
-				if (node.TryGetPropertyName(node.Parent, out XmlName name)
-					&& node.Parent is ElementNode parent
+				// Collection items (e.g. Behaviors) are wrapped in a ListNode owned by the property.
+				INode propertyValue = node.Parent is ListNode listNode ? listNode : node;
+				if (propertyValue.TryGetPropertyName(propertyValue.Parent, out XmlName name)
+					&& propertyValue.Parent is ElementNode parent
 					&& XamlParser.GetElementType(parent.XmlType,
 												 ((IXmlLineInfo)node).Clone(),
 												 context.RootElement.GetType().Assembly, true, out var xpe) is Type parentType
@@ -386,6 +388,10 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 				}
 				return false;
 			}
+
+			static bool IsDataTemplate(ElementNode node)
+				=> node.XmlType.Name == nameof(DataTemplate)
+					&& (node.XmlType.NamespaceUri == XamlParser.MauiUri || node.XmlType.NamespaceUri == XamlParser.MauiGlobalUri);
 
 			INode dataTypeNode = null;
 			ElementNode n = node as ElementNode;
@@ -413,6 +419,12 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 					break;
 				}
 				if (DoesNotInheritDataType(n, context))
+				{
+					break;
+				}
+				// A DataTemplate without x:DataType starts a new binding-context scope (the item).
+				// The outer x:DataType does not describe it; SourceGen infers it from ItemsSource instead.
+				if (n != firstNode && IsDataTemplate(n))
 				{
 					break;
 				}

@@ -20,18 +20,18 @@ namespace Microsoft.Maui.Controls
 		internal const string MaxResponseContentBufferSizeAppContextKey = UriImageLoader.MaxDownloadSizeAppContextKey;
 
 		/// <summary>Bindable property for <see cref="Uri"/>.</summary>
-		public static readonly BindableProperty UriProperty = BindableProperty.Create(
-			nameof(Uri), typeof(Uri), typeof(UriImageSource), default(Uri),
+		public static readonly BindableProperty UriProperty = BindableProperty<Uri>.CreateCompatible(
+			nameof(Uri), typeof(UriImageSource), default(Uri),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UriImageSource)bindable).OnUriChanged(),
-			validateValue: (bindable, value) => value == null || ((Uri)value).IsAbsoluteUri);
+			validateValue: (bindable, value) => value == null || value.IsAbsoluteUri);
 
 		/// <summary>Bindable property for <see cref="CacheValidity"/>.</summary>
-		public static readonly BindableProperty CacheValidityProperty = BindableProperty.Create(
-			nameof(CacheValidity), typeof(TimeSpan), typeof(UriImageSource), TimeSpan.FromDays(1));
+		public static readonly BindableProperty CacheValidityProperty = BindableProperty<TimeSpan>.CreateCompatible(
+			nameof(CacheValidity), typeof(UriImageSource), TimeSpan.FromDays(1));
 
 		/// <summary>Bindable property for <see cref="CachingEnabled"/>.</summary>
-		public static readonly BindableProperty CachingEnabledProperty = BindableProperty.Create(
-			nameof(CachingEnabled), typeof(bool), typeof(UriImageSource), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty CachingEnabledProperty = BindableProperty<bool>.CreateCompatible(
+			nameof(CachingEnabled), typeof(UriImageSource), true);
 
 		/// <summary>Gets a value indicating whether this image source is empty.</summary>
 		public override bool IsEmpty => Uri == null;
@@ -39,23 +39,23 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets how long the cached image remains valid. This is a bindable property.</summary>
 		public TimeSpan CacheValidity
 		{
-			get => (TimeSpan)GetValue(CacheValidityProperty);
-			set => SetValue(CacheValidityProperty, value);
+			get => GetValue((BindableProperty<TimeSpan>)CacheValidityProperty);
+			set => SetValue((BindableProperty<TimeSpan>)CacheValidityProperty, value);
 		}
 
 		/// <summary>Gets or sets whether caching is enabled. This is a bindable property.</summary>
 		public bool CachingEnabled
 		{
-			get => (bool)GetValue(CachingEnabledProperty);
-			set => SetValue(CachingEnabledProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)CachingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)CachingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets the URI of the image to load. This is a bindable property.</summary>
 		[System.ComponentModel.TypeConverter(typeof(UriTypeConverter))]
 		public Uri Uri
 		{
-			get => (Uri)GetValue(UriProperty);
-			set => SetValue(UriProperty, value);
+			get => GetValue((BindableProperty<Uri>)UriProperty);
+			set => SetValue((BindableProperty<Uri>)UriProperty, value);
 		}
 
 		async Task<Stream> IStreamImageSource.GetStreamAsync(CancellationToken userToken)

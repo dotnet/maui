@@ -110,3 +110,17 @@ public sealed record Cast(TypeDescription TargetType) : IPathPart
 		return other is Cast cast && TargetType.Equals(cast.TargetType);
 	}
 }
+
+public sealed record MethodCall(
+	string MethodName,
+	TypeDescription ResultType,
+	string TypeArguments = "",
+	EquatableArray<MethodArgument> Arguments = default) : IPathPart
+{
+	// Like WinUI x:Bind function bindings, a notification named after the method (or a null/empty name) refreshes the result.
+	public string PropertyName => MethodName;
+
+	public bool Equals(IPathPart other) => other is MethodCall method && Equals(method);
+}
+
+public sealed record MethodArgument(string ParameterType, EquatableArray<IPathPart> Path, string? Constant = null);

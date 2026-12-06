@@ -35,8 +35,8 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	/// </summary>
 	Microsoft.UI.Xaml.Controls.ControlTemplate? _defaultItemContainerTemplate;
 	internal static readonly BindableProperty OriginTemplateProperty =
-		BindableProperty.CreateAttached(
-			"OriginTemplate", typeof(DataTemplate), typeof(ItemFactory), null);
+		BindableProperty<DataTemplate?>.CreateCompatible(
+			"OriginTemplate", typeof(ItemFactory), null);
 
 	/// <summary>
 	/// Creates or retrieves a recycled <see cref="ItemContainer"/> for the given data context.
@@ -107,7 +107,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 					if (wrapper.VirtualView is View virtualView)
 					{
-						virtualView.SetValue(OriginTemplateProperty, template);
+						virtualView.SetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty, template);
 					}
 				}
 			}
@@ -259,7 +259,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 			wrapper.UnwireContentSizeObserver();
 		}
 
-		DataTemplate? template = wrapperView?.GetValue(OriginTemplateProperty) as DataTemplate;
+		DataTemplate? template = wrapperView?.GetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty);
 		if (!_view.TryGetTarget(out var itemsView))
 		{
 			return;

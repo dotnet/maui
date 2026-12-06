@@ -12,18 +12,13 @@ applyTo:
 | | macOS 14/15 | macOS 26+ |
 |-|-------------|-----------|
 | Title bar inset | ~28px | ~0px |
-| Used in CI | ✅ | ❌ |
+| Used in CI | ❌ | ✅ (Tahoe) |
 
-Local macOS 26+ testing does NOT validate CI behavior. Fixes must pass CI on macOS 14/15.
-
-| Platform | `UseSafeArea` default |
-|----------|-----------------------|
-| iOS | `false` |
-| macCatalyst | `true` |
+Don't hardcode insets; behavior must hold on both. `UseSafeArea` is obsolete; use `SafeAreaEdges`.
 
 ## Architecture (PR #34024)
 
-**`IsParentHandlingSafeArea`** — before applying adjustments, `MauiView`/`MauiScrollView` walk ancestors to check if any ancestor handles the **same edges**. If so, descendant skips (avoids double-padding). Edge-aware: parent handling `Top` does not block child handling `Bottom`. Result cached in `bool? _parentHandlesSafeArea`; cleared on `SafeAreaInsetsDidChange`, `InvalidateSafeArea`, `MovedToWindow`. `AppliesSafeAreaAdjustments` is `internal` for cross-type ancestor checks.
+**Parent-blocked edges** — before applying adjustments, `MauiView`/`MauiScrollView` walk ancestors to check if any ancestor handles the **same edges**. If so, descendant skips (avoids double-padding). Edge-aware: parent handling `Top` does not block child handling `Bottom`. Result cached per edge (`_blockedEdgesCache`); invalidated on `SafeAreaInsetsDidChange`, `InvalidateSafeArea`, `MovedToWindow`. `AppliesSafeAreaAdjustments` is `internal` for cross-type ancestor checks.
 
 **`EqualsAtPixelLevel`** — safe area compared at device-pixel resolution to absorb sub-pixel animation noise (`0.0000001pt` during `TranslateToAsync`), preventing oscillation loops (#32586, #33934).
 

@@ -20,23 +20,23 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for attached property <c>ItemsSource</c>.</summary>
 		public static readonly BindableProperty ItemsSourceProperty =
-			BindableProperty.CreateAttached("ItemsSource", typeof(IEnumerable), typeof(IBindableLayout), default(IEnumerable),
-				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemsSource = (IEnumerable)n; });
+			BindableProperty<IEnumerable>.CreateCompatible("ItemsSource", typeof(IBindableLayout), default(IEnumerable),
+				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemsSource = n; });
 
 		/// <summary>Bindable property for attached property <c>ItemTemplate</c>.</summary>
 		public static readonly BindableProperty ItemTemplateProperty =
-			BindableProperty.CreateAttached("ItemTemplate", typeof(DataTemplate), typeof(IBindableLayout), default(DataTemplate),
-				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplate = (DataTemplate)n; });
+			BindableProperty<DataTemplate>.CreateCompatible("ItemTemplate", typeof(IBindableLayout), default(DataTemplate),
+				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplate = n; });
 
 		/// <summary>Bindable property for attached property <c>ItemTemplateSelector</c>.</summary>
 		public static readonly BindableProperty ItemTemplateSelectorProperty =
-			BindableProperty.CreateAttached("ItemTemplateSelector", typeof(DataTemplateSelector), typeof(IBindableLayout), default(DataTemplateSelector),
-				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplateSelector = (DataTemplateSelector)n; });
+			BindableProperty<DataTemplateSelector>.CreateCompatible("ItemTemplateSelector", typeof(IBindableLayout), default(DataTemplateSelector),
+				propertyChanged: (b, o, n) => { GetBindableLayoutController(b).ItemTemplateSelector = n; });
 
 		static readonly BindableProperty BindableLayoutControllerProperty =
-			 BindableProperty.CreateAttached("BindableLayoutController", typeof(BindableLayoutController), typeof(IBindableLayout), default(BindableLayoutController),
+			 BindableProperty<BindableLayoutController>.CreateCompatible("BindableLayoutController", typeof(IBindableLayout), default(BindableLayoutController),
 				 defaultValueCreator: (b) => new BindableLayoutController((IBindableLayout)b),
-				 propertyChanged: (b, o, n) => OnControllerChanged(b, (BindableLayoutController)o, (BindableLayoutController)n));
+				 propertyChanged: (b, o, n) => OnControllerChanged(b, o, n));
 
 		/// <summary>Bindable property for attached property <c>EmptyView</c>.</summary>
 		public static readonly BindableProperty EmptyViewProperty =
@@ -44,14 +44,14 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for attached property <c>EmptyViewTemplate</c>.</summary>
 		public static readonly BindableProperty EmptyViewTemplateProperty =
-			BindableProperty.Create("EmptyViewTemplate", typeof(DataTemplate), typeof(IBindableLayout), null, propertyChanged: (b, o, n) => { GetBindableLayoutController(b).EmptyViewTemplate = (DataTemplate)n; });
+			BindableProperty<DataTemplate>.CreateCompatible("EmptyViewTemplate", typeof(IBindableLayout), null, propertyChanged: (b, o, n) => { GetBindableLayoutController(b).EmptyViewTemplate = n; });
 
 		/// <summary>Sets the items source for the bindable layout.</summary>
 		/// <param name="b">The bindable object to set the items source on.</param>
 		/// <param name="value">The enumerable collection to use as items source.</param>
 		public static void SetItemsSource(BindableObject b, IEnumerable value)
 		{
-			b.SetValue(ItemsSourceProperty, value);
+			b.SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value);
 		}
 
 		/// <summary>Gets the items source for the bindable layout.</summary>
@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The enumerable collection used as items source.</returns>
 		public static IEnumerable GetItemsSource(BindableObject b)
 		{
-			return (IEnumerable)b.GetValue(ItemsSourceProperty);
+			return b.GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty);
 		}
 
 		/// <summary>Sets the data template for items in the bindable layout.</summary>
@@ -67,7 +67,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The data template to use for items.</param>
 		public static void SetItemTemplate(BindableObject b, DataTemplate value)
 		{
-			b.SetValue(ItemTemplateProperty, value);
+			b.SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, value);
 		}
 
 		/// <summary>Gets the data template for items in the bindable layout.</summary>
@@ -75,7 +75,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The data template used for items.</returns>
 		public static DataTemplate GetItemTemplate(BindableObject b)
 		{
-			return (DataTemplate)b.GetValue(ItemTemplateProperty);
+			return b.GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty);
 		}
 
 		/// <summary>Sets the template selector for items in the bindable layout.</summary>
@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The data template selector to use.</param>
 		public static void SetItemTemplateSelector(BindableObject b, DataTemplateSelector value)
 		{
-			b.SetValue(ItemTemplateSelectorProperty, value);
+			b.SetValue((BindableProperty<DataTemplateSelector>)ItemTemplateSelectorProperty, value);
 		}
 
 		/// <summary>Gets the template selector for items in the bindable layout.</summary>
@@ -91,7 +91,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The data template selector used for items.</returns>
 		public static DataTemplateSelector GetItemTemplateSelector(BindableObject b)
 		{
-			return (DataTemplateSelector)b.GetValue(ItemTemplateSelectorProperty);
+			return b.GetValue((BindableProperty<DataTemplateSelector>)ItemTemplateSelectorProperty);
 		}
 
 		/// <summary>Gets the view displayed when the items source is empty.</summary>
@@ -115,7 +115,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The data template used for the empty view.</returns>
 		public static DataTemplate GetEmptyViewTemplate(BindableObject b)
 		{
-			return (DataTemplate)b.GetValue(EmptyViewTemplateProperty);
+			return b.GetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty);
 		}
 
 		/// <summary>Sets the template used to create the empty view.</summary>
@@ -123,17 +123,17 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The data template to use for the empty view.</param>
 		public static void SetEmptyViewTemplate(BindableObject b, DataTemplate value)
 		{
-			b.SetValue(EmptyViewTemplateProperty, value);
+			b.SetValue((BindableProperty<DataTemplate>)EmptyViewTemplateProperty, value);
 		}
 
 		internal static BindableLayoutController GetBindableLayoutController(BindableObject b)
 		{
-			return (BindableLayoutController)b.GetValue(BindableLayoutControllerProperty);
+			return b.GetValue((BindableProperty<BindableLayoutController>)BindableLayoutControllerProperty);
 		}
 
 		static void SetBindableLayoutController(BindableObject b, BindableLayoutController value)
 		{
-			b.SetValue(BindableLayoutControllerProperty, value);
+			b.SetValue((BindableProperty<BindableLayoutController>)BindableLayoutControllerProperty, value);
 		}
 
 		static void OnControllerChanged(BindableObject b, BindableLayoutController oldC, BindableLayoutController newC)
@@ -232,14 +232,14 @@ namespace Microsoft.Maui.Controls
 
 	class BindableLayoutController
 	{
-		static readonly BindableProperty BindableLayoutTemplateProperty = BindableProperty.CreateAttached("BindableLayoutTemplate", typeof(DataTemplate), typeof(BindableLayoutController), default(DataTemplate));
+		static readonly BindableProperty BindableLayoutTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible("BindableLayoutTemplate", typeof(BindableLayoutController), default(DataTemplate));
 
 		/// <summary>
 		/// Gets the template reference used to generate a view in the <see cref="BindableLayout"/>.
 		/// </summary>
 		static DataTemplate GetBindableLayoutTemplate(BindableObject b)
 		{
-			return (DataTemplate)b.GetValue(BindableLayoutTemplateProperty);
+			return b.GetValue((BindableProperty<DataTemplate>)BindableLayoutTemplateProperty);
 		}
 
 		/// <summary>
@@ -247,7 +247,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		static void SetBindableLayoutTemplate(BindableObject b, DataTemplate value)
 		{
-			b.SetValue(BindableLayoutTemplateProperty, value);
+			b.SetValue((BindableProperty<DataTemplate>)BindableLayoutTemplateProperty, value);
 		}
 
 		static readonly DataTemplate DefaultItemTemplate = new DataTemplate(() =>
