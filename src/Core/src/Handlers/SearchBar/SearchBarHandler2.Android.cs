@@ -312,11 +312,13 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         var cursorPosition = editText.GetCursorPosition();
         var selectionLength = editText.GetSelectedTextLength();
 
-        if (searchBar.CursorPosition != cursorPosition)
+        if (searchBar.CursorPosition != cursorPosition &&
+            !HasPendingPropertyUpdateDuringMapping(nameof(ISearchBar.CursorPosition)))
             searchBar.CursorPosition = cursorPosition;
 
         if (ReferenceEquals(handler.VirtualView, searchBar) &&
-            searchBar.SelectionLength != selectionLength)
+            searchBar.SelectionLength != selectionLength &&
+            !HasPendingPropertyUpdateDuringMapping(nameof(ISearchBar.SelectionLength)))
             searchBar.SelectionLength = selectionLength;
     }
 

@@ -43,6 +43,36 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, searchBar.CursorPosition);
 			});
 
+		[Fact]
+		public Task Material3TextMappingPreservesPendingSearchBarSelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					Text = "a",
+					TestMapper = new()
+					{
+						// Exercise the Controls mapping without changing the process-wide Material3 switch.
+						[nameof(SearchBar.Text)] = static (handler, view) => SearchBar.MapText((SearchBarHandler2)handler, view)
+					}
+				};
+				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
+				Assert.False(nativeSearchBar.HasFocus);
+
+				searchBar.BatchBegin();
+				searchBar.Text = "abcdef";
+				searchBar.CursorPosition = 2;
+				searchBar.SelectionLength = 2;
+				Assert.Equal("a", nativeSearchBar.Text);
+				searchBar.BatchCommit();
+
+				Assert.Equal("abcdef", nativeSearchBar.Text);
+				Assert.Equal(2, searchBar.CursorPosition);
+				Assert.Equal(2, searchBar.SelectionLength);
+				Assert.Equal(2, nativeSearchBar.SelectionStart);
+				Assert.Equal(2, nativeSearchBar.GetSelectedTextLength());
+			});
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
