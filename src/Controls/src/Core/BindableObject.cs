@@ -1151,9 +1151,10 @@ namespace Microsoft.Maui.Controls
 
 		// A context was created for a property whose value the object held itself (BindableProperty<T>.InstanceDefault):
 		// from now on the stored value is the property's value.
-		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property) => OnInstanceDefaultContextCreated(property);
+		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property, BindablePropertyContext context)
+			=> OnInstanceDefaultContextCreated(property, context);
 
-		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property)
+		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property, BindablePropertyContext context)
 		{
 		}
 
@@ -1326,7 +1327,7 @@ namespace Microsoft.Maui.Controls
 			// BindableProperties, resizing _properties and invalidating the returned ref.
 			// See dotnet/maui#36744.
 			context = property.CreateContext(this);
-			_properties[property.InternalId] = context;
+			StoreContext(property, context);
 			return context;
 		}
 
@@ -1342,7 +1343,7 @@ namespace Microsoft.Maui.Controls
 		BindablePropertyContext CreateContextForWrite(BindableProperty property)
 		{
 			var context = property.CreateContext(this, deferDefaultValue: property.DefersDefaultValueCreation);
-			_properties[property.InternalId] = context;
+			StoreContext(property, context);
 			return context;
 		}
 
@@ -1351,8 +1352,15 @@ namespace Microsoft.Maui.Controls
 		BindablePropertyContext CreateContext(BindableProperty property)
 		{
 			var context = property.CreateContext(this);
-			_properties[property.InternalId] = context;
+			StoreContext(property, context);
 			return context;
+		}
+
+		void StoreContext(BindableProperty property, BindablePropertyContext context)
+		{
+			_properties[property.InternalId] = context;
+			if (property.HasInstanceDefault)
+				OnInstanceDefaultContextCreatedCore(property, context);
 		}
 
 		// A read of the effective value observes the default only while nothing is stored above it.

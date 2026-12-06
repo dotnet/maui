@@ -395,11 +395,11 @@ namespace Microsoft.Maui.Controls
 			set => _window.Set(this, WindowPropertyKey, value);
 		}
 
-		private protected override void OnInstanceDefaultContextCreated(BindableProperty property)
+		private protected override void OnInstanceDefaultContextCreated(BindableProperty property, BindablePropertyContext context)
 		{
-			base.OnInstanceDefaultContextCreated(property);
+			base.OnInstanceDefaultContextCreated(property, context);
 			if (ReferenceEquals(property, WindowProperty))
-				_window.Value = null;
+				_window.OnContextCreated((BindablePropertyContext<Window>)context);
 		}
 
 		internal virtual void ApplyQueryAttributes(ShellRouteParameters query)

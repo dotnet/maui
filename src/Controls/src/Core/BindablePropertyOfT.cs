@@ -164,7 +164,6 @@ namespace Microsoft.Maui.Controls
 				context.SetValue(SetterSpecificity.DefaultValue, instanceDefault(bindable));
 				if (IsInstanceDefaultSet(bindable))
 					context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
-				bindable.OnInstanceDefaultContextCreatedCore(this);
 			}
 			else
 			{

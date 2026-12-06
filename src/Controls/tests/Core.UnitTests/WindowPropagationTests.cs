@@ -60,12 +60,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			element.SetBinding(property, new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target));
 			Assert.Same(first, target.BindingContext);
 			Assert.NotNull(element.GetContext(property));
+			Assert.Null(GetWindowContext(element, property).GetClearedValue());
 
 			controller.Window = second;
 			Assert.Same(second, target.BindingContext);
 			Assert.Same(second, element.GetValue(property));
+			Assert.Null(GetWindowContext(element, property).GetClearedValue());
 			controller.Window = null;
+			Assert.Null(element.GetValue(property));
 			Assert.Null(target.BindingContext);
+			Assert.Null(GetWindowContext(element, property).GetClearedValue());
 		}
 
 		[Theory]
@@ -113,7 +117,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			((IWindowController)element).Window = window;
 			Assert.Same(window, element.Window);
 			Assert.Same(window, target.BindingContext);
+			Assert.Null(GetWindowContext(element, VisualElement.WindowProperty).GetClearedValue());
 		}
+
+		static BindableObject.BindablePropertyContext<Window> GetWindowContext(BindableObject element, BindableProperty property)
+			=> Assert.IsType<BindableObject.BindablePropertyContext<Window>>(element.GetContext(property));
 
 		[Fact]
 		public void BoundWindowKeepsLoadedAndUnloadedNotifications()
