@@ -2111,10 +2111,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		[InlineData(false, true)]
-		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool bindIndex, bool bindItem = false)
+		[InlineData(false, null)]
+		[InlineData(true, null)]
+		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(false, BindingMode.TwoWay)]
+		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool bindIndex, BindingMode? itemMode)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var source = new PickerSelectionContext(items);
@@ -2122,8 +2123,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), source: source));
 			if (bindIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
-			else if (bindItem)
-				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			else if (itemMode is { } mode)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), mode);
 			else
 				picker.SelectedIndex = 1;
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));

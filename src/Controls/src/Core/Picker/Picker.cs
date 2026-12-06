@@ -314,8 +314,14 @@ namespace Microsoft.Maui.Controls
 			(HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding) &&
 			((IsInputOnlySelectionBinding(SelectedIndexProperty) &&
 			  GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) ||
-			 (IsInputOnlySelectionBinding(SelectedItemProperty) &&
-			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null));
+			 (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+			  (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem)));
+
+		bool CanReconcileWithReattachedItem =>
+			Handler is null && !_hasPendingSelectedIndex &&
+			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+			SelectedItem is { } selectedItem && GetIndexOfItem(selectedItem) >= 0;
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
