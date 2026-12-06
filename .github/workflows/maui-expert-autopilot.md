@@ -1151,9 +1151,10 @@ steps:
           printf '\n### Log %s: error lines\n\n```\n' "${LOG}" >> "${OUT}"
           # The agent can't fetch logs itself, so keep the lines that explain the failure: compiler and test errors,
           # the task's own ##[error] lines, and test-run summaries (a filter that matched nothing reports "Zero tests
-          # ran", not a test failure). If none match, keep the log's tail instead of an empty excerpt.
+          # ran", not a test failure), and a test-host crash with the test that was running when it crashed. If none
+          # match, keep the log's tail instead of an empty excerpt.
           LOG_TEXT="$(curl -fsSL "${API}/${BUILD}/logs/${LOG}?api-version=7.1" | sed -E 's/^[0-9T:.Z-]+ //')"
-          LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
+          LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests|crashed|were still running|exit code is|\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] \[' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
           if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
         done
