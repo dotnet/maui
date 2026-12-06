@@ -176,8 +176,27 @@ namespace Microsoft.Maui.Handlers
 		public static void MapCharacterSpacing(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateCharacterSpacing(editor);
 
-		public static void MapMaxLength(IEditorHandler handler, IEditor editor) =>
-			handler.PlatformView?.UpdateMaxLength(editor);
+		public static void MapMaxLength(IEditorHandler handler, IEditor editor)
+		{
+			if (handler is not EditorHandler editorHandler ||
+				!editorHandler.HasPendingPropertyUpdateDuringMapping(nameof(IEditor.Text)))
+			{
+				handler.PlatformView?.UpdateMaxLength(editor);
+				return;
+			}
+
+			var proxy = editorHandler._proxy;
+			var previous = proxy.SuppressTextFeedback;
+			proxy.SuppressTextFeedback = true;
+			try
+			{
+				handler.PlatformView?.UpdateMaxLength(editor);
+			}
+			finally
+			{
+				proxy.SuppressTextFeedback = previous;
+			}
+		}
 
 		public static void MapIsReadOnly(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateIsReadOnly(editor);
@@ -227,6 +246,8 @@ namespace Microsoft.Maui.Handlers
 		{
 			bool _set;
 			WeakReference<IEditor>? _virtualView;
+
+			internal bool SuppressTextFeedback { get; set; }
 
 			IEditor? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
@@ -297,7 +318,8 @@ namespace Microsoft.Maui.Handlers
 
 			void OnTextPropertySet(object? sender, EventArgs e)
 			{
-				if (sender is MauiTextView platformView)
+				if (sender is MauiTextView platformView &&
+					!SuppressTextFeedback)
 				{
 					VirtualView?.UpdateText(platformView.Text);
 				}

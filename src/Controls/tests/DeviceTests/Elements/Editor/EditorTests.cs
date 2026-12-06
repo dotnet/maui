@@ -76,7 +76,7 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 			});
 
-#if ANDROID || WINDOWS
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 		[Theory]
 #if ANDROID
 		[InlineData(false, false, "ori")]
