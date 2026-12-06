@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml.Controls;
@@ -45,6 +46,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionDirty;
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
+	int _itemTapConnection;
 	ItemActivationOverride _itemInvokedOverride;
 	Action<int>? _containerPreparedHandler;
 	UI.Xaml.Input.KeyEventHandler? _keyDownHandler;
@@ -219,8 +221,6 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	int _itemTapConnection;
-
 	internal void ReportItemTapped(int index)
 	{
 		if (ItemsView is not SelectableItemsView { IsItemTapEnabled: true } itemsView || PlatformView is not { } platformView ||
@@ -243,11 +243,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (entry is ItemTemplateContext2 { GroupEntry: { } groupEntry })
 		{
 			var indexInProjection = GetIndexInProjectedGroup(rows, index, groupEntry);
-			tap = CreateGroupedTap(groupEntry.Group, groupEntry.Occurrence, indexInProjection);
+			tap = CreateGroupedTap(groupEntry.Group, groupEntry.Occurrence, indexInProjection, index + groupEntry.ItemIndexAdjustment);
 		}
-		else if (TryGetUntemplatedGroupRow(index, out var group, out var occurrence, out var snapshotIndex))
+		else if (TryGetUntemplatedGroupRow(index, out var group, out var occurrence, out var snapshotIndex, out var materializedIndex))
 		{
-			tap = CreateGroupedTap(group, occurrence, snapshotIndex);
+			tap = CreateGroupedTap(group, occurrence, snapshotIndex, materializedIndex);
 		}
 		else
 		{
@@ -269,8 +269,19 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				itemsView.SendItemTapped(tap);
 		}
 
-		ItemTappedEventArgs CreateGroupedTap(object? displayedGroup, int groupOccurrence, int projectedIndex) =>
-			new(displayedGroup, item, GetGroupedItemIndex(itemsView.ItemsSource, displayedGroup, groupOccurrence, item, projectedIndex));
+		ItemTappedEventArgs CreateGroupedTap(object? displayedGroup, int groupOccurrence, int projectedIndex, int materializedIndex)
+		{
+			var source = itemsView.ItemsSource;
+			var itemIndex = GetGroupedItemIndex(source, displayedGroup, groupOccurrence, item, projectedIndex, out var matchedGroup);
+			// A deferred enumerable can materialize new group objects every time it is read.
+			if (!matchedGroup && source is not null and not ICollection and not INotifyCollectionChanged &&
+				displayedGroup is not INotifyCollectionChanged)
+			{
+				itemIndex = materializedIndex;
+			}
+
+			return new(displayedGroup, item, itemIndex);
+		}
 	}
 
 	static int GetIndexInProjectedGroup(ICollectionView rows, int index, GroupedItemTemplateCollection2.GroupEntry group)
@@ -290,8 +301,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		return index - start;
 	}
 
-	static int GetGroupedItemIndex(IEnumerable? groups, object? group, int occurrence, object? item, int snapshotIndex)
+	static int GetGroupedItemIndex(IEnumerable? groups, object? group, int occurrence, object? item, int snapshotIndex, out bool matchedGroup)
 	{
+		matchedGroup = false;
 		if (groups is null)
 			return -1;
 
@@ -314,6 +326,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				continue;
 			}
 
+			matchedGroup = true;
 			var isValueType = item?.GetType().IsValueType == true;
 			if (items is IList list && (uint)snapshotIndex < (uint)list.Count &&
 				IsSameItem(list[snapshotIndex], item, isValueType))

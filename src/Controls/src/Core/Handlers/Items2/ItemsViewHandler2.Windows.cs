@@ -45,7 +45,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
-	List<(object Group, int Occurrence, int Start, int Count)>? _untemplatedGroupRows;
+	List<(object Group, int Occurrence, int Start, int Count, int GroupIndex)>? _untemplatedGroupRows;
 	ItemFactory? _itemFactory;
 
 	FrameworkElement? _emptyView;
@@ -429,6 +429,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		_untemplatedGroupRows = new();
 		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
 		Dictionary<(Type, object), int>? valueOccurrences = null;
+		var groupIndex = 0;
 		foreach (var group in groups)
 		{
 			if (group is not IEnumerable items || group is string)
@@ -452,23 +453,25 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			var start = rows.Count;
 			rows.AddRange(items.Cast<object?>());
 			if (rows.Count > start)
-				_untemplatedGroupRows.Add((group, occurrence, start, rows.Count - start));
+				_untemplatedGroupRows.Add((group, occurrence, start, rows.Count - start, groupIndex));
+			groupIndex++;
 		}
 
 		return rows;
 	}
 
-	internal bool TryGetUntemplatedGroupRow(int row, out object? group, out int occurrence, out int indexInGroup)
+	internal bool TryGetUntemplatedGroupRow(int row, out object? group, out int occurrence, out int indexInGroup, out int materializedIndex)
 	{
 		if (_untemplatedGroupRows is not null)
 		{
-			foreach (var (candidate, groupOccurrence, start, count) in _untemplatedGroupRows)
+			foreach (var (candidate, groupOccurrence, start, count, groupIndex) in _untemplatedGroupRows)
 			{
 				if (row >= start && row - start < count)
 				{
 					group = candidate;
 					occurrence = groupOccurrence;
 					indexInGroup = row - start;
+					materializedIndex = row + groupIndex + 1;
 					return true;
 				}
 			}
@@ -477,6 +480,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		group = null;
 		occurrence = -1;
 		indexInGroup = -1;
+		materializedIndex = -1;
 		return false;
 	}
 

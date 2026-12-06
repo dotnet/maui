@@ -165,6 +165,36 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DeferredGroupedItemTappedUsesMaterializedCoordinates(bool templated, bool groupTemplates)
+		{
+			SetupBuilderCollectionView2();
+			var template = new Controls.DataTemplate(() => new Label());
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 2).Select(i => i == 0 ? Array.Empty<string>() : new[] { "A", "B" }),
+				ItemTemplate = templated ? template : null,
+				GroupHeaderTemplate = groupTemplates ? template : null,
+				GroupFooterTemplate = groupTemplates ? template : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(groupTemplates ? 4 : 1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		public async Task UntemplatedGroupedItemTappedReportsDisplayedGroupOccurrence(bool useValueTypeGroups, bool insertGroup)
