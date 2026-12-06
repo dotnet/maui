@@ -112,9 +112,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if ANDROID
-		[Fact]
-		public async Task BindingContextChangeMapsSelectionBeforeLaterTitleNotification()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task BindingContextChangeMapsSelectionBeforeLaterTitleNotification(bool sameIndex)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
@@ -126,17 +127,27 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await InvokeOnMainThreadAsync(() =>
 				{
-					Assert.Equal("A", handler.PlatformView.Text);
-					string observedText = null;
+					Assert.Equal("A", GetNativeSelection());
+					string observedSelection = null;
 					picker.PropertyChanged += (_, args) =>
 					{
 						if (args.PropertyName == nameof(Picker.Title))
-							observedText = handler.PlatformView.Text;
+							observedSelection = GetNativeSelection();
 					};
 
-					picker.BindingContext = new { Items = new[] { "A", "B" }, Choice = "B", Caption = "Second" };
+					picker.BindingContext = new { Items = sameIndex ? new[] { "B", "A" } : new[] { "A", "B" }, Choice = "B", Caption = "Second" };
 
-					Assert.Equal("B", observedText);
+					Assert.Equal("B", observedSelection);
+
+					string GetNativeSelection()
+					{
+#if WINDOWS
+						int index = handler.PlatformView.SelectedIndex;
+						return index < 0 ? null : (string)handler.PlatformView.Items[index];
+#else
+						return handler.PlatformView.Text;
+#endif
+					}
 				});
 			});
 		}
@@ -168,7 +179,11 @@ namespace Microsoft.Maui.DeviceTests
 					picker.BindingContext = new CollectionSelectionContext("Second");
 
 					Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+#if WINDOWS
+					Assert.Equal(0, handler.PlatformView.SelectedIndex);
+#else
 					Assert.Equal("B", handler.PlatformView.Text);
+#endif
 					Assert.Equal("B", previous.Choice);
 				});
 			});
@@ -179,7 +194,6 @@ namespace Microsoft.Maui.DeviceTests
 			public string Caption { get; } = caption;
 			public string Choice { get; set; } = "B";
 		}
-#endif
 
 		sealed class PickerOption(string text)
 		{

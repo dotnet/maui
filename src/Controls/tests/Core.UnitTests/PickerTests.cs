@@ -1414,6 +1414,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(false, false, true)]
+		public void RebindingMapsItemsBeforeSelection(bool replaceItemsInTitleCallback, bool sameIndex, bool bindItemFirst = false)
+		{
+			var picker = new Picker();
+			void BindSelectedItem() => picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			if (bindItemFirst)
+				BindSelectedItem();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			if (!bindItemFirst)
+				BindSelectedItem();
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.BindingContext = new { Items = new[] { "A" }, Choice = "A", Caption = "First" };
+
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var nativeItems = new[] { "A" };
+			int nativeIndex = 0;
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeItems = picker.Items.ToArray());
+			handler.When(h => h.UpdateValue(nameof(IPicker.SelectedIndex))).Do(_ =>
+			{
+				nativeIndex = picker.SelectedIndex;
+				Assert.Equal(picker.SelectedItem, nativeItems[nativeIndex]);
+			});
+			string selectionAtTitle = null;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					selectionAtTitle = nativeItems[nativeIndex];
+					if (replaceItemsInTitleCallback)
+						picker.ItemsSource = new[] { "C", "B" };
+				}
+			};
+
+			var nextItems = sameIndex ? new[] { "B" } : new[] { "A", "B" };
+			picker.BindingContext = new { Items = nextItems, Choice = "B", Caption = "Second" };
+
+			Assert.Equal(bindItemFirst ? "A" : "B", selectionAtTitle);
+			Assert.Equal(replaceItemsInTitleCallback ? new[] { "C", "B" } : nextItems, nativeItems);
+			Assert.Equal("B", nativeItems[nativeIndex]);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void MutatingIncomingPickerItemsDuringRebindingDoesNotWriteToPreviousSelection(bool attachHandler)
@@ -2117,15 +2162,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "B") { Caption = "Second" };
 
-			var expected = new List<(string Property, int Index, object Item)> { ("Index", 1, "B"), ("Title", 1, "B") };
-			int index = changeIndexInTitle ? 0 : 1;
-			string item = changeIndexInTitle ? "A" : "B";
-			if (changeIndexInTitle)
-				expected.Add(("Index", index, item));
+			var expected = new List<(string Property, int Index, object Item)> { ("Index", 1, "B") };
 			if (attachHandler)
 			{
-				expected.Add(("Reload", index, item));
-				expected.Add(("MapIndex", index, item));
+				expected.Add(("Reload", 1, "B"));
+				expected.Add(("MapIndex", 1, "B"));
+			}
+			expected.Add(("Title", 1, "B"));
+			if (changeIndexInTitle)
+			{
+				expected.Add(("Index", 0, "A"));
+				if (attachHandler)
+					expected.Add(("MapIndex", 0, "A"));
 			}
 			Assert.Equal(expected, notifications);
 		}

@@ -281,7 +281,7 @@ namespace Microsoft.Maui.Controls
 		bool _reconcileCollectionAfterAppliedIndex;
 		bool _selectedItemChangedWhileApplyingBindingContext;
 		bool _itemSelectedAfterIndexRequest;
-		bool _deferredHandlerIndexUpdate;
+		bool _handlerItemsPending;
 		bool _itemBindingApplied;
 		BindingBase _reattachedItemBinding;
 		BindingBase _reattachedItemsSourceBinding;
@@ -408,7 +408,13 @@ namespace Microsoft.Maui.Controls
 		private protected override void OnBindingContextBindingApplied(BindableProperty property, BindingBase binding)
 		{
 			if (property == SelectedItemProperty)
+			{
 				_reattachedItemBinding = binding;
+				// The displayed item can change while its index stays the same.
+				if (_handlerItemsPending && Handler is not null && CanUseRebuiltItemsForSelectionInOrder &&
+					SelectedItem is { } item && SelectedIndex >= 0 && GetIndexOfItem(item) == SelectedIndex)
+					UpdateHandlerItems();
+			}
 			else if (property == ItemsSourceProperty)
 				_reattachedItemsSourceBinding = binding;
 		}
@@ -455,6 +461,11 @@ namespace Microsoft.Maui.Controls
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
 			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
+
+		bool CanUseRebuiltItemsForSelectionInOrder =>
+			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
+			IsInputOnlySelectionBinding(SelectedItemProperty) &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
 
 		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
 		{
@@ -515,6 +526,7 @@ namespace Microsoft.Maui.Controls
 			if (ShouldDeferItemsForBindingContext)
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
+				_handlerItemsPending = true;
 				_reconcileCollectionAfterAppliedIndex =
 					!_itemsResetAfterIndexRequest && _indexRequest is { AppliedImmediately: true };
 				_itemsResetWhileApplyingBindingContext = false;
@@ -646,6 +658,9 @@ namespace Microsoft.Maui.Controls
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (IsApplyingBindingContext)
+				_handlerItemsPending = true;
+
 			switch (e.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -659,8 +674,15 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			if (!ShouldDeferItemsForBindingContext || CanReconcileIndependentCollectionInOrder)
-				Handler?.UpdateValue(nameof(IPicker.Items));
+			if ((!IsApplyingBindingContext || _handlerItemsPending) &&
+				(!ShouldDeferItemsForBindingContext || CanReconcileIndependentCollectionInOrder))
+				UpdateHandlerItems();
+		}
+
+		void UpdateHandlerItems()
+		{
+			_handlerItemsPending = false;
+			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		void AddItems(NotifyCollectionChangedEventArgs e)
@@ -735,7 +757,8 @@ namespace Microsoft.Maui.Controls
 			if (DeferItemsUpdateForBindingContext())
 				return;
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
+			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder)
+				UpdateHandlerItems();
 
 			if (SelectedItem is not null)
 			{
@@ -780,6 +803,7 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			_itemsChangedWhileApplyingBindingContext = true;
+			_handlerItemsPending = true;
 			_itemsResetWhileApplyingBindingContext |= reset;
 			_itemsResetAfterIndexRequest |= reset;
 			_reconcileCollectionAfterAppliedIndex =
@@ -811,7 +835,6 @@ namespace Microsoft.Maui.Controls
 			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
 			var itemSupersedesIndex = _itemSelectedAfterIndexRequest &&
 				(_itemsResetAfterIndexRequest || _indexRequest is { AppliedImmediately: false });
-			var updateHandlerIndex = _deferredHandlerIndexUpdate;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
 			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
@@ -823,7 +846,6 @@ namespace Microsoft.Maui.Controls
 			_reconcileCollectionAfterAppliedIndex = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
 			_itemSelectedAfterIndexRequest = false;
-			_deferredHandlerIndexUpdate = false;
 			_itemBindingApplied = false;
 			_reattachedItemBinding = null;
 			_reattachedItemsSourceBinding = null;
@@ -937,38 +959,20 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// Some handlers synchronously write SelectedIndex back when reloading the items.
-			if (itemsChanged)
-				Handler?.UpdateValue(nameof(IPicker.Items));
-			if (updateHandlerIndex)
-				Handler?.UpdateValue(nameof(IPicker.SelectedIndex));
+			if (_handlerItemsPending)
+				UpdateHandlerItems();
 		}
 
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
-			// Managed selection may already refer to the replacement list while the handler still has the old items.
-			if (valueChanged && property == nameof(SelectedIndex) && IsApplyingBindingContext &&
-				_itemsResetWhileApplyingBindingContext && _itemBindingApplied && Handler is not null && !HandlerReadsManagedPickerItems &&
-				IsInputOnlySelectionBinding(SelectedItemProperty) &&
-				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
+			// Selection mappers can depend on the native items, including on customized handlers.
+			if (valueChanged && property == nameof(SelectedIndex) && _handlerItemsPending && Handler is not null &&
+				(!IsApplyingBindingContext || CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder))
 			{
-				_deferredHandlerIndexUpdate = true;
-				return;
+				UpdateHandlerItems();
 			}
 
 			base.UpdateHandlerValue(property, valueChanged);
-		}
-
-		bool HandlerReadsManagedPickerItems
-		{
-			get
-			{
-#if ANDROID
-				// This Android handler maps selection from the virtual list, not a native item source.
-				return Handler?.GetType() == typeof(Microsoft.Maui.Handlers.PickerHandler);
-#else
-				return false;
-#endif
-			}
 		}
 
 		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
@@ -1004,9 +1008,7 @@ namespace Microsoft.Maui.Controls
 
 			var index = picker.GetIndexOfItem(newValue);
 			// An available input-only item can update the index in binding order after the list is rebuilt.
-			bool canSelectFromRebuiltItems = picker._itemsResetWhileApplyingBindingContext && picker._itemBindingApplied &&
-				newValue is not null && index >= 0 && picker.IsInputOnlySelectionBinding(SelectedItemProperty) &&
-				picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
+			bool canSelectFromRebuiltItems = newValue is not null && index >= 0 && picker.CanUseRebuiltItemsForSelectionInOrder;
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
 				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
 				  !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex) ||
