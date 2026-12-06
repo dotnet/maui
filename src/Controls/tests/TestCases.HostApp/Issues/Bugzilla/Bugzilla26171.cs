@@ -54,7 +54,7 @@ public class Bugzilla26171 : TestContentPage
 		var map = new Map
 		{
 			IsShowingUser = false,
-			VerticalOptions = LayoutOptions.FillAndExpand,
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 			HeightRequest = 100,
 			Pins = {
 				(colosseum = new Pin {

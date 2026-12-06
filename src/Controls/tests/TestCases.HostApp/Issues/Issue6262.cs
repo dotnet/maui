@@ -8,7 +8,7 @@
 		{
 			Grid theGrid = null;
 #pragma warning disable CS0618 // Type or member is obsolete
-			theGrid = new Grid() { VerticalOptions = LayoutOptions.FillAndExpand };
+			theGrid = new Grid() { VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 			SetupGrid(theGrid);
 

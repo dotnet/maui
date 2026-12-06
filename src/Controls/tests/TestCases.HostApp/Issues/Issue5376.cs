@@ -55,7 +55,7 @@
 						await Task.Delay(100);
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-						Device.BeginInvokeOnMainThread(() =>
+						Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 						{
 							if (entry.IsFocused)
 							{

@@ -9,7 +9,7 @@
             Direction="Column">
             <!-- Header -->
             <Label Text="HEADER"
-               FontSize="Large"
+               FontSize="18"
                BackgroundColor="Aqua"
                HorizontalTextAlignment="Center" />
             <!-- Body -->
@@ -18,7 +18,7 @@
                 <!-- Content -->
                 <Label 
                     Text="CONTENT"
-                    FontSize="Large"
+                    FontSize="18"
                     BackgroundColor="Gray"
                     HorizontalTextAlignment="Center"
                     VerticalTextAlignment="Center"
@@ -36,7 +36,7 @@
             <!-- Footer -->
             <Label 
                 Text="FOOTER"
-                FontSize="Large"
+                FontSize="18"
                 BackgroundColor="Pink"
                 HorizontalTextAlignment="Center" />
             </FlexLayout>

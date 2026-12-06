@@ -19,8 +19,8 @@
             <Button Text="Change State"
                     AutomationId="ChangeState"
                     Clicked="ChangeStateClicked"
-                    VerticalOptions="CenterAndExpand"
-                    HorizontalOptions="CenterAndExpand" />
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center" />
           </StackLayout>
         </ContentPage>
       </DataTemplate>

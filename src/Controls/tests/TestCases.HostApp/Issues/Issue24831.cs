@@ -51,7 +51,7 @@ public class Issue24831 : TestContentPage
 		// Content - SearchBar with binding
 		var searchBar = new SearchBar
 		{
-			HorizontalOptions = LayoutOptions.FillAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 			MaximumWidthRequest = 300,
 			VerticalOptions = LayoutOptions.Center,
 			AutomationId = "TitleBarSearchBar"

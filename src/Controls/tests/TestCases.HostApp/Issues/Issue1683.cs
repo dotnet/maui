@@ -49,7 +49,7 @@
 
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-			if (Device.RuntimePlatform != Device.WinUI)
+			if (!OperatingSystem.IsWindows())
 			{
 				inputViews.Add(new EntryKeyboardFlags() { ClassId = "CustomRendererCapitalizeCharacter", FlagsToSet = KeyboardFlags.CapitalizeCharacter });
 			}
@@ -87,7 +87,7 @@
 
 
 #pragma warning disable CS0618 // Type or member is obsolete
-				child.HorizontalOptions = LayoutOptions.FillAndExpand;
+				child.HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 #pragma warning restore CS0618 // Type or member is obsolete
 				var theLabel = new Label();
 

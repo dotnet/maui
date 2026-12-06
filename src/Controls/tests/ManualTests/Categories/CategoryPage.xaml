@@ -26,7 +26,7 @@
                            Grid.Column="1"
                            Margin="20,0,0,0"
                            FontSize="12"
-                           HorizontalOptions="StartAndExpand"
+                           HorizontalOptions="Start"
                            LineBreakMode="WordWrap"
                            Text="{Binding Test.Title}"
                            VerticalOptions="Center" />

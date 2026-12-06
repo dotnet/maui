@@ -26,7 +26,7 @@
                     <Label Margin="10,0,0,0"
                            Text="People"
                            AutomationId="HeaderLabel"
-                           FontSize="Header"
+                           FontSize="14"
                            FontAttributes="Bold"/>
                 </StackLayout>
             </cv2:CollectionView2.Header>
@@ -36,7 +36,7 @@
                     <VerticalStackLayout>
                         <Label Text="{Binding Name}"
                                AutomationId="{Binding Name}"
-                               FontSize="Medium"/>
+                               FontSize="14"/>
                         <Rectangle HeightRequest="2"
                                    BackgroundColor="Black"/>
                     </VerticalStackLayout>
@@ -47,7 +47,7 @@
                 <StackLayout BackgroundColor="LightGray">
                     <Label Margin="10,0,0,0"
                            Text="Footer"
-                           FontSize="Header"
+                           FontSize="14"
                            FontAttributes="Bold"/>
                 </StackLayout>
             </cv2:CollectionView2.Footer>

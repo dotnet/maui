@@ -22,8 +22,8 @@ namespace Maui.Controls.Sample.Issues
 				{
 					new ScrollView
 					{
-						HorizontalOptions = LayoutOptions.FillAndExpand,
-						VerticalOptions = LayoutOptions.FillAndExpand,
+						HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+						VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 						Orientation = ScrollOrientation.Both,
 						Content = new Label
 						{
@@ -43,7 +43,7 @@ namespace Maui.Controls.Sample.Issues
 
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-				Device.BeginInvokeOnMainThread(async () =>
+				Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () =>
 				{
 					await Navigation.PushModalAsync(page);
 					await Navigation.PopModalAsync();

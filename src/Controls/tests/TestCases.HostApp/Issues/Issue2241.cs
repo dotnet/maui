@@ -11,7 +11,7 @@
 			{
 				BackgroundColor = Colors.Red,
 				HeightRequest = 400,
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				AutomationId = "MainGrid"
 			};
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -22,7 +22,7 @@
 #pragma warning disable CS0618 // Type or member is obsolete
 			var boxView = new BoxView
 			{
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Color = Colors.Yellow
 			};
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -42,7 +42,7 @@
 #pragma warning disable CS0618 // Type or member is obsolete
 			var boxView2 = new BoxView
 			{
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Color = Colors.Yellow
 			};
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -56,8 +56,8 @@
 			var scrollView = new ScrollView
 			{
 				AutomationId = "TestScrollView",
-				HorizontalOptions = LayoutOptions.FillAndExpand,
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Padding = new Thickness(20),
 				Content = grid
 			};

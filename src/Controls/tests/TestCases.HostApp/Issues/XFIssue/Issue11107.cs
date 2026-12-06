@@ -85,7 +85,7 @@ public class Issue11107 : TestShell
 
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-		Device.BeginInvokeOnMainThread(async () =>
+		Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () =>
 		{
 			await Task.Delay(1000);
 			await GoToAsync("//FirstPage/Issue11107HeaderPage");

@@ -8,7 +8,7 @@
         <Frame Grid.Row="0"
                CornerRadius="10"
                HeightRequest="30"
-               HorizontalOptions="FillAndExpand">
+               HorizontalOptions="Fill">
             <Frame.Background>
                 <LinearGradientBrush x:Name="brush"
                                      EndPoint="1,0"

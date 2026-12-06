@@ -13,7 +13,7 @@ public class StackLayoutIssue : TestContentPage
 			Source = "test.jpg",
 			WidthRequest = 20,
 			HeightRequest = 20,
-			VerticalOptions = LayoutOptions.FillAndExpand,
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 			AutomationId = "FirstImage"
 		};
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -25,31 +25,15 @@ public class StackLayoutIssue : TestContentPage
 			AutomationId = "Prize",
 			HorizontalTextAlignment = TextAlignment.Center,
 			VerticalTextAlignment = TextAlignment.Center,
-			VerticalOptions = LayoutOptions.FillAndExpand
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 		};
 #pragma warning restore CS0618 // Type or member is obsolete
 
-#pragma warning disable CS0618 // Type or member is obsolete
-#pragma warning disable CS0618 // Type or member is obsolete
-#pragma warning disable CS0612 // Type or member is obsolete
-#pragma warning disable CS0612 // Type or member is obsolete
-		switch (Device.RuntimePlatform)
+		if (OperatingSystem.IsIOS())
 		{
-			case Device.iOS:
-				winPrizeLabel.FontFamily = "HelveticaNeue-UltraLight";
-#pragma warning disable CS0612 // Type or member is obsolete
-#pragma warning disable CS0612 // Type or member is obsolete
-#pragma warning disable CS0612 // Type or member is obsolete
-				winPrizeLabel.FontSize = Device.GetNamedSize(NamedSize.Large, winPrizeLabel);
-#pragma warning restore CS0612 // Type or member is obsolete
-#pragma warning restore CS0612 // Type or member is obsolete
-#pragma warning restore CS0612 // Type or member is obsolete
-				break;
+			winPrizeLabel.FontFamily = "HelveticaNeue-UltraLight";
+			winPrizeLabel.FontSize = 22;
 		}
-#pragma warning restore CS0612 // Type or member is obsolete
-#pragma warning restore CS0612 // Type or member is obsolete
-#pragma warning restore CS0618 // Type or member is obsolete
-#pragma warning restore CS0618 // Type or member is obsolete
 
 		StackLayout form = MakeForm();
 

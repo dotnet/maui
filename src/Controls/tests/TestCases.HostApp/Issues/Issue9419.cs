@@ -45,7 +45,7 @@ namespace Maui.Controls.Sample.Issues
 
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-				Device.BeginInvokeOnMainThread(() =>
+				Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 				{
 					IList<ToolbarItem> items = ((Page)item.Parent)?.ToolbarItems;
 

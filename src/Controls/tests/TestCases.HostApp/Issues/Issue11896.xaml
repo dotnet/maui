@@ -24,7 +24,7 @@
           <Label
               Padding="10"
               FontAttributes="Bold"
-              FontSize="Large"
+              FontSize="18"
               Text="Cities" />
         </DataTemplate>
       </CollectionView.HeaderTemplate>
@@ -46,7 +46,7 @@
           <Label
               Padding="10"
               FontAttributes="Bold"
-              FontSize="Large"
+              FontSize="18"
               Text="Hello world !!!" />
         </DataTemplate>
       </CollectionView.FooterTemplate>

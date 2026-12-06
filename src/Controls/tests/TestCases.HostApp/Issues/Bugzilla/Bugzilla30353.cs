@@ -10,8 +10,8 @@ public class Bugzilla30353 : TestFlyoutPage
 #pragma warning disable CS0618 // Type or member is obsolete
 		var lbl = new Label
 		{
-			HorizontalOptions = LayoutOptions.CenterAndExpand,
-			VerticalOptions = LayoutOptions.CenterAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Center, true),
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true),
 			Text = "Detail"
 		};
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -21,8 +21,8 @@ public class Bugzilla30353 : TestFlyoutPage
 #pragma warning disable CS0618 // Type or member is obsolete
 		var lblMaster = new Label
 		{
-			HorizontalOptions = LayoutOptions.CenterAndExpand,
-			VerticalOptions = LayoutOptions.CenterAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Center, true),
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true),
 			Text = "Flyout"
 		};
 #pragma warning restore CS0618 // Type or member is obsolete

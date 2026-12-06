@@ -53,7 +53,7 @@ namespace Maui.Controls.Sample.Issues
 				Text = "Current Theme",
 				AutomationId = "ThemePageLabel",
 				HorizontalOptions = LayoutOptions.Center,
-				VerticalOptions = LayoutOptions.CenterAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 			};
 
 			// Create Button
@@ -62,7 +62,7 @@ namespace Maui.Controls.Sample.Issues
 				Text = "Reset Theme",
 				AutomationId = "ResetThemePageButton",
 				HorizontalOptions = LayoutOptions.Center,
-				VerticalOptions = LayoutOptions.CenterAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 			};
 			ResetThemeButton.Clicked += OnResetTheme;
 

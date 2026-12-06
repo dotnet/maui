@@ -20,7 +20,7 @@
         FontAttributes="Bold" />
       <Label 
         Text="{Binding Text}" 
-        FontSize="Small" 
+        FontSize="12"
         HorizontalOptions="Start"
         VerticalOptions="Start"
         Padding="0,0,15,0"/>

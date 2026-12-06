@@ -21,7 +21,7 @@ public class Issue2597 : TestContentPage
 			Maximum = 10,
 			Increment = 0.1,
 			HorizontalOptions = LayoutOptions.Center,
-			VerticalOptions = LayoutOptions.CenterAndExpand,
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true),
 			IsEnabled = false,
 			AutomationId = "Stepper"
 		};
@@ -36,9 +36,9 @@ public class Issue2597 : TestContentPage
 		{
 			AutomationId = "StepperValue",
 			Text = "Stepper value is 0",
-			FontSize = Device.GetNamedSize(NamedSize.Large, typeof(Label)),
+			FontSize = 18,
 			HorizontalOptions = LayoutOptions.Center,
-			VerticalOptions = LayoutOptions.CenterAndExpand
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 		};
 #pragma warning restore CS0612 // Type or member is obsolete
 #pragma warning restore CS0612 // Type or member is obsolete

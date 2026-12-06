@@ -34,7 +34,7 @@ public class FlyoutBehaviorShell : TestShell
 			Title = title,
 			Content = new StackLayout()
 			{
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				BackgroundColor = Colors.Red,
 				Children =
 				{
@@ -69,7 +69,7 @@ public class FlyoutBehaviorShell : TestShell
 					},
 					new StackLayout()
 					{
-						VerticalOptions = LayoutOptions.CenterAndExpand
+						VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 					},
 					new Button()
 					{

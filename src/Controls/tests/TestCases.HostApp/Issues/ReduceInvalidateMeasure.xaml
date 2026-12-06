@@ -61,7 +61,7 @@
       <Label 
         x:Name="UpdateVisibilityLabel"
         AutomationId="UpdateVisibilityLabel"
-        FontSize="Medium"
+        FontSize="14"
         TextColor="Orange"
         Text="Lorem ipsum dolor sit amet, consectetur adipiscing elit."
         LineBreakMode="WordWrap"/>

@@ -39,7 +39,7 @@ public class Issue13323 : ContentPage
 				{
 					Placeholder = "Tap me",
 					HorizontalTextAlignment = TextAlignment.Center,
-					HorizontalOptions = LayoutOptions.FillAndExpand,
+					HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				};
 				entry.SetBinding(AutomationIdProperty, ".", stringFormat: "CenterEntry_{0}");
 
@@ -92,7 +92,7 @@ public class Issue13323 : ContentPage
 				{
 					Placeholder = "Tap me",
 					HorizontalTextAlignment = TextAlignment.Center,
-					HorizontalOptions = LayoutOptions.FillAndExpand,
+					HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				};
 				entry.SetBinding(AutomationIdProperty, ".", stringFormat: "LoopCenterEntry_{0}");
 

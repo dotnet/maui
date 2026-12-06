@@ -18,7 +18,7 @@
                     <Setter Property="Margin"
                         Value="20, 30, 20, 0" />
                     <Setter Property="FontSize"
-                        Value="Large" />
+                        Value="18" />
                 </Style>
             </StackLayout.Resources>
             <Label 
@@ -98,7 +98,7 @@
                 Style="{StaticResource Headline}" />
             <Label 
                 Text="The Normal and PointerOver states for this button are the same. This demonstrates how the PointerOver state can be used to set the visual state of the button after it has been clicked so that it's no longer Pressed."
-                FontSize="Body"/>
+                FontSize="16"/>
             <Button 
                 Text="Click me to see color change and revert back"
                 WidthRequest="300"

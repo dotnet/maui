@@ -66,8 +66,8 @@ namespace Maui.Controls.Sample.Issues
 #pragma warning disable CS0618 // Type or member is obsolete
 			var root = new StackLayout()
 			{
-				VerticalOptions = LayoutOptions.FillAndExpand,
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Children = {
 					entry,
 					button
