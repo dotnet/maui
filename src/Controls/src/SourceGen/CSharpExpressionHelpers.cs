@@ -1373,6 +1373,21 @@ static class CSharpExpressionHelpers
 	/// </summary>
 	internal static string TransformQuotes(string code)
 	{
+		if (code.IndexOf('\'') < 0)
+			return code;
+
+		if (code.IndexOf('$') >= 0)
+			code = TransformInterpolationHoles(code, static hole =>
+			{
+				var format = TryFindInterpolationClauseIndex(hole);
+				return format < 0 ? TransformNonInterpolatedQuotes(hole)
+					: TransformNonInterpolatedQuotes(hole.Substring(0, format)) + hole.Substring(format);
+			});
+		return TransformNonInterpolatedQuotes(code);
+	}
+
+	static string TransformNonInterpolatedQuotes(string code)
+	{
 		var result = new StringBuilder(code.Length);
 		int i = 0;
 

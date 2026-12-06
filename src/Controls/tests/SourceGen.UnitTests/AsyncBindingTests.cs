@@ -205,6 +205,14 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Fact]
+	public void AsyncInterpolationTranslatesOnlyQuotesInExpressionHoles()
+	{
+		var (page, output, _) = Compile("{= $&quot;it's {await Read('prefix, ', ct)}&quot;}");
+		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("it's prefix, ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
 	public void ExplicitBindingPathProjectsBindingContextOfXReference()
 	{
 		var (page, output, _) = Compile("{Binding Path=await BindingContext.Value, Source={x:Reference Root}}", nameRoot: true);

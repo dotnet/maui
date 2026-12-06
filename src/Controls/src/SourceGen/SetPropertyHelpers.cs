@@ -1273,6 +1273,12 @@ static class SetPropertyHelpers
 			return false;
 		}
 
+		if (IsExplicitAsyncBinding(expression.Code))
+		{
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, expression.BindBack, dataTypeSymbol, context, vn);
+			return true;
+		}
+
 		// Analyze the expression for mixed local+binding scenarios
 		var analysis = ExpressionAnalyzer.Analyze(expression.Code, "__source", dataTypeSymbol, context.RootType, context.Compilation);
 
