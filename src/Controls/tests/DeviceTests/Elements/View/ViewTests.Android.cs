@@ -206,8 +206,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			EnsureFocusHandlersCreated();
 
-			var first = new Entry { HeightRequest = 60 };
-			var second = new Entry { HeightRequest = 60 };
+			var first = new ContentView { HeightRequest = 60 };
+			var second = new ContentView { HeightRequest = 60 };
 			var tableView = new TableView
 			{
 				HeightRequest = 300,
@@ -233,6 +233,28 @@ namespace Microsoft.Maui.DeviceTests
 					message: "Both TableView cell roots were not attached");
 				Assert.Same(first, firstPlatformView.GetVisualTreeElement(searchAncestors: false));
 				Assert.Same(second, secondPlatformView.GetVisualTreeElement(searchAncestors: false));
+				Assert.False(PlatformFocusTracker.IsRemembered(firstPlatformView));
+				Assert.False(PlatformFocusTracker.IsRemembered(secondPlatformView));
+
+				var events = new List<string>();
+				first.Focused += (_, _) => events.Add("first focused");
+				first.Unfocused += (_, _) => events.Add("first unfocused");
+				second.Focused += (_, _) => events.Add("second focused");
+				second.Unfocused += (_, _) => events.Add("second unfocused");
+				MakeFocusable(first);
+				MakeFocusable(second);
+
+				Assert.True(firstPlatformView.RequestFocus());
+				await AssertHelpers.AssertEventually(() => firstPlatformView.IsFocused && first.IsFocused && !second.IsFocused);
+
+				Assert.True(secondPlatformView.RequestFocus());
+				await AssertHelpers.AssertEventually(() => secondPlatformView.IsFocused && second.IsFocused && !first.IsFocused);
+
+				Assert.True(firstPlatformView.RequestFocus());
+				await AssertHelpers.AssertEventually(() => firstPlatformView.IsFocused && first.IsFocused && !second.IsFocused);
+				Assert.Equal(
+					new[] { "first focused", "first unfocused", "second focused", "second unfocused", "first focused" },
+					events);
 			});
 		}
 #pragma warning restore CS0618
