@@ -88,6 +88,12 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			}
 			public Task SaveAsyncOptionalToken(string value, CancellationToken ct = default)
 				=> SaveAsyncWithToken(value, ct);
+			public void SaveOverloaded(object value) => throw new InvalidOperationException();
+			public Task SaveOverloaded(string value, CancellationToken ct = default)
+				=> SaveAsyncWithToken(value, ct);
+			public void SaveWithIncompatibleLegacyOverload(int value) => throw new InvalidOperationException();
+			public Task SaveWithIncompatibleLegacyOverload(string value, CancellationToken ct = default)
+				=> SaveAsyncWithToken(value, ct);
 			public event PropertyChangedEventHandler? PropertyChanged;
 		}
 		public sealed class Values : IObservable<string>, IDisposable
@@ -292,6 +298,10 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= Name, BindBack=SaveValueTask}")]
 	[InlineData("{= Name, BindBack=SaveMixed}")]
 	[InlineData("{Binding Name, BindBack=SaveMixedAsync}")]
+	[InlineData("{Binding Name, BindBack=SaveOverloaded}")]
+	[InlineData("{= Name, BindBack=SaveOverloaded}")]
+	[InlineData("{Binding Name, BindBack=SaveWithIncompatibleLegacyOverload}")]
+	[InlineData("{= Name, BindBack=SaveWithIncompatibleLegacyOverload}")]
 	public void LegacyBindBackDiscardsReturnValueWithoutRefreshing(string expression)
 	{
 		var (page, output, model) = Compile(expression);
@@ -300,6 +310,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		entry.Text = "edited";
 		Assert.Equal("edited", entry.Text);
 		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+		Assert.False(Assert.IsType<System.Threading.CancellationToken>(model.GetType().GetProperty("SetterToken")!.GetValue(model)).CanBeCanceled);
 	}
 
 	[Fact]

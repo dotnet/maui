@@ -1738,8 +1738,8 @@ static class SetPropertyHelpers
 			var interpolation = HasInterpolationResult(SyntaxFactory.ParseExpression(analysis.TransformedExpression));
 			if (resultType is null || interpolation)
 			{
-				if (CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation, passToken: false, getter: analysis)
-					is { Parameters.Length: 1 })
+				if (legacySetter is not null && CSharpExpressionHelpers.ResolveBindingSetter(
+					bindBack, dataType, null, rootType, compilation, passToken: false, getter: analysis) is not null)
 					return false;
 				var contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation, passToken: true, getter: analysis);
 				contextualSetterType = contextualSetter?.Parameters[0].Type ?? contextualSetterType;
@@ -1756,7 +1756,9 @@ static class SetPropertyHelpers
 
 		var setter = bindBack is null ? null : CSharpExpressionHelpers.ResolveBindingSetter(
 			bindBack, dataType, resultType, rootType, compilation, passToken: false);
-		if (!isAsync && setter is { Parameters.Length: 1 })
+		// The old eligibility check required a one-parameter method, but its emitted call could select
+		// a different overload with omitted optional parameters.
+		if (!isAsync && legacySetter is not null && setter is not null)
 			return false;
 		if (setter is not { Parameters.Length: 1 } && tokenSetter is not null)
 			setter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack!, dataType, resultType, rootType, compilation, passToken: true);
