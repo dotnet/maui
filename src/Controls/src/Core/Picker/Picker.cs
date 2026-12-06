@@ -339,7 +339,7 @@ namespace Microsoft.Maui.Controls
 			!_hasPendingSelectedIndex &&
 			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
-			SelectedItem is { } selectedItem && GetIndexOfItem(selectedItem) >= 0;
+			SelectedItem is not null;
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)

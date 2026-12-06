@@ -2331,8 +2331,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.OneWay)]
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(false, BindingMode.TwoWay, true)]
+		[InlineData(false, BindingMode.TwoWay, true, true)]
 		public void ExplicitItemsSourceRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool bindIndex, BindingMode? itemMode,
-			bool attachHandler = false)
+			bool attachHandler = false, bool removeSelection = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var source = new PickerSelectionContext(items);
@@ -2355,14 +2356,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					items.RemoveAt(0);
+					items.RemoveAt(removeSelection ? 1 : 0);
 			};
 
-			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+			picker.BindingContext = next;
 
-			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
-			Assert.Equal(0, picker.SelectedIndex);
-			Assert.Equal("B", picker.SelectedItem);
+			int index = removeSelection ? -1 : 0;
+			string item = removeSelection ? null : "B";
+			Assert.Equal(new[] { ("Index", index, (object)item), ("Items", index, (object)item) }, observed);
+			Assert.Equal(index, picker.SelectedIndex);
+			Assert.Equal(item, picker.SelectedItem);
+			Assert.Equal(item, next.SelectedItem);
 		}
 
 		[Theory]
