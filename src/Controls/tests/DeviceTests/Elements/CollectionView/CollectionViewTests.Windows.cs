@@ -32,9 +32,9 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					items.Add("B");
-					Assert.Equal(new object[] { "A", "B" }, projection.Select(row => row.Item));
+					Assert.Equal(new object[] { "A", "B" }, projection.Cast<ItemTemplateContext2>().Select(row => row.Item));
 					items.RemoveAt(0);
-					Assert.Equal("B", Assert.Single(projection).Item);
+					Assert.Equal("B", Assert.IsType<ItemTemplateContext2>(Assert.Single(projection)).Item);
 				}
 				finally
 				{
@@ -73,15 +73,15 @@ namespace Microsoft.Maui.DeviceTests
 					repeated[0] = "C";
 					Assert.Equal(new[] { (NotifyCollectionChangedAction.Replace, 1), (NotifyCollectionChangedAction.Replace, 8) }, changes);
 					Assert.Same(unrelated, projection[5]);
-					Assert.Equal("C", projection[1].Item);
-					Assert.Equal("C", projection[8].Item);
+					Assert.Equal("C", Assert.IsType<ItemTemplateContext2>(projection[1]).Item);
+					Assert.Equal("C", Assert.IsType<ItemTemplateContext2>(projection[8]).Item);
 
 					changes.Clear();
 					repeated.Insert(1, "D");
 					Assert.Equal(new[] { (NotifyCollectionChangedAction.Add, 2), (NotifyCollectionChangedAction.Add, 10) }, changes);
 					Assert.Same(unrelated, projection[6]);
-					Assert.Equal("D", projection[2].Item);
-					Assert.Equal("D", projection[10].Item);
+					Assert.Equal("D", Assert.IsType<ItemTemplateContext2>(projection[2]).Item);
+					Assert.Equal("D", Assert.IsType<ItemTemplateContext2>(projection[10]).Item);
 
 					changes.Clear();
 					repeated.RemoveAt(2);
@@ -96,20 +96,20 @@ namespace Microsoft.Maui.DeviceTests
 						(NotifyCollectionChangedAction.Remove, 9), (NotifyCollectionChangedAction.Add, 8)
 					}, changes);
 					Assert.Equal(new object[] { "D", "C", "Unrelated", "D", "C" },
-						projection.Where(row => !row.IsHeader && !row.IsFooter).Select(row => row.Item));
+						projection.Cast<ItemTemplateContext2>().Where(row => !row.IsHeader && !row.IsFooter).Select(row => row.Item));
 					Assert.Same(unrelated, projection[5]);
 
 					changes.Clear();
 					repeated.Clear();
 					Assert.Equal((NotifyCollectionChangedAction.Reset, -1), Assert.Single(changes));
-					Assert.Equal("Unrelated", Assert.Single(projection.Where(row => !row.IsHeader && !row.IsFooter)).Item);
+					Assert.Equal("Unrelated", Assert.Single(projection.Cast<ItemTemplateContext2>().Where(row => !row.IsHeader && !row.IsFooter)).Item);
 
 					repeated.Add("C");
 					groups.RemoveAt(0);
 					changes.Clear();
 					repeated[0] = "E";
 					Assert.Equal((NotifyCollectionChangedAction.Replace, 4), Assert.Single(changes));
-					Assert.Equal("E", projection[4].Item);
+					Assert.Equal("E", Assert.IsType<ItemTemplateContext2>(projection[4]).Item);
 				}
 				finally
 				{
@@ -140,7 +140,7 @@ namespace Microsoft.Maui.DeviceTests
 					repeated.Add("B");
 
 					Assert.Equal(new[] { (NotifyCollectionChangedAction.Add, 1), (NotifyCollectionChangedAction.Reset, -1) }, changes);
-					Assert.Equal(new object[] { "New group item", "A", "B", "Unrelated", "A", "B" }, projection.Select(row => row.Item));
+					Assert.Equal(new object[] { "New group item", "A", "B", "Unrelated", "A", "B" }, projection.Cast<ItemTemplateContext2>().Select(row => row.Item));
 				}
 				finally
 				{
@@ -174,7 +174,7 @@ namespace Microsoft.Maui.DeviceTests
 					repeatedItems.Add("D");
 					removed.Add("Ignored");
 					added.Add("E");
-					Assert.Equal(new object[] { "A", "D", "C", "E" }, projection.Select(row => row.Item));
+					Assert.Equal(new object[] { "A", "D", "C", "E" }, projection.Cast<ItemTemplateContext2>().Select(row => row.Item));
 				}
 				finally
 				{
