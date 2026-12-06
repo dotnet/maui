@@ -112,9 +112,9 @@ namespace Microsoft.Maui.Platform
 				{
 					var frame = child.Frame;
 					var margin = child.Margin;
-					// Limit the allowance to the overhang still present at this child's slot.
-					double leftLimit = horizontal ? Math.Max(left, Math.Min(0, slotStart)) : left;
-					double topLimit = horizontal ? top : Math.Max(top, Math.Min(0, slotStart));
+					// A slot moved before the origin by spacing, padding or margins is intentional.
+					double leftLimit = horizontal ? Math.Min(0, slotStart) : left;
+					double topLimit = horizontal ? top : Math.Min(0, slotStart);
 					if ((constrainWidth && (frame.Left < leftLimit + Math.Min(0, margin.Left) || frame.Right + Math.Min(0, margin.Right) > right)) ||
 						(constrainHeight && (frame.Top < topLimit + Math.Min(0, margin.Top) || frame.Bottom + Math.Min(0, margin.Bottom) > bottom)))
 					{
@@ -122,15 +122,18 @@ namespace Microsoft.Maui.Platform
 					}
 				}
 
-				// DesiredSize includes margins; a negative slot moves subsequent children back.
 				if (constrainStackAxis)
 				{
-					double extent = horizontal ? child.DesiredSize.Width : child.DesiredSize.Height;
+					// Match each manager's cursor arithmetic at fractional positions.
 					if (horizontal)
-						left += Math.Min(0, extent);
+					{
+						slotStart += child.DesiredSize.Width;
+						slotStart += spacing;
+					}
 					else
-						top += Math.Min(0, extent);
-					slotStart += extent + spacing;
+					{
+						slotStart += child.DesiredSize.Height + spacing;
+					}
 				}
 			}
 

@@ -210,6 +210,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
 				Assert.Null(panel.Clip);
 
+				stack.Padding = vertical ? new Thickness(0, 0, 0, 20) : new Thickness(0, 0, 20, 0);
+				Arrange();
+				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
+				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.NotNull(panel.Clip);
+
+				stack.Padding = new Thickness(0);
 				stack.Spacing = -50;
 				Arrange();
 				Assert.NotNull(panel.Clip);
@@ -408,9 +415,19 @@ namespace Microsoft.Maui.DeviceTests
 				first.Margin = new Thickness(0);
 				stack.Spacing = -60;
 				stack.Padding = vertical ? new Thickness(0, 0, 0, 20) : new Thickness(0, 0, 20, 0);
+
 				Arrange();
 				Assert.Equal(-40d, vertical ? second.Frame.Top : second.Frame.Left);
 				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					second.HeightRequest = 121;
+				else
+					second.WidthRequest = 121;
+				Arrange();
+				Assert.Equal(-40d, vertical ? second.Frame.Top : second.Frame.Left);
+				Assert.Equal(81d, vertical ? second.Frame.Bottom : second.Frame.Right);
 				Assert.NotNull(panel.Clip);
 			});
 		}
