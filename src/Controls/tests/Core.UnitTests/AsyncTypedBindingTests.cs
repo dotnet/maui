@@ -697,6 +697,34 @@ public class AsyncTypedBindingTests : IDisposable
 		Assert.Equal(1, writes);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PendingSetterRefreshesCanonicalSourceValueOnlyOnSuccess(bool fault)
+	{
+		var completion = new TaskCompletionSource();
+		var binding = new TypedBinding<Model, string>(source => (source.Name, true), 0, null,
+			(source, value, _) =>
+			{
+				source.Name = value.ToUpperInvariant();
+				return completion.Task;
+			});
+		var model = new Model { Name = "initial" };
+		var target = new MockBindable { BindingContext = model };
+		target.SetBinding(ValueProperty, binding);
+		target.SetValue(ValueProperty, "edit");
+		Assert.Equal("EDIT", model.Name);
+		Assert.Equal("edit", target.GetValue(ValueProperty));
+
+		if (fault)
+			completion.SetException(new InvalidOperationException("setter fault"));
+		else
+			completion.SetResult();
+		await _dispatcher.WaitForDelivery();
+		_dispatcher.Drain();
+		Assert.Equal(fault ? "edit" : "EDIT", target.GetValue(ValueProperty));
+	}
+
 	[Fact]
 	public async Task SetterDoesNotPublishAnOlderQueuedContextGetterResult()
 	{
