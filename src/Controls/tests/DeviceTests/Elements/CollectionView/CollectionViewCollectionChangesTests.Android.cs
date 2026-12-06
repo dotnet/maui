@@ -1497,6 +1497,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task EdgeScrollWithoutPendingChangesDoesNotAllocateReplayCallbacks()
+		{
+			var view = CreateCollectionView(new ObservableCollection<string>());
+			view.AnchorMode = ScrollAnchorMode.None;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var scroll = Assert.IsAssignableFrom<IScrollAnchorRecyclerView>(recycler);
+				Layout(recycler);
+				Assert.NotNull(recycler.GetLayoutManager());
+				Assert.Equal(0, adapter.ItemCount);
+				Assert.False(adapter.CollectionChangedDispatcher.HasPendingChanges);
+				Assert.True(scroll.ScrollToEnd(animate: false));
+
+				for (int i = 0; i < 64; i++)
+					scroll.ScrollToEnd(animate: false);
+				var start = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 256; i++)
+					scroll.ScrollToEnd(animate: false);
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+				Assert.InRange(allocated, 0, 512);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
