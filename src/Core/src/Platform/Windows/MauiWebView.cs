@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
-			if (!IsCurrentLoad(version, view, allowDuringCreation: true, allowStandaloneHtml: true))
+			if (!IsCurrentLoad(version, view, allowDuringCreation: true, allowStandalone: true))
 				return;
 
 			var coreWebView = GetCoreWebView2ForNavigation();
@@ -126,6 +126,8 @@ namespace Microsoft.Maui.Platform
 			_handler?.TryGetTarget(out handler);
 			bool allowDuringCreation = headerSnapshot is null && !IsUriWithLocalScheme(uri) &&
 				view is not null && (view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
+			bool allowStandaloneFile = view is null && headerSnapshot is null &&
+				uri.IsAbsoluteUri && uri.IsFile && uri.Host.Length == 0;
 
 			try
 			{
@@ -152,10 +154,10 @@ namespace Microsoft.Maui.Platform
 				}
 				else
 				{
-					if (handler is not null)
+					if (handler is not null && !allowStandaloneFile)
 						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
 
-					if (!IsCurrentLoad(version, view, allowDuringCreation))
+					if (!IsCurrentLoad(version, view, allowDuringCreation, allowStandalone: allowStandaloneFile))
 						return;
 
 					handler?.RequestHeaders?.BeginOtherNavigation();
@@ -171,7 +173,7 @@ namespace Microsoft.Maui.Platform
 		IWebView? GetVirtualView() =>
 			_handler is not null && _handler.TryGetTarget(out var handler) ? ((IElementHandler)handler).VirtualView as IWebView : null;
 
-		bool IsCurrentLoad(int version, IWebView? view, bool allowDuringCreation = false, bool allowStandaloneHtml = false)
+		bool IsCurrentLoad(int version, IWebView? view, bool allowDuringCreation = false, bool allowStandalone = false)
 		{
 			if (_disconnected || _loadVersion != version)
 				return false;
@@ -179,13 +181,13 @@ namespace Microsoft.Maui.Platform
 			if (_handler is null)
 				return true;
 
-			var standaloneHtml = allowStandaloneHtml && view is null;
+			var standalone = allowStandalone && view is null;
 			if (!_handler.TryGetTarget(out var handler))
-				return standaloneHtml;
+				return standalone;
 
 			IElementHandler elementHandler = handler;
 			return OwnsLoad(elementHandler, view, allowDuringCreation) ||
-				(standaloneHtml && (ReferenceEquals(elementHandler.PlatformView, this) ||
+				(standalone && (ReferenceEquals(elementHandler.PlatformView, this) ||
 					elementHandler is { VirtualView: null, PlatformView: null }));
 		}
 

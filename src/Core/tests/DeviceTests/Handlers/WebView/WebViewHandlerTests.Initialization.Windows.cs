@@ -1,17 +1,58 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
+using Microsoft.Maui.Storage;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Fact]
+		public async Task StandaloneMauiWebViewLoadsFileUrlWithoutVirtualView()
+		{
+			var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.html");
+			try
+			{
+				await File.WriteAllTextAsync(path, "<html><body>standalone file</body></html>");
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					var handler = new WebViewHandler();
+					var platformView = new MauiWebView(handler);
+					try
+					{
+						await AttachAndRun(platformView, async () =>
+						{
+							var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+							platformView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+							var uri = new Uri(path);
+							platformView.LoadUrl(uri.AbsoluteUri);
+
+							Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+							Assert.Equal(uri, platformView.Source);
+							Assert.Equal("\"standalone file\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
+							Assert.Null(((IElementHandler)handler).VirtualView);
+						});
+					}
+					finally
+					{
+						platformView.Close();
+					}
+				});
+			}
+			finally
+			{
+				File.Delete(path);
+			}
+		}
+
 		[Fact]
 		public async Task StandaloneMauiWebViewLoadsHtmlWithoutVirtualView()
 		{
