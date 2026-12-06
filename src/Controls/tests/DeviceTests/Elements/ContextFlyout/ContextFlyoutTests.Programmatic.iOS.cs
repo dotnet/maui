@@ -1654,13 +1654,23 @@ namespace Microsoft.Maui.DeviceTests
 			var flyout = new MenuFlyout { inner };
 			var label = CreateContextFlyoutTarget();
 			FlyoutBase.SetContextFlyout(label, flyout);
-			await CreateHandlerAndAddToWindow<LabelHandler>(label, handler =>
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
 			{
 				if (prematerialize)
 					inner.ToHandler(handler.MauiContext);
 				try
 				{
 					FlyoutBase.ShowContextFlyout(label);
+#if MACCATALYST
+					// Remove does not close AppKit's menu tracking loop; an open menu retains later tests' pages.
+					if (OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
+					{
+						var presenter = Assert.Single(handler.PlatformView.Interactions.OfType<ProgrammaticContextFlyoutPresenter>());
+						await AssertEventually(() => presenter.IsNativeMenuPresented);
+						PostEscapeToApplication();
+						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any());
+					}
+#endif
 				}
 				finally
 				{
