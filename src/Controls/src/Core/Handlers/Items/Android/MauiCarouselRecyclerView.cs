@@ -1065,15 +1065,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (HasItemAt(items, carouselPosition))
 				{
-					if (dispatcher.TryDispatchAfterPendingChanges(() =>
-					{
-						if (ItemsViewAdapter == adapter && request == _positionRequest)
-							ReplayPendingPosition(rebuiltAdapter: false);
-					}))
-					{
-						_pendingPosition = (carouselPosition, _applicationScrollCounter, _currentItemUpdateCounter);
+					if (TryQueuePosition(adapter, dispatcher, request, carouselPosition))
 						return;
-					}
 				}
 				else if (carouselPosition < itemCount)
 				{
@@ -1092,6 +1085,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				throw new IndexOutOfRangeException($"Can't set CarouselView to position {carouselPosition}. ItemsSource has {itemCount} items.");
 
 			ApplyPosition(carouselPosition);
+		}
+
+		bool TryQueuePosition(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
+			ItemsViewCollectionChangedDispatcher dispatcher, int request, int position)
+		{
+			if (!dispatcher.TryDispatchAfterPendingChanges(() =>
+			{
+				if (ItemsViewAdapter == adapter && request == _positionRequest)
+					ReplayPendingPosition(rebuiltAdapter: false);
+			}))
+				return false;
+
+			_pendingPosition = (position, _applicationScrollCounter, _currentItemUpdateCounter);
+			return true;
 		}
 
 		bool HasPendingPosition() => _pendingPosition is { } pending &&

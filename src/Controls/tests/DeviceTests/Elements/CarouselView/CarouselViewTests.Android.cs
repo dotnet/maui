@@ -396,6 +396,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task PositionMappingWithoutPendingChangesDoesNotAllocateReplayCallbacks()
+		{
+			SetupBuilder();
+			var carousel = new CarouselView { Loop = false };
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				var platformCarousel = Assert.IsAssignableFrom<IMauiCarouselRecyclerView>(recycler);
+				Assert.Equal(0, recycler.GetAdapter().ItemCount);
+
+				for (int i = 0; i < 64; i++)
+					platformCarousel.UpdateFromPosition();
+				var start = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 256; i++)
+					platformCarousel.UpdateFromPosition();
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+				Assert.InRange(allocated, 0, 128);
+			});
+		}
+
 		sealed class ScrollRecordingLayoutManager(global::Android.Content.Context context)
 			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
 		{
