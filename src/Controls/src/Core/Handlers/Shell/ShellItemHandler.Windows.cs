@@ -895,10 +895,10 @@ namespace Microsoft.Maui.Controls.Handlers
 				return;
 			}
 
-			if (VirtualView is not null)
+			if (((IElementHandler)this).VirtualView is ShellItem shellItem)
 			{
 				var previousMode = mauiNavView.PaneDisplayMode;
-				mauiNavView.UpdateTabBarDisplayMode(item.ShowTabs ? Shell.GetEffectiveTabBarDisplayMode(VirtualView) : TabBarDisplayMode.Default,
+				mauiNavView.UpdateTabBarDisplayMode(item.ShowTabs ? Shell.GetEffectiveTabBarDisplayMode(shellItem) : TabBarDisplayMode.Default,
 					item.ShowTabs || _currentSearchHandler is not null);
 				if (previousMode != mauiNavView.PaneDisplayMode && _shellAppearanceElement is not null)
 					UpdateAppearance(_shellAppearanceElement);
@@ -907,7 +907,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnTabBarSizeChanged(object sender, SizeChangedEventArgs e)
 		{
-			if (VirtualView is not null && Shell.GetEffectiveTabBarDisplayMode(VirtualView) == TabBarDisplayMode.Automatic)
+			if (((IElementHandler)this).VirtualView is ShellItem item &&
+				Shell.GetEffectiveTabBarDisplayMode(item) == TabBarDisplayMode.Automatic)
 				UpdateValue(Shell.TabBarDisplayModeProperty.PropertyName);
 		}
 
