@@ -83,3 +83,15 @@ override Microsoft.Maui.Platform.MauiMaterialButton.OnDraw(Android.Graphics.Canv
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
 override Microsoft.Maui.Platform.MauiMaterialButton.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 override Microsoft.Maui.Platform.MauiShapeableImageView.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
+*REMOVED*Microsoft.Maui.Handlers.ILabelHandler.PlatformView.get -> AndroidX.AppCompat.Widget.AppCompatTextView!
+Microsoft.Maui.Handlers.ILabelHandler.PlatformView.get -> Android.Widget.TextView!
+*REMOVED*override Microsoft.Maui.Handlers.LabelHandler.CreatePlatformView() -> AndroidX.AppCompat.Widget.AppCompatTextView!
+override Microsoft.Maui.Handlers.LabelHandler.CreatePlatformView() -> Android.Widget.TextView!
+Microsoft.Maui.Handlers.AppCompatLabelHandler
+Microsoft.Maui.Handlers.AppCompatLabelHandler.AppCompatLabelHandler() -> void
+override Microsoft.Maui.Handlers.AppCompatLabelHandler.CreatePlatformView() -> Microsoft.Maui.Platform.MauiTextView!
+Microsoft.Maui.Platform.MauiFrameworkTextView
+Microsoft.Maui.Platform.MauiFrameworkTextView.MauiFrameworkTextView(Android.Content.Context! context) -> void
+Microsoft.Maui.PlatformTextView
+Microsoft.Maui.PlatformTextView.PlatformTextView(nint javaReference, Android.Runtime.JniHandleOwnership transfer) -> void
+override Microsoft.Maui.PlatformTextView.JniPeerMembers.get -> Java.Interop.JniPeerMembers!

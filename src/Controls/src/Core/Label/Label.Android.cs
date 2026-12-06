@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls
 	{
 		MauiTextView _mauiTextView;
 		MauiMaterialTextView _mauiMaterialTextView;
+		MauiFrameworkTextView _mauiFrameworkTextView;
 
 		private protected override void OnHandlerChangedCore()
 		{
@@ -35,6 +36,11 @@ namespace Microsoft.Maui.Controls
 					_mauiMaterialTextView = materialTextView;
 					_mauiMaterialTextView.LayoutChanged += OnLayoutChanged;
 					break;
+				case MauiFrameworkTextView frameworkTextView:
+					_mauiFrameworkTextView = frameworkTextView;
+					_mauiFrameworkTextView.LayoutChanged += OnLayoutChanged;
+					UpdatePlatformWidthFixed();
+					break;
 			}
 		}
 
@@ -42,7 +48,7 @@ namespace Microsoft.Maui.Controls
 		/// When the parent fixes the label's width, the platform view requests a new layout itself if a
 		/// text or font change alters its height, so those changes don't need to invalidate the measure.
 		/// </summary>
-		bool PlatformViewGuardsTextSize => _mauiTextView is not null && IsHorizontallyFixed;
+		bool PlatformViewGuardsTextSize => (_mauiTextView is not null || _mauiFrameworkTextView is not null) && IsHorizontallyFixed;
 
 		bool IsHorizontallyFixed => (Constraint & LayoutConstraint.HorizontallyFixed) != 0;
 
@@ -52,7 +58,11 @@ namespace Microsoft.Maui.Controls
 			UpdatePlatformWidthFixed();
 		}
 
-		void UpdatePlatformWidthFixed() => _mauiTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+		void UpdatePlatformWidthFixed()
+		{
+			_mauiTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+			_mauiFrameworkTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+		}
 
 		void DetachLayoutChanged()
 		{
@@ -67,6 +77,13 @@ namespace Microsoft.Maui.Controls
 			{
 				_mauiMaterialTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiMaterialTextView = null;
+			}
+
+			if (_mauiFrameworkTextView is not null)
+			{
+				_mauiFrameworkTextView.SetWidthFixedByParent(false);
+				_mauiFrameworkTextView.LayoutChanged -= OnLayoutChanged;
+				_mauiFrameworkTextView = null;
 			}
 		}
 
