@@ -74,16 +74,15 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			if (stack.Spacing < 0)
+			// AndExpand uses grid slots, so only the cross-axis check applies to its arrangement.
+			if (!orientation.UsesStandardSlots ||
+				(stack.Spacing < 0 && (horizontal ? constrainWidth : constrainHeight) &&
+					StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height)))
 			{
-				if ((horizontal ? constrainWidth : constrainHeight) &&
-					StackContentFitsWithOverlap(stack, horizontal, horizontal ? finalSize.Width : finalSize.Height))
-				{
-					if (horizontal)
-						constrainWidth = false;
-					else
-						constrainHeight = false;
-				}
+				if (horizontal)
+					constrainWidth = false;
+				else
+					constrainHeight = false;
 			}
 
 			if (!constrainWidth && !constrainHeight)

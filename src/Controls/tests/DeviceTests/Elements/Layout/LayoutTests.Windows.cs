@@ -262,6 +262,77 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(StackOrientation.Vertical)]
 		[InlineData(StackOrientation.Horizontal)]
+		public async Task ExpandingStackPreservesStackingAxisOverlap(StackOrientation orientation)
+		{
+			SetupLayoutBuilder();
+
+			bool vertical = orientation == StackOrientation.Vertical;
+			var expand = new LayoutOptions(LayoutAlignment.Start, expands: true);
+			var first = new Grid
+			{
+				HeightRequest = vertical ? 30 : 20,
+				WidthRequest = vertical ? 20 : 30,
+				HorizontalOptions = vertical ? LayoutOptions.Start : expand,
+				VerticalOptions = vertical ? expand : LayoutOptions.Start
+			};
+			var second = new Grid
+			{
+				HeightRequest = vertical ? 120 : 20,
+				WidthRequest = vertical ? 20 : 120,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start
+			};
+			var stack = new StackLayout
+			{
+				Orientation = orientation,
+				HeightRequest = 80,
+				WidthRequest = 80,
+				Spacing = -60,
+				Padding = vertical ? new Thickness(0, 0, 0, 20) : new Thickness(0, 0, 20, 0),
+				Children = { first, second }
+			};
+
+			var handler = await CreateHandlerAsync<LayoutHandler>(stack);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var panel = handler.PlatformView;
+				void Arrange()
+				{
+					panel.Measure(new global::Windows.Foundation.Size(80, 80));
+					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
+				}
+
+				Arrange();
+				// A sequential stack would advance by the first child's 30-unit frame, not the grid's zero-unit star slot.
+				Assert.Equal(30d, vertical ? first.Frame.Height : first.Frame.Width);
+				Assert.Equal(-60d, vertical ? second.Frame.Top : second.Frame.Left);
+				Assert.Equal(60d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.Null(panel.Clip);
+
+				if (vertical)
+					first.WidthRequest = 120;
+				else
+					first.HeightRequest = 120;
+				Arrange();
+				Assert.True(vertical ? first.Frame.Right > panel.ActualWidth : first.Frame.Bottom > panel.ActualHeight);
+				Assert.NotNull(panel.Clip);
+
+				if (vertical)
+					first.WidthRequest = 20;
+				else
+					first.HeightRequest = 20;
+				Arrange();
+				Assert.Null(panel.Clip);
+
+				stack.IsClippedToBounds = true;
+				Arrange();
+				Assert.NotNull(panel.Clip);
+			});
+		}
+
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
 		public async Task ExplicitlySizedStackClipsOnlyWhileChildOverflows(StackOrientation orientation)
 		{
 			SetupLayoutBuilder();

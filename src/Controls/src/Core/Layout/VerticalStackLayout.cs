@@ -11,6 +11,8 @@ namespace Microsoft.Maui.Controls
 			manager.GetType() == typeof(VerticalStackLayoutManager) &&
 			ReferenceEquals(manager.Stack, this) ? false : null;
 
+		bool IStackLayoutOrientation.UsesStandardSlots => true;
+
 		protected override ILayoutManager CreateLayoutManager() => new VerticalStackLayoutManager(this);
 
 		protected override LayoutConstraint ComputeConstraintForView(View view)
