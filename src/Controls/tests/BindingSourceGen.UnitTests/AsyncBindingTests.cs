@@ -37,14 +37,17 @@ public class AsyncBindingTests
 		Assert.Equal(("count: 1", 1), Assert.IsType<(string, int)>(RunScenario(source)));
 	}
 
-	[Fact]
-	public void ExplicitAsyncGetterPreservesVoidConditionalCallback()
+	[Theory]
+	[InlineData("public void Refresh() => Calls++;", "")]
+	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }")]
+	public void ExplicitAsyncGetterPreservesVoidConditionalCallback(string instanceMethod, string extension)
 	{
-		const string source = """
+		var source = $$"""
 			using System;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
-			public class Child { public int Calls; public void Refresh() => Calls++; }
+			{{(extension.Length == 0 ? "" : "using Extensions;")}}
+			public class Child { public int Calls; {{instanceMethod}} }
 			public class VM
 			{
 				public Child? Child { get; set; }
@@ -60,6 +63,7 @@ public class AsyncBindingTests
 					return (label.Text, vm.Child.Calls);
 				}
 			}
+			{{extension}}
 			""";
 		Assert.Equal(("ready", 1), Assert.IsType<(string, int)>(RunScenario(source)));
 	}

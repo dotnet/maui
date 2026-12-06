@@ -17,6 +17,39 @@ public static class AsyncBindingExpression
 	{
 		readonly Stack<string?> _conditionalReceivers = new();
 
+		public override SyntaxNode? VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
+			=> node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
+				? ((ParenthesizedLambdaExpressionSyntax)base.VisitParenthesizedLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
+				: base.VisitParenthesizedLambdaExpression(node);
+
+		public override SyntaxNode? VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node)
+			=> node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
+				? ((SimpleLambdaExpressionSyntax)base.VisitSimpleLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
+				: base.VisitSimpleLambdaExpression(node);
+
+		public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
+			=> RewriteVoidConditionalExtension(node.Expression) is { } conditional
+				? SyntaxFactory.Block(conditional).WithTriviaFrom(node)
+				: base.VisitExpressionStatement(node);
+
+		IfStatementSyntax? RewriteVoidConditionalExtension(ExpressionSyntax expression)
+		{
+			if (expression is not ConditionalAccessExpressionSyntax
+				{
+					WhenNotNull: InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } invocation,
+				} conditional
+				|| model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { ReturnsVoid: true, ReducedFrom: not null })
+				return null;
+
+			var receiver = (ExpressionSyntax)Visit(conditional.Expression)!;
+			var local = $"__mauiConditional{conditional.SpanStart}";
+			_conditionalReceivers.Push(local);
+			var call = (ExpressionSyntax)Visit(invocation)!;
+			_conditionalReceivers.Pop();
+			return SyntaxFactory.IfStatement(SyntaxFactory.ParseExpression($"({receiver}) is {{ }} {local}"),
+				SyntaxFactory.ExpressionStatement(call));
+		}
+
 		public override SyntaxNode? VisitConditionalAccessExpression(ConditionalAccessExpressionSyntax node)
 		{
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
