@@ -59,6 +59,34 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(newText, nativeEditor.Text);
 			});
 
+		[Fact]
+		public Task Material3KeyboardStopsWhenPendingMaxLengthDisconnectsEditor() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor
+				{
+					Text = "old",
+					TestMapper = new()
+					{
+						[nameof(Editor.MaxLength)] = (handler, view) =>
+						{
+							if (view.MaxLength == 12)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var nativeEditor = CreateHandler<EditorHandler2>(editor).PlatformView;
+
+				editor.BatchBegin();
+				editor.Keyboard = Keyboard.Chat;
+				editor.MaxLength = 12;
+				editor.Text = "abcdef";
+				editor.BatchCommit();
+
+				Assert.Null(editor.Handler);
+				Assert.Equal("old", nativeEditor.Text);
+			});
+
 		AppCompatEditText GetPlatformControl(Editor editor, bool material3) =>
 			material3
 				? CreateHandler<EditorHandler2>(editor).PlatformView

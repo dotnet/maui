@@ -17,6 +17,16 @@ namespace Microsoft.Maui.Handlers
 		private protected bool HasTextToMapAfterMaxLength =>
 			_applyingPendingMaxLengthBeforeText || HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.Text));
 
+		private protected static bool TryUpdateTextInputText(IElementHandler handler, ITextInput input)
+		{
+			var platformView = handler.PlatformView;
+			if (platformView is null || !ReferenceEquals(handler.VirtualView, input))
+				return false;
+
+			handler.UpdateValue(nameof(ITextInput.Text));
+			return ReferenceEquals(handler.PlatformView, platformView) && ReferenceEquals(handler.VirtualView, input);
+		}
+
 		internal static bool TryApplyPendingTextInputMaxLength(IElementHandler handler, ITextInput input)
 		{
 			if (handler is not ViewHandler viewHandler ||

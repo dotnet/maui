@@ -126,9 +126,8 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	public static void MapIsReadOnly(EditorHandler2 handler, IEditor editor)
 	{
-		handler.UpdateValue(nameof(IEditor.Text));
-
-		handler.PlatformView?.UpdateIsReadOnly(editor);
+		if (TryUpdateTextInputText(handler, editor))
+			handler.PlatformView.UpdateIsReadOnly(editor);
 	}
 
 	public static void MapIsTextPredictionEnabled(EditorHandler2 handler, IEditor editor)
@@ -158,9 +157,8 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	public static void MapKeyboard(EditorHandler2 handler, IEditor editor)
 	{
-		handler.UpdateValue(nameof(IEditor.Text));
-
-		handler.PlatformView?.UpdateKeyboard(editor);
+		if (TryUpdateTextInputText(handler, editor))
+			handler.PlatformView.UpdateKeyboard(editor);
 	}
 
 	public static void MapCursorPosition(EditorHandler2 handler, ITextInput editor)

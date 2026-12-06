@@ -128,7 +128,9 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	public static void MapIsPassword(EntryHandler2 handler, IEntry entry)
 	{
-		handler.UpdateValue(nameof(IEntry.Text));
+		if (!TryUpdateTextInputText(handler, entry))
+			return;
+
 		handler.PlatformView.EditText?.UpdateIsPassword(entry);
 
 		// Password toggle takes precedence over clear button
@@ -200,17 +202,17 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	public static void MapIsReadOnly(EntryHandler2 handler, IEntry entry)
 	{
-		handler.UpdateValue(nameof(IEntry.Text));
-
-		handler.PlatformView.EditText?.UpdateIsReadOnly(entry);
-		handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
+		if (TryUpdateTextInputText(handler, entry))
+		{
+			handler.PlatformView.EditText?.UpdateIsReadOnly(entry);
+			handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
+		}
 	}
 
 	public static void MapKeyboard(EntryHandler2 handler, IEntry entry)
 	{
-		handler.UpdateValue(nameof(IEntry.Text));
-
-		handler.PlatformView.EditText?.UpdateKeyboard(entry);
+		if (TryUpdateTextInputText(handler, entry))
+			handler.PlatformView.EditText?.UpdateKeyboard(entry);
 	}
 
 	public static void MapReturnType(EntryHandler2 handler, IEntry entry) =>

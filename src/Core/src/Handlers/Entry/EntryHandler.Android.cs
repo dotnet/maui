@@ -88,9 +88,8 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsPassword(IEntryHandler handler, IEntry entry)
 		{
-			handler.UpdateValue(nameof(IEntry.Text));
-
-			handler.PlatformView?.UpdateIsPassword(entry);
+			if (TryUpdateTextInputText(handler, entry))
+				handler.PlatformView?.UpdateIsPassword(entry);
 		}
 
 		public static void MapHorizontalTextAlignment(IEntryHandler handler, IEntry entry) =>
@@ -122,17 +121,17 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsReadOnly(IEntryHandler handler, IEntry entry)
 		{
-			handler.UpdateValue(nameof(IEntry.Text));
-
-			handler.PlatformView?.UpdateIsReadOnly(entry);
-			handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
+			if (TryUpdateTextInputText(handler, entry))
+			{
+				handler.PlatformView?.UpdateIsReadOnly(entry);
+				handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
+			}
 		}
 
 		public static void MapKeyboard(IEntryHandler handler, IEntry entry)
 		{
-			handler.UpdateValue(nameof(IEntry.Text));
-
-			handler.PlatformView?.UpdateKeyboard(entry);
+			if (TryUpdateTextInputText(handler, entry))
+				handler.PlatformView?.UpdateKeyboard(entry);
 		}
 
 		public static void MapReturnType(IEntryHandler handler, IEntry entry) =>

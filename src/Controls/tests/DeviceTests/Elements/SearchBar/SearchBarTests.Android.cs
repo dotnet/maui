@@ -158,6 +158,34 @@ namespace Microsoft.Maui.DeviceTests
 			return editText.SelectionStart;
 		}
 
+		[Fact]
+		public Task Material3KeyboardStopsWhenPendingMaxLengthDisconnectsSearchBar() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					Text = "old",
+					TestMapper = new()
+					{
+						[nameof(SearchBar.MaxLength)] = (handler, view) =>
+						{
+							if (view.MaxLength == 12)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
+
+				searchBar.BatchBegin();
+				searchBar.Keyboard = Keyboard.Chat;
+				searchBar.MaxLength = 12;
+				searchBar.Text = "abcdef";
+				searchBar.BatchCommit();
+
+				Assert.Null(searchBar.Handler);
+				Assert.Equal("old", nativeSearchBar.Text);
+			});
+
 		Task<float> GetPlatformOpacity(SearchBarHandler searchBarHandler)
 		{
 			return InvokeOnMainThreadAsync(() =>

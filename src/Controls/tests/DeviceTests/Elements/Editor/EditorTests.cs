@@ -26,6 +26,7 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID
 			public bool UseMaterial3TextMappings { get; init; }
+			public PropertyMapper<Editor> TestMapper { get; init; }
 
 			// Use the Controls mappings with Handler2 without changing the process-wide feature switch.
 			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides() => UseMaterial3TextMappings
@@ -34,7 +35,7 @@ namespace Microsoft.Maui.DeviceTests
 					[nameof(Text)] = MapText,
 					[nameof(TextTransform)] = MapText
 				}
-				: null;
+				: TestMapper;
 #endif
 		}
 

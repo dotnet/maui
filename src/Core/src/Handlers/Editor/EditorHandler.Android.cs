@@ -82,9 +82,8 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsReadOnly(IEditorHandler handler, IEditor editor)
 		{
-			handler.UpdateValue(nameof(IEditor.Text));
-
-			handler.PlatformView?.UpdateIsReadOnly(editor);
+			if (TryUpdateTextInputText(handler, editor))
+				handler.PlatformView?.UpdateIsReadOnly(editor);
 		}
 
 		public static void MapIsTextPredictionEnabled(IEditorHandler handler, IEditor editor) =>
@@ -104,9 +103,8 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapKeyboard(IEditorHandler handler, IEditor editor)
 		{
-			handler.UpdateValue(nameof(IEditor.Text));
-
-			handler.PlatformView?.UpdateKeyboard(editor);
+			if (TryUpdateTextInputText(handler, editor))
+				handler.PlatformView?.UpdateKeyboard(editor);
 		}
 
 		public static void MapCursorPosition(IEditorHandler handler, ITextInput editor) =>

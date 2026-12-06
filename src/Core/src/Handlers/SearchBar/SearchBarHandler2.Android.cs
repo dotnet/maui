@@ -119,9 +119,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapIsReadOnly(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        handler.UpdateValue(nameof(ISearchBar.Text));
-
-        handler.PlatformView?.EditText?.UpdateIsReadOnly(searchBar);
+        if (TryUpdateTextInputText(handler, searchBar))
+            handler.PlatformView.EditText?.UpdateIsReadOnly(searchBar);
     }
 
     public static void MapIsTextPredictionEnabled(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -175,8 +174,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapKeyboard(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        handler.UpdateValue(nameof(ISearchBar.Text));
-        handler.PlatformView?.EditText?.SetInputType(searchBar);
+        if (TryUpdateTextInputText(handler, searchBar))
+            handler.PlatformView.EditText?.SetInputType(searchBar);
     }
 
     public static void MapReturnType(SearchBarHandler2 handler, ISearchBar searchBar)

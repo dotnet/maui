@@ -179,10 +179,11 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsReadOnly(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.UpdateValue(nameof(ISearchBar.Text));
-
-			handler.QueryEditor?.UpdateIsReadOnly(searchBar);
-			handler.PlatformView?.UpdateCancelButtonState(searchBar);
+			if (TryUpdateTextInputText(handler, searchBar))
+			{
+				handler.QueryEditor?.UpdateIsReadOnly(searchBar);
+				handler.PlatformView?.UpdateCancelButtonState(searchBar);
+			}
 		}
 
 		public static void MapCursorPosition(ISearchBarHandler handler, ISearchBar searchBar)
@@ -207,9 +208,8 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapKeyboard(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.UpdateValue(nameof(ISearchBar.Text));
-
-			handler.PlatformView?.UpdateKeyboard(searchBar);
+			if (TryUpdateTextInputText(handler, searchBar))
+				handler.PlatformView?.UpdateKeyboard(searchBar);
 		}
 
 		public static void MapFocus(ISearchBarHandler handler, ISearchBar searchBar, object? args)
