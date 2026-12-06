@@ -10,4 +10,10 @@ namespace Microsoft.Maui
 		/// </summary>
 		bool IsClearButtonVisible { get; }
 	}
+
+	internal interface IPickerSelectionMapping
+	{
+		// Changes when the picker dispatches its own SelectedIndex handler update.
+		int SelectedIndexMappingVersion { get; }
+	}
 }

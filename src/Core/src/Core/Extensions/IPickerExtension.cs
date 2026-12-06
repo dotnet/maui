@@ -14,7 +14,17 @@ namespace Microsoft.Maui
 				return false;
 			}
 
+			var handler = picker.Handler;
+			var selectionMapping = picker as IPickerSelectionMapping;
+			var mappingVersion = selectionMapping?.SelectedIndexMappingVersion;
 			picker.SelectedIndex = -1;
+			if (picker.SelectedIndex == -1 &&
+				ReferenceEquals(handler, picker.Handler) &&
+				mappingVersion == selectionMapping?.SelectedIndexMappingVersion)
+			{
+				handler?.UpdateValue(nameof(IPicker.SelectedIndex));
+			}
+
 			return true;
 		}
 
