@@ -50,6 +50,18 @@ namespace Microsoft.Maui.DeviceTests
 			setNativeText("ok");
 			Assert.Equal("ok", searchBar.Text);
 		}
+
+		static void AssertMaxLengthOnlyBatchTruncatesText(BatchingSearchBar searchBar, Func<string> getNativeText)
+		{
+			searchBar.BatchBegin();
+			searchBar.MaxLength = 3;
+			Assert.Equal("original", searchBar.Text);
+			Assert.Equal("original", getNativeText());
+			searchBar.BatchCommit();
+
+			Assert.Equal("ori", searchBar.Text);
+			Assert.Equal("ori", getNativeText());
+		}
 #endif
 
 		// TODO: remove these 2 tests and use SearchBarTextInputTests below

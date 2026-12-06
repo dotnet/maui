@@ -9,6 +9,15 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class SearchBarTests
 	{
 		[Fact]
+		public Task MaxLengthOnlyBatchTruncatesSearchBarText() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar { Text = "original" };
+				var nativeSearchBar = GetPlatformControl(CreateHandler<SearchBarHandler>(searchBar));
+				AssertMaxLengthOnlyBatchTruncatesText(searchBar, () => nativeSearchBar.Text);
+			});
+
+		[Fact]
 		public Task MaxLengthMappingPreservesPendingSearchBarText() =>
 			InvokeOnMainThreadAsync(() =>
 			{
