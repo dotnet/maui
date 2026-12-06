@@ -20,6 +20,7 @@ namespace Microsoft.Maui.DeviceTests
 				var editor = new BatchingEditor
 				{
 					AutomaticBatching = true,
+					UseMaterial3TextMappings = material3,
 					Text = "TET",
 					TextTransform = TextTransform.Uppercase
 				};

@@ -17,7 +17,7 @@ namespace Microsoft.Maui.DeviceTests
 		public Task TextTransformMappingKeepsFeedbackForPendingText(bool material3) =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				var entry = new BatchingEntry { Text = "original" };
+				var entry = new BatchingEntry { Text = "original", UseMaterial3TextMappings = material3 };
 				var nativeEntry = material3
 					? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
 					: GetPlatformControl(CreateHandler<EntryHandler>(entry));
@@ -200,6 +200,7 @@ namespace Microsoft.Maui.DeviceTests
 				var entry = new BatchingEntry
 				{
 					AutomaticBatching = true,
+					UseMaterial3TextMappings = material3,
 					Text = "TET",
 					TextTransform = TextTransform.Uppercase
 				};

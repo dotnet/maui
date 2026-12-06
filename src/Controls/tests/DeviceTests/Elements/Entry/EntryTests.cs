@@ -25,12 +25,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed class BatchingEntry : Entry, IPropertyUpdateBatchingElement
+#if ANDROID
+			, IPropertyMapperView
+#endif
 		{
 			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
 			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => AutomaticBatching;
 			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
 
 			public bool AutomaticBatching { get; init; }
+
+#if ANDROID
+			public bool UseMaterial3TextMappings { get; init; }
+
+			// Use the Controls mappings with Handler2 without changing the process-wide feature switch.
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides() => UseMaterial3TextMappings
+				? new PropertyMapper<Entry, EntryHandler2>
+				{
+					[nameof(Text)] = MapText,
+					[nameof(TextTransform)] = MapText
+				}
+				: null;
+#endif
 		}
 
 #if ANDROID || IOS || MACCATALYST
