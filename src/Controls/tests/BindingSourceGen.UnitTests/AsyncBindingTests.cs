@@ -55,16 +55,17 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
-	[InlineData("public void Refresh() => Calls++;", "")]
-	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }")]
-	public void ExplicitAsyncGetterPreservesVoidConditionalCallback(string instanceMethod, string extension)
+	[InlineData("public void Refresh() => Calls++;", "", "Refresh()")]
+	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }", "Refresh()")]
+	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }", "Nested.Refresh()")]
+	public void ExplicitAsyncGetterPreservesVoidConditionalCallback(string instanceMethod, string extension, string access)
 	{
 		var source = $$"""
 			using System;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			{{(extension.Length == 0 ? "" : "using Extensions;")}}
-			public class Child { public int Calls; {{instanceMethod}} }
+			public class Child { public int Calls; public Child Nested => this; {{instanceMethod}} }
 			public class VM
 			{
 				public Child? Child { get; set; }
@@ -76,7 +77,7 @@ public class AsyncBindingTests
 				{
 					var vm = new VM { Child = new() };
 					var label = new Label { BindingContext = vm };
-					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read(() => vm.Child?.Refresh()));
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read(() => vm.Child?.{{access}}));
 					return (label.Text, vm.Child.Calls);
 				}
 			}

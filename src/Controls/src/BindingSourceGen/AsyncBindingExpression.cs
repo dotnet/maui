@@ -36,7 +36,7 @@ public static class AsyncBindingExpression
 		{
 			if (expression is not ConditionalAccessExpressionSyntax
 				{
-					WhenNotNull: InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } invocation,
+					WhenNotNull: InvocationExpressionSyntax invocation,
 				} conditional
 				|| model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { ReturnsVoid: true, ReducedFrom: not null })
 				return null;
