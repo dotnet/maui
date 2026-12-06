@@ -232,21 +232,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (!TryScheduleAutomaticPropertyUpdateFlush())
 				{
-					// Starting a new automatic batch requires a dispatcher able to defer the
-					// flush to a later turn; without one (no MauiContext/dispatcher, or
-					// Dispatch(...) itself returning false), there is no way to coalesce
-					// trailing updates into it. Apply this update immediately via the same
-					// plain mapper path used when automatic batching is disabled outright, and
-					// leave no batching bookkeeping (leading flag, scheduled flag) behind for
-					// it. Every following update on this handler takes this same immediate
-					// path until a dispatcher becomes available again, exactly matching
-					// pre-batching behavior. Do NOT "fix" this by invoking the mapper and then
-					// scheduling anyway -- a fallback that synchronously runs the flush
-					// callback still sets and then immediately clears the leading flag on every
-					// single update, which applies every value correctly but is a pure
-					// schedule/clear bookkeeping regression with no coalescing benefit (see
-					// AutomaticPropertyUpdatesSkipBatchingBookkeepingWhenNoDispatcherIsAvailable
-					// and AutomaticPropertyUpdatesSkipBatchingBookkeepingWhenDispatchFails).
+					// Without a deferred callback, apply the update without starting a batch.
 					_mapper?.UpdateProperty(this, VirtualView!, property);
 					return;
 				}
@@ -387,15 +373,6 @@ namespace Microsoft.Maui.Handlers
 			FlushPendingPropertyUpdates();
 		}
 
-		// Attempts to defer a flush of this batch's leading/trailing updates to a later
-		// dispatcher turn. Returns true only if a flush was genuinely scheduled to run
-		// asynchronously (or one already is); returns false -- with no side effects at all --
-		// if there is no dispatcher to schedule with, or if Dispatch(...) itself fails. Callers
-		// must not fall back to invoking the callback synchronously on a false return: doing so
-		// applies the update correctly but immediately clears _hasMappedAutomaticLeadingUpdate
-		// again (the queue is still empty at that point), so every subsequent update re-enters
-		// the leading branch and repeats the same schedule-attempt/flush/clear cycle -- a
-		// bookkeeping cost regression versus not batching at all, with zero coalescing benefit.
 		bool TryScheduleAutomaticPropertyUpdateFlush()
 		{
 			if (_isPropertyUpdateFlushScheduled)
@@ -406,11 +383,20 @@ namespace Microsoft.Maui.Handlers
 				return false;
 
 			var callback = _scheduledPropertyUpdateFlushCallback ??= FlushScheduledPropertyUpdates;
-			if (!dispatcher.Dispatch(callback))
-				return false;
-
+			// Dispatch may run the callback inline, in which case it clears the flag before returning.
+			bool dispatched = false;
 			_isPropertyUpdateFlushScheduled = true;
-			return true;
+			try
+			{
+				dispatched = dispatcher.Dispatch(callback);
+			}
+			finally
+			{
+				if (!dispatched)
+					_isPropertyUpdateFlushScheduled = false;
+			}
+
+			return _isPropertyUpdateFlushScheduled;
 		}
 
 		void FlushScheduledPropertyUpdates()
@@ -515,7 +501,7 @@ namespace Microsoft.Maui.Handlers
 			_pendingPropertyUpdateTail = -1;
 
 			// Clearing properties does not cancel an outstanding handler-scoped callback.
-			// Reuse it for later updates; only the callback clears the scheduling flag.
+			// Reuse it for later updates; its callback clears the scheduling flag.
 			_isExplicitFlushPendingUnwind = false;
 		}
 

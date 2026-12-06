@@ -520,6 +520,26 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void InlineDispatcherAppliesEveryAutomaticPropertyUpdateImmediately()
+		{
+			var mapped = new List<string>();
+			var mapper = new PropertyMapper<IView, HandlerStub>
+			{
+				["Value"] = (_, _) => mapped.Add("Value"),
+				["Other"] = (_, _) => mapped.Add("Other"),
+			};
+			var handler = CreateHandlerWithDispatcher(mapper, new DispatcherStub(null, null));
+			handler.SetVirtualView(new AutomaticBatchingButton());
+			mapped.Clear();
+
+			handler.UpdateValue("Value");
+			handler.UpdateValue("Other");
+			handler.UpdateValue("Other");
+
+			Assert.Equal(new[] { "Value", "Other", "Other" }, mapped);
+		}
+
+		[Fact]
 		public void AutomaticPropertyUpdatesApplyLeadingValueAndCoalesceTrailingValue()
 		{
 			var mapCount = 0;
