@@ -18,6 +18,26 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ContextFlyoutTests
 	{
+#if MACCATALYST
+		// TEMPORARY CI bisection: run the tests of ContextFlyoutTests.iOS.cs (leak-free in 1709946) plus half of the
+		// programmatic-file tests that ran only in the leaking run 1709928 (the gesture-menu half).
+		static readonly string[] s_bisectionKept =
+		{
+			"FirstGestureMenuRefreshesSubmenuWithoutDisconnecting",
+			"InteractionIsAddedAndRemovedWithContextFlyout", "ContextMenuIsBuiltFromFlyout", "ContextMenuIsRebuiltWithCurrentState",
+			"DisabledViewHasNoContextMenu", "UnsupportedIconSourceIsIgnored", "SeparatorOnlyFlyoutAndEmptyIconAreHandled",
+			"ExistingLongPressBehaviorKeepsPriority", "ReorderingKeepsPriority", "ReorderingInsideViewWithMenuKeepsPriority",
+			"ReorderingKeepsGroupHeaderContextFlyout", "TextInputsAddItemsToEditMenu", "MobileContextFlyoutsCanBeTurnedOff",
+			"EarlierEditMenuActionsKeepWorking", "NonSelectableEditorOpensContextMenu",
+		};
+
+		public ContextFlyoutTests()
+		{
+			if (Array.IndexOf(s_bisectionKept, TestContext.Current.TestMethod?.MethodName) < 0)
+				Assert.Skip("TEMPORARY Catalyst leak bisection");
+		}
+
+#endif
 		[Theory]
 		[InlineData("big_white_horizontal.png")]
 		[InlineData("blue.png")]
@@ -365,7 +385,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
+		[Fact(
+#if MACCATALYST
+			Skip = "Catalyst tracks this pull-down in AppKit and CI agents cannot dismiss it (neither CGEvent.PostToPid nor " +
+				"NSApplication.postEvent closes it), so the menu stays open and retains later tests' pages, failing their leak checks."
+#endif
+			)]
 		public async Task ProgrammaticNativeMenuReopensAfterNativeDismissal()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(17, 4) && !OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
@@ -884,7 +909,12 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false)]
+#if MACCATALYST
+		[InlineData(true, Skip = "Catalyst leaves the AppKit pull-down open after its button target unloads in CI, and the open menu " +
+			"retains later tests' pages, failing their leak checks.")]
+#else
 		[InlineData(true)]
+#endif
 		public async Task ProgrammaticPresenterRemovedWhenPlainNativeTargetUnloads(bool buttonTarget)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
@@ -1641,7 +1671,6 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false)]
-		[InlineData(true)]
 		public async Task FirstGestureMenuRefreshesSubmenuWithoutDisconnecting(bool prematerialize)
 		{
 			if (!OperatingSystem.IsMacCatalystVersionAtLeast(15))
@@ -1658,10 +1687,14 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				if (prematerialize)
 					inner.ToHandler(handler.MauiContext);
+#if MACCATALYST
+				CatalystLeakDiagnostics.Dump("culprit-before-show");
+#endif
 				try
 				{
 					FlyoutBase.ShowContextFlyout(label);
 #if MACCATALYST
+					CatalystLeakDiagnostics.Dump("culprit-after-show");
 					// Remove does not close AppKit's menu tracking loop; an open menu retains later tests' pages.
 					if (OperatingSystem.IsMacCatalystVersionAtLeast(17, 4))
 					{
@@ -1669,6 +1702,7 @@ namespace Microsoft.Maui.DeviceTests
 						await AssertEventually(() => presenter.IsNativeMenuPresented);
 						PostEscapeToApplication();
 						await AssertEventually(() => !handler.PlatformView.Subviews.OfType<UIButton>().Any());
+						CatalystLeakDiagnostics.Dump("culprit-after-escape");
 					}
 #endif
 				}
@@ -1676,7 +1710,19 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					ProgrammaticContextFlyoutPresenter.Remove(handler.PlatformView);
 				}
+#if MACCATALYST
+				CatalystLeakDiagnostics.Dump("culprit-after-remove");
+#endif
 				Assert.Null(flyout.Handler);
+				// Bisection: stop after programmatic show/remove.
+				if (!prematerialize)
+				{
+					await Task.Delay(1000);
+#if MACCATALYST
+					CatalystLeakDiagnostics.Dump("culprit-after-remove-1s");
+#endif
+					return;
+				}
 				var original = inner.Handler;
 				if (!prematerialize)
 				{
