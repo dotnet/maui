@@ -106,7 +106,7 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateCursorPosition(editor);
 
 		public static void MapSelectionLength(IEditorHandler handler, IEditor editor) =>
-			handler.PlatformView?.UpdateSelectionLength(editor);
+			UpdateTextInputSelectionLength(handler, editor);
 
 		public static void MapVerticalTextAlignment(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateVerticalTextAlignment(editor);
@@ -139,7 +139,7 @@ namespace Microsoft.Maui.Handlers
 			if (editor.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.CursorPosition)))
 				editor.CursorPosition = cursorPosition;
 
-			if (editor.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.SelectionLength)))
+			if (editor.SelectionLength != selectedTextLength && !ShouldPreserveTextInputSelectionLength(editor))
 				editor.SelectionLength = selectedTextLength;
 		}
 	}

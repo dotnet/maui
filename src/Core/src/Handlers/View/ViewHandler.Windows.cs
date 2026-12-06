@@ -12,6 +12,37 @@ namespace Microsoft.Maui.Handlers;
 public partial class ViewHandler
 {
 	readonly static ConditionalWeakTable<PlatformView, ViewHandler> FocusManagerMapping = new();
+	ITextInput? _preservingSelectionLengthFor;
+
+	private protected bool ShouldPreserveTextInputSelectionLength(ITextInput input) =>
+		ReferenceEquals(_preservingSelectionLengthFor, input) || HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.SelectionLength));
+
+	private protected static void UpdateTextInputSelectionLength(IElementHandler handler, ITextInput input)
+	{
+		var platformView = handler.PlatformView as Microsoft.UI.Xaml.Controls.TextBox;
+		if (platformView is null || !ReferenceEquals(handler.VirtualView, input))
+			return;
+
+		if (handler is ViewHandler viewHandler && viewHandler.HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.CursorPosition)))
+		{
+			// SelectionLength has been dequeued, but moving the caret can still raise SelectionChanged.
+			var previous = viewHandler._preservingSelectionLengthFor;
+			viewHandler._preservingSelectionLengthFor = input;
+			try
+			{
+				viewHandler.ApplyPendingPropertyUpdateDuringMapping(nameof(ITextInput.CursorPosition));
+			}
+			finally
+			{
+				viewHandler._preservingSelectionLengthFor = previous;
+			}
+
+			if (!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, input))
+				return;
+		}
+
+		platformView.UpdateSelectionLength(input);
+	}
 
 	static ViewHandler()
 	{

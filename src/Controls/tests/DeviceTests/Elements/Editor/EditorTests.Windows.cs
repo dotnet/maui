@@ -46,6 +46,27 @@ namespace Microsoft.Maui.DeviceTests
 				editor.BatchCommit();
 			});
 
+		[Fact]
+		public Task RepeatedCursorPositionMapsBeforePendingEditorSelectionLength() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor { Text = "abcdef" };
+				var nativeEditor = GetPlatformControl(CreateHandler<EditorHandler>(editor));
+				nativeEditor.Select(6, 0);
+				Assert.Equal(6, editor.CursorPosition);
+
+				editor.BatchBegin();
+				editor.CursorPosition = 2;
+				editor.SelectionLength = 2;
+				editor.CursorPosition = 2;
+				editor.BatchCommit();
+
+				Assert.Equal(2, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+				Assert.Equal(2, nativeEditor.SelectionStart);
+				Assert.Equal(2, nativeEditor.SelectionLength);
+			});
+
 		[Theory]
 		[InlineData(false, 6)]
 		[InlineData(true, 2)]

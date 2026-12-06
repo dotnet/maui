@@ -135,7 +135,7 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateCursorPosition(entry);
 
 		public static void MapSelectionLength(IEntryHandler handler, IEntry entry) =>
-			handler.PlatformView?.UpdateSelectionLength(entry);
+			UpdateTextInputSelectionLength(handler, entry);
 
 		void OnPlatformTextChanged(object sender, TextChangedEventArgs args)
 		{
@@ -201,7 +201,7 @@ namespace Microsoft.Maui.Handlers
 			if (view.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
 				view.CursorPosition = cursorPosition;
 
-			if (view.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
+			if (view.SelectionLength != selectedTextLength && !ShouldPreserveTextInputSelectionLength(view))
 				view.SelectionLength = selectedTextLength;
 		}
 

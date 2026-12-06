@@ -44,6 +44,27 @@ namespace Microsoft.Maui.DeviceTests
 			GetPlatformControl(entryHandler).SelectionLength;
 
 		[Fact]
+		public Task RepeatedCursorPositionMapsBeforePendingEntrySelectionLength() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "abcdef" };
+				var nativeEntry = GetPlatformControl(CreateHandler<EntryHandler>(entry));
+				nativeEntry.Select(6, 0);
+				Assert.Equal(6, entry.CursorPosition);
+
+				entry.BatchBegin();
+				entry.CursorPosition = 2;
+				entry.SelectionLength = 2;
+				entry.CursorPosition = 2;
+				entry.BatchCommit();
+
+				Assert.Equal(2, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+				Assert.Equal(2, nativeEntry.SelectionStart);
+				Assert.Equal(2, nativeEntry.SelectionLength);
+			});
+
+		[Fact]
 		public Task MaxLengthMappingPreservesPendingEntryText() =>
 			InvokeOnMainThreadAsync(() =>
 			{
