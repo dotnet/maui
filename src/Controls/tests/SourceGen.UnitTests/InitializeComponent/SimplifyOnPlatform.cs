@@ -38,6 +38,40 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 	}
 
 	[Fact]
+	public void SimplificationRejectsRetiredUwpPropertyElementInGlobalNamespace()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:m="http://schemas.microsoft.com/dotnet/maui/global"
+			             x:Class="Test.TestPage">
+				<Label>
+					<Label.FontSize>
+						<m:OnPlatformExtension Android="20">
+							<m:OnPlatformExtension.UWP>25</m:OnPlatformExtension.UWP>
+						</m:OnPlatformExtension>
+					</Label.FontSize>
+				</Label>
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, _) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG1001");
+		Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains("Use WinUI instead", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void SimplificationAllowsOnPlatformValueOnCustomUwpProperty()
 	{
 		const string xaml = """
