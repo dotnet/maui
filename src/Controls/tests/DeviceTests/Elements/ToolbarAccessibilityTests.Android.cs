@@ -66,6 +66,36 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task NativeMenuItemPreservesAppContentDescription() => InvokeOnMainThreadAsync(() =>
+		{
+			var item = new ToolbarItem { Text = "Open", Order = ToolbarItemOrder.Secondary };
+			using var toolbar = new AToolbar(MauiContext.Context);
+			using var nativeTitle = new Java.Lang.String(item.Text);
+			using var nativeItem = toolbar.Menu.Add(0, 0, 0, nativeTitle);
+
+			AndroidX.Core.View.MenuItemCompat.SetContentDescription(nativeItem, "Account actions");
+			nativeItem.SetTitleOrContentDescription(item);
+			AssertDescription("Account actions");
+
+			SemanticProperties.SetDescription(item, "Open settings");
+			nativeItem.SetTitleOrContentDescription(item);
+			AssertDescription("Open. Open settings");
+			item.ClearValue(SemanticProperties.DescriptionProperty);
+			nativeItem.SetTitleOrContentDescription(item);
+			AssertDescription("Account actions");
+
+			SemanticProperties.SetDescription(item, "Open settings");
+			nativeItem.SetTitleOrContentDescription(item);
+			AndroidX.Core.View.MenuItemCompat.SetContentDescription(nativeItem, "Custom override");
+			item.ClearValue(SemanticProperties.DescriptionProperty);
+			nativeItem.SetTitleOrContentDescription(item);
+			AssertDescription("Custom override");
+
+			void AssertDescription(string expected) =>
+				Assert.Equal(expected, AndroidX.Core.View.MenuItemCompat.GetContentDescription(nativeItem)?.ToString());
+		});
+
+		[Fact]
 		public Task PrimaryToolbarButtonUpdatesAndClearsSemanticText() => InvokeOnMainThreadAsync(() =>
 		{
 			var item = new ToolbarItem { Text = "Open", Order = ToolbarItemOrder.Primary, AutomationId = "OpenButton" };

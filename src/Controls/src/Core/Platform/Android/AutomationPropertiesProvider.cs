@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Android.Views;
 using Android.Widget;
 using AMenuItemCompat = AndroidX.Core.View.MenuItemCompat;
@@ -11,6 +12,14 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal static class AutomationPropertiesProvider
 	{
+		static readonly ConditionalWeakTable<IMenuItem, MenuDescription> s_menuDescriptions = new();
+
+		sealed class MenuDescription(string original, string applied)
+		{
+			public string Original = original;
+			public string Applied = applied;
+		}
+
 		static readonly string s_defaultDrawerId = "drawer";
 		static readonly string s_defaultDrawerIdOpenSuffix = "_open";
 		static readonly string s_defaultDrawerIdCloseSuffix = "_close";
@@ -51,7 +60,27 @@ namespace Microsoft.Maui.Controls.Platform
 			else if (!String.IsNullOrEmpty(Element.Text))
 				elemValue = String.Join(". ", Element.Text, elemValue);
 
-			AMenuItemCompat.SetContentDescription(Control, string.IsNullOrWhiteSpace(elemValue) ? null : elemValue);
+			if (string.IsNullOrWhiteSpace(elemValue))
+			{
+				if (s_menuDescriptions.TryGetValue(Control, out var previous))
+				{
+					if (AMenuItemCompat.GetContentDescription(Control)?.ToString() == previous.Applied)
+						AMenuItemCompat.SetContentDescription(Control, previous.Original);
+					s_menuDescriptions.Remove(Control);
+				}
+				return;
+			}
+
+			var current = AMenuItemCompat.GetContentDescription(Control)?.ToString();
+			if (!s_menuDescriptions.TryGetValue(Control, out var description))
+				s_menuDescriptions.Add(Control, new MenuDescription(current, elemValue));
+			else
+			{
+				if (current != description.Applied)
+					description.Original = current;
+				description.Applied = elemValue;
+			}
+			AMenuItemCompat.SetContentDescription(Control, elemValue);
 		}
 
 
