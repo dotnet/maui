@@ -1814,6 +1814,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			return properties;
 		}
 
+		[Fact]
+		public void ReadingAnUnsetPropertyOnNewBindableObjectsKeepsAllocationsLow()
+		{
+			static long Measure(int iterations)
+			{
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < iterations; i++)
+				{
+					var bindable = new MockBindable36744();
+					GC.KeepAlive(bindable.BindingContext);
+					GC.KeepAlive(bindable);
+				}
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			const int iterations = 256;
+			Measure(iterations);
+			// Allow the object itself and some headroom, but not a per-instance dictionary and its arrays.
+			Assert.InRange(Measure(iterations), 0, 160L * iterations);
+		}
+
 		// The property store scans a few contexts and indexes many; growing past both must keep every context reachable
 		// and enumerate them in the order they were stored.
 		[Theory]
