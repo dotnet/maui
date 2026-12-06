@@ -252,6 +252,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DescendantEventsFollowDescendantsOrderForLargeSubtrees()
+		{
+			var root = new TestElement();
+			var child = new TestElement();
+			for (var i = 0; i < 20; i++)
+			{
+				var branch = new TestElement();
+				branch.Children.Add(new TestElement());
+				branch.Children.Add(new TestElement());
+				child.Children.Add(branch);
+			}
+
+			var expected = new List<Element> { child };
+			expected.AddRange(child.Descendants());
+			Assert.Equal(61, expected.Count);
+
+			var added = new List<Element>();
+			var removed = new List<Element>();
+			root.DescendantAdded += (sender, args) => added.Add(args.Element);
+			root.DescendantRemoved += (sender, args) => removed.Add(args.Element);
+
+			root.Children.Add(child);
+			root.Children.Remove(child);
+
+			Assert.Equal(expected, added);
+			Assert.Equal(expected, removed);
+		}
+
+		[Fact]
 		public void DescendantRemovedLevel1()
 		{
 			var root = new TestElement();
@@ -422,6 +451,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			newParent.Children.Add(child);
 
 			Assert.Same(newParent, child.RealParent);
+		}
+
+		[Fact]
+		public void LeafElementExposesSharedEmptyLogicalChildrenUntilChildIsAdded()
+		{
+			var parent = new BoxView();
+
+			Assert.Same(Element.EmptyChildren, parent.LogicalChildrenInternal);
+			Assert.Same(Element.EmptyChildren, ((IVisualTreeElement)parent).GetVisualChildren());
+
+			var child = new Label();
+			parent.AddLogicalChild(child);
+
+			Assert.Equal(new Element[] { child }, parent.LogicalChildrenInternal);
+			Assert.Same(parent, child.Parent);
+
+			var children = parent.LogicalChildrenInternal;
+			Assert.True(parent.RemoveLogicalChild(child));
+			Assert.Empty(children);
+			Assert.Null(child.Parent);
+		}
+
+		[Fact]
+		public void LeafElementInsertAndClearLogicalChildren()
+		{
+			var parent = new BoxView();
+			var first = new Label();
+			var second = new Label();
+
+			Assert.False(parent.RemoveLogicalChild(first));
+			parent.ClearLogicalChildren();
+
+			parent.InsertLogicalChild(0, second);
+			parent.InsertLogicalChild(0, first);
+			Assert.Equal(new Element[] { first, second }, parent.LogicalChildrenInternal);
+
+			parent.ClearLogicalChildren();
+			Assert.Empty(parent.LogicalChildrenInternal);
 		}
 
 		[Fact]

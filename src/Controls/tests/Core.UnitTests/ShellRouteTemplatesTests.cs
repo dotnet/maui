@@ -8,6 +8,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public partial class ShellRouteTemplatesTests : ShellTestBase
 	{
+		[Theory]
+		[InlineData("{sku}", "sku")]
+		[InlineData("{*path}", "path")]
+		[InlineData("{id:int}", "id")]
+		[InlineData("{id=5}", "id")]
+		[InlineData("{id?}", "id")]
+		[InlineData("{id:int=5}", "id")]
+		[InlineData("{*}", null)]
+		[InlineData("{?}", null)]
+		[InlineData("{:int}", null)]
+		[InlineData("product-{sku}", "sku")]
+		[InlineData("product-{sku:alpha}-x", "sku")]
+		[InlineData("p{id=1}", "id")]
+		[InlineData("p{:x}", null)]
+		[InlineData("p{}", null)]
+		[InlineData("p}{x", null)]
+		[InlineData("plain", null)]
+		[InlineData("", null)]
+		[InlineData(null, null)]
+		public void GetSegmentParameterName(string segment, string expected)
+		{
+			Assert.Equal(expected, RouteTemplate.GetSegmentParameterName(segment));
+		}
+
 		[QueryProperty(nameof(Sku), "sku")]
 		public partial class ProductPage : ContentPage
 		{
@@ -238,8 +262,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				ReceivedQuery = new Dictionary<string, object>(query);
 			}
-
-			void IQueryAttributable.ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery) { }
 		}
 
 		[Fact]

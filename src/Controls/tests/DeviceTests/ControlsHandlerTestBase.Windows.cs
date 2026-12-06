@@ -27,7 +27,7 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		[DllImport("user32.dll", ExactSpelling = true)]
 		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool IsWindow(IntPtr windowHandle);
+		static unsafe extern bool IsWindow(IntPtr windowHandle);
 
 		Task SetupWindowForTests<THandler>(IWindow window, Func<Task> runTests, IMauiContext mauiContext = null)
 			where THandler : class, IElementHandler
@@ -36,6 +36,7 @@ namespace Microsoft.Maui.DeviceTests
 			return InvokeOnMainThreadAsync(async () =>
 			{
 				var applicationContext = mauiContext.MakeApplicationScope(UI.Xaml.Application.Current);
+				var drainShellRendering = window.Content is Shell;
 
 				var appStub = new MauiAppNewWindowStub(window);
 				UI.Xaml.Application.Current.SetApplicationHandler(appStub, applicationContext);
@@ -64,14 +65,30 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						if (newWindow is not null)
 						{
-							// Destroying needs the live handler and window scope during native closure.
-							if (!closed.Task.IsCompleted)
-								newWindow.Close();
-							await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-							await AssertHelpers.AssertEventually(() => !IsWindow(windowHandle),
-								timeout: 5000,
-								message: $"Owned native HWND 0x{windowHandle.ToInt64():X} remained alive after window closure.");
-							Console.WriteLine($"WINDOW_NATIVE_DESTROYED: process={Environment.ProcessId}, hwnd=0x{windowHandle.ToInt64():X}");
+							try
+							{
+								// Tab selection and layout also queue native rendering callbacks outside overflow tests.
+								if (drainShellRendering && !closed.Task.IsCompleted)
+									await DrainShellRenderingAsync();
+							}
+							finally
+							{
+								// Close even when the rendering wait fails, while the handler and scope are still alive.
+								if (!closed.Task.IsCompleted)
+									newWindow.Close();
+								await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+								await AssertHelpers.AssertEventually(() =>
+								{
+									// SAFETY: IsWindow only queries whether the handle value identifies a live window.
+									unsafe
+									{
+										return !IsWindow(windowHandle);
+									}
+								},
+									timeout: 5000,
+									message: $"Owned native HWND 0x{windowHandle.ToInt64():X} remained alive after window closure.");
+								Console.WriteLine($"WINDOW_NATIVE_DESTROYED: process={Environment.ProcessId}, hwnd=0x{windowHandle.ToInt64():X}");
+							}
 						}
 					}
 					finally
@@ -102,6 +119,28 @@ namespace Microsoft.Maui.DeviceTests
 					}
 				}
 			});
+		}
+
+		static async Task DrainShellRenderingAsync()
+		{
+			var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var frames = 0;
+			void OnRendering(object sender, object args)
+			{
+				// A rendering callback can queue work for the following frame.
+				if (++frames == 2)
+					rendered.TrySetResult();
+			}
+
+			UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
+			try
+			{
+				await rendered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
+			}
 		}
 
 		protected IEnumerable<WNavigationViewItem> GetNavigationViewItems(MauiNavigationView navigationView)

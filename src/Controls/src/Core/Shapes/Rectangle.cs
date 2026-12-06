@@ -2,37 +2,40 @@
 using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A <see cref="Shape"/> that draws a rectangle, optionally with rounded corners via <see cref="RadiusX"/> and <see cref="RadiusY"/>.
 	/// </summary>
-	public sealed partial class Rectangle : Shape, IShape
+	[ElementHandler(typeof(RectangleHandler))]
+	public sealed partial class Rectangle : Shape, IShape, INativeShape
 	{
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Rectangle"/> class.
 		/// </summary>
 		public Rectangle() : base()
 		{
-			Aspect = Stretch.Fill;
 		}
+
+		private protected override Stretch DefaultAspect => Stretch.Fill;
 
 		/// <summary>Bindable property for <see cref="RadiusX"/>.</summary>
 		public static readonly BindableProperty RadiusXProperty =
-			BindableProperty.Create(nameof(RadiusX), typeof(double), typeof(Rectangle), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(RadiusX), typeof(Rectangle), 0.0d);
 
 		/// <summary>Bindable property for <see cref="RadiusY"/>.</summary>
 		public static readonly BindableProperty RadiusYProperty =
-			BindableProperty.Create(nameof(RadiusY), typeof(double), typeof(Rectangle), 0.0d);
+			BindableProperty<double>.CreateCompatible(nameof(RadiusY), typeof(Rectangle), 0.0d);
 
 		/// <summary>
 		/// Gets or sets the x-axis radius used to round the corners of the rectangle. This is a bindable property.
 		/// </summary>
 		public double RadiusX
 		{
-			set { SetValue(RadiusXProperty, value); }
-			get { return (double)GetValue(RadiusXProperty); }
+			set { SetValue((BindableProperty<double>)RadiusXProperty, value); }
+			get { return GetValue((BindableProperty<double>)RadiusXProperty); }
 		}
 
 		/// <summary>
@@ -40,8 +43,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double RadiusY
 		{
-			set { SetValue(RadiusYProperty, value); }
-			get { return (double)GetValue(RadiusYProperty); }
+			set { SetValue((BindableProperty<double>)RadiusYProperty, value); }
+			get { return GetValue((BindableProperty<double>)RadiusYProperty); }
 		}
 
 		// TODO this should move to a remapped mapper
@@ -54,23 +57,39 @@ namespace Microsoft.Maui.Controls.Shapes
 				Handler?.UpdateValue(nameof(IShapeView.Shape));
 		}
 
+		bool INativeShape.TryGetNativeShape(out NativeShapeKind kind, out float cornerRadius, out float strokeThickness)
+		{
+			cornerRadius = 0;
+			// Rounded rectangles use the inner path rules of other shapes, so only plain ones are native.
+			if (CanUseNativeShape && RadiusX == 0 && RadiusY == 0)
+			{
+				kind = NativeShapeKind.Rectangle;
+				strokeThickness = (float)StrokeThickness;
+				return true;
+			}
+
+			kind = NativeShapeKind.None;
+			strokeThickness = 0;
+			return false;
+		}
+
 		public override PathF GetPath()
 		{
 			return GetPath(GetPathStrokeInset());
 		}
 
-		internal override PathF GetPath(double strokeInset)
-		{
-			var width = WidthForPathComputation;
-			var height = HeightForPathComputation;
+		internal override PathF GetPath(double strokeInset) =>
+			CreatePath(WidthForPathComputation, HeightForPathComputation, strokeInset, Math.Max(RadiusX, RadiusY));
 
+		internal static PathF CreatePath(double width, double height, double strokeInset, double radius)
+		{
 			var path = new PathF();
 
 			float x = (float)strokeInset / 2;
 			float y = (float)strokeInset / 2;
 			float w = (float)(width - strokeInset);
 			float h = (float)(height - strokeInset);
-			float cornerRadius = (float)Math.Max(RadiusX, RadiusY);
+			float cornerRadius = (float)radius;
 
 			// TODO: Create specific Path taking into account RadiusX and RadiusY
 			if (cornerRadius == 0)

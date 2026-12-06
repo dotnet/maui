@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Platform
 		static UIImage? Unchecked;
 		UIImage? CheckedDisabledAndTinted;
 		UIImage? UncheckedDisabledAndTinted;
+		UIImage? _image;
 
 		UIAccessibilityTrait _accessibilityTraits;
 
@@ -121,13 +122,10 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		// Only the setter is overridden: UIKit reads isEnabled several times in every layout pass and measure, and an
+		// overridden getter would make each of those reads call into managed code.
 		public override bool Enabled
 		{
-			get
-			{
-				return base.Enabled;
-			}
-
 			set
 			{
 				bool changed = base.Enabled != value;
@@ -255,7 +253,14 @@ namespace Microsoft.Maui.Platform
 		public override void LayoutSubviews()
 		{
 			base.LayoutSubviews();
-			UpdateDisplay();
+
+			// The state the image depends on sets it when it changes. Layout sets the first image, and another one that an
+			// override of GetCheckBoxImage returns, but doesn't set the same image again on every layout pass.
+			var image = GetCheckBoxImage();
+			if (!ReferenceEquals(image, _image))
+			{
+				UpdateDisplay(image);
+			}
 		}
 
 		protected override void Dispose(bool disposing)
@@ -270,9 +275,12 @@ namespace Microsoft.Maui.Platform
 			base.Dispose(disposing);
 		}
 
-		void UpdateDisplay()
+		void UpdateDisplay() => UpdateDisplay(GetCheckBoxImage());
+
+		void UpdateDisplay(UIImage image)
 		{
-			SetImage(GetCheckBoxImage(), UIControlState.Normal);
+			_image = image;
+			SetImage(image, UIControlState.Normal);
 			SetNeedsDisplay();
 		}
 

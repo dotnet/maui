@@ -177,9 +177,15 @@ namespace Microsoft.Maui.Platform
 			set
 			{
 				base.AttributedText = value;
+				HasHadAttributedText |= value is not null;
 				InvalidateSelectionLayout();
 			}
 		}
+
+		// UIKit can style later plain text with the attributes of attributed text the label had before, even after that
+		// text was cleared. Until the label is given attributed text, its text only has the attributes its own
+		// properties give it.
+		internal bool HasHadAttributedText { get; private set; }
 
 		void InvalidateSelectionLayout()
 		{

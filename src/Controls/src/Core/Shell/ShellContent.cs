@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -13,10 +15,28 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Content))]
 	[TypeConverter(typeof(ShellContentConverter))]
+#if IOS || MACCATALYST
+	[ShellContentHandler]
+#elif WINDOWS
+	[ElementHandler(typeof(Handlers.ShellContentHandler))]
+#endif
 	public class ShellContent : BaseShellItem, IShellContentController, IVisualTreeElement
 	{
+#if IOS || MACCATALYST
+		/// <summary>
+		/// Declares the Apple ShellContentHandler only when the <c>UseiOSShellHandler</c> feature switch is enabled. Otherwise the
+		/// compatibility Shell renderer manages content itself, and the handler is trimmed.
+		/// </summary>
+		internal sealed class ShellContentHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType() =>
+				RuntimeFeature.IsiOSShellHandlerEnabled ? typeof(Handlers.ShellContentHandler) : null;
+		}
+#endif
+
 		static readonly BindablePropertyKey MenuItemsPropertyKey =
-			BindableProperty.CreateReadOnly(nameof(MenuItems), typeof(MenuItemCollection), typeof(ShellContent), null,
+			BindableProperty<MenuItemCollection>.CreateReadOnlyCompatible(nameof(MenuItems), typeof(ShellContent), null,
 				defaultValueCreator: bo => new MenuItemCollection());
 
 		/// <summary>Bindable property for <see cref="MenuItems"/>.</summary>
@@ -28,19 +48,19 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="ContentTemplate"/>.</summary>
 		public static readonly BindableProperty ContentTemplateProperty =
-			BindableProperty.Create(nameof(ContentTemplate), typeof(DataTemplate), typeof(ShellContent), null, BindingMode.OneTime);
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(ContentTemplate), typeof(ShellContent), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="QueryString"/>.</summary>
 		public static readonly BindableProperty QueryStringProperty =
-			BindableProperty.Create(nameof(QueryString), typeof(string), typeof(ShellContent), default(string), propertyChanged: OnQueryStringChanged);
+			BindableProperty<string>.CreateCompatible(nameof(QueryString), typeof(ShellContent), default(string), propertyChanged: OnQueryStringChanged);
 
 		internal static readonly BindableProperty QueryAttributesProperty =
-			BindableProperty.CreateAttached("QueryAttributes", typeof(ShellRouteParameters), typeof(ShellContent), defaultValue: null, propertyChanged: OnQueryAttributesPropertyChanged);
+			BindableProperty<ShellRouteParameters>.CreateCompatible("QueryAttributes", typeof(ShellContent), defaultValue: null, propertyChanged: OnQueryAttributesPropertyChanged);
 
 		/// <summary>
 		/// Gets the collection of menu items associated with this content. This is a bindable property.
 		/// </summary>
-		public MenuItemCollection MenuItems => (MenuItemCollection)GetValue(MenuItemsProperty);
+		public MenuItemCollection MenuItems => GetValue((BindableProperty<MenuItemCollection>)MenuItemsProperty);
 
 		/// <summary>
 		/// Gets or sets the page content to display. This is a bindable property.
@@ -56,8 +76,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public DataTemplate ContentTemplate
 		{
-			get => (DataTemplate)GetValue(ContentTemplateProperty);
-			set => SetValue(ContentTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)ContentTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)ContentTemplateProperty, value);
 		}
 
 		/// <summary>
@@ -74,8 +94,8 @@ namespace Microsoft.Maui.Controls
 #nullable enable
 		public string? QueryString
 		{
-			get => (string?)GetValue(QueryStringProperty);
-			set => SetValue(QueryStringProperty, value);
+			get => GetValue((BindableProperty<string?>)QueryStringProperty);
+			set => SetValue((BindableProperty<string?>)QueryStringProperty, value);
 		}
 #nullable disable
 
@@ -136,7 +156,7 @@ namespace Microsoft.Maui.Controls
 
 				if (GetValue(QueryAttributesProperty) is ShellRouteParameters delayedQueryParams)
 				{
-					result?.SetValue(QueryAttributesProperty, delayedQueryParams);
+					result?.SetValue((BindableProperty<ShellRouteParameters>)QueryAttributesProperty, delayedQueryParams);
 				}
 
 				ContentCache = result;
@@ -251,7 +271,6 @@ namespace Microsoft.Maui.Controls
 
 		WeakNotifyPropertyChangedProxy _pagePropertyChangedProxy;
 		PropertyChangedEventHandler _pagePropertyChangedHandler;
-		~ShellContent() => _pagePropertyChangedProxy?.Unsubscribe();
 
 		void SendPageAppearingWhenParentSet(Page page)
 		{
@@ -271,6 +290,7 @@ namespace Microsoft.Maui.Controls
 			{
 				_pagePropertyChangedHandler ??= OnPagePropertyChanged;
 				_pagePropertyChangedProxy ??= new();
+				TrackWeakEventProxy(_pagePropertyChangedProxy);
 				_pagePropertyChangedProxy.Subscribe(page, _pagePropertyChangedHandler);
 				_isPageVisibleChanged?.Invoke(this, EventArgs.Empty);
 			}
@@ -319,7 +339,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				if (value is not null && GetValue(QueryAttributesProperty) is ShellRouteParameters query)
-					value.SetValue(QueryAttributesProperty, query);
+					value.SetValue((BindableProperty<ShellRouteParameters>)QueryAttributesProperty, query);
 
 				if (Parent is not null)
 				{
@@ -553,7 +573,7 @@ namespace Microsoft.Maui.Controls
 			if (!hasQueryParameters && !_hasAppliedQueryParameters)
 				return;
 
-			var currentQuery = GetValue(QueryAttributesProperty) as ShellRouteParameters;
+			var currentQuery = GetValue((BindableProperty<ShellRouteParameters>)QueryAttributesProperty) as ShellRouteParameters;
 			var currentContentQuery = (ContentCache as BindableObject)?.GetValue(QueryAttributesProperty) as ShellRouteParameters;
 			if (query.IsEquivalentTo(currentQuery) &&
 				(ContentCache is null || query.IsEquivalentTo(currentContentQuery)))
@@ -583,10 +603,10 @@ namespace Microsoft.Maui.Controls
 			if (query.Count == 0 && !this.IsSet(QueryAttributesProperty))
 				return;
 
-			SetValue(QueryAttributesProperty, query);
+			SetValue((BindableProperty<ShellRouteParameters>)QueryAttributesProperty, query);
 
 			if (ContentCache is BindableObject bindable)
-				bindable.SetValue(QueryAttributesProperty, query);
+				bindable.SetValue((BindableProperty<ShellRouteParameters>)QueryAttributesProperty, query);
 		}
 
 		ShellRouteParameters CreateMergedQueryParameters(ShellRouteParameters navigationQuery, out bool hasQueryParameters)
@@ -618,7 +638,7 @@ namespace Microsoft.Maui.Controls
 
 		ShellRouteParameters CreateSelectionQueryParameters(out bool hasQueryParameters)
 		{
-			var existing = GetValue(QueryAttributesProperty) as ShellRouteParameters;
+			var existing = GetValue((BindableProperty<ShellRouteParameters>)QueryAttributesProperty) as ShellRouteParameters;
 			var query = existing is null ? new ShellRouteParameters() : new ShellRouteParameters(existing);
 			var contentQuery = GetContentQueryParameters();
 
@@ -635,7 +655,7 @@ namespace Microsoft.Maui.Controls
 
 		ShellRouteParameters CreateParameterChangeQueryParameters(out bool hasQueryParameters)
 		{
-			var existing = GetValue(QueryAttributesProperty) as ShellRouteParameters;
+			var existing = GetValue((BindableProperty<ShellRouteParameters>)QueryAttributesProperty) as ShellRouteParameters;
 			var query = existing is null ? new ShellRouteParameters() : new ShellRouteParameters(existing);
 			var contentQuery = GetContentQueryParameters();
 			var previouslyAppliedNames = new HashSet<string>(_lastAppliedContentParameterNames, StringComparer.Ordinal);
@@ -727,15 +747,7 @@ namespace Microsoft.Maui.Controls
 
 			if (content is IQueryAttributable queryPropertyAttributable)
 			{
-#if NETSTANDARD
-				QueryPropertyConversion.ApplyLegacyQueryProperties(queryPropertyAttributable, query, oldQuery);
-#else
 				queryPropertyAttributable.ApplyQueryProperties(query, oldQuery);
-#endif
-			}
-			else if (content.GetType().IsDefined(typeof(QueryPropertyAttribute), inherit: true))
-			{
-				QueryPropertyConversion.ThrowQueryPropertySourceGenerationFailure(content.GetType());
 			}
 
 			ClearQueryIfAppliedToPage(query, content);

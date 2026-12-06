@@ -14,8 +14,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		[Obsolete("IsNavigationBarTranslucent is deprecated. The Translucent will be enabled by default by setting the BarBackgroundColor to a transparent color.")]
 		public static readonly BindableProperty IsNavigationBarTranslucentProperty =
-					BindableProperty.Create("IsNavigationBarTranslucent", typeof(bool),
-					typeof(NavigationPage), false);
+					BindableProperty<bool>.CreateCompatible("IsNavigationBarTranslucent", typeof(NavigationPage), false);
 
 		/// <summary>Returns a Boolean value that tells whether the navigation bar on the platform-specific navigation page is translucent.</summary>
 		/// <param name="element">The platform specific element on which to perform the operation.</param>
@@ -23,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[Obsolete("IsNavigationBarTranslucent is deprecated. The Translucent will be enabled by default by setting the BarBackgroundColor to a transparent color.")]
 		public static bool GetIsNavigationBarTranslucent(BindableObject element)
 		{
-			return (bool)element.GetValue(IsNavigationBarTranslucentProperty);
+			return element.GetValue((BindableProperty<bool>)IsNavigationBarTranslucentProperty);
 		}
 
 		/// <summary>Sets whether the navigation bar is translucent on iOS.</summary>
@@ -32,7 +31,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[Obsolete("IsNavigationBarTranslucent is deprecated. The Translucent will be enabled by default by setting the BarBackgroundColor to a transparent color.")]
 		public static void SetIsNavigationBarTranslucent(BindableObject element, bool value)
 		{
-			element.SetValue(IsNavigationBarTranslucentProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsNavigationBarTranslucentProperty, value);
 		}
 
 		/// <summary>Returns a Boolean value that tells whether the navigation bar on the platform-specific navigation page is translucent.</summary>
@@ -80,15 +79,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		#region StatusBarTextColorMode
 		/// <summary>Bindable property for <see cref="StatusBarTextColorMode"/>.</summary>
 		public static readonly BindableProperty StatusBarTextColorModeProperty =
-			BindableProperty.Create("StatusBarColorTextMode", typeof(StatusBarTextColorMode),
-			typeof(NavigationPage), StatusBarTextColorMode.MatchNavigationBarTextLuminosity);
+			BindableProperty<StatusBarTextColorMode>.CreateCompatible("StatusBarColorTextMode", typeof(NavigationPage), StatusBarTextColorMode.MatchNavigationBarTextLuminosity);
 
 		/// <summary>Gets the status bar text color mode on iOS.</summary>
 		/// <param name="element">The element to get the value from.</param>
 		/// <returns>The status bar text color mode.</returns>
 		public static StatusBarTextColorMode GetStatusBarTextColorMode(BindableObject element)
 		{
-			return (StatusBarTextColorMode)element.GetValue(StatusBarTextColorModeProperty);
+			return element.GetValue((BindableProperty<StatusBarTextColorMode>)StatusBarTextColorModeProperty);
 		}
 
 		/// <summary>Sets the status bar text color mode on iOS.</summary>
@@ -96,7 +94,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The status bar text color mode to apply.</param>
 		public static void SetStatusBarTextColorMode(BindableObject element, StatusBarTextColorMode value)
 		{
-			element.SetValue(StatusBarTextColorModeProperty, value);
+			element.SetValue((BindableProperty<StatusBarTextColorMode>)StatusBarTextColorModeProperty, value);
 		}
 
 		/// <summary>Gets the status bar text color mode on iOS.</summary>
@@ -120,14 +118,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		#region PrefersLargeTitles
 		/// <summary>Bindable property for <see cref="PrefersLargeTitles"/>.</summary>
-		public static readonly BindableProperty PrefersLargeTitlesProperty = BindableProperty.Create(nameof(PrefersLargeTitles), typeof(bool), typeof(Page), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty PrefersLargeTitlesProperty = BindableProperty<bool>.CreateCompatible(nameof(PrefersLargeTitles), typeof(Page), false);
 
 		/// <summary>Returns the large title preference of <paramref name="element"/>.</summary>
 		/// <param name="element">The element whose large title preference to get.</param>
 		/// <returns>The large title preference of <paramref name="element"/>.</returns>
 		public static bool GetPrefersLargeTitles(BindableObject element)
 		{
-			return (bool)element.GetValue(PrefersLargeTitlesProperty);
+			return element.GetValue((BindableProperty<bool>)PrefersLargeTitlesProperty);
 		}
 
 		/// <summary>Sets whether iOS 11+ large titles are displayed in the navigation bar.</summary>
@@ -135,7 +133,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true"/> to prefer large titles; otherwise, <see langword="false"/>.</param>
 		public static void SetPrefersLargeTitles(BindableObject element, bool value)
 		{
-			element.SetValue(PrefersLargeTitlesProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)PrefersLargeTitlesProperty, value);
 		}
 
 		/// <summary>Sets whether iOS 11+ large titles are displayed in the navigation bar.</summary>
@@ -159,14 +157,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		#region HideNavigationBarSeparator
 		/// <summary>Bindable property for <see cref="HideNavigationBarSeparator"/>.</summary>
-		public static readonly BindableProperty HideNavigationBarSeparatorProperty = BindableProperty.Create(nameof(HideNavigationBarSeparator), typeof(bool), typeof(Page), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty HideNavigationBarSeparatorProperty = BindableProperty<bool>.CreateCompatible(nameof(HideNavigationBarSeparator), typeof(Page), false);
 
 		/// <summary>Returns <see langword="true"/> if the separator is hidden. Otherwise, returns <see langword="false"/>.</summary>
 		/// <param name="element">The element for which to return whether the navigation bar separator is hidden.</param>
 		/// <returns>see langword="true" /> if the separator is hidden. Otherwise, <see langword="false"/></returns>
 		public static bool GetHideNavigationBarSeparator(BindableObject element)
 		{
-			return (bool)element.GetValue(HideNavigationBarSeparatorProperty);
+			return element.GetValue((BindableProperty<bool>)HideNavigationBarSeparatorProperty);
 		}
 
 		/// <summary>Sets whether to hide the navigation bar separator line on iOS.</summary>
@@ -174,7 +172,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true"/> to hide the separator; otherwise, <see langword="false"/>.</param>
 		public static void SetHideNavigationBarSeparator(BindableObject element, bool value)
 		{
-			element.SetValue(HideNavigationBarSeparatorProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)HideNavigationBarSeparatorProperty, value);
 		}
 
 		/// <summary>Sets whether to hide the navigation bar separator line on iOS.</summary>

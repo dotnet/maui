@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;$(_MauiDotNetTfm)</TargetFrameworks>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
+    <TargetFrameworks>$(_MauiDotNetTfm)</TargetFrameworks>
     <AssemblyName>GraphicsTester.Portable</AssemblyName>
     <RootNamespace>GraphicsTester</RootNamespace>
     <Version>2.0.0</Version>

@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public TypedBindingUnitTests()
 		{
 			_enableDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			ApplicationExtensions.CreateAndSetMockApplication();
 		}
 
@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			if (disposing)
 			{
-				RuntimeFeature.EnableMauiDiagnostics = _enableDiagnosticsInitialState;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", _enableDiagnosticsInitialState);
 				Application.ClearCurrent();
 			}
 
@@ -1475,7 +1475,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				buttonRef = new WeakReference(button);
 
 				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-				var subscriptions = binding.GetType().GetField("_subscriptions", flags).GetValue(binding);
+				var subscriptions = typeof(TypedBindingBase).GetField("_subscriptions", flags).GetValue(binding);
 				Assert.NotNull(subscriptions);
 				subscriptionsRef = new WeakReference(subscriptions);
 			};

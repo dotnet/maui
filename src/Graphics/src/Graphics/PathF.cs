@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Graphics
 	/// Paths that start with <see cref="LineTo(PointF)"/> operations will automatically create an initial MoveTo operation.
 	/// </para>
 	/// </remarks>
-	public class PathF : IDisposable
+	public partial class PathF : IDisposable
 	{
 		private const float K_RATIO = 0.551784777779014f; // ideal ratio of cubic Bezier points for a quarter circle
 
@@ -32,6 +32,8 @@ namespace Microsoft.Maui.Graphics
 
 		private object _platformPath;
 		private RectF? _cachedBounds;
+		private bool _cachedBoundsAreExact;
+		private int _version;
 
 		private PathF(List<PointF> points, List<float> arcSizes, List<bool> arcClockwise, List<PathOperation> operations, int subPathCount)
 		{
@@ -1620,11 +1622,19 @@ namespace Microsoft.Maui.Graphics
 		}
 
 		/// <summary>
+		/// Gets a number that changes whenever the path is invalidated, which every change to the path does.
+		/// Lets platform canvases reuse what they built from a path until it changes.
+		/// </summary>
+		internal int Version => _version;
+
+		/// <summary>
 		/// Clears cached bounds and releases any native platform path.
 		/// </summary>
 		public void Invalidate()
 		{
+			_version++;
 			_cachedBounds = null;
+			_cachedBoundsAreExact = false;
 			ReleaseNative();
 		}
 
@@ -1794,7 +1804,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			get
 			{
-				if (_cachedBounds != null)
+				if (_cachedBounds != null && _cachedBoundsAreExact)
 					return (RectF)_cachedBounds;
 
 #if IOS || MACCATALYST || __IOS__
@@ -1806,9 +1816,10 @@ namespace Microsoft.Maui.Graphics
 
 				_cachedBounds = Platform.GraphicsExtensions.AsRectangleF(cgPath.PathBoundingBox);
 #else
-				_cachedBounds = GetBoundsByFlattening();
+				_cachedBounds = GetBoundsByExtrema();
 #endif
 
+				_cachedBoundsAreExact = true;
 				return (RectF)_cachedBounds;
 			}
 		}
@@ -1823,36 +1834,8 @@ namespace Microsoft.Maui.Graphics
 			if (_cachedBounds != null)
 				return (RectF)_cachedBounds;
 
-			var path = GetFlattenedPath(flatness, true);
-
-			float l = 0f;
-			float t = 0f;
-			float r = l;
-			float b = t;
-
-			// Make sure the path actually has points in it.
-			if (path != null && path.Count > 0)
-			{
-				l = path[0].X;
-				t = path[0].Y;
-				r = l;
-				b = t;
-
-				for (int i = 1; i < path.Count; i++)
-				{
-					var point = path[i];
-					if (point.X < l)
-						l = point.X;
-					if (point.Y < t)
-						t = point.Y;
-					if (point.X > r)
-						r = point.X;
-					if (point.Y > b)
-						b = point.Y;
-				}
-			}
-
-			_cachedBounds = new RectF(l, t, r - l, b - t);
+			_cachedBounds = CalculateBounds(false, flatness);
+			_cachedBoundsAreExact = false;
 			return (RectF)_cachedBounds;
 		}
 
@@ -1951,72 +1934,11 @@ namespace Microsoft.Maui.Graphics
 
 		private void FlattenCubicSegment(int index, double flatness, List<PointF> curvePoints, List<PointF> flattenedPoints)
 		{
-			int i, k;
-			var numberOfPoints = 1;
-			var vectors = new Vector2[4];
-
-			double rCurve = 0;
-
-			for (i = index + 1; i <= index + 2; i++)
-			{
-				vectors[0] = (GetPointAsVector(curvePoints, i - 1) + GetPointAsVector(curvePoints, i + 1)) * 0.5f - GetPointAsVector(curvePoints, i);
-
-				double r = vectors[0].Length();
-
-				if (r > rCurve)
-					rCurve = r;
-			}
-
-			if (rCurve <= 0.5 * flatness)
-			{
-				var vector = GetPointAsVector(curvePoints, index + 3);
-				flattenedPoints.Add(new Point(vector.X, vector.Y));
-				return;
-			}
-
-			numberOfPoints = (int)(Math.Sqrt(rCurve / flatness)) + 3;
-			if (numberOfPoints > 1000)
-				numberOfPoints = 1000;
-
-			var d = 1.0f / numberOfPoints;
-
-			vectors[0] = GetPointAsVector(curvePoints, index);
-			for (i = 1; i <= 3; i++)
-			{
-				vectors[i] = DeCasteljau(curvePoints, index, i * d);
-				flattenedPoints.Add(new Point(vectors[i].X, vectors[i].Y));
-			}
-
-			for (i = 1; i <= 3; i++)
-				for (k = 0; k <= (3 - i); k++)
-					vectors[k] = vectors[k + 1] - vectors[k];
-
-			for (i = 4; i <= numberOfPoints; i++)
-			{
-				for (k = 1; k <= 3; k++)
-					vectors[k] += vectors[k - 1];
-
-				flattenedPoints.Add(new Point(vectors[3].X, vectors[3].Y));
-			}
-		}
-
-		private Vector2 DeCasteljau(List<PointF> curvePoints, int index, float t)
-		{
-			var s = 1.0f - t;
-
-			var vector0 = s * GetPointAsVector(curvePoints, index) + t * GetPointAsVector(curvePoints, index + 1);
-			var vector1 = s * GetPointAsVector(curvePoints, index + 1) + t * GetPointAsVector(curvePoints, index + 2);
-			var vector2 = s * GetPointAsVector(curvePoints, index + 2) + t * GetPointAsVector(curvePoints, index + 3);
-
-			vector0 = s * vector0 + t * vector1;
-			vector1 = s * vector1 + t * vector2;
-			return s * vector0 + t * vector1;
-		}
-
-		private Vector2 GetPointAsVector(List<PointF> curvePoints, int index)
-		{
-			var point = curvePoints[index];
-			return new Vector2(point.X, point.Y);
+			Span<PointF> curve = stackalloc PointF[4];
+			for (var i = 0; i < 4; i++)
+				curve[i] = curvePoints[index + i];
+			var sink = new ListPointSink(flattenedPoints);
+			FlattenCubicSegment(curve, flatness, ref sink);
 		}
 	}
 }
