@@ -1278,6 +1278,48 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task ShellHandlerBacksThroughInsertedPageOnMoreStack()
+		{
+			SetupShellHandlerHierarchy();
+			var shell = await CreateShellAsync(AddMoreTabs);
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+
+				var section = shell.CurrentItem.CurrentItem;
+				var context = (IShellContext)handler;
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+				var more = tabBar.MoreNavigationController;
+				var root = shell.CurrentPage;
+				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(section.Handler);
+				var rootController = sectionHandler._navigationController.ViewControllers[0];
+				await AssertEventually(() => more.TopViewController == rootController && more.GetTransitionCoordinator() is null);
+
+				var pushed = new ContentPage();
+				await shell.Navigation.PushAsync(pushed, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var pushedController = ((IPlatformViewHandler)pushed.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == pushedController && more.GetTransitionCoordinator() is null);
+
+				var inserted = new ContentPage();
+				section.Navigation.InsertPageBefore(inserted, pushed);
+				var insertedController = ((IPlatformViewHandler)inserted.Handler).ViewController;
+				if (OperatingSystem.IsIOSVersionAtLeast(16))
+					Assert.NotNull(insertedController.NavigationItem.BackAction);
+
+				await shell.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+				await AssertEventually(() => shell.CurrentPage == inserted &&
+					more.TopViewController == insertedController && more.GetTransitionCoordinator() is null);
+
+				Assert.False(sectionHandler.SendPop(insertedController));
+				await AssertEventually(() => shell.CurrentPage == root &&
+					more.TopViewController == rootController && more.GetTransitionCoordinator() is null);
+				Assert.Single(section.Stack);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
