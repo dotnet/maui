@@ -323,5 +323,55 @@ namespace Microsoft.Maui.Controls
 		{
 			return Handler is null || ItemsSource is null;
 		}
+
+		List<WeakReference<View>> _templatedItemViews;
+
+		internal void TrackTemplatedItemView(View view)
+		{
+			_templatedItemViews ??= new();
+
+			if (_templatedItemViews.Count == _templatedItemViews.Capacity)
+				_templatedItemViews.RemoveAll(reference => !reference.TryGetTarget(out _));
+
+			_templatedItemViews.Add(new(view));
+		}
+
+		internal void DisconnectSupersededTemplatedItemView(View view)
+		{
+			if (_templatedItemViews is not { } references)
+				return;
+
+			var wasTracked = false;
+			for (var i = references.Count - 1; i >= 0; i--)
+			{
+				if (references[i].TryGetTarget(out var target) && ReferenceEquals(target, view))
+				{
+					references.RemoveAt(i);
+					wasTracked = true;
+				}
+			}
+
+			// A retired weak root may die before teardown even while a descendant survives.
+			if (wasTracked && view.Parent is null)
+				view.DisconnectHandlers();
+		}
+
+		internal void DisconnectTemplatedItemViews(Maui.ViewExtensions.HandlerDisconnectTraversal traversal = null)
+		{
+			if (_templatedItemViews is null)
+				return;
+
+			var references = _templatedItemViews;
+			_templatedItemViews = null;
+
+			foreach (var reference in references)
+			{
+				// Leave cells in the original tree snapshot to its ordered traversal,
+				// even if native teardown has already removed them from our logical children.
+				if (reference.TryGetTarget(out var view) && (view.Parent is null || view.Parent == this) &&
+					traversal?.Contains(view) != true)
+					view.DisconnectHandlers();
+			}
+		}
 	}
 }

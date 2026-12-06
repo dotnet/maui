@@ -22,7 +22,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
-using Xunit;
+using ContentView = Microsoft.Maui.Controls.ContentView;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
@@ -42,6 +42,7 @@ namespace Microsoft.Maui.DeviceTests
 			handlers.AddHandler<Window, WindowHandlerStub>();
 			handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
 			handlers.AddHandler<Grid, LayoutHandler>();
+			handlers.AddHandler<ContentView, ContentViewHandler>();
 			handlers.AddHandler<Label, LabelHandler>();
 			handlers.AddHandler<Button, ButtonHandler>();
 			handlers.AddHandler<SwipeView, SwipeViewHandler>();
@@ -85,6 +86,88 @@ namespace Microsoft.Maui.DeviceTests
 			handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
 #endif
 		}
+
+#if ANDROID || IOS || MACCATALYST
+		[Fact]
+		public async Task DisconnectingCollectionViewClearsOwnerHandlerBeforeLiveCellNotification()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Item", HeightRequest = 50 }),
+				ItemsSource = new[] { "Item" }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
+			{
+				Label cell = null;
+				await AssertEventually(() =>
+				{
+					cell = ((IVisualTreeElement)collectionView).GetVisualChildren().OfType<Label>()
+						.FirstOrDefault(label => label.Handler is not null);
+					return cell is not null;
+				});
+				Assert.Same(collectionView, cell.Parent);
+
+				bool notified = false;
+				cell.HandlerChanged += (_, _) =>
+				{
+					Assert.Null(collectionView.Handler);
+					notified = true;
+				};
+
+				collectionView.DisconnectHandlers();
+
+				Assert.True(notified);
+				Assert.Null(cell.Handler);
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingHandlerDisconnectsCellViewsRemovedFromLogicalChildren()
+		{
+			SetupBuilder();
+
+			var createdViews = new List<(ContentView Root, Label Child)>();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 50 };
+					label.SetBinding(Label.TextProperty, ".");
+					var root = new ContentView { Content = label };
+					createdViews.Add((root, label));
+					return root;
+				}),
+				ItemsSource = Enumerable.Range(0, 40).Select(i => $"Item {i}").ToList()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
+			{
+				await AssertEventually(() => createdViews.Any(view => view.Root.Handler is not null && view.Child.Handler is not null));
+
+				collectionView.ScrollTo(39, position: ScrollToPosition.End, animate: false);
+				await Task.Delay(500);
+				collectionView.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
+				await Task.Delay(500);
+				collectionView.ItemsSource = new List<string> { "New 0" };
+
+				await AssertEventually(() => createdViews.Any(view =>
+					view.Root.Parent is null && view.Root.Handler is not null && view.Child.Handler is not null));
+
+				collectionView.DisconnectHandlers();
+
+				Assert.All(createdViews, view =>
+				{
+					Assert.Null(view.Root.Handler);
+					Assert.Null(view.Child.Handler);
+				});
+			});
+		}
+#endif
 
 		[Fact(
 #if IOS || MACCATALYST || ANDROID

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Media;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 #if (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using IPlatformViewHandler = Microsoft.Maui.IViewHandler;
 #endif
@@ -25,6 +26,34 @@ namespace Microsoft.Maui
 {
 	public static partial class ViewExtensions
 	{
+		[ThreadStatic]
+		static HandlerDisconnectTraversal? _disconnectTraversal;
+
+		internal static HandlerDisconnectTraversal? GetDisconnectTraversal(IElementHandler handler, IElement view) =>
+			_disconnectTraversal is { } traversal &&
+			ReferenceEquals(traversal.CurrentHandler, handler) &&
+			ReferenceEquals(traversal.CurrentView, view) ? traversal : null;
+
+		internal sealed class HandlerDisconnectTraversal(List<IView> views)
+		{
+			HashSet<IView>? _scheduledViews;
+
+			internal IView? CurrentView { get; set; }
+			internal IElementHandler? CurrentHandler { get; set; }
+
+			internal bool Contains(IView view) =>
+				(_scheduledViews ??= new(views, ViewReferenceComparer.Instance)).Contains(view);
+
+			sealed class ViewReferenceComparer : IEqualityComparer<IView>
+			{
+				internal static readonly ViewReferenceComparer Instance = new();
+
+				public bool Equals(IView? x, IView? y) => ReferenceEquals(x, y);
+
+				public int GetHashCode(IView obj) => RuntimeHelpers.GetHashCode(obj);
+			}
+		}
+
 		public static void DisconnectHandlers(this IView view)
 		{
 			// For our first go here
@@ -36,9 +65,21 @@ namespace Microsoft.Maui
 			List<IView> _flatList = new List<IView>();
 			BuildFlatList(view, _flatList);
 
-			foreach (var viewToDisconnect in _flatList)
+			var previousTraversal = _disconnectTraversal;
+			var traversal = new HandlerDisconnectTraversal(_flatList);
+			_disconnectTraversal = traversal;
+			try
 			{
-				viewToDisconnect.Handler?.DisconnectHandler();
+				foreach (var viewToDisconnect in _flatList)
+				{
+					traversal.CurrentView = viewToDisconnect;
+					traversal.CurrentHandler = viewToDisconnect.Handler;
+					traversal.CurrentHandler?.DisconnectHandler();
+				}
+			}
+			finally
+			{
+				_disconnectTraversal = previousTraversal;
 			}
 
 			// Non-IView IVisualTreeElement nodes (e.g. ShellItem/ShellSection) can't be added to
