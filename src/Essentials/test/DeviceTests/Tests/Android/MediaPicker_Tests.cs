@@ -2,7 +2,11 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using Android.App;
+using Android.Content;
 using Android.Graphics;
+using Android.Provider;
+using AndroidX.Activity.Result;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Media;
 using Microsoft.Maui.Storage;
 using Xunit;
@@ -13,6 +17,33 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 	[Category("MediaPicker")]
 	public class Android_MediaPicker_Tests
 	{
+		[Fact]
+		public void VideoCapture_Without_OutputUri_Preserves_Camera_Result()
+		{
+			using var contract = new CaptureVideoResultContract();
+			using var captureIntent = contract.CreateIntent(Application.Context, global::Android.Net.Uri.Empty);
+			Assert.Equal(MediaStore.ActionVideoCapture, captureIntent.Action);
+			Assert.False(captureIntent.HasExtra(MediaStore.ExtraOutput));
+
+			using var videoUri = global::Android.Net.Uri.Parse("content://media/external/video/media/42");
+			using var resultIntent = new Intent().SetData(videoUri);
+			using var result = Assert.IsType<ActivityResult>(contract.ParseResult((int)Result.Ok, resultIntent));
+			Assert.Equal((int)Result.Ok, result.ResultCode);
+			Assert.Equal(videoUri, result.Data.Data);
+		}
+
+		[Fact]
+		public void VideoCapture_With_OutputUri_Grants_Camera_Read_And_Write_Access()
+		{
+			using var contract = new CaptureVideoResultContract();
+			using var outputUri = global::Android.Net.Uri.Parse("content://test.fileProvider/capture.mp4");
+			using var captureIntent = contract.CreateIntent(Application.Context, outputUri);
+
+			Assert.True(captureIntent.HasExtra(MediaStore.ExtraOutput));
+			Assert.True(captureIntent.Flags.HasFlag(ActivityFlags.GrantReadUriPermission));
+			Assert.True(captureIntent.Flags.HasFlag(ActivityFlags.GrantWriteUriPermission));
+		}
+
 		[Fact]
 		public Task ProcessImage_Rotation_DoesNotModifySource_And_WritesSingleCacheFile()
 			=> AssertProcessedToCacheWithoutTouchingSource(
