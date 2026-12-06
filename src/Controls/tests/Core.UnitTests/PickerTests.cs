@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using NSubstitute;
@@ -2604,17 +2605,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.TwoWay, false, false, false, true)]
 		[InlineData(BindingMode.TwoWay, true, false, true, true)]
 		[InlineData(BindingMode.TwoWay, true, true, true, true)]
+		[InlineData(BindingMode.TwoWay, true, false, true, false, true)]
+		[InlineData(BindingMode.TwoWay, true, true, true, false, true)]
 		public void ManualIndexDuringRebindingDoesNotWriteToOutgoingItemSource(BindingMode mode, bool multiBinding,
-			bool nested, bool includeExplicitSource, bool ancestor = false)
+			bool nested, bool includeExplicitSource, bool ancestor = false, bool typed = false)
 		{
 			var picker = new Picker();
 			var owner = ancestor ? new ContentView { Content = picker } : (BindableObject)picker;
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var childMode = multiBinding ? BindingMode.Default : mode;
-			BindingBase itemBinding = new Binding(nameof(PickerSelectionContext.SelectedItem), childMode, source: ancestor
-				? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-				: null);
+			BindingBase itemBinding = typed
+				? new TypedBinding<PickerSelectionContext, string>(
+					model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null) { Mode = childMode }
+				: new Binding(nameof(PickerSelectionContext.SelectedItem), childMode, source: ancestor
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+					: null);
 			var explicitSource = new PickerSelectionContext(null, "Y");
 			if (multiBinding)
 			{
