@@ -1594,6 +1594,69 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DeferredTabReselectionWaitsForApproval(bool isNative, bool cancel)
+		{
+			const string rootRoute = "DeferredReselectionRoot";
+			const string firstRoute = "DeferredReselectionFirst";
+			const string secondRoute = "DeferredReselectionSecond";
+			Routing.RegisterRoute(firstRoute, typeof(ContentPage));
+			Routing.RegisterRoute(secondRoute, typeof(ContentPage));
+			var shell = new TestShell(new TabBar
+			{
+				Items = { new Tab { Items = { new ShellContent { Route = rootRoute, Content = new ContentPage() } } } }
+			});
+			await shell.GoToAsync($"{firstRoute}/{secondRoute}");
+			var deepState = $"//{rootRoute}/{firstRoute}/{secondRoute}";
+			var stack = shell.Navigation.NavigationStack.ToArray();
+			var proposals = new List<ShellNavigatingEventArgs>();
+			var notifications = new List<ShellNavigatedEventArgs>();
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, args) =>
+			{
+				proposals.Add(args);
+				deferral = args.GetDeferral();
+			};
+			shell.Navigated += (_, args) => notifications.Add(args);
+
+			if (isNative)
+				Assert.False(shell.CurrentItem.ProposeTabReselection(shell.CurrentSection));
+			else
+				await shell.CurrentItem.SendTabReselectedAsync(shell.CurrentSection);
+
+			var proposal = Assert.Single(proposals);
+			Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+			Assert.Equal(deepState, proposal.Current.Location.ToString());
+			Assert.Equal($"//{rootRoute}", proposal.Target.Location.ToString());
+			Assert.Equal(stack, shell.Navigation.NavigationStack);
+			Assert.Empty(notifications);
+
+			var deferredTask = proposal.DeferredTask;
+			Assert.NotNull(deferredTask);
+			if (cancel)
+				Assert.True(proposal.Cancel());
+			deferral.Complete();
+			Assert.Equal(!cancel, await deferredTask.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Single(proposals);
+
+			if (cancel)
+			{
+				Assert.Equal(stack, shell.Navigation.NavigationStack);
+				Assert.Equal(deepState, shell.CurrentState.Location.ToString());
+				Assert.Empty(notifications);
+			}
+			else
+			{
+				Assert.Same(stack[0], Assert.Single(shell.Navigation.NavigationStack));
+				Assert.Equal($"//{rootRoute}", shell.CurrentState.Location.ToString());
+				Assert.Equal(ShellNavigationSource.PopToRoot, Assert.Single(notifications).Source);
+			}
+		}
+
 		[Fact]
 		public async Task DeferredNativePopKeepsIntermediatePage()
 		{
