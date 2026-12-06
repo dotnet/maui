@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Handlers
 		bool _isClearButtonModeOverridden;
 		PickerClearButtonImages? _clearButtonImages;
 		static readonly NSString ClearButtonKey = new("clearButton");
+		UIButton? _emptySelectionClearButton;
+		UIView? _originalRightView;
+		UITextFieldViewMode _originalRightViewMode;
 
 #if MACCATALYST
 		UIAlertController? _pickerController;
@@ -25,10 +28,6 @@ namespace Microsoft.Maui.Handlers
 		UIButton? _dialogClearButton;
 		NSLayoutConstraint? _dialogClearButtonHeight;
 		NSLayoutConstraint? _dialogHeight;
-#else
-		UIButton? _emptySelectionClearButton;
-		UIView? _originalRightView;
-		UITextFieldViewMode _originalRightViewMode;
 #endif
 
 #if !MACCATALYST
@@ -365,11 +364,9 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				var shouldShowClearButton = picker.ShouldShowClearButton();
-#if !MACCATALYST
 				// UIKit does not display its built-in button when the selected item's text is empty.
 				var useEmptySelectionButton = shouldShowClearButton && string.IsNullOrEmpty(platformView.Text);
 				shouldShowClearButton &= !useEmptySelectionButton;
-#endif
 				var mode = shouldShowClearButton
 					? UITextFieldViewMode.Always
 					: UITextFieldViewMode.Never;
@@ -383,9 +380,7 @@ namespace Microsoft.Maui.Handlers
 				{
 					RestoreClearButtonImages();
 				}
-#if !MACCATALYST
 				UpdateEmptySelectionClearButton(platformView, picker, useEmptySelectionButton);
-#endif
 			}
 			else
 			{
@@ -412,7 +407,6 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			RestoreClearButtonImages();
-#if !MACCATALYST
 			RemoveEmptySelectionClearButton(platformView);
 			if (_emptySelectionClearButton is { } button)
 			{
@@ -420,13 +414,11 @@ namespace Microsoft.Maui.Handlers
 				button.Dispose();
 				_emptySelectionClearButton = null;
 			}
-#endif
 			_proxy.DisconnectClearButton(platformView);
 			platformView.ClearButtonMode = _originalClearButtonMode;
 			_isClearButtonModeOverridden = false;
 		}
 
-#if !MACCATALYST
 		void UpdateEmptySelectionClearButton(MauiPicker platformView, IPicker picker, bool show)
 		{
 			if (!show)
@@ -465,7 +457,6 @@ namespace Microsoft.Maui.Handlers
 			}
 			_originalRightView = null;
 		}
-#endif
 
 		void UpdateClearButtonImages(MauiPicker platformView, Color? color)
 		{
