@@ -41,6 +41,45 @@ namespace Microsoft.Maui.DeviceTests
                 Assert.Equal((double)value, slider.Value);
             });
 
+        [Fact]
+        public Task PendingValueDoesNotWriteToSliderDisconnectedByMaximumMapping() =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var slider = new BatchingSlider { Maximum = 10, Value = 1 };
+                var handler = CreateHandler<DisconnectingSliderHandler>(slider);
+                var nativeSlider = handler.PlatformView;
+
+                slider.BatchBegin();
+                slider.Maximum = 20;
+                slider.Value = 15;
+                slider.Maximum = 30;
+                Assert.Equal(1f, nativeSlider.Value);
+                Assert.Same(handler, slider.Handler);
+                slider.BatchCommit();
+
+                Assert.Null(slider.Handler);
+                Assert.Equal(30f, nativeSlider.MaxValue);
+                Assert.Equal(1f, nativeSlider.Value);
+            });
+
+        sealed class DisconnectingSliderHandler : SliderHandler
+        {
+            public DisconnectingSliderHandler() : base(CreateMapper())
+            {
+            }
+
+            static IPropertyMapper CreateMapper()
+            {
+                var mapper = new PropertyMapper<ISlider, ISliderHandler>(Mapper);
+                mapper.AppendToMapping(nameof(ISlider.Maximum), static (handler, slider) =>
+                {
+                    if (slider.Maximum == 30)
+                        handler.DisconnectHandler();
+                });
+                return mapper;
+            }
+        }
+
         [Fact("Slider Does Not Leak")]
         public async Task DoesNotLeak()
         {
