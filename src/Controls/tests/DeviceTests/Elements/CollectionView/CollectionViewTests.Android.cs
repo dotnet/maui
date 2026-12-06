@@ -373,7 +373,10 @@ namespace Microsoft.Maui.DeviceTests
 					recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(90));
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
 
-				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 24);
+				if (collectionView.ItemsLayout is GridItemsLayout grid)
+					grid.HorizontalItemSpacing = 24;
+				else
+					((LinearItemsLayout)collectionView.ItemsLayout).ItemSpacing = 24;
 				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
 
 				collectionView.WidthRequest = 250;
