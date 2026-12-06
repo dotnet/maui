@@ -1027,6 +1027,79 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteDoesNotAppearTransientRoot(bool useShellHandler, bool modal)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var route = $"{nameof(MoreTabAbsoluteRouteDoesNotAppearTransientRoot)}{modal}";
+			Routing.RegisterRoute(route, modal ? typeof(MoreTabModalPage) : typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+
+				async Task VerifyAsync()
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var root = (Page)moreTab.CurrentItem.Content;
+					int rootAppearances = 0;
+					EventHandler redirect = (_, _) =>
+					{
+						rootAppearances++;
+						tabs.CurrentItem = tabs.Items[0];
+					};
+
+					root.Appearing += redirect;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{route}", false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(moreTab, tabs.CurrentItem);
+						Assert.Equal(0, rootAppearances);
+						if (modal)
+						{
+							Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
+							Assert.Single(moreTab.Stack);
+						}
+						else
+						{
+							Assert.Empty(shell.Navigation.ModalStack);
+							Assert.Equal(2, moreTab.Stack.Count);
+							Assert.Same(moreTab.Stack[1], shell.CurrentPage);
+						}
+					}
+					finally
+					{
+						root.Appearing -= redirect;
+					}
+
+					if (modal)
+						await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(route);
+			}
+		}
+
+		sealed class MoreTabModalPage : ContentPage
+		{
+			public MoreTabModalPage() => Shell.SetPresentationMode(this, PresentationMode.ModalNotAnimated);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
 		public async Task MoreTabPopToRootCompletesAndAllowsSubsequentNavigation(bool useShellHandler, bool animated)
 		{
 			if (useShellHandler)
