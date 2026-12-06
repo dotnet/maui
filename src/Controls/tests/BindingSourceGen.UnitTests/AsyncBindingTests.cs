@@ -27,6 +27,36 @@ public class AsyncBindingTests
 		Assert.Equal("BSG0015", Assert.Single(result.SourceGeneratorDiagnostics).Id);
 	}
 
+	[Theory]
+	[InlineData("static user => user.Name", "ready")]
+	[InlineData("static delegate (User user) { return user.Name; }", "ready")]
+	[InlineData("static _ => { static string Format() => \"local\"; return Format(); }", "local")]
+	[InlineData("static _ => { static T Format<T>(T value) => value; return Format<string>(\"generic\"); }", "generic")]
+	[InlineData("user => { static string Format(User value) => value.Name; return Format(user); }", "ready")]
+	public void ExplicitAsyncGetterPreservesNestedStaticCallbacks(string selector, string expected)
+	{
+		var source = $$"""
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class User { public string Name => "ready"; }
+			public sealed class VM
+			{
+				public Task<string> Read(Func<User, string> selector) => Task.FromResult(selector(new User()));
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read({{selector}}));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal(expected, RunScenario(source));
+	}
+
 	[Fact]
 	public void ExplicitAsyncGetterPreservesStructMutationAndLocalConstants()
 	{

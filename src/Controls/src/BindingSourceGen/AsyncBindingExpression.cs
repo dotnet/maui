@@ -139,7 +139,8 @@ public static class AsyncBindingExpression
 			}
 			if (symbol is INamedTypeSymbol type)
 				return SyntaxFactory.ParseName(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).WithTriviaFrom(node);
-			if (symbol is { IsStatic: true, ContainingType: { } containingType })
+			if (symbol is { IsStatic: true, ContainingType: { } containingType }
+				and not IMethodSymbol { MethodKind: MethodKind.LocalFunction })
 				return SyntaxFactory.ParseExpression($"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{node.Identifier}").WithTriviaFrom(node);
 			return node;
 		}
@@ -159,7 +160,7 @@ public static class AsyncBindingExpression
 			var symbol = model.GetSymbolInfo(node).Symbol;
 			if (symbol is INamedTypeSymbol type)
 				return Qualify(type, node);
-			if (symbol is IMethodSymbol { IsStatic: true, ContainingType: { } owner })
+			if (symbol is IMethodSymbol { IsStatic: true, MethodKind: not MethodKind.LocalFunction, ContainingType: { } owner })
 				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, Qualify(owner, node), rewritten).WithTriviaFrom(node);
 			return rewritten;
 		}

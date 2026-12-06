@@ -297,6 +297,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				if (symbol is ITypeParameterSymbol parameter
 					&& !SymbolEqualityComparer.Default.Equals(parameter, lambdaParamTypeResult.Value)
 					&& !SymbolEqualityComparer.Default.Equals(parameter, lambdaSymbol.ReturnType)
+					&& !parameter.Locations.Any(location => location.SourceTree == expression.SyntaxTree && expression.Span.Contains(location.SourceSpan))
 					&& !node.Ancestors().Any(ancestor =>
 						ancestor is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } nameOf
 						&& context.SemanticModel.GetConstantValue(nameOf, t) is { HasValue: true, Value: string }))

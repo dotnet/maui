@@ -291,6 +291,35 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
 	}
 
+	[MetadataUpdateTheory]
+	[InlineData(false, "static user => user.Name")]
+	[InlineData(true, "static user => user.Name")]
+	[InlineData(false, "static delegate (SelectorUser user) { return user.Name; }")]
+	[InlineData(true, "static delegate (SelectorUser user) { return user.Name; }")]
+	[InlineData(false, "static user => { static string Format() => 'ready'; return Format(); }")]
+	[InlineData(true, "static user => { static T Format&lt;T&gt;(T value) => value; return Format&lt;string&gt;(user.Name); }")]
+	public void ExplicitAsyncGetterPreservesNestedStaticCallback(bool bindingPath, string selector)
+	{
+		var code = ModelCode.Replace("using System;", "using System;\nusing SelectorUser = Test.User;", StringComparison.Ordinal)
+			.Replace("public string Name => User.Name;", """
+			public string Name => User.Name;
+			public Task<string> ReadWithSelector(Func<User, string> selector) => Task.FromResult(selector(User));
+			""", StringComparison.Ordinal);
+		var expression = $"{{{(bindingPath ? "Binding Path=" : "= ")}await ReadWithSelector({selector})}}";
+		var (page, _, _) = Compile(expression, modelCode: code);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+
+		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAsyncGetterPreservesNestedStaticCallback), "Test.TestPage", code);
+		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
+		harness.RunLive(generation, live =>
+		{
+			var updated = live.GetInstance<ContentPage>();
+			updated.BindingContext = Activator.CreateInstance(updated.GetType().Assembly.GetType("Test.VM")!);
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Equal("ready", Assert.IsType<Entry>(updated.Content).Text);
+		});
+	}
+
 	[Theory]
 	[InlineData("{Binding Path=(await GetPendingUserDataAsync(ct)).Name, FallbackValue=pending}")]
 	[InlineData("{= (await GetPendingUserDataAsync(ct)).Name}")]
