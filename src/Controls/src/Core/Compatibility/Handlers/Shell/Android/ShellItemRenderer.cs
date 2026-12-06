@@ -407,7 +407,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnMoreItemSelected(ShellSection shellSection, BottomSheetDialog dialog)
 		{
-			if (shellSection == ShellSection)
+			if (shellSection == ShellSection && RuntimeFeature.IsShellTabReselectionEnabled)
 				OnTabReselected(shellSection);
 			else
 				ChangeSection(shellSection);
