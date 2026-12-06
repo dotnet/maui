@@ -5,6 +5,9 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class TriStateCheckboxHandler : ViewHandler<ITriStateCheckbox, MauiCheckBox>
 	{
+		Color? _defaultTint;
+		bool _hasManagedTint;
+
 		protected virtual float MinimumSize => 44f;
 
 		protected override MauiCheckBox CreatePlatformView()
@@ -27,6 +30,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.ToggleRequested -= OnToggleRequested;
 			platformView.UsesManagedToggle = false;
 			platformView.IsIndeterminate = false;
+			RestoreDefaultTint(platformView);
 			base.DisconnectHandler(platformView);
 		}
 
@@ -42,7 +46,34 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapForeground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			handler.PlatformView?.UpdateCheckBoxForeground(checkbox.Foreground);
+			if (handler.PlatformView is not MauiCheckBox platformView)
+				return;
+
+			if (handler is not TriStateCheckboxHandler triStateHandler)
+			{
+				platformView.UpdateCheckBoxForeground(checkbox.Foreground);
+			}
+			else if (checkbox.Foreground is SolidPaint solid)
+			{
+				if (!triStateHandler._hasManagedTint)
+					triStateHandler._defaultTint = platformView.CheckBoxTintColor;
+				triStateHandler._hasManagedTint = true;
+				platformView.CheckBoxTintColor = solid.Color;
+			}
+			else if (checkbox.Foreground is null)
+			{
+				triStateHandler.RestoreDefaultTint(platformView);
+			}
+		}
+
+		void RestoreDefaultTint(MauiCheckBox platformView)
+		{
+			if (!_hasManagedTint)
+				return;
+
+			platformView.CheckBoxTintColor = _defaultTint;
+			_defaultTint = null;
+			_hasManagedTint = false;
 		}
 
 		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>

@@ -101,6 +101,27 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task ClearingManagedColorRestoresFactoryViewTint() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiCheckBox { CheckBoxTintColor = Colors.Red };
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateFactoryHandler(checkbox, native);
+				try
+				{
+					Assert.Equal(Colors.Red, native.CheckBoxTintColor);
+					checkbox.Color = Colors.Blue;
+					Assert.Equal(Colors.Blue, native.CheckBoxTintColor);
+					checkbox.Color = null;
+					Assert.Equal(Colors.Red, native.CheckBoxTintColor);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		TriStateCheckboxHandler CreateFactoryHandler(TriStateCheckbox checkbox, MauiCheckBox native)
 		{
 			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
