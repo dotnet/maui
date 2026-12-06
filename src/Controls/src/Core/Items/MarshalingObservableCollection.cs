@@ -69,6 +69,8 @@ namespace Microsoft.Maui.Controls
 		{
 			WeakEventProxyFinalizer _proxyFinalizer;
 
+			internal Func<NotifyCollectionChangedEventArgs, Action, Action> PrepareDeferredChange { get; set; }
+
 			internal OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false, bool isGroupedRoot = false)
 				: base(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace, isGroupedRoot)
 			{
@@ -133,7 +135,10 @@ namespace Microsoft.Maui.Controls
 				var preservesIndices = !_isGroupedRoot && args.Action == NotifyCollectionChangedAction.Replace &&
 					args.OldStartingIndex >= 0 && args.NewStartingIndex == args.OldStartingIndex &&
 					args.OldItems?.Count == args.NewItems?.Count;
-				dispatcher.DispatchChange(() => HandleCollectionChange(args), preservesIndices);
+				Action deliver = () => HandleCollectionChange(args);
+				if (this is OwnedSnapshot { PrepareDeferredChange: { } prepare })
+					deliver = prepare(args, deliver);
+				dispatcher.DispatchChange(deliver, preservesIndices);
 			}
 			else
 			{

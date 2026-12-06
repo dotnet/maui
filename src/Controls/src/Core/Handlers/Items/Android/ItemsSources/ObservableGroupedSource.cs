@@ -14,6 +14,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly IList _groupSource;
 		readonly IDispatcher _dispatcher;
 		readonly bool _disposeGroupSource;
+		readonly HashSet<Dictionary<IEnumerable, Queue<ObservableItemsSource>>> _pendingGroupSnapshots = new();
+		Dictionary<IEnumerable, Queue<ObservableItemsSource>> _deliveringGroupSnapshots;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
@@ -56,7 +58,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_dispatcher = dispatcher;
 			if (dispatcher != null && groupSource is INotifyCollectionChanged)
 			{
-				_groupSource = new MarshalingObservableCollection.OwnedSnapshot(groupSource, dispatcher, recoverIndexlessAdd: true, isGroupedRoot: true);
+				_groupSource = new MarshalingObservableCollection.OwnedSnapshot(groupSource, dispatcher, recoverIndexlessAdd: true, isGroupedRoot: true)
+				{
+					PrepareDeferredChange = PrepareDeferredGroupChange
+				};
 				_disposeGroupSource = true;
 			}
 			else
@@ -248,7 +253,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					notifyCollectionChanged.CollectionChanged -= CollectionChanged;
 				}
 				if (_disposeGroupSource)
+				{
 					((MarshalingObservableCollection)_groupSource).Dispose();
+					lock (_pendingGroupSnapshots)
+					{
+						foreach (var snapshots in _pendingGroupSnapshots)
+							DisposeUnusedGroupSnapshots(snapshots);
+						_pendingGroupSnapshots.Clear();
+					}
+				}
 			}
 		}
 
@@ -268,12 +281,90 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
 		}
 
-		IItemsViewSource CreateGroupSource(IEnumerable group)
+		IItemsViewSource CreateGroupSource(IEnumerable group, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null)
+		{
+			if (prepared?.TryGetValue(group, out var matches) == true &&
+				matches.TryDequeue(out var source))
+			{
+				source.ObserveChanges = true;
+				return source;
+			}
+
+			return CreateGroupSourceCore(group);
+		}
+
+		IItemsViewSource CreateGroupSourceCore(IEnumerable group)
 		{
 			var source = ItemsSourceFactory.Create(group, _groupableItemsView, this, _dispatcher);
 			source.HasFooter = _hasGroupFooters;
 			source.HasHeader = _hasGroupHeaders;
 			return source;
+		}
+
+		Action PrepareDeferredGroupChange(NotifyCollectionChangedEventArgs args, Action deliver)
+		{
+			var incoming = args is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs reset
+				? reset.Items : args.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace
+					? args.NewItems : null;
+			if (incoming == null || incoming.Count == 0)
+				return deliver;
+
+			if (args.Action == NotifyCollectionChangedAction.Replace && incoming.Count == args.OldItems.Count)
+			{
+				int i = 0;
+				while (i < incoming.Count && ReferenceEquals(incoming[i], args.OldItems[i]))
+					i++;
+				if (i == incoming.Count)
+					return deliver;
+			}
+
+			lock (_pendingGroupSnapshots)
+			{
+				if (_disposed)
+					return deliver;
+
+				Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots = null;
+				for (int i = 0; i < incoming.Count; i++)
+				{
+					if (incoming[i] is not (IEnumerable group and INotifyCollectionChanged))
+						continue;
+
+					snapshots ??= new(ReferenceEqualityComparer.Instance);
+					if (!snapshots.TryGetValue(group, out var matches))
+						snapshots.Add(group, matches = new Queue<ObservableItemsSource>());
+					// Subscribe now but do not notify the adapter before this occurrence is visible.
+					var source = (ObservableItemsSource)CreateGroupSourceCore(group);
+					source.ObserveChanges = false;
+					matches.Enqueue(source);
+				}
+
+				if (snapshots == null)
+					return deliver;
+
+				_pendingGroupSnapshots.Add(snapshots);
+				return () => DeliverPreparedGroupChange(snapshots, deliver);
+			}
+		}
+
+		void DeliverPreparedGroupChange(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, Action deliver)
+		{
+			lock (_pendingGroupSnapshots)
+			{
+				if (!_pendingGroupSnapshots.Remove(snapshots))
+					return;
+			}
+
+			var previous = _deliveringGroupSnapshots;
+			_deliveringGroupSnapshots = snapshots;
+			try
+			{
+				deliver();
+			}
+			finally
+			{
+				_deliveringGroupSnapshots = previous;
+				DisposeUnusedGroupSnapshots(snapshots);
+			}
 		}
 
 		void ClearGroupTracking()
@@ -303,29 +394,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			var prepared = _deliveringGroupSnapshots;
+			_deliveringGroupSnapshots = null;
 			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
 			{
-				Reload();
+				Reload(prepared: prepared);
 				return;
 			}
 
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
-					Add(args);
+					Add(args, prepared);
 					break;
 				case NotifyCollectionChangedAction.Remove:
 					Remove(args);
 					break;
 				case NotifyCollectionChangedAction.Replace:
-					Replace(args);
+					Replace(args, prepared);
 					break;
 				case NotifyCollectionChangedAction.Move:
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
 					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
-					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 });
+					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -345,18 +438,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void Reload(bool itemsInserted = false)
+		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null)
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
-				ReconcileGroupTracking();
+				ReconcileGroupTracking(prepared);
 			else
 				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
-		void ReconcileGroupTracking()
+		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
@@ -365,7 +458,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < _groupSource.Count; n++)
 			{
 				if (_groupSource[n] is IEnumerable group && group is not string)
-					_groups.Add(ReuseOrCreateGroupSource(snapshots, group));
+					_groups.Add(ReuseOrCreateGroupSource(snapshots, group, prepared));
 			}
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
 			DisposeUnusedGroupSnapshots(snapshots);
@@ -392,9 +485,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return snapshots;
 		}
 
-		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IEnumerable group)
+		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IEnumerable group,
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 			=> snapshots.TryGetValue(group, out var matches) && matches.TryDequeue(out var source)
-				? source : CreateGroupSource(group);
+				? source : CreateGroupSource(group, prepared);
 
 		static void DisposeUnusedGroupSnapshots(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots)
 		{
@@ -405,12 +499,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void Add(NotifyCollectionChangedEventArgs args)
+		void Add(NotifyCollectionChangedEventArgs args, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 		{
 			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
 			var previousGroupCount = _groups.Count;
 			var absolutePosition = AdjustPositionForHeader(CountItemsInGroups(0, groupIndex));
-			var itemCount = InsertGroups(groupIndex, args.NewItems);
+			var itemCount = InsertGroups(groupIndex, args.NewItems, prepared);
 
 			if (itemCount == 0)
 			{
@@ -481,11 +575,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groups.RemoveRange(index, count);
 		}
 
-		int InsertGroups(int index, IList groups)
+		int InsertGroups(int index, IList groups, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 		{
 			if (groups.Count == 1)
 			{
-				var source = CreateGroupSource((IEnumerable)groups[0]);
+				var source = CreateGroupSource((IEnumerable)groups[0], prepared);
 				_groups.Insert(index, source);
 				return source.Count;
 			}
@@ -494,7 +588,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = 0;
 			for (int n = 0; n < sources.Length; n++)
 			{
-				var source = CreateGroupSource((IEnumerable)groups[n]);
+				var source = CreateGroupSource((IEnumerable)groups[n], prepared);
 				sources[n] = source;
 				itemCount += source.Count;
 			}
@@ -502,7 +596,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return itemCount;
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args)
+		void Replace(NotifyCollectionChangedEventArgs args, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 		{
 			var groupCount = args.NewItems.Count;
 
@@ -512,14 +606,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					args.OldStartingIndex >= 0 && args.NewStartingIndex >= 0)
 				{
 					// Keep surviving group snapshots so queued child changes are applied in order.
-					ReplaceGroups(args.OldStartingIndex, args.OldItems.Count, args.NewStartingIndex, args.NewItems);
+					ReplaceGroups(args.OldStartingIndex, args.OldItems.Count, args.NewStartingIndex, args.NewItems, prepared);
 					_notifier.NotifyDataSetChanged();
 					return;
 				}
 
 				// The original and replacement sets are of unequal size; this means that most everything currently in 
 				// view will have to be updated. So just reload the whole thing.
-				Reload();
+				Reload(prepared: prepared);
 				return;
 			}
 
@@ -529,7 +623,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var oldItemCount = CountItemsInGroups(oldStartIndex, groupCount);
 			var firstGroupIndex = Math.Min(newStartIndex, oldStartIndex);
 			var absolutePosition = GetAbsolutePosition(_groups[firstGroupIndex], 0);
-			var newItemCount = ReplaceGroups(oldStartIndex, groupCount, newStartIndex, args.NewItems);
+			var newItemCount = ReplaceGroups(oldStartIndex, groupCount, newStartIndex, args.NewItems, prepared);
 			if (newItemCount != oldItemCount)
 			{
 				_notifier.NotifyDataSetChanged();
@@ -544,12 +638,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		int ReplaceGroups(int oldIndex, int oldCount, int newIndex, IList newGroups)
+		int ReplaceGroups(int oldIndex, int oldCount, int newIndex, IList newGroups,
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 		{
 			if (_groupSource is not MarshalingObservableCollection)
 			{
 				RemoveGroups(oldIndex, oldCount);
-				return InsertGroups(newIndex, newGroups);
+				return InsertGroups(newIndex, newGroups, prepared);
 			}
 
 			// Match only within the replaced range and consume each old snapshot at most once.
@@ -567,7 +662,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				RemoveGroups(oldIndex, oldCount);
-				return InsertGroups(newIndex, newGroups);
+				return InsertGroups(newIndex, newGroups, prepared);
 			}
 
 			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount);
@@ -576,7 +671,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = 0;
 			for (int n = 0; n < sources.Length; n++)
 			{
-				sources[n] = ReuseOrCreateGroupSource(snapshots, (IEnumerable)newGroups[n]);
+				sources[n] = ReuseOrCreateGroupSource(snapshots, (IEnumerable)newGroups[n], prepared);
 				itemCount += sources[n].Count;
 			}
 			_groups.InsertRange(newIndex, sources);

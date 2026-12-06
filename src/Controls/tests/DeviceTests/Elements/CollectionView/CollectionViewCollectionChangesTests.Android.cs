@@ -1543,6 +1543,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NewGroupKeepsChildChangesMadeBeforeRootReplacementDelivery(bool background)
+		{
+			var group = new ObservableCollection<string> { "a" };
+			var tail = new ObservableCollection<string> { "b" };
+			var replacement = new ObservableCollection<string> { "p" };
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(group, tail);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				using var observer = new RecordingObserver(recycler, source, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					void ReplaceAndAppend()
+					{
+						groups[0] = replacement;
+						replacement.Add("x");
+					}
+
+					if (background)
+					{
+						Task.Run(ReplaceAndAppend).GetAwaiter().GetResult();
+					}
+					else
+					{
+						var manager = new ReentrantLayoutManager(recycler.Context, ReplaceAndAppend);
+						recycler.SetLayoutManager(manager);
+						Layout(recycler);
+						Assert.True(manager.Invoked);
+					}
+					Assert.Empty(observer.Events);
+					await DispatchBarrier(view);
+
+					Assert.Equal(new[] { "change:0:1|p,b", "insert:1:1|p,x,b" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recycler);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task DisposingAdapterDropsPendingLayoutChanges()
 		{
@@ -1584,6 +1635,46 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});
+		}
+
+		[Fact]
+		public Task DisposingAdapterReleasesUncommittedGroupSubscriptions()
+		{
+			var initial = new ObservableCollection<string> { "a" };
+			var added = new SubscriptionTrackingGroup { "b" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { initial };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				Task.Run(() => groups.Add(added)).GetAwaiter().GetResult();
+				Assert.Equal(1, adapter.ItemCount);
+				Assert.Equal(1, added.SubscriberCount);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Equal(0, added.SubscriberCount);
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class SubscriptionTrackingGroup : ObservableCollection<string>, INotifyCollectionChanged
+		{
+			public int SubscriberCount { get; private set; }
+
+			event NotifyCollectionChangedEventHandler INotifyCollectionChanged.CollectionChanged
+			{
+				add
+				{
+					CollectionChanged += value;
+					SubscriberCount++;
+				}
+				remove
+				{
+					CollectionChanged -= value;
+					SubscriberCount--;
+				}
+			}
 		}
 
 		static CollectionView CreateCollectionView(System.Collections.IEnumerable items) => new CollectionView
