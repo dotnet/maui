@@ -43,7 +43,21 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 	public bool StopOnStyle => false;
 	public bool IsResourceDictionary(ElementNode node) => false;
 	public bool IsStyle(ElementNode node) => false;
-	public bool SkipChildren(INode node, INode parentNode) => false;
+	public bool SkipChildren(INode node, INode parentNode)
+	{
+		// Validate before the bottom-up traversal can remove a nested value.
+		if (Target is not null && node is ElementNode element &&
+			element.XmlType is { Name: "OnPlatformExtension", NamespaceUri: XamlParser.MauiUri or XamlParser.MauiGlobalUri } &&
+			(element.Properties.TryGetValue(new XmlName("", "UWP"), out var uwp) ||
+			 element.Properties.TryGetValue(new XmlName(null, "UWP"), out uwp) ||
+			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "UWP"), out uwp)))
+		{
+			throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
+				(System.Xml.IXmlLineInfo)uwp);
+		}
+
+		return false;
+	}
 
 	public void Visit(ValueNode node, INode parentNode)
 	{
@@ -62,14 +76,6 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 		//`{OnPlatform}` markup extension
 		if (node.XmlType.IsOfAnyType("OnPlatformExtension"))
 		{
-			if (node.Properties.TryGetValue(new XmlName("", "UWP"), out var uwp) ||
-				node.Properties.TryGetValue(new XmlName(null, "UWP"), out uwp) ||
-				node.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "UWP"), out uwp))
-			{
-				throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
-					(System.Xml.IXmlLineInfo)uwp);
-			}
-
 			if (GetOnPlatformExtensionValue(node, Target) is INode targetNode)
 			{
 				if (!node.TryGetPropertyName(parentNode, out XmlName name))

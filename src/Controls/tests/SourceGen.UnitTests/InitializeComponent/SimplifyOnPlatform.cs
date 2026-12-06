@@ -8,15 +8,16 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 {
 	[Theory]
-	[InlineData("net12.0-android")]
-	[InlineData("net12.0-ios")]
-	public void SimplificationRejectsRetiredUwpArgument(string targetFramework)
+	[InlineData("net12.0-android", "25")]
+	[InlineData("net12.0-ios", "25")]
+	[InlineData("net12.0-android", "{OnPlatform iOS=25}")]
+	public void SimplificationRejectsRetiredUwpArgument(string targetFramework, string uwpValue)
 	{
-		const string xaml = """
+		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			             x:Class="Test.TestPage">
-				<Label FontSize="{OnPlatform Android=20, iOS=20, UWP=25}" />
+				<Label FontSize="{OnPlatform Android=20, iOS=20, UWP={{uwpValue}}}" />
 			</ContentPage>
 			""";
 
@@ -34,6 +35,37 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG1001");
 		Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, diagnostic.Severity);
 		Assert.Contains("Use WinUI instead", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SimplificationAllowsOnPlatformValueOnCustomUwpProperty()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:Test"
+			             x:Class="Test.TestPage">
+				<local:CustomView UWP="{OnPlatform Android=25}" />
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			public class CustomView : View
+			{
+				public double UWP { get; set; }
+			}
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, _) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		Assert.Empty(result.Diagnostics);
 	}
 
 	[Fact]
