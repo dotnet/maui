@@ -192,6 +192,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor()
+		{
+			SetupBuilder();
+			var covered = CreateBasicTabbedPage();
+			var visible = CreateBasicTabbedPage();
+			visible.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			visible.SelectedTabColor = Colors.Orange;
+			var navigation = new NavigationPage(covered);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				await navigation.PushAsync(visible, false);
+				var pane = GetMauiNavigationView(handler.MauiContext).PaneContentGrid;
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
+				Assert.NotNull(covered.Handler);
+
+				covered.SelectedTabColor = Colors.Purple;
+
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
+			});
+		}
+
+		[Fact]
 		public async Task ResizingWithinAutomaticSidebarRangeKeepsAppearanceResources()
 		{
 			SetupBuilder();

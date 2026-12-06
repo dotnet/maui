@@ -432,10 +432,14 @@ namespace Microsoft.Maui.Controls
 				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
 		}
 
-		void UpdateSidebarAppearance() =>
-			_navigationView?.UpdateTabSidebarAppearance(BarBackground ?? BarBackgroundColor?.AsPaint(),
-				(BarTextColor ?? SelectedTabColor)?.AsPaint(), (BarTextColor ?? UnselectedTabColor)?.AsPaint(),
-				SelectedTabColor?.AsPaint());
+		void UpdateSidebarAppearance()
+		{
+			if (TabBarDisplayMode != TabBarDisplayMode.Default &&
+				!_hasDisappeared && _navigationView is { } navigationView && OwnsNavigationViewItems())
+				navigationView.UpdateTabSidebarAppearance(BarBackground ?? BarBackgroundColor?.AsPaint(),
+					(BarTextColor ?? SelectedTabColor)?.AsPaint(), (BarTextColor ?? UnselectedTabColor)?.AsPaint(),
+					SelectedTabColor?.AsPaint());
+		}
 
 		internal static void MapBarBackgroundColor(ITabbedViewHandler handler, TabbedPage view)
 		{
