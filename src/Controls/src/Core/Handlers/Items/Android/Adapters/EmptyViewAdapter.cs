@@ -2,20 +2,23 @@
 using System;
 using Android.Content;
 using Android.Views;
+using Android.Widget;
 using AndroidX.RecyclerView.Widget;
-using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Internals;
 using Object = Java.Lang.Object;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	public class EmptyViewAdapter : RecyclerView.Adapter
 	{
-		Size _headerSize;
+		double? _headerHeight;
+		int? _headerWidth;
 		int _headerViewType;
 		object _headerView;
 		DataTemplate _headerViewTemplate;
 
-		Size _footerSize;
+		double? _footerHeight;
+		int? _footerWidth;
 		int _footerViewType;
 		object _footerView;
 		DataTemplate _footerViewTemplate;
@@ -23,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _emptyItemViewType;
 		object _emptyView;
 		DataTemplate _emptyViewTemplate;
+		bool _emptyViewLayoutPending;
 
 		// The view types are negative and never reused, so they can't match the view types of the items adapter,
 		// whose view holders RecyclerView reuses from the same pool when it swaps between the two adapters
@@ -35,7 +39,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_headerView = value;
 				_headerViewType = NextViewType();
-				UpdateHeaderFooterSize(true);
+				_headerHeight = null;
+				_headerWidth = null;
 			}
 		}
 
@@ -46,7 +51,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_headerViewTemplate = value;
 				_headerViewType = NextViewType();
-				UpdateHeaderFooterSize(true);
+				_headerHeight = null;
+				_headerWidth = null;
 			}
 		}
 
@@ -57,7 +63,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_footerView = value;
 				_footerViewType = NextViewType();
-				UpdateHeaderFooterSize(false);
+				_footerHeight = null;
+				_footerWidth = null;
 			}
 		}
 
@@ -68,7 +75,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_footerViewTemplate = value;
 				_footerViewType = NextViewType();
-				UpdateHeaderFooterSize(false);
+				_footerHeight = null;
+				_footerWidth = null;
 			}
 		}
 
@@ -175,12 +183,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (viewType == _headerViewType)
 			{
-				return CreateHeaderFooterViewHolder(Header, HeaderTemplate, context);
+				return CreateHeaderFooterViewHolder(Header, HeaderTemplate, context, (RecyclerView)parent, viewType);
 			}
 
 			if (viewType == _footerViewType)
 			{
-				return CreateHeaderFooterViewHolder(Footer, FooterTemplate, context);
+				return CreateHeaderFooterViewHolder(Footer, FooterTemplate, context, (RecyclerView)parent, viewType);
 			}
 
 			if (viewType == _emptyItemViewType)
@@ -212,26 +220,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		protected RecyclerView.ViewHolder CreateHeaderFooterViewHolder(object content, DataTemplate template, Context context)
+			=> CreateHeaderFooterViewHolder(content, template, context, null, 0);
+
+		RecyclerView.ViewHolder CreateHeaderFooterViewHolder(object content, DataTemplate template, Context context, RecyclerView parent, int viewType)
 		{
 			if (template != null)
 			{
-				var itemContentView = new ItemContentView(context);
+				var itemContentView = CreateSideItemContentView(context, parent, viewType);
 				return new TemplatedItemViewHolder(itemContentView, template, isSelectionEnabled: false);
 			}
 
 			if (content is View formsView)
 			{
-				var viewHolder = SimpleViewHolder.FromFormsView(formsView, context, ItemsView);
-
 				// Propagate the binding context, visual, etc. from the ItemsView to the header/footer
-				ItemsView.AddLogicalChild(viewHolder.View);
+				var itemContentView = CreateSideItemContentView(context, parent, viewType);
+				itemContentView.RealizeContent(formsView, ItemsView);
+				ItemsView.AddLogicalChild(formsView);
 
-				return viewHolder;
+				return new SimpleViewHolder(itemContentView, formsView);
 			}
 
 			// No template, Footer is not a Forms View, so just display Footer.ToString
-			return SimpleViewHolder.FromText(content?.ToString(), context, fill: false);
+			return parent is null
+				? SimpleViewHolder.FromText(content?.ToString(), context, fill: false)
+				: new SimpleViewHolder(new SideTextView(context, this, parent, viewType)
+				{
+					Text = content?.ToString(),
+					Gravity = GravityFlags.Center
+				}, null);
 		}
+
+		ItemContentView CreateSideItemContentView(Context context, RecyclerView parent, int viewType) =>
+			parent is null ? new ItemContentView(context) : new SideItemContentView(context, this, parent, viewType);
 
 		protected RecyclerView.ViewHolder CreateEmptyViewHolder(object content, DataTemplate template, ViewGroup parent)
 		{
@@ -296,7 +316,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return height;
 			}
 
-			var headerFooterHeight = parent.Context.ToPixels(_headerSize.Height + _footerSize.Height);
+			var headerHeight = _headerHeight ??= MeasureHeight(Header, HeaderTemplate);
+			var footerHeight = _footerHeight ??= MeasureHeight(Footer, FooterTemplate);
+			var headerFooterHeight = parent.Context.ToPixels(headerHeight + footerHeight);
 			return Math.Abs((int)(height - headerFooterHeight));
 		}
 
@@ -313,14 +335,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return width;
 			}
 
-			// In a horizontal layout the header, EmptyView and footer are laid out side by side,
-			// so the EmptyView only gets the width that remains. Otherwise the footer is pushed off-screen.
-			var consumed = parent.Context.ToPixels(_headerSize.Width + _footerSize.Width + GetTotalItemSpacing());
-			return Math.Max(0, (int)(width - consumed));
+			// Leave room for the layout manager to realize an unmeasured side item, even if it comes after the EmptyView.
+			if ((IsHeader(0) && !_headerWidth.HasValue) || (IsFooter(ItemCount - 1) && !_footerWidth.HasValue))
+			{
+				return 0;
+			}
+
+			var consumed = _headerWidth.GetValueOrDefault() + _footerWidth.GetValueOrDefault() +
+				(int)parent.Context.ToPixels(GetTotalItemSpacing());
+			return Math.Max(0, width - consumed);
 		}
 
-		// Spacing between the header, EmptyView and footer along the scroll axis.
-		// Remove this (and its use in GetWidth) if the item spacing decoration is not applied to this adapter's items.
 		double GetTotalItemSpacing()
 		{
 			if (ItemsView is not CollectionView collectionView)
@@ -333,56 +358,63 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_ => 0
 			};
 
-			int gaps = Math.Max(0, ItemCount - 1);
-			return spacing * gaps;
+			return spacing * (ItemCount - 1);
 		}
 
-		void UpdateHeaderFooterSize(bool isHeader)
+		void ReportSideWidth(RecyclerView parent, int viewType, int width)
 		{
-			var item = isHeader
-				? (object)_headerViewTemplate ?? _headerView
-				: (object)_footerViewTemplate ?? _footerView;
-
-			var size = MeasureContent(item);
-
-			// Always store the measured size; the axis that matters is chosen when the size is used
-			// (GetHeight / GetWidth), so changing the ItemsLayout orientation later doesn't leave stale values.
-			if (isHeader)
+			if (IsVerticalItemsLayout())
 			{
-				_headerSize = size;
+				return;
+			}
+
+			if (viewType == _headerViewType && !_headerWidth.HasValue)
+			{
+				_headerWidth = width;
+			}
+			else if (viewType == _footerViewType && !_footerWidth.HasValue)
+			{
+				_footerWidth = width;
 			}
 			else
 			{
-				_footerSize = size;
+				return;
 			}
+
+			if (_emptyViewLayoutPending)
+			{
+				return;
+			}
+
+			// A footer can be measured after the EmptyView. Request its next measure outside the current pass.
+			_emptyViewLayoutPending = true;
+			parent.Post(() =>
+			{
+				_emptyViewLayoutPending = false;
+				if (parent.GetAdapter() == this && !IsVerticalItemsLayout())
+				{
+					parent.FindViewHolderForAdapterPosition(IsHeader(0) ? 1 : 0)?.ItemView.RequestLayout();
+				}
+			});
 		}
 
-		Size MeasureContent(object item)
+		double MeasureHeight(object item, DataTemplate template)
 		{
-			var size = Size.Zero;
-
-			if (item == null)
-				return size;
-
-			if (item is IView view)
+			if (template is not null)
 			{
-				if (view.Handler == null)
-				{
-					TemplateHelpers.GetHandler(view as View, ItemsView.FindMauiContext());
-				}
-
-				size = view.Measure(double.PositiveInfinity, double.PositiveInfinity);
+				var view = (View)template.SelectDataTemplate(item, ItemsView).CreateContent();
+				view.BindingContext = item;
+				item = view;
 			}
 
-			if (item is DataTemplate dataTemplate)
+			if (item is IView viewToMeasure)
 			{
-				var content = dataTemplate.CreateContent() as IView;
-
-				if (content?.Handler is null)
+				if (viewToMeasure.Handler is null)
 				{
-					TemplateHelpers.GetHandler(content as View, ItemsView.FindMauiContext());
+					TemplateHelpers.GetHandler(viewToMeasure as View, ItemsView.FindMauiContext());
 				}
-				size = content.Measure(double.PositiveInfinity, double.PositiveInfinity);
+
+				return viewToMeasure.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			}
 
 			if (item is string text)
@@ -390,10 +422,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Label label = new Label { Text = text };
 				TemplateHelpers.GetHandler(label, ItemsView.FindMauiContext());
 
-				size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
+				return label.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			}
 
-			return size;
+			return 0;
+		}
+
+		sealed class SideItemContentView(Context context, EmptyViewAdapter adapter, RecyclerView parent, int viewType) : ItemContentView(context)
+		{
+			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
+			{
+				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+				adapter.ReportSideWidth(parent, viewType, MeasuredWidth);
+			}
+		}
+
+		sealed class SideTextView(Context context, EmptyViewAdapter adapter, RecyclerView parent, int viewType) : TextView(context)
+		{
+			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
+			{
+				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+				adapter.ReportSideWidth(parent, viewType, MeasuredWidth);
+			}
 		}
 
 		bool IsVerticalItemsLayout()
