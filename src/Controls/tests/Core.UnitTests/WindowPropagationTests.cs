@@ -255,6 +255,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void QueuedPropagationPreservesBindingApplicationState(bool queueFromBinding)
+		{
+			var label = new Label();
+			var controller = (IWindowController)label;
+			var target = new Label();
+			var first = new Window();
+			var queued = new Window();
+			var next = new Window();
+			var textSource = new TextBindingSource(() => controller.Window = queued);
+			label.SetBinding(Label.TextProperty, new Binding(nameof(TextBindingSource.Text), BindingMode.TwoWay, source: textSource));
+
+			label.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName != nameof(VisualElement.Window))
+					return;
+
+				if (label.Window is null)
+				{
+					if (queueFromBinding)
+						label.Text = "queue Window";
+					else
+						controller.Window = queued;
+				}
+				else if (ReferenceEquals(label.Window, first))
+				{
+					label.SetBinding(VisualElement.WindowProperty,
+						new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target));
+					Assert.Same(first, target.BindingContext);
+				}
+			};
+
+			controller.Window = first;
+			Assert.Same(queued, label.Window);
+			Assert.Same(queueFromBinding ? first : queued, target.BindingContext);
+
+			controller.Window = next;
+			Assert.Same(next, target.BindingContext);
+		}
+
+		sealed class TextBindingSource(Action changed)
+		{
+			string _text;
+
+			public string Text
+			{
+				get => _text;
+				set
+				{
+					_text = value;
+					changed();
+				}
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

@@ -457,13 +457,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal void OnUnstoredPropertyChanged<T>(BindableProperty<T> property, T original, T value)
+			=> OnUnstoredPropertyChanged(property, original, value, _applying);
+
+		internal void OnUnstoredPropertyChanged<T>(BindableProperty<T> property, T original, T value, bool currentlyApplying)
 		{
-			if (GetContext(property) is { } context)
+			if (!currentlyApplying && GetContext(property) is { } context)
 			{
 				BindingBase binding = context.Bindings.GetValue();
-				if (binding is not null && !_applying)
+				if (binding is not null)
 				{
-					bool currentlyApplying = _applying;
+					bool wasApplying = _applying;
 					_applying = true;
 					try
 					{
@@ -471,7 +474,7 @@ namespace Microsoft.Maui.Controls
 					}
 					finally
 					{
-						_applying = currentlyApplying;
+						_applying = wasApplying;
 					}
 				}
 			}

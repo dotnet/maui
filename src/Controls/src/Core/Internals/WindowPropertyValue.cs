@@ -70,9 +70,12 @@ namespace Microsoft.Maui.Controls.Internals
 			_setting = true;
 			try
 			{
-				SetCore(owner, key, value);
+				SetCore(owner, key, value, owner.IsApplyingBinding);
 				while (_pending is { Count: > 0 })
-					SetCore(owner, key, _pending.Dequeue().Value);
+				{
+					var (pendingValue, applyingBinding) = _pending.Dequeue();
+					SetCore(owner, key, pendingValue, applyingBinding);
+				}
 			}
 			finally
 			{
@@ -81,7 +84,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		void SetCore(BindableObject owner, BindablePropertyKey key, Window value)
+		void SetCore(BindableObject owner, BindablePropertyKey key, Window value, bool applyingBinding)
 		{
 			var property = (BindableProperty<Window>)key.BindableProperty;
 			if (owner.GetContext(property) is BindableObject.BindablePropertyContext<Window> stored)
@@ -124,7 +127,7 @@ namespace Microsoft.Maui.Controls.Internals
 					IsSet = true;
 				}
 
-				owner.OnUnstoredPropertyChanged(property, original, value);
+				owner.OnUnstoredPropertyChanged(property, original, value, applyingBinding);
 				published = true;
 			}
 			finally
