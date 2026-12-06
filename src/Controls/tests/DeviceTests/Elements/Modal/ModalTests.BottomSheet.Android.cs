@@ -6,6 +6,7 @@ using Android.OS;
 using Android.Views;
 using AndroidX.Activity;
 using Google.Android.Material.BottomSheet;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
@@ -25,6 +26,94 @@ namespace Microsoft.Maui.DeviceTests
 				.Select(fragment => fragment.Dialog)
 				.OfType<BottomSheetDialog>()
 				.LastOrDefault(dialog => dialog.IsShowing);
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task BottomSheetPrimaryTapHonorsHideSoftInputOnTapped(bool hideSoftInputOnTapped)
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Large);
+			var entry = new Entry { Placeholder = "Enter text" };
+			var target = new BoxView { HeightRequest = 48 };
+			var tapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var tap = new TapGestureRecognizer();
+			tap.Tapped += (_, _) => tapped.TrySetResult();
+			target.GestureRecognizers.Add(tap);
+			sheet.HideSoftInputOnTapped = hideSoftInputOnTapped;
+			sheet.Content = new VerticalStackLayout { Children = { entry, target } };
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				try
+				{
+					await page.Navigation.PushModalAsync(sheet, false);
+					await OnLoadedAsync(target);
+					var dialog = RequireSheetDialog(sheet);
+					var entryView = Assert.IsAssignableFrom<AView>(entry.Handler?.PlatformView);
+					var targetView = Assert.IsAssignableFrom<AView>(target.Handler?.PlatformView);
+					await AssertEventually(() => entryView.HasWindowFocus && targetView.Width > 0 && targetView.Height > 0);
+					await entryView.ShowKeyboardForView(timeout: 3000);
+					await entryView.WaitForKeyboardToShow();
+					Assert.True(entryView.HasFocus);
+
+					// The dialog finds its MAUI window through the platform application's window list.
+					var originalApplication = IPlatformApplication.Current;
+					var testApplication = MauiContext.Services.GetRequiredService<IApplication>();
+					IPlatformApplication.Current = new SheetTestPlatformApplication(originalApplication?.Services ?? MauiContext.Services, testApplication);
+					try
+					{
+						Assert.Same(window, dialog.Context.GetWindow());
+						DispatchPrimaryTap(dialog, targetView);
+					}
+					finally
+					{
+						IPlatformApplication.Current = originalApplication;
+					}
+					await tapped.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+					if (hideSoftInputOnTapped)
+						await entryView.WaitForKeyboardToHide(timeout: 2000);
+					else
+						Assert.False(await Wait(() => !entryView.IsSoftInputShowing(), timeout: 1000),
+							"A tap must not hide the keyboard when HideSoftInputOnTapped is disabled.");
+
+					Assert.True(dialog.IsShowing);
+					Assert.Same(sheet, Assert.Single(page.Navigation.ModalStack));
+				}
+				finally
+				{
+					if (page.Navigation.ModalStack.LastOrDefault() == sheet)
+						await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
+		static void DispatchPrimaryTap(BottomSheetDialog dialog, AView target)
+		{
+			var screen = new int[2];
+			var window = new int[2];
+			target.GetLocationOnScreen(screen);
+			target.GetLocationInWindow(window);
+			var properties = new[] { new MotionEvent.PointerProperties { Id = 0, ToolType = MotionEventToolType.Finger } };
+			var coords = new[] { new MotionEvent.PointerCoords { X = screen[0] + target.Width / 2f, Y = screen[1] + target.Height / 2f, Pressure = 1, Size = 1 } };
+			var downTime = SystemClock.UptimeMillis();
+			using var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, 1, properties, coords, 0, 0, 1, 1, 0, 0, InputSourceType.Touchscreen, 0)!;
+			using var up = MotionEvent.Obtain(downTime, SystemClock.UptimeMillis(), MotionEventActions.Up, 1, properties, coords, 0, 0, 1, 1, 0, 0, InputSourceType.Touchscreen, 0)!;
+			// Native hit testing uses window coordinates; the keyboard tracker uses RawX/RawY.
+			down.OffsetLocation(window[0] - screen[0], window[1] - screen[1]);
+			up.OffsetLocation(window[0] - screen[0], window[1] - screen[1]);
+			dialog.DispatchTouchEvent(down);
+			dialog.DispatchTouchEvent(up);
+		}
+
+		sealed class SheetTestPlatformApplication(IServiceProvider services, IApplication application) : IPlatformApplication
+		{
+			public IServiceProvider Services { get; } = services;
+			public IApplication Application { get; } = application;
+		}
 
 		[Fact]
 		public async Task BottomSheetDispatchesContextFlyoutSecondaryClick()
