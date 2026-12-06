@@ -152,6 +152,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DefaultTabDisplayModePreservesItemsSourcePaneCustomization()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
+					{
+						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
+							nav.IsPaneToggleButtonVisible = true;
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabs = CreateBasicTabbedPage();
+			var navigation = new NavigationPage(tabs);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+
+				nav.IsPaneOpen = true;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.False(nav.IsPaneToggleButtonVisible);
+
+				await navigation.PushAsync(new ContentPage(), false);
+				await navigation.PopAsync(false);
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.True(nav.IsPaneToggleButtonVisible);
+				Assert.True(nav.IsPaneOpen);
+
+				await navigation.PushAsync(new ContentPage(), false);
+				await navigation.PopAsync(false);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+			});
+		}
+
+		[Fact]
 		public async Task ResizingWithinAutomaticSidebarRangeKeepsAppearanceResources()
 		{
 			SetupBuilder();

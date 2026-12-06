@@ -25,9 +25,12 @@ namespace Microsoft.Maui.Controls.Platform
 			navigationView.PinPaneDisplayModeTo = mode == TabBarDisplayMode.Default && !pinDefault ? null : displayMode;
 			if (navigationView.PaneDisplayMode != displayMode)
 				navigationView.PaneDisplayMode = displayMode;
-			navigationView.IsPaneToggleButtonVisible = false;
-			if (navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))
-				navigationView.IsPaneOpen = displayMode == NavigationViewPaneDisplayMode.Left;
+			if (mode != TabBarDisplayMode.Default || pinDefault)
+			{
+				navigationView.IsPaneToggleButtonVisible = false;
+				if (navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))
+					navigationView.IsPaneOpen = displayMode == NavigationViewPaneDisplayMode.Left;
+			}
 		}
 
 		internal static void UpdateTabSidebarAppearance(this MauiNavigationView navigationView,
