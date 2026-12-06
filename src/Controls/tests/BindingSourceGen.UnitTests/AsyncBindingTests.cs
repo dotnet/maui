@@ -65,6 +65,47 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("vm.Values[0]", "Values[0]")]
+	[InlineData("vm.Values?[0]", "Values[]")]
+	public void ExplicitAsyncGetterObservesNamedIndexer(string access, string notification)
+	{
+		var source = $$"""
+			using System.ComponentModel;
+			using System.Runtime.CompilerServices;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public class Store : INotifyPropertyChanged
+			{
+				public string Value = "initial";
+				[IndexerName("Values")]
+				public Task<string> this[int index] => Task.FromResult(Value);
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Change(string name)
+				{
+					Value = "updated";
+					PropertyChanged?.Invoke(this, new(name));
+				}
+			}
+			public class VM { public Store Values { get; } = new(); }
+			public static class Scenario
+			{
+				public static (string, string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await ({{access}})!);
+					var initial = label.Text;
+					vm.Values.Change("Values[1]");
+					var differentIndex = label.Text;
+					vm.Values.Change("{{notification}}");
+					return (initial, differentIndex, label.Text);
+				}
+			}
+			""";
+		Assert.Equal(("initial", "initial", "updated"), Assert.IsType<(string, string, string)>(RunScenario(source)));
+	}
+
+	[Theory]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Value", false)]
 	[InlineData("Task<string>", "Task.FromResult(\"ready\")", "vm.Read()", true)]
 	[InlineData("ValueTask<string>", "new ValueTask<string>(\"ready\")", "vm.Value", true)]

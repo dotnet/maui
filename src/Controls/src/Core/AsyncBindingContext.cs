@@ -167,9 +167,20 @@ public sealed class AsyncBindingContext
 
 		void OnPropertyChanged(object? sender, PropertyChangedEventArgs args)
 		{
-			if (!_adding && !_removing && (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == propertyName)
+			if (!_adding && !_removing && (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName == propertyName || MatchesIndexer(args.PropertyName))
 				&& TryGetHandler(out var handler))
 				handler();
+		}
+
+		bool MatchesIndexer(string notifiedName)
+		{
+			var bracket = propertyName.IndexOf('[', StringComparison.Ordinal);
+			if (bracket < 0 || notifiedName.Length < bracket ||
+				!notifiedName.AsSpan(0, bracket).SequenceEqual(propertyName.AsSpan(0, bracket)))
+				return false;
+			return notifiedName.Length == bracket
+				|| (notifiedName[bracket] == '[' && notifiedName[^1] == ']'
+					&& (propertyName.Length == bracket + 2 || notifiedName.Length == bracket + 2));
 		}
 
 		void OnBindingContextChanged(object? sender, EventArgs args) =>

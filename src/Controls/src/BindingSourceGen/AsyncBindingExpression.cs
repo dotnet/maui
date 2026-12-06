@@ -48,7 +48,7 @@ public static class AsyncBindingExpression
 
 		public override SyntaxNode? VisitElementBindingExpression(ElementBindingExpressionSyntax node)
 			=> _conditionalReceivers.Peek() is { } receiver
-				? SyntaxFactory.ElementAccessExpression(Track(SyntaxFactory.IdentifierName(receiver), "Item[]"),
+				? SyntaxFactory.ElementAccessExpression(Track(SyntaxFactory.IdentifierName(receiver), GetIndexerDependency(node, node.ArgumentList)),
 					(BracketedArgumentListSyntax)Visit(node.ArgumentList)!)
 				: base.VisitElementBindingExpression(node);
 
@@ -112,7 +112,7 @@ public static class AsyncBindingExpression
 			var rewritten = (ElementAccessExpressionSyntax)base.VisitElementAccessExpression(node)!;
 			return model.GetTypeInfo(node.Expression).Type is { IsValueType: true } || UsesPreservedConditionalReceiver(node.Expression)
 				? rewritten
-				: rewritten.WithExpression(Track(rewritten.Expression, "Item[]"));
+				: rewritten.WithExpression(Track(rewritten.Expression, GetIndexerDependency(node, node.ArgumentList)));
 		}
 
 		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
@@ -121,6 +121,14 @@ public static class AsyncBindingExpression
 				&& model.GetConstantValue(node) is { HasValue: true, Value: string name }
 				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(name)).WithTriviaFrom(node)
 				: base.VisitInvocationExpression(node);
+		}
+
+		string GetIndexerDependency(ExpressionSyntax node, BracketedArgumentListSyntax arguments)
+		{
+			var name = model.GetSymbolInfo(node).Symbol.GetIndexerName();
+			var argument = arguments.Arguments.Count == 1 ? model.GetConstantValue(arguments.Arguments[0].Expression) : default;
+			var index = argument.HasValue ? Convert.ToString(argument.Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+			return $"{name}[{index}]";
 		}
 
 		bool UsesPreservedConditionalReceiver(ExpressionSyntax receiver)
