@@ -81,6 +81,7 @@
                         <CollectionView ItemsSource="{Binding Tasks}"
                                         Grid.Row="5"
                                         x:Name="TasksCollectionView"
+                                        SemanticProperties.Description="Tasks"
                                         SelectionMode="Single"
                                         SelectedItem="{Binding SelectedTask}"
                                         SelectionChangedCommand="{Binding NavigateToTaskCommand}"

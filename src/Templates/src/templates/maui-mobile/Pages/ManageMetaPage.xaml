@@ -46,13 +46,13 @@
 
     <ScrollView>
         <VerticalStackLayout Spacing="{StaticResource LayoutSpacing}" Padding="{StaticResource LayoutPadding}">
-            <Label Text="Categories" Style="{StaticResource Title2}"/>
+            <Label Text="Categories" Style="{StaticResource Title2}" SemanticProperties.HeadingLevel="Level1"/>
             <VerticalStackLayout Spacing="{StaticResource LayoutSpacing}"
                 BindableLayout.ItemsSource="{Binding Categories}">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="models:Category">
                         <Grid ColumnSpacing="{StaticResource LayoutSpacing}" ColumnDefinitions="4*,3*,30,Auto">
-                           <Entry Text="{Binding Title}" SemanticProperties.Description="{Binding Title}" Grid.Column="0" />
+                           <Entry Text="{Binding Title}" SemanticProperties.Description="{Binding Title, StringFormat='Categories: {0}'}" Grid.Column="0" />
                             <Entry Text="{Binding Color}" Grid.Column="1" x:Name="ColorEntry"
                                 SemanticProperties.Description="{Binding Title, StringFormat='{}{0} Color'}"
                                 SemanticProperties.Hint="Category color in HEX format">
@@ -89,13 +89,13 @@
                     SemanticProperties.Description="Add Categories" />
             </Grid>
 
-            <Label Text="Tags" Style="{StaticResource Title2}" />
+            <Label Text="Tags" Style="{StaticResource Title2}" SemanticProperties.HeadingLevel="Level1"/>
             <VerticalStackLayout Spacing="{StaticResource LayoutSpacing}"
                 BindableLayout.ItemsSource="{Binding Tags}">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="models:Tag">
                         <Grid ColumnSpacing="{StaticResource LayoutSpacing}" ColumnDefinitions="4*,3*,30,Auto">
-                            <Entry Text="{Binding Title}" Grid.Column="0" SemanticProperties.Description="{Binding Title}" />
+                            <Entry Text="{Binding Title}" Grid.Column="0" SemanticProperties.Description="{Binding Title, StringFormat='Tags: {0}'}" />
                             <Entry Text="{Binding Color}" Grid.Column="1" x:Name="ColorEntry"
                                 SemanticProperties.Description="{Binding Title, StringFormat='{}{0} Color'}"
                                 SemanticProperties.Hint="Tag color in HEX format">
