@@ -83,6 +83,51 @@ namespace Microsoft.Maui.DeviceTests
 				searchBar.BatchCommit();
 			});
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task Material3MappingKeepsFeedbackForUnqueuedSearchBarSelection(bool batchText) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					Text = "original",
+					TestMapper = new()
+					{
+						[nameof(SearchBar.Text)] = static (handler, view) => SearchBar.MapText((SearchBarHandler2)handler, view),
+						// Collapse the native selection without a managed clamping write.
+						[nameof(SearchBar.CursorPosition)] = static (handler, view) =>
+						{
+							var materialHandler = (SearchBarHandler2)handler;
+							if (materialHandler.PlatformView.EditText is EditText editText &&
+								editText.SelectionStart != view.CursorPosition)
+							{
+								SearchBarHandler2.MapCursorPosition(materialHandler, view);
+								editText.SetSelection(view.CursorPosition);
+							}
+						}
+					}
+				};
+				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
+				Assert.False(nativeSearchBar.HasFocus);
+				nativeSearchBar.SetSelection(1, 3);
+				Assert.Equal(1, searchBar.CursorPosition);
+				Assert.Equal(2, searchBar.SelectionLength);
+
+				searchBar.BatchBegin();
+				if (batchText)
+					searchBar.Text = "abcdef";
+				else
+					searchBar.CursorPosition = 4;
+				searchBar.BatchCommit();
+
+				int expectedCursorPosition = batchText ? 6 : 4;
+				Assert.Equal(expectedCursorPosition, nativeSearchBar.SelectionStart);
+				Assert.Equal(0, nativeSearchBar.GetSelectedTextLength());
+				Assert.Equal(expectedCursorPosition, searchBar.CursorPosition);
+				Assert.Equal(0, searchBar.SelectionLength);
+			});
+
 		[Fact]
 		public Task Material3TextMappingPreservesPendingSearchBarSelection() =>
 			InvokeOnMainThreadAsync(() =>
@@ -111,6 +156,34 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, searchBar.SelectionLength);
 				Assert.Equal(2, nativeSearchBar.SelectionStart);
 				Assert.Equal(2, nativeSearchBar.GetSelectedTextLength());
+			});
+
+		[Fact]
+		public Task Material3KeyboardStopsWhenPendingMaxLengthDisconnectsSearchBar() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					Text = "old",
+					TestMapper = new()
+					{
+						[nameof(SearchBar.MaxLength)] = (handler, view) =>
+						{
+							if (view.MaxLength == 12)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
+
+				searchBar.BatchBegin();
+				searchBar.Keyboard = Keyboard.Chat;
+				searchBar.MaxLength = 12;
+				searchBar.Text = "abcdef";
+				searchBar.BatchCommit();
+
+				Assert.Null(searchBar.Handler);
+				Assert.Equal("old", nativeSearchBar.Text);
 			});
 
 		[Theory]
@@ -157,34 +230,6 @@ namespace Microsoft.Maui.DeviceTests
 			var editText = control.GetChildrenOfType<EditText>().FirstOrDefault();
 			return editText.SelectionStart;
 		}
-
-		[Fact]
-		public Task Material3KeyboardStopsWhenPendingMaxLengthDisconnectsSearchBar() =>
-			InvokeOnMainThreadAsync(() =>
-			{
-				var searchBar = new BatchingSearchBar
-				{
-					Text = "old",
-					TestMapper = new()
-					{
-						[nameof(SearchBar.MaxLength)] = (handler, view) =>
-						{
-							if (view.MaxLength == 12)
-								handler.DisconnectHandler();
-						}
-					}
-				};
-				var nativeSearchBar = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
-
-				searchBar.BatchBegin();
-				searchBar.Keyboard = Keyboard.Chat;
-				searchBar.MaxLength = 12;
-				searchBar.Text = "abcdef";
-				searchBar.BatchCommit();
-
-				Assert.Null(searchBar.Handler);
-				Assert.Equal("old", nativeSearchBar.Text);
-			});
 
 		Task<float> GetPlatformOpacity(SearchBarHandler searchBarHandler)
 		{
