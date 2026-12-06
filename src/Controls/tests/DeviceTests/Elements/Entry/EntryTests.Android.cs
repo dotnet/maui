@@ -35,6 +35,30 @@ namespace Microsoft.Maui.DeviceTests
 		static AppCompatEditText GetPlatformControl(EntryHandler handler) =>
 			handler.PlatformView;
 
+		[Theory]
+		[InlineData(false, "old", 3, 12, "abcdef")]
+		[InlineData(true, "old", 3, 12, "abcdef")]
+		[InlineData(false, "original", 20, 3, "new")]
+		[InlineData(true, "original", 20, 3, "new")]
+		public Task RepeatedMaxLengthMapsBeforePendingEntryText(bool material3, string initialText, int initialLength, int finalLength, string newText) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = initialText, MaxLength = initialLength, UseMaterial3TextMappings = material3 };
+				var nativeEntry = material3
+					? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
+					: GetPlatformControl(CreateHandler<EntryHandler>(entry));
+
+				entry.BatchBegin();
+				entry.MaxLength = 10;
+				entry.Text = newText;
+				entry.MaxLength = finalLength;
+				Assert.Equal(initialText, nativeEntry.Text);
+				entry.BatchCommit();
+
+				Assert.Equal(newText, entry.Text);
+				Assert.Equal(newText, nativeEntry.Text);
+			});
+
 		static Task<string> GetPlatformText(EntryHandler handler)
 		{
 			return InvokeOnMainThreadAsync(() => GetPlatformControl(handler).Text);

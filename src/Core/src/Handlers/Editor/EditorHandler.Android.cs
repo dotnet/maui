@@ -56,8 +56,11 @@ namespace Microsoft.Maui.Handlers
 		public static void MapBackground(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateBackground(editor);
 
-		public static void MapText(IEditorHandler handler, IEditor editor) =>
-			handler.PlatformView?.UpdateText(editor);
+		public static void MapText(IEditorHandler handler, IEditor editor)
+		{
+			if (TryApplyPendingTextInputMaxLength(handler, editor))
+				handler.PlatformView?.UpdateText(editor);
+		}
 
 		public static void MapTextColor(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateTextColor(editor);

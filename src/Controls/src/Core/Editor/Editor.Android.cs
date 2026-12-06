@@ -10,6 +10,9 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(IEditorHandler handler, Editor editor)
 		{
+			if (!ViewHandler.TryApplyPendingTextInputMaxLength(handler, editor))
+				return;
+
 			if (handler is ViewHandler viewHandler && viewHandler.DataFlowDirection == DataFlowDirection.FromPlatform)
 			{
 				Platform.EditTextExtensions.UpdateTextFromPlatform(handler.PlatformView, editor);
@@ -21,7 +24,7 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(EditorHandler2 handler, Editor editor)
 		{
-			if (handler.PlatformView is null)
+			if (!ViewHandler.TryApplyPendingTextInputMaxLength(handler, editor) || handler.PlatformView is null)
 			{
 				return;
 			}

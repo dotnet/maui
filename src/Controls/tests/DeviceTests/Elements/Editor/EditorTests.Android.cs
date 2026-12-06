@@ -37,6 +37,28 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(3, nativeEditor.SelectionEnd);
 			});
 
+		[Theory]
+		[InlineData(false, "old", 3, 12, "abcdef")]
+		[InlineData(true, "old", 3, 12, "abcdef")]
+		[InlineData(false, "original", 20, 3, "new")]
+		[InlineData(true, "original", 20, 3, "new")]
+		public Task RepeatedMaxLengthMapsBeforePendingEditorText(bool material3, string initialText, int initialLength, int finalLength, string newText) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor { Text = initialText, MaxLength = initialLength, UseMaterial3TextMappings = material3 };
+				var nativeEditor = GetPlatformControl(editor, material3);
+
+				editor.BatchBegin();
+				editor.MaxLength = 10;
+				editor.Text = newText;
+				editor.MaxLength = finalLength;
+				Assert.Equal(initialText, nativeEditor.Text);
+				editor.BatchCommit();
+
+				Assert.Equal(newText, editor.Text);
+				Assert.Equal(newText, nativeEditor.Text);
+			});
+
 		AppCompatEditText GetPlatformControl(Editor editor, bool material3) =>
 			material3
 				? CreateHandler<EditorHandler2>(editor).PlatformView

@@ -117,8 +117,11 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 	public static void MapBackground(EntryHandler2 handler, IEntry entry) =>
 		handler.PlatformView?.UpdateBackground(entry);
 
-	public static void MapText(EntryHandler2 handler, IEntry entry) =>
-		handler.PlatformView.EditText?.UpdateText(entry);
+	public static void MapText(EntryHandler2 handler, IEntry entry)
+	{
+		if (TryApplyPendingTextInputMaxLength(handler, entry))
+			handler.PlatformView.EditText?.UpdateText(entry);
+	}
 
 	public static void MapTextColor(EntryHandler2 handler, IEntry entry) =>
 		handler.PlatformView.EditText?.UpdateTextColor(entry);

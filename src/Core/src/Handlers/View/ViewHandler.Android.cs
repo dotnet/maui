@@ -11,13 +11,37 @@ namespace Microsoft.Maui.Handlers
 	public partial class ViewHandler
 	{
 		bool _suppressTextInputFeedback;
+		bool _applyingPendingMaxLengthBeforeText;
+
+		internal static bool TryApplyPendingTextInputMaxLength(IElementHandler handler, ITextInput input)
+		{
+			if (handler is not ViewHandler viewHandler ||
+				!viewHandler.HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.MaxLength)))
+				return true;
+
+			// The Text mapper may already have been dequeued when MaxLength trims the old text.
+			var previous = viewHandler._applyingPendingMaxLengthBeforeText;
+			viewHandler._applyingPendingMaxLengthBeforeText = true;
+			try
+			{
+				viewHandler.ApplyPendingPropertyUpdateDuringMapping(nameof(ITextInput.MaxLength));
+			}
+			finally
+			{
+				viewHandler._applyingPendingMaxLengthBeforeText = previous;
+			}
+
+			// A custom length mapper can replace or disconnect the view.
+			return ReferenceEquals(handler.VirtualView, input);
+		}
 
 		private protected static void UpdateTextInputMaxLength(IElementHandler handler, EditText? editText, ITextInput input)
 		{
 			if (editText is null)
 				return;
 
-			if (handler is not ViewHandler viewHandler || !viewHandler.HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.Text)))
+			if (handler is not ViewHandler viewHandler ||
+				(!viewHandler._applyingPendingMaxLengthBeforeText && !viewHandler.HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.Text))))
 			{
 				editText.UpdateMaxLength(input.MaxLength);
 				return;

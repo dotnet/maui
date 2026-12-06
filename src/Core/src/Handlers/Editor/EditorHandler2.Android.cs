@@ -95,7 +95,8 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	public static void MapText(EditorHandler2 handler, IEditor editor)
 	{
-		handler.PlatformView?.UpdateText(editor);
+		if (TryApplyPendingTextInputMaxLength(handler, editor))
+			handler.PlatformView?.UpdateText(editor);
 	}
 
 	public static void MapTextColor(EditorHandler2 handler, IEditor editor)
