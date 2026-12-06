@@ -142,6 +142,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingButtonWhileIconLoadsPreventsPopup(bool imageButton)
+		{
+			var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var selected = false;
+			View button = imageButton ? new ImageButton() : new Button();
+			var menu = new MenuFlyout
+			{
+				new MenuFlyoutItem
+				{
+					Text = "Pending",
+					IconImageSource = ImageSource.FromStream(async token =>
+					{
+						started.TrySetResult();
+						await release.Task.WaitAsync(token);
+						return Stream.Null;
+					}),
+					Command = new Command(() => selected = true)
+				}
+			};
+			FlyoutBase.SetMenu(button, menu);
+
+			await AttachAndRun(button, async handler =>
+			{
+				var native = Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView);
+				var controller = GetMenuController(handler);
+				try
+				{
+					native.PerformClick();
+					await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.NotNull(GetPopup(controller));
+
+					button.IsEnabled = false;
+					release.SetResult();
+					await AssertEventually(() => GetPopup(controller) is not { } popup || GetPresentation(popup).IsShowing);
+					Assert.Null(GetPopup(controller));
+					Assert.Same(menu, FlyoutBase.GetMenu(button));
+
+					button.IsEnabled = true;
+					native.PerformClick();
+					var reopened = await WaitForPopup(handler);
+					Assert.True(reopened.Menu.PerformIdentifierAction(reopened.Menu.GetItem(0).ItemId, 0));
+					Assert.True(selected);
+				}
+				finally
+				{
+					release.TrySetResult();
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, "clear")]
 		[InlineData(true, "clear")]
 		[InlineData(false, "replace")]
