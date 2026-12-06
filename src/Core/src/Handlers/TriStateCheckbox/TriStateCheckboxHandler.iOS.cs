@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			platformView.ToggleRequested -= OnToggleRequested;
 			platformView.UsesManagedToggle = false;
+			platformView.IsIndeterminate = false;
 			base.DisconnectHandler(platformView);
 		}
 

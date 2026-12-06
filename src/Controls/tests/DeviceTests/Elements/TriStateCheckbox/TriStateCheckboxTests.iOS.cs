@@ -29,17 +29,7 @@ namespace Microsoft.Maui.DeviceTests
 				checkbox.Command = new Command(() => executions++);
 				checkbox.CheckedChanged += (_, e) => values.Add(e.Value);
 				using var native = new MauiCheckBox();
-				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
-				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
-				TriStateCheckboxHandler handler;
-				try
-				{
-					handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
-				}
-				finally
-				{
-					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
-				}
+				var handler = CreateFactoryHandler(checkbox, native);
 
 				try
 				{
@@ -68,6 +58,62 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(checkbox.IsChecked);
 				Assert.Equal(3, executions);
 			});
+
+		[Fact]
+		public Task MixedFactoryViewCanBeReusedByBooleanCheckBox() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiCheckBox();
+				var triState = CreateFactoryHandler(new TriStateCheckbox { IsChecked = null }, native);
+				try
+				{
+					Assert.Equal("mixed", native.AccessibilityValue);
+				}
+				finally
+				{
+					((IElementHandler)triState).DisconnectHandler();
+				}
+
+				var originalFactory = CheckBoxHandler.PlatformViewFactory;
+				CheckBoxHandler.PlatformViewFactory = _ => native;
+				var checkbox = new CheckBox();
+				CheckBoxHandler handler;
+				try
+				{
+					handler = CreateHandler<CheckBoxHandler>(checkbox);
+				}
+				finally
+				{
+					CheckBoxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				try
+				{
+					Assert.Same(native, handler.PlatformView);
+					Assert.Equal("0", native.AccessibilityValue);
+					native.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+					Assert.True(checkbox.IsChecked);
+					Assert.Equal("1", native.AccessibilityValue);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		TriStateCheckboxHandler CreateFactoryHandler(TriStateCheckbox checkbox, MauiCheckBox native)
+		{
+			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+			TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+			try
+			{
+				return CreateHandler<TriStateCheckboxHandler>(checkbox);
+			}
+			finally
+			{
+				TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+			}
+		}
 
 		[Fact]
 		public Task NativeAccessibilityDistinguishesMixedFromBothBooleanStates() =>
