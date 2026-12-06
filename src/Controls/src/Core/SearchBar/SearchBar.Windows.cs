@@ -9,13 +9,13 @@ namespace Microsoft.Maui.Controls
 		public static void MapText(SearchBarHandler handler, SearchBar searchBar) =>
 			MapText((ISearchBarHandler)handler, searchBar);
 
-		[Obsolete("Use the SearchBarHandler's mapper instead")]
+		[Obsolete("Use the SearchBarHandler's mapper instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void MapIsSpellCheckEnabled(SearchBarHandler handler, SearchBar searchBar)
 		{
 			handler.PlatformView?.UpdateIsSpellCheckEnabled(searchBar);
 		}
 
-		[Obsolete("Use the SearchBarHandler's mapper instead.")]
+		[Obsolete("Use the SearchBarHandler's mapper instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void MapIsSpellCheckEnabled(ISearchBarHandler handler, SearchBar searchBar)
 		{
 			handler.PlatformView?.UpdateIsSpellCheckEnabled(searchBar);

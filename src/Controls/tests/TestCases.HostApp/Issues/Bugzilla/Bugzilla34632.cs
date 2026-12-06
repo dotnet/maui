@@ -6,12 +6,10 @@ public class Bugzilla34632 : TestFlyoutPage
 {
 	protected override void Init()
 	{
-#pragma warning disable CS0618 // Type or member is obsolete
-		if (DeviceInfo.Platform == DevicePlatform.UWP)
+		if (DeviceInfo.Platform == DevicePlatform.WinUI)
 			FlyoutLayoutBehavior = FlyoutLayoutBehavior.Split;
 		else
 			FlyoutLayoutBehavior = FlyoutLayoutBehavior.SplitOnLandscape;
-#pragma warning restore CS0618 // Type or member is obsolete
 
 		Flyout = new ContentPage
 		{

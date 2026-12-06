@@ -153,6 +153,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FontSizeConverterRejectsNamedSize()
+		{
+			var error = Assert.Throws<InvalidOperationException>(() => new FontSizeConverter().ConvertFromInvariantString("Large"));
+			Assert.Contains("Use a numeric font size instead", error.Message, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData("Large")]
+		[InlineData("large")]
+		public void ExtendedFontSizeConverterRejectsNamedSize(string value)
+		{
+			IExtendedTypeConverter converter = new FontSizeConverter();
+			var services = new Microsoft.Maui.Controls.StyleSheets.StyleSheetServiceProvider(new Label(), Label.FontSizeProperty);
+			Assert.Equal(10.7, converter.ConvertFromInvariantString("10.7", services));
+			var error = Assert.Throws<InvalidOperationException>(() => converter.ConvertFromInvariantString(value, services));
+			Assert.Contains("Use a numeric font size instead", error.Message, StringComparison.Ordinal);
+		}
+
+		[Fact]
 		public void FontSizeCanBeSetFromStyle()
 		{
 			var label = new Label();

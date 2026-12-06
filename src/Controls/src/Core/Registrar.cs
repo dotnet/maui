@@ -525,7 +525,7 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <param name="attrTypes">Array of attribute types to register.</param>
 		/// <param name="fontRegistrar">Optional font registrar for handling font registration during the process.</param>
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
-		[Obsolete]
+		[Obsolete("Registrar.RegisterAll is no longer used. Register handlers using MauiAppBuilder.ConfigureMauiHandlers instead. See https://github.com/dotnet/maui/issues/30927", error: true)]
 		public static void RegisterAll(Type[] attrTypes, IFontRegistrar fontRegistrar = null)
 		{
 			RegisterAll(attrTypes, default(InitializationFlags), fontRegistrar);
@@ -536,7 +536,7 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <param name="flags">Initialization flags to control the registration process.</param>
 		/// <param name="fontRegistrar">Optional font registrar for handling font registration during the process.</param>
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
-		[Obsolete]
+		[Obsolete("Registrar.RegisterAll is no longer used. Register handlers using MauiAppBuilder.ConfigureMauiHandlers instead. See https://github.com/dotnet/maui/issues/30927", error: true)]
 		public static void RegisterAll(Type[] attrTypes, InitializationFlags flags, IFontRegistrar fontRegistrar = null)
 		{
 			RegisterAll(

@@ -44,7 +44,7 @@ namespace Microsoft.Maui.Devices
 		/// <summary>
 		/// Gets an instance of <see cref="DevicePlatform"/> that represents UWP.
 		/// </summary>
-		[Obsolete("Use WinUI instead.")]
+		[Obsolete("Use WinUI instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static DevicePlatform UWP { get; } = new DevicePlatform(nameof(WinUI));
 
 		/// <summary>

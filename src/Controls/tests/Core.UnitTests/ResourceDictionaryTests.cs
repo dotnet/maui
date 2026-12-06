@@ -605,6 +605,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void PlatformSystemResourcesAreUsedOnlyWithoutALegacyProvider()
+		{
+			var platform = new PlatformSystemResourcesProvider();
+			var legacy = new ResourceDictionary { ["SharedKey"] = "Legacy" };
+
+			Assert.Same(platform.Resources, Application.SelectSystemResources((false, null), () => platform));
+			Assert.Same(legacy, Application.SelectSystemResources((true, legacy), () => platform));
+			Assert.Null(Application.SelectSystemResources((true, null), () => platform));
+		}
+
+		sealed class PlatformSystemResourcesProvider : IPlatformSystemResourcesProvider
+		{
+			public ResourceDictionary Resources { get; } = new() { ["SharedKey"] = "Platform" };
+
+			public IResourceDictionary GetSystemResources() => Resources;
+		}
+
+		[Fact]
 		public void FilteredMergedResourcesMatchFullSnapshotForSystemResources()
 		{
 			var previousApplication = Application.Current;
@@ -613,7 +631,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				var app = new MockApplication();
 				var parent = new ContentView { Parent = app };
 
-				AssertFilteredResourcesMatchFullSnapshot(parent, Device.Styles.BodyStyleKey, Device.Styles.TitleStyleKey);
+				const string bodyStyleKey = "BodyStyle";
+				const string titleStyleKey = "TitleStyle";
+				var filtered = ((IElementDefinition)parent).GetMergedResourcesForKeys([bodyStyleKey, titleStyleKey]);
+				Assert.NotNull(filtered);
+				Assert.Contains(filtered, resource => resource.Key == bodyStyleKey);
+				Assert.Contains(filtered, resource => resource.Key == titleStyleKey);
+				AssertFilteredResourcesMatchFullSnapshot(parent, bodyStyleKey, titleStyleKey);
+
+				var dictionary = Assert.IsType<ResourceDictionary>(app.SystemResources);
+				KeyValuePair<string, object>[] changed = [];
+				((IElementDefinition)app).AddResourcesChangedListener((_, args) => changed = args.Values.ToArray());
+				dictionary["updated-system-resource"] = "value";
+				Assert.Contains(new KeyValuePair<string, object>("updated-system-resource", "value"), changed);
 			}
 			finally
 			{

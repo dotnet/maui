@@ -27,7 +27,7 @@
       <CollectionView.GroupHeaderTemplate>
         <DataTemplate>
           <Label Margin="2"
-              FontSize="Medium"
+              FontSize="14"
               Text="{Binding ItemText}"
               HorizontalOptions="Fill"
               TextColor="LightBlue"/>

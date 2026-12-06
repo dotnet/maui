@@ -79,10 +79,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			string separator;
 
-#pragma warning disable CS0618 // Type or member is obsolete
-			var name = Element.GetValue((BindableProperty<string>)AutomationProperties.NameProperty);
-			var hint = Element.GetValue((BindableProperty<string>)AutomationProperties.HelpTextProperty);
-#pragma warning restore CS0618 // Type or member is obsolete
+			var (name, hint) = GetNameAndHint(Element);
 
 			if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(hint))
 				separator = "";
@@ -169,7 +166,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			var elemValue = element.GetValue((BindableProperty<VisualElement>)AutomationProperties.LabeledByProperty);
+			var elemValue = (VisualElement)element.GetValue(AutomationProperties.LegacyLabeledByProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			if (elemValue != null)
@@ -236,10 +233,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal static string ConcatenateNameAndHelpText(BindableObject Element)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			var name = Element.GetValue((BindableProperty<string>)AutomationProperties.NameProperty);
-			var helpText = Element.GetValue((BindableProperty<string>)AutomationProperties.HelpTextProperty);
-#pragma warning restore CS0618 // Type or member is obsolete
+			var (name, helpText) = GetNameAndHint(Element);
 
 			if (string.IsNullOrWhiteSpace(name))
 				return helpText;
@@ -247,6 +241,15 @@ namespace Microsoft.Maui.Controls.Platform
 				return name;
 
 			return $"{name}. {helpText}";
+		}
+
+		static (string Name, string Hint) GetNameAndHint(BindableObject element)
+		{
+			var name = element.GetValue(AutomationProperties.LegacyNameProperty);
+			var hint = element.GetValue(AutomationProperties.LegacyHelpTextProperty);
+			return element is ImageSource
+				? (SemanticProperties.GetDescription(element) ?? name, SemanticProperties.GetHint(element) ?? hint)
+				: (name, hint);
 		}
 
 		internal static void SetupDefaults(AView control, ref string defaultContentDescription)

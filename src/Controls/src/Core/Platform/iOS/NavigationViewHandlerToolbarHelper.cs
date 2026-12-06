@@ -29,8 +29,9 @@ namespace Microsoft.Maui.Controls
         bool _toolbarUpdatePending;
         bool _disposed;
 
-        static string? _defaultAccessibilityLabel;
-        static string? _defaultAccessibilityHint;
+        BindingExpression.WeakPropertyChangedProxy? _flyoutAccessibilityProxy;
+        PropertyChangedEventHandler? _flyoutAccessibilityHandler;
+        int _flyoutButtonVersion;
 
         public NavigationHandlerParentingViewController()
         {
@@ -50,6 +51,7 @@ namespace Microsoft.Maui.Controls
                 }
 
                 old?.PropertyChanged -= HandleChildPropertyChanged;
+                StopTrackingFlyoutAccessibility();
 
                 if (value is not null)
                 {
@@ -323,6 +325,7 @@ namespace Microsoft.Maui.Controls
 
             if (disposing)
             {
+                StopTrackingFlyoutAccessibility();
                 ClearTitleViewContainer();
                 CleanToolbarItems();
 
@@ -466,6 +469,7 @@ namespace Microsoft.Maui.Controls
 
         void UpdateLeftBarButtonItem()
         {
+            StopTrackingFlyoutAccessibility();
             if (Child is not Page child)
             {
                 return;
@@ -513,9 +517,10 @@ namespace Microsoft.Maui.Controls
                 return;
             }
 
+            var version = _flyoutButtonVersion;
             flyoutPage.Flyout.IconImageSource.LoadImage(mauiContext, result =>
             {
-                if (_disposed)
+                if (_disposed || version != _flyoutButtonVersion)
                 {
                     return;
                 }
@@ -555,8 +560,10 @@ namespace Microsoft.Maui.Controls
                     NavigationItem.LeftBarButtonItem!.AccessibilityIdentifier = $"btn_{flyoutPage.AutomationId}";
                 }
 
-                SetAccessibilityHint(NavigationItem.LeftBarButtonItem, flyoutPage);
-                SetAccessibilityLabel(NavigationItem.LeftBarButtonItem, flyoutPage);
+                if (NavigationItem.LeftBarButtonItem is { } button)
+                {
+                    TrackFlyoutAccessibility(flyoutPage, button);
+                }
             });
 
             void OnItemTapped(object? sender, EventArgs e)
@@ -565,29 +572,39 @@ namespace Microsoft.Maui.Controls
             }
         }
 
-#pragma warning disable CS0618 // AutomationProperties is obsolete
-        static void SetAccessibilityHint(UIBarButtonItem? uiBarButtonItem, Element? element)
+        void StopTrackingFlyoutAccessibility()
         {
-            if (uiBarButtonItem is null || element is null)
-            {
-                return;
-            }
-
-            _defaultAccessibilityHint ??= uiBarButtonItem.AccessibilityHint;
-            uiBarButtonItem.AccessibilityHint = (string?)element.GetValue(AutomationProperties.HelpTextProperty) ?? _defaultAccessibilityHint;
+            _flyoutButtonVersion++;
+            _flyoutAccessibilityProxy?.Unsubscribe();
+            _flyoutAccessibilityHandler = null;
         }
 
-        static void SetAccessibilityLabel(UIBarButtonItem? uiBarButtonItem, Element? element)
+        void TrackFlyoutAccessibility(FlyoutPage flyoutPage, UIBarButtonItem button)
         {
-            if (uiBarButtonItem is null || element is null)
-            {
-                return;
-            }
+            var defaultLabel = button.AccessibilityLabel;
+            var defaultHint = button.AccessibilityHint;
+            UpdateAccessibility(flyoutPage);
 
-            _defaultAccessibilityLabel ??= uiBarButtonItem.AccessibilityLabel;
-            uiBarButtonItem.AccessibilityLabel = (string?)element.GetValue(AutomationProperties.NameProperty) ?? _defaultAccessibilityLabel;
+            _flyoutAccessibilityProxy ??= new();
+            _flyoutAccessibilityHandler = (sender, args) =>
+            {
+                if (sender is FlyoutPage page &&
+                    (args.Is(SemanticProperties.DescriptionProperty) || args.Is(SemanticProperties.HintProperty) ||
+                     args.Is(AutomationProperties.LegacyNameProperty) || args.Is(AutomationProperties.LegacyHelpTextProperty)))
+                {
+                    UpdateAccessibility(page);
+                }
+            };
+            _flyoutAccessibilityProxy.Subscribe(flyoutPage, _flyoutAccessibilityHandler);
+
+            void UpdateAccessibility(FlyoutPage page)
+            {
+                button.AccessibilityLabel = page.GetValue(AutomationProperties.LegacyNameProperty)
+                    ?? SemanticProperties.GetDescription(page) ?? defaultLabel;
+                button.AccessibilityHint = page.GetValue(AutomationProperties.LegacyHelpTextProperty)
+                    ?? SemanticProperties.GetHint(page) ?? defaultHint;
+            }
         }
-#pragma warning restore CS0618
 
         static FlyoutPage? FindParentFlyoutPage(Page page)
         {

@@ -26,7 +26,7 @@
                         Stroke="#FFABAB"
                         Padding="15"
                         VerticalOptions="Center"
-                        HorizontalOptions="FillAndExpand">
+                        HorizontalOptions="Fill">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0"
                                                  EndPoint="1,1">

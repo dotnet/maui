@@ -52,7 +52,7 @@
                     Text="0 ImageButton clicks"
                     FontSize="16"
                     HorizontalOptions="Center"
-                    VerticalOptions="CenterAndExpand" />
+                    VerticalOptions="Center" />
                 <Label
                     Text="BorderColor"
                     Style="{StaticResource Headline}"/>

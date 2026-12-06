@@ -135,7 +135,7 @@ public class Issue2948 : TestFlyoutPage
 
 			ItemsSource = data;
 #pragma warning disable CS0618 // Type or member is obsolete
-			VerticalOptions = LayoutOptions.FillAndExpand;
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 #pragma warning restore CS0618 // Type or member is obsolete
 			BackgroundColor = Colors.Transparent;
 
@@ -173,7 +173,7 @@ public class Issue2948 : TestFlyoutPage
 			var layout = new StackLayout
 			{
 				Spacing = 0,
-				VerticalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			};
 #pragma warning restore CS0618 // Type or member is obsolete
 			layout.Children.Add(menuLabel);

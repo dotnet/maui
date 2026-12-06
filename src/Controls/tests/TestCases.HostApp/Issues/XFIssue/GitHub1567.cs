@@ -47,8 +47,8 @@ namespace Maui.Controls.Sample.Issues
 				var boxView = new BoxView
 				{
 					BackgroundColor = Colors.Transparent,
-					HorizontalOptions = LayoutOptions.FillAndExpand,
-					VerticalOptions = LayoutOptions.FillAndExpand
+					HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+					VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 				};
 #pragma warning restore CS0618 // Type or member is obsolete
 				var gesture = new TapGestureRecognizer();

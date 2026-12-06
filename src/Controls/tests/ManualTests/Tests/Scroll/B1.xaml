@@ -7,16 +7,16 @@
         <VerticalStackLayout Spacing="20">
             <Rectangle Background="Yellow"
                        HeightRequest="500"
-                       HorizontalOptions="FillAndExpand" />
+                       HorizontalOptions="Fill" />
             <Rectangle Background="Purple"
                        HeightRequest="500"
-                       HorizontalOptions="FillAndExpand" />
+                       HorizontalOptions="Fill" />
             <Rectangle Background="Yellow"
                        HeightRequest="500"
-                       HorizontalOptions="FillAndExpand" />
+                       HorizontalOptions="Fill" />
             <Rectangle Background="Purple"
                        HeightRequest="500"
-                       HorizontalOptions="FillAndExpand" />
+                       HorizontalOptions="Fill" />
 
             <VerticalStackLayout x:Name="ButtonContainer"
                                  BackgroundColor="Red">

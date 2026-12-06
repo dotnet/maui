@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="handler">The associated handler.</param>
 		/// <param name="layout">The associated <see cref="Layout"/> instance.</param>
-		[Obsolete]
+		[Obsolete("MapInputTransparent is no longer used. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void MapInputTransparent(LayoutHandler handler, Layout layout) { }
 
 		/// <summary>
@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="handler">The associated handler.</param>
 		/// <param name="layout">The associated <see cref="Layout"/> instance.</param>
-		[Obsolete]
+		[Obsolete("MapInputTransparent is no longer used. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void MapInputTransparent(ILayoutHandler handler, Layout layout) { }
 	}
 }

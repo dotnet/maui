@@ -15,13 +15,13 @@
                     <VerticalStackLayout
                         Spacing="25">
                         <Label Text="{Binding LabelText}"
-                               FontSize="Large"/>
+                               FontSize="18"/>
                         <Image HeightRequest="200"
                                WidthRequest="200"
                                Source="dotnet_bot.png"/>
                         <Button
                             Text="{Binding ButtonText}"
-                            FontSize="Large"
+                            FontSize="18"
                             HorizontalOptions="Fill"/>
                     </VerticalStackLayout>
                 </DataTemplate>

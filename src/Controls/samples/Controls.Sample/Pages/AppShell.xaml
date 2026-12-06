@@ -18,7 +18,7 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Label 
-                FontSize="Large"
+                FontSize="18"
                 FontAttributes="Bold"
                 HorizontalTextAlignment="Center"
                 VerticalTextAlignment="Center"
@@ -27,7 +27,7 @@
                 Grid.Column="1"
                 Padding="6">
                 <Label
-                    FontSize="Small"
+                    FontSize="12"
                     HorizontalTextAlignment="Center"
                     VerticalTextAlignment="Center"
                     Text="{Binding ShellTitle}"/>

@@ -125,7 +125,7 @@ public class Bugzilla26501 : TestContentPage
 	{
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-		Device.BeginInvokeOnMainThread(() => _familyListView.ItemsSource = _demoDataSource);
+		Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => _familyListView.ItemsSource = _demoDataSource);
 #pragma warning restore CS0612 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
 	}

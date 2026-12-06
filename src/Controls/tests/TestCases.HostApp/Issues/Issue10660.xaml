@@ -18,8 +18,8 @@
             <Button Text="Change Text"
                     AutomationId="ChangeText"
                     Clicked="ChangeTextClicked"
-                    VerticalOptions="CenterAndExpand"
-                    HorizontalOptions="CenterAndExpand" />
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center" />
           </StackLayout>
         </ContentPage>
       </DataTemplate>

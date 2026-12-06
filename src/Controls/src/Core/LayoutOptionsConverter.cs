@@ -16,7 +16,6 @@ namespace Microsoft.Maui.Controls
 		public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType)
 			=> true;
 
-#pragma warning disable CS0618 // Type or member is obsolete (AndExpand options)
 		public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
 		{
 			var strValue = value?.ToString();
@@ -38,13 +37,10 @@ namespace Microsoft.Maui.Controls
 					case "Fill":
 						return LayoutOptions.Fill;
 					case "StartAndExpand":
-						return LayoutOptions.StartAndExpand;
 					case "CenterAndExpand":
-						return LayoutOptions.CenterAndExpand;
 					case "EndAndExpand":
-						return LayoutOptions.EndAndExpand;
 					case "FillAndExpand":
-						return LayoutOptions.FillAndExpand;
+						throw new InvalidOperationException($"\"{strValue}\" is no longer supported. The StackLayout expansion options are deprecated; please use a Grid instead. See https://github.com/dotnet/maui/issues/41007");
 				}
 				FieldInfo? field = typeof(LayoutOptions).GetFields().FirstOrDefault(fi => fi.IsStatic && fi.Name == strValue);
 				if (field is not null)
@@ -55,7 +51,6 @@ namespace Microsoft.Maui.Controls
 
 			throw new InvalidOperationException($"Cannot convert \"{strValue}\" into {typeof(LayoutOptions)}");
 		}
-#pragma warning restore CS0618 // Type or member is obsolete
 
 		public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
 		{
@@ -83,11 +78,7 @@ namespace Microsoft.Maui.Controls
 				"Start",
 				"Center",
 				"End",
-				"Fill",
-				"StartAndExpand",
-				"CenterAndExpand",
-				"EndAndExpand",
-				"FillAndExpand"
+				"Fill"
 			});
 	}
 }

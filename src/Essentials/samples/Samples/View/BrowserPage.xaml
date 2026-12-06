@@ -25,23 +25,23 @@
 
 
                 <Label Text="Launch Type:" FontAttributes="Bold" Margin="0,6,0,0" />
-                <Picker HorizontalOptions="FillAndExpand"
+                <Picker HorizontalOptions="Fill"
                         ItemsSource="{Binding BrowserLaunchModes}"
                         SelectedIndex="{Binding BrowserType, Mode=TwoWay}" />
 
                 <Label Text="Launch Options:" FontAttributes="Bold" Margin="0,6,0,0" />
                 <Label Text="Title Mode:" />
-                <Picker HorizontalOptions="FillAndExpand"
+                <Picker HorizontalOptions="Fill"
                         ItemsSource="{Binding BrowserTitleModes}"
                         SelectedIndex="{Binding BrowserTitleType, Mode=TwoWay}" />
 
                 <Label Text="Toolbar Color:" />
-                <Picker HorizontalOptions="FillAndExpand"
+                <Picker HorizontalOptions="Fill"
                         ItemsSource="{Binding AllColors}"
                         SelectedIndex="{Binding ToolbarColor, Mode=TwoWay}" />
 
                 <Label Text="Control Tint Color (iOS):" />
-                <Picker HorizontalOptions="FillAndExpand"
+                <Picker HorizontalOptions="Fill"
                         ItemsSource="{Binding AllColors}"
                         SelectedIndex="{Binding ControlColor, Mode=TwoWay}" />
 

@@ -20,7 +20,7 @@ public class Bugzilla45743 : TestNavigationPage
 
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-		Device.BeginInvokeOnMainThread(async () =>
+		Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () =>
 		{
 			await DisplayAlertAsync("Title", "Message", "Accept", "Cancel");
 		});
@@ -29,7 +29,7 @@ public class Bugzilla45743 : TestNavigationPage
 
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-		Device.BeginInvokeOnMainThread(async () =>
+		Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () =>
 		{
 			await PushAsync(new ContentPage
 			{
@@ -48,7 +48,7 @@ public class Bugzilla45743 : TestNavigationPage
 
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-		Device.BeginInvokeOnMainThread(async () =>
+		Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () =>
 		{
 			await DisplayAlertAsync("Title 2", "Message", "Accept", "Cancel");
 		});
@@ -57,7 +57,7 @@ public class Bugzilla45743 : TestNavigationPage
 
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-		Device.BeginInvokeOnMainThread(async () =>
+		Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () =>
 		{
 			await DisplayActionSheetAsync("ActionSheet Title", "Cancel", "Close", new string[] { "Test", "Test 2" });
 		});

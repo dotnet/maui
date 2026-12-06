@@ -6,10 +6,10 @@
         <StackLayout Spacing="2">
 
             <Label Text="The selected items in the CollectionView should always match the 'Selected' Label below. If it does not, this test has failed."
-                FontSize="10" VerticalOptions="CenterAndExpand" HorizontalOptions="CenterAndExpand" />
+                FontSize="10" VerticalOptions="Center" HorizontalOptions="Center" />
 
             <Label Text="{Binding SelectedItemsText, StringFormat='{}Selected: {0}'}" FontAttributes="Bold"
-                FontSize="10" VerticalOptions="CenterAndExpand" HorizontalOptions="CenterAndExpand" />
+                FontSize="10" VerticalOptions="Center" HorizontalOptions="Center" />
 
             <Button AutomationId="ClearAndAdd" HeightRequest="35" FontSize="10" Text="Clear VM selection and add Items 1 and 2" Clicked="ClearAndAdd" />
 

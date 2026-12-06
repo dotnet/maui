@@ -32,7 +32,7 @@
             <Label 
                 x:Name="LabelShadowView"  
                 Grid.Row="1"
-                FontSize="Large"
+                FontSize="18"
                 Text="Label with a Shadow">
                 <Label.Shadow>
                     <Shadow 

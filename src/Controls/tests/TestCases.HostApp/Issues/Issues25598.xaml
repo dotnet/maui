@@ -21,7 +21,7 @@
             Margin="5,0"
             RowDefinitions="Auto,50,Auto"
             BackgroundColor="Transparent"
-            HorizontalOptions="FillAndExpand">
+            HorizontalOptions="Fill">
             <Label
                 Grid.Row="0"
                 FontSize="24"
@@ -29,12 +29,12 @@
             <CarouselView
                 x:Name="carouselView"
                 Grid.Row="1"
-                HorizontalOptions="FillAndExpand"
+                HorizontalOptions="Fill"
                 IndicatorView="indicatorView"
                 IsScrollAnimated="True"
                 ItemsSource="{Binding Items}"
                 ItemsUpdatingScrollMode="KeepScrollOffset"
-                VerticalOptions="EndAndExpand"
+                VerticalOptions="End"
                 HorizontalScrollBarVisibility="Never"
                 VerticalScrollBarVisibility="Default">
                 <CarouselView.ItemTemplate>
@@ -43,7 +43,7 @@
                             FontSize="18"
                             HorizontalOptions="Center"
                             Text="{Binding .}"
-                            VerticalOptions="CenterAndExpand"/>
+                            VerticalOptions="Center"/>
                     </DataTemplate>
                 </CarouselView.ItemTemplate>
             </CarouselView>
@@ -74,7 +74,7 @@
             Margin="5,0"
             RowDefinitions="Auto,50,Auto"
             BackgroundColor="Transparent"
-            HorizontalOptions="FillAndExpand">
+            HorizontalOptions="Fill">
             <Label
                 Grid.Row="0"
                 FontSize="24"
@@ -82,12 +82,12 @@
             <CarouselView
                 x:Name="carouselView2"
                 Grid.Row="1"
-                HorizontalOptions="FillAndExpand"
+                HorizontalOptions="Fill"
                 IndicatorView="indicatorView2"
                 IsScrollAnimated="True"
                 ItemsSource="{Binding Items}"
                 ItemsUpdatingScrollMode="KeepScrollOffset"
-                VerticalOptions="EndAndExpand"
+                VerticalOptions="End"
                 HorizontalScrollBarVisibility="Never"
                 VerticalScrollBarVisibility="Default">
                 <CarouselView.ItemTemplate>
@@ -96,7 +96,7 @@
                             FontSize="18"
                             HorizontalOptions="Center"
                             Text="{Binding .}"
-                            VerticalOptions="CenterAndExpand"/>
+                            VerticalOptions="Center"/>
                     </DataTemplate>
                 </CarouselView.ItemTemplate>
             </CarouselView>

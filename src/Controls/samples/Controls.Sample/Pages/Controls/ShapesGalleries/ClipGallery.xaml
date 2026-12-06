@@ -11,7 +11,7 @@
         <ResourceDictionary>
 
             <Style TargetType="Label">
-                <Setter Property="FontSize" Value="Small" />
+                <Setter Property="FontSize" Value="12" />
             </Style>
 
             <Style TargetType="Image">

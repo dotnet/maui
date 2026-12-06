@@ -17,7 +17,7 @@
 
 			<Label Grid.Row="1" Text="Running..." x:Name="Result"></Label>
             
-            <cmp:Grid Grid.Row="2" BackgroundColor="Blue" VerticalOptions="FillAndExpand" HorizontalOptions="FillAndExpand" 
+            <cmp:Grid Grid.Row="2" BackgroundColor="Blue" VerticalOptions="Fill" HorizontalOptions="Fill"
 				AutomationId="TapGrid">
                 <cmp:Grid.GestureRecognizers>
 					<TapGestureRecognizer Tapped="TapGestureRecognizer_OnTapped" />

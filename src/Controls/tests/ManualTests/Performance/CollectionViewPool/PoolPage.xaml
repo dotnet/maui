@@ -9,8 +9,8 @@
     <CollectionView
 	Background="{DynamicResource PageBackgroundColor}"
 	SelectionMode="Single"
-	HorizontalOptions="FillAndExpand"
-	VerticalOptions="FillAndExpand"
+	HorizontalOptions="Fill"
+	VerticalOptions="Fill"
 	x:Name="cv">
         <CollectionView.EmptyView>
             <VerticalStackLayout>
@@ -24,7 +24,7 @@
 
                 <Label Margin="15,15,15,0" Style="{DynamicResource LabelValue}" Text="{Binding Localized.NoLogs_Description, Mode=OneTime}" />
 
-                <Button Command="{Binding NewLogCommand}" Text="{Binding Localized.NoLogs_Action, Mode=OneTime}" Margin="15,15,15,15" HorizontalOptions="FillAndExpand"  Style="{DynamicResource Button}" />
+                <Button Command="{Binding NewLogCommand}" Text="{Binding Localized.NoLogs_Action, Mode=OneTime}" Margin="15,15,15,15" HorizontalOptions="Fill"  Style="{DynamicResource Button}" />
 
             </VerticalStackLayout>
         </CollectionView.EmptyView>

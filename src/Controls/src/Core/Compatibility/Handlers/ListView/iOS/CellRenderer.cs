@@ -73,28 +73,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		public virtual void SetAccessibility(UITableViewCell tableViewCell, Cell cell)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			if (cell.IsSet(AutomationProperties.IsInAccessibleTreeProperty))
-				tableViewCell.IsAccessibilityElement = cell.GetValue(AutomationProperties.IsInAccessibleTreeProperty).Equals(true);
-			else
-				tableViewCell.IsAccessibilityElement = false;
+			tableViewCell.IsAccessibilityElement = AutomationProperties.GetIsInAccessibleTree(cell) == true;
+			tableViewCell.AccessibilityElementsHidden = AutomationProperties.GetExcludedWithChildren(cell) == true;
 
-			if (cell.IsSet(AutomationProperties.ExcludedWithChildrenProperty))
-				tableViewCell.AccessibilityElementsHidden = cell.GetValue(AutomationProperties.ExcludedWithChildrenProperty).Equals(true);
-			else
-				tableViewCell.AccessibilityElementsHidden = false;
-
-#pragma warning disable CS0618 // Type or member is obsolete
-			if (cell.IsSet(AutomationProperties.NameProperty))
-				tableViewCell.AccessibilityLabel = cell.GetValue(AutomationProperties.NameProperty).ToString();
-			else
-				tableViewCell.AccessibilityLabel = null;
-
-			if (cell.IsSet(AutomationProperties.HelpTextProperty))
-				tableViewCell.AccessibilityHint = cell.GetValue(AutomationProperties.HelpTextProperty).ToString();
-			else
-				tableViewCell.AccessibilityHint = null;
-#pragma warning restore CS0618 // Type or member is obsolete
-
+			tableViewCell.AccessibilityLabel = cell.GetValue(AutomationProperties.LegacyNameProperty)
+				?? SemanticProperties.GetDescription(cell);
+			tableViewCell.AccessibilityHint = cell.GetValue(AutomationProperties.LegacyHelpTextProperty)
+				?? SemanticProperties.GetHint(cell);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -175,10 +160,22 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			base.UpdateValue(property);
 			var args = new PropertyChangedEventArgs(property);
-			if (VirtualView is BindableObject bindableObject &&
-				GetRealCell(bindableObject) is CellTableViewCell ctv)
+			if (((IElementHandler)this).VirtualView is Cell cell &&
+				((IElementHandler)this).PlatformView is CellTableViewCell ctv &&
+				ReferenceEquals(ctv.Cell, cell))
 			{
-				ctv.HandlePropertyChanged(bindableObject, args);
+				if (args.Is(SemanticProperties.DescriptionProperty) || args.Is(SemanticProperties.HintProperty) ||
+					args.Is(AutomationProperties.LegacyNameProperty) || args.Is(AutomationProperties.LegacyHelpTextProperty) ||
+					args.Is(AutomationProperties.IsInAccessibleTreeProperty) || args.Is(AutomationProperties.ExcludedWithChildrenProperty))
+				{
+					SetAccessibility(ctv, cell);
+				}
+			}
+
+			if (VirtualView is BindableObject bindableObject &&
+				GetRealCell(bindableObject) is CellTableViewCell realCell)
+			{
+				realCell.HandlePropertyChanged(bindableObject, args);
 			}
 
 			CellPropertyChanged?.Invoke(VirtualView, args);

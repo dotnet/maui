@@ -23,8 +23,8 @@
                         IsVisible="{Binding IsVisible}"
                         MapType="{Binding MapType}"
                         MapClicked="OnMapClicked"
-                        VerticalOptions="FillAndExpand"
-                        HorizontalOptions="FillAndExpand"/>
+                        VerticalOptions="Fill"
+                        HorizontalOptions="Fill"/>
               <!-- Map Clicked and Marker Clicked Event Labels -->
               <StackLayout Spacing="2"
                            Padding="10,0,10,0">

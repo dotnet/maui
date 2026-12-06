@@ -1,0 +1,28 @@
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Platform;
+using Xunit;
+using AToolbar = AndroidX.AppCompat.Widget.Toolbar;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public class ToolbarAccessibilityTests : ControlsHandlerTestBase
+	{
+		[Fact]
+		public Task ImageSemanticTextSuppliesShellContentDescriptions() => InvokeOnMainThreadAsync(() =>
+		{
+			var image = new FileImageSource { File = "menu.png" };
+			image.SetValue(AutomationProperties.LegacyNameProperty, "Legacy name");
+			SemanticProperties.SetDescription(image, "Open menu");
+			SemanticProperties.SetHint(image, "Shows available pages");
+
+			using var toolbar = new AToolbar(global::Android.App.Application.Context);
+			toolbar.SetNavigationContentDescription(image, "Default drawer description");
+			Assert.Equal("Open menu. Shows available pages", toolbar.NavigationContentDescription);
+			Assert.Equal("Open menu. Shows available pages", AutomationPropertiesProvider.ConcatenateNameAndHelpText(image));
+
+			image.ClearValue(SemanticProperties.DescriptionProperty);
+			Assert.Equal("Legacy name. Shows available pages", AutomationPropertiesProvider.ConcatenateNameAndHelpText(image));
+		});
+	}
+}

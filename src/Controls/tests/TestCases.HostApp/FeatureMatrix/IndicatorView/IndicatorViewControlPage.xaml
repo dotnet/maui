@@ -41,13 +41,13 @@
                             </Grid.RowDefinitions>
                             <Label Grid.Row="0"
                                    Text="{Binding Title}"
-                                   FontSize="Large"
+                                   FontSize="18"
                                    TextColor="Black"
                                    HorizontalTextAlignment="Center"
                                    VerticalOptions="Center"/>
                             <Label Grid.Row="1"
                                    Text="{Binding Description}"
-                                   FontSize="Small"
+                                   FontSize="12"
                                    TextColor="DarkGray"
                                    HorizontalTextAlignment="Center"
                                    VerticalOptions="Center"/>

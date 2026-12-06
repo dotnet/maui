@@ -276,7 +276,7 @@ public partial class PlatformViewsAndBindings : ContentPage
 			layout.BindingContext = new
 			{
 				Baz = "Bound Value",
-				VerticalOption = LayoutOptions.EndAndExpand
+				VerticalOption = new LayoutOptions(LayoutAlignment.End, true)
 			};
 			var view = layout.view0;
 			Assert.NotNull(view.Content);
@@ -299,7 +299,7 @@ public partial class PlatformViewsAndBindings : ContentPage
 			Assert.Equal(42, platformView.Bar);
 			Assert.Equal("Bound Value", platformView.Baz);
 			Assert.Equal(LayoutOptions.End, view.Content.GetValue(View.HorizontalOptionsProperty));
-			Assert.Equal(LayoutOptions.EndAndExpand, view.Content.GetValue(View.VerticalOptionsProperty));
+			Assert.Equal(new LayoutOptions(LayoutAlignment.End, true), view.Content.GetValue(View.VerticalOptionsProperty));
 		}
 	}
 }
