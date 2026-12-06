@@ -282,7 +282,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var position = DetermineTargetPosition(args);
-			var applicationRequest = args is not ItemsUpdateScrollRequest;
+			var applicationRequest = args is not (ItemsUpdateScrollRequest or PositionReplayScrollRequest);
 
 			if (applicationRequest && TryHandlePendingScroll(args, position))
 				return;
@@ -1277,11 +1277,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				ApplyPosition(position);
+				ApplyPosition(position, replayingPosition: true);
 			}
 		}
 
-		void ApplyPosition(int carouselPosition)
+		void ApplyPosition(int carouselPosition, bool replayingPosition = false)
 		{
 			if (carouselPosition == _gotoPosition)
 				_gotoPosition = -1;
@@ -1300,20 +1300,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_gotoPosition = carouselPosition;
 				}
 
-				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges);
+				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges, replayingPosition);
 			}
 			SetCurrentItem(carouselPosition);
 		}
 
-		void ScrollToItemPosition(int position, bool shouldAnimate)
+		void ScrollToItemPosition(int position, bool shouldAnimate, bool replayingPosition = false)
 		{
 			if (position < 0 || position >= (ItemsViewAdapter?.ItemsSource?.Count ?? 0))
 				return;
 
 			// Disable animation during collection changes to prevent cascading scroll events
 			var animate = shouldAnimate && !_isInternalPositionUpdate;
-			ItemsView.ScrollTo(position, position: Microsoft.Maui.Controls.ScrollToPosition.Center, animate: animate);
+			if (replayingPosition)
+			{
+				// This is the continuation of an accepted Position request, not a new request
+				// that can move behind later changes in the queue.
+				ItemsView.RequestScroll(new PositionReplayScrollRequest(position, animate));
+			}
+			else
+			{
+				ItemsView.ScrollTo(position, position: Microsoft.Maui.Controls.ScrollToPosition.Center, animate: animate);
+			}
 		}
+
+		sealed class PositionReplayScrollRequest(int position, bool animate)
+			: ScrollToRequestEventArgs(position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, animate);
 
 		void AddLayoutListener()
 		{

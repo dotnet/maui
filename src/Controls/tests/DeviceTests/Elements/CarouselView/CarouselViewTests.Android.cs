@@ -363,6 +363,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task QueuedPositionKeepsSelectedItemThroughLaterPrepend()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var requestedPositions = new List<int>();
+				carousel.ScrollToRequested += (_, args) => requestedPositions.Add(args.Index);
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 3;
+				items.Insert(0, "X");
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+
+				await AssertEventually(() => recycler.GetAdapter().ItemCount == 5 &&
+					carousel.Position == 4 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
+				Assert.Contains(3, requestedPositions);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
