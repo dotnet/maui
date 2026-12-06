@@ -185,7 +185,9 @@ namespace Microsoft.Maui.Handlers
 		/// <param name="searchBar">The search bar.</param>
 		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			if (handler.PlatformView is not { IsLoaded: true } platformView)
+			var elementHandler = (IElementHandler)handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not AutoSuggestBox { IsLoaded: true } platformView)
 				return;
 
 			var visibility = searchBar.GetClearButtonVisibilityOverride();

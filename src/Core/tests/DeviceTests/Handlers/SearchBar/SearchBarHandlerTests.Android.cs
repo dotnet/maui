@@ -434,6 +434,76 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task PrependedVisibilityMapperHandlesAttachmentChanges(bool material3, bool disconnect) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string key = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+				var original = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+				var replacement = new SearchBarVisibilityStub { Text = original.Text, ClearButtonVisibility = ClearButtonVisibility.Never };
+				bool changeAttachment = false;
+
+				IViewHandler handler;
+				if (material3)
+				{
+					var previousMapper = SearchBarHandler2.Mapper;
+					var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper);
+					mapper.PrependToMapping(key, (current, _) => ChangeAttachment(current));
+					try
+					{
+						SearchBarHandler2.Mapper = mapper;
+						handler = new SearchBarHandler2();
+					}
+					finally
+					{
+						SearchBarHandler2.Mapper = previousMapper;
+					}
+				}
+				else
+				{
+					var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+					mapper.PrependToMapping(key, (current, _) => ChangeAttachment(current));
+					handler = new SearchBarHandler(mapper);
+				}
+
+				InitializeViewHandler(original, handler);
+				if (handler is SearchBarHandler2 materialHandler)
+					materialHandler.PlatformView.EndIconVisible = true;
+				else
+					Assert.IsAssignableFrom<ImageView>(((SearchView)handler.PlatformView).GetCancelButton()).Visibility = ViewStates.Visible;
+				Assert.True(IsClearButtonVisible(handler));
+
+				changeAttachment = true;
+				handler.UpdateValue(key);
+
+				if (disconnect)
+				{
+					Assert.Null(handler.PlatformView);
+					Assert.Null(handler.VirtualView);
+				}
+				else
+				{
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.False(IsClearButtonVisible(handler));
+				}
+
+				void ChangeAttachment(IViewHandler current)
+				{
+					if (!changeAttachment)
+						return;
+
+					changeAttachment = false;
+					if (disconnect)
+						current.DisconnectHandler();
+					else
+						current.SetVirtualView(replacement);
+				}
+			});
+
 		[Fact]
 		public async Task Material2LayoutPreservesAppendedClearButtonVisibility()
 		{

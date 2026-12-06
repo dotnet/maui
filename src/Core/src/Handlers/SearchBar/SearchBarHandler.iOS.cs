@@ -194,7 +194,8 @@ namespace Microsoft.Maui.Handlers
 		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
 		{
 			var elementHandler = (IElementHandler)handler;
-			if (elementHandler.PlatformView is not MauiSearchBar platformView)
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not MauiSearchBar platformView)
 				return;
 
 			platformView.UpdateClearButtonMode(searchBar.GetClearButtonVisibilityOverride());

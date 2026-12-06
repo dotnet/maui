@@ -208,7 +208,9 @@ namespace Microsoft.Maui.Handlers
 		/// <param name="searchBar">The search bar.</param>
 		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateCancelButtonVisibility(searchBar);
+			var elementHandler = (IElementHandler)handler;
+			if (ReferenceEquals(elementHandler.VirtualView, searchBar) && elementHandler.PlatformView is SearchView platformView)
+				platformView.UpdateCancelButtonVisibility(searchBar);
 		}
 
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)

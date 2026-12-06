@@ -192,7 +192,9 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     /// <param name="searchBar">The search bar.</param>
     public static void MapClearButtonVisibility(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        if (handler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView)
+        var elementHandler = (IElementHandler)handler;
+        if (ReferenceEquals(elementHandler.VirtualView, searchBar) &&
+            elementHandler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView)
         {
             var visibility = searchBar.GetClearButtonVisibilityOverride();
             platformView.SetCloseButtonVisibilityOverride(visibility is null ? null :

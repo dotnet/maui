@@ -807,6 +807,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PrependedVisibilityMapperHandlesAttachmentChanges(bool disconnect) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const string key = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+				var original = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.Never };
+				var replacement = new SearchBarVisibilityStub { Text = original.Text, ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				bool changeAttachment = false;
+				mapper.PrependToMapping(key, (handler, _) =>
+				{
+					if (!changeAttachment)
+						return;
+
+					changeAttachment = false;
+					if (disconnect)
+						handler.DisconnectHandler();
+					else
+						handler.SetVirtualView(replacement);
+				});
+
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(original, handler);
+				var platform = handler.PlatformView;
+				await platform.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => platform.IsLoaded && !MauiTextBox.GetIsDeleteButtonEnabled(platform));
+					changeAttachment = true;
+					handler.UpdateValue(key);
+
+					var elementHandler = (IElementHandler)handler;
+					if (disconnect)
+					{
+						Assert.Null(elementHandler.PlatformView);
+						Assert.Null(elementHandler.VirtualView);
+					}
+					else
+					{
+						Assert.Same(replacement, elementHandler.VirtualView);
+						Assert.True(MauiTextBox.GetIsDeleteButtonEnabled(platform));
+					}
+				}, MauiContext);
+			});
+
 		[Fact]
 		public Task FocusedVisibilitySeesNativeTextWrittenByItsMapper() =>
 			InvokeOnMainThreadAsync(async () =>
