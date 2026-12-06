@@ -1458,6 +1458,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", nativeItems[nativeIndex]);
 		}
 
+		[Fact]
+		public void RebindingMapsReplacementItemsBeforeInputOnlyIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.BindingContext = new { Items = new[] { "A" }, Index = 0, Caption = "First" };
+
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var nativeItems = new[] { "A" };
+			var nativeIndex = 0;
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeItems = picker.Items.ToArray());
+			handler.When(h => h.UpdateValue(nameof(IPicker.SelectedIndex))).Do(_ =>
+			{
+				nativeIndex = picker.SelectedIndex;
+				Assert.InRange(nativeIndex, 0, nativeItems.Length - 1);
+			});
+			string selectionAtTitle = null;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					selectionAtTitle = nativeItems[nativeIndex];
+			};
+
+			picker.BindingContext = new { Items = new[] { "B", "C" }, Index = 1, Caption = "Second" };
+
+			Assert.Equal("C", selectionAtTitle);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

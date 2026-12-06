@@ -972,7 +972,8 @@ namespace Microsoft.Maui.Controls
 		{
 			// Selection mappers can depend on the native items, including on customized handlers.
 			if (valueChanged && property == nameof(SelectedIndex) && _handlerItemsPending && Handler is not null &&
-				(!IsApplyingBindingContext || CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder))
+				(!IsApplyingBindingContext || CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
+				 (_indexRequest is { AppliedImmediately: true } && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)))
 			{
 				UpdateHandlerItems();
 			}
