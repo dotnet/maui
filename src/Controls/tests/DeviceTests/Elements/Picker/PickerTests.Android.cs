@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Threading.Tasks;
 using Android.Widget;
 using Android.Content;
+using Android.Graphics.Drawables;
 using Android.Views;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.View;
@@ -41,6 +42,87 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(GetManager());
 				picker.IsClearButtonVisible = false;
 				Assert.Null(GetManager());
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+		});
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task ClearButtonPreservesLaterNativeDrawables(bool material, bool disconnect) => InvokeOnMainThreadAsync(() =>
+		{
+			using var originalEnd = new ColorDrawable();
+			using var customStart = new ColorDrawable();
+			using var customTop = new ColorDrawable();
+			using var customEnd = new ColorDrawable();
+			using var customBottom = new ColorDrawable();
+			originalEnd.SetBounds(0, 0, 4, 4);
+			customStart.SetBounds(0, 0, 4, 4);
+			customTop.SetBounds(0, 0, 4, 4);
+			customEnd.SetBounds(0, 0, 4, 4);
+			customBottom.SetBounds(0, 0, 4, 4);
+
+			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 0 };
+			var handler = material ? (IViewHandler)CreateHandler<PickerHandler2>(picker) : CreateHandler<PickerHandler>(picker);
+			try
+			{
+				var field = handler.PlatformView switch
+				{
+					MauiPicker legacy => (AppCompatEditText)legacy,
+					MauiMaterialPickerTextInputLayout materialView => materialView.Picker,
+					_ => throw new InvalidOperationException("Unexpected Picker platform view.")
+				};
+
+				var drawables = field.GetCompoundDrawablesRelative();
+				field.SetCompoundDrawablesRelative(drawables[0], drawables[1], originalEnd, drawables[3]);
+				picker.IsClearButtonVisible = true;
+				var clearEnd = field.GetCompoundDrawablesRelative()[2];
+				Assert.NotNull(clearEnd);
+				Assert.NotSame(originalEnd, clearEnd);
+
+				field.SetCompoundDrawablesRelative(customStart, customTop, clearEnd, customBottom);
+				picker.SelectedIndex = 1;
+				AssertDrawables(clearEnd);
+
+				picker.IsClearButtonVisible = false;
+				AssertDrawables(originalEnd);
+				picker.IsClearButtonVisible = true;
+
+				field.SetCompoundDrawablesRelative(customStart, customTop, customEnd, customBottom);
+				var manager = field is MauiPicker legacyField
+					? legacyField.ClearButtonManager
+					: ((MauiMaterialPicker)field).ClearButtonManager;
+				Assert.NotNull(manager);
+				field.Layout(0, 0, 400, 100);
+				var endX = field.LayoutDirection == LayoutDirection.Rtl ? 1 : field.Width - 1;
+				using var down = MotionEvent.Obtain(0, 0, MotionEventActions.Down, endX, field.Height / 2, 0);
+				using var up = MotionEvent.Obtain(0, 0, MotionEventActions.Up, endX, field.Height / 2, 0);
+				Assert.False(manager.DispatchClearTouch(down));
+				Assert.False(manager.DispatchClearTouch(up));
+				Assert.Equal(1, picker.SelectedIndex);
+
+				picker.SelectedIndex = 0;
+				AssertDrawables(customEnd);
+				if (disconnect)
+					handler.DisconnectHandler();
+				else
+					picker.IsClearButtonVisible = false;
+
+				AssertDrawables(customEnd);
+
+				void AssertDrawables(Drawable end)
+				{
+					var current = field.GetCompoundDrawablesRelative();
+					Assert.Same(customStart, current[0]);
+					Assert.Same(customTop, current[1]);
+					Assert.Same(end, current[2]);
+					Assert.Same(customBottom, current[3]);
+				}
 			}
 			finally
 			{

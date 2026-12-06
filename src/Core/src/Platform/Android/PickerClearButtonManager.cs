@@ -19,7 +19,8 @@ namespace Microsoft.Maui.Platform
 		PickerClearAccessibilityCommand? _accessibilityCommand;
 		int _accessibilityActionId = AView.NoId;
 		Drawable? _drawable;
-		Drawable?[]? _originalDrawables;
+		Drawable? _originalEndDrawable;
+		int _drawableSize;
 		IPicker? _picker;
 		int _selectedIndex;
 		Graphics.Color? _textColor;
@@ -53,26 +54,32 @@ namespace Microsoft.Maui.Platform
 				if (_drawable is null)
 					throw new InvalidOperationException("The picker clear-button drawable could not be loaded.");
 
-				if (!_visible)
-					_originalDrawables = _view.GetCompoundDrawablesRelative();
-
 				var density = _view.Resources?.DisplayMetrics?.Density ?? 1;
 				// Keep the icon within the text line so toggling it cannot increase the field height.
 				var size = Math.Max(1, (int)Math.Min(20 * density, _view.LineHeight));
-				_drawable.SetBounds(0, 0, size, size);
+				if (!_visible || size != _drawableSize)
+				{
+					var drawables = _view.GetCompoundDrawablesRelative();
+					if (!_visible)
+						_originalEndDrawable = drawables[2];
+
+					if (!_visible || ReferenceEquals(drawables[2], _drawable))
+					{
+						_drawableSize = size;
+						_drawable.SetBounds(0, 0, size, size);
+						_view.SetCompoundDrawablesRelative(drawables[0], drawables[1], _drawable, drawables[3]);
+					}
+				}
+
 				var textColor = picker.TextColor;
 				// A selection-only change need not resolve the same tint again.
 				if (!_visible || !selectionChanged || !Equals(_textColor, textColor))
 					_view.UpdateClearButtonColor(textColor, _drawable);
 				_textColor = textColor;
-				_view.SetCompoundDrawablesRelative(
-					_originalDrawables?[0], _originalDrawables?[1], _drawable, _originalDrawables?[3]);
 			}
 			else if (_visible)
 			{
-				_view.SetCompoundDrawablesRelative(
-					_originalDrawables?[0], _originalDrawables?[1], _originalDrawables?[2], _originalDrawables?[3]);
-				_originalDrawables = null;
+				RestoreEndDrawable();
 			}
 
 			_visible = visible;
@@ -97,6 +104,14 @@ namespace Microsoft.Maui.Platform
 					list.SetItemChecked(selectedIndex, true);
 				list.InvalidateViews();
 			}
+		}
+
+		void RestoreEndDrawable()
+		{
+			var drawables = _view.GetCompoundDrawablesRelative();
+			if (ReferenceEquals(drawables[2], _drawable))
+				_view.SetCompoundDrawablesRelative(drawables[0], drawables[1], _originalEndDrawable, drawables[3]);
+			_originalEndDrawable = null;
 		}
 
 		internal static void ConnectDialog(PickerClearButtonManager? manager, AppCompatAlertDialog dialog)
@@ -187,7 +202,8 @@ namespace Microsoft.Maui.Platform
 					if (_trackingTouch)
 					{
 						_trackingTouch = false;
-						return !HasExceededTouchSlop(motion) && IsInClearTarget(motion);
+						return !HasExceededTouchSlop(motion) && IsInClearTarget(motion) &&
+							ReferenceEquals(_view.GetCompoundDrawablesRelative()[2], _drawable);
 					}
 					break;
 				case MotionEventActions.Cancel:
@@ -242,10 +258,7 @@ namespace Microsoft.Maui.Platform
 			_dialog = null;
 			UpdateAccessibilityAction(false);
 			if (_visible)
-			{
-				_view.SetCompoundDrawablesRelative(
-					_originalDrawables?[0], _originalDrawables?[1], _originalDrawables?[2], _originalDrawables?[3]);
-			}
+				RestoreEndDrawable();
 			_picker = null;
 			_drawable?.Dispose();
 			_drawable = null;
