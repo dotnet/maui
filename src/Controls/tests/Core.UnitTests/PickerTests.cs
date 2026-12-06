@@ -1752,6 +1752,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingBindingContextWithTwoWayItemAndInputOnlyIndexPreservesSelectionOrder(bool bindIndexFirst)
+		{
+			var picker = new Picker();
+			if (bindIndexFirst)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption), BindingMode.OneWay);
+			if (!bindIndexFirst)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			var previous = new PickerSelectionContext(null, "A", 0) { Caption = "First" };
+			picker.BindingContext = previous;
+
+			var notifications = new List<(string Property, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+			};
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+
+			if (!bindIndexFirst)
+				Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal(0, previous.ChangedItemWrites);
+		}
+
 		[Fact]
 		public void ChangingBindingContextWithFixedItemsDoesNotWriteItemSelectionToPreviousIndexBinding()
 		{
