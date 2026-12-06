@@ -163,7 +163,7 @@ on:
           const TRUSTED_BOTS = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
           const openReviewThreads = async () => {
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                 isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...repo, number });
             const threads = repository.pullRequest.reviewThreads.nodes;
             const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
@@ -228,7 +228,7 @@ on:
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
                 const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-                  repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+                  repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                     id isResolved comments(first: 30) { nodes { url body author { login } } } } } } } }`, { ...repo, number });
                 // GraphQL reports the bot as 'github-actions' (REST: 'github-actions[bot]').
                 const isBot = c => ['github-actions', 'github-actions[bot]'].includes(c?.author?.login);
@@ -582,7 +582,7 @@ jobs:
         with:
           script: |
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                 id isResolved comments(first: 30) { nodes { body author { login } } } } } } } }`,
               { ...context.repo, number: Number(process.env.PR_NUMBER) });
             for (const t of repository.pullRequest.reviewThreads.nodes) {
@@ -786,7 +786,7 @@ jobs:
               await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: 's/autopilot-retrying' }).catch(() => {});
             const unansweredThreads = async () => {
               const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-                repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+                repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                   isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...context.repo, number });
               const bots = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
               const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
@@ -1046,15 +1046,16 @@ steps:
         > /tmp/gh-aw/autopilot/context.json
       cat /tmp/gh-aw/autopilot/context.json
 
-      # Review threads, so the agent can reply in them and resolve the ones it fixed.
+      # Review threads, so the agent can reply in them and resolve the ones it fixed. Every page: a long-reviewed PR has
+      # more than 100, and the newest review's threads come last.
       gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F repo="${GITHUB_REPOSITORY#*/}" -F number="${PR_NUMBER}" -f query='
-        query($owner: String!, $repo: String!, $number: Int!) {
+        query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
           repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
-            reviewThreads(first: 100) { nodes { id isResolved isOutdated path line
+            reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path line
               comments(first: 30) { nodes { databaseId url body createdAt authorAssociation author { login } } } } } } } }' \
-        --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | {thread_id: .id, resolved: .isResolved, outdated: .isOutdated, path, line,
-               comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}]' \
-        > /tmp/gh-aw/autopilot/threads.json
+        --paginate --jq '.data.repository.pullRequest.reviewThreads.nodes[] | {thread_id: .id, resolved: .isResolved, outdated: .isOutdated, path, line,
+               comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}' \
+        | jq -s . > /tmp/gh-aw/autopilot/threads.json
       jq 'length' /tmp/gh-aw/autopilot/threads.json
       git status --short | sed -n 1,20p
 

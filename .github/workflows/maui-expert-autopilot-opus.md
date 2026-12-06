@@ -204,15 +204,16 @@ steps:
         > /tmp/gh-aw/autopilot/context.json
       cat /tmp/gh-aw/autopilot/context.json
 
-      # Review threads, so the agent can reply in them and resolve the ones it fixed.
+      # Review threads, so the agent can reply in them and resolve the ones it fixed. Every page: a long-reviewed PR has
+      # more than 100, and the newest review's threads come last.
       gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F repo="${GITHUB_REPOSITORY#*/}" -F number="${PR_NUMBER}" -f query='
-        query($owner: String!, $repo: String!, $number: Int!) {
+        query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
           repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
-            reviewThreads(first: 100) { nodes { id isResolved isOutdated path line
+            reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path line
               comments(first: 30) { nodes { databaseId url body createdAt authorAssociation author { login } } } } } } } }' \
-        --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | {thread_id: .id, resolved: .isResolved, outdated: .isOutdated, path, line,
-               comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}]' \
-        > /tmp/gh-aw/autopilot/threads.json
+        --paginate --jq '.data.repository.pullRequest.reviewThreads.nodes[] | {thread_id: .id, resolved: .isResolved, outdated: .isOutdated, path, line,
+               comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}' \
+        | jq -s . > /tmp/gh-aw/autopilot/threads.json
       jq 'length' /tmp/gh-aw/autopilot/threads.json
       git status --short | head -20
 
