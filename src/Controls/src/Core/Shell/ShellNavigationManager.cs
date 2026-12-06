@@ -207,8 +207,20 @@ namespace Microsoft.Maui.Controls
 			}
 
 			bool deferGlobalRouteUntilMoreTabIsSelected =
+				navigationRequest.Request.GlobalRoutes.Count > 0 &&
 				nextActiveSection != currentShellSection &&
 				IsTargetInMoreTab(shellItem, nextActiveSection);
+
+			Page firstGlobalRoutePage = null;
+			if (deferGlobalRouteUntilMoreTabIsSelected &&
+				!isRelativePopping &&
+				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
+				nextActiveSection.Stack.Count == 1 && nextActiveSection.Navigation.ModalStack.Count == 0)
+			{
+				// A route starting with a modal on a root-only tab never needs the native More stack.
+				firstGlobalRoutePage = nextActiveSection.CreateFirstGlobalRoutePage(navigationRequest, parameters, _shell.FindMauiContext()?.Services);
+				deferGlobalRouteUntilMoreTabIsSelected = !ShellSection.IsModal(firstGlobalRoutePage);
+			}
 
 			// Prebuild replacement stacks before switching sections except when iOS must first select a tab from More.
 			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
@@ -219,11 +231,15 @@ namespace Microsoft.Maui.Controls
 				modalStackPreBuilt = true;
 
 				bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-				await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+				await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, firstGlobalRoutePage);
 			}
 
 			if (shellItem != null)
 			{
+				using var deferRootAppearance = deferGlobalRouteUntilMoreTabIsSelected
+					? nextActiveSection.DeferRootPageAppearance()
+					: null;
+
 				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
 				bool navigatedToNewShellElement = false;
 
@@ -308,7 +324,7 @@ namespace Microsoft.Maui.Controls
 								return Task.CompletedTask;
 							}
 
-							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, firstGlobalRoutePage);
 						}
 
 						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
