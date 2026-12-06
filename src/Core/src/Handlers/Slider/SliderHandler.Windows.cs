@@ -119,9 +119,10 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
 		{
-			if (VirtualView != null && VirtualView.Value != e.NewValue)
+			if (VirtualView is ISlider view && view.Value != e.NewValue &&
+				!HasPendingPropertyUpdateDuringMapping(nameof(ISlider.Value)))
 			{
-				VirtualView.Value = e.NewValue;
+				view.Value = e.NewValue;
 			}
 		}
 

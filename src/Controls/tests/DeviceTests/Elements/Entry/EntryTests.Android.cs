@@ -121,6 +121,84 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task Material3TextMappingPreservesPendingEntrySelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "a" };
+				var handler = CreateHandler<EntryHandler2>(entry);
+				var nativeEntry = Assert.IsAssignableFrom<AppCompatEditText>(handler.PlatformView.EditText);
+
+				CommitTextAndSelectionBatch(entry, () => Assert.Equal("a", nativeEntry.Text));
+
+				Assert.Equal("abcdef", nativeEntry.Text);
+				Assert.Equal(2, nativeEntry.SelectionStart);
+				Assert.Equal(2, nativeEntry.GetSelectedTextLength());
+			});
+
+		[Fact]
+		public Task Material3MaxLengthMappingPreservesPendingEntryText() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var handler = CreateHandler<EntryHandler2>(entry);
+				var nativeEntry = Assert.IsAssignableFrom<AppCompatEditText>(handler.PlatformView.EditText);
+
+				CommitMaxLengthAndTextBatch(entry, () => nativeEntry.Text);
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material3TextMappingKeepsFeedbackForUnqueuedSelectionProperties(bool queueCursorPosition) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var nativeEntry = Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText);
+				nativeEntry.SetSelection(1, 3);
+				Assert.Equal(1, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+
+				entry.BatchBegin();
+				entry.Text = "abcdef";
+				if (queueCursorPosition)
+					entry.CursorPosition = 2;
+				entry.BatchCommit();
+
+				Assert.Equal(queueCursorPosition ? 2 : 6, nativeEntry.SelectionStart);
+				Assert.Equal(nativeEntry.SelectionStart, entry.CursorPosition);
+				Assert.Equal(0, nativeEntry.GetSelectedTextLength());
+				Assert.Equal(0, entry.SelectionLength);
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TransformedNativeTextPreservesCursorWithAutomaticBatching(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry
+				{
+					AutomaticBatching = true,
+					Text = "TET",
+					TextTransform = TextTransform.Uppercase
+				};
+				var nativeEntry = material3
+					? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
+					: GetPlatformControl(CreateHandler<EntryHandler>(entry));
+
+				nativeEntry.SetSelection(2);
+				// TextChanged runs before the Text notification reaches the mapper.
+				entry.TextChanged += (_, _) => entry.TextColor = Graphics.Colors.Red;
+				using var inserted = new Java.Lang.String("s");
+				nativeEntry.EditableText.Replace(2, 2, inserted);
+
+				Assert.Equal("TEST", nativeEntry.Text);
+				Assert.Equal("TEST", entry.Text);
+				Assert.Equal(3, nativeEntry.SelectionStart);
+				Assert.Equal(3, nativeEntry.SelectionEnd);
+			});
+
+		[Fact]
 		public async Task Material3ClearButtonFollowsIsReadOnly()
 		{
 			var entry = new Entry

@@ -24,6 +24,108 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		sealed class BatchingEntry : Entry, IPropertyUpdateBatchingElement
+		{
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => AutomaticBatching;
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+
+			public bool AutomaticBatching { get; init; }
+		}
+
+#if ANDROID || IOS || MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TextMappingKeepsFeedbackForUnqueuedSelectionProperties(bool queueCursorPosition) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+#if ANDROID
+				nativeEntry.SetSelection(1, 3);
+				Assert.Equal(1, nativeEntry.SelectionStart);
+#else
+				Platform.TextInputExtensions.SetTextRange(nativeEntry, 1, 2);
+				Assert.Equal(1, GetPlatformCursorPosition(handler));
+#endif
+				Assert.Equal(2, GetPlatformSelectionLength(handler));
+				Assert.Equal(1, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+
+				entry.BatchBegin();
+				entry.Text = "abcdef";
+				if (queueCursorPosition)
+					entry.CursorPosition = 2;
+				entry.BatchCommit();
+
+#if ANDROID
+				Assert.Equal(queueCursorPosition ? 2 : 6, nativeEntry.SelectionStart);
+#else
+				Assert.Equal(queueCursorPosition ? 2 : 6, GetPlatformCursorPosition(handler));
+#endif
+				Assert.Equal(queueCursorPosition ? 2 : 6, entry.CursorPosition);
+				Assert.Equal(0, GetPlatformSelectionLength(handler));
+				Assert.Equal(0, entry.SelectionLength);
+			});
+
+		[Fact]
+		public Task MaxLengthMappingPreservesPendingEntryText() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+
+				CommitMaxLengthAndTextBatch(entry, () => nativeEntry.Text);
+			});
+
+		static void CommitMaxLengthAndTextBatch(Entry entry, Func<string> nativeText)
+		{
+			entry.BatchBegin();
+			entry.MaxLength = 3;
+			entry.Text = "new";
+			Assert.Equal("original", nativeText());
+			entry.BatchCommit();
+
+			Assert.Equal("new", entry.Text);
+			Assert.Equal("new", nativeText());
+		}
+#endif
+
+		[Fact]
+		public Task TextMappingPreservesPendingEntrySelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "a" };
+				var handler = CreateHandler<EntryHandler>(entry);
+				var nativeEntry = GetPlatformControl(handler);
+
+				CommitTextAndSelectionBatch(entry, () => Assert.Equal("a", nativeEntry.Text));
+
+				Assert.Equal("abcdef", nativeEntry.Text);
+#if ANDROID
+				Assert.Equal(2, nativeEntry.SelectionStart);
+#else
+				Assert.Equal(2, GetPlatformCursorPosition(handler));
+#endif
+				Assert.Equal(2, GetPlatformSelectionLength(handler));
+			});
+
+		static void CommitTextAndSelectionBatch(Entry entry, Action assertBeforeCommit)
+		{
+			entry.BatchBegin();
+			entry.Text = "abcdef";
+			entry.CursorPosition = 2;
+			entry.SelectionLength = 2;
+			assertBeforeCommit();
+			entry.BatchCommit();
+
+			Assert.Equal(2, entry.CursorPosition);
+			Assert.Equal(2, entry.SelectionLength);
+		}
+
 		[Fact(
 #if WINDOWS
 		Skip = "Fails on Windows"

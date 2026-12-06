@@ -263,20 +263,28 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	void OnTextChanged(object? sender, TextChangedEventArgs e)
 	{
-		if (VirtualView is null)
+		if (VirtualView is not IEntry view || HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)))
 		{
 			return;
 		}
 
 		// Let the mapping know that the update is coming from changes to the platform control
+		var previousDirection = DataFlowDirection;
 		DataFlowDirection = DataFlowDirection.FromPlatform;
+		try
+		{
+			view.UpdateText(e);
+			// Drain at the existing platform-read barrier while Text still has its native origin.
+			if (ReferenceEquals(VirtualView, view))
+				FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+		}
+		finally
+		{
+			DataFlowDirection = previousDirection;
+		}
 
-		VirtualView.UpdateText(e);
-
-		// Reset to the default direction
-		DataFlowDirection = DataFlowDirection.ToPlatform;
-
-		MapClearButtonVisibility(this, VirtualView);
+		if (ReferenceEquals(VirtualView, view))
+			MapClearButtonVisibility(this, view);
 	}
 
 	void OnFocusedChange(object? sender, FocusChangeEventArgs e)
@@ -349,12 +357,12 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		var cursorPosition = PlatformView.EditText?.GetCursorPosition() ?? 0;
 		var selectedTextLength = PlatformView.EditText?.GetSelectedTextLength() ?? 0;
 
-		if (VirtualView.CursorPosition != cursorPosition)
+		if (VirtualView.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
 		{
 			VirtualView.CursorPosition = cursorPosition;
 		}
 
-		if (VirtualView.SelectionLength != selectedTextLength)
+		if (VirtualView.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
 		{
 			VirtualView.SelectionLength = selectedTextLength;
 		}

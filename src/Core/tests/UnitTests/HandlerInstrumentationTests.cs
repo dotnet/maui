@@ -127,6 +127,35 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void BatchedUpdateEmitsMapPropertyActivityAtCommit()
+		{
+			var activities = ListenForActivities();
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				[nameof(IView.Background)] = (h, v) => { },
+			};
+			var handler = new HandlerStub(mapper);
+			var button = new BatchingButton();
+			handler.SetVirtualView(button);
+			activities.Clear();
+
+			button.BatchBegin();
+			handler.UpdateValue(nameof(IView.Background));
+			Assert.DoesNotContain(activities, a => a.OperationName == "MapProperty");
+			button.BatchCommit();
+
+			var mapProperty = Assert.Single(activities, a => a.OperationName == "MapProperty");
+			Assert.Equal(nameof(IView.Background), mapProperty.GetTagItem("mapper.property"));
+		}
+
+		sealed class BatchingButton : Maui.Controls.Button, IPropertyUpdateBatchingElement
+		{
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+		}
+
+		[Fact]
 		public void UpdatePropertiesEmitsOneMapPropertyActivityPerMappedKeyWhenListening()
 		{
 			var mapper = new PropertyMapper<IView, IViewHandler>
