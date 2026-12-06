@@ -73,6 +73,42 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SearchBarSubclassCanPreserveLegacyBulkMapping(bool replace)
+		{
+			var searchBar = new SearchBar();
+			var replacement = new SearchBar();
+			var mappedViews = new List<IView>();
+			var mapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["Detach"] = (handler, view) =>
+				{
+					if (!ReferenceEquals(view, searchBar))
+						return;
+
+					if (replace)
+						handler.SetVirtualView(replacement);
+					else
+						handler.DisconnectHandler();
+				},
+				["Notify"] = (_, view) => mappedViews.Add(view),
+			};
+			var handler = new LegacyMappingSearchBarHandler(mapper);
+
+			handler.SetVirtualView(searchBar);
+
+			Assert.Equal(replace ? new IView[] { replacement, searchBar } : [searchBar], mappedViews);
+			Assert.Same(replace ? replacement : null, ((IElementHandler)handler).VirtualView);
+		}
+
+		sealed class LegacyMappingSearchBarHandler(IPropertyMapper mapper) : SearchBarHandler(mapper)
+		{
+			protected override object CreatePlatformView() => new();
+			protected override bool CancelBulkMappingOnAttachmentChange => false;
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public void DetachingSearchBarCancelsOnlyItsNestedMapperPasses(bool sameHandler)

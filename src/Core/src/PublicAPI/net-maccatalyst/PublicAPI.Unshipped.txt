@@ -85,4 +85,5 @@ Microsoft.Maui.ISearchBarClearButtonVisibility
 Microsoft.Maui.ClearButtonVisibility.PlatformDefault = 2 -> Microsoft.Maui.ClearButtonVisibility
 Microsoft.Maui.ISearchBarClearButtonVisibility.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
 static Microsoft.Maui.Handlers.SearchBarHandler.MapClearButtonVisibility(Microsoft.Maui.Handlers.ISearchBarHandler! handler, Microsoft.Maui.ISearchBar! searchBar) -> void
+virtual Microsoft.Maui.Handlers.SearchBarHandler.CancelBulkMappingOnAttachmentChange.get -> bool
 override Microsoft.Maui.Handlers.SearchBarHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void

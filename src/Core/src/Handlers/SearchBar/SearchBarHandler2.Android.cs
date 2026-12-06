@@ -46,7 +46,17 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public EditText? QueryEditor => PlatformView?.EditText;
 
-    private protected override bool StopMappingOnAttachmentChange => true;
+    private protected override bool StopMappingOnAttachmentChange => CancelBulkMappingOnAttachmentChange;
+
+    /// <summary>
+    /// Gets whether to stop a bulk mapper pass when this handler detaches from its virtual view. The default is <see langword="true"/>.
+    /// </summary>
+    /// <remarks>
+    /// Override to return <see langword="false"/> to let an already-running bulk mapping pass continue
+    /// after reattachment or disconnection. Remaining mappings must not assume the supplied view is
+    /// still attached or use the handler's native view on its behalf.
+    /// </remarks>
+    protected virtual bool CancelBulkMappingOnAttachmentChange => true;
 
     /// <inheritdoc/>
     public override void SetVirtualView(IView view)

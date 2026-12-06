@@ -18,6 +18,47 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task Material3SearchBarSubclassCanPreserveLegacyBulkMapping(bool replace) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBarStub();
+				var replacement = new SearchBarStub();
+				var handler = new LegacyMappingMaterial3SearchBarHandler();
+				ISearchBar? notified = null;
+				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>
+				{
+					["Detach"] = (current, _) =>
+					{
+						if (replace)
+							current.SetVirtualView(replacement);
+						else
+							((IElementHandler)current).DisconnectHandler();
+					},
+					["Notify"] = (_, view) => notified = view,
+				};
+
+				InitializeViewHandler(searchBar, handler);
+				try
+				{
+					mapper.UpdateProperties(handler, searchBar);
+
+					Assert.Same(searchBar, notified);
+					Assert.Same(replace ? replacement : null, ((IElementHandler)handler).VirtualView);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		sealed class LegacyMappingMaterial3SearchBarHandler : SearchBarHandler2
+		{
+			protected override bool CancelBulkMappingOnAttachmentChange => false;
+		}
+
 		[Fact]
 		public Task Material2CancelButtonFollowsQueryEditorRatherThanFirstEditor() =>
 			InvokeOnMainThreadAsync(() =>
