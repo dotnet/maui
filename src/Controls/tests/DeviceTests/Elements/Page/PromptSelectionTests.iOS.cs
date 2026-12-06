@@ -14,11 +14,6 @@ namespace Microsoft.Maui.DeviceTests;
 [Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 public class PromptSelectionTests : ControlsHandlerTestBase
 {
-#if MACCATALYST
-	// TEMPORARY CI bisection: skip prompt tests to see whether the later Catalyst leak tests pass.
-	public PromptSelectionTests() => Assert.Skip("TEMPORARY Catalyst leak bisection");
-
-#endif
 	[Theory]
 	[InlineData(0, 6, "X.pdf")]
 	[InlineData(6, 0, "ReportX.pdf")]

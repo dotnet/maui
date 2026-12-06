@@ -18,6 +18,24 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ContextFlyoutTests
 	{
+#if MACCATALYST
+		// TEMPORARY CI bisection: run only the tests of ContextFlyoutTests.iOS.cs to see whether they cause the Catalyst leak failures.
+		static readonly string[] s_bisectionKept =
+		{
+			"InteractionIsAddedAndRemovedWithContextFlyout", "ContextMenuIsBuiltFromFlyout", "ContextMenuIsRebuiltWithCurrentState",
+			"DisabledViewHasNoContextMenu", "UnsupportedIconSourceIsIgnored", "SeparatorOnlyFlyoutAndEmptyIconAreHandled",
+			"ExistingLongPressBehaviorKeepsPriority", "ReorderingKeepsPriority", "ReorderingInsideViewWithMenuKeepsPriority",
+			"ReorderingKeepsGroupHeaderContextFlyout", "TextInputsAddItemsToEditMenu", "MobileContextFlyoutsCanBeTurnedOff",
+			"EarlierEditMenuActionsKeepWorking", "NonSelectableEditorOpensContextMenu",
+		};
+
+		public ContextFlyoutTests()
+		{
+			if (Array.IndexOf(s_bisectionKept, TestContext.Current.TestMethod?.MethodName) < 0)
+				Assert.Skip("TEMPORARY Catalyst leak bisection");
+		}
+
+#endif
 		[Theory]
 		[InlineData("big_white_horizontal.png")]
 		[InlineData("blue.png")]
