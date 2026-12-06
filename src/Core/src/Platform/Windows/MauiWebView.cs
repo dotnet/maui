@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Platform
 		int _loadVersion;
 		bool _disconnected;
 		bool _hasMappedSource;
+		bool _loadHasHeaders;
 
 		[Obsolete("Constructor is no longer used, please use an overloaded version.")]
 #pragma warning disable CS8618
@@ -54,6 +55,7 @@ namespace Microsoft.Maui.Platform
 		public async void LoadHtml(string? html, string? baseUrl)
 		{
 			var version = ++_loadVersion;
+			_loadHasHeaders = false;
 			var view = GetVirtualView();
 			if (_disconnected)
 				return;
@@ -101,6 +103,7 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
+			_loadHasHeaders = headerSnapshot is not null;
 			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
 
 			if (IsLocalAppDirUrl(url ?? string.Empty))
@@ -203,13 +206,14 @@ namespace Microsoft.Maui.Platform
 		{
 			_disconnected = true;
 			_hasMappedSource = false;
+			_loadHasHeaders = false;
 			++_loadVersion;
 		}
 
 		internal void OnSourceMapped(bool hasSource)
 		{
-			// The initial null mapping must not cancel navigation started by a custom handler during creation.
-			if (!hasSource && _hasMappedSource)
+			// Clearing Source leaves legacy loads alone and must not cancel a custom handler's initial load.
+			if (!hasSource && _hasMappedSource && _loadHasHeaders)
 				++_loadVersion;
 
 			_hasMappedSource = hasSource;

@@ -55,14 +55,18 @@ namespace Microsoft.Maui.Handlers
 		{
 			var webViewHandler = handler as WebViewHandler;
 			var replacesNavigation = webView.Source is not null;
+			var mauiWebView = handler.PlatformView as MauiWKWebView;
+			var invalidatesLoad = replacesNavigation || mauiWebView?.HasPendingHeaderLoad == true;
 			if (webViewHandler is not null)
 			{
-				++webViewHandler.SourceVersion;
+				if (invalidatesLoad)
+					++webViewHandler.SourceVersion;
 				if (replacesNavigation)
 					++webViewHandler.SourceNavigationVersion;
 			}
 
-			(handler.PlatformView as MauiWKWebView)?.InvalidatePendingLoad(replacesNavigation);
+			if (invalidatesLoad)
+				mauiWebView?.InvalidatePendingLoad(replacesNavigation);
 			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
 
 			handler.PlatformView?.UpdateSource(webView, webViewDelegate);

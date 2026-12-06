@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Platform
 		int _loadVersion;
 		int _reloadVersion;
 		int? _pendingUrlLoadVersion;
+		bool _pendingUrlLoadHasHeaders;
 		int _navigationVersion;
 		bool _hasDisconnected;
 		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)>? _headerNavigations;
@@ -163,7 +164,7 @@ namespace Microsoft.Maui.Platform
 
 		int BeginLoad(bool replacesNavigation = true)
 		{
-			// Clearing Source abandons a pending load but does not replace the navigation being decided.
+			// Clearing Source only abandons a pending header load, not the navigation being decided.
 			if (replacesNavigation)
 				++_navigationVersion;
 			++_reloadVersion;
@@ -175,6 +176,7 @@ namespace Microsoft.Maui.Platform
 		internal bool IsCurrentReload(int version) => _reloadVersion == version;
 
 		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
+		internal bool HasPendingHeaderLoad => HasPendingUrlLoad && _pendingUrlLoadHasHeaders;
 
 		internal int LoadVersion => _loadVersion;
 		internal int NavigationVersion => _navigationVersion;
@@ -225,6 +227,7 @@ namespace Microsoft.Maui.Platform
 				}
 
 				_pendingUrlLoadVersion = version;
+				_pendingUrlLoadHasHeaders = headerSnapshot is not null;
 				Func<bool> ownsLoad = () => IsCurrentLoad(handler, view, version, allowDuringCreation);
 				CookieContainer? cookieJar;
 				bool cookiesSynced;

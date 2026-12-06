@@ -16,6 +16,28 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class WebViewTests
 	{
 		[Fact]
+		public async Task ClearingSourceDoesNotDiscardPendingPlainCookieBackedUrl()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/plain";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(new Uri(url), new Cookie("MauiPlainLoad", "ready", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource { Url = url };
+				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
+				webView.Source = null;
+
+				await loaded;
+				Assert.Contains("MauiPlainLoad=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"));
+			});
+		}
+
+		[Fact]
 		public async Task ReloadBeforeFirstCookieBackedUrlDoesNotDiscardSource()
 		{
 			SetupBuilder();

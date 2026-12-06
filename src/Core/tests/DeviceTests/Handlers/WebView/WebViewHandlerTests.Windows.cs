@@ -125,6 +125,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingSourceDuringInitializationKeepsPendingHtmlLoad()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var webView = new WebViewStub();
+				var handler = CreateHandler(webView);
+				var platformView = (MauiWebView)handler.PlatformView;
+
+				await AttachAndRun(webView, async _ =>
+				{
+					Assert.Null(platformView.CoreWebView2);
+					var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					platformView.CoreWebView2Initialized += (_, args) =>
+					{
+						if (args.Exception is not null)
+						{
+							loaded.TrySetException(args.Exception);
+							return;
+						}
+
+						platformView.CoreWebView2.NavigationCompleted += (_, navigation) =>
+						{
+							if (navigation.IsSuccess)
+								loaded.TrySetResult();
+							else
+								loaded.TrySetException(new InvalidOperationException(navigation.WebErrorStatus.ToString()));
+						};
+						webView.Source = null;
+						handler.UpdateValue(nameof(IWebView.Source));
+					};
+
+					webView.Source = new HtmlWebViewSource { Html = "<body>pending HTML</body>" };
+					handler.UpdateValue(nameof(IWebView.Source));
+					await loaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.Equal("\"pending HTML\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
+				});
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceDuringInitializationCancelsPendingLoad()
 		{
 			await InvokeOnMainThreadAsync(async () =>
