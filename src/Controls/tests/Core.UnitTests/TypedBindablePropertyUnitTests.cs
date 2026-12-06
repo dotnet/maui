@@ -612,16 +612,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void NestedSetDoesNotKeepTrackingStateAfterItCompletes()
 		{
-			var (button, log) = ButtonWithRecordingHandler();
+			var (button, _) = ButtonWithRecordingHandler();
+			var nestedDepth = 0;
 			button.PropertyChanged += (s, e) =>
 			{
 				if (e.PropertyName == nameof(View.Opacity))
 					button.IsVisible = !button.IsVisible;
+				else if (e.PropertyName == nameof(View.IsVisible))
+					nestedDepth = BindableObject.OuterPropertySetNotificationCount;
 			};
 
 			button.Opacity = 0.5;
 
-			Assert.Equal(0, BindableObject.OuterPropertySetNotificationCount);
+			Assert.Equal(1, nestedDepth);
+			AssertOuterPropertySetNotificationsCleared();
 		}
 
 		[Fact]
@@ -634,17 +638,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (e.PropertyName == nameof(View.Opacity))
 					button.IsVisible = false;
 				else if (e.PropertyName == nameof(View.IsVisible) && shouldThrow)
+				{
+					Assert.Equal(1, BindableObject.OuterPropertySetNotificationCount);
 					throw new InvalidOperationException();
+				}
 			};
 
 			Assert.Throws<InvalidOperationException>(() => button.Opacity = 0.5);
-			Assert.Equal(0, BindableObject.OuterPropertySetNotificationCount);
+			AssertOuterPropertySetNotificationsCleared();
 
 			// Nothing is being set any more, so the next set updates its handler property.
 			shouldThrow = false;
 			log.Clear();
 			button.IsVisible = true;
 			Assert.Contains("handler:IsVisible", log);
+		}
+
+		static void AssertOuterPropertySetNotificationsCleared()
+		{
+			Assert.Equal(0, BindableObject.OuterPropertySetNotificationCount);
+
+			var storage = typeof(BindableObject).GetField("t_outerPropertySetNotifications", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+			Assert.NotNull(storage);
+			var frames = Assert.IsAssignableFrom<Array>(storage.GetValue(null));
+			var owner = frames.GetType().GetElementType().GetProperty("Owner");
+			foreach (var frame in frames)
+				Assert.Null(owner.GetValue(frame));
 		}
 
 		[Fact]
