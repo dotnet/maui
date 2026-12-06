@@ -404,6 +404,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ExplicitScrollFromAmbiguousInsertionObserverWins()
+		{
+			var initialItems = Enumerable.Range(0, 100).Select(i => i.ToString()).ToArray();
+			initialItems[1] = initialItems[0];
+			var items = new IndexlessAddEnumerable(initialItems);
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 1, recordItems: false,
+					onFirstReset: _ => view.ScrollTo(60, position: ScrollToPosition.Start, animate: false));
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					items.Insert(0, initialItems[0]);
+					await DispatchBarrier(view);
+					Layout(recycler);
+
+					Assert.Equal(new[] { "reset|count=101" }, observer.Events);
+					Assert.Equal(60, Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -1891,18 +1926,20 @@ namespace Microsoft.Maui.DeviceTests
 			readonly int _expectedCount;
 			readonly bool _recordItems;
 			Action<RecordingObserver> _onFirstInsert;
+			Action<RecordingObserver> _onFirstReset;
 			public List<string> Events { get; } = new();
 			public TaskCompletionSource<bool> Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			public bool NotifiedDuringLayout { get; private set; }
 
 			public RecordingObserver(RecyclerView recyclerView, IItemsViewSource source, int expectedCount, bool recordItems = true,
-				Action<RecordingObserver> onFirstInsert = null)
+				Action<RecordingObserver> onFirstInsert = null, Action<RecordingObserver> onFirstReset = null)
 			{
 				_recyclerView = recyclerView;
 				_source = source;
 				_expectedCount = expectedCount;
 				_recordItems = recordItems;
 				_onFirstInsert = onFirstInsert;
+				_onFirstReset = onFirstReset;
 			}
 
 			void Record(string change)
@@ -1913,7 +1950,13 @@ namespace Microsoft.Maui.DeviceTests
 					Completed.TrySetResult(true);
 			}
 
-			public override void OnChanged() => Record("reset");
+			public override void OnChanged()
+			{
+				Record("reset");
+				var callback = _onFirstReset;
+				_onFirstReset = null;
+				callback?.Invoke(this);
+			}
 			public override void OnItemRangeInserted(int positionStart, int itemCount)
 			{
 				Record($"insert:{positionStart}:{itemCount}");

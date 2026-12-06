@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		readonly Queue<(Action Action, PendingKind Kind)> _pending = new();
 		RecyclerView? _recyclerView;
-		internal Action? ItemsInsertedWithReset { get; set; }
+		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
 		bool _scheduled;
 		volatile int _pendingChangeCount;
 		volatile int _pendingMainThreadChangeCount;
@@ -152,7 +152,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingMainThreadChangeCount = 0;
 				_pendingReentrantReplacementCount = 0;
 				_recyclerView = null;
-				ItemsInsertedWithReset = null;
+				NotifyItemsInsertedWithReset = null;
 				_scheduled = false;
 			}
 		}

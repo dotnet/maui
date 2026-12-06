@@ -18,9 +18,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (IsValidAdapter())
 			{
-				_adapter.NotifyDataSetChanged();
-				if (itemsInserted)
-					_dispatcher?.ItemsInsertedWithReset?.Invoke();
+				if (itemsInserted && _dispatcher?.NotifyItemsInsertedWithReset is { } notify)
+					notify(_adapter);
+				else
+					_adapter.NotifyDataSetChanged();
 			}
 		}
 

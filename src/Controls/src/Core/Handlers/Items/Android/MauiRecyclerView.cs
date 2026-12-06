@@ -363,10 +363,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var dispatcher = adapter.CollectionChangedDispatcher;
 				dispatcher.Attach(this);
-				dispatcher.ItemsInsertedWithReset = () =>
+				dispatcher.NotifyItemsInsertedWithReset = nativeAdapter =>
 				{
+					var acceptedScroll = _lastAcceptedScrollRequest;
+					nativeAdapter.NotifyDataSetChanged();
+
 					// The native reset already handled the other scroll modes.
-					if (ItemsViewAdapter == adapter && _itemsUpdateScrollObserver.Observing &&
+					if (ItemsViewAdapter == adapter && acceptedScroll == _lastAcceptedScrollRequest &&
+						_itemsUpdateScrollObserver.Observing &&
 						ItemsView?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 						AdjustScrollForItemUpdate(itemsInserted: true);
 				};
