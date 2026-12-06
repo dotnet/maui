@@ -16,16 +16,38 @@ public static class AsyncBindingExpression
 	sealed class DependencyRewriter(SemanticModel model, string contextName) : CSharpSyntaxRewriter
 	{
 		readonly Stack<string?> _conditionalReceivers = new();
+		bool _trackDependencies = true;
 
 		public override SyntaxNode? VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
-			=> node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
+			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
 				? ((ParenthesizedLambdaExpressionSyntax)base.VisitParenthesizedLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
-				: base.VisitParenthesizedLambdaExpression(node);
+				: base.VisitParenthesizedLambdaExpression(node));
 
 		public override SyntaxNode? VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node)
-			=> node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
+			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
 				? ((SimpleLambdaExpressionSyntax)base.VisitSimpleLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
-				: base.VisitSimpleLambdaExpression(node);
+				: base.VisitSimpleLambdaExpression(node));
+
+		public override SyntaxNode? VisitAnonymousMethodExpression(AnonymousMethodExpressionSyntax node)
+			=> VisitCallback(node.Modifiers, () => base.VisitAnonymousMethodExpression(node));
+
+		public override SyntaxNode? VisitLocalFunctionStatement(LocalFunctionStatementSyntax node)
+			=> VisitCallback(node.Modifiers, () => base.VisitLocalFunctionStatement(node));
+
+		SyntaxNode? VisitCallback(SyntaxTokenList modifiers, Func<SyntaxNode?> visit)
+		{
+			// Static callbacks cannot capture the outer getter's binding context.
+			var trackDependencies = _trackDependencies;
+			_trackDependencies &= !modifiers.Any(SyntaxKind.StaticKeyword);
+			try
+			{
+				return visit();
+			}
+			finally
+			{
+				_trackDependencies = trackDependencies;
+			}
+		}
 
 		public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
 			=> RewriteVoidConditionalExtension(node.Expression) is { } conditional
@@ -238,7 +260,7 @@ public static class AsyncBindingExpression
 		}
 
 		ExpressionSyntax Track(ExpressionSyntax receiver, string propertyName, bool required = false)
-			=> SyntaxFactory.InvocationExpression(
+			=> !_trackDependencies ? receiver : SyntaxFactory.InvocationExpression(
 				SyntaxFactory.ParseExpression($"{contextName}.{(required ? "ListenRequired" : "Listen")}"),
 				SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(new[]
 				{
