@@ -1,13 +1,63 @@
 ﻿using System;
+using Android.Text;
 using Android.Views;
 using AndroidX.Core.View;
 using Microsoft.Maui.Platform;
+using EditText = Android.Widget.EditText;
 using PlatformView = Android.Views.View;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class ViewHandler
 	{
+		bool _suppressTextInputFeedback;
+
+		private protected static void UpdateTextInputMaxLength(IElementHandler handler, EditText? editText, ITextInput input)
+		{
+			if (editText is null)
+				return;
+
+			if (handler is not ViewHandler viewHandler || !viewHandler.HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.Text)))
+			{
+				editText.UpdateMaxLength(input.MaxLength);
+				return;
+			}
+
+			// Trimming old native text must not replace the application's pending Text.
+			var previous = viewHandler._suppressTextInputFeedback;
+			viewHandler._suppressTextInputFeedback = true;
+			try
+			{
+				editText.UpdateMaxLength(input.MaxLength);
+			}
+			finally
+			{
+				viewHandler._suppressTextInputFeedback = previous;
+			}
+		}
+
+		private protected bool UpdateTextInputFromPlatform(ITextInput input, TextChangedEventArgs args)
+		{
+			if (_suppressTextInputFeedback)
+				return false;
+
+			var previousDirection = DataFlowDirection;
+			DataFlowDirection = DataFlowDirection.FromPlatform;
+			try
+			{
+				input.UpdateText(args);
+				// Keep the native origin until any deferred text mapping has run.
+				if (ReferenceEquals(VirtualView, input))
+					FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+			}
+			finally
+			{
+				DataFlowDirection = previousDirection;
+			}
+
+			return true;
+		}
+
 		partial void ConnectingHandler(PlatformView? platformView)
 		{
 			if (platformView is not null)

@@ -164,7 +164,7 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		handler.PlatformView.EditText?.UpdateIsSpellCheckEnabled(entry);
 
 	public static void MapMaxLength(EntryHandler2 handler, IEntry entry) =>
-		handler.PlatformView.EditText?.UpdateMaxLength(entry);
+		UpdateTextInputMaxLength(handler, handler.PlatformView.EditText, entry);
 
 	public static void MapPlaceholder(EntryHandler2 handler, IEntry entry)
 	{
@@ -263,27 +263,13 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	void OnTextChanged(object? sender, TextChangedEventArgs e)
 	{
-		if (VirtualView is not IEntry view || HasPendingPropertyUpdateDuringMapping(nameof(IEntry.Text)))
+		IElementHandler handler = this;
+		if (handler.VirtualView is not IEntry view)
 		{
 			return;
 		}
 
-		// Let the mapping know that the update is coming from changes to the platform control
-		var previousDirection = DataFlowDirection;
-		DataFlowDirection = DataFlowDirection.FromPlatform;
-		try
-		{
-			view.UpdateText(e);
-			// Drain at the existing platform-read barrier while Text still has its native origin.
-			if (ReferenceEquals(VirtualView, view))
-				FlushPendingPropertyUpdatesBeforePlatformViewAccess();
-		}
-		finally
-		{
-			DataFlowDirection = previousDirection;
-		}
-
-		if (ReferenceEquals(VirtualView, view))
+		if (UpdateTextInputFromPlatform(view, e) && ReferenceEquals(handler.VirtualView, view))
 			MapClearButtonVisibility(this, view);
 	}
 

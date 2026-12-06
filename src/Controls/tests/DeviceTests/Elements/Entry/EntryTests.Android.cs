@@ -11,6 +11,27 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TextTransformMappingKeepsFeedbackForPendingText(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var nativeEntry = material3
+					? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
+					: GetPlatformControl(CreateHandler<EntryHandler>(entry));
+
+				entry.BatchBegin();
+				entry.TextTransform = TextTransform.Uppercase;
+				entry.Text = "new";
+				Assert.Equal("original", nativeEntry.Text);
+				entry.BatchCommit();
+
+				Assert.Equal("NEW", entry.Text);
+				Assert.Equal("NEW", nativeEntry.Text);
+			});
+
 		static AppCompatEditText GetPlatformControl(EntryHandler handler) =>
 			handler.PlatformView;
 
