@@ -1257,6 +1257,33 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task UpdatingInactiveDefaultItemCellAccessibilityDoesNotAllocate() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView { SelectionMode = SelectionMode.None };
+				using var warmupCell = new DefaultCell2(CGRect.Empty);
+				for (var i = 0; i < 100; i++)
+					warmupCell.UpdateAccessibilityTraits(collectionView);
+
+				using var cell = new DefaultCell2(CGRect.Empty);
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 100; i++)
+					cell.UpdateAccessibilityTraits(collectionView);
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+
+				cell.Label.IsAccessibilityElement = true;
+				collectionView.SelectionMode = SelectionMode.Single;
+				cell.UpdateAccessibilityTraits(collectionView);
+				Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+
+				collectionView.SelectionMode = SelectionMode.None;
+				cell.UpdateAccessibilityTraits(collectionView);
+				Assert.False(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+			});
+
+		[Fact]
 		public async Task DefaultItemCellsExposeButtonTraitWhenTapsAreEnabledBeforeRealization()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

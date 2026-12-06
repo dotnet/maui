@@ -39,26 +39,26 @@ internal static class AccessibilityExtensions
 	internal static void UpdateAccessibilityTraits(this UICollectionViewCell cell, ItemsView itemsView, bool invalidateAccessibilityTarget = false)
 	{
 		var selectionMode = (itemsView as CollectionView)?.SelectionMode;
-		var traitState = AccessibilityTraitStates.GetValue(cell, static _ => new AccessibilityTraitState());
+		var needsButtonTrait = selectionMode.HasValue && (selectionMode != SelectionMode.None ||
+			(itemsView is SelectableItemsView { IsItemTapEnabled: true } && !IsSupplementaryView(cell)));
+		var subviews = needsButtonTrait ? cell.ContentView?.Subviews : null;
 
-		if (selectionMode is null || cell.ContentView is null || cell.ContentView.Subviews.Length == 0)
+		if (subviews is not { Length: > 0 })
 		{
-			ResetAccessibilityTraitState(traitState);
+			if (AccessibilityTraitStates.TryGetValue(cell, out var previousState))
+			{
+				ClearButtonTrait(previousState);
+				AccessibilityTraitStates.Remove(cell);
+			}
 			return;
 		}
 
-		var accessibilityRoot = cell.ContentView.Subviews[0];
+		var traitState = AccessibilityTraitStates.GetValue(cell, static _ => new AccessibilityTraitState());
+		var accessibilityRoot = subviews[0];
 		if (!ReferenceEquals(traitState.AccessibilityRoot, accessibilityRoot))
 		{
 			ResetAccessibilityTraitState(traitState);
 			traitState.AccessibilityRoot = accessibilityRoot;
-		}
-
-		if (selectionMode == SelectionMode.None &&
-			(itemsView is not SelectableItemsView { IsItemTapEnabled: true } || IsSupplementaryView(cell)))
-		{
-			ClearButtonTrait(traitState);
-			return;
 		}
 
 		if (!traitState.HasResolvedAccessibilityTarget)
