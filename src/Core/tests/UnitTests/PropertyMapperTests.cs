@@ -72,6 +72,43 @@ namespace Microsoft.Maui.UnitTests
 			protected override object CreatePlatformView() => new();
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void DetachingSearchBarCancelsOnlyItsNestedMapperPasses(bool sameHandler)
+		{
+			var searchBar = new SearchBar();
+			bool nestedRan = false;
+			bool nestedContinued = false;
+			bool outerContinued = false;
+			var nestedMapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["Detach"] = (handler, _) =>
+				{
+					nestedRan = true;
+					handler.DisconnectHandler();
+				},
+				["AfterDetach"] = (_, _) => nestedContinued = true,
+			};
+			var searchHandler = new SearchBarHandlerStub(new PropertyMapper<IView, IViewHandler>());
+			searchHandler.SetVirtualView(searchBar);
+
+			var outerMapper = new PropertyMapper<IView, IViewHandler>
+			{
+				["RunNestedPass"] = (_, _) => nestedMapper.UpdateProperties(searchHandler, searchBar),
+				["AfterNestedPass"] = (_, _) => outerContinued = true,
+			};
+			if (sameHandler)
+				outerMapper.UpdateProperties(searchHandler, searchBar);
+			else
+				new HandlerStub(outerMapper).SetVirtualView(new Button());
+
+			Assert.True(nestedRan);
+			Assert.False(nestedContinued);
+			Assert.Equal(!sameHandler, outerContinued);
+			Assert.Null(((IElementHandler)searchHandler).VirtualView);
+		}
+
 		[Fact]
 		public void MapperRetainsInsertionOrder()
 		{
