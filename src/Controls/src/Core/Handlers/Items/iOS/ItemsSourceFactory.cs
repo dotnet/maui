@@ -31,14 +31,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return new ListSource(itemsSource);
 		}
 
-		public static IItemsViewSource CreateGrouped(IEnumerable itemsSource, UICollectionViewController collectionViewController)
+		public static IItemsViewSource CreateGrouped(IEnumerable itemsSource, UICollectionViewController collectionViewController, bool materializeDeferredGroups)
 		{
 			if (itemsSource == null)
 			{
 				return new EmptySource();
 			}
 
-			return new ObservableGroupedSource(itemsSource, collectionViewController);
+			return new ObservableGroupedSource(itemsSource, collectionViewController, materializeDeferredGroups);
 		}
 
 		public static ILoopItemsViewSource CreateForCarouselView(IEnumerable itemsSource, UICollectionViewController collectionViewController, bool loop)

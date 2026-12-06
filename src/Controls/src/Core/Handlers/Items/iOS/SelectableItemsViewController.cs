@@ -181,6 +181,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void UpdateItemTapEnabled()
 		{
 			UpdateItemTapSelection();
+			if (ItemsSource is ObservableGroupedSource groups && groups.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled))
+				CollectionView.ReloadData();
 			CollectionView.UpdateAccessibilityTraits(ItemsView);
 		}
 

@@ -16,11 +16,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
 		Dictionary<object, ListSource> _deferredGroups;
+		bool _materializeDeferredGroups;
 
-		public ObservableGroupedSource(IEnumerable groupSource, UICollectionViewController collectionViewController)
+		public ObservableGroupedSource(IEnumerable groupSource, UICollectionViewController collectionViewController, bool materializeDeferredGroups)
 		{
 			_collectionViewController = new(collectionViewController);
 			_groupSource = groupSource as IList ?? new ListSource(groupSource);
+			_materializeDeferredGroups = materializeDeferredGroups;
 
 			if (_groupSource is INotifyCollectionChanged incc)
 			{
@@ -118,12 +120,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
-			_deferredGroups?.Clear();
+			InvalidateDeferredGroups();
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
 				_groups.RemoveAt(n);
 			}
+		}
+
+		internal void InvalidateDeferredGroups() => _deferredGroups?.Clear();
+
+		internal bool UpdateItemTapEnabled(bool enabled)
+		{
+			if (_materializeDeferredGroups == enabled)
+				return false;
+
+			_materializeDeferredGroups = enabled;
+			InvalidateDeferredGroups();
+			foreach (var group in _groupSource)
+			{
+				if (IsDeferredGroup(group))
+					return true;
+			}
+
+			return false;
 		}
 
 		void ResetGroupTracking()
@@ -367,7 +387,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		object GetGroupItems(int groupIndex)
 		{
 			var group = _groupSource[groupIndex];
-			if (group is not IEnumerable items || group is IList or INotifyCollectionChanged or string)
+			if (!_materializeDeferredGroups || group is not IEnumerable items || !IsDeferredGroup(group))
 				return group;
 
 			// A deferred group may produce different item instances on every enumeration.
@@ -378,6 +398,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			return snapshot;
 		}
+
+		static bool IsDeferredGroup(object group) => group is IEnumerable and not (IList or INotifyCollectionChanged or string);
 
 		int GetGroupCount(int groupIndex)
 		{

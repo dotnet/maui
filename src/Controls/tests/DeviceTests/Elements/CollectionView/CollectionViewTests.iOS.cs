@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -1492,6 +1493,95 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new object[] { "B" }, taps);
 				Assert.Empty(collectionView.SelectedItems);
 			});
+		}
+
+		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredGroupMaterializationFollowsItemTappedOptIn(bool useItems2)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var backing = new List<string> { "A" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { backing.Where(_ => true) },
+				SelectionMode = SelectionMode.None
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal("A", source[index]);
+				backing[0] = "B";
+				platform.ReloadData();
+				Assert.Equal("B", source[index]);
+
+				EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
+				collectionView.ItemTapped += observer;
+				Assert.Equal("B", source[index]);
+				backing[0] = "C";
+				Assert.Equal("B", source[index]);
+				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+				Assert.Equal("C", source[index]);
+
+				collectionView.ItemTapped -= observer;
+				backing[0] = "D";
+				platform.ReloadData();
+				Assert.Equal("D", source[index]);
+				return Task.CompletedTask;
+			});
+		}
+
+		#pragma warning restore CS0618
+
+		[Fact]
+		public async Task InvalidatingDeferredGroupsReleasesReplacedGroupsAndItems()
+		{
+			var (controller, source, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(CreateReplacedDeferredGroup);
+			try
+			{
+				await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					source.Dispose();
+					controller.Dispose();
+				});
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (UICollectionViewController Controller, ObservableGroupedSource Source, WeakReference Group, WeakReference Item)
+			CreateReplacedDeferredGroup()
+		{
+			var group = Enumerable.Range(0, 1).Select(_ => new object());
+			var groups = new List<IEnumerable<object>> { group };
+			var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+			var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups: true);
+			using var index = NSIndexPath.FromItemSection(0, 0);
+			var item = source[index];
+			Assert.Same(item, source[index]);
+			groups[0] = new[] { new object() };
+			source.InvalidateDeferredGroups();
+			Assert.Same(((object[])groups[0])[0], source[index]);
+			return (controller, source, new WeakReference(group), new WeakReference(item));
 		}
 
 		[Theory]

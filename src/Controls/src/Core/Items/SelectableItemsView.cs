@@ -184,6 +184,11 @@ namespace Microsoft.Maui.Controls
 		/// it is the index of the item in the source; when <see cref="GroupableItemsView.IsGrouped"/> is <see langword="true"/>,
 		/// it is the position in the flattened list where each group occupies one row for its header followed by its items.
 		/// </para>
+		/// <para>
+		/// On iOS and Mac Catalyst, while item taps are enabled, non-list groups that don't notify collection changes
+		/// are materialized so that display, selection, and activation refer to the same items. Use observable
+		/// collections for groups whose contents change.
+		/// </para>
 		/// </remarks>
 		public event EventHandler<ItemTappedEventArgs> ItemTapped
 		{

@@ -75,6 +75,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialized)
 			{
 				// Reload the data so the currently visible cells get arranged according to the new layout
+				(ItemsSource as ObservableGroupedSource)?.InvalidateDeferredGroups();
 				CollectionView.ReloadData();
 			}
 		}

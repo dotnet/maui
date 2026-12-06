@@ -841,6 +841,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void ReloadData()
 		{
+			(ItemsSource as Items.ObservableGroupedSource)?.InvalidateDeferredGroups();
 			// Reset cached first item size when reloading data
 			if (ItemsView.Handler is CollectionViewHandler2 handler)
 			{
