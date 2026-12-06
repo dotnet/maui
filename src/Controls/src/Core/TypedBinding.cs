@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -22,6 +23,14 @@ namespace Microsoft.Maui.Controls.Internals
 		CultureInfo _converterCulture;
 		object _source;
 		string _updateSourceEventName;
+
+#nullable enable
+		/// <summary>Returns whether binding source generators may preconvert a value for this target property.</summary>
+		// A binding of the target type can skip conversion of the implicit fallback.
+		public static bool CanUseGeneratedConversion(BindableProperty property)
+			=> !property.IsStrict && property.DefaultValue is not IWrappedValue
+				&& property.DefaultValueCreator is null && !property.HasInstanceDefault;
+#nullable disable
 
 		/// <summary>Gets or sets the converter used to convert values between source and target.</summary>
 		public IValueConverter Converter
@@ -174,10 +183,22 @@ namespace Microsoft.Maui.Controls.Internals
 			if (Source is RelativeBindingSource relativeSource)
 			{
 				var relativeSourceTarget = RelativeSourceTargetOverride ?? bindObj as Element;
+				if (relativeSourceTarget is null && bindObj is Behavior behavior)
+				{
+					// A behavior is not in the element tree: Self is the behavior, and the other modes resolve from
+					// the element it is attached to, or to null until it is attached to exactly one element.
+					relativeSourceTarget = behavior.AssociatedElement;
+					if (relativeSource.Mode == RelativeBindingSourceMode.Self || relativeSourceTarget is null)
+					{
+						ApplyToResolvedSource(relativeSource.Mode == RelativeBindingSourceMode.Self ? behavior : null, bindObj, targetProperty, false, specificity);
+						return;
+					}
+				}
+
 				if (relativeSourceTarget is not Element)
 				{
 					var message = bindObj is not null
-						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is not a superclass of Element."
+						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is neither an Element nor a Behavior. Use Source={{x:Reference}} or set its BindingContext explicitly."
 						: "Cannot apply relative binding when the target object is null.";
 
 					throw new InvalidOperationException(message);
@@ -757,9 +778,12 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				// The source usually has the exact type of x:DataType, which doesn't need the cast helper that shared generic
 				// code calls.
-				// SAFETY: TSource is a reference type and sourceObject is non-null with runtime type exactly
-				// TSource, so reinterpreting the object reference as TSource is identical to a checked cast.
-				source = unsafe (Unsafe.As<object, TSource>(ref sourceObject));
+				unsafe
+				{
+					// SAFETY: TSource is a reference type and sourceObject is non-null with runtime type exactly
+					// TSource, so reinterpreting the object reference as TSource is identical to a checked cast.
+					source = Unsafe.As<object, TSource>(ref sourceObject);
+				}
 				isTSource = true;
 			}
 			else if (sourceObject is TSource typedSource)
@@ -809,6 +833,14 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (needsGetter)
 			{
+				// A BindableProperty<TProperty> target with nothing to convert or format takes the value unboxed.
+				if (isTSource && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
+					&& property is BindableProperty<TProperty> typedProperty)
+				{
+					ApplyTyped(source, sourceObject, target, typedProperty, specificity, version, refresh, pathException);
+					return;
+				}
+
 				// Use cached default value
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
 
@@ -841,16 +873,76 @@ namespace Microsoft.Maui.Controls.Internals
 				UpdateSource(source, sourceObject, target, property, version);
 		}
 
+		// Typed counterpart of the getter and UpdateTarget. The getter runs once: when it fails, the default value is
+		// applied through the object path, as it would be without this shortcut.
+		void ApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, int version, int refresh, Exception pathException)
+		{
+			// The default is snapshotted on the first apply, before the getter runs, as the object path does.
+			var defaultValue = _hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty));
+
+			TProperty value;
+			bool success;
+			try
+			{
+				(value, success) = _getter(source);
+			}
+			catch (Exception ex)
+			{
+				if (!IsPathException(ex))
+					pathException = ex;
+				value = default;
+				success = false;
+			}
+
+			if (!success)
+			{
+				UpdateTarget(defaultValue, pathException, sourceObject, target, property, specificity, version, refresh);
+				return;
+			}
+
+			if (pathException != null)
+				ReportPathException(pathException, sourceObject, target, property);
+
+			// The getter returned Binding.DoNothing: don't update the target.
+			if (!typeof(TProperty).IsValueType && ReferenceEquals(value, MultiBinding.DoNothing))
+				return;
+
+			// User code in the getter or a diagnostic handler applied the binding again.
+			if (version != _version || refresh != _refresh)
+				return;
+
+			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+		}
+
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void UpdateSource(TSource source, object sourceObject, BindableObject target, BindableProperty property, int version)
 		{
-			if (!TryGetValueForSource(sourceObject, target, property, typeof(TProperty), version, out var value))
-				return;
+			TProperty sourceValue;
+			if (Converter == null && property is BindableProperty<TProperty> typedProperty)
+			{
+				// The target already stores TProperty, so it is passed to the setter unboxed.
+				sourceValue = target.GetValue(typedProperty);
+
+				// The target holds Binding.DoNothing: don't update the source.
+				if (!typeof(TProperty).IsValueType && ReferenceEquals(sourceValue, MultiBinding.DoNothing))
+					return;
+
+				// A diagnostic handler applied the binding to another source or unapplied it.
+				if (version != _version)
+					return;
+			}
+			else
+			{
+				if (!TryGetValueForSource(sourceObject, target, property, typeof(TProperty), version, out var value))
+					return;
+
+				sourceValue = (TProperty)value;
+			}
 
 			try
 			{
-				_setter(source, (TProperty)value);
+				_setter(source, sourceValue);
 			}
 			catch (Exception ex)
 			{

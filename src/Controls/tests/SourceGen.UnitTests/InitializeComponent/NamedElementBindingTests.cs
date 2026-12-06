@@ -29,6 +29,7 @@ public class NamedElementBindingTests : SourceGenXamlInitializeComponentTestBase
 	}
 
 	const string Code = """
+using System;
 using Microsoft.Maui.Controls;
 using System.ComponentModel;
 namespace Test;
@@ -45,6 +46,12 @@ public class ViewModel : INotifyPropertyChanged
 		set { count = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Count))); }
 	}
 	public event PropertyChangedEventHandler? PropertyChanged;
+}
+public class ModelExtension : Microsoft.Maui.Controls.Xaml.IMarkupExtension<ViewModel>
+{
+	public ViewModel ProvideValue(IServiceProvider services) => new() { Count = 7 };
+	object Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(IServiceProvider services)
+		=> throw new NotSupportedException("The generic interface must be used.");
 }
 """;
 
@@ -246,6 +253,36 @@ public class ViewModel : INotifyPropertyChanged
 		Assert.Equal("first", label.Text);
 		source.Text = "second";
 		Assert.Equal("second", label.Text);
+	}
+
+	[Theory]
+	[InlineData("{local:Model}")]
+	[InlineData("{StaticResource Model}")]
+	public void TypedMarkupBindingUsesGenericInterfaceResultAndTracksChanges(string source)
+	{
+		var xaml = $$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Test"
+             x:Class="Test.TestPage">
+  <ContentPage.Resources>
+    <local:ModelExtension x:Key="Model" />
+  </ContentPage.Resources>
+  <VerticalStackLayout BindingContext="{{source}}">
+    <Label Text="{Binding Count}" />
+  </VerticalStackLayout>
+</ContentPage>
+""";
+		var (_, generated) = RunGenerator(xaml, Code);
+		Assert.NotNull(generated);
+		Assert.Contains("TypedBinding<global::Test.ViewModel, int>", generated, StringComparison.Ordinal);
+
+		var page = CreatePage(xaml);
+		var layout = Assert.IsType<VerticalStackLayout>(page.Content);
+		var label = Assert.IsType<Label>(layout.Children[0]);
+		Assert.Equal("7", label.Text);
+		layout.BindingContext.GetType().GetProperty("Count")!.SetValue(layout.BindingContext, 12);
+		Assert.Equal("12", label.Text);
 	}
 
 	static ContentPage CreatePage(string xaml)

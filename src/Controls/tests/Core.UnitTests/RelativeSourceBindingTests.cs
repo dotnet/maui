@@ -604,6 +604,99 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(label2.Text);
 		}
 
+		// More items than ScalableEventHandler.ListThreshold, so the shared ancestors' ParentSet,
+		// BindingContextChanged and PropertyChanged handlers are kept in lists.
+		[Theory]
+		[InlineData(false, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(true, RelativeBindingSourceMode.FindAncestor)]
+		[InlineData(false, RelativeBindingSourceMode.FindAncestorBindingContext)]
+		[InlineData(true, RelativeBindingSourceMode.FindAncestorBindingContext)]
+		public void ManyItemAncestorBindingsFollowTreeChanges(bool typed, RelativeBindingSourceMode mode)
+		{
+			const int itemCount = 50;
+			var findAncestor = mode == RelativeBindingSourceMode.FindAncestor;
+			var stack = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(stack, new DataTemplate(() =>
+			{
+				var label = new Label();
+				var source = new RelativeBindingSource(mode, findAncestor ? typeof(ContentPage) : typeof(TitleViewModel));
+				if (findAncestor && typed)
+					label.SetBinding(Label.TextProperty, static (ContentPage page) => page.Title, source: source);
+				else if (findAncestor)
+					label.SetBinding(Label.TextProperty, new Binding(nameof(ContentPage.Title), source: source));
+				else if (typed)
+					label.SetBinding(Label.TextProperty, static (TitleViewModel vm) => vm.Title, source: source);
+				else
+					label.SetBinding(Label.TextProperty, new Binding(nameof(TitleViewModel.Title), source: source));
+				return new Border { Content = new Grid { label } };
+			}));
+			var items = new List<int>();
+			for (var i = 0; i < itemCount; i++)
+				items.Add(i);
+			BindableLayout.SetItemsSource(stack, items);
+			var middle = new Grid { stack };
+
+			var page1 = CreatePage("Page 1", new ScrollView { Content = middle });
+			AssertAllLabels("Page 1");
+
+			SetTitle(page1, "Page 1 changed");
+			AssertAllLabels("Page 1 changed");
+
+			((ScrollView)page1.Content).Content = null;
+			AssertAllLabels(null);
+
+			var page2 = CreatePage("Page 2", new Grid { middle });
+			AssertAllLabels("Page 2");
+
+			// Removing items leaves the remaining items' subscriptions on the shared ancestors working.
+			for (var i = 0; i < 10; i++)
+				stack.RemoveAt(0);
+			SetTitle(page2, "After removal");
+			Assert.Equal(itemCount - 10, stack.Count);
+			AssertAllLabels("After removal");
+
+			if (!findAncestor)
+			{
+				page2.BindingContext = new TitleViewModel { Title = "New context" };
+				AssertAllLabels("New context");
+			}
+
+			GC.KeepAlive(page1);
+			GC.KeepAlive(page2);
+
+			ContentPage CreatePage(string title, View content)
+				=> new ContentPage { Title = title, BindingContext = new TitleViewModel { Title = title }, Content = content };
+
+			void SetTitle(ContentPage page, string title)
+			{
+				page.Title = title;
+				((TitleViewModel)page.BindingContext).Title = title;
+			}
+
+			void AssertAllLabels(string expected)
+			{
+				foreach (Border border in stack)
+					Assert.Equal(expected, ((Label)((Grid)border.Content)[0]).Text);
+			}
+		}
+
+		internal class TitleViewModel : INotifyPropertyChanged
+		{
+			string _title;
+
+			public string Title
+			{
+				get => _title;
+				set
+				{
+					_title = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+				}
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -834,6 +927,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("outer", inOuterTemplate.Text);
 			Assert.Equal("outer", presentedByInner.Text);
 			Assert.Equal("inner", inInnerTemplate.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RelativeSourceBindingOnRowDefinitionThrowsWithWorkaroundHint(bool typed)
+		{
+			var row = new RowDefinition();
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ContentPage));
+
+			var ex = Assert.Throws<InvalidOperationException>(() =>
+			{
+				if (typed)
+					row.SetBinding(RowDefinition.HeightProperty, static (ContentPage page) => page.BindingContext, source: source);
+				else
+					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(ContentPage.BindingContext), source: source));
+			});
+			Assert.Contains("x:Reference", ex.Message, StringComparison.Ordinal);
 		}
 
 		internal class PersonViewModel

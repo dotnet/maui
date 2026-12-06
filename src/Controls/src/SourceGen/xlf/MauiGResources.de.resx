@@ -186,9 +186,6 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>„{0}“ kann nicht in List&lt;string&gt; konvertiert werden. Das erwartete Format ist „x, y, z“.</value>
   </data>
-  <data name="StrokeShapeConversionFailed" xml:space="preserve">
-    <value>„{0}“ kann nicht in Form (oder Nachfolger) konvertiert werden.</value>
-  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>„{0}“ kann nicht in ColumnDefinitionCollection konvertiert werden. Erwartete Werte sind „*“, „n*“, „Auto“ oder „n“ (oder eine Kombination dieser durch Kommas getrennten Werte), wobei n ein numerischer Wert ist.</value>
   </data>
@@ -245,6 +242,13 @@
   <data name="BindingWithXDataTypeFromOuterScope" xml:space="preserve">
     <value>Die Bindung kann falsch kompiliert werden, da die x:DataType-Anmerkung aus einem äußeren Bereich stammt. Stellen Sie sicher, dass Sie alle DataTemplate-XAML-Elementen mit dem richtigen x:DataType kommentieren. Weitere Informationen finden Sie unter https://learn.microsoft.com/dotnet/maui/fundamentals/data-binding/compiled-bindings.</value>
   </data>
+  <data name="TemplateDataTypeMismatchTitle" xml:space="preserve">
+    <value>Explicit template data type differs from inferred item type</value>
+  </data>
+  <data name="TemplateDataTypeMismatch" xml:space="preserve">
+    <value>DataTemplate for "{2}" declares x:DataType "{0}", but ItemsSource suggests "{1}". The explicit x:DataType is used; keep it if intentional.</value>
+    <comment>0 is the explicit type, 1 is the inferred type, 2 is the owner and template property</comment>
+  </data>
   <data name="NamescopeError" xml:space="preserve">
     <value>Namescope-Fehler</value>
   </data>
@@ -279,6 +283,13 @@
   <data name="ReadOnlyBindablePropertyMessage" xml:space="preserve">
     <value>"{0}" on "{1}" is a read-only bindable property; the value set in XAML is ignored at runtime.</value>
     <comment>0 is the property name (e.g., "Height"), 1 is the type name (e.g., "Button")</comment>
+  </data>
+  <data name="RelativeSourceBindingOnNonElementTitle" xml:space="preserve">
+    <value>RelativeSource binding target is not an Element</value>
+  </data>
+  <data name="RelativeSourceBindingOnNonElementMessage" xml:space="preserve">
+    <value>"{0}" on "{1}" uses a RelativeSource binding, but "{1}" is not an Element and has no parent to resolve the source from; the binding throws at runtime. Use Source={{x:Reference}} or set the BindingContext explicitly.</value>
+    <comment>0 is the property name (e.g., "Command"), 1 is the type name (e.g., "EventToCommandBehavior")</comment>
   </data>
   <data name="StyleTargetTypeMismatchTitle" xml:space="preserve">
     <value>Style TargetType is not compatible with the element</value>

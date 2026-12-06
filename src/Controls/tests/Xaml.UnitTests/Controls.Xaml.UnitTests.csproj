@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <MauiUpdatedMemorySafetyRules>true</MauiUpdatedMemorySafetyRules>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <OutputType>Exe</OutputType>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
@@ -9,7 +9,7 @@
     <AssemblyName>Microsoft.Maui.Controls.Xaml.UnitTests</AssemblyName>
     <WarningLevel>4</WarningLevel>
     <NoWarn>$(NoWarn);0672;0219;0414;CS0436;CS0618;CA2252;MAUIANIM0001</NoWarn>
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);MAUIG2045;MAUID1000;MAUIX2005;MAUIX2017;MAUIX2025</WarningsNotAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);MAUID1000;MAUIX2017</WarningsNotAsErrors>
     <IsPackable>false</IsPackable>
     <!-- Exercise trimmable (lazy) styles for SourceGen; they are otherwise only on by default with PublishAot. -->
     <MauiXamlTrimmableStyles>true</MauiXamlTrimmableStyles>
@@ -77,6 +77,14 @@
     <MauiXaml Update="Issues\Issue1438.xaml" NoWarn="0612;0618" />
     <MauiXaml Update="Issues\Issue2578.xaml" NoWarn="0612;0618" />
     <MauiXaml Update="Issues\Issue2659.xaml" NoWarn="0612;0618" />
+    <!-- These fixtures intentionally contain invalid bindings to verify fallback behavior. -->
+    <MauiXaml Update="BindingsCompiler.xaml" NoWarn="MAUIG2045" />
+    <MauiXaml Update="Issues\Gh2517.xaml" NoWarn="MAUIG2045" />
+    <MauiXaml Update="Issues\Maui20768.xaml" NoWarn="MAUIG2045" />
+    <!-- This fixture verifies obsolete named sizes still inflate correctly. -->
+    <MauiXaml Update="Issues\Maui33623.xaml" NoWarn="MAUIX2025" />
+    <!-- This fixture exercises best-effort XAML support for required members. -->
+    <MauiXaml Update="Required.xaml" NoWarn="MAUIX2005" />
     <MauiXaml Update="XmlnsCollision.rt.xaml" NoWarn="2020" />
     <!-- Intentionally binds TwoWay to a read-only property to test runtime binding diagnostics -->
     <MauiXaml Update="BindingDiagnosticsInvalidTwoWayBinding.xaml" NoWarn="MAUIG2046" />

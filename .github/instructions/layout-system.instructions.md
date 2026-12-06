@@ -9,7 +9,6 @@ applyTo:
 ## Measure/Arrange Contract
 - `Measure(widthConstraint, heightConstraint)` returns the desired size — it must not mutate layout state or trigger side effects
 - `ArrangeChildren(bounds)` positions children within the given bounds — it must respect the size returned from `Measure`, not compute independently
-- A child measured with `widthConstraint=200` must not be arranged with `width=300` — constraints must stay consistent across passes
 - Subtract padding, margin, and border thickness from constraints BEFORE passing to children
 
 ## Constraint Propagation

@@ -71,6 +71,16 @@ static Microsoft.Maui.Hosting.ImageSourcesMauiAppBuilderExtensions.ConfigureImag
 *REMOVED*override Microsoft.Maui.Platform.MauiCheckBox.Enabled.get -> bool
 override Microsoft.Maui.Platform.MauiView.Hidden.get -> bool
 override Microsoft.Maui.Platform.MauiView.Hidden.set -> void
+Microsoft.Maui.GridLength.Equals(Microsoft.Maui.GridLength other) -> bool
+Microsoft.Maui.Thickness.Equals(Microsoft.Maui.Thickness other) -> bool
+Microsoft.Maui.IPicker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
+static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Platform.MauiTextField.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+override Microsoft.Maui.Platform.MauiTextView.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
 Microsoft.Maui.Handlers.ITriStateCheckboxHandler
 Microsoft.Maui.Handlers.ITriStateCheckboxHandler.PlatformView.get -> Microsoft.Maui.Platform.MauiCheckBox!
 Microsoft.Maui.Handlers.ITriStateCheckboxHandler.VirtualView.get -> Microsoft.Maui.ITriStateCheckbox!
@@ -94,11 +104,3 @@ override Microsoft.Maui.Handlers.TriStateCheckboxHandler.ConnectHandler(Microsof
 override Microsoft.Maui.Handlers.TriStateCheckboxHandler.DisconnectHandler(Microsoft.Maui.Platform.MauiCheckBox! platformView) -> void
 override Microsoft.Maui.Handlers.TriStateCheckboxHandler.GetDesiredSize(double widthConstraint, double heightConstraint) -> Microsoft.Maui.Graphics.Size
 virtual Microsoft.Maui.Handlers.TriStateCheckboxHandler.MinimumSize.get -> float
-Microsoft.Maui.IPicker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
-Microsoft.Maui.PickerPresentationMode
-Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresentationMode
-Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
-static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
-override Microsoft.Maui.Platform.MauiTextField.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
-override Microsoft.Maui.Platform.MauiTextView.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
-static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void

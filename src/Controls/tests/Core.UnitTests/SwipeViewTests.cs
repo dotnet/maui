@@ -981,7 +981,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			handler.DidNotReceive().UpdateValue(nameof(IMenuElement.Source));
 		}
 
-		// Element.OnBindablePropertySet fires the same-key mapper update automatically, so the
+		// Element.OnBindablePropertySetCompleted fires the same-key mapper update automatically, so the
 		// property callbacks must not invoke it again (which would reload the icon twice).
 		[Fact]
 		public void SettingIconColorInvokesIconMapperOnce()

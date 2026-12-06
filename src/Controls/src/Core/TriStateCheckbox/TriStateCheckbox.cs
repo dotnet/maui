@@ -153,11 +153,13 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// Discard hidden mixed values too, so clearing a local value cannot restore one.
-			for (int i = 0; i < context.Values.Count - 1; i++)
+			// IsCheckedProperty is created with the non-generic BindableProperty.Create and uses object storage.
+			ref var values = ref context.ObjectValues;
+			for (int i = 0; i < values.Count - 1; i++)
 			{
-				if (context.Values.GetValueAt(i) is null)
+				if (values.GetValueAt(i) is null)
 				{
-					context.Values.SetValue(context.Values.GetSpecificityAt(i), BooleanBoxes.FalseBox);
+					context.Values.SetValue(values.GetSpecificityAt(i), BooleanBoxes.FalseBox);
 				}
 			}
 

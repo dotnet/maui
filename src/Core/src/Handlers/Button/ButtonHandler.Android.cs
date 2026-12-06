@@ -57,7 +57,6 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = this;
 			platformView.SetOnTouchListener(TouchListener);
 
-			platformView.FocusChange += OnNativeViewFocusChange;
 			platformView.LayoutChange += OnPlatformViewLayoutChange;
 
 			// Capture Material theme defaults before MAUI property mapping is applied
@@ -75,7 +74,6 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = null;
 			platformView.SetOnTouchListener(null);
 
-			platformView.FocusChange -= OnNativeViewFocusChange;
 			platformView.LayoutChange -= OnPlatformViewLayoutChange;
 
 			_defaultTextColors = null;
@@ -182,7 +180,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapCornerRadius(IButtonHandler handler, IButton button)
 		{
 			handler.PlatformView?.UpdateCornerRadius(button);
-			
+
 			if (button.Shadow is not null)
 			{
 				handler.UpdateValue(nameof(IButton.Shadow));
@@ -264,17 +262,13 @@ namespace Microsoft.Maui.Handlers
 			button?.Clicked();
 		}
 
-		void OnNativeViewFocusChange(object? sender, AView.FocusChangeEventArgs e)
-		{
-			if (VirtualView != null)
-			{
-				VirtualView.IsFocused = e.HasFocus;
-			}
-		}
-
 		void OnPlatformViewLayoutChange(object? sender, AView.LayoutChangeEventArgs e)
 		{
-			if (sender is MaterialButton platformView && VirtualView is not null)
+			// Only gradients depend on the size of the button.
+			if (e.Right - e.Left == e.OldRight - e.OldLeft && e.Bottom - e.Top == e.OldBottom - e.OldTop)
+				return;
+
+			if (sender is MaterialButton platformView && VirtualView is { Background: GradientPaint })
 			{
 				platformView.UpdateBackground(VirtualView);
 			}

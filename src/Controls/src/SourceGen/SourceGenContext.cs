@@ -3,6 +3,7 @@ using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.CodeAnalysis;
+using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
 using static Microsoft.Maui.Controls.SourceGen.NodeSGExtensions;
 
@@ -41,6 +42,11 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 	public IDictionary<INode, ILocalValue> Variables { get; } = new Dictionary<INode, ILocalValue>();
 	public IReadOnlyDictionary<ElementNode, string>? NodeIds { get; set; }
 	public bool UseLocalResourceFactories { get; set; }
+	/// <summary>
+	/// When true, <c>{Binding}</c> and <c>{TemplateBinding}</c> extensions whose values are all known at compile time
+	/// are not instantiated; the binding is created directly from the XAML property values.
+	/// </summary>
+	public bool InlineBindingExtensions { get; set; } = true;
 	public void ReportDiagnostic(Diagnostic diagnostic)
 	{
 		if (ParentContext is not null)
@@ -142,17 +148,18 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 
 	public bool TryGetNodeId(ElementNode node, out string nodeId)
 	{
-		if (ParentContext != null)
-			return ParentContext.TryGetNodeId(node, out nodeId);
-
 		if (NodeIds != null && NodeIds.TryGetValue(node, out nodeId!))
 			return true;
+
+		if (ParentContext != null)
+			return ParentContext.TryGetNodeId(node, out nodeId);
 
 		nodeId = string.Empty;
 		return false;
 	}
 
 	internal Dictionary<ITypeSymbol, (ConverterDelegate, ITypeSymbol)>? knownSGTypeConverters;
+	internal Dictionary<ITypeSymbol, ISGTryTypeConverter>? knownSGTryTypeConverters;
 	internal Dictionary<ITypeSymbol, IKnownMarkupValueProvider>? knownSGValueProviders;
 	internal Dictionary<ITypeSymbol, ProvideValueDelegate>? knownSGEarlyMarkupExtensions;
 	internal Dictionary<ITypeSymbol, ProvideValueDelegate>? knownSGLateMarkupExtensions;

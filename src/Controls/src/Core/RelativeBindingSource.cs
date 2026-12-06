@@ -90,13 +90,15 @@ namespace Microsoft.Maui.Controls
 
 		// Applies the binding synchronously when its source can be resolved now, and returns null. Otherwise, returns a
 		// task that applies it once the templated parent is in the tree.
+		// A behavior's relative source target is the element it is attached to. That element is the behavior's
+		// first ancestor, unlike an element's own relative source target.
 		internal Task? Apply(BindingExpression expression, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
-			=> Apply(new BindingExpressionAdapter(expression, targetObject, targetProperty, specificity), relativeSourceTarget);
+			=> Apply(new BindingExpressionAdapter(expression, targetObject, targetProperty, specificity), relativeSourceTarget, relativeSourceTargetIsCandidate: targetObject is Behavior);
 
 		internal Task? Apply(TypedBindingBase binding, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
-			=> Apply(new TypedBindingAdapter(binding, targetObject, targetProperty, specificity), relativeSourceTarget);
+			=> Apply(new TypedBindingAdapter(binding, targetObject, targetProperty, specificity), relativeSourceTarget, relativeSourceTargetIsCandidate: targetObject is Behavior);
 
-		private Task? Apply<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget)
+		private Task? Apply<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget, bool relativeSourceTargetIsCandidate)
 			where TAdapter : struct, IBindingAdapter
 		{
 			switch (Mode)
@@ -113,7 +115,7 @@ namespace Microsoft.Maui.Controls
 
 				case RelativeBindingSourceMode.FindAncestor:
 				case RelativeBindingSourceMode.FindAncestorBindingContext:
-					ApplyAncestorTypeBinding(bindingAdapter, relativeSourceTarget);
+					ApplyAncestorTypeBinding(bindingAdapter, relativeSourceTarget, relativeSourceTargetIsCandidate);
 					return null;
 
 				default:
@@ -128,13 +130,20 @@ namespace Microsoft.Maui.Controls
 			bindingAdapter.Apply(templatedParent);
 		}
 
-		private void ApplyAncestorTypeBinding<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget)
+		private void ApplyAncestorTypeBinding<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget, bool relativeSourceTargetIsCandidate)
 			where TAdapter : struct, IBindingAdapter
 		{
 			var chain = new List<Element> { relativeSourceTarget };
 			var currentLevel = 0;
 			object? lastMatchingBctx = null;
 			var includeBindingContext = Mode == RelativeBindingSourceMode.FindAncestorBindingContext;
+			if (relativeSourceTargetIsCandidate && ElementFitsAncestorTypeAndLevel(relativeSourceTarget, ref currentLevel, ref lastMatchingBctx))
+			{
+				bindingAdapter.Apply(Mode == RelativeBindingSourceMode.FindAncestor ? relativeSourceTarget : relativeSourceTarget.BindingContext);
+				bindingAdapter.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource: true);
+				return;
+			}
+
 			for (var currentElement = relativeSourceTarget.RealParent; currentElement is not null and not Application; currentElement = currentElement.RealParent)
 			{
 				chain.Add(currentElement);

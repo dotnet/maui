@@ -16,13 +16,19 @@ namespace Microsoft.Maui.Platform
 	{
 		// When alpha < 1 and HasOverlappingRendering is true, Android renders into an
 		// offscreen buffer bounded by the view's own dimensions, clipping overflowing
-		// children. Return false only when semi-transparent so Android applies alpha
-		// per-child instead, avoiding the implicit clip.
-		// When fully opaque (Alpha >= 1), preserve the base class behavior so any
-		// future or subclass override is respected rather than hardcoding true.
-		public override bool HasOverlappingRendering => Alpha >= 1.0f && base.HasOverlappingRendering;
+		// children. For ordinary content views, avoid this implicit clip by allowing Android
+		// to apply alpha per draw. Borders already clip their content and need group opacity
+		// so overlapping fill and stroke don't blend separately.
+		public override bool HasOverlappingRendering =>
+			(CrossPlatformLayout is IBorderView || Alpha >= 1.0f) && base.HasOverlappingRendering;
 
 		IBorderStroke? _clip;
+		IShape? _clipShape;
+		int _clipShapeVersion;
+		double _clipStrokeThickness;
+		bool _hasManagedClip;
+		bool _hasTranslucentWrapper;
+		bool _hasHardwareLayer;
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -57,6 +63,7 @@ namespace Microsoft.Maui.Platform
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
+			PlatformFocusTracker.Observe(this);
 
 			// If we're inside a ScrollView, we don't need to set the global listener
 			// ScrollViews handle their own insets
@@ -187,10 +194,58 @@ namespace Microsoft.Maui.Platform
 			get => _clip;
 			set
 			{
+				var shape = value?.Shape;
+				var strokeThickness = value?.StrokeThickness ?? 0;
+				var versionedShape = shape as IVersionedShape;
+
+				// Avoid rebuilding the clip when a recycled view is bound to an unchanged border
+				if (value == _clip && shape == _clipShape && strokeThickness == _clipStrokeThickness &&
+					(value is null || (versionedShape is not null && versionedShape.Version == _clipShapeVersion)))
+				{
+					return;
+				}
+
 				_clip = value;
-				// NOTE: calls PostInvalidate()
-				SetHasClip(_clip is not null);
+				_clipShape = shape;
+				_clipShapeVersion = versionedShape?.Version ?? 0;
+				_clipStrokeThickness = strokeThickness;
+
+				float density = _context.GetDisplayDensity();
+				var kind = shape.GetNativeShape(density, out var cornerRadius, out var shapeStrokeThickness);
+
+				// NOTE: calls Invalidate()
+				SetClipShape(value is not null, (int)kind, (float)(strokeThickness * density), cornerRadius, shapeStrokeThickness, versionedShape is not null);
+
+				_hasManagedClip = shape is not null && kind == NativeShapeKind.None;
+				UpdateHardwareLayer();
 			}
+		}
+
+		/// <summary>
+		/// Gets or sets whether a hardware layer is used while the clip path is built in .NET,
+		/// so the path isn't rebuilt each time the view is invalidated.
+		/// </summary>
+		internal bool UseHardwareLayerForManagedClip { get; set; }
+
+		internal void SetTranslucentWrapper(bool value)
+		{
+			if (value == _hasTranslucentWrapper)
+				return;
+
+			_hasTranslucentWrapper = value;
+			UpdateHardwareLayer();
+		}
+
+		void UpdateHardwareLayer()
+		{
+			var useHardwareLayer = _hasTranslucentWrapper || (UseHardwareLayerForManagedClip && _hasManagedClip);
+			if (useHardwareLayer == _hasHardwareLayer)
+			{
+				return;
+			}
+
+			_hasHardwareLayer = useHardwareLayer;
+			SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
 		}
 
 		protected override Path? GetClipPath(int width, int height)

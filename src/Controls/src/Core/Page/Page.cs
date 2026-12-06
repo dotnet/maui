@@ -52,23 +52,23 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
 		public const string ActionSheetSignalName = "Microsoft.Maui.Controls.ShowActionSheet";
 
-		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty.Create(nameof(IgnoresContainerArea), typeof(bool), typeof(Page), BooleanBoxes.FalseBox);
+		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty<bool>.CreateCompatible(nameof(IgnoresContainerArea), typeof(Page), false);
 
 		/// <summary>Bindable property for <see cref="BackgroundImageSource"/>.</summary>
-		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty.Create(nameof(BackgroundImageSource), typeof(ImageSource), typeof(Page), default(ImageSource));
+		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(BackgroundImageSource), typeof(Page), default(ImageSource));
 
 		/// <summary>Bindable property for <see cref="IsBusy"/>.</summary>
 		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
-		public static readonly BindableProperty IsBusyProperty = BindableProperty.Create(nameof(IsBusy), typeof(bool), typeof(Page), BooleanBoxes.FalseBox, propertyChanged: (bo, o, n) => ((Page)bo).OnPageBusyChanged());
+		public static readonly BindableProperty IsBusyProperty = BindableProperty<bool>.CreateCompatible(nameof(IsBusy), typeof(Page), false, propertyChanged: (bo, o, n) => ((Page)bo).OnPageBusyChanged());
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
-		public static readonly BindableProperty TitleProperty = BindableProperty.Create(nameof(Title), typeof(string), typeof(Page), null);
+		public static readonly BindableProperty TitleProperty = BindableProperty<string>.CreateCompatible(nameof(Title), typeof(Page), null);
 
 		/// <summary>Bindable property for <see cref="IconImageSource"/>.</summary>
-		public static readonly BindableProperty IconImageSourceProperty = BindableProperty.Create(nameof(IconImageSource), typeof(ImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
+		public static readonly BindableProperty IconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IconImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<Page>> _platformConfigurationRegistry;
 
@@ -106,8 +106,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource BackgroundImageSource
 		{
-			get { return (ImageSource)GetValue(BackgroundImageSourceProperty); }
-			set { SetValue(BackgroundImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)BackgroundImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)BackgroundImageSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -116,8 +116,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For example, this icon might be shown in the flyout menu or a tab bar together with <see cref="Title"/>.</remarks>
 		public ImageSource IconImageSource
 		{
-			get { return (ImageSource)GetValue(IconImageSourceProperty); }
-			set { SetValue(IconImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)IconImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)IconImageSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -130,8 +130,8 @@ namespace Microsoft.Maui.Controls
 		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
 		public bool IsBusy
 		{
-			get { return (bool)GetValue(IsBusyProperty); }
-			set { SetValue(IsBusyProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsBusyProperty); }
+			set { SetValue((BindableProperty<bool>)IsBusyProperty, value); }
 		}
 
 		/// <summary>
@@ -139,8 +139,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Thickness Padding
 		{
-			get { return (Thickness)GetValue(PaddingElement.PaddingProperty); }
-			set { SetValue(PaddingElement.PaddingProperty, value); }
+			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
+			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
 		}
 
 
@@ -162,8 +162,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For example, this title might be shown in the flyout menu or a tab bar together with <see cref="IconImageSource"/>.</remarks>
 		public string Title
 		{
-			get { return (string)GetValue(TitleProperty); }
-			set { SetValue(TitleProperty, value); }
+			get { return GetValue((BindableProperty<string>)TitleProperty); }
+			set { SetValue((BindableProperty<string>)TitleProperty, value); }
 		}
 
 		/// <summary>
@@ -198,8 +198,8 @@ namespace Microsoft.Maui.Controls
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public bool IgnoresContainerArea
 		{
-			get { return (bool)GetValue(IgnoresContainerAreaProperty); }
-			set { SetValue(IgnoresContainerAreaProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IgnoresContainerAreaProperty); }
+			set { SetValue((BindableProperty<bool>)IgnoresContainerAreaProperty, value); }
 		}
 
 		/// <summary>
@@ -462,8 +462,58 @@ namespace Microsoft.Maui.Controls
 		/// <param name="initialValue">A pre-defined response that will be displayed, and which can be edited by the user.</param>
 		/// <returns>A <see cref="Task"/> that displays a prompt display and returns the string value as entered by the user.</returns>
 		public Task<string> DisplayPromptAsync(string title, string message, string accept = "OK", string cancel = "Cancel", string placeholder = null, int maxLength = -1, Keyboard keyboard = default(Keyboard), string initialValue = "")
+			=> DisplayPromptAsync(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue, initialSelection: null);
+
+		/// <summary>
+		/// Displays a prompt dialog to the application user with the intent to capture a single string value.
+		/// </summary>
+		/// <param name="title">The title of the prompt dialog.</param>
+		/// <param name="message">The body text of the prompt dialog.</param>
+		/// <param name="accept">Text to be displayed on the 'Accept' button.</param>
+		/// <param name="cancel">Text to be displayed on the 'Cancel' button.</param>
+		/// <param name="placeholder">The placeholder text to display in the prompt. Can be <see langword="null"/> when no placeholder is desired.</param>
+		/// <param name="maxLength">The maximum length of the user response.</param>
+		/// <param name="keyboard">The keyboard type to use for the user response.</param>
+		/// <param name="initialValue">A pre-defined response that will be displayed, and which can be edited by the user.</param>
+		/// <param name="initialSelection">The selection preset to apply once when the prompt is initially presented. <see cref="PromptTextSelection.None"/> places the caret at the end without selecting text.</param>
+		/// <returns>A <see cref="Task"/> that displays a prompt display and returns the string value as entered by the user.</returns>
+		/// <exception cref="ArgumentOutOfRangeException"><paramref name="initialSelection"/> is not a defined preset.</exception>
+		/// <remarks>All arguments are required to preserve overload resolution for existing calls with null or default arguments.</remarks>
+		/// <example>
+		/// <code>
+		/// await DisplayPromptAsync("Rename", "File name:", "OK", "Cancel", null, -1, null,
+		///     "Report.pdf", initialSelection: PromptTextSelection.All);
+		/// </code>
+		/// </example>
+		public Task<string> DisplayPromptAsync(string title, string message, string accept, string cancel, string placeholder, int maxLength, Keyboard keyboard, string initialValue, PromptTextSelectionPreset initialSelection)
+			=> DisplayPromptAsync(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue, PromptTextSelection.FromPreset(initialSelection));
+
+		/// <summary>Displays a prompt dialog with an optional one-time initial text selection.</summary>
+		/// <param name="title">The title of the prompt dialog.</param>
+		/// <param name="message">The body text of the prompt dialog.</param>
+		/// <param name="accept">Text to be displayed on the 'Accept' button.</param>
+		/// <param name="cancel">Text to be displayed on the 'Cancel' button.</param>
+		/// <param name="placeholder">The placeholder text, or null when no placeholder is desired.</param>
+		/// <param name="maxLength">The maximum length of the user response.</param>
+		/// <param name="keyboard">The keyboard type to use for the user response.</param>
+		/// <param name="initialValue">A pre-defined response that can be edited by the user.</param>
+		/// <param name="initialSelection">The initial range or caret position, or null to keep native selection behavior.</param>
+		/// <returns>A task returning the entered text, or null if the prompt is canceled.</returns>
+		/// <remarks>
+		/// Selection uses UTF-16 offsets clamped to the displayed text and is not reapplied on refocus.
+		/// All arguments are required to preserve overload resolution for existing calls with null or default arguments.
+		/// </remarks>
+		/// <example>
+		/// <code>
+		/// await DisplayPromptAsync("Rename", "File name:", "OK", "Cancel", null, -1, null,
+		///     "Report.pdf", initialSelection: new PromptTextSelection(0, 6));
+		/// await DisplayPromptAsync("Rename", "File name:", "OK", "Cancel", null, -1, null,
+		///     "Report.pdf", initialSelection: new PromptTextSelection(6, 0));
+		/// </code>
+		/// </example>
+		public Task<string> DisplayPromptAsync(string title, string message, string accept, string cancel, string placeholder, int maxLength, Keyboard keyboard, string initialValue, PromptTextSelection initialSelection)
 		{
-			var args = new PromptArguments(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue);
+			var args = new PromptArguments(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue, initialSelection);
 
 			var window = Window;
 			if (IsPlatformEnabled)
@@ -848,8 +898,9 @@ namespace Microsoft.Maui.Controls
 					return Background;
 				if (!ImageSource.IsNullOrEmpty(BackgroundImageSource))
 					return new ImageSourcePaint(BackgroundImageSource);
-				if (BackgroundColor.IsNotDefault())
-					return new SolidColorBrush(BackgroundColor);
+				var backgroundColor = BackgroundColor;
+				if (backgroundColor.IsNotDefault())
+					return new SolidPaint(backgroundColor);
 
 				return null;
 			}
@@ -935,7 +986,7 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 #endif
-				
+
 				if (!this.IsLoaded)
 				{
 					this.DisconnectHandlers();

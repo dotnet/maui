@@ -10,14 +10,16 @@ namespace Microsoft.Maui.Handlers
 	{
 		partial void ConnectingHandler(PlatformView? platformView)
 		{
-			platformView?.FocusChange += OnPlatformViewFocusChange;
+			if (platformView is not null)
+				PlatformFocusTracker.Register(platformView, this);
 		}
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
+			PlatformFocusTracker.Unregister(platformView, this);
+
 			if (platformView.IsAlive())
 			{
-				platformView.FocusChange -= OnPlatformViewFocusChange;
 				MauiContextMenu.Remove(platformView);
 
 				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
@@ -270,11 +272,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				ContextFlyoutManager.Attach(handler, platformView);
 			}
-		}
-
-		void OnPlatformViewFocusChange(object? sender, PlatformView.FocusChangeEventArgs e)
-		{
-			VirtualView?.IsFocused = e.HasFocus;
 		}
 
 		internal static void MapSafeAreaEdges(IViewHandler handler, IView view)
