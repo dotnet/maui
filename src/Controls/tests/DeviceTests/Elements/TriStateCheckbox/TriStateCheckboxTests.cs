@@ -718,6 +718,55 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
+
+		[Fact]
+		public Task RetintingAfterNativeResourcesReplacementRestoresBothDictionaries() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string fill = "CheckBoxCheckBackgroundFillIndeterminate";
+				const string pressedFill = "CheckBoxCheckBackgroundFillIndeterminatePressed";
+				var originalFill = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var replacementFill = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+				var native = new NativeCheckBox();
+				var originalResources = native.Resources;
+				originalResources[fill] = originalFill;
+				var replacementResources = new Microsoft.UI.Xaml.ResourceDictionary { [fill] = replacementFill };
+				var checkbox = new TriStateCheckbox { Color = Graphics.Colors.Blue, IsChecked = null };
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				TriStateCheckboxHandler handler;
+				try
+				{
+					handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+
+				try
+				{
+					Assert.Same(native.Foreground, originalResources[fill]);
+					Assert.True(originalResources.ContainsKey(pressedFill));
+
+					native.Resources = replacementResources;
+					checkbox.Color = Graphics.Colors.Yellow;
+
+					Assert.Same(originalFill, originalResources[fill]);
+					Assert.False(originalResources.ContainsKey(pressedFill));
+					Assert.Equal(Microsoft.UI.Colors.Yellow, Assert.IsType<NativeSolidColorBrush>(replacementResources[fill]).Color);
+					Assert.Same(replacementResources[fill], replacementResources[pressedFill]);
+
+					checkbox.Color = null;
+
+					Assert.Same(replacementFill, replacementResources[fill]);
+					Assert.False(replacementResources.ContainsKey(pressedFill));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
 #endif
 	}
 }
