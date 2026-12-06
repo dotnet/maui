@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				if (item is IMenuFlyoutSeparator)
 				{
-					AddSection();
+					AddSection(elements, section);
 					continue;
 				}
 
@@ -90,10 +90,10 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			AddSection();
+			AddSection(elements, section);
 			return elements.ToArray();
 
-			void AddSection()
+			static void AddSection(List<UIMenuElement> elements, List<UIMenuElement> section)
 			{
 				if (section.Count == 0)
 					return;
