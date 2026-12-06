@@ -154,6 +154,10 @@ namespace Microsoft.Maui
 		internal static bool IsAndroidContextFlyoutKeyTrackingEnabled =>
 			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAndroidContextFlyoutKeyTrackingEnabled)}", out bool isEnabled) || isEnabled;
 
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(UseLegacyContextFlyoutViewPackaging)}")]
+		internal static bool UseLegacyContextFlyoutViewPackaging =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(UseLegacyContextFlyoutViewPackaging)}", out bool isEnabled) && isEnabled;
+
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}")]
 		internal static bool IsCssEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}", out bool isEnabled)

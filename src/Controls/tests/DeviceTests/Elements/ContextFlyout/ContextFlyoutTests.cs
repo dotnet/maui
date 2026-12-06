@@ -52,8 +52,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID || IOS || MACCATALYST || WINDOWS
-		[Fact(DisplayName = "A compatibility renderer with a context flyout only packages its child views")]
-		public async Task CompatibilityRendererWithContextFlyoutIsCreated()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CompatibilityRendererPackagesContextFlyoutOnlyWithLegacySwitch(bool useLegacyPackaging)
 		{
 			SetupBuilder(handlers =>
 			{
@@ -68,16 +70,41 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var renderer = Assert.IsType<AutoPackageRenderer>(CreateHandler(view));
-				Assert.NotNull(child.Handler);
+				const string switchName = "Microsoft.Maui.RuntimeFeature.UseLegacyContextFlyoutViewPackaging";
+				var wasEnabled = RuntimeFeature.UseLegacyContextFlyoutViewPackaging;
+				if (useLegacyPackaging)
+					AppContext.SetSwitch(switchName, true);
+
+				try
+				{
+					var renderer = Assert.IsType<AutoPackageRenderer>(CreateHandler(view));
+					Assert.NotNull(child.Handler);
+					if (useLegacyPackaging)
+						Assert.NotNull(flyout.Handler);
+					var expectedChildCount = useLegacyPackaging ? 2 : 1;
 #if ANDROID
-				Assert.Equal(1, renderer.ChildCount);
-				Assert.Same(child.Handler.PlatformView, renderer.GetChildAt(0));
+					Assert.Equal(expectedChildCount, renderer.ChildCount);
+					Assert.Same(child.Handler.PlatformView, renderer.GetChildAt(0));
+					if (useLegacyPackaging)
+						Assert.Same(flyout.Handler.PlatformView, renderer.GetChildAt(1));
 #elif WINDOWS
-				Assert.Same(child.Handler.PlatformView, Assert.Single(renderer.CachedChildren));
+					Assert.Equal(expectedChildCount, renderer.CachedChildren.Count);
+					Assert.Same(child.Handler.PlatformView, renderer.CachedChildren[0]);
+					if (useLegacyPackaging)
+						Assert.Same(flyout.Handler.PlatformView, renderer.CachedChildren[1]);
 #else
-				Assert.Same(child.Handler.PlatformView, Assert.Single(renderer.Subviews));
+					var children = renderer.Subviews;
+					Assert.Equal(expectedChildCount, children.Length);
+					Assert.Same(child.Handler.PlatformView, children[0]);
+					if (useLegacyPackaging)
+						Assert.Same(flyout.Handler.PlatformView, children[1]);
 #endif
+				}
+				finally
+				{
+					if (useLegacyPackaging)
+						AppContext.SetSwitch(switchName, wasEnabled);
+				}
 			});
 		}
 
