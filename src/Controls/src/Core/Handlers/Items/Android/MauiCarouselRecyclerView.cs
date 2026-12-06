@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _oldPosition;
 		int _gotoPosition = -1;
 		int _scrollToCounter = 0;
+		int _applicationScrollCounter;
+		int _positionRequest;
+		(int Position, int ScrollCounter, int ItemCounter)? _pendingPosition;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
@@ -192,6 +195,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Reset lifecycle state so the next element setup starts cleanly.
 			_initialized = false;
 			_lastLoopValue = null;
+			_pendingPosition = null;
 
 			ClearLayoutListener();
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
@@ -212,6 +216,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void UpdateAdapter()
 		{
+			_pendingPosition = null;
+			UpdateAdapter(preservePosition: false);
+		}
+
+		void UpdateAdapter(bool preservePosition)
+		{
 			// By default the CollectionViewAdapter creates the items at whatever size the template calls for
 			// But for the Carousel, we want it to create the items to fit the width/height of the viewport
 			// So we give it an alternate delegate for creating the views
@@ -219,7 +229,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var oldItemViewAdapter = ItemsViewAdapter;
 
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
-			if (oldItemViewAdapter != null && _initialized)
+			if (!preservePosition && oldItemViewAdapter != null && _initialized)
 			{
 				ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, 0);
 				SetCurrentItemFromRenderer(null);
@@ -229,7 +239,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			base.UpdateAdapter();
 
-			UpdateInitialPosition();
+			if (!preservePosition)
+				UpdateInitialPosition();
 
 			SubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
 		}
@@ -270,6 +281,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_scrollToCounter++;
+			if (args is not ItemsUpdateScrollRequest)
+				_applicationScrollCounter++;
 
 			// Special case here
 			// We could have a race condition where we are scrolling our collection to center the first item
@@ -383,12 +396,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (Carousel.Loop)
 				{
-					UpdateAdapter();
+					// A rebuild snapshots the live source, discarding the old adapter's queued changes
+					// and follow-ups. Preserve an explicit selection that is valid in that new snapshot.
+					var preservePosition = HasPendingPosition() &&
+						observableItemsSource is ObservableItemsSource { OriginalCollection: { } items } &&
+						HasItemAt(items, _pendingPosition.Value.Position);
+					if (preservePosition)
+						UpdateAdapter(preservePosition: true);
+					else
+						UpdateAdapter();
+
 					// Sync the loop manager's source so GetGoToIndex uses the correct item count
 					// after the adapter is rebuilt. Without this, _itemsSource stays stale and
 					// GetNearestAdapterPosition produces wrong results
 					_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
-					ScrollToPosition(carouselPosition);
+					if (preservePosition)
+						ReplayPendingPosition(rebuiltAdapter: true);
+					else
+						ScrollToPosition(carouselPosition);
 				}
 			}
 			//If we are adding a new item make sure to maintain the CurrentItemPosition
@@ -680,27 +705,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// than one item (e.g. from a custom INotifyCollectionChanged source).
 				var replaceCount = e.OldItems?.Count ?? 1;
 
-				// Some custom INotifyCollectionChanged sources raise an indexless Replace
-				// (OldStartingIndex == -1). Since Replace preserves position for an equal-count
-				// swap, the replaced item's current index can be recovered from the items source
-				// itself. This only resolves a single-item indexless Replace (the common case);
-				// a multi-item indexless Replace falls back to a full adapter refresh below.
+				// An indexless Replace here means the items source already refreshed the
+				// adapter because it could not identify a unique range.
 				var startIndex = e.OldStartingIndex;
-				if (startIndex < 0)
-				{
-					if (replaceCount == 1 && e.NewItems?.Count > 0)
-					{
-						startIndex = observableItemsSource.GetPosition(e.NewItems[0]);
-					}
-
-					if (startIndex < 0)
-					{
-						GetAdapter()?.NotifyDataSetChanged();
-						replaceCount = 0;
-					}
-				}
-
-				for (int i = 0; i < replaceCount; i++)
+				for (int i = 0; startIndex >= 0 && i < replaceCount; i++)
 				{
 					RebindVisibleLoopItem(startIndex + i, count);
 				}
@@ -976,7 +984,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (position == _gotoPosition)
 				_gotoPosition = -1;
 
-			if (_gotoPosition == -1 && carouselPosition != position)
+			if (_gotoPosition == -1 && carouselPosition != position && !HasPendingPosition())
 				Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
 		}
 
@@ -1044,8 +1052,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
 			}
 
-			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
+			var adapter = ItemsViewAdapter;
+			var itemCount = adapter?.ItemsSource.Count ?? 0;
 			var carouselPosition = Carousel.Position;
+			_pendingPosition = null;
+			var request = ++_positionRequest;
+
+			if (_initialized && carouselPosition >= 0 &&
+				adapter?.CollectionChangedDispatcher is { HasPendingChanges: true } dispatcher &&
+				(carouselPosition >= itemCount || dispatcher.HasPendingMainThreadChanges) &&
+				adapter.ItemsSource is ObservableItemsSource { OriginalCollection: { } items })
+			{
+				if (HasItemAt(items, carouselPosition))
+				{
+					if (dispatcher.TryDispatchAfterPendingChanges(() =>
+					{
+						if (ItemsViewAdapter == adapter && request == _positionRequest)
+							ReplayPendingPosition(rebuiltAdapter: false);
+					}))
+					{
+						_pendingPosition = (carouselPosition, _applicationScrollCounter, _currentItemUpdateCounter);
+						return;
+					}
+				}
+				else if (carouselPosition < itemCount)
+				{
+					throw new IndexOutOfRangeException($"Can't set CarouselView to position {carouselPosition}. The pending ItemsSource does not have an item at that position.");
+				}
+			}
 
 			if (itemCount == 0)
 			{
@@ -1057,6 +1091,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (carouselPosition >= itemCount || carouselPosition < 0)
 				throw new IndexOutOfRangeException($"Can't set CarouselView to position {carouselPosition}. ItemsSource has {itemCount} items.");
 
+			ApplyPosition(carouselPosition);
+		}
+
+		bool HasPendingPosition() => _pendingPosition is { } pending &&
+			Carousel?.Position == pending.Position && _applicationScrollCounter == pending.ScrollCounter &&
+			_currentItemUpdateCounter == pending.ItemCounter;
+
+		void ReplayPendingPosition(bool rebuiltAdapter)
+		{
+			var hasPendingPosition = HasPendingPosition();
+			var position = _pendingPosition.GetValueOrDefault().Position;
+			_pendingPosition = null;
+			if (!hasPendingPosition || position >= ItemsViewAdapter.ItemsSource.Count)
+				return;
+
+			// Older collection callbacks must not overwrite this explicit selection.
+			_scrollToCounter++;
+			_noNeedForScroll = false;
+			_gotoPosition = -1;
+			if (rebuiltAdapter)
+			{
+				// There need not be a realized center cell yet for the new looping adapter.
+				UpdateLoopCentering(ItemsViewAdapter.ItemsSource.Count);
+				SetCurrentItem(position);
+			}
+			else
+			{
+				ApplyPosition(position);
+			}
+		}
+
+		void ApplyPosition(int carouselPosition)
+		{
 			if (carouselPosition == _gotoPosition)
 				_gotoPosition = -1;
 

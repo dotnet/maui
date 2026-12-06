@@ -6,16 +6,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	internal class AdapterNotifier : ICollectionChangedNotifier
 	{
 		readonly RecyclerView.Adapter _adapter;
+		readonly ItemsViewCollectionChangedDispatcher _dispatcher;
 
-		public AdapterNotifier(RecyclerView.Adapter adapter)
+		public AdapterNotifier(RecyclerView.Adapter adapter, ItemsViewCollectionChangedDispatcher dispatcher = null)
 		{
 			_adapter = adapter;
+			_dispatcher = dispatcher;
 		}
 
-		public void NotifyDataSetChanged()
+		public void NotifyDataSetChanged(bool itemsInserted = false)
 		{
 			if (IsValidAdapter())
+			{
 				_adapter.NotifyDataSetChanged();
+				if (itemsInserted)
+					_dispatcher?.ItemsInsertedWithReset?.Invoke();
+			}
 		}
 
 		public void NotifyItemChanged(IItemsViewSource source, int startIndex)
@@ -40,10 +46,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		public void NotifyItemRangeChanged(IItemsViewSource source, int start, int end)
+		public void NotifyItemRangeChanged(IItemsViewSource source, int start, int count)
 		{
 			if (IsValidAdapter())
-				_adapter.NotifyItemRangeChanged(start, end);
+				_adapter.NotifyItemRangeChanged(start, count);
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count)

@@ -8,8 +8,8 @@ using Android.Views;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
-using Microsoft.Maui.Platform;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 using AViewCompat = AndroidX.Core.View.ViewCompat;
 
@@ -58,10 +58,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// scroll the app requested, which an edge it starts to follow supersedes, and lets a fling of the user's settle.
 		bool _animatingRequestedScroll;
 
-		// Counts the scrolls the app requests: ScrollTo an item, ScrollToStart, ScrollToEnd, and an edge AnchorMode has the view
-		// start to follow. Stopping a scroll raises a pending RemainingItemsThresholdReached as the view goes idle: a scroll
-		// requested from it is newer than the one that stopped the view.
-		int _scrollRequests;
+		// A reentrant scroll, including an automatic adjustment, can interrupt a jump while it stops the previous scroll.
+		long _scrollGeneration;
+		// Deferred requests compete with newer application scrolls, not with collection adjustments.
+		long _nextScrollRequest;
+		long _lastAcceptedScrollRequest;
 
 		CollectionViewAccessibilityMetadata _accessibilityMetadata;
 
@@ -358,6 +359,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchorObserver.Stop(oldItemViewAdapter);
 
 			ItemsViewAdapter = CreateAdapter();
+			if (ItemsViewAdapter is { } adapter)
+			{
+				var dispatcher = adapter.CollectionChangedDispatcher;
+				dispatcher.Attach(this);
+				dispatcher.ItemsInsertedWithReset = () =>
+				{
+					// The native reset already handled the other scroll modes.
+					if (ItemsViewAdapter == adapter && _itemsUpdateScrollObserver.Observing &&
+						ItemsView?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
+						AdjustScrollForItemUpdate(itemsInserted: true);
+				};
+			}
 			_accessibilityMetadata?.ObserveAdapter(ItemsViewAdapter);
 
 			if (_scrollAnchor is not null && ItemsViewAdapter is not null)
@@ -557,10 +570,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public virtual void ScrollTo(ScrollToRequestEventArgs args)
 		{
+			var automatic = args is ItemsUpdateScrollRequest;
+			ScrollTo(args, automatic ? 0 : ++_nextScrollRequest, retryIfPending: !automatic);
+		}
+
+		void ScrollTo(ScrollToRequestEventArgs args, long requestId, bool retryIfPending)
+		{
 			if (ItemsView == null)
 				return;
 
 			var position = DetermineTargetPosition(args);
+			var adapter = ItemsViewAdapter;
+			var isItem = position >= 0 && position < adapter.ItemCount &&
+				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
+
+			if (retryIfPending && ItemsView is CollectionView && CanRetryScroll(args, position, isItem, adapter) &&
+				adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+			{
+				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
+				if (ItemsViewAdapter == adapter && requestId > _lastAcceptedScrollRequest)
+					ScrollTo(args, requestId, retryIfPending: false);
+			}))
+			{
+				return;
+			}
 
 			if (position < 0)
 			{
@@ -573,18 +606,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// earlier that hasn't been laid out yet, which iOS doesn't do: RecyclerView ignores a position past the last one once
 			// it lays out, and scrolls to the header or footer. Animated, RecyclerView scrolls to the position, or to the last
 			// item for one past it (ItemsUpdatingScrollMode.KeepLastItemInView relies on that), which the anchor judges as a fling.
-			var itemsSource = ItemsViewAdapter.ItemsSource;
-			var isItem = position < ItemsViewAdapter.ItemCount && !itemsSource.IsHeader(position) && !itemsSource.IsFooter(position);
 			if (!isItem && !args.IsAnimated)
 			{
 				return;
 			}
 
 			// A scroll the app requests is judged by where it lands: the anchor doesn't scroll it back to the end.
-			var request = _scrollRequests;
+			var generation = _scrollGeneration;
 			if (isItem)
 			{
-				request = ++_scrollRequests;
+				if (requestId != 0)
+				{
+					if (requestId < _lastAcceptedScrollRequest)
+						return;
+
+					_lastAcceptedScrollRequest = requestId;
+				}
+
+				generation = ++_scrollGeneration;
 				_scrollAnchor?.ScrollRequested(args.IsAnimated);
 			}
 
@@ -614,13 +653,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// before RecyclerView sets the position it jumps to: a scroll the app requests from there is newer, and wins. So
 				// the view stops first, as for ScrollToStart and ScrollToEnd (see StartScrollToEdge).
 				StopScroll();
-				if (request != _scrollRequests)
+				if (generation != _scrollGeneration)
 				{
 					return;
 				}
 
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
+		}
+
+		bool CanRetryScroll(ScrollToRequestEventArgs args, int position, bool isItem, TAdapter adapter)
+		{
+			if (!adapter.CollectionChangedDispatcher.HasPendingChanges)
+				return false;
+
+			// A valid index jump in a background observer precedes later insertion adjustments,
+			// even when the observer queued a replacement that doesn't change item indices.
+			if (isItem)
+				return args.Mode == ScrollToMode.Position && !args.IsAnimated
+					? adapter.CollectionChangedDispatcher.HasPendingMainThreadChangesBeforeIndexScroll
+					: adapter.CollectionChangedDispatcher.HasPendingMainThreadChanges;
+
+			if (args.Mode == ScrollToMode.Element)
+				return position < 0;
+
+			// Preserve the native animated fallback when the requested index is out of range.
+			return args.Index >= 0 && (position < 0 || !args.IsAnimated ||
+				(adapter.ItemsSource is UngroupedItemsSource && ItemsView.ItemsSource is { } items && HasItemAt(items, args.Index)));
 		}
 
 		// The animated scroll to an item that a ScrollTo starts once the view is laid out.
@@ -647,6 +706,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Fall back to plain old vertical list
 			// TODO hartez 2018/08/30 19:34:36 Log a warning when we have to fall back because of an unknown layout	
 			return new LinearLayoutManager(Context);
+		}
+
+		internal static bool HasItemAt(System.Collections.IEnumerable items, int position)
+		{
+			if (items is System.Collections.ICollection collection)
+				return position < collection.Count;
+
+			foreach (var item in items)
+			{
+				if (position-- == 0)
+					return true;
+			}
+
+			return false;
 		}
 
 		protected virtual int DetermineTargetPosition(ScrollToRequestEventArgs args)
@@ -946,7 +1019,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// It scrolls to the edge it selects: it's newer than any scroll requested before.
 				if (scrollsToEdge)
 				{
-					_scrollRequests++;
+					AcceptEdgeScroll();
 				}
 
 				var scrollAnchor = new RecyclerViewScrollAnchor(this, itemsView, mode);
@@ -962,7 +1035,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (scrollsToEdge)
 				{
-					_scrollRequests++;
+					AcceptEdgeScroll();
 				}
 
 				_scrollAnchor.UpdateMode(mode);
@@ -980,37 +1053,64 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// change that comes with them as the layout's.
 		void ScrollAnchorItemsChanged() => _scrollAnchor?.ItemsChanged();
 
-		bool IScrollAnchorRecyclerView.ScrollToStart(bool animate)
+		bool IScrollAnchorRecyclerView.ScrollToStart(bool animate) => RequestEdgeScroll(end: false, animate);
+
+		bool RequestEdgeScroll(bool end, bool animate)
 		{
 			if (GetLayoutManager() is null)
 			{
 				return false;
 			}
 
+			var requestId = ++_nextScrollRequest;
+			var adapter = ItemsViewAdapter;
+			if (adapter?.CollectionChangedDispatcher.HasPendingMainThreadChanges == true &&
+				adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+				{
+					if (ItemsViewAdapter == adapter)
+						ScrollToEdge(end, animate, requestId);
+				}))
+			{
+				return true;
+			}
+
+			return ScrollToEdge(end, animate, requestId);
+		}
+
+		bool ScrollToEdge(bool end, bool animate, long requestId)
+		{
+
 			// A scroll the app requested as this one stopped the view is newer, and wins.
-			if (!StartScrollToEdge(animate) || GetLayoutManager() is not { } layoutManager)
+			if (requestId <= _lastAcceptedScrollRequest ||
+				!StartScrollToEdge(animate, requestId) || GetLayoutManager() is not { } layoutManager)
 			{
 				return true;
 			}
 
 			if (!layoutManager.CanScrollVertically())
 			{
-				ScrollToEdgeItem(end: false, animate);
+				ScrollToEdgeItem(end, animate);
 				return true;
 			}
 
-			if (_scrollAnchor is not null && _scrollAnchor.CanFollow(ScrollAnchorMode.Start))
+			if (_scrollAnchor is not null && _scrollAnchor.CanFollow(end ? ScrollAnchorMode.End : ScrollAnchorMode.Start))
 			{
-				_scrollAnchor.ScrollToStart(animate);
+				if (end)
+					_scrollAnchor.ScrollToEnd(animate);
+				else
+					_scrollAnchor.ScrollToStart(animate);
 			}
 			else if (layoutManager.ItemCount > 0)
 			{
-				// An anchor that follows the end judges where it lands, as for ScrollTo. The header is the adapter's first
-				// position: its start lined up with the start of the viewport starts the content.
+				// An anchor following the opposite edge judges where the scroll lands, as for ScrollTo.
 				_scrollAnchor?.ScrollRequested(animate);
 				if (animate)
 				{
-					AnimateScrollToEdgeOnceLaidOut(end: false);
+					AnimateScrollToEdgeOnceLaidOut(end);
+				}
+				else if (end)
+				{
+					ScrollHelper.JumpScrollToEnd();
 				}
 				else
 				{
@@ -1021,46 +1121,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		bool IScrollAnchorRecyclerView.ScrollToEnd(bool animate)
-		{
-			if (GetLayoutManager() is null)
-			{
-				return false;
-			}
-
-			// A scroll the app requested as this one stopped the view is newer, and wins.
-			if (!StartScrollToEdge(animate) || GetLayoutManager() is not { } layoutManager)
-			{
-				return true;
-			}
-
-			if (!layoutManager.CanScrollVertically())
-			{
-				ScrollToEdgeItem(end: true, animate);
-				return true;
-			}
-
-			if (_scrollAnchor is not null && _scrollAnchor.CanFollow(ScrollAnchorMode.End))
-			{
-				_scrollAnchor.ScrollToEnd(animate);
-			}
-			else if (layoutManager.ItemCount > 0)
-			{
-				// An anchor that follows the start judges where it lands, as for ScrollTo. The footer is the adapter's last
-				// position: its end lined up with the end of the viewport ends the content.
-				_scrollAnchor?.ScrollRequested(animate);
-				if (animate)
-				{
-					AnimateScrollToEdgeOnceLaidOut(end: true);
-				}
-				else
-				{
-					ScrollHelper.JumpScrollToEnd();
-				}
-			}
-
-			return true;
-		}
+		bool IScrollAnchorRecyclerView.ScrollToEnd(bool animate) => RequestEdgeScroll(end: true, animate);
 
 		// An animated ScrollToStart or ScrollToEnd starts once the view is laid out (see ScrollHelper.AnimateScrollOnceLaidOut):
 		// a jump an earlier request left for that layout lands first, and nothing follows an end that a row the app grew with
@@ -1102,9 +1163,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// requested a scroll as it stopped the view, which is newer still: a jump stops a scroll under way, and that raises a
 		// pending RemainingItemsThresholdReached as the view goes idle, before RecyclerView sets the position it jumps to. So
 		// the view stops first, and the jump checks for a newer request before it sets its position.
-		bool StartScrollToEdge(bool animate)
+		bool StartScrollToEdge(bool animate, long requestId)
 		{
-			var request = ++_scrollRequests;
+			_lastAcceptedScrollRequest = requestId;
+			var generation = ++_scrollGeneration;
 
 			// A scroll the app requests, as for ScrollTo: a fling's snap target would snap the view back away from the edge.
 			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
@@ -1115,7 +1177,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!animate)
 			{
 				StopScroll();
-				if (request != _scrollRequests)
+				if (generation != _scrollGeneration)
 				{
 					return false;
 				}
@@ -1123,6 +1185,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_animatingRequestedScroll |= animate;
 			return true;
+		}
+
+		long AcceptEdgeScroll()
+		{
+			_lastAcceptedScrollRequest = ++_nextScrollRequest;
+			return ++_scrollGeneration;
 		}
 
 		// Where the view doesn't scroll to an edge of its content, as in a horizontal layout, the first or last item is as close as
@@ -1459,11 +1527,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_descendantDisallowedIntercept = false;
 				_gestureOwner = GestureOwner.Undecided;
 
-				if (_downEvent is not null)
-				{
-					_downEvent.Recycle();
-					_downEvent = null;
-				}
+				_downEvent?.Recycle();
+				_downEvent = null;
 			}
 
 			int ScaledTouchSlop => _scaledTouchSlop ??= ViewConfiguration.Get(_owner.Context).ScaledTouchSlop;
@@ -1597,7 +1662,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (itemCount > 0)
 				{
 					// A negative group index selects the flat data-index path without an item lookup.
-					ScrollTo(new ScrollToRequestEventArgs(itemCount - 1, -1,
+					ScrollTo(new ItemsUpdateScrollRequest(itemCount - 1,
 						Microsoft.Maui.Controls.ScrollToPosition.MakeVisible, true));
 				}
 			}
@@ -1610,10 +1675,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (GetLayoutManager().ItemCount > 0)
 				{
-					ScrollTo(new ScrollToRequestEventArgs(0, -1,
+					ScrollTo(new ItemsUpdateScrollRequest(0,
 						Microsoft.Maui.Controls.ScrollToPosition.Start, false));
 				}
 			}
+		}
+
+		internal sealed class ItemsUpdateScrollRequest(int index, ScrollToPosition position, bool animate)
+			: ScrollToRequestEventArgs(index, -1, position, animate)
+		{
 		}
 
 		GridLayoutManager CreateGridLayout(GridItemsLayout gridItemsLayout)
