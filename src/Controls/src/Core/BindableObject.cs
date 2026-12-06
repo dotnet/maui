@@ -1370,8 +1370,9 @@ namespace Microsoft.Maui.Controls
 			int[] _ids;
 			BindablePropertyContext[] _contexts;
 			// Position + 1 of each id at slot (id & mask) or the next free one; 0 is empty. Twice the capacity, a power
-			// of two. Ids are assigned sequentially, so their low bits spread well.
-			ushort[] _index;
+			// of two. Ids are assigned sequentially, so their low bits spread well. Keep the compact representation
+			// until a position no longer fits, then promote to int positions so every previous context remains indexed.
+			Array _index;
 			int _count;
 
 			public readonly ReadOnlySpan<BindablePropertyContext> Contexts
@@ -1403,13 +1404,29 @@ namespace Microsoft.Maui.Controls
 				if (index is null)
 					return new ReadOnlySpan<int>(_ids, 0, _count).IndexOf(id);
 
+				if (index is not ushort[] compactIndex)
+					return IndexOf(id, (int[])index);
+
 				var ids = _ids;
+				int mask = compactIndex.Length - 1;
+				int slot = id & mask;
+				while (true)
+				{
+					int position = compactIndex[slot] - 1;
+					if (position < 0 || ids[position] == id)
+						return position;
+					slot = (slot + 1) & mask;
+				}
+			}
+
+			readonly int IndexOf(int id, int[] index)
+			{
 				int mask = index.Length - 1;
 				int slot = id & mask;
 				while (true)
 				{
 					int position = index[slot] - 1;
-					if (position < 0 || ids[position] == id)
+					if (position < 0 || _ids[position] == id)
 						return position;
 					slot = (slot + 1) & mask;
 				}
@@ -1435,10 +1452,20 @@ namespace Microsoft.Maui.Controls
 				ids[count] = id;
 				_count = count + 1;
 
-				if (_index is not null)
-					AddToIndex(_index, id, count);
-				else if (_count > IndexThreshold)
-					BuildIndex();
+				if (_index is null)
+				{
+					if (_count > IndexThreshold)
+						BuildIndex();
+				}
+				else if (_index is ushort[] index)
+				{
+					if (count < ushort.MaxValue)
+						AddToIndex(index, id, count);
+					else
+						BuildIndex();
+				}
+				else
+					AddToIndex((int[])_index, id, count);
 			}
 
 			[MethodImpl(MethodImplOptions.NoInlining)]
@@ -1462,11 +1489,20 @@ namespace Microsoft.Maui.Controls
 
 			void BuildIndex()
 			{
-				// Positions are stored in a ushort; no object comes close to that many properties.
-				var index = new ushort[_ids.Length * 2];
-				for (int position = 0; position < _count; position++)
-					AddToIndex(index, _ids[position], position);
-				_index = index;
+				if (_count <= ushort.MaxValue)
+				{
+					var index = new ushort[_ids.Length * 2];
+					for (int position = 0; position < _count; position++)
+						AddToIndex(index, _ids[position], position);
+					_index = index;
+				}
+				else
+				{
+					var index = new int[_ids.Length * 2];
+					for (int position = 0; position < _count; position++)
+						AddToIndex(index, _ids[position], position);
+					_index = index;
+				}
 			}
 
 			static void AddToIndex(ushort[] index, int id, int position)
@@ -1476,6 +1512,15 @@ namespace Microsoft.Maui.Controls
 				while (index[slot] != 0)
 					slot = (slot + 1) & mask;
 				index[slot] = checked((ushort)(position + 1));
+			}
+
+			static void AddToIndex(int[] index, int id, int position)
+			{
+				int mask = index.Length - 1;
+				int slot = id & mask;
+				while (index[slot] != 0)
+					slot = (slot + 1) & mask;
+				index[slot] = position + 1;
 			}
 		}
 

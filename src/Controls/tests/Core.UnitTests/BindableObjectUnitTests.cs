@@ -1844,6 +1844,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(ManyProperties, stored);
 		}
+
+		[Fact]
+		public void MoreThanUShortMaxValuePropertyContextsRemainReachable()
+		{
+			var bindable = new MockBindable36744();
+			var properties = CreateManyProperties(ushort.MaxValue + 2);
+
+			for (int i = 0; i < properties.Length; i++)
+				bindable.SetValue(properties[i], i);
+
+			for (int i = 0; i < properties.Length; i++)
+				Assert.Equal(i, bindable.GetValue(properties[i]));
+
+			bindable.SetValue(properties[ushort.MaxValue], -2);
+			Assert.Equal(-2, bindable.GetValue(properties[ushort.MaxValue]));
+		}
 	}
 
 	internal class MockBindable36744 : BindableObject
