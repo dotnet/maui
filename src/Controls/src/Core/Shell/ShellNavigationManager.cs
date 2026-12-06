@@ -214,12 +214,23 @@ namespace Microsoft.Maui.Controls
 			Page firstGlobalRoutePage = null;
 			if (deferGlobalRouteUntilMoreTabIsSelected &&
 				!isRelativePopping &&
-				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
-				nextActiveSection.Stack.Count == 1 && nextActiveSection.Navigation.ModalStack.Count == 0)
+				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt)
 			{
-				// A route starting with a modal on a root-only tab never needs the native More stack.
-				firstGlobalRoutePage = nextActiveSection.CreateFirstGlobalRoutePage(navigationRequest, parameters, _shell.FindMauiContext()?.Services);
-				deferGlobalRouteUntilMoreTabIsSelected = !ShellSection.IsModal(firstGlobalRoutePage);
+				var modalStack = nextActiveSection.Navigation.ModalStack;
+				var stack = modalStack.Count == 0
+					? nextActiveSection.Stack
+					: BuildFlattenedNavigationStack(nextActiveSection.Stack, modalStack);
+				// Reusing the entire stack needs no native push. Apply queries before notifying selection.
+				if (StackMatchesGlobalRoutes(stack, navigationRequest.Request.GlobalRoutes))
+				{
+					deferGlobalRouteUntilMoreTabIsSelected = false;
+				}
+				else if (stack.Count == 1)
+				{
+					// A route starting with a modal on a root-only tab never needs the native More stack.
+					firstGlobalRoutePage = nextActiveSection.CreateFirstGlobalRoutePage(navigationRequest, parameters, _shell.FindMauiContext()?.Services);
+					deferGlobalRouteUntilMoreTabIsSelected = !ShellSection.IsModal(firstGlobalRoutePage);
+				}
 			}
 
 			// Prebuild replacement stacks before switching sections except when iOS must first select a tab from More.
@@ -370,6 +381,18 @@ namespace Microsoft.Maui.Controls
 			}
 #endif
 			return false;
+		}
+
+		static bool StackMatchesGlobalRoutes(IReadOnlyList<Page> stack, List<string> globalRoutes)
+		{
+			if (stack.Count != globalRoutes.Count + 1)
+				return false;
+
+			for (int i = 0; i < globalRoutes.Count; i++)
+				if (Routing.GetRoute(stack[i + 1]) != globalRoutes[i])
+					return false;
+
+			return true;
 		}
 
 		ActionDisposable _waitingForWindow;

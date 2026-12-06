@@ -1140,6 +1140,12 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(detail, moreTab.Stack[1]);
 
 					var observedIds = new List<string>();
+					var selectionIds = new List<string>();
+					PropertyChangedEventHandler onSelectionChanged = (_, args) =>
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selectionIds.Add(detail.Id);
+					};
 					EventHandler onDetailAppearing = (_, _) =>
 					{
 						observedIds.Add(detail.Id);
@@ -1148,6 +1154,7 @@ namespace Microsoft.Maui.DeviceTests
 					};
 
 					detail.Appearing += onDetailAppearing;
+					tabs.PropertyChanged += onSelectionChanged;
 					try
 					{
 						var destination = extendStack ? $"{detailPath}/{subRoute}" : $"{detailPath}?id=new";
@@ -1169,11 +1176,13 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.Same(detail, shell.CurrentPage);
 							await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
 							Assert.Equal(new[] { "new" }, observedIds);
+							Assert.Equal(new[] { "new" }, selectionIds);
 						}
 					}
 					finally
 					{
 						detail.Appearing -= onDetailAppearing;
+						tabs.PropertyChanged -= onSelectionChanged;
 					}
 				}
 			}
