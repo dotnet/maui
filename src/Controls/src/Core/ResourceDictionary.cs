@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		//Used by the XamlC compiled converter
+		// Used by generated XAML code.
 		/// <summary>For internal use by the MAUI platform.</summary>
 		/// <typeparam name="T">The type of resource dictionary to create.</typeparam>
 		/// <param name="value">The source URI.</param>
@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls
 		[ThreadStatic]
 		static List<ResourceDictionary> s_mergeTargets;
 
-		//Used by XamlC and SourceGen generated code
+		// Used by generated XAML code.
 		/// <summary>For internal use by the MAUI platform.</summary>
 		/// <typeparam name="T">The type of resource dictionary to create.</typeparam>
 		/// <param name="mergeTarget">The resource dictionary the new instance will be merged into.</param>
@@ -524,6 +524,93 @@ namespace Microsoft.Maui.Controls
 				keys.Add(key);
 		}
 
+		// Matches the keys added by AddMergedResourceKeysTo.
+		internal bool ContainsMergedResourceKey(string key)
+		{
+			if (_innerDictionary.ContainsKey(key))
+				return true;
+
+			if (_mergedInstance?.ContainsMergedResourceKey(key) == true)
+				return true;
+
+			if (_mergedDictionaries != null)
+			{
+				for (int i = 0; i < _mergedDictionaries.Count; i++)
+				{
+					if (_mergedDictionaries[i].ContainsMergedResourceKey(key))
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		// Visits keys in AddMergedResourceKeysTo order, ranking each of keys[0..count) at its first visit.
+		// Returns true once every key has a rank.
+		internal bool RankMergedResourceKeys(string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			if (_mergedDictionaries != null)
+			{
+				for (int i = _mergedDictionaries.Count - 1; i >= 0; i--)
+				{
+					if (_mergedDictionaries[i].RankMergedResourceKeys(keys, ranks, count, ref rank, ref unranked))
+						return true;
+				}
+			}
+
+			if (_mergedInstance?.RankMergedResourceKeys(keys, ranks, count, ref rank, ref unranked) == true)
+				return true;
+
+			return RankOwnKeys(keys, ranks, count, ref rank, ref unranked);
+		}
+
+		// Visits keys in AddKeysTo order.
+		internal bool RankOwnKeys(string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+			=> RankKeys(_innerDictionary.Keys, keys, ranks, count, ref rank, ref unranked);
+
+		internal static bool RankKeys(IEnumerable<string> visitedKeys, string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			foreach (var visited in visitedKeys)
+			{
+				if (RankKey(visited, keys, ranks, count, ref rank, ref unranked))
+					return true;
+			}
+
+			return false;
+		}
+
+		static bool RankKeys(Dictionary<string, object>.KeyCollection visitedKeys, string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			foreach (var visited in visitedKeys)
+			{
+				if (RankKey(visited, keys, ranks, count, ref rank, ref unranked))
+					return true;
+			}
+
+			return false;
+		}
+
+		internal static bool RankKey(string visited, string[] keys, int[] ranks, int count, ref int rank, ref int unranked)
+		{
+			bool done = false;
+			for (int i = 0; i < count; i++)
+			{
+				if (ranks[i] < 0 && string.Equals(keys[i], visited, StringComparison.Ordinal))
+				{
+					ranks[i] = rank;
+					done = --unranked == 0;
+					break;
+				}
+			}
+
+			rank++;
+			return done;
+		}
+
+		// Matches Keys.Contains without allocating the combined key collection.
+		internal bool KeysContains(string key)
+			=> _innerDictionary.ContainsKey(key) || _mergedInstance?.KeysContains(key) == true;
+
 		internal int GetMergedResourceKeyCountEstimate()
 		{
 			int count = Count;
@@ -602,7 +689,7 @@ namespace Microsoft.Maui.Controls
 		public void Add(Style style)
 		{
 			if (string.IsNullOrEmpty(style.Class))
-				Add(style.TargetType.FullName, style);
+				Add(style.TargetTypeFullName, style);
 			else
 			{
 				IList<Style> classes;
@@ -632,12 +719,19 @@ namespace Microsoft.Maui.Controls
 
 		void OnValueChanged(string key, object value)
 		{
+			// Resources are usually added before the dictionary is attached to anything;
+			// skip the key array and event args when nobody listens.
+			if (!_weakEventManager.HasSubscriptions(nameof(ValuesChanged)))
+				return;
+
 			OnKeysChanged(new[] { key });
 		}
 
 		void OnKeysChanged(IEnumerable<string> keys, bool isRemoval = false)
 		{
 			if (keys == null)
+				return;
+			if (!_weakEventManager.HasSubscriptions(isRemoval ? nameof(ValuesRemoved) : nameof(ValuesChanged)))
 				return;
 			var args = new ResourcesChangedEventArgs(keys, ResolveKey, isRemoval);
 			// Removal is only propagated internally for implicit styles.
@@ -823,7 +917,6 @@ namespace Microsoft.Maui.Controls
 #endif
 
 #nullable enable
-		[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.RDSourceTypeConverter")]
 		public class RDSourceTypeConverter : TypeConverter, IExtendedTypeConverter
 		{
 			public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)

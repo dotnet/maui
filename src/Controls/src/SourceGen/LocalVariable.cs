@@ -33,6 +33,16 @@ record DirectValue(ITypeSymbol Type, string ValueAccessor) : ILocalValue
 {
 }
 
+/// <summary>
+/// A markup extension the generator never instantiates because its value is built directly
+/// (see <see cref="KnownMarkups.CanElideAppThemeBindingExtension"/>). It keeps the node's type for
+/// property resolution; its accessor is <c>null</c>, so it reads as a missing target object.
+/// </summary>
+record ElidedValue(ITypeSymbol Type) : ILocalValue
+{
+	public string ValueAccessor => "null";
+}
+
 static class ILocalValueExtensions
 {
 	public static ILocalValue AsInflatorScoped(this ILocalValue value, ScopeInfo? scope = null) =>

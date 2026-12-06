@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			foreach (var child in vte.GetVisualChildren())
 			{
-				if (child is Maui.IElement childElement)
+				if (child is IView childElement)
 					viewGroup.AddView(childElement.ToPlatform(mauiContext));
 			}
 		}

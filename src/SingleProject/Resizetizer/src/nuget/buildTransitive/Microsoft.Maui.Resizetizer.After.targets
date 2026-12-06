@@ -57,6 +57,17 @@
         AssemblyFile="$(_ResizetizerTaskAssemblyName)"
         TaskName="Microsoft.Maui.Resizetizer.GeneratePackageAppxManifest" />
 
+    <!-- The tasks implement IMultiThreadableTask and use TaskEnvironment, which older MSBuild hosts cannot load. -->
+    <PropertyGroup>
+        <_ResizetizerMinimumMSBuildVersion>18.6</_ResizetizerMinimumMSBuildVersion>
+    </PropertyGroup>
+
+    <Target Name="_ResizetizerCheckMSBuildVersion"
+        Condition="'$(DisableResizetizer)' != 'true' And '$(MSBuildVersion)' != '' And $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '$(_ResizetizerMinimumMSBuildVersion)'))"
+        BeforeTargets="ProcessMauiAssets;ProcessMauiSplashScreens;ProcessMauiFonts;ResizetizeImages;MauiGeneratePackageAppxManifest">
+        <Error Text="Microsoft.Maui.Resizetizer requires MSBuild $(_ResizetizerMinimumMSBuildVersion) or later, but this build is running MSBuild $(MSBuildVersion). Update Visual Studio or the .NET SDK." />
+    </Target>
+
     <PropertyGroup>
         <CleanDependsOn>
             $(CleanDependsOn);
@@ -207,6 +218,8 @@
     <!-- Android -->
     <PropertyGroup Condition="'$(_ResizetizerIsAndroidApp)' == 'True'">
         <ResizetizerPlatformType>android</ResizetizerPlatformType>
+        <!-- Write rasterized MauiImage drawables as lossless WebP, which is usually smaller than PNG. -->
+        <MauiImageUseLosslessWebP Condition="'$(MauiImageUseLosslessWebP)' == ''">True</MauiImageUseLosslessWebP>
 
         <ResizetizeCollectItemsBeforeTargets>
             $(ResizetizeCollectItemsBeforeTargets);
@@ -383,7 +396,7 @@
         <!-- This allows us to invalidate the build based on not just input image files changing but project item metadata as well -->
         <WriteLinesToFile
             File="$(_ResizetizerInputsFile)"
-            Lines="PlatformType=$(ResizetizerPlatformType);@(MauiImage->'File=%(Identity);Link=%(Link);BaseSize=%(BaseSize);Resize=%(Resize);TintColor=%(TintColor);Color=%(Color);IsAppIcon=%(IsAppIcon);ForegroundScale=%(ForegroundScale);ForegroundFile=%(ForegroundFile);MonochromeFile=%(MonochromeFile);ResizeQuality=%(ResizeQuality)')"
+            Lines="PlatformType=$(ResizetizerPlatformType);UseLosslessWebP=$(MauiImageUseLosslessWebP);@(MauiImage->'File=%(Identity);Link=%(Link);BaseSize=%(BaseSize);Resize=%(Resize);TintColor=%(TintColor);Color=%(Color);IsAppIcon=%(IsAppIcon);ForegroundScale=%(ForegroundScale);ForegroundFile=%(ForegroundFile);MonochromeFile=%(MonochromeFile);ResizeQuality=%(ResizeQuality)')"
             Overwrite="true"
             WriteOnlyWhenDifferent="true" />
 
@@ -993,6 +1006,7 @@
             PlatformType="$(ResizetizerPlatformType)"
             IntermediateOutputPath="$(_MauiIntermediateImagesFullPath)"
             InputsFile="$(_ResizetizerInputsFile)"
+            UseLosslessWebP="$(MauiImageUseLosslessWebP)"
             Images="@(_MauiImageToProcess)">
               <Output TaskParameter="CopiedResources" ItemName="_CopiedResources" />
               <Output TaskParameter="OutputsUpdated" PropertyName="_ResizetizerOutputsUpdated" />

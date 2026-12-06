@@ -1,7 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using Android.Graphics;
-using Android.Text;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
@@ -10,44 +8,30 @@ namespace Microsoft.Maui.Graphics.Platform
 		// Enough for the states a drawable usually saves; more are disposed when released.
 		const int MaxPooledStates = 4;
 
-		private global::Android.Graphics.Paint _defaultFillPaint;
-		private TextPaint _defaultFontPaint;
-		private global::Android.Graphics.Paint _defaultStrokePaint;
+		// A new state as CreateNew returns it. It has no paints: states create theirs from the shared
+		// default paints when they're first used. Pooled states are reset by copying it.
+		private static readonly PlatformCanvasState s_defaultState = new PlatformCanvasState();
 
-		// A new state as CreateNew returns it, sharing the default paints. Pooled states are reset by copying it.
-		private PlatformCanvasState _defaultState;
-
-		// States that PlatformCanvas no longer uses. Reusing them saves creating three Java paints for every state.
+		// States that PlatformCanvas no longer uses. Reusing them saves creating Java paints for every state.
 		private Stack<PlatformCanvasState> _pooledStates;
 		private bool _disposed;
 
 		public PlatformCanvasState CreateNew(object context)
 		{
-			EnsureDefaults();
-
 			if (TryTakePooledState(out var pooledState))
 			{
-				pooledState.CopyFrom(_defaultState, _defaultFontPaint);
+				pooledState.CopyFrom(s_defaultState);
 				return pooledState;
 			}
 
-			var state = new PlatformCanvasState
-			{
-				FillPaint = new global::Android.Graphics.Paint(_defaultFillPaint),
-				StrokePaint = new global::Android.Graphics.Paint(_defaultStrokePaint),
-				FontPaint = new TextPaint(_defaultFontPaint),
-				Font = null
-			};
-
-			return state;
+			return new PlatformCanvasState();
 		}
 
 		public PlatformCanvasState CreateCopy(PlatformCanvasState prototype)
 		{
 			if (TryTakePooledState(out var pooledState))
 			{
-				EnsureDefaults();
-				pooledState.CopyFrom(prototype, _defaultFontPaint);
+				pooledState.CopyFrom(prototype);
 				return pooledState;
 			}
 
@@ -56,7 +40,10 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public void Reset(PlatformCanvasState currentState)
 		{
-			currentState.Reset(_defaultFontPaint, _defaultFillPaint, _defaultStrokePaint);
+			currentState.Reset(
+				PlatformCanvasState.DefaultPaints.Font,
+				PlatformCanvasState.DefaultPaints.Fill,
+				PlatformCanvasState.DefaultPaints.Stroke);
 		}
 
 		/// <summary>
@@ -86,52 +73,12 @@ namespace Microsoft.Maui.Graphics.Platform
 			return false;
 		}
 
-		private void EnsureDefaults()
-		{
-			if (_defaultFillPaint != null)
-				return;
-
-			_defaultFillPaint = new global::Android.Graphics.Paint();
-			_defaultFillPaint.SetARGB(255, 255, 255, 255);
-			_defaultFillPaint.SetStyle(global::Android.Graphics.Paint.Style.Fill);
-			_defaultFillPaint.AntiAlias = true;
-
-			_defaultStrokePaint = new global::Android.Graphics.Paint();
-			_defaultStrokePaint.SetARGB(255, 0, 0, 0);
-			_defaultStrokePaint.StrokeWidth = 1;
-			_defaultStrokePaint.StrokeMiter = CanvasDefaults.DefaultMiterLimit;
-			_defaultStrokePaint.SetStyle(global::Android.Graphics.Paint.Style.Stroke);
-			_defaultStrokePaint.AntiAlias = true;
-
-			_defaultFontPaint = new TextPaint();
-			_defaultFontPaint.SetARGB(255, 0, 0, 0);
-			_defaultFontPaint.AntiAlias = true;
-
-			var defaultFont = Typeface.Default;
-			if (defaultFont != null)
-				_defaultFontPaint.SetTypeface(defaultFont);
-			else
-				System.Diagnostics.Debug.WriteLine("Unable to set the default font paint to Default");
-
-			_defaultState = new PlatformCanvasState
-			{
-				FillPaint = _defaultFillPaint,
-				StrokePaint = _defaultStrokePaint,
-				FontPaint = _defaultFontPaint,
-				Font = null
-			};
-		}
-
 		public void Dispose()
 		{
 			_disposed = true;
 
 			while (_pooledStates is { Count: > 0 })
 				_pooledStates.Pop().Dispose();
-
-			_defaultFillPaint.Dispose();
-			_defaultStrokePaint.Dispose();
-			_defaultFontPaint.Dispose();
 		}
 	}
 }

@@ -135,15 +135,19 @@ namespace Microsoft.Maui.Platform
 				if (platformView == null || platformView.IsDisposed())
 					return;
 
-				platformView?.RequestFocus();
+				// Views can be in windows without MAUI layouts, which start following the focus when attached
+				PlatformFocusTracker.Observe(platformView);
 
-				if (platformView?.RequestFocus() == true)
+				platformView.RequestFocus();
+
+				if (platformView.RequestFocus())
 					focusRequested?.Invoke();
 			}
 		}
 
 		public static void Unfocus(this AView platformView, IView view)
 		{
+			PlatformFocusTracker.Observe(platformView);
 			platformView.ClearFocus();
 		}
 
@@ -356,12 +360,17 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateOpacity(this AView platformView, double opacity)
 		{
-			platformView.Alpha = (float)opacity;
+			var alpha = (float)opacity;
+			platformView.Alpha = alpha;
 
-			if (platformView is WrapperView wrapperView && wrapperView.Shadow != null && wrapperView.IsLoaded())
+			if (platformView is WrapperView wrapperView)
 			{
-				// Post invalidation to ensure shadow redraws correctly after opacity changes.
-				wrapperView.ScheduleInvalidate();
+				wrapperView.UpdateBorderOpacityLayer(alpha);
+				if (wrapperView.Shadow != null && wrapperView.IsLoaded())
+				{
+					// Post invalidation to ensure shadow redraws correctly after opacity changes.
+					wrapperView.ScheduleInvalidate();
+				}
 			}
 		}
 

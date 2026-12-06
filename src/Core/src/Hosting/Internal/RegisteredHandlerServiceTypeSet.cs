@@ -41,24 +41,17 @@ namespace Microsoft.Maui.Hosting.Internal
 		/// Returns the most specific registered interface service type assignable from <paramref name="type"/>.
 		/// </summary>
 		/// <param name="type">The requested virtual view type.</param>
-		/// <param name="defaultInterface">
-		/// An unregistered interface that competes with the registered interfaces as if it had been registered,
-		/// representing a built-in interface default.
-		/// </param>
-		public Type? ResolveInterfaceHandlerServiceType(Type type, Type? defaultInterface = null)
+		public Type? ResolveInterfaceHandlerServiceType(Type type)
 		{
 			Debug.Assert(typeof(IElement).IsAssignableFrom(type));
 
-			if (_interfaceHandlerServiceTypeSet.Contains(type) || type == defaultInterface)
+			if (_interfaceHandlerServiceTypeSet.Contains(type))
 				return type;
 
-			return ResolveVirtualViewFromTypeSet(type, _interfaceHandlerServiceTypeSet, defaultInterface);
+			return ResolveVirtualViewFromTypeSet(type, _interfaceHandlerServiceTypeSet);
 		}
 
-		public bool Contains(Type serviceType) =>
-			_concreteHandlerServiceTypeSet.Contains(serviceType) || _interfaceHandlerServiceTypeSet.Contains(serviceType);
-
-		private static Type? ResolveVirtualViewFromTypeSet(Type type, HashSet<Type> set, Type? additionalCandidate = null)
+		private static Type? ResolveVirtualViewFromTypeSet(Type type, HashSet<Type> set)
 		{
 			// If a single most specific candidate exists, every candidate is assignable from it, so moving to
 			// each more specific candidate in turn ends there regardless of the order of the candidates.
@@ -69,11 +62,6 @@ namespace Microsoft.Maui.Hosting.Internal
 				ConsiderMoreSpecific(registeredViewHandlerServiceType);
 			}
 
-			if (additionalCandidate is not null)
-			{
-				ConsiderMoreSpecific(additionalCandidate);
-			}
-
 			if (bestVirtualViewHandlerServiceType is null)
 			{
 				return null;
@@ -82,11 +70,6 @@ namespace Microsoft.Maui.Hosting.Internal
 			foreach (Type registeredViewHandlerServiceType in set)
 			{
 				EnsureNotAmbiguous(registeredViewHandlerServiceType);
-			}
-
-			if (additionalCandidate is not null)
-			{
-				EnsureNotAmbiguous(additionalCandidate);
 			}
 
 			return bestVirtualViewHandlerServiceType;

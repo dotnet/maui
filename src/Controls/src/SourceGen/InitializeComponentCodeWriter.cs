@@ -96,6 +96,11 @@ static class InitializeComponentCodeWriter
 			using (newblock())
 			{
 				var methodName = genSwitch ? "InitializeComponentSourceGen" : "InitializeComponent";
+				if (xamlItem.ProjectItem.EnableDiagnostics)
+				{
+					codeWriter.WriteLine($"static global::System.Uri? {NodeSGExtensions.SourceInfoUriFieldName};");
+					codeWriter.InnerWriter.WriteLine();
+				}
 				codeWriter.WriteLine($"private partial void {methodName}()");
 				root!.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var baseType);
 				var sgcontext = new SourceGenContext(codeWriter, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType!, baseType, xamlItem.ProjectItem, reportDiagnostic);
@@ -402,8 +407,8 @@ $$"""
 				parseError = true;
 				return null;
 			}
-			oldIds = NodeIdHelper.AssignIds(oldRoot);
 		}
+		oldRoot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
 		oldIds ??= NodeIdHelper.AssignIds(oldRoot);
 
 		// Always parse new XAML against current compilation
@@ -462,8 +467,9 @@ $$"""
 		}
 
 		var templateNodeIds = NodeIdHelper.GetTemplateNodeIds(newRoot, effectiveNewIds!);
+		var potentiallyLazyResourceIds = UpdateComponentCodeWriter.GetPotentiallyLazyResourceIds(newRoot, effectiveNewIds!, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem);
 		var previousResources = oldRoot.Properties.FirstOrDefault(property => property.Key.LocalName == "Resources").Value;
-		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources);
+		return UpdateComponentCodeWriter.GeneratePatchBody(diff, fromVersion, toVersion, rootType, compilation, xmlnsCache, typeCache, effectiveNewIds, sourceProductionContext, projectItem, generatedFields, templateNodeIds, previousResources, potentiallyLazyResourceIds);
 	}
 
 	/// <summary>

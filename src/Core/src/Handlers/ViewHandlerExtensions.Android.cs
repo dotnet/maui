@@ -118,16 +118,9 @@ namespace Microsoft.Maui
 
 			var (left, top, right, bottom) = context.ToPixels(frame);
 
-			var viewParent = platformView.Parent;
-			if (viewParent?.LayoutDirection == LayoutDirection.Rtl && viewParent is View parentView)
-			{
-				// Mirror within the parent's padded content box so asymmetric padding (e.g. landscape display-cutout insets) doesn't shift the child (dotnet/maui#36543).
-				var width = right - left;
-				left = parentView.Width - parentView.PaddingRight - (left - parentView.PaddingLeft) - width;
-				right = left + width;
-			}
-
-			platformView.Layout(left, top, right, bottom);
+			// Mirrors within an RTL parent's padded content box so asymmetric padding (e.g. landscape display-cutout insets)
+			// doesn't shift the child (dotnet/maui#36543). Done in Java to avoid a peer lookup of the parent.
+			PlatformInterop.LayoutView(platformView, left, top, right, bottom);
 
 			Handlers.ViewHandler.InvokeFrame(viewHandler, frame);
 		}

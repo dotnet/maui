@@ -1624,5 +1624,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var exception = Record.Exception(() => VisualStateManager.InvalidateVisualStates(label));
 			Assert.Null(exception);
 		}
+
+		[Fact]
+		public void BindingContextAndVisualStateChangesDoNotCreateVisualStateGroups()
+		{
+			var label = new Label();
+
+			label.BindingContext = new object();
+			label.IsEnabled = false;
+			label.IsEnabled = true;
+
+			Assert.False(label.IsSet(VisualStateManager.VisualStateGroupsProperty));
+		}
+
+		[Fact]
+		public void BindingContextPropagatesToStateTriggers()
+		{
+			var label = new Label();
+			var trigger = new StateTrigger();
+			var state = new VisualState { Name = "Bound", StateTriggers = { trigger } };
+			VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { new VisualStateGroup { States = { state } } });
+			var context = new object();
+
+			label.BindingContext = context;
+
+			Assert.Same(context, trigger.BindingContext);
+		}
+
+		[Fact]
+		public void DefaultVisualStateGroupListBehavesAsEmptyListUntilAGroupIsAdded()
+		{
+			var label = new Label();
+			var groups = VisualStateManager.GetVisualStateGroups(label);
+			var group = CreateTestStateGroups()[0];
+
+			Assert.Empty(groups);
+			Assert.DoesNotContain(group, groups);
+			Assert.Equal(-1, groups.IndexOf(group));
+			Assert.False(groups.Remove(group));
+			groups.Clear();
+			Assert.Throws<ArgumentOutOfRangeException>(() => groups[0]);
+			Assert.False(label.HasVisualStateGroups());
+
+			groups.Add(group);
+
+			Assert.Same(group, Assert.Single(groups));
+			Assert.True(label.HasVisualStateGroups());
+			Assert.True(VisualStateManager.GoToState(label, NormalStateName));
+		}
 	}
 }

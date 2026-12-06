@@ -27,4 +27,5 @@ record struct XDataTypeScope(
 	INode? DeclarationValue,
 	string? TypeName,
 	XDataTypeResolutionError Error,
-	bool CrossedTemplateBoundary);
+	bool CrossedTemplateBoundary,
+	bool IsInferred = false);

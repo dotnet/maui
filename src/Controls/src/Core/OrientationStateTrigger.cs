@@ -28,16 +28,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public DisplayOrientation Orientation
 		{
-			get => (DisplayOrientation)GetValue(OrientationProperty);
-			set => SetValue(OrientationProperty, value);
+			get => GetValue((BindableProperty<DisplayOrientation>)OrientationProperty);
+			set => SetValue((BindableProperty<DisplayOrientation>)OrientationProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
 		public static readonly BindableProperty OrientationProperty =
-			BindableProperty.Create(nameof(Orientation), typeof(DisplayOrientation), typeof(OrientationStateTrigger), DisplayOrientation.Unknown,
+			BindableProperty<DisplayOrientation>.CreateCompatible(nameof(Orientation), typeof(OrientationStateTrigger), DisplayOrientation.Unknown,
 				propertyChanged: OnOrientationChanged);
 
-		static void OnOrientationChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnOrientationChanged(BindableObject bindable, DisplayOrientation oldvalue, DisplayOrientation newvalue)
 		{
 			((OrientationStateTrigger)bindable).UpdateState();
 		}

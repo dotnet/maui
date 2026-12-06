@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <!--
       Mirrors Microsoft.Maui.Core's own TargetFrameworks exactly. The failure the platform-neutral
       handler contracts guard against is target-framework specific:
