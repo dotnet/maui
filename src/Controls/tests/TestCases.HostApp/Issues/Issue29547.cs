@@ -9,6 +9,7 @@ public class Issue29547 : ContentPage
 		{
 			Text = "Search",
 			IsReadOnly = true,
+			ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
 			AutomationId = "searchbar"
 		};
 
