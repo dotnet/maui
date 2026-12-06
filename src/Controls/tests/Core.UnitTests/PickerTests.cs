@@ -268,6 +268,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClearSelectionDoesNotMapControlsPickerTwice()
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0, IsClearButtonVisible = true };
+			var handler = Substitute.For<IViewHandler>();
+			picker.Handler = handler;
+
+			Assert.True(((IPicker)picker).ClearSelection());
+
+			handler.Received(1).UpdateValue(nameof(IPicker.SelectedIndex));
+		}
+
+		[Fact]
 		public void ClearButtonVisibilityTracksSelectionAndConfiguration()
 		{
 			var picker = new Picker { Items = { string.Empty }, IsClearButtonVisible = true };

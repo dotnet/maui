@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls
 #else
 	[ElementHandler(typeof(PickerHandler))]
 #endif
-	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton
+	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton, IPickerSelectionMapping
 	{
 #if ANDROID
 		internal sealed class PickerHandlerAttribute : ElementHandlerAttribute
@@ -327,6 +327,7 @@ namespace Microsoft.Maui.Controls
 		int _pendingSelectedIndex;
 		bool _settingSelectedIndexInternally;
 		bool _suppressSelectedIndexChanged;
+		int _selectedIndexMappingVersion;
 
 		string GetDisplayMember(object item)
 		{
@@ -767,6 +768,16 @@ namespace Microsoft.Maui.Controls
 		Font ITextStyle.Font => this.ToFont();
 
 		IList<string> IPicker.Items => Items;
+
+		int IPickerSelectionMapping.SelectedIndexMappingVersion => _selectedIndexMappingVersion;
+
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			if (valueChanged && property == nameof(SelectedIndex) && Handler is not null)
+				_selectedIndexMappingVersion++;
+
+			base.UpdateHandlerValue(property, valueChanged);
+		}
 
 		int IPicker.SelectedIndex
 		{
