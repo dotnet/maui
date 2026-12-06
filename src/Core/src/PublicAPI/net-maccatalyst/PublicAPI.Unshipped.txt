@@ -81,3 +81,5 @@ static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.
 override Microsoft.Maui.Platform.MauiTextField.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
 override Microsoft.Maui.Platform.MauiTextView.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
+Microsoft.Maui.IWebViewRequestDelegate
+Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void

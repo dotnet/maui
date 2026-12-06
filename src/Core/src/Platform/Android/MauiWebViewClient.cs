@@ -18,26 +18,73 @@ namespace Microsoft.Maui.Platform
 			_navigationResult = WebNavigationResult.Success;
 		}
 		public override bool ShouldOverrideUrlLoading(WebView? view, IWebResourceRequest? request)
-			=> NavigatingCanceled(request?.Url?.ToString());
+		{
+			var url = request?.Url?.ToString();
+			if (!_handler.TryGetTarget(out var handler) || handler is null)
+				return true;
+
+			IElementHandler elementHandler = handler;
+			var virtualView = elementHandler.VirtualView;
+			var sourceVersion = handler.SourceVersion;
+			if (handler.NavigatingCanceled(url))
+				return true;
+
+			if (view is null || request is null || !request.IsForMainFrame)
+				return false;
+
+			if (!ReferenceEquals(elementHandler.PlatformView, view) || !ReferenceEquals(elementHandler.VirtualView, virtualView) ||
+				sourceVersion != handler.SourceVersion)
+				return true;
+
+			// IsRedirect needs Android 7 (API 24). Before that, a redirect looks like a link and is not checked.
+			var isRedirect = OperatingSystem.IsAndroidVersionAtLeast(24) && request.IsRedirect;
+			if (!isRedirect)
+			{
+				handler.RequestHeaders?.BeginOtherNavigation();
+				return false;
+			}
+
+			// Android sends the headers of LoadUrl(url, headers) to the target of a redirect, also on another origin.
+			// The redirect is dropped and its target loaded without them. Only GET: a 307 keeps the method and body,
+			// LoadUrl cannot. Navigating was raised above for this URL and is not raised again by OnPageStarted.
+			if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase) &&
+				handler.RequestHeaders?.MustDropOnRedirect(url) == true)
+			{
+				view.LoadUrl(url!);
+				return true;
+			}
+
+			return false;
+		}
 
 		public override void OnPageStarted(WebView? view, string? url, Bitmap? favicon)
 		{
 			RefreshViewWebViewScrollCapture.Reset(view);
 
-			if (!_handler.TryGetTarget(out var handler) || handler.VirtualView == null)
-			{
+			if (!_handler.TryGetTarget(out var handler) || handler is null)
 				return;
-			}
+
+			IElementHandler elementHandler = handler;
+			if (elementHandler.VirtualView is not IWebView virtualView || !ReferenceEquals(elementHandler.PlatformView, view))
+				return;
+
+			// A new top-level document was committed, after any redirect.
+			handler.RequestHeaders?.OnCommitted(url);
 
 			if (!string.IsNullOrWhiteSpace(url))
 			{
 				handler.SyncPlatformCookiesToVirtualView(url);
 			}
 
+			var sourceVersion = handler.SourceVersion;
 			var cancel = false;
 
 			if (!GetValidUrl(url).Equals(handler.UrlCanceled, StringComparison.OrdinalIgnoreCase))
 				cancel = NavigatingCanceled(url);
+
+			if (!ReferenceEquals(elementHandler.PlatformView, view) ||
+				!ReferenceEquals(elementHandler.VirtualView, virtualView) || handler.SourceVersion != sourceVersion)
+				return;
 
 			handler.UrlCanceled = null;
 

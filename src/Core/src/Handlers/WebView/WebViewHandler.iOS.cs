@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Threading.Tasks;
@@ -15,12 +16,26 @@ namespace Microsoft.Maui.Handlers
 	{
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
 
+		internal int SourceVersion { get; private set; }
+		internal int SourceNavigationVersion { get; private set; }
+
 		protected virtual float MinimumSize => 44f;
 
 		WKUIDelegate? _delegate;
 
 		protected override WKWebView CreatePlatformView() =>
 			new MauiWKWebView(this);
+
+		private protected override void OnDisconnecting()
+		{
+			if (PlatformView is MauiWKWebView view)
+				view.DisconnectRequestLoads();
+			ClearRequestHeaders();
+			_lastCleanedUrl = null;
+			_headerRetryUrl = null;
+			_headerRetryInterruptPending = false;
+			base.OnDisconnecting();
+		}
 
 		public static void MapWKUIDelegate(IWebViewHandler handler, IWebView webView)
 		{
@@ -38,6 +53,16 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapSource(IWebViewHandler handler, IWebView webView)
 		{
+			var webViewHandler = handler as WebViewHandler;
+			var replacesNavigation = webView.Source is not null || webViewHandler?.RequestHeaders is not null;
+			if (webViewHandler is not null)
+			{
+				++webViewHandler.SourceVersion;
+				if (replacesNavigation)
+					++webViewHandler.SourceNavigationVersion;
+			}
+
+			(handler.PlatformView as MauiWKWebView)?.InvalidatePendingLoad(replacesNavigation);
 			IWebViewDelegate? webViewDelegate = handler.PlatformView as IWebViewDelegate;
 
 			handler.PlatformView?.UpdateSource(webView, webViewDelegate);
@@ -77,30 +102,60 @@ namespace Microsoft.Maui.Handlers
 			scrollView.UpdateFlowDirectionForScrollView(webView);
 		}
 
-		public static async void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
+		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg) =>
+			ReloadAsync(handler, webView).FireAndForget(handler);
+
+		internal static async Task ReloadAsync(IWebViewHandler handler, IWebView webView)
 		{
 			var platformHandler = handler as WebViewHandler;
-			if (platformHandler == null)
+			IElementHandler elementHandler = handler;
+			if (platformHandler == null || elementHandler.PlatformView is not WKWebView platformView)
 			{
 				return;
 			}
 
+			var mauiWebView = platformView as MauiWKWebView;
+			var url = mauiWebView?.CurrentUrl;
+			// A native reload cannot replace the first URL load while it is still waiting for cookies.
+			if (mauiWebView is not null && url is null && mauiWebView.HasPendingUrlLoad)
+				return;
+
+			var version = mauiWebView?.BeginReload() ?? 0;
+			bool IsCurrentReload() =>
+				ReferenceEquals(elementHandler.PlatformView, platformView) && ReferenceEquals(elementHandler.VirtualView, webView) &&
+				(mauiWebView is null || mauiWebView.IsCurrentReload(version));
+
 			try
 			{
-				var url = ((MauiWKWebView)handler.PlatformView).CurrentUrl;
-
 				if (url != null)
-					await platformHandler.SyncPlatformCookiesAsync(url);
+				{
+					CookieContainer? cookieJar;
+					bool cookiesSynced;
+					do
+					{
+						cookieJar = webView.Cookies;
+						cookiesSynced = await platformHandler.SyncPlatformCookiesAsync(url, IsCurrentReload);
+						if (!IsCurrentReload())
+							return;
+					}
+					while (!cookiesSynced || !ReferenceEquals(cookieJar, webView.Cookies));
+				}
 			}
 			catch (Exception exc)
 			{
 				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning(exc, "Syncing Existing Cookies Failed");
 			}
 
-			if (handler.PlatformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
+			if (!IsCurrentReload())
+				return;
+
+			if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
 				mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
-			handler.PlatformView?.UpdateReload(webView);
+			if (platformHandler.ReloadWithRequestHeaders())
+				return;
+
+			platformView.UpdateReload(webView);
 		}
 
 		public static void MapEval(IWebViewHandler handler, IWebView webView, object? arg)
@@ -162,17 +217,132 @@ namespace Microsoft.Maui.Handlers
 			PlatformView?.UpdateCanGoBackForward(VirtualView);
 		}
 
+		// Reload() of a page loaded with request headers, still on their origin: the request is sent again with them,
+		// so that Reload() behaves the same on every platform. Loading the current URL again replaces its history entry.
+		bool ReloadWithRequestHeaders()
+		{
+			if (PlatformView is not MauiWKWebView webView || webView.Url is not { } nsUrl)
+				return false;
+
+			var url = nsUrl.AbsoluteString;
+			if (RequestHeaders?.GetReloadHeaders(url) is not { } headers)
+				return false;
+
+			if (webView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
+				mauiDelegate.ReloadingWithRequestHeaders = true;
+
+			webView.LoadRequestWithHeaders(this, MauiWKWebView.CreateRequest(nsUrl, headers), headers);
+			return true;
+		}
+
+		// URL last loaded again without leaked request headers: if WebKit still sends them, the load is stopped
+		// instead of being retried forever.
+		string? _lastCleanedUrl;
+
+		/// <summary>
+		/// What to do with a top-level request that carries request headers which must not go to its origin:
+		/// <c>(true, request)</c> to cancel it and load <c>request</c> (the same request without them), <c>(true, null)</c>
+		/// to only cancel it, <c>(false, null)</c> when it carries none. WebKit removes <c>Authorization</c> on a
+		/// redirect to another origin, but keeps the other headers.
+		/// </summary>
+		internal (bool Cancel, NSUrlRequest? Retry) CheckLeakedRequestHeaders(NSUrlRequest request)
+		{
+			var url = request.Url?.AbsoluteString;
+			if (RequestHeaders is not { } state || request.Headers is not { Count: > 0 } headers || request.Url is not { } nsUrl)
+			{
+				_lastCleanedUrl = null;
+				return (false, null);
+			}
+
+			var pairs = new List<KeyValuePair<string, string>>();
+			foreach (var header in headers)
+				pairs.Add(new(header.Key.ToString(), header.Value?.ToString() ?? string.Empty));
+
+			var leaked = state.FindLeakedHeaders(url, pairs);
+			if (leaked.Count == 0)
+			{
+				_lastCleanedUrl = null;
+				return (false, null);
+			}
+
+			if (_lastCleanedUrl == url)
+			{
+				MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("Request headers could not be removed from the request for {Url}: the load was stopped.", url);
+				_lastCleanedUrl = null;
+				return (true, null);
+			}
+
+			// A new request, not a mutable copy: setting Headers on a copy merges them with the old ones.
+			var clean = new NSMutableUrlRequest(nsUrl, request.CachePolicy, request.TimeoutInterval)
+			{
+				HttpMethod = request.HttpMethod,
+				MainDocumentURL = request.MainDocumentURL,
+			};
+			if (request.Body is { } body)
+				clean.Body = body;
+
+			var kept = new NSMutableDictionary();
+			foreach (var header in headers)
+			{
+				if (!leaked.Contains(header.Key.ToString(), StringComparer.OrdinalIgnoreCase))
+					kept[header.Key] = header.Value;
+			}
+			clean.Headers = kept;
+
+			_lastCleanedUrl = url;
+			_headerRetryUrl = clean.Url?.AbsoluteString;
+			_headerRetryInterruptPending = true;
+			return (true, clean);
+		}
+
+		// URL of the request loaded again without leaked headers, until DecidePolicy sees it: Navigating was already
+		// raised for it.
+		string? _headerRetryUrl;
+
+		// The request cancelled for leaked headers can end in didFailProvisionalNavigation: that failure is ours.
+		bool _headerRetryInterruptPending;
+
+		/// <summary>Whether <paramref name="request"/> is the request loaded again without leaked headers.</summary>
+		internal bool TryConsumeHeaderRetry(NSUrlRequest request)
+		{
+			if (_headerRetryUrl is not { } retryUrl)
+				return false;
+
+			_headerRetryUrl = null;
+			return string.Equals(retryUrl, request.Url?.AbsoluteString, StringComparison.Ordinal);
+		}
+
+		/// <summary>Whether <paramref name="error"/> reports the request cancelled for leaked headers.</summary>
+		internal bool IsInterruptedByHeaderRetry(NSError error)
+		{
+			if (!_headerRetryInterruptPending)
+				return false;
+
+			// WebKit reports a navigation cancelled by policy as "frame load interrupted" (102), and one replaced
+			// by a new load as cancelled (-999).
+			var interrupted =
+				(error.Domain == "WebKitErrorDomain" && error.Code == 102) ||
+				(error.Domain == "NSURLErrorDomain" && error.Code == -999);
+			if (interrupted)
+				_headerRetryInterruptPending = false;
+
+			return interrupted;
+		}
+
+		/// <summary>A new top-level document was committed, after any redirect.</summary>
+		internal void OnRequestHeadersCommitted(string? url, WebViewRequestHeaderScope? scope)
+		{
+			RequestHeaders?.OnCommitted(url, scope);
+			_headerRetryInterruptPending = false;
+		}
+
 		internal async Task FirstLoadUrlAsync(string url)
 		{
 			try
 			{
-				var uri = new Uri(url);
+				var request = new NSUrlRequest(new NSUrl(CreateAbsoluteRequestUri(url).AbsoluteUri));
 
-				var safeHostUri = new Uri($"{uri.Scheme}://{uri.Authority}", UriKind.Absolute);
-				var safeRelativeUri = new Uri($"{uri.PathAndQuery}{uri.Fragment}", UriKind.Relative);
-				var request = new NSUrlRequest(new NSUrl(new Uri(safeHostUri, safeRelativeUri).AbsoluteUri));
-
-				if (HasCookiesToLoad(url) && !(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
+				if (HasCookiesToLoad(url) && !(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
 					return;
 
 				await SyncPlatformCookiesAsync(url);
@@ -220,9 +390,9 @@ namespace Microsoft.Maui.Handlers
 			if (string.IsNullOrWhiteSpace(url))
 				return;
 
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
+			IElementHandler handler = this;
+			if (handler.PlatformView is not WKWebView platformView ||
+				handler.VirtualView is not IWebView { Cookies: { } myCookieJar } virtualView)
 				return;
 
 			var uri = CreateUriForCookies(url);
@@ -230,8 +400,13 @@ namespace Microsoft.Maui.Handlers
 			if (uri == null)
 				return;
 
+			var sourceVersion = SourceVersion;
+			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
+			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion);
 			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
+			if (!IsCurrentLoad())
+				return;
 
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
@@ -262,27 +437,49 @@ namespace Microsoft.Maui.Handlers
 					cookie.Value = nSHttpCookie.Value;
 			}
 
-			await SyncPlatformCookiesAsync(url);
+			await SyncPlatformCookiesAsync(url, IsCurrentLoad);
 		}
 
-		internal async Task SyncPlatformCookiesAsync(string url)
+		bool OwnsCookieSync(WKWebView platformView, IWebView virtualView, CookieContainer cookieJar, int sourceVersion, int? loadVersion)
+		{
+			IElementHandler handler = this;
+			return ReferenceEquals(handler.PlatformView, platformView) && ReferenceEquals(handler.VirtualView, virtualView) &&
+				ReferenceEquals(virtualView.Cookies, cookieJar) && SourceVersion == sourceVersion &&
+				(platformView as MauiWKWebView)?.LoadVersion == loadVersion;
+		}
+
+		/// <returns>False if the load or cookie container changed before synchronization completed.</returns>
+		internal async Task<bool> SyncPlatformCookiesAsync(string url, Func<bool>? isCurrentLoad = null)
 		{
 			var uri = CreateUriForCookies(url);
 
 			if (uri == null)
-				return;
+				return true;
 
-			var myCookieJar = VirtualView.Cookies;
+			IElementHandler handler = this;
+			if (handler.PlatformView is not WKWebView platformView ||
+				handler.VirtualView is not IWebView { Cookies: { } myCookieJar } virtualView)
+				return true;
 
-			if (myCookieJar == null)
-				return;
+			var sourceVersion = SourceVersion;
+			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
+			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion) &&
+				(isCurrentLoad?.Invoke() ?? true);
 
-			await InitialCookiePreloadIfNecessary(url);
+			if (!IsCurrentLoad())
+				return false;
+
+			await InitialCookiePreloadIfNecessary(platformView, myCookieJar, uri, url, IsCurrentLoad);
+			if (!IsCurrentLoad())
+				return false;
+
 			var cookies = myCookieJar.GetCookies(uri);
 			if (cookies == null)
-				return;
+				return true;
 
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
+			if (!IsCurrentLoad())
+				return false;
 
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
@@ -305,7 +502,7 @@ namespace Microsoft.Maui.Handlers
 				// So on iOS10 if the user wants to remove any cookies we just delete 
 				// the cookie for the entire domain inside of DeleteCookies and then rewrite
 				// all the cookies
-				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || deleteCookies.Count == 0)
+				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst() || deleteCookies.Count == 0)
 				{
 					foreach (var nsCookie in retrieveCurrentWebCookies)
 					{
@@ -324,31 +521,28 @@ namespace Microsoft.Maui.Handlers
 					cookiesToSet.Add(cookie);
 			}
 
-			await SetCookie(cookiesToSet);
-			await DeleteCookies(deleteCookies);
+			await SetCookie(platformView, cookiesToSet, IsCurrentLoad);
+			if (!IsCurrentLoad())
+				return false;
+
+			await DeleteCookies(platformView, deleteCookies, IsCurrentLoad);
+			return IsCurrentLoad();
 		}
 
-		async Task InitialCookiePreloadIfNecessary(string url)
+		async Task InitialCookiePreloadIfNecessary(WKWebView platformView, CookieContainer myCookieJar, Uri uri, string url, Func<bool> isCurrentLoad)
 		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			if (!_loadedCookies.Add(uri.Host))
+			if (_loadedCookies.Contains(uri.Host))
 				return;
 
 			// Pre ios 11 we sync cookies after navigated
-			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
+			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
+				return;
+
+			var existingCookies = await GetCookiesFromPlatformStore(platformView, url);
+			if (!isCurrentLoad() || !_loadedCookies.Add(uri.Host))
 				return;
 
 			var cookies = myCookieJar.GetCookies(uri);
-			var existingCookies = await GetCookiesFromPlatformStore(url);
 			foreach (var nscookie in existingCookies)
 			{
 				if (cookies[nscookie.Name] == null)
@@ -359,13 +553,13 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(string url)
+		static async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(WKWebView platformView, string url)
 		{
 			NSHttpCookie[]? _initialCookiesLoaded = null;
 
-			if (OperatingSystem.IsIOSVersionAtLeast(11))
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
-				_initialCookiesLoaded = await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+				_initialCookiesLoaded = await platformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
 			}
 			else
 			{
@@ -395,32 +589,40 @@ namespace Microsoft.Maui.Handlers
 			return existingCookies;
 		}
 
-		async Task SetCookie(List<Cookie> cookies)
+		static async Task SetCookie(WKWebView platformView, List<Cookie> cookies, Func<bool> isCurrentLoad)
 		{
-			if (OperatingSystem.IsIOSVersionAtLeast(11))
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
 				foreach (var cookie in cookies)
-					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.SetCookieAsync(new NSHttpCookie(cookie));
+				{
+					if (!isCurrentLoad())
+						return;
+					await platformView.Configuration.WebsiteDataStore.HttpCookieStore.SetCookieAsync(new NSHttpCookie(cookie));
+				}
 			}
 			else
 			{
-				PlatformView.Configuration.UserContentController.RemoveAllUserScripts();
+				platformView.Configuration.UserContentController.RemoveAllUserScripts();
 
 				if (cookies.Count > 0)
 				{
 					WKUserScript wKUserScript = new WKUserScript(new NSString(GetCookieString(cookies)), WKUserScriptInjectionTime.AtDocumentStart, false);
 
-					PlatformView.Configuration.UserContentController.AddUserScript(wKUserScript);
+					platformView.Configuration.UserContentController.AddUserScript(wKUserScript);
 				}
 			}
 		}
 
-		async Task DeleteCookies(List<NSHttpCookie> cookies)
+		static async Task DeleteCookies(WKWebView platformView, List<NSHttpCookie> cookies, Func<bool> isCurrentLoad)
 		{
-			if (OperatingSystem.IsIOSVersionAtLeast(11))
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst())
 			{
 				foreach (var cookie in cookies)
-					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.DeleteCookieAsync(cookie);
+				{
+					if (!isCurrentLoad())
+						return;
+					await platformView.Configuration.WebsiteDataStore.HttpCookieStore.DeleteCookieAsync(cookie);
+				}
 			}
 			else
 			{
@@ -433,6 +635,9 @@ namespace Microsoft.Maui.Handlers
 					.DefaultDataStore
 					.FetchDataRecordsOfTypes(WKWebsiteDataStore.AllWebsiteDataTypes, (NSArray records) =>
 					{
+						if (!isCurrentLoad())
+							return;
+
 						for (nuint i = 0; i < records.Count; i++)
 						{
 							var record = records.GetItem<WKWebsiteDataRecord>(i);

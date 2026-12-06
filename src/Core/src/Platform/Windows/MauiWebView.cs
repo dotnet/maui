@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.UI.Xaml.Controls;
@@ -9,9 +11,12 @@ using Windows.ApplicationModel;
 
 namespace Microsoft.Maui.Platform
 {
-	public partial class MauiWebView : WebView2, IWebViewDelegate
+	public partial class MauiWebView : WebView2, IWebViewDelegate, IWebViewRequestDelegate
 	{
 		readonly WeakReference<WebViewHandler> _handler;
+		int _loadVersion;
+		bool _disconnected;
+		bool _hasMappedSource;
 
 		[Obsolete("Constructor is no longer used, please use an overloaded version.")]
 #pragma warning disable CS8618
@@ -48,6 +53,11 @@ namespace Microsoft.Maui.Platform
 
 		public async void LoadHtml(string? html, string? baseUrl)
 		{
+			var version = ++_loadVersion;
+			var view = GetVirtualView();
+			if (_disconnected)
+				return;
+
 			var mapBaseDirectory = false;
 			if (string.IsNullOrEmpty(baseUrl))
 			{
@@ -56,6 +66,9 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
+			if (!IsCurrentLoad(version, view, allowDuringCreation: true, allowStandalone: true))
+				return;
+
 			var coreWebView = GetCoreWebView2ForNavigation();
 			if (coreWebView is null)
 				return;
@@ -75,13 +88,27 @@ namespace Microsoft.Maui.Platform
 			NavigateToString(htmlWithScript);
 		}
 
-		public async void LoadUrl(string? url)
+		public async void LoadUrl(string? url) => await LoadUrlAsync(url, null);
+
+		async void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) =>
+			await LoadUrlAsync(url, headers);
+
+		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
+			var version = ++_loadVersion;
+			var view = GetVirtualView();
+			if (_disconnected)
+				return;
+
+			var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
 			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
 
 			if (IsLocalAppDirUrl(url ?? string.Empty))
 			{
 				await EnsureCoreWebView2Async();
+				if (!IsCurrentLoad(version, view))
+					return;
+
 				var coreWebView = GetCoreWebView2ForNavigation();
 				if (coreWebView is null)
 					return;
@@ -95,17 +122,117 @@ namespace Microsoft.Maui.Platform
 					uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
 			}
 
-			if (_handler?.TryGetTarget(out var handler) ?? false)
-				await handler.SyncPlatformCookies(uri.AbsoluteUri);
+			WebViewHandler? handler = null;
+			_handler?.TryGetTarget(out handler);
+			bool allowDuringCreation = headerSnapshot is null && !IsUriWithLocalScheme(uri) &&
+				view is not null && (view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
+			bool allowStandaloneFile = view is null && headerSnapshot is null &&
+				uri.IsAbsoluteUri && uri.IsFile && uri.Host.Length == 0;
 
 			try
 			{
-				Source = uri;
+				if (handler is not null && headerSnapshot is not null && !IsUriWithLocalScheme(uri))
+				{
+					await EnsureCoreWebView2Async();
+					if (!IsCurrentLoad(version, view))
+						return;
+
+					var coreWebView = GetCoreWebView2ForNavigation();
+					if (coreWebView is null)
+						return;
+
+					await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
+					if (!IsCurrentLoad(version, view))
+						return;
+
+					// The headers are added by OnDocumentRequested, only to the requests of this navigation that go to
+					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
+					// redirects to any origin, and removing them in NavigationStarting does not stop that.
+					handler.EnsureRequestHeaderEvents(coreWebView);
+					handler.GetOrCreateRequestHeaders().BeginRequest(uri.AbsoluteUri, headerSnapshot);
+					coreWebView.Navigate(uri.AbsoluteUri);
+				}
+				else
+				{
+					if (handler is not null && !allowStandaloneFile)
+						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
+
+					if (!IsCurrentLoad(version, view, allowDuringCreation, allowStandalone: allowStandaloneFile))
+						return;
+
+					handler?.RequestHeaders?.BeginOtherNavigation();
+					Source = uri;
+				}
 			}
 			catch (Exception exc)
 			{
 				Debug.WriteLine(nameof(MauiWebView), $"Failed to load: {uri} {exc}");
 			}
+		}
+
+		IWebView? GetVirtualView() =>
+			_handler is not null && _handler.TryGetTarget(out var handler) ? ((IElementHandler)handler).VirtualView as IWebView : null;
+
+		bool IsCurrentLoad(int version, IWebView? view, bool allowDuringCreation = false, bool allowStandalone = false)
+		{
+			if (_disconnected || _loadVersion != version)
+				return false;
+
+			if (_handler is null)
+				return true;
+
+			var standalone = allowStandalone && view is null;
+			if (!_handler.TryGetTarget(out var handler))
+				return standalone;
+
+			IElementHandler elementHandler = handler;
+			return OwnsLoad(elementHandler, view, allowDuringCreation) ||
+				(standalone && (ReferenceEquals(elementHandler.PlatformView, this) ||
+					elementHandler is { VirtualView: null, PlatformView: null }));
+		}
+
+		bool OwnsLoad(IElementHandler handler, IWebView? view, bool allowDuringCreation) =>
+			view is not null && ReferenceEquals(handler.VirtualView, view) &&
+			(ReferenceEquals(handler.PlatformView, this) ||
+				(allowDuringCreation && handler.PlatformView is null &&
+					handler is IElementHandlerStateExhibitor { State: ElementHandlerState.Connecting }));
+
+		internal void Connect() => _disconnected = false;
+
+		internal void Disconnect()
+		{
+			_disconnected = true;
+			_hasMappedSource = false;
+			++_loadVersion;
+		}
+
+		internal void OnSourceMapped(bool hasSource)
+		{
+			// The initial null mapping must not cancel navigation started by a custom handler during creation.
+			if (!hasSource && _hasMappedSource)
+				++_loadVersion;
+
+			_hasMappedSource = hasSource;
+		}
+
+		/// <summary>
+		/// Reload() of a page loaded with request headers, still on their origin: the request is sent again with them.
+		/// WebView2 drops them on the reload of the first page of the view. Loading the current URL again replaces its
+		/// history entry, as a reload does.
+		/// </summary>
+		internal bool ReloadWithRequestHeaders()
+		{
+			if (_handler is null || !_handler.TryGetTarget(out var handler) || CoreWebView2 is not { } coreWebView)
+				return false;
+
+			var url = coreWebView.Source;
+			if (handler.RequestHeaders is not { } state || state.GetReloadHeaders(url) is not { } headers)
+				return false;
+
+			handler.EnsureRequestHeaderEvents(coreWebView);
+			state.BeginRequest(url, headers);
+			coreWebView.Navigate(url);
+			return true;
 		}
 
 		CoreWebView2? GetCoreWebView2ForNavigation()

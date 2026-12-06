@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 				return;
 
 			var platformView = handler?.PlatformView;
@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 				return;
 
 			var platformView = handler?.PlatformView;
@@ -78,7 +78,13 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
+				return;
+
+			(webView as MauiWKWebView)?.TakeHeaderScope(navigation);
+
+			// The request cancelled in DecidePolicy to remove leaked request headers: it was replaced, not failed.
+			if (handler is WebViewHandler webViewHandler && webViewHandler.IsInterruptedByHeaderRetry(error))
 				return;
 
 			var platformView = handler?.PlatformView;
@@ -100,7 +106,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected())
+			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
 			{
 				decisionHandler.Invoke(WKNavigationActionPolicy.Cancel);
 				return;
@@ -112,6 +118,22 @@ namespace Microsoft.Maui.Platform
 			if (platformView is null || virtualView is null)
 			{
 				decisionHandler.Invoke(WKNavigationActionPolicy.Cancel);
+				return;
+			}
+
+			var request = navigationAction.Request;
+			var lastUrl = request.Url?.ToString() ?? string.Empty;
+			var webViewHandler = handler as WebViewHandler;
+			var mauiWebView = webView as MauiWKWebView;
+			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion;
+			var loadVersion = mauiWebView?.LoadVersion ?? webViewHandler?.SourceVersion;
+
+			// The request loaded again without leaked request headers, in place of the one cancelled below:
+			// Navigating was already raised for this URL, so it is not raised a second time.
+			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler?.TryConsumeHeaderRetry(request) == true)
+			{
+				ReloadingWithRequestHeaders = false;
+				DecideRequestHeaders(webView, webViewHandler, virtualView, loadVersion, request, decisionHandler);
 				return;
 			}
 
@@ -136,16 +158,23 @@ namespace Microsoft.Maui.Platform
 					navEvent = WebNavigationEvent.NewPage;
 					break;
 				case WKNavigationType.Other:
-					navEvent = WebNavigationEvent.NewPage;
+					// Reload() of a page loaded with request headers loads its URL again (WebViewHandler.MapReload).
+					navEvent = ReloadingWithRequestHeaders ? WebNavigationEvent.Refresh : WebNavigationEvent.NewPage;
 					break;
 			}
 
+			ReloadingWithRequestHeaders = false;
+
 			_lastEvent = navEvent;
 
-			var request = navigationAction.Request;
-			var lastUrl = request.Url?.ToString() ?? string.Empty;
-
 			bool cancel = virtualView.Navigating(navEvent, lastUrl);
+			if (!handler.IsConnected() || handler.PlatformView != webView || handler.VirtualView != virtualView ||
+				navigationVersion != (mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion))
+			{
+				decisionHandler(WKNavigationActionPolicy.Cancel);
+				return;
+			}
+
 			platformView.UpdateCanGoBackForward(virtualView);
 
 			// Handle target="_blank" links - when TargetFrame is null, the link is meant to open in a new window
@@ -158,10 +187,43 @@ namespace Microsoft.Maui.Platform
 				// Always cancel the original navigation since we're handling it ourselves
 				decisionHandler(WKNavigationActionPolicy.Cancel);
 			}
+			else if (!cancel && navigationAction.TargetFrame.MainFrame && webViewHandler is not null)
+			{
+				DecideRequestHeaders(webView, webViewHandler, virtualView, loadVersion, request, decisionHandler);
+			}
 			else
 			{
 				decisionHandler(cancel ? WKNavigationActionPolicy.Cancel : WKNavigationActionPolicy.Allow);
 			}
+		}
+
+		// Request headers on their way to another origin (a redirect, or the reload or back navigation of a redirected
+		// page): the request is cancelled and loaded again without them. Otherwise the navigation is allowed.
+		static void DecideRequestHeaders(WKWebView webView, WebViewHandler handler, IWebView virtualView, int? loadVersion,
+			NSUrlRequest request, Action<WKNavigationActionPolicy> decisionHandler)
+		{
+			if (handler.CheckLeakedRequestHeaders(request) is not { Cancel: true } check)
+			{
+				decisionHandler(WKNavigationActionPolicy.Allow);
+				return;
+			}
+
+			decisionHandler(WKNavigationActionPolicy.Cancel);
+			if (check.Retry is { } clean && handler.IsConnected() && handler.PlatformView == webView &&
+				handler.VirtualView == virtualView &&
+				loadVersion == ((webView as MauiWKWebView)?.LoadVersion ?? handler.SourceVersion))
+				webView.LoadRequest(clean);
+		}
+
+		/// <summary>Set by WebViewHandler.MapReload when it loads the current URL again with its request headers.</summary>
+		internal bool ReloadingWithRequestHeaders { get; set; }
+
+		// A new top-level document was committed, after any redirect: tells which page was loaded with request headers.
+		[Export("webView:didCommitNavigation:")]
+		void DidCommitNavigation(WKWebView webView, WKNavigation navigation)
+		{
+			if (Handler is WebViewHandler handler && handler.IsConnected() && handler.PlatformView == webView)
+				handler.OnRequestHeadersCommitted(webView.Url?.AbsoluteString, (webView as MauiWKWebView)?.TakeHeaderScope(navigation));
 		}
 
 		// Implementing this turns off WebKit's own reload, which leaves HTML sources blank; UpdateReload restores them.

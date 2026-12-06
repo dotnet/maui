@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Android.Content;
 using Android.OS;
 using Android.Views;
@@ -6,7 +7,7 @@ using Android.Webkit;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiWebView : WebView, IWebViewDelegate
+	public class MauiWebView : WebView, IWebViewDelegate, IWebViewRequestDelegate
 	{
 		public const string AssetBaseUrl = "file:///android_asset/";
 
@@ -139,11 +140,24 @@ namespace Microsoft.Maui.Platform
 			LoadDataWithBaseURL(baseUrl ?? AssetBaseUrl, html ?? string.Empty, "text/html", "UTF-8", null);
 		}
 
-		void IWebViewDelegate.LoadUrl(string? url)
+		void IWebViewDelegate.LoadUrl(string? url) => LoadUrlCore(url, null);
+
+		void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) => LoadUrlCore(url, headers);
+
+		void LoadUrlCore(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
-			if (!_handler.NavigatingCanceled(url))
+			IElementHandler handler = _handler;
+			if (!ReferenceEquals(handler.PlatformView, this))
+				return;
+
+			var view = handler.VirtualView;
+			var version = _handler.SourceVersion;
+			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
+			if (!_handler.NavigatingCanceled(url) &&
+				ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
+				_handler.SourceVersion == version)
 			{
-				_handler?.CurrentNavigationEvent = WebNavigationEvent.NewPage;
+				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 
 				if (url is not null && !url.StartsWith("/", StringComparison.InvariantCultureIgnoreCase) && !Uri.TryCreate(url, UriKind.Absolute, out _))
 				{
@@ -151,7 +165,18 @@ namespace Microsoft.Maui.Platform
 					url = AssetBaseUrl + url;
 				}
 
-				LoadUrl(url ?? string.Empty);
+				if (headerSnapshot is not null)
+				{
+					// Android itself sends the headers to the target of any redirect: MauiWebViewClient.ShouldOverrideUrlLoading
+					// keeps them on the origin of url.
+					_handler.GetOrCreateRequestHeaders().BeginRequest(url, headerSnapshot);
+					LoadUrl(url ?? string.Empty, headerSnapshot);
+				}
+				else
+				{
+					_handler.RequestHeaders?.BeginOtherNavigation();
+					LoadUrl(url ?? string.Empty);
+				}
 			}
 		}
 

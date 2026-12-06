@@ -38,6 +38,148 @@ namespace Microsoft.Maui.DeviceTests
 		public void IsLocalAppDirUrlClassifiesCorrectly(string url, bool expected) =>
 			Assert.Equal(expected, MauiWebView.IsLocalAppDirUrl(url));
 
+		[Fact]
+		public async Task SourceReplacementDuringInitializationWins()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string supersededUrl = "https://example.test/obsolete";
+				var webView = new WebViewStub();
+				var handler = CreateHandler(webView);
+				var platformView = (MauiWebView)handler.PlatformView;
+
+				await AttachAndRun(webView, async _ =>
+				{
+					Assert.Null(platformView.CoreWebView2);
+					var navigated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					var attemptedSupersededNavigation = false;
+					platformView.CoreWebView2Initialized += (_, args) =>
+					{
+						if (args.Exception is not null)
+						{
+							navigated.TrySetException(args.Exception);
+							return;
+						}
+
+						platformView.CoreWebView2.NavigationStarting += (_, navigation) =>
+						{
+							if (navigation.Uri == supersededUrl)
+							{
+								attemptedSupersededNavigation = true;
+								navigation.Cancel = true;
+							}
+						};
+						platformView.CoreWebView2.NavigationCompleted += (_, _) => navigated.TrySetResult();
+						webView.Source = new UrlWebViewSourceStub { Url = "about:blank" };
+						handler.UpdateValue(nameof(IWebView.Source));
+					};
+
+					await platformView.LoadUrlAsync(supersededUrl, new Dictionary<string, string> { ["X-Maui-Test"] = "value" });
+					await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.False(attemptedSupersededNavigation);
+					Assert.Equal("about:blank", platformView.CoreWebView2.Source);
+				});
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingVirtualViewDuringInitializationCancelsPendingLoad()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string url = "https://example.test/obsolete";
+				var webView = new WebViewStub();
+				var replacement = new WebViewStub();
+				var handler = CreateHandler(webView);
+
+				await AttachAndRun(webView, async _ =>
+				{
+					var platformView = (MauiWebView)handler.PlatformView;
+					Assert.Null(platformView.CoreWebView2);
+					var attemptedNavigation = false;
+					platformView.CoreWebView2Initialized += (_, args) =>
+					{
+						if (args.Exception is null)
+						{
+							platformView.CoreWebView2.NavigationStarting += (_, navigation) =>
+							{
+								if (navigation.Uri == url)
+								{
+									attemptedNavigation = true;
+									navigation.Cancel = true;
+								}
+							};
+							handler.SetVirtualView(replacement);
+						}
+					};
+
+					await platformView.LoadUrlAsync(url, new Dictionary<string, string> { ["X-Maui-Test"] = "value" })
+						.WaitAsync(TimeSpan.FromSeconds(10));
+
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(platformView, handler.PlatformView);
+					Assert.False(attemptedNavigation);
+					Assert.Null(handler.RequestHeaders?.PendingScope);
+				});
+			});
+		}
+
+		[Fact]
+		public async Task ClearingSourceDuringInitializationCancelsPendingLoad()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string url = "https://example.test/obsolete";
+				var webView = new WebViewStub();
+				var handler = CreateHandler(webView);
+				var platformView = (MauiWebView)handler.PlatformView;
+
+				await AttachAndRun(webView, async _ =>
+				{
+					Assert.Null(platformView.CoreWebView2);
+					var source = new AwaitableRequestSource(url);
+					webView.Source = source;
+					var initialized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					var attemptedNavigation = false;
+					platformView.CoreWebView2Initialized += (_, args) =>
+					{
+						if (args.Exception is not null)
+						{
+							initialized.TrySetException(args.Exception);
+							return;
+						}
+
+						platformView.CoreWebView2.NavigationStarting += (_, navigation) =>
+						{
+							if (navigation.Uri == url)
+							{
+								attemptedNavigation = true;
+								navigation.Cancel = true;
+							}
+						};
+
+						webView.Source = null;
+						handler.UpdateValue(nameof(IWebView.Source));
+						initialized.TrySetResult();
+					};
+
+					handler.UpdateValue(nameof(IWebView.Source));
+					await initialized.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					await source.LoadTask.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.False(attemptedNavigation);
+					Assert.Null(handler.RequestHeaders?.PendingScope);
+				});
+			});
+		}
+
+		sealed class AwaitableRequestSource(string url) : IWebViewSource
+		{
+			public Task LoadTask { get; private set; } = Task.CompletedTask;
+
+			public void Load(IWebViewDelegate webViewDelegate) =>
+				LoadTask = ((MauiWebView)webViewDelegate).LoadUrlAsync(url, new Dictionary<string, string> { ["X-Maui-Test"] = "value" });
+		}
+
 		[Fact(DisplayName = "Local sub-resource from appdir host loads")]
 		public async Task LocalSubResourceFromAppDirLoads()
 		{
