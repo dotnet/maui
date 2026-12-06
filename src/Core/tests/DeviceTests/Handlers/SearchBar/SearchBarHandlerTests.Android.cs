@@ -637,9 +637,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReusedHandlerSynchronizesTheClearButtonWithNativeFocus(bool material3)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ReusedHandlerSynchronizesTheClearButtonWithNativeFocus(bool material3, bool useFreshHandler)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -668,6 +670,15 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(focusTarget.RequestFocus());
 					await AssertEventually(() => !editor.HasFocus && !replacement.IsFocused && !IsClearButtonVisible(handler));
 					Assert.True(searchBar.IsFocused);
+
+					if (useFreshHandler)
+					{
+						var freshHandler = CreateSearchBarHandler(searchBar, material3);
+						Assert.False(GetQueryEditText(freshHandler).HasFocus);
+						Assert.False(searchBar.IsFocused);
+						Assert.False(IsClearButtonVisible(freshHandler));
+						return;
+					}
 
 					handler.SetVirtualView(searchBar);
 

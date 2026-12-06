@@ -31,8 +31,7 @@ namespace Microsoft.Maui.Handlers
 				QueryEditor is UITextField editor)
 			{
 				var isFocused = editor.IsFirstResponder;
-				if (retainedPlatformView is not null || isFocused)
-					handler.SynchronizeRetainedFocus(view, platformView, isFocused);
+				handler.SynchronizeRetainedFocus(view, platformView, isFocused);
 			}
 		}
 

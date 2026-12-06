@@ -1034,8 +1034,10 @@ namespace Microsoft.Maui.DeviceTests
 				}, MauiContext);
 			});
 
-		[Fact]
-		public Task ReusedHandlerSynchronizesTheDeleteButtonWithNativeFocus() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReusedHandlerSynchronizesTheDeleteButtonWithNativeFocus(bool useFreshHandler) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var searchBar = new SearchBarVisibilityStub { Text = "original" };
@@ -1068,6 +1070,15 @@ namespace Microsoft.Maui.DeviceTests
 						!replacement.IsFocused && !deleteButton.IsEnabled);
 					Assert.Equal(NativeVisibility.Collapsed, deleteButton.Visibility);
 					Assert.True(searchBar.IsFocused);
+
+					if (useFreshHandler)
+					{
+						var freshHandler = CreateHandler<SearchBarHandler>(searchBar);
+						Assert.Equal(FocusState.Unfocused, freshHandler.PlatformView.FocusState);
+						Assert.False(searchBar.IsFocused);
+						Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(freshHandler.PlatformView));
+						return;
+					}
 
 					handler.SetVirtualView(searchBar);
 

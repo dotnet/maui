@@ -545,8 +545,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		[Fact]
-		public Task ReusedHandlerSynchronizesFocusForFactorySearchBar() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReusedHandlerSynchronizesFocusForFactorySearchBar(bool useFreshHandler) =>
 			InvokeOnMainThreadAsync(async () =>
 			{
 				var original = new SearchBarVisibilityStub { Text = "original" };
@@ -580,6 +582,15 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(editor.ResignFirstResponder());
 					Assert.False(replacement.IsFocused);
 					Assert.True(original.IsFocused);
+
+					if (useFreshHandler)
+					{
+						var freshHandler = CreateHandler<SearchBarHandler>(original);
+						Assert.False(Assert.IsAssignableFrom<UITextField>(freshHandler.QueryEditor).IsFirstResponder);
+						Assert.False(original.IsFocused);
+						Assert.False(freshHandler.PlatformView.ShowsCancelButton);
+						return;
+					}
 
 					handler.SetVirtualView(original);
 
