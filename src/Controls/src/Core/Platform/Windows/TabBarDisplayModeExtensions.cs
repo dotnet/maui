@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.Platform
 			navigationView.PinPaneDisplayModeTo = mode == TabBarDisplayMode.Default && !pinDefault ? null : displayMode;
 			if (navigationView.PaneDisplayMode != displayMode)
 				navigationView.PaneDisplayMode = displayMode;
-			if (mode != TabBarDisplayMode.Default || pinDefault)
+			if (mode != TabBarDisplayMode.Default)
 			{
 				navigationView.IsPaneToggleButtonVisible = false;
 				if (navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))

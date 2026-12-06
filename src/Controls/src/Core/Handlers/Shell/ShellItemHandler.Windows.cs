@@ -917,7 +917,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		public static void MapTabBarIsVisible(ShellItemHandler handler, ShellItem item)
 		{
-			handler.UpdateTabBarVisibility(item);
+			handler.UpdateValue(Shell.TabBarDisplayModeProperty.PropertyName);
 			handler.UpdateValue(nameof(Element.AutomationId));
 		}
 

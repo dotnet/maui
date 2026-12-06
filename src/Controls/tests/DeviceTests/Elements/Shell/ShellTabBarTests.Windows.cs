@@ -71,6 +71,125 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+		[Fact]
+		public async Task DefaultTabBarVisibilityRefreshDoesNotResetNativePane()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarIsVisible(shell.CurrentPage, false),
+				shell =>
+				{
+					var handler = shell.CurrentItem.Handler;
+					var nav = Assert.IsType<MauiNavigationView>(handler.PlatformView);
+					nav.IsPaneToggleButtonVisible = true;
+					nav.IsPaneOpen = true;
+
+					handler.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Assert.True(nav.IsPaneToggleButtonVisible);
+					Assert.True(nav.IsPaneOpen);
+					return Task.CompletedTask;
+				});
+		}
+
+		[Fact]
+		public async Task TabBarVisibilityRefreshUsesDisplayModeMapping()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				shell.Items.Add(new SidebarToggleTabBar
+				{
+					AutomationId = "sidebar",
+					Items =
+					{
+						new ShellContent { Content = new ContentPage() },
+						new ShellContent { Content = new ContentPage() },
+					}
+				});
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, _ =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Assert.Empty(NativeAutomationProperties.GetAutomationId(nav) ?? string.Empty);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+				Assert.Equal("sidebar", NativeAutomationProperties.GetAutomationId(nav));
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class SidebarToggleTabBar : TabBar, IPropertyMapperView
+		{
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
+				mapper.AppendToMapping(Shell.TabBarDisplayModeProperty.PropertyName, (handler, _) =>
+				{
+					if (handler.PlatformView is MauiNavigationView
+						{ PaneDisplayMode: UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left } nav)
+						nav.IsPaneToggleButtonVisible = true;
+				});
+				return mapper;
+			}
+		}
+
+		[Fact]
+		public async Task AutomaticTabBarCanDisconnectDuringResize()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<ShellItem>(_ => new DisconnectOnResizeShellItemHandler())));
+			var shell = await CreateShellAsync(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+				shell.Items.Add(new TabBar
+				{
+					Items =
+					{
+						new ShellContent { Content = new ContentPage() },
+						new ShellContent { Content = new ContentPage() }
+					}
+				});
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				var handler = Assert.IsType<DisconnectOnResizeShellItemHandler>(shell.CurrentItem.Handler);
+				var nav = Assert.IsType<MauiNavigationView>(handler.PlatformView);
+				handler.DisconnectOnNextResize = true;
+				nav.Width = nav.MinWidth = nav.MaxWidth = nav.ActualWidth == 500 ? 900 : 500;
+
+				await AssertEventually(() => ((IElementHandler)handler).VirtualView is null);
+			});
+		}
+
+		sealed class DisconnectOnResizeShellItemHandler : ShellItemHandler
+		{
+			public bool DisconnectOnNextResize { get; set; }
+
+			protected override void ConnectHandler(WFrameworkElement platformView)
+			{
+				platformView.SizeChanged += DisconnectDuringResize;
+				base.ConnectHandler(platformView);
+			}
+
+			protected override void DisconnectHandler(WFrameworkElement platformView)
+			{
+				platformView.SizeChanged -= DisconnectDuringResize;
+				base.DisconnectHandler(platformView);
+			}
+
+			void DisconnectDuringResize(object sender, UI.Xaml.SizeChangedEventArgs args)
+			{
+				if (DisconnectOnNextResize)
+					((IElementHandler)this).DisconnectHandler();
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
