@@ -47,13 +47,34 @@ internal readonly struct LocalCapture
 	/// <summary>The full invocation expression (e.g., "TaxRate" or "GetMultiplier()").</summary>
 	public string InvocationExpression { get; }
 
-	public LocalCapture(string originalExpression, string captureVariable, string memberName, string? invocationExpression = null)
+	public bool UsesCancellationToken { get; }
+
+	public LocalCapture(string originalExpression, string captureVariable, string memberName, string? invocationExpression = null, bool hasCancellationToken = false)
 	{
 		OriginalExpression = originalExpression;
 		CaptureVariable = captureVariable;
 		MemberName = memberName;
 		InvocationExpression = invocationExpression ?? memberName;
+		UsesCancellationToken = hasCancellationToken && invocationExpression is not null
+			&& SyntaxFactory.ParseExpression(invocationExpression).DescendantNodes().OfType<IdentifierNameSyntax>().Any(static identifier =>
+				identifier.Identifier.ValueText == "ct" && identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
+				&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
+				&& !identifier.Ancestors().Any(ShadowsCancellationToken));
 	}
+
+	static bool ShadowsCancellationToken(SyntaxNode node) => node switch
+	{
+		SimpleLambdaExpressionSyntax lambda => lambda.Parameter.Identifier.ValueText == "ct",
+		ParenthesizedLambdaExpressionSyntax lambda => DeclaresCancellationToken(lambda.ParameterList),
+		AnonymousMethodExpressionSyntax method => DeclaresCancellationToken(method.ParameterList),
+		LocalFunctionStatementSyntax function => DeclaresCancellationToken(function.ParameterList),
+		BlockSyntax block => block.Statements.OfType<LocalDeclarationStatementSyntax>().Any(static declaration =>
+			declaration.Declaration.Variables.Any(static variable => variable.Identifier.ValueText == "ct")),
+		_ => false,
+	};
+
+	static bool DeclaresCancellationToken(ParameterListSyntax? parameters)
+		=> parameters?.Parameters.Any(static parameter => parameter.Identifier.ValueText == "ct") == true;
 }
 
 /// <summary>
@@ -172,7 +193,7 @@ internal static class ExpressionAnalyzer
 	/// Finds bare method calls (without 'this.' prefix) that exist on rootType but not on dataType,
 	/// and returns captures for them.
 	/// </summary>
-	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured)
+	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured, bool hasCancellationToken)
 	{
 		var captures = new List<LocalCapture>();
 		var capturedInvocations = new HashSet<string>(StringComparer.Ordinal);
@@ -225,7 +246,7 @@ internal static class ExpressionAnalyzer
 						: $"__capture_{methodName}_{index}";
 
 					// The invocation expression is the full call (e.g., "GetMultiplier()")
-					captures.Add(new LocalCapture(invocationText, captureVar, methodName, invocationText));
+					captures.Add(new LocalCapture(invocationText, captureVar, methodName, invocationText, hasCancellationToken));
 				}
 			}
 		}
@@ -318,7 +339,7 @@ internal static class ExpressionAnalyzer
 			if (IsMethodCall(match, transformedExpression))
 			{
 				var invocation = ExtractMethodInvocation(match, transformedExpression);
-				captures.Add(new LocalCapture(invocation.fullExpression, captureVar, memberName, invocation.invocationPart));
+				captures.Add(new LocalCapture(invocation.fullExpression, captureVar, memberName, invocation.invocationPart, hasCancellationToken));
 			}
 			else
 			{
@@ -335,7 +356,7 @@ internal static class ExpressionAnalyzer
 		// Capture bare local method calls (without 'this.' prefix) that exist on rootType but not on dataType
 		if (rootType != null)
 		{
-			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures);
+			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures, hasCancellationToken);
 			foreach (var capture in localMethodCaptures)
 			{
 				captures.Add(capture);

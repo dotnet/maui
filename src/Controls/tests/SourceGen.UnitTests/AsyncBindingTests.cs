@@ -109,6 +109,17 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		public partial class TestPage : ContentPage
 		{
 			Task<string>? Cached => null;
+			public int Loads { get; private set; }
+			Task<string> LoadAsync(CancellationToken token)
+			{
+				Loads++;
+				return Task.FromResult(token.CanBeCanceled ? "loaded " : "missing token ");
+			}
+			Task<string> LoadCallback(Func<string, string> callback)
+			{
+				Loads++;
+				return Task.FromResult(callback("page"));
+			}
 			static class Loader
 			{
 				public static Task<string> Load(Task<string> value) => value;
@@ -232,6 +243,17 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("{= (await this.LoadAsync(ct)) + Name}", "loaded ready", 1)]
+	[InlineData("{= false ? await this.LoadAsync(token: ct) : Name}", "ready", 0)]
+	[InlineData("{= false ? await this.LoadCallback(ct => ct) : Name}", "ready", 1)]
+	public void AsyncExpressionPassesCurrentTokenToPageMethod(string expression, string text, int calls)
+	{
+		var (page, _, _) = Compile(expression);
+		Assert.Equal(text, Assert.IsType<Entry>(page.Content).Text);
+		Assert.Equal(calls, page.GetType().GetProperty("Loads")!.GetValue(page));
+	}
+
+	[Theory]
 	[InlineData("{Binding Path=(await GetPendingUserDataAsync(ct)).Name, FallbackValue=pending}")]
 	[InlineData("{= (await GetPendingUserDataAsync(ct)).Name}")]
 	public async Task PendingAwaitTracksResultPropertiesAndCancelsSupersededEvaluation(string expression)
@@ -300,7 +322,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}")]
 	[InlineData("{= (await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
 	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
-	public void HotReloadUsesExplicitAsyncBindingContract(string expression)
+	[InlineData("{= (await this.LoadAsync(ct)) + Name}", "loaded ready")]
+	public void HotReloadUsesExplicitAsyncBindingContract(string expression, string expected = "ready")
 	{
 		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadUsesExplicitAsyncBindingContract), "Test.TestPage", ModelCode);
 		var generation = harness.Generate(PageXaml("initial"), PageXaml(expression));
@@ -312,7 +335,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			page.BindingContext = model;
 			live.ApplyUpdate<ContentPage>(1);
 			var entry = Assert.IsType<Entry>(page.Content);
-			Assert.Equal("ready", entry.Text);
+			Assert.Equal(expected, entry.Text);
 			if (expression.Contains("BindBack", StringComparison.Ordinal))
 			{
 				entry.Text = "edited";

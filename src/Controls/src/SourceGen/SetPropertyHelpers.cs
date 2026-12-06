@@ -1784,6 +1784,17 @@ static class SetPropertyHelpers
 		}
 
 		var sourceTypeName = dataType.ToFQDisplayString();
+		if (isAsync && analysis.Captures.Any(static capture => capture.UsesCancellationToken))
+		{
+			var deferred = analysis.Captures.Where(static capture => capture.UsesCancellationToken)
+				.ToDictionary(static capture => capture.CaptureVariable, StringComparer.Ordinal);
+			var expressionSyntax = ParseBindingExpression(rewritten);
+			var references = expressionSyntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+				.Where(identifier => deferred.ContainsKey(identifier.Identifier.ValueText));
+			rewritten = expressionSyntax.ReplaceNodes(references, (identifier, _) =>
+				SyntaxFactory.ParseExpression($"this.{deferred[identifier.Identifier.ValueText].InvocationExpression}")
+					.WithTriviaFrom(identifier)).ToFullString();
+		}
 		var getter = isAsync
 			? $"asyncGetter: async (__source, __context, ct) => {rewritten}"
 			: $"getter: __source => ({rewritten}, true)";
@@ -1810,15 +1821,16 @@ static class SetPropertyHelpers
 
 	static void WriteExplicitExpressionBinding(IndentedTextWriter writer, string target, string property, string binding, ExpressionAnalysisResult analysis)
 	{
-		if (analysis.HasLocalCaptures)
+		var captures = analysis.Captures.Where(static capture => !capture.UsesCancellationToken).ToList();
+		if (captures.Count > 0)
 		{
 			writer.WriteLine("{");
 			writer.Indent++;
-			foreach (var capture in analysis.Captures)
+			foreach (var capture in captures)
 				writer.WriteLine($"var {capture.CaptureVariable} = this.{capture.InvocationExpression};");
 		}
 		writer.WriteLine($"{target}.SetBinding({property}, {binding});");
-		if (analysis.HasLocalCaptures)
+		if (captures.Count > 0)
 		{
 			writer.Indent--;
 			writer.WriteLine("}");
