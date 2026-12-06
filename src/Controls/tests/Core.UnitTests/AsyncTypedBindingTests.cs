@@ -25,6 +25,38 @@ public class AsyncTypedBindingTests : IDisposable
 
 	static void Listen(Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Value));
 
+	[Fact]
+	public async Task OneTimeContextGetterDeliversWithoutObservingDependencies()
+	{
+		var completion = new TaskCompletionSource<Model>();
+		var source = new Model();
+		var result = new Model { Name = "ready" };
+		var reads = 0;
+		var binding = new TypedBinding<Model, string>(asyncGetter: async (model, context, _) =>
+		{
+			reads++;
+			context.Listen(model, nameof(Model.Value));
+			return context.Listen(await completion.Task, nameof(Model.Name)).Name;
+		}, 2, null)
+		{ Mode = BindingMode.OneTime, FallbackValue = "pending" };
+		var target = new MockBindable { BindingContext = source };
+		target.SetBinding(ValueProperty, binding);
+		Assert.Equal("pending", target.GetValue(ValueProperty));
+		Assert.Equal(0, source.SubscriberCount);
+		completion.SetResult(result);
+		await _dispatcher.WaitForDelivery();
+		_dispatcher.Drain();
+		Assert.Equal("ready", target.GetValue(ValueProperty));
+		Assert.Equal(0, result.SubscriberCount);
+
+		result.Name = "changed";
+		result.Raise(nameof(Model.Name));
+		source.Raise();
+		_dispatcher.Drain();
+		Assert.Equal(1, reads);
+		Assert.Equal("ready", target.GetValue(ValueProperty));
+	}
+
 	[Theory]
 	[InlineData(BindingMode.OneTime, null)]
 	[InlineData(BindingMode.Default, null)]
