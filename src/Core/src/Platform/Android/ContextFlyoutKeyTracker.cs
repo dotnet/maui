@@ -182,6 +182,11 @@ namespace Microsoft.Maui.Platform
 				focused is null || ContextFlyoutManager.FindForFocusedView(focused) is null)
 				return;
 
+			ScheduleLongPress(focused, window, e);
+		}
+
+		static void ScheduleLongPress(AView focused, Window? window, KeyEvent e)
+		{
 			s_pendingKey = new PressedKey(e);
 			s_pendingView = new WeakReference<AView>(focused);
 			s_pendingWindow = window;

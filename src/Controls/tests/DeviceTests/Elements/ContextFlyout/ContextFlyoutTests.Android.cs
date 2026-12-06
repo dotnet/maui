@@ -896,6 +896,37 @@ namespace Microsoft.Maui.DeviceTests
 			public void OnDestroyActionMode(ActionMode? mode) => Destroyed = true;
 		}
 
+		[Fact]
+		public async Task TypingWithContextFlyoutDoesNotAllocateInKeyTracker()
+		{
+			SetupBuilder();
+			var entry = new Entry();
+			FlyoutBase.SetContextFlyout(entry, CreateFlyout(out _));
+
+			await AttachAndRun(entry, handler => WithKeyTracking((AView)handler.PlatformView!, async window =>
+			{
+				var view = (AView)handler.PlatformView!;
+				Assert.NotNull(ContextFlyoutManager.Get(view));
+				Assert.True(view.RequestFocus());
+				await AssertHelpers.AssertEventually(() => window.CurrentFocus == view, message: "The Entry is the window's focused view");
+
+				using var key = new KeyEvent(KeyEventActions.Down, Keycode.A);
+				const int iterations = 128;
+				for (int i = 0; i < iterations; i++)
+					Assert.False(ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, key));
+
+				var bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+				var handled = false;
+				for (int i = 0; i < iterations; i++)
+					handled |= ContextFlyoutKeyTracker.OnDispatchKeyEvent(window, key);
+				var bytesAllocated = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+				GC.KeepAlive(view);
+
+				Assert.False(handled);
+				Assert.Equal(0L, bytesAllocated);
+			}));
+		}
+
 		[Theory(DisplayName = "Holding a confirm key on a focused control opens its context menu at its center; a short press clicks")]
 		[InlineData("Button")]
 		[InlineData("TapGesture")]
