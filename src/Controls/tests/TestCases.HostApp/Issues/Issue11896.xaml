@@ -24,7 +24,7 @@
           <Label
               Padding="10"
               FontAttributes="Bold"
-              FontSize="18"
+              FontSize="{OnPlatform 18, iOS=22, MacCatalyst=22, WinUI=32}"
               Text="Cities" />
         </DataTemplate>
       </CollectionView.HeaderTemplate>
@@ -46,7 +46,7 @@
           <Label
               Padding="10"
               FontAttributes="Bold"
-              FontSize="18"
+              FontSize="{OnPlatform 18, iOS=22, MacCatalyst=22, WinUI=32}"
               Text="Hello world !!!" />
         </DataTemplate>
       </CollectionView.FooterTemplate>
