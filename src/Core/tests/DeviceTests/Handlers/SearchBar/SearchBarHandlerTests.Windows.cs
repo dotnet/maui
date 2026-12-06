@@ -254,6 +254,67 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ClearingDeleteButtonBindingUsesLatestVisibility(bool replace, bool replacementAlreadyFocused)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			var replacement = new Controls.SearchBar { Text = searchBar.Text, ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.True(editor.Focus(FocusState.Programmatic));
+				await AssertEventually(() => searchBar.IsFocused);
+				((IView)replacement).IsFocused = replacementAlreadyFocused;
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				var source = new Button { IsEnabled = false };
+				platform.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(Button.IsEnabled)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
+				});
+				await AssertEventually(() => !MauiTextBox.GetIsDeleteButtonEnabled(platform));
+				Assert.NotNull(platform.GetBindingExpression(property));
+
+				bool reentered = false;
+				var token = platform.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (reentered || !MauiTextBox.GetIsDeleteButtonEnabled(platform))
+						return;
+					reentered = true;
+					if (replace)
+						handler.SetVirtualView(replacement);
+					else
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				});
+				try
+				{
+					searchBar.ClearButtonVisibility = replace ? ClearButtonVisibility.Never : ClearButtonVisibility.WhileEditing;
+
+					Assert.True(reentered);
+					var current = replace ? replacement : searchBar;
+					Assert.Same(current, handler.VirtualView);
+					Assert.Equal(replace, Assert.IsType<bool>(platform.ReadLocalValue(property)));
+					Assert.Equal(replace, button.IsEnabled);
+					Assert.Equal(replace ? NativeVisibility.Visible : NativeVisibility.Collapsed, button.Visibility);
+
+					current.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+					Assert.NotNull(platform.GetBindingExpression(property));
+					await AssertEventually(() => !MauiTextBox.GetIsDeleteButtonEnabled(platform));
+				}
+				finally
+				{
+					platform.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacySearchBarRetainsNativeDeleteButtonBindingOnHandlerReuse()
 		{

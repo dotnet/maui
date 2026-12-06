@@ -22,7 +22,10 @@ namespace Microsoft.Maui.Handlers
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
 
-		sealed record DeleteButtonState(object LocalValue, Binding? Binding);
+		sealed record DeleteButtonState(object LocalValue, Binding? Binding)
+		{
+			public bool HasAppliedOverride { get; set; }
+		}
 
 		protected override AutoSuggestBox CreatePlatformView() => new AutoSuggestBox
 		{
@@ -197,25 +200,43 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var showCancelButton = visibility is ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
-				(handler is SearchBarHandler searchBarHandler
-					? searchBarHandler.HasNativeQueryText(platformView)
-					: !string.IsNullOrEmpty(platformView.Text));
-			var firstOverride = !s_deleteButtonStates.TryGetValue(platformView, out _);
-			if (firstOverride)
+			if (!s_deleteButtonStates.TryGetValue(platformView, out var state))
 			{
 				// An equal effective value can still come from a binding or style.
 				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
 				var binding = platformView.GetBindingExpression(property)?.ParentBinding;
-				s_deleteButtonStates.Add(platformView, new(platformView.ReadLocalValue(property), binding));
+				state = new(platformView.ReadLocalValue(property), binding);
+				s_deleteButtonStates.Add(platformView, state);
 				if (binding is not null)
+				{
 					platformView.ClearValue(property);
+
+					// Clearing the binding can reenter the mapper or change the attachment.
+					if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+						!ReferenceEquals(elementHandler.PlatformView, platformView) ||
+						!platformView.IsLoaded ||
+						!s_deleteButtonStates.TryGetValue(platformView, out var currentState) ||
+						!ReferenceEquals(currentState, state))
+						return;
+
+					visibility = searchBar.GetClearButtonVisibilityOverride();
+					if (visibility is null)
+					{
+						RestoreDeleteButtonEnabled(platformView);
+						return;
+					}
+				}
 			}
 
+			var showCancelButton = visibility is ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
+				(handler is SearchBarHandler searchBarHandler
+					? searchBarHandler.HasNativeQueryText(platformView)
+					: !string.IsNullOrEmpty(platformView.Text));
 			var valueUnchanged = showCancelButton == MauiTextBox.GetIsDeleteButtonEnabled(platformView);
-			if (!firstOverride && valueUnchanged)
+			if (state.HasAppliedOverride && valueUnchanged)
 				return;
 
+			state.HasAppliedOverride = true;
 			MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
 			if (valueUnchanged && !showCancelButton)
 			{
