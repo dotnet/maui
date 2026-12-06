@@ -56,14 +56,16 @@ namespace Microsoft.Maui.Controls
 		{
 			if (value is not LayoutOptions options)
 				throw new NotSupportedException();
+			if (options.Expands)
+				throw new NotSupportedException("Expanding LayoutOptions cannot be converted to a supported string value. Use a Grid instead.");
 			if (options.Alignment == LayoutAlignment.Start)
-				return $"{nameof(LayoutAlignment.Start)}{(options.Expands ? "AndExpand" : "")}";
+				return nameof(LayoutAlignment.Start);
 			if (options.Alignment == LayoutAlignment.Center)
-				return $"{nameof(LayoutAlignment.Center)}{(options.Expands ? "AndExpand" : "")}";
+				return nameof(LayoutAlignment.Center);
 			if (options.Alignment == LayoutAlignment.End)
-				return $"{nameof(LayoutAlignment.End)}{(options.Expands ? "AndExpand" : "")}";
+				return nameof(LayoutAlignment.End);
 			if (options.Alignment == LayoutAlignment.Fill)
-				return $"{nameof(LayoutAlignment.Fill)}{(options.Expands ? "AndExpand" : "")}";
+				return nameof(LayoutAlignment.Fill);
 			throw new NotSupportedException();
 		}
 

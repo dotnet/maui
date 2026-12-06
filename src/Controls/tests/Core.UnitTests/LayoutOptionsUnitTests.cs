@@ -30,6 +30,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(LayoutAlignment.Start)]
+		[InlineData(LayoutAlignment.Center)]
+		[InlineData(LayoutAlignment.End)]
+		[InlineData(LayoutAlignment.Fill)]
+		public void TypeConverterRoundTripsNonExpandingOptions(LayoutAlignment alignment)
+		{
+			var converter = new LayoutOptionsConverter();
+			var options = new LayoutOptions(alignment, false);
+
+			var converted = converter.ConvertToInvariantString(options);
+
+			Assert.Equal(options, converter.ConvertFromInvariantString(converted));
+		}
+
+		[Fact]
+		public void TypeConverterDoesNotSilentlyEraseExpansion()
+		{
+			var converter = new LayoutOptionsConverter();
+			var options = new RefreshView().VerticalOptions;
+			Assert.True(options.Expands);
+
+			Assert.Throws<NotSupportedException>(() => converter.ConvertToInvariantString(options));
+		}
+
+		[Theory]
 		[InlineData("StartAndExpand")]
 		[InlineData("CenterAndExpand")]
 		[InlineData("EndAndExpand")]
