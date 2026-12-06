@@ -267,7 +267,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			void SendTouch(MotionEventActions action, float touchX, float touchY = 50)
 			{
-				var now = Android.OS.SystemClock.UptimeMillis();
+				var now = global::Android.OS.SystemClock.UptimeMillis();
 				if (action == MotionEventActions.Down)
 					downTime = now;
 				using var motion = MotionEvent.Obtain(downTime, now, action, touchX, touchY, 0);
@@ -358,7 +358,7 @@ namespace Microsoft.Maui.DeviceTests
 			else
 				await CreateHandlerAndAddToWindow<ClearablePickerHandler>(picker, handler => VerifyDialog(() => handler.Dialog));
 
-			Task VerifyDialog(Func<AndroidX.AppCompat.App.AlertDialog?> getDialog)
+			Task VerifyDialog(Func<AndroidX.AppCompat.App.AlertDialog> getDialog)
 			{
 				picker.IsOpen = true;
 				try
