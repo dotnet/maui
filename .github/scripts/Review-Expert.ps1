@@ -789,7 +789,14 @@ function Invoke-ExpertPrepare {
             $body += "`n`nPreviously reported findings were not duplicated."
         }
         if ($unplaced.Count) {
-            $body += "`n`n$($unplaced.Count) findings could not be attached inline; retained in [run artifacts]($runUrl)."
+            # Listed here so the author and MAUI Autopilot's fix round can act on them; the body is sanitized below.
+            $body += "`n`n<details><summary>$($unplaced.Count) $(if ($unplaced.Count -eq 1) { 'finding' } else { 'findings' }) without an inline anchor</summary>`n"
+            foreach ($text in $unplaced) {
+                $item = ([string]$text).Trim() -replace '(\r?\n)+', ' '
+                if ($item.Length -gt 3000) { $item = $item.Substring(0, 3000) + '...' }
+                $body += "`n- $item"
+            }
+            $body += "`n`n</details>"
         }
         $receipt.review_body = Get-ExpertPublicationBody $body
         $receipt.finding_count = $findingCount
