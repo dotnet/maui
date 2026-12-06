@@ -309,21 +309,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				CustomSideObserver.Observe(recyclerView);
 
 			var context = parent.Context;
+			RecyclerView.ViewHolder holder = null;
+			double MeasureWidth() => GetWidth(parent, holder);
 
 			if (template == null)
 			{
 				if (content is not View formsView)
 				{
 					// No template, EmptyView is not a Forms View, so just display EmptyView.ToString
-					return SimpleViewHolder.FromText(content?.ToString(), context, () => GetWidth(parent), () => GetHeight(parent), ItemsView, isEmptyView: true);
+					holder = SimpleViewHolder.FromText(content?.ToString(), context, MeasureWidth, () => GetHeight(parent), ItemsView, isEmptyView: true);
 				}
-
-				// EmptyView is a Forms View; display that
-				return SimpleViewHolder.FromFormsView(formsView, context, () => GetWidth(parent), () => GetHeight(parent), ItemsView, isEmptyView: true);
+				else
+				{
+					holder = SimpleViewHolder.FromFormsView(formsView, context, MeasureWidth, () => GetHeight(parent), ItemsView, isEmptyView: true);
+				}
+			}
+			else
+			{
+				var itemContentView = new EmptyViewContentView(context, MeasureWidth, () => GetHeight(parent));
+				holder = new TemplatedItemViewHolder(itemContentView, template, isSelectionEnabled: false);
 			}
 
-			var itemContentView = new EmptyViewContentView(parent.Context, () => GetWidth(parent), () => GetHeight(parent));
-			return new TemplatedItemViewHolder(itemContentView, template, isSelectionEnabled: false);
+			return holder;
 		}
 
 		protected void BindTemplatedItemViewHolder(TemplatedItemViewHolder templatedItemViewHolder, object context)
@@ -390,7 +397,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return Math.Abs((int)(height - headerFooterHeight));
 		}
 
-		int GetWidth(ViewGroup parent)
+		int GetWidth(ViewGroup parent, RecyclerView.ViewHolder holder)
 		{
 			int width = (int)RecyclerViewWidth;
 
@@ -409,12 +416,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return 0;
 			}
 
-			var consumed = _headerWidth.GetValueOrDefault() + _footerWidth.GetValueOrDefault() +
-				GetTotalItemSpacing((RecyclerView)parent);
+			var consumed = _headerWidth.GetValueOrDefault() + _footerWidth.GetValueOrDefault();
+			if (parent is RecyclerView recyclerView)
+				consumed += GetTotalItemSpacing(recyclerView, holder);
 			return Math.Max(0, width - consumed);
 		}
 
-		int GetTotalItemSpacing(RecyclerView parent)
+		int GetTotalItemSpacing(RecyclerView parent, RecyclerView.ViewHolder holder)
 		{
 			int halfGap = 0;
 			int count = parent.ItemDecorationCount;
@@ -426,7 +434,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			return 2 * halfGap * (ItemCount - 1);
+			int itemCount = ItemCount;
+			int gaps = itemCount - 1;
+			if (halfGap != 0 && parent.GetAdapter() is { } root && root != this && holder?.BindingAdapter == this)
+			{
+				int absolutePosition = holder.AbsoluteAdapterPosition;
+				int localPosition = holder.BindingAdapterPosition;
+				int firstPosition = absolutePosition - localPosition;
+				int rootItemCount = root.ItemCount;
+				if (localPosition >= 0 && localPosition < itemCount && firstPosition >= 0 && firstPosition + itemCount <= rootItemCount)
+				{
+					// Include a gap at each adjacent adapter boundary, but not gaps between sibling items.
+					if (firstPosition > 0)
+						gaps++;
+					if (firstPosition + itemCount < rootItemCount)
+						gaps++;
+				}
+			}
+
+			return 2 * halfGap * gaps;
 		}
 
 		internal void ReportSideSize(RecyclerView parent, RecyclerView.ViewHolder holder)

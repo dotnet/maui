@@ -535,12 +535,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		[InlineData(true, false)]
-		public async Task HorizontalEmptyViewTracksHeaderAndFooterInConcatAdapter(bool isolateViewTypes, bool hasEmptyView)
+		[InlineData(false, true, 1, 0)]
+		[InlineData(true, true, 1, 0)]
+		[InlineData(true, false, 1, 0)]
+		[InlineData(true, true, 2, 0)]
+		[InlineData(true, true, 0, 1)]
+		public async Task HorizontalEmptyViewTracksHeaderAndFooterInConcatAdapter(bool isolateViewTypes, bool hasEmptyView, int prefixItems, int suffixItems)
 		{
 			SetupBuilder();
+			const double spacing = 12;
 			var footer = new Grid { WidthRequest = 65, HeightRequest = 50 };
 			var collection = new CollectionView
 			{
@@ -548,7 +551,7 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Start,
 				VerticalOptions = LayoutOptions.Start,
-				ItemsLayout = LinearItemsLayout.Horizontal,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { ItemSpacing = spacing },
 				EmptyView = hasEmptyView ? new Grid() : null
 			};
 
@@ -562,10 +565,11 @@ namespace Microsoft.Maui.DeviceTests
 					Footer = footer,
 					EmptyView = new Grid()
 				};
-				using var prefix = new ZeroWidthAdapter();
+				using var prefix = new ZeroWidthAdapter(prefixItems);
+				using var suffix = new ZeroWidthAdapter(suffixItems);
 				using var configBuilder = new ConcatAdapter.Config.Builder();
 				using var config = configBuilder.SetIsolateViewTypes(isolateViewTypes).Build();
-				using var concat = new ConcatAdapter(config, prefix, adapter);
+				using var concat = new ConcatAdapter(config, prefix, adapter, suffix);
 				recycler.SetAdapter(concat);
 				try
 				{
@@ -580,21 +584,28 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task AssertLayout(double footerWidth) => AssertEventually(() =>
 				{
-					var header = recycler.FindViewHolderForAdapterPosition(1)?.ItemView;
-					var empty = recycler.FindViewHolderForAdapterPosition(2)?.ItemView;
-					var nativeFooter = recycler.FindViewHolderForAdapterPosition(3)?.ItemView;
+					int gap = 2 * (int)recycler.Context.ToPixels(spacing / 2);
+					var header = recycler.FindViewHolderForAdapterPosition(prefixItems)?.ItemView;
+					var empty = recycler.FindViewHolderForAdapterPosition(prefixItems + 1)?.ItemView;
+					var nativeFooter = recycler.FindViewHolderForAdapterPosition(prefixItems + 2)?.ItemView;
+					int gapCount = 2 + (prefixItems > 0 ? 1 : 0) + (suffixItems > 0 ? 1 : 0);
+					int viewportRight = recycler.Width - recycler.PaddingRight;
+					int expectedRight = viewportRight - suffixItems * gap;
 					return header is not null && empty is not null && nativeFooter is not null && empty.Width > 0 &&
 						Math.Abs(header.Width - recycler.Context.ToPixels(45)) <= 2 &&
 						Math.Abs(nativeFooter.Width - recycler.Context.ToPixels(footerWidth)) <= 2 &&
-						empty.Left == header.Right && nativeFooter.Left == empty.Right &&
-						Math.Abs(nativeFooter.Right - (recycler.Width - recycler.PaddingRight)) <= 2;
+						Math.Abs(empty.Width - (viewportRight - recycler.PaddingLeft - header.Width - nativeFooter.Width - gapCount * gap)) <= 2 &&
+						empty.Left == header.Right + gap &&
+						nativeFooter.Left == empty.Right + gap &&
+						(prefixItems > 1 || (Math.Abs(nativeFooter.Right - expectedRight) <= 2 &&
+							!recycler.CanScrollHorizontally(-1) && !recycler.CanScrollHorizontally(1)));
 				});
 			});
 		}
 
-		sealed class ZeroWidthAdapter : RecyclerView.Adapter
+		sealed class ZeroWidthAdapter(int itemCount) : RecyclerView.Adapter
 		{
-			public override int ItemCount => 1;
+			public override int ItemCount => itemCount;
 
 			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
 				new SimpleViewHolder(new global::Android.Views.View(parent.Context)
