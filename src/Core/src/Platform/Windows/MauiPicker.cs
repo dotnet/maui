@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Platform
 			[Grid.RowProperty, Grid.ColumnProperty, Grid.RowSpanProperty, Grid.ColumnSpanProperty, Canvas.ZIndexProperty];
 		static readonly DependencyProperty[] s_canvasPlacementProperties =
 			[Canvas.LeftProperty, Canvas.TopProperty, Canvas.ZIndexProperty];
+		static readonly DependencyProperty[] s_wrapGridPlacementProperties =
+			[VariableSizedWrapGrid.RowSpanProperty, VariableSizedWrapGrid.ColumnSpanProperty, Canvas.ZIndexProperty];
 		// Canvas.ZIndex applies to children of all Panels.
 		static readonly DependencyProperty[] s_panelPlacementProperties = [Canvas.ZIndexProperty];
 
@@ -237,6 +239,7 @@ namespace Microsoft.Maui.Platform
 			{
 				Grid => s_selectionPlacementProperties,
 				Canvas => s_canvasPlacementProperties,
+				VariableSizedWrapGrid => s_wrapGridPlacementProperties,
 				_ => s_panelPlacementProperties
 			};
 			_selectionHost = selectionHost;
