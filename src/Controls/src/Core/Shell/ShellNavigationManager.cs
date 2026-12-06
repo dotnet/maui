@@ -338,7 +338,7 @@ namespace Microsoft.Maui.Controls
 								return Task.CompletedTask;
 							}
 
-							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, firstGlobalRoutePage);
+							return destinationSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping, firstGlobalRoutePage, reconcileMoreStack: true);
 						}
 
 						return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
