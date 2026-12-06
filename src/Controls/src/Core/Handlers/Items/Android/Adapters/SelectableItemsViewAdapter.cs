@@ -229,11 +229,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (adapterPosition >= 0 && adapterPosition < ItemsSource?.Count)
 			{
 				var tap = CreateItemTappedEventArgs(adapterPosition);
+				var handler = ItemsView.Handler;
+				var platformView = handler?.PlatformView;
+				var attachment = _recyclerView;
 
 				UpdateMauiSelection(adapterPosition);
+				if (handler is not null && (!ReferenceEquals(handler, ItemsView.Handler) ||
+					!ReferenceEquals(platformView, handler.PlatformView)))
+				{
+					return;
+				}
+
 				// Unconditionally sync visual state for Single mode.
 				// Handles value-equal items where PropertyChanged is suppressed.
-				if (ItemsView.SelectedItem is not null && ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
+				if (ReferenceEquals(attachment, _recyclerView) && ItemsView.SelectedItem is not null &&
+					ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
 				{
 					ClearPlatformSelection();
 					clickedHolder.IsSelected = true;

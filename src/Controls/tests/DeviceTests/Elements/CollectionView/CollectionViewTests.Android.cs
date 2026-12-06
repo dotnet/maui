@@ -973,6 +973,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ItemTappedDoesNotFireWhenSelectionDisconnectsHandler()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "A" },
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				IElementHandler handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var platform = Assert.IsAssignableFrom<RecyclerView>(handler.PlatformView);
+				var holder = LayoutAndGetViewHolder(platform);
+				collectionView.SelectionChanged += (_, _) => handler.DisconnectHandler();
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Null(handler.PlatformView);
+				Assert.Equal("A", collectionView.SelectedItem);
+				Assert.Empty(taps);
+			});
+		}
+
 		[Fact(DisplayName = "Items an adapter makes non-selectable stay non-clickable when rebound")]
 		public async Task AdapterIsSelectionEnabledOverrideIsRespected()
 		{
