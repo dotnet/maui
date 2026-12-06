@@ -51,7 +51,9 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 			(element.Properties.TryGetValue(new XmlName("", "UWP"), out var uwp) ||
 			 element.Properties.TryGetValue(new XmlName(null, "UWP"), out uwp) ||
 			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "UWP"), out uwp) ||
-			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiGlobalUri, "UWP"), out uwp)))
+			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiGlobalUri, "UWP"), out uwp) ||
+			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, "OnPlatformExtension.UWP"), out uwp) ||
+			 element.Properties.TryGetValue(new XmlName(XamlParser.MauiGlobalUri, "OnPlatformExtension.UWP"), out uwp)))
 		{
 			throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
 				(System.Xml.IXmlLineInfo)uwp);
