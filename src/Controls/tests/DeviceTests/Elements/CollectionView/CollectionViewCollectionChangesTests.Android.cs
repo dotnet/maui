@@ -1299,10 +1299,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public Task BackgroundAppendAndApplicationIndexScrollKeepTheirOrder(bool replaceFirst, bool prependFirst)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, true)]
+		public Task BackgroundAppendAndApplicationIndexScrollKeepTheirOrder(bool replaceFirst, bool prependFirst, bool scrollByItem)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var view = CreateCollectionView(items);
@@ -1319,7 +1320,10 @@ namespace Microsoft.Maui.DeviceTests
 							items[0] = "replacement";
 						if (prependFirst)
 							items.Insert(0, "prepended");
-						view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+						if (scrollByItem)
+							view.ScrollTo(items[60], position: ScrollToPosition.Start, animate: false);
+						else
+							view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
 					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);

@@ -667,12 +667,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!adapter.CollectionChangedDispatcher.HasPendingChanges)
 				return false;
 
-			// A valid index jump in a background observer precedes later insertion adjustments,
-			// even when the observer queued a replacement that doesn't change item indices.
+			// A valid jump in a background observer can precede later insertion adjustments
+			// when the observer queued only replacements that leave the target's index intact.
 			if (isItem)
-				return args.Mode == ScrollToMode.Position && !args.IsAnimated
-					? adapter.CollectionChangedDispatcher.HasPendingMainThreadChangesBeforeIndexScroll
-					: adapter.CollectionChangedDispatcher.HasPendingMainThreadChanges;
+			{
+				var dispatcher = adapter.CollectionChangedDispatcher;
+				if (!dispatcher.HasPendingMainThreadChanges)
+					return false;
+				if (args.IsAnimated || dispatcher.HasPendingMainThreadChangesBeforeIndexScroll)
+					return true;
+				return args.Mode != ScrollToMode.Position &&
+					(adapter.ItemsSource is not UngroupedItemsSource ungrouped ||
+					 ItemsView.ItemsSource is not System.Collections.IList live ||
+					 live.IndexOf(args.Item) != position - (ungrouped.HasHeader ? 1 : 0));
+			}
 
 			if (args.Mode == ScrollToMode.Element)
 				return position < 0;
