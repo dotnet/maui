@@ -61,11 +61,16 @@ public class MacTemplateTest : BaseTemplateTests
 			"Default restore failed. Check test output for errors.");
 
 		using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
-		var targets = assets.RootElement.GetProperty("targets");
+		var root = assets.RootElement;
+		var resolvedFramework = Assert.Single(
+			root.GetProperty("project").GetProperty("frameworks").EnumerateObject(),
+			entry => entry.Value.TryGetProperty("targetAlias", out var alias) &&
+				alias.GetString() == framework).Name;
+		var targets = root.GetProperty("targets");
 		foreach (var rid in new[] { "maccatalyst-arm64", "maccatalyst-x64" })
 		{
-			Assert.True(targets.TryGetProperty($"{framework}/{rid}", out _),
-				$"Default restore did not include {framework}/{rid}.");
+			Assert.True(targets.TryGetProperty($"{resolvedFramework}/{rid}", out _),
+				$"Default restore did not include {resolvedFramework}/{rid}.");
 		}
 
 		var buildLog = Path.Combine(projectDir, "release-build.binlog");
