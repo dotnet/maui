@@ -1,8 +1,13 @@
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Threading.Tasks;
+using Android.Views;
+using AndroidX.Core.View.Accessibility;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Xunit;
 using AToolbar = AndroidX.AppCompat.Widget.Toolbar;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -58,6 +63,46 @@ namespace Microsoft.Maui.DeviceTests
 			using var nativeItem = toolbar.Menu.Add(0, 0, 0, nativeTitle);
 			nativeItem.SetTitleOrContentDescription(item);
 			Assert.Equal("Open. Open menu. Shows available pages", AndroidX.Core.View.MenuItemCompat.GetContentDescription(nativeItem)?.ToString());
+		});
+
+		[Fact]
+		public Task PrimaryToolbarButtonUpdatesAndClearsSemanticText() => InvokeOnMainThreadAsync(() =>
+		{
+			var item = new ToolbarItem { Text = "Open", Order = ToolbarItemOrder.Primary, AutomationId = "OpenButton" };
+			SemanticProperties.SetDescription(item, "Old description");
+			SemanticProperties.SetHint(item, "Old hint");
+
+			using var toolbar = new AToolbar(MauiContext.Context);
+			List<IMenuItem> nativeItems = [];
+			List<ToolbarItem> toolbarItems = [];
+			void OnItemChanged(object sender, PropertyChangedEventArgs e) =>
+				toolbar.OnToolbarItemPropertyChanged(e, item, toolbarItems, MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+
+			try
+			{
+				toolbar.UpdateMenuItems([item], MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+				var nativeItem = Assert.Single(nativeItems);
+				var button = Assert.IsAssignableFrom<AView>(toolbar.FindViewById(nativeItem.ItemId));
+
+				AssertNode("Old description", "Old hint");
+				SemanticProperties.SetDescription(item, "New description");
+				SemanticProperties.SetHint(item, "New hint");
+				AssertNode("New description", "New hint");
+				SemanticProperties.SetDescription(item, null);
+				SemanticProperties.SetHint(item, null);
+				AssertNode("OpenButton", null);
+
+				void AssertNode(string description, string hint)
+				{
+					using var node = AccessibilityNodeInfoCompat.Wrap(button.CreateAccessibilityNodeInfo());
+					Assert.Equal(description, node.ContentDescription);
+					Assert.Equal(hint, node.HintText);
+				}
+			}
+			finally
+			{
+				toolbar.UpdateMenuItems([], MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+			}
 		});
 	}
 }

@@ -990,7 +990,12 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				int menuIndex = currentToolbarItems.IndexOf(toolbarItem);
 				if (menuIndex >= 0 && menuIndex < currentMenuItems.Count && currentMenuItems[menuIndex].IsAlive())
-					currentMenuItems[menuIndex].SetTitleOrContentDescription(toolbarItem);
+				{
+					var menuItem = currentMenuItems[menuIndex];
+					menuItem.SetTitleOrContentDescription(toolbarItem);
+					if (toolbarItem.Order != ToolbarItemOrder.Secondary)
+						SetSemanticProperties(toolbarItem, toolbar.FindViewById(menuItem.ItemId));
+				}
 				return;
 			}
 
