@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Xunit;
@@ -8,20 +9,24 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using NativeButton = Microsoft.UI.Xaml.Controls.Button;
 using NativeMenuFlyout = Microsoft.UI.Xaml.Controls.MenuFlyout;
 using NativeMenuFlyoutItem = Microsoft.UI.Xaml.Controls.MenuFlyoutItem;
+using NativeMenuFlyoutSubItem = Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ButtonMenuTests
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task NativeActivationUsesReplacementMenu(bool imageButton)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task NativeActivationUsesReplacementMenu(bool imageButton, bool useSubmenu)
 		{
 			var commandCount = 0;
 			var clickCount = 0;
 			var firstCount = 0;
 			var replacementCount = 0;
+			var disabledCount = 0;
 			var itemClickCount = 0;
 			var command = new Command(() => commandCount++);
 			View button;
@@ -69,14 +74,69 @@ namespace Microsoft.Maui.DeviceTests
 						Command = new Command(() => replacementCount++)
 					};
 					replacementItem.Clicked += (_, _) => itemClickCount++;
-					FlyoutBase.SetMenu(button, new MenuFlyout { replacementItem });
+					var replacementMenu = new MenuFlyout();
+					if (useSubmenu)
+					{
+						var submenu = new MenuFlyoutSubItem { Text = "More" };
+						submenu.Add(replacementItem);
+						var disabledSubmenu = new MenuFlyoutSubItem { Text = "Unavailable submenu", IsEnabled = false };
+						disabledSubmenu.Add(new MenuFlyoutItem { Text = "Unavailable child", Command = new Command(() => disabledCount++) });
+						replacementMenu.Add(submenu);
+						replacementMenu.Add(new MenuFlyoutItem
+						{
+							Text = "Unavailable action",
+							IsEnabled = false,
+							Command = new Command(() => disabledCount++)
+						});
+						replacementMenu.Add(disabledSubmenu);
+					}
+					else
+					{
+						replacementMenu.Add(replacementItem);
+					}
+
+					FlyoutBase.SetMenu(button, replacementMenu);
 					await AssertEventually(() => !first.IsOpen, message: "Replacing the menu did not close the previous flyout.");
 					replacement = Assert.IsType<NativeMenuFlyout>(nativeButton.Flyout);
 					Assert.NotSame(first, replacement);
 
 					Assert.False(replacement.IsOpen);
 					invokeButton.Invoke();
-					var item = Assert.IsType<NativeMenuFlyoutItem>(Assert.Single(replacement.Items));
+					NativeMenuFlyoutItem item;
+					if (useSubmenu)
+					{
+						Assert.Equal(3, replacement.Items.Count);
+						var submenu = Assert.IsType<NativeMenuFlyoutSubItem>(replacement.Items[0]);
+						var disabledItem = Assert.IsType<NativeMenuFlyoutItem>(replacement.Items[1]);
+						var disabledSubmenu = Assert.IsType<NativeMenuFlyoutSubItem>(replacement.Items[2]);
+						await AssertEventually(() => replacement.IsOpen && submenu.IsLoaded &&
+							disabledItem.IsLoaded && disabledSubmenu.IsLoaded);
+						Assert.Equal("More", submenu.Text);
+						var disabledItemPeer = FrameworkElementAutomationPeer.CreatePeerForElement(disabledItem);
+						Assert.False(disabledItemPeer.IsEnabled());
+						var invokeDisabled = Assert.IsAssignableFrom<IInvokeProvider>(disabledItemPeer.GetPattern(PatternInterface.Invoke));
+						var error = Record.Exception(() => invokeDisabled.Invoke());
+						Assert.NotNull(error);
+						const int elementNotEnabled = unchecked((int)0x80040200);
+						Assert.Equal(elementNotEnabled, error.HResult);
+
+						var disabledSubmenuPeer = FrameworkElementAutomationPeer.CreatePeerForElement(disabledSubmenu);
+						Assert.False(disabledSubmenuPeer.IsEnabled());
+						var disabledExpand = Assert.IsAssignableFrom<IExpandCollapseProvider>(disabledSubmenuPeer.GetPattern(PatternInterface.ExpandCollapse));
+						Assert.Equal(ExpandCollapseState.Collapsed, disabledExpand.ExpandCollapseState);
+						Assert.False(Assert.Single(disabledSubmenu.Items).IsLoaded);
+
+						item = Assert.IsType<NativeMenuFlyoutItem>(Assert.Single(submenu.Items));
+						var submenuPeer = FrameworkElementAutomationPeer.CreatePeerForElement(submenu);
+						var expand = Assert.IsAssignableFrom<IExpandCollapseProvider>(submenuPeer.GetPattern(PatternInterface.ExpandCollapse));
+						expand.Expand();
+						await AssertEventually(() => expand.ExpandCollapseState == ExpandCollapseState.Expanded && item.IsLoaded);
+					}
+					else
+					{
+						item = Assert.IsType<NativeMenuFlyoutItem>(Assert.Single(replacement.Items));
+					}
+
 					await AssertEventually(() => replacement.IsOpen && item.IsLoaded, message: "Activating the button did not present the replacement item.");
 					Assert.Equal("Replacement", item.Text);
 					var itemPeer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
@@ -85,6 +145,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(1, replacementCount);
 					Assert.Equal(1, itemClickCount);
 					Assert.Equal(0, firstCount);
+					Assert.Equal(0, disabledCount);
 					Assert.Equal(0, commandCount);
 					Assert.Equal(0, clickCount);
 
