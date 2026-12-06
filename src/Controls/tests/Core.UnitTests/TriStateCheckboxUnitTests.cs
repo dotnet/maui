@@ -567,6 +567,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(NormalStateName, group.CurrentState.Name);
 		}
 
+		[Theory]
+		[InlineData(true, TriStateCheckbox.IsCheckedVisualState)]
+		[InlineData(null, TriStateCheckbox.IsIndeterminateVisualState)]
+		public void DisabledVisualStateTakesPrecedenceOverCheckedAndMixed(bool? state, string enabledState)
+		{
+			var groups = CreateTestStateGroups();
+			var group = groups[0];
+			group.States.Add(new VisualState { Name = TriStateCheckbox.IsCheckedVisualState });
+			group.States.Add(new VisualState { Name = TriStateCheckbox.IsIndeterminateVisualState });
+			var checkbox = new TriStateCheckbox { IsChecked = state };
+			VisualStateManager.SetVisualStateGroups(checkbox, groups);
+
+			Assert.Equal(enabledState, group.CurrentState.Name);
+
+			checkbox.IsEnabled = false;
+			Assert.Equal(DisabledStateName, group.CurrentState.Name);
+
+			checkbox.IsEnabled = true;
+			Assert.Equal(enabledState, group.CurrentState.Name);
+		}
+
 		[Fact]
 		public void CheckedAndMixedVisualStateLookupDoesNotAllocate()
 		{
