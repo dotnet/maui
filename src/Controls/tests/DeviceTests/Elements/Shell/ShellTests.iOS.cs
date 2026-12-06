@@ -1097,6 +1097,73 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MoreTabAbsoluteRoutePresentsFirstModalBeforeSelectingRetainedStack(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "more-tab-first-modal-prefix";
+			const string modalRoute = "more-tab-first-modal";
+			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
+			Routing.RegisterRoute(modalRoute, typeof(MoreTabModalPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0 && tabBar.GetTransitionCoordinator() is null);
+
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var selection = new List<(Page CurrentPage, int ModalCount, string? Id)>();
+					tabs.PropertyChanged += OnSelectionChanged;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}/{modalRoute}?id=new", false).WaitAsync(TimeSpan.FromSeconds(5));
+
+						var modal = Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
+						var observed = Assert.Single(selection);
+						Assert.Same(modal, observed.CurrentPage);
+						Assert.Equal(1, observed.ModalCount);
+						Assert.Equal("new", observed.Id);
+						Assert.Same(detail, moreTab.Stack[1]);
+					}
+					finally
+					{
+						tabs.PropertyChanged -= OnSelectionChanged;
+						if (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+
+					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selection.Add((shell.CurrentPage, moreTab.Navigation.ModalStack.Count, (shell.CurrentPage as MoreTabModalPage)?.Id));
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(modalRoute);
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
 		[InlineData(true, false, false)]
