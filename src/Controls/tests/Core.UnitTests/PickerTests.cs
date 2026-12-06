@@ -1488,6 +1488,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("C", selectionAtTitle);
 		}
 
+		[Fact]
+		public void RebindingRefreshesUnboundSelectionBeforeSemanticDescriptionNotification()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.SetBinding(SemanticProperties.DescriptionProperty, "Caption");
+			picker.BindingContext = new { Items = new[] { "A" }, Caption = "First" };
+			picker.SelectedIndex = 0;
+
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			string nativeSelection = "A";
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeSelection = picker.Items[picker.SelectedIndex]);
+			string selectionAtDescription = null;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == SemanticProperties.DescriptionProperty.PropertyName)
+					selectionAtDescription = nativeSelection;
+			};
+
+			picker.BindingContext = new { Items = new[] { "B" }, Caption = "Second" };
+
+			Assert.Equal("B", selectionAtDescription);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
