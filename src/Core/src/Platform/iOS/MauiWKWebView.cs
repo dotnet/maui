@@ -189,9 +189,18 @@ namespace Microsoft.Maui.Platform
 		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			var version = BeginLoad();
-			if (!_handler.TryGetTarget(out var handler) ||
-				((IElementHandler)handler).VirtualView is not IWebView view)
+			if (!_handler.TryGetTarget(out var handler) || ((IElementHandler)handler).VirtualView is not IWebView view)
+			{
+				// A standalone native-managed view does not need a handler to load a bundled file.
+				if (!_hasDisconnected && headers is null && ((IElementHandler?)handler)?.PlatformView is null &&
+					NavigationDelegate is not MauiWebViewNavigationDelegate && !string.IsNullOrEmpty(url) &&
+					!Uri.TryCreate(url, UriKind.Absolute, out _))
+				{
+					LoadBundledFile(url, handler);
+				}
+
 				return;
+			}
 
 			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
 			bool allowDuringCreation = headers is null;
@@ -236,7 +245,7 @@ namespace Microsoft.Maui.Platform
 				else
 					LoadRequest(request);
 			}
-			catch (UriFormatException formatException)
+			catch (UriFormatException)
 			{
 				// If we got a format exception trying to parse the URI, it might be because
 				// someone is passing in a local bundled file page. If we can find a better way
@@ -245,10 +254,7 @@ namespace Microsoft.Maui.Platform
 				if (!string.IsNullOrEmpty(url) && IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
 					++_reloadVersion;
-					if (!LoadFile(url))
-					{
-						handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {formatException}");
-					}
+					LoadBundledFile(url, handler);
 				}
 			}
 			catch (Exception exc)
@@ -260,6 +266,12 @@ namespace Microsoft.Maui.Platform
 				if (_pendingUrlLoadVersion == version)
 					_pendingUrlLoadVersion = null;
 			}
+		}
+
+		void LoadBundledFile(string url, WebViewHandler? handler)
+		{
+			if (!LoadFile(url))
+				handler?.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning("Unable to load bundled URL {Url}.", url);
 		}
 
 		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers)

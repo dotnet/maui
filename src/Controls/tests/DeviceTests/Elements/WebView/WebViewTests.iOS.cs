@@ -250,6 +250,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task StandaloneWebViewLoadsRelativeBundleFile()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new WebViewHandler();
+				using var view = new MauiWKWebView(handler);
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+				var expected = NSBundle.MainBundle.GetUrlForResource("index", "html", "HybridTestRoot").AbsoluteString;
+
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadUrl("HybridTestRoot/index.html");
+					Assert.Equal(expected, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+				});
+				GC.KeepAlive(handler);
+			});
+		}
+
+		sealed class StandaloneNavigationDelegate : WKNavigationDelegate
+		{
+			public TaskCompletionSource<string?> Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public override void DidFinishNavigation(WKWebView webView, WKNavigation? navigation) =>
+				Finished.TrySetResult(webView.Url?.AbsoluteString);
+		}
+
+		[Fact]
 		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
 		{
 			SetupBuilder();
