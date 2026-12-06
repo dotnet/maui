@@ -9,10 +9,17 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiSearchView : SearchView
 	{
+		readonly EditText? _nativeQueryEditor;
 		internal EditText? _queryEditor;
+		internal bool PreserveMappedCancelButtonVisibility { get; set; }
+
+		internal bool IsNativeQueryEditorFocused =>
+			(_nativeQueryEditor ?? _queryEditor) is { HasFocus: true };
 
 		public MauiSearchView(Context context) : base(context)
 		{
+			// A custom SearchView layout may have other EditText descendants.
+			_nativeQueryEditor = FindViewById<EditText>(Resource.Id.search_src_text);
 			Initialize();
 		}
 
@@ -47,6 +54,20 @@ namespace Microsoft.Maui.Platform
 
 				image?.SetMinimumWidth((int?)Context?.ToPixels(44) ?? 0);
 			}
+		}
+
+		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
+		{
+			var cancelButton = PreserveMappedCancelButtonVisibility ? this.GetCancelButton() : null;
+			var visibility = cancelButton?.Visibility;
+
+			base.OnLayout(changed, left, top, right, bottom);
+
+			// SearchView may reapply its default visibility while laying out. Preserve
+			// the value produced by the complete mapper chain, including app customizations.
+			if (PreserveMappedCancelButtonVisibility && visibility is ViewStates desiredVisibility && cancelButton is not null &&
+				cancelButton.Visibility != desiredVisibility)
+				cancelButton.Visibility = desiredVisibility;
 		}
 	}
 }

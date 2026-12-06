@@ -1,4 +1,5 @@
 ﻿#nullable disable
+using System;
 using Microsoft.Maui.Controls.Platform;
 
 namespace Microsoft.Maui.Controls
@@ -11,17 +12,38 @@ namespace Microsoft.Maui.Controls
 		public static void MapText(ISearchBarHandler handler, SearchBar searchBar)
 		{
 			Platform.SearchViewExtensions.UpdateText(handler.PlatformView, searchBar);
+			handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 		}
 
 		// Material3 specific overload for SearchBarHandler2
 		public static void MapText(SearchBarHandler2 handler, SearchBar searchBar)
 		{
-			if (handler.PlatformView?.EditText is null)
+			IElementHandler elementHandler = handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+				elementHandler.PlatformView is not MauiMaterialSearchBarTextInputLayout platformView ||
+				platformView.EditText is not { } editor)
 			{
 				return;
 			}
 
-			Platform.EditTextExtensions.UpdateText(handler.PlatformView.EditText, searchBar);
+			var attachmentVersion = handler.AttachmentVersion;
+			var (oldText, newText) = Platform.EditTextExtensions.GetTexts(editor, searchBar.Text, searchBar);
+			if (oldText != newText)
+			{
+				editor.Text = newText;
+
+				// The native text notification can reattach the handler before selection is updated.
+				if (!IsCurrentAttachment())
+					return;
+
+				editor.SetSelection(Math.Min(newText.Length, editor.Text.Length));
+			}
+
+			if (IsCurrentAttachment())
+				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+
+			bool IsCurrentAttachment() => handler.AttachmentVersion == attachmentVersion &&
+				ReferenceEquals(platformView.EditText, editor);
 		}
 	}
 }
