@@ -214,13 +214,14 @@ namespace Microsoft.Maui.DeviceTests
 				Arrange();
 				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
 				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.Null(panel.Clip);
+
+				stack.Spacing = -50;
+				Arrange();
+				Assert.Equal(90d, vertical ? second.Frame.Bottom : second.Frame.Right);
 				Assert.NotNull(panel.Clip);
 
 				stack.Padding = new Thickness(0);
-				stack.Spacing = -50;
-				Arrange();
-				Assert.NotNull(panel.Clip);
-
 				stack.Spacing = -60;
 				if (vertical)
 					first.WidthRequest = 120;
