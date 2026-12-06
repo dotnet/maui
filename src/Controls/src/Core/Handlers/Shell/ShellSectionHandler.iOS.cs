@@ -1771,32 +1771,32 @@ namespace Microsoft.Maui.Controls.Handlers
         void InsertViewController(UIViewController beforeViewController, UIViewController viewController)
         {
             var navigationController = ActiveNavigationController();
-            if (ReferenceEquals(navigationController, _navigationController))
+            if (!ReferenceEquals(navigationController, _navigationController))
             {
-                var index = ActiveViewControllers().IndexOf(beforeViewController);
-                if (index < 0)
+                var viewControllers = MoreNavigationViewControllers(navigationController);
+                if (Array.IndexOf(viewControllers, _rootViewController) >= 0)
                 {
-                    throw new InvalidOperationException("The view controller to insert before is not in the active navigation stack.");
+                    var indexInNavigationStack = Array.IndexOf(viewControllers, beforeViewController);
+                    if (indexInNavigationStack < 0)
+                    {
+                        throw new InvalidOperationException("The view controller to insert before is not in the More navigation stack.");
+                    }
+
+                    var updatedViewControllers = viewControllers.Insert(indexInNavigationStack, viewController);
+                    SetMoreNavigationViewControllers(navigationController, updatedViewControllers);
+                    navigationController.ViewControllers = updatedViewControllers;
+                    SetMoreNavigationBackAction(viewController, navigationController);
+                    return;
                 }
-
-                _navManager?.InsertViewController(index, viewController);
-                return;
             }
 
-            var viewControllers = MoreNavigationViewControllers(navigationController);
-            var indexInNavigationStack = Array.IndexOf(viewControllers, beforeViewController);
-            if (indexInNavigationStack < 0)
+            var index = _navManager?.ActiveViewControllers().IndexOf(beforeViewController) ?? -1;
+            if (index < 0)
             {
-                throw new InvalidOperationException("The view controller to insert before is not in the More navigation stack.");
+                throw new InvalidOperationException("The view controller to insert before is not in the section's navigation stack.");
             }
 
-            var updatedViewControllers = viewControllers.Insert(indexInNavigationStack, viewController);
-            SetMoreNavigationViewControllers(navigationController, updatedViewControllers);
-            navigationController.ViewControllers = updatedViewControllers;
-            if (_isInMoreTab && _navigationController.ParentViewController is UITabBarController tabBarController)
-            {
-                SetMoreNavigationBackAction(viewController, tabBarController.MoreNavigationController);
-            }
+            _navManager?.InsertViewController(index, viewController);
         }
 
         void RemoveViewController(UIViewController viewController)
