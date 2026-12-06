@@ -605,6 +605,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void PlatformSystemResourcesAreUsedOnlyWithoutALegacyProvider()
+		{
+			var platform = new PlatformSystemResourcesProvider();
+			var legacy = new ResourceDictionary { ["SharedKey"] = "Legacy" };
+
+			Assert.Same(platform.Resources, Application.SelectSystemResources((false, null), () => platform));
+			Assert.Same(legacy, Application.SelectSystemResources((true, legacy), () => platform));
+			Assert.Null(Application.SelectSystemResources((true, null), () => platform));
+		}
+
+		sealed class PlatformSystemResourcesProvider : IPlatformSystemResourcesProvider
+		{
+			public ResourceDictionary Resources { get; } = new() { ["SharedKey"] = "Platform" };
+
+			public IResourceDictionary GetSystemResources() => Resources;
+		}
+
+		[Fact]
 		public void FilteredMergedResourcesMatchFullSnapshotForSystemResources()
 		{
 			var previousApplication = Application.Current;
