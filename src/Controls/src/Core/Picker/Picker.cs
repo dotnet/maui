@@ -319,11 +319,18 @@ namespace Microsoft.Maui.Controls
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
-			if (property == SelectedItemProperty && (privateAttributes & SetValuePrivateFlags.Converted) != 0 &&
-				GetContext(property)?.Bindings.GetSpecificity() == specificity)
+			if (property == SelectedItemProperty)
 			{
-				_itemBindingApplied = true;
-				_indexRequestedAfterItemBinding = false;
+				if ((privateAttributes & SetValuePrivateFlags.Converted) != 0)
+				{
+					if (GetContext(property)?.Bindings.GetSpecificity() == specificity)
+					{
+						_itemBindingApplied = true;
+						_indexRequestedAfterItemBinding = false;
+					}
+				}
+				else if (specificity == SetterSpecificity.ManualValueSetter && _indexRequest is { AppliedImmediately: true })
+					_itemSelectedAfterImmediateIndex = true;
 			}
 
 			if (property == SelectedItemProperty && specificity == SetterSpecificity.FromHandler &&
