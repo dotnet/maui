@@ -32,6 +32,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		DataTemplate _emptyViewTemplate;
 		bool _emptyViewLayoutPending;
 		HashSet<AView> _customSideViews;
+		SideAttachListener _sideAttachListener;
+		int _attachedRecyclerViewCount;
 
 		// The view types are negative and never reused, so they can't match the view types of the items adapter,
 		// whose view holders RecyclerView reuses from the same pool when it swaps between the two adapters
@@ -133,41 +135,73 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// -1 is RecyclerView.InvalidType, so the first view type is -2
 		int NextViewType() => --_lastViewType;
 
-		public override void OnViewAttachedToWindow(Object holder)
+		public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
 		{
-			base.OnViewAttachedToWindow(holder);
+			base.OnAttachedToRecyclerView(recyclerView);
 
-			if (holder is RecyclerView.ViewHolder viewHolder && UsesCustomSideView(viewHolder) &&
-				(_customSideViews ??= new()).Add(viewHolder.ItemView))
+			if (GetType() == typeof(EmptyViewAdapter))
+				return;
+
+			recyclerView.AddOnChildAttachStateChangeListener(_sideAttachListener ??= new(this));
+			_attachedRecyclerViewCount++;
+		}
+
+		public override void OnDetachedFromRecyclerView(RecyclerView recyclerView)
+		{
+			if (_sideAttachListener is not null)
 			{
-				viewHolder.ItemView.LayoutChange += OnCustomSideLayoutChanged;
+				// RecyclerView can detach the adapter before dispatching child detach callbacks.
+				for (int i = 0; i < recyclerView.ChildCount; i++)
+					StopObservingCustomSideView(recyclerView.GetChildAt(i));
+
+				recyclerView.RemoveOnChildAttachStateChangeListener(_sideAttachListener);
+				if (--_attachedRecyclerViewCount == 0)
+				{
+					if (_customSideViews is not null)
+					{
+						foreach (var view in _customSideViews)
+							view.LayoutChange -= OnCustomSideLayoutChanged;
+
+						_customSideViews.Clear();
+					}
+
+					_sideAttachListener.Dispose();
+					_sideAttachListener = null;
+				}
+			}
+
+			base.OnDetachedFromRecyclerView(recyclerView);
+		}
+
+		void ObserveCustomSideView(AView view)
+		{
+			if (FindAttachedHolder(view, out var adapter, out _) is { } holder && adapter == this && UsesCustomSideView(holder) &&
+				(_customSideViews ??= new()).Add(view))
+			{
+				view.LayoutChange += OnCustomSideLayoutChanged;
 				// Reused holders can otherwise skip layout when their previous bounds still fit.
-				viewHolder.ItemView.ForceLayout();
+				view.ForceLayout();
 			}
 		}
 
-		public override void OnViewDetachedFromWindow(Object holder)
+		void StopObservingCustomSideView(AView view)
 		{
-			StopObservingCustomSideView(holder);
-			base.OnViewDetachedFromWindow(holder);
-		}
-
-		void StopObservingCustomSideView(Object holder)
-		{
-			if (_customSideViews is not null && holder is RecyclerView.ViewHolder viewHolder &&
-				_customSideViews.Remove(viewHolder.ItemView))
+			if (_customSideViews?.Remove(view) == true)
 			{
-				viewHolder.ItemView.LayoutChange -= OnCustomSideLayoutChanged;
+				view.LayoutChange -= OnCustomSideLayoutChanged;
 			}
+		}
+
+		sealed class SideAttachListener(EmptyViewAdapter adapter) : Object, RecyclerView.IOnChildAttachStateChangeListener
+		{
+			public void OnChildViewAttachedToWindow(AView view) => adapter.ObserveCustomSideView(view);
+
+			public void OnChildViewDetachedFromWindow(AView view) => adapter.StopObservingCustomSideView(view);
 		}
 
 		bool UsesCustomSideView(RecyclerView.ViewHolder holder)
 		{
-			if (holder.ItemView is SideItemContentView or SideTextView)
-				return false;
-
-			int position = holder.BindingAdapterPosition;
-			return (IsHeader(position) || IsFooter(position)) && holder.ItemViewType == GetItemViewType(position);
+			return holder.ItemView is not (SideItemContentView or SideTextView) && IsCurrentSideHolder(holder);
 		}
 
 		static void OnCustomSideLayoutChanged(object sender, AView.LayoutChangeEventArgs e) =>
@@ -175,7 +209,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void OnViewRecycled(Object holder)
 		{
-			StopObservingCustomSideView(holder);
+			if (_customSideViews is not null && holder is RecyclerView.ViewHolder viewHolder)
+				StopObservingCustomSideView(viewHolder.ItemView);
 
 			if (holder is TemplatedItemViewHolder templatedItemViewHolder)
 			{
@@ -514,11 +549,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static void ReportAttachedSideSize(AView view)
 		{
-			if (view.Parent is RecyclerView parent && parent.GetAdapter() is EmptyViewAdapter adapter &&
-				parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == adapter)
+			if (FindAttachedHolder(view, out var adapter, out var parent) is { } holder)
 			{
 				adapter.ReportSideSize(parent, holder);
 			}
+		}
+
+		static RecyclerView.ViewHolder FindAttachedHolder(AView view, out EmptyViewAdapter adapter, out RecyclerView parent)
+		{
+			adapter = null;
+			parent = view.Parent as RecyclerView;
+			if (parent is null || parent.GetAdapter() is not EmptyViewAdapter emptyAdapter ||
+				parent.GetChildViewHolder(view) is not { } holder || holder.BindingAdapter != emptyAdapter)
+			{
+				return null;
+			}
+
+			adapter = emptyAdapter;
+			return holder;
+		}
+
+		bool IsCurrentSideHolder(RecyclerView.ViewHolder holder)
+		{
+			int position = holder.BindingAdapterPosition;
+			return (IsHeader(position) || IsFooter(position)) && holder.ItemViewType == GetItemViewType(position);
 		}
 
 		bool IsVerticalItemsLayout()

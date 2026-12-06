@@ -699,6 +699,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				base.OnBindViewHolder(holder, position);
 			}
+
+			public override void OnViewAttachedToWindow(global::Java.Lang.Object holder)
+			{
+				// A derived adapter could previously replace the inherited no-op.
+			}
 		}
 
 		[Fact]
