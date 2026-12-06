@@ -69,7 +69,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(checkbox.IsChecked);
 			Assert.Equal(new bool?[] { true }, values);
 			Assert.Equal(1, executions);
-			checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
+			if (fromHandler)
+				checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty, SetterSpecificity.FromHandler);
+			else
+				checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
 			Assert.False(checkbox.IsChecked);
 		}
 
