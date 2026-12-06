@@ -1,11 +1,15 @@
 using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class TriStateCheckboxHandler : ViewHandler<ITriStateCheckbox, CheckBox>
 	{
+		object? _originalThreeState;
+		bool _setThreeState;
+
 		protected override CheckBox CreatePlatformView()
 		{
 			var checkBox = new MauiTriStateCheckBox();
@@ -16,6 +20,10 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(CheckBox platformView)
 		{
 			base.ConnectHandler(platformView);
+			var property = CheckBox.IsThreeStateProperty;
+			_originalThreeState = platformView.GetBindingExpression(property) is { } expression
+				? expression.ParentBinding
+				: platformView.ReadLocalValue(property);
 			platformView.Checked += OnCheckedStateChanged;
 			platformView.Unchecked += OnCheckedStateChanged;
 			platformView.Indeterminate += OnCheckedStateChanged;
@@ -34,6 +42,18 @@ namespace Microsoft.Maui.Handlers
 			{
 				triState.ToggleRequested -= OnToggleRequested;
 			}
+			if (_setThreeState)
+			{
+				var property = CheckBox.IsThreeStateProperty;
+				if (_originalThreeState is Binding binding)
+					platformView.SetBinding(property, binding);
+				else if (_originalThreeState is null || _originalThreeState == DependencyProperty.UnsetValue)
+					platformView.ClearValue(property);
+				else
+					platformView.SetValue(property, _originalThreeState);
+				_setThreeState = false;
+			}
+			_originalThreeState = null;
 			base.DisconnectHandler(platformView);
 		}
 
@@ -43,7 +63,12 @@ namespace Microsoft.Maui.Handlers
 			{
 				return;
 			}
-			platformView.IsThreeState = true;
+			if (!platformView.IsThreeState)
+			{
+				if (handler is TriStateCheckboxHandler triStateHandler)
+					triStateHandler._setThreeState = true;
+				platformView.IsThreeState = true;
+			}
 			platformView.IsChecked = checkbox.IsChecked;
 		}
 

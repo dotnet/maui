@@ -412,6 +412,53 @@ namespace Microsoft.Maui.DeviceTests
 			return pixels;
 		}
 #elif WINDOWS
+		[Fact]
+		public Task FactoryViewCanBeReusedByBooleanCheckBox() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var native = new NativeCheckBox();
+				var originalTriStateFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				try
+				{
+					var handler = CreateHandler<TriStateCheckboxHandler>(new TriStateCheckbox { IsChecked = null });
+					try
+					{
+						Assert.True(native.IsThreeState);
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalTriStateFactory;
+				}
+
+				var originalFactory = CheckBoxHandler.PlatformViewFactory;
+				CheckBoxHandler.PlatformViewFactory = _ => native;
+				try
+				{
+					var checkbox = new CheckBox { IsChecked = true };
+					var handler = CreateHandler<CheckBoxHandler>(checkbox);
+					try
+					{
+						ActivateNative(native);
+						Assert.False(native.IsChecked);
+						Assert.False(checkbox.IsChecked);
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				}
+				finally
+				{
+					CheckBoxHandler.PlatformViewFactory = originalFactory;
+				}
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
