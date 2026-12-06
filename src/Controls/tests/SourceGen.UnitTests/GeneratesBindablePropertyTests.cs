@@ -457,6 +457,12 @@ namespace Test
 
 	static string HostsWith(string hostTypes) => $"namespace Test\n{{\n{hostTypes}\n{PageAndViewModelTypes}\n}}";
 
+	static SyntaxTree ParseSource(string source, string path = "")
+		=> CSharpSyntaxTree.ParseText(source, path: path, cancellationToken: TestContext.Current.CancellationToken);
+
+	static void AssertValidStub(string stub)
+		=> Assert.Empty(ParseSource(stub).GetDiagnostics(TestContext.Current.CancellationToken));
+
 	static string Errors(GeneratorDriverRunResult result) => string.Join("\n", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
 	static string[] GetStubs(GeneratorDriverRunResult result)
@@ -633,7 +639,7 @@ namespace Test
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains("SetValue(global::Test.Emphasis.LevelProperty, 3);", output, StringComparison.Ordinal);
 		var stub = Assert.Single(GetStubs(result), static stub => stub.Contains("class CustomHost", StringComparison.Ordinal));
-		Assert.Empty(CSharpSyntaxTree.ParseText(stub).GetDiagnostics());
+		AssertValidStub(stub);
 		Assert.DoesNotContain(missing, stub, StringComparison.Ordinal);
 		Assert.Contains(first, stub, StringComparison.Ordinal);
 		Assert.Contains(second, stub, StringComparison.Ordinal);
@@ -826,7 +832,7 @@ namespace Test
 		Assert.Equal(2, stubs.Length);
 		Assert.Contains(stubs, static stub => stub.Contains("namespace Test { partial class Outer { partial class NestedBadge { public static readonly global::Microsoft.Maui.Controls.BindableProperty CaptionProperty", StringComparison.Ordinal));
 		Assert.Contains(stubs, static stub => stub.Contains("namespace Test { partial class Outer { partial class NestedHost { public static readonly global::Microsoft.Maui.Controls.BindableProperty LevelProperty", StringComparison.Ordinal));
-		Assert.All(stubs, static stub => Assert.Empty(CSharpSyntaxTree.ParseText(stub).GetDiagnostics()));
+		Assert.All(stubs, AssertValidStub);
 	}
 
 	record ReferenceXamlFile(string Path, string Content)
@@ -845,11 +851,12 @@ namespace Test
 				}
 			}
 			""";
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{hosts}"));
+		var ct = TestContext.Current.CancellationToken;
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{hosts}"));
 		var stubs = GeneratedBindablePropertyDeclarations.GetStubDeclarations(compilation,
-			GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, CancellationToken.None), CancellationToken.None);
-		var augmented = GeneratedBindablePropertyDeclarations.AddStubs(compilation, stubs, CancellationToken.None);
-		Assert.Empty(augmented.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+			GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, ct), ct);
+		var augmented = GeneratedBindablePropertyDeclarations.AddStubs(compilation, stubs, ct);
+		Assert.Empty(augmented.GetDiagnostics(ct).Where(static d => d.Severity == DiagnosticSeverity.Error));
 		var host = augmented.GetTypeByMetadataName("event.namespace.struct`1+class`1");
 		Assert.NotNull(host);
 		Assert.Single(host.GetMembers("LevelProperty"));
@@ -858,9 +865,9 @@ namespace Test
 	[Fact]
 	public void MarkedAttributeFromReferencedAssembly_IsResolved()
 	{
-		var libraryCompilation = CreateMauiCompilation("AcmeLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText(MarkerAndLibraryAttributes));
+		var libraryCompilation = CreateMauiCompilation("AcmeLibrary").AddSyntaxTrees(ParseSource(MarkerAndLibraryAttributes));
 		using var stream = new System.IO.MemoryStream();
-		Assert.True(libraryCompilation.Emit(stream).Success);
+		Assert.True(libraryCompilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken).Success);
 
 		var userCode = HostsWith("""
 	[Acme.Attached<int>("Level")]
@@ -874,7 +881,7 @@ namespace Test
 """);
 		var compilation = CreateMauiCompilation()
 			.AddReferences(MetadataReference.CreateFromImage(stream.ToArray()))
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(userCode));
+			.AddSyntaxTrees(ParseSource(userCode));
 		var xamlFile = new ReferenceXamlFile("Test.xaml", Page("<VerticalStackLayout><Label local:Emphasis.Level=\"3\" /><local:Badge Caption=\"{Binding Name}\" /></VerticalStackLayout>"));
 
 		var result = RunGenerator<XamlGenerator>(compilation, xamlFile, assertNoCompilationErrors: false);
@@ -920,10 +927,10 @@ namespace Test
 			library = library.Replace("namespace Acme\n{", $"namespace Acme\n{{\n\t{alias}", StringComparison.Ordinal);
 
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(
-			CSharpSyntaxTree.ParseText(library, path: "Library.cs"),
-			CSharpSyntaxTree.ParseText(Hosts, path: "UserCode.cs"));
+			ParseSource(library, path: "Library.cs"),
+			ParseSource(Hosts, path: "UserCode.cs"));
 		if (global)
-			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText($"global {alias}", path: "GlobalUsings.cs"));
+			compilation = compilation.AddSyntaxTrees(ParseSource($"global {alias}", path: "GlobalUsings.cs"));
 
 		var result = RunGenerator<XamlGenerator>(compilation,
 			new AdditionalXamlFile("Test.xaml", Page("<Label local:Emphasis.Level=\"3\" />")), assertNoCompilationErrors: false);
@@ -1003,9 +1010,9 @@ namespace Test
 		var hosts = HostsWith($"{attributeLine}\n\tpublic static partial class Emphasis;");
 		var xamlFile = new AdditionalXamlFile("Test.xaml", Page("<VerticalStackLayout><Label local:Emphasis.Level=\"3\" /></VerticalStackLayout>"));
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(
-			CSharpSyntaxTree.ParseText(MarkerAndLibraryAttributes.Replace(
+			ParseSource(MarkerAndLibraryAttributes.Replace(
 				"public enum Visibility { Everywhere, Assembly, Hidden }", enumDeclaration, StringComparison.Ordinal), path: "Library.cs"),
-			CSharpSyntaxTree.ParseText(hosts, path: "UserCode.cs"));
+			ParseSource(hosts, path: "UserCode.cs"));
 
 		var result = RunGenerator<XamlGenerator>(compilation, xamlFile, assertNoCompilationErrors: false);
 
@@ -1146,7 +1153,7 @@ namespace Test
 
 		var stubs = ((GeneratedBindablePropertyDeclarations.StubDeclarations)result.Results.Single().TrackedSteps[TrackingNames.GeneratedBindablePropertyStubsProvider].Single().Outputs.Single().Value).Stubs.ToArray();
 		var stub = Assert.Single(stubs);
-		Assert.Empty(CSharpSyntaxTree.ParseText(stub).GetDiagnostics());
+		AssertValidStub(stub);
 		Assert.Contains(declaration.Contains("record struct", StringComparison.Ordinal) ? "partial record struct Emphasis" : "partial record Emphasis", stub, StringComparison.Ordinal);
 	}
 
@@ -1155,9 +1162,9 @@ namespace Test
 	{
 		var xamlFile = new AdditionalXamlFile("Test.xaml", Page("<Label local:Emphasis.Level=\"3\" />"));
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(
-			CSharpSyntaxTree.ParseText("global using Rank = Acme.AttachedAttribute<int>;", path: "GlobalUsings.cs"),
-			CSharpSyntaxTree.ParseText(MarkerAndLibraryAttributes, path: "Library.cs"),
-			CSharpSyntaxTree.ParseText(HostsWith("\t[Rank(\"Level\")]\n\tpublic static partial class Emphasis;"), path: "UserCode.cs"));
+			ParseSource("global using Rank = Acme.AttachedAttribute<int>;", path: "GlobalUsings.cs"),
+			ParseSource(MarkerAndLibraryAttributes, path: "Library.cs"),
+			ParseSource(HostsWith("\t[Rank(\"Level\")]\n\tpublic static partial class Emphasis;"), path: "UserCode.cs"));
 
 		var result = RunGenerator<XamlGenerator>(compilation, xamlFile, assertNoCompilationErrors: false);
 
@@ -1182,7 +1189,7 @@ namespace Test
 	public void EditingXaml_LeavesTheStubsUnchanged()
 	{
 		var xamlFile = new AdditionalXamlFile("Test.xaml", Page("<Label local:Emphasis.Level=\"3\" />"));
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"));
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"));
 
 		var (_, second) = RunGeneratorWithChanges<XamlGenerator>(compilation, (driver, currentCompilation) =>
 		{
@@ -1198,13 +1205,13 @@ namespace Test
 	{
 		var xamlFile = new AdditionalXamlFile("Test.xaml", Page("<Label local:Emphasis.Level=\"3\" />"));
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"))
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Test; [System.Obsolete] public class Helper { public void Work() { var x = 1; } }", path: "Helper.cs"));
+			.AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"))
+			.AddSyntaxTrees(ParseSource("namespace Test; [System.Obsolete] public class Helper { public void Work() { var x = 1; } }", path: "Helper.cs"));
 
 		var (_, second) = RunGeneratorWithChanges<XamlGenerator>(compilation, (driver, currentCompilation) =>
 		{
 			var oldTree = currentCompilation.SyntaxTrees.First(tree => tree.FilePath == "Helper.cs");
-			var newTree = CSharpSyntaxTree.ParseText("namespace Test; [System.Obsolete] public class Helper { public void Work() { var x = 2; } }", path: "Helper.cs");
+			var newTree = ParseSource("namespace Test; [System.Obsolete] public class Helper { public void Work() { var x = 2; } }", path: "Helper.cs");
 			return (driver, currentCompilation.ReplaceSyntaxTree(oldTree, newTree));
 		}, xamlFile);
 
@@ -1215,12 +1222,12 @@ namespace Test
 	public void EditingTheMarkedHost_RedoesTheStubWork()
 	{
 		var xamlFile = new AdditionalXamlFile("Test.xaml", Page("<Label local:Emphasis.Level=\"3\" />"));
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"));
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"));
 
 		var (_, second) = RunGeneratorWithChanges<XamlGenerator>(compilation, (driver, currentCompilation) =>
 		{
 			var oldTree = currentCompilation.SyntaxTrees.First(tree => tree.FilePath == "UserCode.cs");
-			var newTree = CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{Hosts.Replace("(\"Level\")", "(\"Intensity\")", StringComparison.Ordinal)}", path: "UserCode.cs");
+			var newTree = ParseSource($"{MarkerAndLibraryAttributes}\n{Hosts.Replace("(\"Level\")", "(\"Intensity\")", StringComparison.Ordinal)}", path: "UserCode.cs");
 			return (driver, currentCompilation.ReplaceSyntaxTree(oldTree, newTree));
 		}, xamlFile);
 
@@ -1233,13 +1240,13 @@ namespace Test
 	{
 		var xamlFile = new AdditionalXamlFile("Test.xaml", Page("<Label local:Emphasis.Level=\"3\" />"));
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"))
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Test; public class Helper { public void Work() { var x = 1; } }", path: "Helper.cs"));
+			.AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"))
+			.AddSyntaxTrees(ParseSource("namespace Test; public class Helper { public void Work() { var x = 1; } }", path: "Helper.cs"));
 
 		var (_, second) = RunGeneratorWithChanges<XamlGenerator>(compilation, (driver, currentCompilation) =>
 		{
 			var oldTree = currentCompilation.SyntaxTrees.First(tree => tree.FilePath == "Helper.cs");
-			var newTree = CSharpSyntaxTree.ParseText("namespace Test; public class Helper { public void Work() { var x = 2; } }", path: "Helper.cs");
+			var newTree = ParseSource("namespace Test; public class Helper { public void Work() { var x = 2; } }", path: "Helper.cs");
 			return (driver, currentCompilation.ReplaceSyntaxTree(oldTree, newTree));
 		}, xamlFile);
 
@@ -1251,8 +1258,8 @@ namespace Test
 	public void ProjectWithoutAnyMarker_SkipsTheDeclarationScan()
 	{
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Test; [System.Obsolete] public class Plain { }", path: "Plain.cs"));
-		var referenceScan = GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, CancellationToken.None);
+			.AddSyntaxTrees(ParseSource("namespace Test; [System.Obsolete] public class Plain { }", path: "Plain.cs"));
+		var referenceScan = GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, TestContext.Current.CancellationToken);
 		using var cancelled = new CancellationTokenSource();
 		cancelled.Cancel();
 
@@ -1268,8 +1275,8 @@ namespace Test
 	public void ProjectThatDeclaresTheMarker_ScansItsDeclarations()
 	{
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"));
-		var referenceScan = GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, CancellationToken.None);
+			.AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"));
+		var referenceScan = GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, TestContext.Current.CancellationToken);
 		using var cancelled = new CancellationTokenSource();
 		cancelled.Cancel();
 
@@ -1286,15 +1293,15 @@ namespace Test
 	{
 		var sources = result.Results.Single().GeneratedSources;
 		var generatedTrees = sources
-			.Select(source => CSharpSyntaxTree.ParseText(source.SourceText.ToString(), path: source.HintName))
+			.Select(source => ParseSource(source.SourceText.ToString(), path: source.HintName))
 			.ToArray();
-		var siblingTree = CSharpSyntaxTree.ParseText(SiblingGeneratedMembers, path: "SiblingGenerated.cs");
+		var siblingTree = ParseSource(SiblingGeneratedMembers, path: "SiblingGenerated.cs");
 
 		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"), siblingTree)
+			.AddSyntaxTrees(ParseSource($"{MarkerAndLibraryAttributes}\n{Hosts}", path: "UserCode.cs"), siblingTree)
 			.AddSyntaxTrees(generatedTrees);
 
-		var errors = compilation.GetDiagnostics()
+		var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
 			.Where(d => d.Severity == DiagnosticSeverity.Error)
 			.Where(d => generatedTrees.Contains(d.Location.SourceTree) || d.Location.SourceTree == siblingTree)
 			.ToArray();
