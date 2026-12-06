@@ -280,7 +280,7 @@ namespace Microsoft.Maui.Controls
 		bool _itemsResetAfterIndexRequest;
 		bool _reconcileCollectionAfterAppliedIndex;
 		bool _selectedItemChangedWhileApplyingBindingContext;
-		bool _itemSelectedAfterImmediateIndex;
+		bool _itemSelectedAfterIndexRequest;
 		bool _deferredHandlerIndexUpdate;
 		bool _itemBindingApplied;
 		BindingBase _reattachedItemBinding;
@@ -330,8 +330,8 @@ namespace Microsoft.Maui.Controls
 						_indexRequestedAfterItemBinding = false;
 					}
 				}
-				else if (specificity == SetterSpecificity.ManualValueSetter && _indexRequest is { AppliedImmediately: true })
-					_itemSelectedAfterImmediateIndex = true;
+				else if (specificity == SetterSpecificity.ManualValueSetter && _indexRequest is not null)
+					_itemSelectedAfterIndexRequest = true;
 			}
 
 			if (property == SelectedItemProperty && specificity == SetterSpecificity.FromHandler &&
@@ -386,7 +386,7 @@ namespace Microsoft.Maui.Controls
 			}
 			_indexRequest = (index, attributes, requestedPrivateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately, deferredWriteBinding);
-			_itemSelectedAfterImmediateIndex = false;
+			_itemSelectedAfterIndexRequest = false;
 			_manualIndexAfterBindingRequest = false;
 			_itemsResetAfterIndexRequest = false;
 			_reconcileCollectionAfterAppliedIndex = false;
@@ -790,7 +790,7 @@ namespace Microsoft.Maui.Controls
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext;
 			var itemsReset = _itemsResetWhileApplyingBindingContext;
 			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
-			var resetAfterItemSelection = _itemsResetAfterIndexRequest && _itemSelectedAfterImmediateIndex;
+			var resetAfterItemSelection = _itemsResetAfterIndexRequest && _itemSelectedAfterIndexRequest;
 			var updateHandlerIndex = _deferredHandlerIndexUpdate;
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext;
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
@@ -802,7 +802,7 @@ namespace Microsoft.Maui.Controls
 			_itemsResetAfterIndexRequest = false;
 			_reconcileCollectionAfterAppliedIndex = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
-			_itemSelectedAfterImmediateIndex = false;
+			_itemSelectedAfterIndexRequest = false;
 			_deferredHandlerIndexUpdate = false;
 			_itemBindingApplied = false;
 			_reattachedItemBinding = null;
@@ -824,6 +824,7 @@ namespace Microsoft.Maui.Controls
 				request = null;
 			}
 
+			bool reconcileItemAfterDeferredIndex = resetAfterItemSelection && request is { AppliedImmediately: false };
 			if (resetAfterItemSelection)
 				request = null;
 
@@ -833,9 +834,11 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = itemsChanged && !resetAfterItemSelection && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
-			bool useLaterIndex = (indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
+			bool useLaterIndex = !reconcileItemAfterDeferredIndex &&
+				(indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
 				(Items.Count > 0 || keepPendingIndex);
-			if (!useLaterIndex && (selectedItemChanged || (SelectedItem is not null && itemBinding is not null &&
+			if (!useLaterIndex && (selectedItemChanged || reconcileItemAfterDeferredIndex ||
+				(SelectedItem is not null && itemBinding is not null &&
 				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
 			{
 				// The item wins the effective selection, but removing an override must reveal the latest bound index.
@@ -989,7 +992,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (picker.IsApplyingBindingContext && picker._indexRequest is { AppliedImmediately: true } &&
 					picker._itemBindingApplied && !picker._indexRequestedAfterItemBinding)
-					picker._itemSelectedAfterImmediateIndex = true;
+					picker._itemSelectedAfterIndexRequest = true;
 				picker.UpdateSelectedIndex(index);
 			}
 		}

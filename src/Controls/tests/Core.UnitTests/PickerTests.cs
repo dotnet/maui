@@ -1850,6 +1850,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", picker.SelectedItem);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void EqualManualItemSelectionSupersedesDeferredBoundIndexWhenItemsChange(bool reorderItems)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName != nameof(Picker.Title))
+					return;
+
+				if (reorderItems)
+					picker.SetValue(Picker.SelectedItemProperty, "A");
+				else
+					picker.SelectedItem = "A";
+			};
+
+			var items = reorderItems ? new[] { "C", "A", "D" } : new[] { "A", "C", "D" };
+			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 2) { Caption = "Second" };
+
+			Assert.Equal(reorderItems ? 1 : 0, picker.SelectedIndex);
+			Assert.Equal("A", picker.SelectedItem);
+		}
+
 		[Fact]
 		public void RemovingEarlierInlineItemAfterIndexBindingDuringRebindingKeepsSelectedItem()
 		{
