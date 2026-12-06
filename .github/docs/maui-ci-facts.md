@@ -462,6 +462,10 @@ same test across:
 
 - **Runtime variants**: CoreCLR and Mono
 - **Platform versions**: e.g. iOS 18.5 and iOS latest, Android API 30 and API 36
+  - iOS `latest` passes the literal selector through to `ios.cake`, which selects
+    the newest available installed iOS simulator runtime. Pinned lanes such as
+    `18.5` retain their explicit runtime requirement. Appium receives the actual
+    OS version of the selected simulator, not the `latest` selector.
 - **Retry attempts**: each retried job publishes a new test run
 
 A single failing test can appear in 4–8+ runs. Summing inflates counts dramatically.
