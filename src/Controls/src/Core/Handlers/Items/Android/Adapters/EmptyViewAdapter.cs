@@ -410,15 +410,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return height;
 			}
 
-			// Let RecyclerView realize both side templates before sizing the EmptyView between them.
-			if ((HeaderTemplate is not null && !_headerTemplateHeight.HasValue) ||
-				(FooterTemplate is not null && !_footerTemplateHeight.HasValue))
+			// Selectors need the actual item and container; use only their realized measurement.
+			if ((HeaderTemplate is DataTemplateSelector && !_headerTemplateHeight.HasValue) ||
+				(FooterTemplate is DataTemplateSelector && !_footerTemplateHeight.HasValue))
 			{
 				return 0;
 			}
 
-			var headerHeight = HeaderTemplate is null ? (_headerHeight ??= MeasureHeight(Header)) : 0;
-			var footerHeight = FooterTemplate is null ? (_footerHeight ??= MeasureHeight(Footer)) : 0;
+			// Preserve the first allocation for plain templates without binding an undisplayed view.
+			var headerHeight = _headerTemplateHeight.HasValue ? 0 : (_headerHeight ??= MeasureHeight(HeaderTemplate ?? Header));
+			var footerHeight = _footerTemplateHeight.HasValue ? 0 : (_footerHeight ??= MeasureHeight(FooterTemplate ?? Footer));
+			if ((HeaderTemplate is not null && !_headerTemplateHeight.HasValue && headerHeight <= 0) ||
+				(FooterTemplate is not null && !_footerTemplateHeight.HasValue && footerHeight <= 0))
+			{
+				// A template can get its height from binding. Leave room to realize it.
+				return 0;
+			}
+
 			var headerFooterHeight = parent.Context.ToPixels(headerHeight + footerHeight) +
 				_headerTemplateHeight.GetValueOrDefault() + _footerTemplateHeight.GetValueOrDefault();
 			return Math.Abs((int)(height - headerFooterHeight));
@@ -516,6 +524,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		double MeasureHeight(object item)
 		{
+			if (item is DataTemplate template and not DataTemplateSelector)
+				item = template.CreateContent() as IView;
+
 			if (item is IView viewToMeasure)
 			{
 				if (viewToMeasure.Handler is null)

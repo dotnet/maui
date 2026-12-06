@@ -488,6 +488,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate()
+		{
+			SetupBuilder();
+			var empty = new Grid();
+			var allocatedHeights = new List<double>();
+			empty.SizeChanged += (_, _) => allocatedHeights.Add(empty.Height);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				FooterTemplate = new DataTemplate(() => new Grid { HeightRequest = 48 }),
+				EmptyView = empty
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				await AssertEventually(() => allocatedHeights.Count > 0 &&
+					handler.PlatformView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0);
+				var expectedHeight = handler.PlatformView.Context.FromPixels(
+					handler.PlatformView.Height - handler.PlatformView.Context.ToPixels(48));
+				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
+			});
+		}
+
 		sealed class EmptyViewSideTemplateSelector(DataTemplate template) : DataTemplateSelector
 		{
 			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => template;
