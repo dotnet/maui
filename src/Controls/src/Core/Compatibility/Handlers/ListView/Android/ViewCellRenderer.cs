@@ -355,7 +355,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			static bool HasTapGestureRecognizers(View view)
 			{
-				return view.GestureRecognizers.Any(t => t is TapGestureRecognizer)
+				return view.GestureRecognizersOrEmpty.Any(t => t is TapGestureRecognizer)
 					|| ((IElementController)view).LogicalChildren.OfType<View>().Any(HasTapGestureRecognizers);
 			}
 

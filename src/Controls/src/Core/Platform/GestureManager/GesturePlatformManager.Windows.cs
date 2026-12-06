@@ -148,7 +148,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var view = Element as View;
-			var gestures = view?.GestureRecognizers;
+			var gestures = view?.GestureRecognizersOrEmpty;
 
 			if (gestures is null)
 			{
@@ -503,7 +503,7 @@ namespace Microsoft.Maui.Controls.Platform
 						return;
 					}
 
-					IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(recognizer =>
+					IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(recognizer =>
 						recognizer.NumberOfTapsRequired == 1 &&
 						(recognizer.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary);
 
@@ -579,7 +579,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_isSwiping = true;
 
-			foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
+			foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
 			{
 				((ISwipeGestureController)recognizer).SendSwipe(view, e.Cumulative.Translation.X, e.Cumulative.Translation.Y);
 				e.Handled = true;
@@ -595,7 +595,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_isPanning = true;
 
-			foreach (IPanGestureController recognizer in view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
+			foreach (IPanGestureController recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
 			{
 				if (!_wasPanGestureStartedSent)
 				{
@@ -618,7 +618,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				global::Windows.Foundation.Point translationPoint = container.TransformToVisual(Container).TransformPoint(e.Position);
 				var scaleOriginPoint = new Point(translationPoint.X / view.Width, translationPoint.Y / view.Height);
-				IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizers.GetGesturesFor<PinchGestureRecognizer>();
+				IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<PinchGestureRecognizer>();
 
 				foreach (IPinchGestureController recognizer in pinchGestures)
 				{
@@ -910,7 +910,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(ValidateGesture);
+			IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(ValidateGesture);
 			ProcessGestureRecognizers(tapGestures);
 
 			bool ProcessGestureRecognizers(IEnumerable<TapGestureRecognizer>? tapGestures)
@@ -987,7 +987,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (success)
 			{
-				foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
+				foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
 				{
 					((ISwipeGestureController)recognizer).DetectSwipe(view, recognizer.Direction);
 				}
@@ -1003,7 +1003,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			foreach (IPanGestureController recognizer in view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
+			foreach (IPanGestureController recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
 			{
 				if (success)
 				{
@@ -1026,7 +1026,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizers.GetGesturesFor<PinchGestureRecognizer>();
+			IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<PinchGestureRecognizer>();
 			foreach (IPinchGestureController recognizer in pinchGestures)
 			{
 				if (success)
@@ -1044,7 +1044,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateDragAndDropGestureRecognizers()
 		{
-			if (_container is null || Element is not View view || view.GestureRecognizers is not IList<IGestureRecognizer> gestures)
+			if (_container is null || Element is not View view || view.GestureRecognizersOrEmpty is not IList<IGestureRecognizer> gestures)
 			{
 				return;
 			}
@@ -1085,7 +1085,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void UpdatingGestureRecognizers()
 		{
 			var view = Element as View;
-			IList<IGestureRecognizer>? gestures = view?.GestureRecognizers;
+			IList<IGestureRecognizer>? gestures = view?.GestureRecognizersOrEmpty;
 
 			if (_container is null || gestures is null)
 			{
