@@ -1728,6 +1728,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", source.SelectedItem);
 		}
 
+		[Fact]
+		public void ItemBindingUpdatesExplicitIndexSourceBeforeLaterTitleBinding()
+		{
+			var source = new PickerSelectionContext(null, selectedIndex: 0);
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.SetBinding(Picker.SelectedIndexProperty,
+				new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay, source: source));
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			picker.BindingContext = new { Choice = "A", Caption = "First" };
+
+			var observed = new List<(string Notification, int Index, int SourceIndex)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, source.SelectedIndex));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					observed.Add(("Title", picker.SelectedIndex, source.SelectedIndex));
+			};
+			picker.BindingContext = new { Choice = "B", Caption = "Second" };
+
+			Assert.Equal(new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
