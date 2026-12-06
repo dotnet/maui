@@ -33,6 +33,69 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task SidebarAppearanceReadsTabsOnceWhenRetintingIcons()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(), handler =>
+			{
+				var source = new CountingSidebarSource();
+				using var sidebar = new Controls.Handlers.TabbedNavigationSidebar(handler.MauiContext, () => source, _ => { });
+				var root = handler.MauiContext.GetNavigationRootManager().RootView;
+				sidebar.Attach(root);
+				var layout = root.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+				var navigation = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+				for (int i = 0; i < navigation.Menu.Size(); i++)
+					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(navigation.Menu.GetItem(i))
+						.SetIcon(global::Android.Resource.Drawable.IcMenuInfoDetails);
+
+				source.TabsReads = 0;
+				sidebar.UpdateAppearance(null, null, null);
+
+				Assert.Equal(1, source.TabsReads);
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class CountingSidebarSource : Controls.Handlers.ITabbedViewSource, ITab
+		{
+			readonly ITab[] _tabs;
+
+			public CountingSidebarSource() => _tabs = [this, this, this];
+
+			public int TabsReads { get; set; }
+			public IReadOnlyList<ITab> Tabs
+			{
+				get
+				{
+					TabsReads++;
+					return _tabs;
+				}
+			}
+
+			public ITab CurrentTab { get; set; }
+			public int CurrentTabIndex => 0;
+			public Color BarBackgroundColor => null;
+			public object BarBackground => null;
+			public Color BarTextColor => null;
+			public Color UnselectedTabColor => null;
+			public Color SelectedTabColor => null;
+			public TabBarPlacement TabBarPlacement => TabBarPlacement.Top;
+			public int OffscreenPageLimit => 0;
+			public bool IsSwipePagingEnabled => false;
+			public bool IsSmoothScrollEnabled => false;
+			public Element Owner => null;
+			public string Title => "Tab";
+			public IImageSource Icon => null;
+			public bool IsEnabled => true;
+
+			event System.Collections.Specialized.NotifyCollectionChangedEventHandler Controls.Handlers.ITabbedViewSource.TabsChanged
+			{
+				add { }
+				remove { }
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

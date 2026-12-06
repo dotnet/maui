@@ -171,7 +171,8 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			item?.SetEnabled(tab.IsEnabled);
 			if (source.Owner is TabbedPage page)
 				item?.SetVisible(page.Children[i].IsVisible);
-			UpdateIcon(i);
+			if (item is not null)
+				UpdateIcon(item, tab.Icon as ImageSource, source.Owner);
 		}
 		menu.SetGroupCheckable(0, true, true);
 		SetSelectedTab(source.CurrentTabIndex);
@@ -205,24 +206,27 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	{
 		var source = _getSource();
 		var item = _view?.Menu.FindItem(index);
-		if (source is null || item is null || index < 0 || index >= source.Tabs.Count)
+		if (source is null || item is null)
 			return;
 
-		int generation = _generation;
-		BottomNavigationViewUtils.SetMenuItemIcon(item, source.Tabs[index].Icon as ImageSource,
-			_context, () => _view is not null && generation == _generation,
-			loaded => TintIcon(index, loaded))
-			.FireAndForget(source.Owner?.Handler);
+		var tabs = source.Tabs;
+		if ((uint)index < (uint)tabs.Count)
+			UpdateIcon(item, tabs[index].Icon as ImageSource, source.Owner);
 	}
 
-	void TintIcon(int index, IMenuItem item)
+	void UpdateIcon(IMenuItem item, ImageSource? image, Element? owner)
 	{
-		var source = _getSource();
-		if (source is null || item.Icon is not { } icon || index >= source.Tabs.Count)
-			return;
+		int generation = _generation;
+		BottomNavigationViewUtils.SetMenuItemIcon(item, image,
+			_context, () => _view is not null && generation == _generation,
+			loaded => TintIcon(loaded, image is FontImageSource { Color: not null }))
+			.FireAndForget(owner?.Handler);
+	}
 
-		bool hasExplicitColor = source.Tabs[index].Icon is FontImageSource { Color: not null };
-		AndroidX.Core.Graphics.Drawable.DrawableCompat.SetTintList(icon.Mutate(), hasExplicitColor ? null : _iconColors);
+	void TintIcon(IMenuItem item, bool hasExplicitColor)
+	{
+		if (item.Icon is { } icon)
+			AndroidX.Core.Graphics.Drawable.DrawableCompat.SetTintList(icon.Mutate(), hasExplicitColor ? null : _iconColors);
 	}
 
 	internal void UpdateAppearance(ColorStateList? textColors, ColorStateList? iconColors,
@@ -238,10 +242,14 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		_iconColors = ForCheckedState(iconColors ?? _defaultIconColors,
 			source?.UnselectedTabColor, source?.SelectedTabColor);
 		_view.ItemTextColor = _textColors;
-		for (int i = 0; i < _view.Menu.Size(); i++)
+		if (source?.Tabs is { } tabs)
 		{
-			if (_view.Menu.GetItem(i) is { } item)
-				TintIcon(item.ItemId, item);
+			var menu = _view.Menu;
+			for (int i = 0, count = menu.Size(); i < count; i++)
+			{
+				if (menu.GetItem(i) is { } item && (uint)item.ItemId < (uint)tabs.Count)
+					TintIcon(item, tabs[item.ItemId].Icon is FontImageSource { Color: not null });
+			}
 		}
 		oldTextColors?.Dispose();
 		oldIconColors?.Dispose();
