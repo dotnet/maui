@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls.Platform
 				: NavigationViewPaneDisplayMode.Top;
 
 		internal static void UpdateTabBarDisplayMode(this MauiNavigationView navigationView,
-			TabBarDisplayMode mode, bool visible = true, bool pinDefault = true)
+			TabBarDisplayMode mode, bool visible = true)
 		{
 			var displayMode = GetTabPaneDisplayMode(mode, navigationView.ActualWidth, visible);
 
@@ -22,9 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 				navigationView.UpdateTabSidebarAppearance(null, null, null, null);
 
 			// Change the pin before the mode; the root view can otherwise restore its old mode.
-			navigationView.PinPaneDisplayModeTo = mode == TabBarDisplayMode.Default && !pinDefault ? null : displayMode;
-			if (navigationView.PaneDisplayMode != displayMode)
-				navigationView.PaneDisplayMode = displayMode;
+			navigationView.PinPaneDisplayModeTo = displayMode;
 			if (mode != TabBarDisplayMode.Default)
 			{
 				navigationView.IsPaneToggleButtonVisible = false;
@@ -36,11 +34,23 @@ namespace Microsoft.Maui.Controls.Platform
 		internal static void UpdateTabSidebarAppearance(this MauiNavigationView navigationView,
 			Paint? background, Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null)
 		{
+			navigationView.UpdateTabSidebarBackground(background);
+			navigationView.UpdateTabSidebarForeground(selectedText, unselectedText, indicator, disabledText);
+		}
+
+		internal static void UpdateTabSidebarBackground(this MauiNavigationView navigationView, Paint? background)
+		{
+			if (navigationView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left)
+				navigationView.UpdatePaneBackground(background);
+		}
+
+		internal static void UpdateTabSidebarForeground(this MauiNavigationView navigationView,
+			Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null)
+		{
 			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Left ||
 				navigationView.PaneContentGrid is not { } pane)
 				return;
 
-			navigationView.UpdatePaneBackground(background);
 			SetBrush("NavigationViewItemForeground", unselectedText);
 			SetBrush("NavigationViewItemForegroundPointerOver", unselectedText);
 			SetBrush("NavigationViewItemForegroundPressed", unselectedText);

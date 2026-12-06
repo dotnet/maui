@@ -162,7 +162,10 @@ namespace Microsoft.Maui.DeviceTests
 					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
 					{
 						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
+						{
+							nav.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact;
 							nav.IsPaneToggleButtonVisible = true;
+						}
 					});
 					return new TabbedViewHandler(mapper);
 				});
@@ -172,6 +175,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
 				Assert.True(nav.IsPaneToggleButtonVisible);
 
 				nav.IsPaneOpen = true;
@@ -182,12 +186,16 @@ namespace Microsoft.Maui.DeviceTests
 				await navigation.PopAsync(false);
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
 				Assert.True(nav.IsPaneToggleButtonVisible);
 				Assert.True(nav.IsPaneOpen);
+				nav.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
 
 				await navigation.PushAsync(new ContentPage(), false);
 				await navigation.PopAsync(false);
 				Assert.True(nav.IsPaneToggleButtonVisible);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
 			});
 		}
 
@@ -199,18 +207,24 @@ namespace Microsoft.Maui.DeviceTests
 			var visible = CreateBasicTabbedPage();
 			visible.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 			visible.SelectedTabColor = Colors.Orange;
+			visible.Children[0].IconImageSource = new FontImageSource { Glyph = "A" };
 			var navigation = new NavigationPage(covered);
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
 				await navigation.PushAsync(visible, false);
-				var pane = GetMauiNavigationView(handler.MauiContext).PaneContentGrid;
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				var pane = nav.PaneContentGrid;
+				var selected = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				var icon = Assert.IsAssignableFrom<UI.Xaml.Controls.IconElement>(selected.Icon);
 				const string key = "NavigationViewSelectionIndicatorForeground";
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
 				Assert.NotNull(covered.Handler);
 
 				covered.SelectedTabColor = Colors.Purple;
 
 				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(icon.Foreground).Color);
 			});
 		}
 
@@ -234,6 +248,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				nav.Width = nav.MinWidth = nav.MaxWidth = 920;
 				await AssertEventually(() => nav.ActualWidth == 920);
+				Assert.Same(brush, nav.PaneContentGrid.Resources[key]);
+
+				tabs.BarBackgroundColor = Colors.Pink;
+				Assert.Equal(Colors.Pink.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Background).Color);
 				Assert.Same(brush, nav.PaneContentGrid.Resources[key]);
 
 				tabs.SelectedTabColor = Colors.Purple;
