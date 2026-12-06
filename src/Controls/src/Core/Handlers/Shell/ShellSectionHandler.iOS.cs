@@ -342,7 +342,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 shellStack is { Count: > 1 } &&
                 ActiveViewControllers().Length < shellStack.Count)
             {
-                if (ActiveViewControllers().Length == 1)
+                if (ActiveViewControllers().Length == 1 && shellStack.Count > 2)
                 {
                     SendPoppedToRootOnCompletion(Task.CompletedTask);
                 }
