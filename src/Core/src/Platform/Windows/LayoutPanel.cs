@@ -144,7 +144,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var padding = stack.Padding;
 
-			// Compare the wanted size along the stacking axis before the request clamps it.
+			// Positive trailing padding does not move any arranged child.
 			double extent = 0;
 			int count = 0;
 			for (int i = 0; i < stack.Count; i++)
@@ -166,7 +166,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			extent += stack.Spacing * (count - 1);
-			extent += horizontal ? padding.HorizontalThickness : padding.VerticalThickness;
+			extent += horizontal ? padding.Left + Math.Min(0, padding.Right) : padding.Top + Math.Min(0, padding.Bottom);
 			return extent <= available;
 		}
 
