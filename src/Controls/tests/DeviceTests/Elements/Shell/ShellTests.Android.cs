@@ -258,23 +258,30 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
-		[Fact]
-		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper(bool initiallyFocusable)
 		{
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
-				mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) =>
+				mapper.AppendToMapping(nameof(ILabel.Text), (handler, label) =>
 				{
-					handler.PlatformView.Focusable = true;
-					handler.PlatformView.FocusableInTouchMode = true;
+					var focusable = !string.IsNullOrEmpty(label.Text);
+					handler.PlatformView.Focusable = focusable;
+					handler.PlatformView.FocusableInTouchMode = focusable;
 				});
 				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
 			}));
 
 			var entry = new Entry();
 			var page = new ContentPage { Content = entry };
-			var titleView = new Label { Text = "Title" };
+			var titleView = new Label
+			{
+				Text = initiallyFocusable ? "Title" : string.Empty,
+				IsTextSelectable = false
+			};
 			Shell.SetTitleView(page, titleView);
 
 			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
@@ -288,12 +295,21 @@ namespace Microsoft.Maui.DeviceTests
 					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
 					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
 
+				var platformView = titleView.ToPlatform();
+				Assert.Empty(titleView.GestureRecognizers);
+				Assert.Equal(initiallyFocusable, platformView.Focusable);
+				Assert.Equal(initiallyFocusable, platformView.FocusableInTouchMode);
+
 				Assert.True(entry.ToPlatform().RequestFocus());
 				await AssertEventually(() => entry.IsFocused && !titleView.IsFocused);
 
 				var focusedCount = 0;
 				titleView.Focused += (_, _) => focusedCount++;
-				var platformView = titleView.ToPlatform();
+				if (!initiallyFocusable)
+					titleView.Text = "Title";
+
+				Assert.True(platformView.Focusable);
+				Assert.True(platformView.FocusableInTouchMode);
 				Assert.True(platformView.RequestFocus());
 				await AssertEventually(() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused);
 				Assert.Equal(1, focusedCount);

@@ -321,13 +321,15 @@ namespace Microsoft.Maui.Controls
 
 
 
-		internal class Container : ViewGroup
+		internal class Container : ViewGroup, IVisualTreeElementProvidable
 		{
 			IPlatformViewHandler? _child;
 
 			public Container(Context context) : base(context)
 			{
 			}
+
+			IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => _child?.VirtualView as IVisualTreeElement;
 
 			public IPlatformViewHandler? Child
 			{
