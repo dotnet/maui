@@ -236,8 +236,8 @@ namespace Microsoft.Maui.Controls
 
 			if (shellItem != null)
 			{
-				using var deferRootAppearance = deferGlobalRouteUntilMoreTabIsSelected
-					? nextActiveSection.DeferRootPageAppearance()
+				using var deferAppearance = deferGlobalRouteUntilMoreTabIsSelected
+					? nextActiveSection.DeferMoreTabPageAppearance()
 					: null;
 
 				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);

@@ -1040,17 +1040,46 @@ namespace Microsoft.Maui.Controls
 		}
 
 		int _rootPageAppearanceDeferrals;
+		List<Page> _deferredStackPageAppearances;
 
 		internal bool IsRootPageAppearanceDeferred => _rootPageAppearanceDeferrals > 0;
 
-		internal IDisposable DeferRootPageAppearance()
+		internal bool IsStackPageAppearanceDeferred(Page page) => IndexOfDeferredStackPage(page) >= 0;
+
+		int IndexOfDeferredStackPage(Page page)
 		{
+			var pages = _deferredStackPageAppearances;
+			if (pages != null)
+			{
+				for (int i = 0; i < pages.Count; i++)
+					if (ReferenceEquals(pages[i], page))
+						return i;
+			}
+			return -1;
+		}
+
+		internal IDisposable DeferMoreTabPageAppearance()
+		{
+			var previousStackPage = _navStack.Count > 1 ? _navStack[_navStack.Count - 1] : null;
+			if (previousStackPage != null)
+				(_deferredStackPageAppearances ??= new()).Add(previousStackPage);
+
 			_rootPageAppearanceDeferrals++;
 			return new ActionDisposable(() =>
 			{
 				_rootPageAppearanceDeferrals--;
-				// Selection can be redirected, or the push can be canceled, leaving just the root visible.
-				if (!IsRootPageAppearanceDeferred && _navStack.Count == 1 && Navigation.ModalStack.Count == 0)
+				if (previousStackPage != null)
+				{
+					_deferredStackPageAppearances.RemoveAt(IndexOfDeferredStackPage(previousStackPage));
+					if (_deferredStackPageAppearances.Count == 0)
+						_deferredStackPageAppearances = null;
+				}
+
+				// Replay appearance when the route reuses the visible page or leaves it in place.
+				if (IsVisibleSection && Navigation.ModalStack.Count == 0 &&
+					(_navStack.Count == 1 ? !IsRootPageAppearanceDeferred :
+						ReferenceEquals(_navStack[_navStack.Count - 1], previousStackPage) &&
+						!IsStackPageAppearanceDeferred(previousStackPage)))
 					PresentedPageAppearing();
 			});
 		}

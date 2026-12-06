@@ -683,8 +683,10 @@ namespace Microsoft.Maui.Controls
 		public void SendAppearing()
 		{
 #if IOS
-			// During a More-tab deep link UIKit can report the root before the route is pushed.
-			if (RealParent is ShellContent { Parent: ShellSection { IsRootPageAppearanceDeferred: true } })
+			// UIKit can report the old page while Shell is preparing the route in More.
+			var parent = RealParent;
+			if (parent is ShellContent { Parent: ShellSection { IsRootPageAppearanceDeferred: true } } ||
+				parent is ShellSection section && section.IsStackPageAppearanceDeferred(this))
 				return;
 #endif
 
