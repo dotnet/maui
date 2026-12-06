@@ -57,9 +57,9 @@ namespace Microsoft.Maui.Controls
 				button.Command = new MenuItemCommand(item);
 				button.DataContext = item;
 				button.SetValue(NativeAutomationProperties.AutomationIdProperty, item.AutomationId);
-				button.SetAutomationPropertiesName(item);
+				UpdateToolbarItemAutomationName(button, item);
 				button.SetAutomationPropertiesAccessibilityView(item);
-				button.SetAutomationPropertiesHelpText(item);
+				UpdateToolbarItemAutomationHelpText(button, item);
 				button.SetAutomationPropertiesLabeledBy(item, null);
 
 				ToolbarItemOrder order = item.Order == ToolbarItemOrder.Default ? ToolbarItemOrder.Primary : item.Order;
@@ -88,6 +88,20 @@ namespace Microsoft.Maui.Controls
 			var commandBar = wh.CommandBar;
 			if (commandBar == null)
 			{
+				return;
+			}
+
+			var nameChanged = e.IsOneOf(SemanticProperties.DescriptionProperty, AutomationProperties.LegacyNameProperty);
+			var hintChanged = e.IsOneOf(SemanticProperties.HintProperty, AutomationProperties.LegacyHelpTextProperty);
+			if (nameChanged || hintChanged)
+			{
+				if (sender is ToolbarItem item && FindToolbarItemButton(commandBar, item) is AppBarButton button)
+				{
+					if (nameChanged)
+						UpdateToolbarItemAutomationName(button, item);
+					if (hintChanged)
+						UpdateToolbarItemAutomationHelpText(button, item);
+				}
 				return;
 			}
 
@@ -122,6 +136,22 @@ namespace Microsoft.Maui.Controls
 				var toolbarItems = new List<ToolbarItem>(ToolbarItems ?? Array.Empty<ToolbarItem>());
 				SetDefaultLabelPosition(commandBar, toolbarItems);
 			}
+		}
+
+		static void UpdateToolbarItemAutomationName(AppBarButton button, ToolbarItem item) =>
+			UpdateToolbarItemAutomationText(button, NativeAutomationProperties.NameProperty,
+				item.GetValue<string>(AutomationProperties.LegacyNameProperty) ?? SemanticProperties.GetDescription(item));
+
+		static void UpdateToolbarItemAutomationHelpText(AppBarButton button, ToolbarItem item) =>
+			UpdateToolbarItemAutomationText(button, NativeAutomationProperties.HelpTextProperty,
+				item.GetValue<string>(AutomationProperties.LegacyHelpTextProperty) ?? SemanticProperties.GetHint(item));
+
+		static void UpdateToolbarItemAutomationText(AppBarButton button, DependencyProperty property, string? text)
+		{
+			if (string.IsNullOrWhiteSpace(text))
+				button.ClearValue(property);
+			else
+				button.SetValue(property, text);
 		}
 
 		private void UpdateToolbarItemIcon(AppBarButton button, ToolbarItem item, CommandBar commandBar)

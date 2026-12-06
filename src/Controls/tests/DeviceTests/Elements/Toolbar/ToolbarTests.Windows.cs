@@ -16,6 +16,7 @@ using System.IO;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
 using Xunit.Sdk;
+using NativeAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -117,6 +118,42 @@ namespace Microsoft.Maui.DeviceTests
 				LoadCount++;
 				return Result;
 			}
+		}
+
+		[Theory]
+		[InlineData(ToolbarItemOrder.Primary)]
+		[InlineData(ToolbarItemOrder.Secondary)]
+		public async Task ToolbarItemUpdatesAndClearsSemanticText(ToolbarItemOrder order)
+		{
+			SetupBuilder();
+			var item = new ToolbarItem { Text = "Open", Order = order };
+			SemanticProperties.SetDescription(item, "Open settings");
+			SemanticProperties.SetHint(item, "Shows account settings");
+			var page = new ContentPage { ToolbarItems = { item } };
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = (Toolbar)((IToolbarElement)navigationPage.Window).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var commands = order == ToolbarItemOrder.Primary ? commandBar.PrimaryCommands : commandBar.SecondaryCommands;
+				var button = Assert.IsType<AppBarButton>(Assert.Single(commands));
+				Assert.Equal("Open settings", NativeAutomationProperties.GetName(button));
+				Assert.Equal("Shows account settings", NativeAutomationProperties.GetHelpText(button));
+
+				SemanticProperties.SetDescription(item, "Open profile");
+				SemanticProperties.SetHint(item, "Shows your profile");
+				Assert.Equal("Open profile", NativeAutomationProperties.GetName(button));
+				Assert.Equal("Shows your profile", NativeAutomationProperties.GetHelpText(button));
+
+				item.ClearValue(SemanticProperties.DescriptionProperty);
+				item.ClearValue(SemanticProperties.HintProperty);
+				Assert.Same(button, Assert.Single(commands));
+				Assert.True(string.IsNullOrEmpty(NativeAutomationProperties.GetName(button)));
+				Assert.True(string.IsNullOrEmpty(NativeAutomationProperties.GetHelpText(button)));
+				Assert.Equal("Open", button.Label);
+			});
 		}
 
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]
