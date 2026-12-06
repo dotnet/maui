@@ -97,6 +97,23 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			return icon;
 		}
 
+		static bool IsAccessibilityProperty(PropertyChangedEventArgs args) =>
+			args.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
+				SemanticProperties.HeadingLevelProperty, AutomationProperties.LegacyNameProperty,
+				AutomationProperties.LegacyHelpTextProperty);
+
+		static void UpdateAccessibility(UIBarItem button, ToolbarItem item)
+		{
+			var semantics = SemanticProperties.UpdateSemantics(item, null) ?? new Semantics
+			{
+				Hint = item.GetValue(AutomationProperties.LegacyHelpTextProperty)
+			};
+			semantics.Description ??= string.IsNullOrEmpty(item.Text)
+				? item.GetValue(AutomationProperties.LegacyNameProperty)
+				: item.Text;
+			button.UpdateSemantics(semantics);
+		}
+
 		sealed class PrimaryToolbarItem : UIBarButtonItem
 		{
 			readonly bool _forceName;
@@ -123,10 +140,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				if (item != null && !string.IsNullOrEmpty(item.AutomationId))
 					AccessibilityIdentifier = item.AutomationId;
 
-#pragma warning disable CS0618 // Type or member is obsolete
-				this.SetAccessibilityHint(item);
-				this.SetAccessibilityLabel(item);
-#pragma warning restore CS0618 // Type or member is obsolete
+				UpdateAccessibility(this, item);
 			}
 
 			void OnClicked(object sender, EventArgs e)
@@ -165,6 +179,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				{
 					if (_useTitleAndImage || item.IconImageSource == null || item.IconImageSource.IsEmpty || _forceName)
 						Title = item.Text;
+					UpdateAccessibility(this, item);
 				}
 				else if (e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
 				{
@@ -172,12 +187,8 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				}
 				else if (e.PropertyName == nameof(ToolbarItem.BadgeText) || e.PropertyName == nameof(ToolbarItem.BadgeColor) || e.PropertyName == nameof(ToolbarItem.BadgeTextColor))
 					UpdateBadge(item);
-#pragma warning disable CS0618 // Type or member is obsolete
-				else if (e.PropertyName == AutomationProperties.LegacyHelpTextProperty.PropertyName)
-					this.SetAccessibilityHint(item);
-				else if (e.PropertyName == AutomationProperties.LegacyNameProperty.PropertyName)
-					this.SetAccessibilityLabel(item);
-#pragma warning restore CS0618 // Type or member is obsolete
+				else if (IsAccessibilityProperty(e))
+					UpdateAccessibility(this, item);
 			}
 
 			void UpdateContentAndStyle(ToolbarItem item)
@@ -364,10 +375,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 
 				if (item != null && !string.IsNullOrEmpty(item.AutomationId))
 					AccessibilityIdentifier = item.AutomationId;
-#pragma warning disable CS0618 // Type or member is obsolete
-				this.SetAccessibilityHint(item);
-				this.SetAccessibilityLabel(item);
-#pragma warning restore CS0618 // Type or member is obsolete
+				UpdateAccessibility(this, item);
 			}
 
 			[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The TouchUpInside subscription is removed in Dispose.")]
@@ -401,17 +409,16 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 					return;
 
 				if (e.PropertyName == MenuItem.TextProperty.PropertyName)
+				{
 					UpdateText(item);
+					UpdateAccessibility(this, item);
+				}
 				else if (e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
 					UpdateIcon(item);
 				else if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName)
 					UpdateIsEnabled(item);
-#pragma warning disable CS0618 // Type or member is obsolete
-				else if (e.PropertyName == AutomationProperties.LegacyHelpTextProperty.PropertyName)
-					this.SetAccessibilityHint(item);
-				else if (e.PropertyName == AutomationProperties.LegacyNameProperty.PropertyName)
-					this.SetAccessibilityLabel(item);
-#pragma warning restore CS0618 // Type or member is obsolete
+				else if (IsAccessibilityProperty(e))
+					UpdateAccessibility(this, item);
 			}
 
 			void UpdateIcon(ToolbarItem item)
