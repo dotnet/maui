@@ -492,6 +492,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task EarlierNativeFocusSubscriberCanReplaceAndBlurSearchBar() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new SearchBarVisibilityStub { Text = "original" };
+				var replacement = new SearchBarVisibilityStub { Text = "replacement" };
+				var handler = new SearchBarHandler();
+				using var platformView = new MauiSearchBar();
+				bool replaced = false;
+				platformView.OnEditingStarted += ReplaceAndBlur;
+				try
+				{
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platformView;
+						InitializeViewHandler(original, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+					await platformView.AttachAndRun(() =>
+					{
+						editor.BecomeFirstResponder();
+
+						Assert.True(replaced);
+						Assert.Same(replacement, handler.VirtualView);
+						Assert.False(editor.IsFirstResponder);
+						Assert.False(replacement.IsFocused);
+						Assert.False(platformView.ShowsCancelButton);
+					});
+				}
+				finally
+				{
+					platformView.OnEditingStarted -= ReplaceAndBlur;
+					handler.DisconnectHandler();
+				}
+
+				void ReplaceAndBlur(object? sender, EventArgs e)
+				{
+					if (replaced)
+						return;
+
+					replaced = true;
+					handler.SetVirtualView(replacement);
+					Assert.True(replacement.IsFocused);
+					Assert.True(handler.QueryEditor.ResignFirstResponder());
+					Assert.False(replacement.IsFocused);
+				}
+			});
+
+		[Fact]
 		public Task ReusedHandlerSynchronizesFocusForFactorySearchBar() =>
 			InvokeOnMainThreadAsync(async () =>
 			{

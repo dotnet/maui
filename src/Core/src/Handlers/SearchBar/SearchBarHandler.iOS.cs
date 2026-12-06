@@ -338,12 +338,21 @@ namespace Microsoft.Maui.Handlers
 				return newLength <= VirtualView?.MaxLength;
 			}
 
-			void OnEditingStarted(object? sender, EventArgs e)
-			{
-				if (VirtualView is ISearchBar virtualView)
-					virtualView.IsFocused = true;
+			void OnEditingStarted(object? sender, EventArgs e) => UpdateFocus(sender, true);
 
-				Handler?.UpdateButtonVisibility();
+			void UpdateFocus(object? sender, bool isFocused)
+			{
+				if (sender is not MauiSearchBar platformView || Handler is not SearchBarHandler handler ||
+					!ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) ||
+					VirtualView is not ISearchBar virtualView || virtualView.IsFocused == isFocused ||
+					handler.QueryEditor is not UITextField editor || editor.IsFirstResponder != isFocused)
+					return;
+
+				var attachmentVersion = platformView.AttachmentVersion;
+				virtualView.IsFocused = isFocused;
+
+				if (platformView.AttachmentVersion == attachmentVersion && editor.IsFirstResponder == isFocused)
+					handler.UpdateButtonVisibility();
 			}
 
 			void OnEditingChanged(object? sender, EventArgs e)
@@ -379,13 +388,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			void OnEditingStopped(object? sender, EventArgs e)
-			{
-				if (VirtualView is ISearchBar virtualView)
-					virtualView.IsFocused = false;
-
-				Handler?.UpdateButtonVisibility();
-			}
+			void OnEditingStopped(object? sender, EventArgs e) => UpdateFocus(sender, false);
 		}
 	}
 }
