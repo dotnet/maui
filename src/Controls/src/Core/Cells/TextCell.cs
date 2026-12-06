@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls
 				null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
-			CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(TextCell),
+			CommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(TextCell),
 				propertyChanging: CommandElement.OnCommandChanging,
 				propertyChanged: CommandElement.OnCommandChanged);
 
@@ -39,23 +39,23 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
-		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(TextCell), default(string));
+		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(TextCell), default(string));
 
 		/// <summary>Bindable property for <see cref="Detail"/>.</summary>
-		public static readonly BindableProperty DetailProperty = BindableProperty.Create(nameof(Detail), typeof(string), typeof(TextCell), default(string));
+		public static readonly BindableProperty DetailProperty = BindableProperty<string>.CreateCompatible(nameof(Detail), typeof(TextCell), default(string));
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
-		public static readonly BindableProperty TextColorProperty = BindableProperty.Create(nameof(TextColor), typeof(Color), typeof(TextCell), null);
+		public static readonly BindableProperty TextColorProperty = BindableProperty<Color>.CreateCompatible(nameof(TextColor), typeof(TextCell), null);
 
 		/// <summary>Bindable property for <see cref="DetailColor"/>.</summary>
-		public static readonly BindableProperty DetailColorProperty = BindableProperty.Create(nameof(DetailColor), typeof(Color), typeof(TextCell), null);
+		public static readonly BindableProperty DetailColorProperty = BindableProperty<Color>.CreateCompatible(nameof(DetailColor), typeof(TextCell), null);
 
 		/// <summary>Gets or sets the ICommand to be executed when the TextCell is tapped. This is a bindable property.</summary>
 		/// <remarks>Setting the Command property has a side effect of changing the Enabled property depending on ICommand.CanExecute.</remarks>
 		public ICommand Command
 		{
-			get { return (ICommand)GetValue(CommandProperty); }
-			set { SetValue(CommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)CommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)CommandProperty, value); }
 		}
 
 		/// <summary>Gets or sets the parameter passed when invoking the Command. This is a bindable property.</summary>
@@ -68,31 +68,31 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the secondary text to be displayed in the TextCell. This is a bindable property.</summary>
 		public string Detail
 		{
-			get { return (string)GetValue(DetailProperty); }
-			set { SetValue(DetailProperty, value); }
+			get { return GetValue((BindableProperty<string>)DetailProperty); }
+			set { SetValue((BindableProperty<string>)DetailProperty, value); }
 		}
 
 		/// <summary>Gets or sets the color to render the secondary text. This is a bindable property.</summary>
 		/// <remarks>Not all platforms may support transparent text rendering. Using Color.Default will result in the system theme color being used.</remarks>
 		public Color DetailColor
 		{
-			get { return (Color)GetValue(DetailColorProperty); }
-			set { SetValue(DetailColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)DetailColorProperty); }
+			set { SetValue((BindableProperty<Color>)DetailColorProperty, value); }
 		}
 
 		/// <summary>Gets or sets the primary text to be displayed. This is a bindable property.</summary>
 		public string Text
 		{
-			get { return (string)GetValue(TextProperty); }
-			set { SetValue(TextProperty, value); }
+			get { return GetValue((BindableProperty<string>)TextProperty); }
+			set { SetValue((BindableProperty<string>)TextProperty, value); }
 		}
 
 		/// <summary>Gets or sets the color to render the primary text. This is a bindable property.</summary>
 		/// <remarks>Not all platforms may support transparent text rendering. Using Color.Default will result in the system theme color being used. Color.Default is the default color value.</remarks>
 		public Color TextColor
 		{
-			get { return (Color)GetValue(TextColorProperty); }
-			set { SetValue(TextColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)TextColorProperty); }
+			set { SetValue((BindableProperty<Color>)TextColorProperty, value); }
 		}
 
 		protected internal override void OnTapped()

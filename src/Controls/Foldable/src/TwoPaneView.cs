@@ -50,45 +50,45 @@ namespace Microsoft.Maui.Controls.Foldable
 
 		/// <summary>Bindable property for <see cref="TallModeConfiguration"/>.</summary>
 		public static readonly BindableProperty TallModeConfigurationProperty
-			= BindableProperty.Create("TallModeConfiguration", typeof(TwoPaneViewTallModeConfiguration), typeof(TwoPaneView), defaultValue: TwoPaneViewTallModeConfiguration.TopBottom, propertyChanged: TwoPaneViewLayoutPropertyChanged);
+			= BindableProperty<TwoPaneViewTallModeConfiguration>.CreateCompatible("TallModeConfiguration", typeof(TwoPaneView), defaultValue: TwoPaneViewTallModeConfiguration.TopBottom, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="WideModeConfiguration"/>.</summary>
 		public static readonly BindableProperty WideModeConfigurationProperty
-			= BindableProperty.Create("WideModeConfiguration", typeof(TwoPaneViewWideModeConfiguration), typeof(TwoPaneView), defaultValue: TwoPaneViewWideModeConfiguration.LeftRight, propertyChanged: TwoPaneViewLayoutPropertyChanged);
+			= BindableProperty<TwoPaneViewWideModeConfiguration>.CreateCompatible("WideModeConfiguration", typeof(TwoPaneView), defaultValue: TwoPaneViewWideModeConfiguration.LeftRight, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="Pane1"/>.</summary>
 		public static readonly BindableProperty Pane1Property
-			= BindableProperty.Create("Pane1", typeof(View), typeof(TwoPaneView), propertyChanged: (b, o, n) => OnPanePropertyChanged(b, o, n, 0));
+			= BindableProperty<View>.CreateCompatible("Pane1", typeof(TwoPaneView), propertyChanged: (b, o, n) => OnPanePropertyChanged(b, o, n, 0));
 
 		/// <summary>Bindable property for <see cref="Pane2"/>.</summary>
 		public static readonly BindableProperty Pane2Property
-			= BindableProperty.Create("Pane2", typeof(View), typeof(TwoPaneView), propertyChanged: (b, o, n) => OnPanePropertyChanged(b, o, n, 1));
+			= BindableProperty<View>.CreateCompatible("Pane2", typeof(TwoPaneView), propertyChanged: (b, o, n) => OnPanePropertyChanged(b, o, n, 1));
 
 		static readonly BindablePropertyKey ModePropertyKey
-			= BindableProperty.CreateReadOnly("Mode", typeof(TwoPaneViewMode), typeof(TwoPaneView), defaultValue: TwoPaneViewMode.SinglePane, propertyChanged: OnModePropertyChanged);
+			= BindableProperty<TwoPaneViewMode>.CreateReadOnlyCompatible("Mode", typeof(TwoPaneView), defaultValue: TwoPaneViewMode.SinglePane, propertyChanged: OnModePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Mode"/>.</summary>
 		public static readonly BindableProperty ModeProperty = ModePropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="PanePriority"/>.</summary>
 		public static readonly BindableProperty PanePriorityProperty
-			= BindableProperty.Create("PanePriority", typeof(TwoPaneViewPriority), typeof(TwoPaneView), defaultValue: TwoPaneViewPriority.Pane1, propertyChanged: TwoPaneViewLayoutPropertyChanged);
+			= BindableProperty<TwoPaneViewPriority>.CreateCompatible("PanePriority", typeof(TwoPaneView), defaultValue: TwoPaneViewPriority.Pane1, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="MinTallModeHeight"/>.</summary>
 		public static readonly BindableProperty MinTallModeHeightProperty
-			= BindableProperty.Create("MinTallModeHeight", typeof(double), typeof(TwoPaneView), defaultValueCreator: OnMinModePropertyCreate, propertyChanged: TwoPaneViewLayoutPropertyChanged);
+			= BindableProperty<double>.CreateCompatible("MinTallModeHeight", typeof(TwoPaneView), defaultValueCreator: OnMinModePropertyCreate, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="MinWideModeWidth"/>.</summary>
 		public static readonly BindableProperty MinWideModeWidthProperty
-			= BindableProperty.Create("MinWideModeWidth", typeof(double), typeof(TwoPaneView), defaultValueCreator: OnMinModePropertyCreate, propertyChanged: TwoPaneViewLayoutPropertyChanged);
+			= BindableProperty<double>.CreateCompatible("MinWideModeWidth", typeof(TwoPaneView), defaultValueCreator: OnMinModePropertyCreate, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="Pane1Length"/>.</summary>
 		public static readonly BindableProperty Pane1LengthProperty
-			= BindableProperty.Create("Pane1Length", typeof(GridLength), typeof(TwoPaneView), defaultValue: GridLength.Star, propertyChanged: TwoPaneViewLayoutPropertyChanged);
+			= BindableProperty<GridLength>.CreateCompatible("Pane1Length", typeof(TwoPaneView), defaultValue: GridLength.Star, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="Pane2Length"/>.</summary>
 		public static readonly BindableProperty Pane2LengthProperty
-			= BindableProperty.Create("Pane2Length", typeof(GridLength), typeof(TwoPaneView), defaultValue: GridLength.Star, propertyChanged: TwoPaneViewLayoutPropertyChanged);
+			= BindableProperty<GridLength>.CreateCompatible("Pane2Length", typeof(TwoPaneView), defaultValue: GridLength.Star, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>
 		/// Event when the <see cref="Microsoft.Maui.Controls.Foldable.TwoPaneViewMode"/>
@@ -96,7 +96,7 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public event EventHandler ModeChanged;
 
-		static object OnMinModePropertyCreate(BindableObject bindable)
+		static double OnMinModePropertyCreate(BindableObject bindable)
 		{
 			double returnValue = 641d;
 			if (DeviceDisplay.MainDisplayInfo.Density <= 0)
@@ -107,13 +107,13 @@ namespace Microsoft.Maui.Controls.Foldable
 		}
 
 
-		static void OnModePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnModePropertyChanged(BindableObject bindable, TwoPaneViewMode oldValue, TwoPaneViewMode newValue)
 		{
 			((TwoPaneView)bindable).ModeChanged?.Invoke(bindable, EventArgs.Empty);
 		}
 
 
-		static void TwoPaneViewLayoutPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void TwoPaneViewLayoutPropertyChanged(BindableObject bindable)
 		{
 			var b = (TwoPaneView)bindable;
 			b.UpdateMode();
@@ -137,8 +137,8 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public double MinTallModeHeight
 		{
-			get { return (double)GetValue(MinTallModeHeightProperty); }
-			set { SetValue(MinTallModeHeightProperty, value); }
+			get { return GetValue((BindableProperty<double>)MinTallModeHeightProperty); }
+			set { SetValue((BindableProperty<double>)MinTallModeHeightProperty, value); }
 		}
 
 		/// <summary>
@@ -146,8 +146,8 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public double MinWideModeWidth
 		{
-			get { return (double)GetValue(MinWideModeWidthProperty); }
-			set { SetValue(MinWideModeWidthProperty, value); }
+			get { return GetValue((BindableProperty<double>)MinWideModeWidthProperty); }
+			set { SetValue((BindableProperty<double>)MinWideModeWidthProperty, value); }
 		}
 
 		/// <summary>
@@ -156,8 +156,8 @@ namespace Microsoft.Maui.Controls.Foldable
 		[System.ComponentModel.TypeConverter(typeof(Converters.GridLengthTypeConverter))]
 		public GridLength Pane1Length
 		{
-			get { return (GridLength)GetValue(Pane1LengthProperty); }
-			set { SetValue(Pane1LengthProperty, value); }
+			get { return GetValue((BindableProperty<GridLength>)Pane1LengthProperty); }
+			set { SetValue((BindableProperty<GridLength>)Pane1LengthProperty, value); }
 		}
 
 		/// <summary>
@@ -166,23 +166,23 @@ namespace Microsoft.Maui.Controls.Foldable
 		[System.ComponentModel.TypeConverter(typeof(Converters.GridLengthTypeConverter))]
 		public GridLength Pane2Length
 		{
-			get { return (GridLength)GetValue(Pane2LengthProperty); }
-			set { SetValue(Pane2LengthProperty, value); }
+			get { return GetValue((BindableProperty<GridLength>)Pane2LengthProperty); }
+			set { SetValue((BindableProperty<GridLength>)Pane2LengthProperty, value); }
 		}
 
 		/// <summary>
 		/// Gets a <see cref="Microsoft.Maui.Controls.Foldable.TwoPaneViewMode"/> value
 		/// that indicates how panes are shown.
 		/// </summary>
-		public TwoPaneViewMode Mode { get => (TwoPaneViewMode)GetValue(ModeProperty); }
+		public TwoPaneViewMode Mode { get => GetValue((BindableProperty<TwoPaneViewMode>)ModeProperty); }
 
 		/// <summary>
 		/// Gets or sets a value that indicates how panes are shown in tall mode.
 		/// </summary>
 		public TwoPaneViewTallModeConfiguration TallModeConfiguration
 		{
-			get { return (TwoPaneViewTallModeConfiguration)GetValue(TallModeConfigurationProperty); }
-			set { SetValue(TallModeConfigurationProperty, value); }
+			get { return GetValue((BindableProperty<TwoPaneViewTallModeConfiguration>)TallModeConfigurationProperty); }
+			set { SetValue((BindableProperty<TwoPaneViewTallModeConfiguration>)TallModeConfigurationProperty, value); }
 		}
 
 		/// <summary>
@@ -190,8 +190,8 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public TwoPaneViewWideModeConfiguration WideModeConfiguration
 		{
-			get { return (TwoPaneViewWideModeConfiguration)GetValue(WideModeConfigurationProperty); }
-			set { SetValue(WideModeConfigurationProperty, value); }
+			get { return GetValue((BindableProperty<TwoPaneViewWideModeConfiguration>)WideModeConfigurationProperty); }
+			set { SetValue((BindableProperty<TwoPaneViewWideModeConfiguration>)WideModeConfigurationProperty, value); }
 		}
 
 		/// <summary>
@@ -199,8 +199,8 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public View Pane1
 		{
-			get { return (View)GetValue(Pane1Property); }
-			set { SetValue(Pane1Property, value); }
+			get { return GetValue((BindableProperty<View>)Pane1Property); }
+			set { SetValue((BindableProperty<View>)Pane1Property, value); }
 		}
 
 		/// <summary>
@@ -208,8 +208,8 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public View Pane2
 		{
-			get { return (View)GetValue(Pane2Property); }
-			set { SetValue(Pane2Property, value); }
+			get { return GetValue((BindableProperty<View>)Pane2Property); }
+			set { SetValue((BindableProperty<View>)Pane2Property, value); }
 		}
 
 		/// <summary>
@@ -217,8 +217,8 @@ namespace Microsoft.Maui.Controls.Foldable
 		/// </summary>
 		public TwoPaneViewPriority PanePriority
 		{
-			get { return (TwoPaneViewPriority)GetValue(PanePriorityProperty); }
-			set { SetValue(PanePriorityProperty, value); }
+			get { return GetValue((BindableProperty<TwoPaneViewPriority>)PanePriorityProperty); }
+			set { SetValue((BindableProperty<TwoPaneViewPriority>)PanePriorityProperty, value); }
 		}
 
 		/// <summary>
@@ -398,7 +398,7 @@ namespace Microsoft.Maui.Controls.Foldable
 					if (newViewMode != Mode)
 					{
 						_updatingMode = false;
-						SetValue(ModePropertyKey, newViewMode);
+						SetValueTyped<TwoPaneViewMode>(ModePropertyKey, newViewMode);
 					}
 				}
 

@@ -147,6 +147,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FirstDeclaredAdaptiveTriggerWinsWhenMinWindowWidthsAreEqual()
+		{
+			var first = new SolidColorBrush(Colors.Red);
+			var second = new SolidColorBrush(Colors.Green);
+			var label = CreateLabelWithAdaptiveStates(
+				(new AdaptiveTrigger { MinWindowWidth = 300 }, first),
+				(new AdaptiveTrigger { MinWindowWidth = 300 }, second));
+
+			AttachToWindow(label, new Rect(0, 0, 500, 500));
+
+			Assert.Same(first, label.Background);
+		}
+
+		[Fact]
+		public void LargestActiveMinWindowHeightAdaptiveTriggerWins()
+		{
+			var small = new SolidColorBrush(Colors.Red);
+			var large = new SolidColorBrush(Colors.Green);
+			var label = CreateLabelWithAdaptiveStates(
+				(new AdaptiveTrigger { MinWindowHeight = 100 }, small),
+				(new AdaptiveTrigger { MinWindowHeight = 200 }, large));
+
+			AttachToWindow(label, new Rect(0, 0, 500, 500));
+
+			Assert.Same(large, label.Background);
+		}
+
+		static Label CreateLabelWithAdaptiveStates(params (AdaptiveTrigger Trigger, Brush Background)[] states)
+		{
+			var label = new Label();
+			var group = new VisualStateGroup();
+			for (int i = 0; i < states.Length; i++)
+			{
+				group.States.Add(new VisualState
+				{
+					Name = $"State{i}",
+					StateTriggers = { states[i].Trigger },
+					Setters = { new Setter { Property = Label.BackgroundProperty, Value = states[i].Background } }
+				});
+			}
+
+			VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { group });
+			return label;
+		}
+
+		static void AttachToWindow(Label label, Rect frame)
+		{
+			IWindow window = new Window
+			{
+				Page = new ContentPage { Frame = frame, Content = label }
+			};
+			window.FrameChanged(frame);
+		}
+
+		[Fact]
 		public void ResizingWindowPageActivatesTrigger()
 		{
 			var redBrush = new SolidColorBrush(Colors.Red);

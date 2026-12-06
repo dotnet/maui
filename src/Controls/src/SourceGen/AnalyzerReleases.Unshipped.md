@@ -22,6 +22,8 @@ MAUIG2041 | XamlInflation | Error | BindingIndexerNotClosed
 MAUIG2042 | XamlInflation | Error | BindingIndexerEmpty
 MAUIG2043 | XamlInflation | Error | BindingIndexerTypeUnsupported
 MAUIG2045 | XamlInflation | Warning | BindingPropertyNotFound
+MAUIG2046 | XamlInflation | Warning | BindingSourceNotWritable
+MAUIG2047 | XamlInflation | Info | TemplateDataTypeMismatch
 MAUIG2064 | XamlInflation | Error | NamescopeDuplicate
 MAUIX2007 | XamlParsing | Warning | AmbiguousExpressionOrMarkup
 MAUIX2008 | XamlParsing | Error | AmbiguousMemberExpression
@@ -41,5 +43,9 @@ MAUIX2022 | XamlInflation | Error | ExtensionPropertyResolution
 MAUIX2023 | XamlParsing | Error | XCodeRequiresSourceGen
 MAUIX2024 | XamlInflation | Warning | StyleTargetTypeMismatch
 MAUIX2025 | XamlInflation | Warning | ObsoleteFontSize
+MAUIX2026 | XamlInflation | Warning | ReadOnlyBindableProperty
+MAUIX2027 | XamlInflation | Warning | RelativeSourceBindingOnNonElement
+MAUIX2028 | XamlParsing | Error | BindBackRequiresBinding
+MAUIX2029 | XamlParsing | Error | BindBackMethodNotFound
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
 MAUI1201 | QueryProperty | Warning | QueryPropertyConflictsWithIQueryAttributable

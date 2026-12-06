@@ -54,6 +54,14 @@ namespace Microsoft.Maui
 		}
 
 		/// <summary>
+		/// Returns whether any handler is registered for the specified event, so callers can skip
+		/// building event arguments nobody receives. Handlers whose targets were collected but not yet
+		/// pruned still count.
+		/// </summary>
+		internal bool HasSubscriptions(string eventName)
+			=> _eventHandlers.TryGetValue(eventName, out List<Subscription>? target) && target.Count != 0;
+
+		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
 		/// </summary>
 		/// <param name="sender">The source of the event.</param>

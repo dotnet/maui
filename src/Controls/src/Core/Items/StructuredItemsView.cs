@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="HeaderTemplate"/>.</summary>
 		public static readonly BindableProperty HeaderTemplateProperty =
-			BindableProperty.Create(nameof(HeaderTemplate), typeof(DataTemplate), typeof(ItemsView), null);
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(HeaderTemplate), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to render the header.
@@ -44,8 +44,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate HeaderTemplate
 		{
-			get => (DataTemplate)GetValue(HeaderTemplateProperty);
-			set => SetValue(HeaderTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)HeaderTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)HeaderTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Footer"/>.</summary>
@@ -68,7 +68,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="FooterTemplate"/>.</summary>
 		public static readonly BindableProperty FooterTemplateProperty =
-			BindableProperty.Create(nameof(FooterTemplate), typeof(DataTemplate), typeof(ItemsView), null);
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(FooterTemplate), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to render the footer.
@@ -79,8 +79,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate FooterTemplate
 		{
-			get => (DataTemplate)GetValue(FooterTemplateProperty);
-			set => SetValue(FooterTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)FooterTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)FooterTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="ItemsLayout"/>.</summary>
@@ -102,7 +102,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="ItemSizingStrategy"/>.</summary>
 		public static readonly BindableProperty ItemSizingStrategyProperty =
-			BindableProperty.Create(nameof(ItemSizingStrategy), typeof(ItemSizingStrategy), typeof(ItemsView));
+			BindableProperty<ItemSizingStrategy>.CreateCompatible(nameof(ItemSizingStrategy), typeof(ItemsView));
 
 		/// <summary>
 		/// Gets or sets the strategy used to measure and size items in the view.
@@ -115,13 +115,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ItemSizingStrategy ItemSizingStrategy
 		{
-			get => (ItemSizingStrategy)GetValue(ItemSizingStrategyProperty);
-			set => SetValue(ItemSizingStrategyProperty, value);
+			get => GetValue((BindableProperty<ItemSizingStrategy>)ItemSizingStrategyProperty);
+			set => SetValue((BindableProperty<ItemSizingStrategy>)ItemSizingStrategyProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="AnchorMode"/>.</summary>
 		public static readonly BindableProperty AnchorModeProperty =
-			BindableProperty.Create(nameof(AnchorMode), typeof(ScrollAnchorMode), typeof(StructuredItemsView), ScrollAnchorMode.None,
+			BindableProperty<ScrollAnchorMode>.CreateCompatible(nameof(AnchorMode), typeof(StructuredItemsView), ScrollAnchorMode.None,
 				propertyChanged: OnAnchorModeChanged);
 
 		/// <summary>
@@ -164,12 +164,12 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ScrollAnchorMode AnchorMode
 		{
-			get => (ScrollAnchorMode)GetValue(AnchorModeProperty);
-			set => SetValue(AnchorModeProperty, value);
+			get => GetValue((BindableProperty<ScrollAnchorMode>)AnchorModeProperty);
+			set => SetValue((BindableProperty<ScrollAnchorMode>)AnchorModeProperty, value);
 		}
 
 		static readonly BindablePropertyKey IsAnchoredPropertyKey =
-			BindableProperty.CreateReadOnly(nameof(IsAnchored), typeof(bool), typeof(StructuredItemsView), false);
+			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsAnchored), typeof(StructuredItemsView), false);
 
 		/// <summary>Bindable property for <see cref="IsAnchored"/>.</summary>
 		public static readonly BindableProperty IsAnchoredProperty = IsAnchoredPropertyKey.BindableProperty;
@@ -187,9 +187,9 @@ namespace Microsoft.Maui.Controls
 		/// reads earlier items. A view that follows an edge is anchored by the time it first appears, so the button doesn't
 		/// show then.
 		/// </remarks>
-		public bool IsAnchored => (bool)GetValue(IsAnchoredProperty);
+		public bool IsAnchored => GetValue((BindableProperty<bool>)IsAnchoredProperty);
 
-		internal void SetIsAnchored(bool value) => SetValue(IsAnchoredPropertyKey, value);
+		internal void SetIsAnchored(bool value) => SetValueTyped<bool>(IsAnchoredPropertyKey, value);
 
 		/// <summary>Scrolls to the start of the content: before the first item, to the start of the header.</summary>
 		/// <param name="animate">Whether to animate the scroll.</param>
@@ -287,10 +287,33 @@ namespace Microsoft.Maui.Controls
 			return count;
 		}
 
-		static void OnAnchorModeChanged(BindableObject bindable, object oldValue, object newValue)
+		/// <summary>
+		/// Marks the root view of a realized item, header, or footer template.
+		/// </summary>
+		internal static readonly BindableProperty IsItemTemplateRootProperty =
+			BindableProperty<bool>.CreateCompatible("IsItemTemplateRoot", typeof(StructuredItemsView), false);
+
+		/// <inheritdoc/>
+		protected override LayoutConstraint ComputeConstraintForView(View view)
+		{
+#if ANDROID
+			// Android item containers in a vertical layout take their width from the RecyclerView,
+			// not from their content, so a filling template root has a fixed width.
+			if ((Constraint & LayoutConstraint.HorizontallyFixed) != 0
+				&& view.HorizontalOptions.Alignment == LayoutAlignment.Fill
+				&& InternalItemsLayout is ItemsLayout { Orientation: ItemsLayoutOrientation.Vertical }
+				&& view.GetValue((BindableProperty<bool>)IsItemTemplateRootProperty))
+			{
+				return LayoutConstraint.HorizontallyFixed;
+			}
+#endif
+			return base.ComputeConstraintForView(view);
+		}
+
+		static void OnAnchorModeChanged(BindableObject bindable, ScrollAnchorMode oldValue, ScrollAnchorMode newValue)
 		{
 			// Only a platform view that anchors reports being anchored; with anchoring off, the view never is.
-			if (((ScrollAnchorMode)newValue & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) == 0)
+			if ((newValue & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) == 0)
 			{
 				((StructuredItemsView)bindable).SetIsAnchored(false);
 			}

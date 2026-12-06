@@ -454,6 +454,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void LeafElementExposesSharedEmptyLogicalChildrenUntilChildIsAdded()
+		{
+			var parent = new BoxView();
+
+			Assert.Same(Element.EmptyChildren, parent.LogicalChildrenInternal);
+			Assert.Same(Element.EmptyChildren, ((IVisualTreeElement)parent).GetVisualChildren());
+
+			var child = new Label();
+			parent.AddLogicalChild(child);
+
+			Assert.Equal(new Element[] { child }, parent.LogicalChildrenInternal);
+			Assert.Same(parent, child.Parent);
+
+			var children = parent.LogicalChildrenInternal;
+			Assert.True(parent.RemoveLogicalChild(child));
+			Assert.Empty(children);
+			Assert.Null(child.Parent);
+		}
+
+		[Fact]
+		public void LeafElementInsertAndClearLogicalChildren()
+		{
+			var parent = new BoxView();
+			var first = new Label();
+			var second = new Label();
+
+			Assert.False(parent.RemoveLogicalChild(first));
+			parent.ClearLogicalChildren();
+
+			parent.InsertLogicalChild(0, second);
+			parent.InsertLogicalChild(0, first);
+			Assert.Equal(new Element[] { first, second }, parent.LogicalChildrenInternal);
+
+			parent.ClearLogicalChildren();
+			Assert.Empty(parent.LogicalChildrenInternal);
+		}
+
+		[Fact]
 		public void RealParent_ReturnsNull_WhenNoParentSet()
 		{
 			var element = new TestElement();

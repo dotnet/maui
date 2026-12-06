@@ -45,4 +45,29 @@
 	{
 		int Version { get; }
 	}
+
+	/// <summary>
+	/// Kinds of simple shapes whose path a platform can build itself, without calling back into .NET.
+	/// </summary>
+	internal enum NativeShapeKind
+	{
+		None = 0,
+		Rectangle = 1,
+		RoundRectangle = 2,
+		Ellipse = 3,
+	}
+
+	/// <summary>
+	/// A shape whose path for given bounds is fully described by a <see cref="NativeShapeKind"/>,
+	/// a uniform corner radius and its own stroke thickness, all in device-independent units.
+	/// </summary>
+	internal interface INativeShape : IShape
+	{
+		/// <summary>
+		/// Gets the native description, or returns <see langword="false"/> if the current
+		/// shape configuration cannot be represented by a simple native shape.
+		/// </summary>
+		bool TryGetNativeShape(out NativeShapeKind kind, out float cornerRadius, out float strokeThickness);
+	}
+
 }

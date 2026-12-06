@@ -378,7 +378,7 @@ the trusted target. Never label, close, reopen, or modify issues.
    do not present incomplete investigation as a completed no-match search.
 4. Compare behavior and likely root cause. Distinguish shared controls from shared
    defects, Android/iOS/Windows/Mac Catalyst differences, legacy versus Items2
-   handlers, XamlC versus XAML source generation, and different version boundaries.
+   handlers, XAML processing modes, and different version boundaries.
    A closed/fixed report can be historical context; recurrence after its fix may
    be a new regression. Follow a fetched duplicate's canonical link only when
    useful, within the same bounds, and avoid multiple entries for one known chain.

@@ -842,8 +842,8 @@ real scheduled/dispatch run, useful for a live-but-write-free canary.
 
 Read once at start:
 
-- `.github/skills/azdo-build-investigator/SKILL.md` — pipeline IDs, XHarness
-  exit-0 quirk, anonymous AzDO/Helix endpoints.
+- `.github/skills/azdo-build-investigator/SKILL.md` — pipeline IDs, direct
+  device-test results, anonymous AzDO endpoints (Helix only for historical builds).
 - `.github/skills/try-fix/SKILL.md` — "always propose something DIFFERENT from
   existing fixes". Apply that pattern ACROSS runs (not just within one), by
   reading prior closed `[ci-fix-net11]` PRs' diffs and close comments before
@@ -1786,7 +1786,7 @@ Azure ad hoc.
      (non-flaky) failure. Continue to Step 5.
    - **0 matches in final failed leaves** → do NOT conclude "fixed" yet. The
      signature may have failed on an *earlier attempt* of a leaf that then passed
-     on **retry** (Azure DevOps / Helix re-run failed tests), which reads as green
+     on **retry** (Azure DevOps re-runs failed jobs), which reads as green
      but is exactly the flaky signal we now want to fix. Run the flakiness probe:
 
      a. **Intra-build retry check.** Use only the earlier-attempt logs already
@@ -1915,7 +1915,7 @@ checkout failed` and stop.
 |---|---|
 | Genuine test-quality flake (Step 4.7 bucket b): race / missing wait / fixed sleep / state leakage / ordering in the **test** code | DE-FLAKE in bounds. Fix synchronization in the test project only; keep every assertion. HELP-classified for UI/device tests (not runner-validatable). NEVER bump a timeout or add `[Retry]` to mask. |
 | `maui-pr` compile errors (CS####, XA####) | FIX in bounds. ≤ 20 lines, single file when possible. |
-| `maui-pr` XAML compile (XamlC) | FIX in bounds in `.xaml` / a single handler file. |
+| `maui-pr` XAML compilation | FIX in bounds in `.xaml` / a single handler file. |
 | `maui-pr-devicetests` test failure | HELP only — cannot validate from runner. Open PR with `Validation: not run (no device rig)`. |
 | `maui-pr-devicetests` timeout / hang | SKIP. Never bump category timeouts as a "fix". (A genuine test-sync de-flake per Step 4.7(b) — not a timeout bump — is the only exception.) |
 | `maui-pr-uitests` (non-screenshot, already past Step 2.3) | HELP only — cannot validate. Never modify baseline images. |

@@ -25,7 +25,6 @@ namespace Microsoft.Maui.Handlers
 			_menu?.Dispose();
 			_menu = null;
 
-			platformView.FocusChange -= OnFocusChange;
 			platformView.Click -= OnClick;
 			platformView.Touch -= OnTouch;
 			platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
@@ -41,7 +40,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(ShapeableImageView platformView)
 		{
-			platformView.FocusChange += OnFocusChange;
 			platformView.Click += OnClick;
 			platformView.Touch += OnTouch;
 			platformView.ViewAttachedToWindow += OnPlatformViewAttachedToWindow;
@@ -80,12 +78,6 @@ namespace Microsoft.Maui.Handlers
 		public static void MapPadding(IImageButtonHandler handler, IImageButton imageButton)
 		{
 			handler.PlatformView?.UpdatePadding(imageButton);
-		}
-
-		void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
-		{
-			if (VirtualView != null)
-				VirtualView.IsFocused = e.HasFocus;
 		}
 
 		void OnPlatformViewLayoutChange(object? sender, View.LayoutChangeEventArgs e)

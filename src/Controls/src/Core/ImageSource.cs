@@ -106,11 +106,14 @@ namespace Microsoft.Maui.Controls
 
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
 
-		internal readonly MergedStyle _mergedStyle;
+		// Created on first use: most image sources never get an implicit style.
+		internal MergedStyle _mergedStyle;
+
+		internal MergedStyle MergedStyle => _mergedStyle ??= new MergedStyle(this);
 
 		protected ImageSource()
 		{
-			_mergedStyle = new MergedStyle(GetType(), this);
+			MergedStyle.RegisterImplicitStyles(this);
 		}
 
 		/// <summary>
@@ -118,7 +121,7 @@ namespace Microsoft.Maui.Controls
 		/// This method is intended for infrastructure use (e.g., Hot Reload) and should not be used in application code.
 		/// </summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public void InvalidateStyle() => _mergedStyle.Reapply();
+		public void InvalidateStyle() => _mergedStyle?.Reapply();
 
 		/// <summary>Gets a value indicating whether this image source is empty.</summary>
 		public virtual bool IsEmpty => false;

@@ -8,7 +8,6 @@
          (not the warning-promotion path), so WarningsNotAsErrors has no functional effect on it currently,
          but it's listed defensively to prevent future TreatWarningsAsErrors from interfering. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);XC0022;XC0023;XC0618;XC0619;MAUIX2025</WarningsNotAsErrors>
-    <MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
   </PropertyGroup>
   <Import Project="../../../Directory.Build.props" />
 </Project>

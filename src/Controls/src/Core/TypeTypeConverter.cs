@@ -8,7 +8,6 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Converts a string representation of a type name into a <see cref="Type"/> object.
 	/// </summary>
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.TypeTypeConverter")]
 	public sealed class TypeTypeConverter : TypeConverter, IExtendedTypeConverter
 	{
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
