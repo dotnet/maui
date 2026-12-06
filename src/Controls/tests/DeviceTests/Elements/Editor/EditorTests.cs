@@ -13,6 +13,87 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Editor)]
 	public partial class EditorTests : ControlsHandlerTestBase
 	{
+		sealed class BatchingEditor : Editor, IPropertyUpdateBatchingElement
+		{
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
+			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => AutomaticBatching;
+			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
+
+			public bool AutomaticBatching { get; init; }
+		}
+
+#if ANDROID
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TextMappingPreservesPendingEditorSelection(bool material3) =>
+#else
+		[Fact]
+		public Task TextMappingPreservesPendingEditorSelection() =>
+#endif
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor { Text = "a" };
+#if ANDROID
+				var nativeEditor = GetPlatformControl(editor, material3);
+#else
+				var handler = CreateHandler<EditorHandler>(editor);
+				var nativeEditor = GetPlatformControl(handler);
+#endif
+
+				editor.BatchBegin();
+				editor.Text = "abcdef";
+				editor.CursorPosition = 2;
+				editor.SelectionLength = 2;
+				Assert.Equal("a", nativeEditor.Text);
+				editor.BatchCommit();
+
+				Assert.Equal("abcdef", nativeEditor.Text);
+				Assert.Equal(2, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+#if ANDROID
+				Assert.Equal(2, nativeEditor.SelectionStart);
+				Assert.Equal(4, nativeEditor.SelectionEnd);
+#else
+				Assert.Equal(2, GetPlatformCursorPosition(handler));
+				Assert.Equal(2, GetPlatformSelectionLength(handler));
+#endif
+			});
+
+#if ANDROID || WINDOWS
+		[Theory]
+#if ANDROID
+		[InlineData(false, false, "ori")]
+		[InlineData(false, true, "new")]
+		[InlineData(true, false, "ori")]
+		[InlineData(true, true, "new")]
+		public Task MaxLengthMappingPreservesPendingEditorText(bool material3, bool queueText, string expectedText) =>
+#else
+		[InlineData(false, "ori")]
+		[InlineData(true, "new")]
+		public Task MaxLengthMappingPreservesPendingEditorText(bool queueText, string expectedText) =>
+#endif
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor { Text = "original" };
+#if ANDROID
+				var nativeEditor = GetPlatformControl(editor, material3);
+#else
+				var nativeEditor = GetPlatformControl(CreateHandler<EditorHandler>(editor));
+#endif
+
+				editor.BatchBegin();
+				editor.MaxLength = 3;
+				if (queueText)
+					editor.Text = "new";
+				Assert.Equal("original", nativeEditor.Text);
+				editor.BatchCommit();
+
+				Assert.Equal(expectedText, editor.Text);
+				Assert.Equal(expectedText, nativeEditor.Text);
+			});
+#endif
+
 		void SetupBuilder()
 		{
 			EnsureHandlerCreated(builder =>

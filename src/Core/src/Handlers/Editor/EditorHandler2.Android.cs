@@ -120,7 +120,7 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	public static void MapMaxLength(EditorHandler2 handler, IEditor editor)
 	{
-		handler.PlatformView?.UpdateMaxLength(editor);
+		UpdateTextInputMaxLength(handler, handler.PlatformView, editor);
 	}
 
 	public static void MapIsReadOnly(EditorHandler2 handler, IEditor editor)
@@ -182,12 +182,8 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	void OnTextChanged(object? sender, TextChangedEventArgs e)
 	{
-		// Let the mapping know that the update is coming from changes to the platform control
-		DataFlowDirection = DataFlowDirection.FromPlatform;
-		VirtualView?.UpdateText(e);
-
-		// Reset to the default direction
-		DataFlowDirection = DataFlowDirection.ToPlatform;
+		if (((IElementHandler)this).VirtualView is IEditor editor)
+			UpdateTextInputFromPlatform(editor, e, flushPendingUpdates: false);
 	}
 
 	void OnFocusChange(object? sender, FocusChangeEventArgs e)
@@ -207,17 +203,25 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	void OnSelectionChanged(object? sender, EventArgs e)
 	{
-		var cursorPosition = PlatformView.GetCursorPosition();
-		var selectedTextLength = PlatformView.GetSelectedTextLength();
+		IElementHandler handler = this;
+		if (sender is not MauiMaterialEditText platformView || handler.VirtualView is not IEditor editor)
+			return;
 
-		if (VirtualView.CursorPosition != cursorPosition)
+		FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+		if (!ReferenceEquals(handler.VirtualView, editor))
+			return;
+
+		var cursorPosition = platformView.GetCursorPosition();
+		var selectedTextLength = platformView.GetSelectedTextLength();
+
+		if (editor.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.CursorPosition)))
 		{
-			VirtualView.CursorPosition = cursorPosition;
+			editor.CursorPosition = cursorPosition;
 		}
 
-		if (VirtualView.SelectionLength != selectedTextLength)
+		if (editor.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.SelectionLength)))
 		{
-			VirtualView.SelectionLength = selectedTextLength;
+			editor.SelectionLength = selectedTextLength;
 		}
 	}
 

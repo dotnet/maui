@@ -75,7 +75,7 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateCharacterSpacing(editor);
 
 		public static void MapMaxLength(IEditorHandler handler, IEditor editor) =>
-			handler.PlatformView?.UpdateMaxLength(editor);
+			UpdateTextInputMaxLength(handler, handler.PlatformView, editor);
 
 		public static void MapIsReadOnly(IEditorHandler handler, IEditor editor)
 		{
@@ -120,24 +120,28 @@ namespace Microsoft.Maui.Handlers
 
 		void OnTextChanged(object? sender, TextChangedEventArgs e)
 		{
-			// Let the mapping know that the update is coming from changes to the platform control
-			DataFlowDirection = DataFlowDirection.FromPlatform;
-			VirtualView?.UpdateText(e);
-
-			// Reset to the default direction
-			DataFlowDirection = DataFlowDirection.ToPlatform;
+			if (((IElementHandler)this).VirtualView is IEditor editor)
+				UpdateTextInputFromPlatform(editor, e, flushPendingUpdates: false);
 		}
 
 		private void OnSelectionChanged(object? sender, EventArgs e)
 		{
-			var cursorPosition = PlatformView.GetCursorPosition();
-			var selectedTextLength = PlatformView.GetSelectedTextLength();
+			IElementHandler handler = this;
+			if (sender is not MauiAppCompatEditText platformView || handler.VirtualView is not IEditor editor)
+				return;
 
-			if (VirtualView.CursorPosition != cursorPosition)
-				VirtualView.CursorPosition = cursorPosition;
+			FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+			if (!ReferenceEquals(handler.VirtualView, editor))
+				return;
 
-			if (VirtualView.SelectionLength != selectedTextLength)
-				VirtualView.SelectionLength = selectedTextLength;
+			var cursorPosition = platformView.GetCursorPosition();
+			var selectedTextLength = platformView.GetSelectedTextLength();
+
+			if (editor.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.CursorPosition)))
+				editor.CursorPosition = cursorPosition;
+
+			if (editor.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.SelectionLength)))
+				editor.SelectionLength = selectedTextLength;
 		}
 
 		private void OnFocusChange(object? sender, FocusChangeEventArgs e)

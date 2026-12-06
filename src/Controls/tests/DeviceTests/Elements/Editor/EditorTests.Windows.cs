@@ -14,34 +14,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorTests
 	{
-		sealed class BatchingEditor : Editor, IPropertyUpdateBatchingElement
-		{
-			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingEnabled => true;
-			bool IPropertyUpdateBatchingElement.IsAutomaticPropertyUpdateBatchingEnabled => false;
-			bool IPropertyUpdateBatchingElement.IsPropertyUpdateBatchingExplicitlyScoped => Batched;
-		}
-
-		[Fact]
-		public Task TextMappingPreservesPendingEditorSelection() =>
-			InvokeOnMainThreadAsync(() =>
-			{
-				var editor = new BatchingEditor { Text = "a" };
-				var nativeEditor = GetPlatformControl(CreateHandler<EditorHandler>(editor));
-
-				editor.BatchBegin();
-				editor.Text = "abcdef";
-				editor.CursorPosition = 2;
-				editor.SelectionLength = 2;
-				Assert.Equal("a", nativeEditor.Text);
-				editor.BatchCommit();
-
-				Assert.Equal("abcdef", nativeEditor.Text);
-				Assert.Equal(2, editor.CursorPosition);
-				Assert.Equal(2, editor.SelectionLength);
-				Assert.Equal(2, nativeEditor.SelectionStart);
-				Assert.Equal(2, nativeEditor.SelectionLength);
-			});
-
 		static TextBox GetPlatformControl(EditorHandler handler) =>
 			handler.PlatformView;
 

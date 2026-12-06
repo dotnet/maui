@@ -11,6 +11,11 @@ namespace Microsoft.Maui.DeviceTests
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	public partial class EditorTests
 	{
+		AppCompatEditText GetPlatformControl(Editor editor, bool material3) =>
+			material3
+				? CreateHandler<EditorHandler2>(editor).PlatformView
+				: GetPlatformControl(CreateHandler<EditorHandler>(editor));
+
 		static AppCompatEditText GetPlatformControl(EditorHandler handler) =>
 			handler.PlatformView;
 

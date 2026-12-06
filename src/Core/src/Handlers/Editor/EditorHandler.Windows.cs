@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Handlers
 	public partial class EditorHandler : ViewHandler<IEditor, TextBox>
 	{
 		bool _set;
+		bool _suppressTextFeedback;
 
 		protected override TextBox CreatePlatformView() =>
 			new TextBox
@@ -57,8 +58,28 @@ namespace Microsoft.Maui.Handlers
 		public static void MapCharacterSpacing(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateCharacterSpacing(editor);
 
-		public static void MapMaxLength(IEditorHandler handler, IEditor editor) =>
-			handler.PlatformView?.UpdateMaxLength(editor);
+		public static void MapMaxLength(IEditorHandler handler, IEditor editor)
+		{
+			if (handler.PlatformView is not TextBox platformView)
+				return;
+
+			if (handler is not EditorHandler editorHandler || !editorHandler.HasPendingPropertyUpdateDuringMapping(nameof(IEditor.Text)))
+			{
+				platformView.UpdateMaxLength(editor);
+				return;
+			}
+
+			var previous = editorHandler._suppressTextFeedback;
+			editorHandler._suppressTextFeedback = true;
+			try
+			{
+				platformView.UpdateMaxLength(editor);
+			}
+			finally
+			{
+				editorHandler._suppressTextFeedback = previous;
+			}
+		}
 
 		public static void MapIsTextPredictionEnabled(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateIsTextPredictionEnabled(editor);
@@ -93,8 +114,11 @@ namespace Microsoft.Maui.Handlers
 		public static void MapKeyboard(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateKeyboard(editor);
 
-		void OnTextChanged(object sender, TextChangedEventArgs args) =>
-			VirtualView?.UpdateText(PlatformView.Text);
+		void OnTextChanged(object sender, TextChangedEventArgs args)
+		{
+			if (!_suppressTextFeedback)
+				VirtualView?.UpdateText(PlatformView.Text);
+		}
 
 		void OnLostFocus(object? sender, RoutedEventArgs e) =>
 			VirtualView?.Completed();

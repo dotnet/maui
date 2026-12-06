@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		private protected bool UpdateTextInputFromPlatform(ITextInput input, TextChangedEventArgs args)
+		private protected bool UpdateTextInputFromPlatform(ITextInput input, TextChangedEventArgs args, bool flushPendingUpdates = true)
 		{
 			if (_suppressTextInputFeedback)
 				return false;
@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				input.UpdateText(args);
 				// Keep the native origin until any deferred text mapping has run.
-				if (ReferenceEquals(VirtualView, input))
+				if (flushPendingUpdates && ReferenceEquals(VirtualView, input))
 					FlushPendingPropertyUpdatesBeforePlatformViewAccess();
 			}
 			finally
