@@ -589,12 +589,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
 
 			if (retryIfPending && ItemsView is CollectionView && CanRetryScroll(args, position, isItem, adapter) &&
-				adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
-			{
-				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
-				if (ItemsViewAdapter == adapter && requestId > _lastAcceptedScrollRequest)
-					ScrollTo(args, requestId, retryIfPending: false);
-			}))
+				TryQueueScroll(adapter, args, requestId))
 			{
 				return;
 			}
@@ -664,6 +659,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
+		}
+
+		bool TryQueueScroll(TAdapter adapter, ScrollToRequestEventArgs args, long requestId)
+		{
+			var layout = GetLayoutManager();
+			return adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+			{
+				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
+				if (ItemsViewAdapter == adapter && GetLayoutManager() == layout && requestId > _lastAcceptedScrollRequest)
+					ScrollTo(args, requestId, retryIfPending: false);
+			});
 		}
 
 		bool CanRetryScroll(ScrollToRequestEventArgs args, int position, bool isItem, TAdapter adapter)

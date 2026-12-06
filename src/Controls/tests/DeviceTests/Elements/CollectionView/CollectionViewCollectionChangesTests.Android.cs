@@ -1445,6 +1445,66 @@ namespace Microsoft.Maui.DeviceTests
 				view.ScrollToStart(animate: false);
 			}, reachesAppend: false, expectedFirst: 0);
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task LayoutReplacementDiscardsOnlyEarlierQueuedScroll(bool scrollFirst, bool toEdge)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.ItemsLayout = LinearItemsLayout.Horizontal;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var horizontal = new ReentrantLayoutManager(recycler.Context, () =>
+				{
+					Assert.True(recycler.IsComputingLayout);
+					items.Add("appended");
+				}) { Orientation = LinearLayoutManager.Horizontal };
+
+				void Scroll()
+				{
+					if (toEdge)
+						view.ScrollToEnd(animate: false);
+					else
+						view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				}
+
+				try
+				{
+					recycler.SetLayoutManager(horizontal);
+					Layout(recycler);
+					Assert.True(horizontal.Invoked);
+					Assert.Equal(100, adapter.ItemCount);
+
+					if (scrollFirst)
+						Scroll();
+					view.ItemsLayout = LinearItemsLayout.Vertical;
+					if (!scrollFirst)
+						Scroll();
+				}
+				finally
+				{
+					if (recycler.GetLayoutManager() == horizontal)
+						recycler.SetLayoutManager(null);
+				}
+
+				await DispatchBarrier(view);
+				Layout(recycler);
+				var vertical = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+				Assert.Equal(101, adapter.ItemCount);
+				if (!scrollFirst && toEdge)
+					Assert.Equal(100, vertical.FindLastVisibleItemPosition());
+				else
+					Assert.Equal(scrollFirst ? 0 : 60, vertical.FindFirstVisibleItemPosition());
+			});
+		}
+
 		Task AssertScrollToQueuedAppend(ItemsUpdatingScrollMode updatingMode, Action<CollectionView, string> scroll,
 			bool reachesAppend, int? expectedFirst = null)
 		{
