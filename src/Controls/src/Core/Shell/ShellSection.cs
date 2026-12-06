@@ -330,7 +330,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage, bool reconcileMoreStack)
+		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage, bool reconcileMoreStack, List<Page> preparedPages)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -432,7 +432,8 @@ namespace Microsoft.Maui.Controls
 							// if the routes do match and this is the last in the loop
 							// pop everything after this route
 							popCount = i + 2;
-							ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
+							if (preparedPages == null || i >= preparedPages.Count || !ReferenceEquals(preparedPages[i], navPage))
+								ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
 
 							// Update ResolvedRoute for reused template pages
 							if (resolvedRoutes?.Count > i && Routing.IsTemplateRoute(route))
@@ -551,7 +552,26 @@ namespace Microsoft.Maui.Controls
 			GetOrCreateFromRoute(request.Request.GlobalRoutes[0], request.Request.ResolvedGlobalRoutes?.FirstOrDefault(),
 				queryData, services, request.Request.GlobalRoutes.Count == 1, false);
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null, bool reconcileMoreStack = false)
+		internal List<Page> ApplyRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData)
+		{
+			var routes = request.Request.GlobalRoutes;
+			var resolved = request.Request.ResolvedGlobalRoutes;
+			List<Page> prepared = null;
+			for (int i = 0; i < routes.Count && i + 1 < _navStack.Count; i++)
+			{
+				var page = _navStack[i + 1];
+				if (Routing.GetRoute(page) != routes[i])
+					break;
+
+				if (resolved?.Count > i && Routing.IsTemplateRoute(routes[i]))
+					Routing.SetResolvedRoute(page, resolved[i]);
+				ShellNavigationManager.ApplyQueryAttributes(page, queryData, i == routes.Count - 1, false);
+				(prepared ??= new()).Add(page);
+			}
+			return prepared;
+		}
+
+		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null, bool reconcileMoreStack = false, List<Page> preparedPages = null)
 		{
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
@@ -565,7 +585,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, firstGlobalRoutePage, reconcileMoreStack);
+			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, firstGlobalRoutePage, reconcileMoreStack, preparedPages);
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();

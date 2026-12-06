@@ -1091,7 +1091,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		sealed class MoreTabModalPage : ContentPage
+		sealed class MoreTabModalPage : MoreTabQueryPage
 		{
 			public MoreTabModalPage() => Shell.SetPresentationMode(this, PresentationMode.ModalNotAnimated);
 		}
@@ -1123,27 +1123,37 @@ namespace Microsoft.Maui.DeviceTests
 				async Task VerifyAsync()
 				{
 					await OnLoadedAsync(shell.CurrentPage);
-					await shell.GoToAsync($"//MoreTabs/Tab1/{route}", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync($"//MoreTabs/Tab1/{route}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var modal = Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
+					Assert.Equal("old", modal.Id);
 					modal.Title = "Unsaved edit";
-					var moreTab = shell.CurrentItem.Items[5];
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
 					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
+					var selection = new List<(string Id, int ModalCount)>();
+					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selection.Add((modal.Id, moreTab.Navigation.ModalStack.Count));
+					}
+					tabs.PropertyChanged += OnSelectionChanged;
 
 					try
 					{
 						var destination = $"//MoreTabs/Tab6/{route}";
-						if (extendModalStack)
-							destination += $"/{secondRoute}";
+						destination += extendModalStack ? $"/{secondRoute}?{route}.id=new" : "?id=new";
 
 						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
 
 						Assert.Same(moreTab, shell.CurrentItem.CurrentItem);
+						Assert.Equal(("new", extendModalStack ? 2 : 1), Assert.Single(selection));
 						Assert.Equal(extendModalStack ? 2 : 1, shell.Navigation.ModalStack.Count);
 						Assert.Same(modal, shell.Navigation.ModalStack[0]);
 						Assert.Equal("Unsaved edit", modal.Title);
 					}
 					finally
 					{
+						tabs.PropertyChanged -= OnSelectionChanged;
 						while (shell.Navigation.ModalStack.Count > 0)
 							await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
 					}
@@ -1198,6 +1208,7 @@ namespace Microsoft.Maui.DeviceTests
 					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
 					await AssertEventually(() => tabBar.SelectedIndex == 0);
 					Assert.Same(detail, moreTab.Stack[1]);
+					int queryCountBeforeSelection = detail.QueryCount;
 
 					var observedIds = new List<string>();
 					var selectionIds = new List<string>();
@@ -1217,10 +1228,12 @@ namespace Microsoft.Maui.DeviceTests
 					tabs.PropertyChanged += onSelectionChanged;
 					try
 					{
-						var destination = extendStack ? $"{detailPath}/{subRoute}" : $"{detailPath}?id=new";
+						var destination = extendStack ? $"{detailPath}/{subRoute}?{detailRoute}.id=new" : $"{detailPath}?id=new";
 						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
 						Assert.Same(moreTab, tabs.CurrentItem);
 						Assert.Same(detail, moreTab.Stack[1]);
+						Assert.Equal("new", Assert.Single(selectionIds));
+						Assert.Equal(queryCountBeforeSelection + 1, detail.QueryCount);
 
 						if (extendStack)
 						{
@@ -1236,7 +1249,6 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.Same(detail, shell.CurrentPage);
 							await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
 							Assert.Equal(new[] { "new" }, observedIds);
-							Assert.Equal(new[] { "new" }, selectionIds);
 						}
 					}
 					finally
@@ -1253,12 +1265,14 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		sealed class MoreTabQueryPage : ContentPage, IQueryAttributable
+		class MoreTabQueryPage : ContentPage, IQueryAttributable
 		{
 			public string Id { get; private set; } = string.Empty;
+			public int QueryCount { get; private set; }
 
 			public void ApplyQueryAttributes(IDictionary<string, object> query)
 			{
+				QueryCount++;
 				if (query.TryGetValue("id", out var id))
 					Id = (string)id;
 			}
