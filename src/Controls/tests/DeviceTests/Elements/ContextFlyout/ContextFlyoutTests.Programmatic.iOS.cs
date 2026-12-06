@@ -19,9 +19,13 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ContextFlyoutTests
 	{
 #if MACCATALYST
-		// TEMPORARY CI bisection: run only the tests of ContextFlyoutTests.iOS.cs to see whether they cause the Catalyst leak failures.
+		// TEMPORARY CI bisection: run the tests of ContextFlyoutTests.iOS.cs (leak-free in 1709946) plus half of the
+		// programmatic-file tests that ran only in the leaking run 1709928 (the gesture-menu half).
 		static readonly string[] s_bisectionKept =
 		{
+			"FirstGestureMenuKeepsRegisteredSubmenuHandlerChildren", "FirstGestureMenuRefreshesSubmenuWithoutDisconnecting",
+			"FirstGestureMenuUsesChildrenOfReboundSubmenu", "FirstGestureMenuUsesLatestNestedChildren",
+			"GestureMenuKeepsTextMappedImageWithoutSource", "RefreshingSubmenuChildrenReplaysInitializationMappings",
 			"InteractionIsAddedAndRemovedWithContextFlyout", "ContextMenuIsBuiltFromFlyout", "ContextMenuIsRebuiltWithCurrentState",
 			"DisabledViewHasNoContextMenu", "UnsupportedIconSourceIsIgnored", "SeparatorOnlyFlyoutAndEmptyIconAreHandled",
 			"ExistingLongPressBehaviorKeepsPriority", "ReorderingKeepsPriority", "ReorderingInsideViewWithMenuKeepsPriority",
