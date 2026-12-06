@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Handlers
 			_originalMenu = null;
 		}
 
-		static UIMenuElement[] CreateElements(IList<IMenuElement> items, IMauiContext context, bool isEnabled, Action<IMenuElement> clicked)
+		internal static UIMenuElement[] CreateElements(IList<IMenuElement> items, IMauiContext context, bool isEnabled, Action<IMenuElement> clicked)
 		{
 			var elements = new List<UIMenuElement>();
 			var section = new List<UIMenuElement>();
@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				var enabled = isEnabled && item.IsEnabled;
-				var image = item.Source.GetPlatformMenuImage(context);
+				var image = item.Source.GetPlatformContextMenuImage(context);
 				if (item is IMenuFlyoutSubItem subItem && enabled)
 				{
 					section.Add(UIMenu.Create(item.Text, image, UIMenuIdentifier.None, 0,
