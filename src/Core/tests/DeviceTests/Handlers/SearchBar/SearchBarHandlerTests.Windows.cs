@@ -441,6 +441,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RestoringDeleteButtonCanReenterSuppressionWithoutLosingOriginalVisibility()
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				Assert.True(editor.Focus(FocusState.Programmatic));
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				await AssertEventually(() => searchBar.IsFocused && button.IsEnabled && button.Visibility == NativeVisibility.Visible);
+				button.IsEnabled = true;
+				button.Visibility = NativeVisibility.Visible;
+				var originalVisibility = button.ReadLocalValue(UIElement.VisibilityProperty);
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				Assert.False(button.IsEnabled);
+				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+
+				bool reentered = false;
+				var property = Control.IsEnabledProperty;
+				var token = button.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (reentered || !button.IsEnabled)
+						return;
+					reentered = true;
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				});
+				try
+				{
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+
+					Assert.True(reentered);
+					Assert.False(button.IsEnabled);
+					Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+					Assert.True(button.IsEnabled);
+					Assert.Equal(NativeVisibility.Visible, button.Visibility);
+					Assert.Equal(originalVisibility, button.ReadLocalValue(UIElement.VisibilityProperty));
+				}
+				finally
+				{
+					button.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
