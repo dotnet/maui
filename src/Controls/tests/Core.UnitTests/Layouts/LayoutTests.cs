@@ -213,6 +213,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
 		}
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, null)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, null)]
+		public void LegacyStackReportsOrientationOnlyForItsExactManagerType(
+			bool horizontal, bool useDerivedManager, bool? expectedOrientation)
+		{
+			var stack = new StackLayout { Orientation = horizontal ? StackOrientation.Horizontal : StackOrientation.Vertical };
+			var factory = Substitute.For<ILayoutManagerFactory>();
+			factory.CreateLayoutManager(stack).Returns(useDerivedManager
+				? new DerivedLegacyStackLayoutManager(stack)
+				: new Controls.StackLayoutManager(stack));
+			var context = SetupContext(factory);
+			var handler = Substitute.For<IViewHandler>();
+			handler.MauiContext.Returns(context);
+			stack.Handler = handler;
+			stack.CrossPlatformArrange(new Rect(0, 0, 80, 80));
+
+			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
+		}
+
+		sealed class DerivedLegacyStackLayoutManager(StackLayout stack) : Controls.StackLayoutManager(stack)
+		{
+		}
+
 		sealed class DerivedVerticalStackLayoutManager(StackBase stack) : VerticalStackLayoutManager(stack)
 		{
 		}
