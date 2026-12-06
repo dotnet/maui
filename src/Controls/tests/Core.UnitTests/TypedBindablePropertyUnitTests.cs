@@ -652,23 +652,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var (outer, _) = ButtonWithRecordingHandler();
 			var innerLog = new List<string>();
-			var inner = new NotifyingButton { Handler = new RecordingHandler { Log = innerLog } };
-			inner.PropertyChanged += (s, e) => innerLog.Add("changed:" + e.PropertyName);
+			var innerHandler = new RecordingHandler();
+			var inner = new NotifyingButton { Handler = innerHandler };
+			innerHandler.Log = innerLog;
+			inner.PropertyChanged += (s, e) =>
+			{
+				innerLog.Add("changed:" + e.PropertyName);
+				// Raise Opacity while Scale is active so the lookup reaches outer's Opacity frame.
+				if (e.PropertyName == nameof(View.Scale))
+					inner.Notify(nameof(View.Opacity));
+			};
 			outer.PropertyChanged += (s, e) =>
 			{
 				if (e.PropertyName == nameof(View.Opacity))
 					outer.IsVisible = false;
 				else if (e.PropertyName == nameof(View.IsVisible))
-				{
-					// Opacity is an outer name on 'outer' only: the inner element raising it must update its handler.
-					innerLog.Add("raise:Opacity");
-					inner.Notify(nameof(View.Opacity));
-				}
+					inner.Scale = 2;
 			};
 
 			outer.Opacity = 0.5;
 
-			Assert.Equal(new[] { "raise:Opacity", "changed:Opacity", "handler:Opacity" }, innerLog);
+			Assert.Equal(new[] { "changed:Scale", "changed:Opacity", "handler:Opacity", "handler:Scale" }, innerLog);
 		}
 
 		[Fact]
