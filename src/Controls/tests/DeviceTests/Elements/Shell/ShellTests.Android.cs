@@ -383,6 +383,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AttachedSearchClearIconsUpdateAndClearSemanticText()
+		{
+			SetupBuilder();
+			var clearIcon = new FontImageSource { Glyph = "X" };
+			var placeholderIcon = new FontImageSource { Glyph = "?" };
+			SemanticProperties.SetDescription(clearIcon, "Clear search");
+			SemanticProperties.SetDescription(placeholderIcon, "Reset search");
+			var searchHandler = new SearchHandler
+			{
+				SearchBoxVisibility = SearchBoxVisibility.Expanded,
+				ClearIcon = clearIcon,
+				ClearPlaceholderIcon = placeholderIcon,
+				ClearPlaceholderEnabled = true
+			};
+			var page = new ContentPage();
+			Shell.SetSearchHandler(page, searchHandler);
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new FlyoutItem { Items = { page } }));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = GetShellToolbar(shell.Handler);
+				using var clearTag = new Java.Lang.String(nameof(SearchHandler.ClearIcon));
+				using var placeholderTag = new Java.Lang.String(nameof(SearchHandler.ClearPlaceholderIcon));
+				await AssertEventually(() => toolbar.FindViewWithTag(clearTag) is not null &&
+					toolbar.FindViewWithTag(placeholderTag) is not null);
+				var clearButton = toolbar.FindViewWithTag(clearTag);
+				var placeholderButton = toolbar.FindViewWithTag(placeholderTag);
+
+				Assert.Equal("Clear search", clearButton.ContentDescription);
+				Assert.Equal("Reset search", placeholderButton.ContentDescription);
+				SemanticProperties.SetDescription(clearIcon, "Clear filter");
+				SemanticProperties.SetDescription(placeholderIcon, "Reset filter");
+				Assert.Equal("Clear filter", clearButton.ContentDescription);
+				Assert.Equal("Reset filter", placeholderButton.ContentDescription);
+
+				clearIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.True(string.IsNullOrEmpty(clearButton.ContentDescription));
+				searchHandler.ClearPlaceholderIcon = clearIcon;
+				SemanticProperties.SetDescription(placeholderIcon, "Detached");
+				Assert.True(string.IsNullOrEmpty(placeholderButton.ContentDescription));
+
+				SemanticProperties.SetDescription(clearIcon, "Shared description");
+				Assert.Equal("Shared description", clearButton.ContentDescription);
+				Assert.Equal("Shared description", placeholderButton.ContentDescription);
+				searchHandler.ClearPlaceholderIcon = null;
+				SemanticProperties.SetDescription(clearIcon, "Clear filter only");
+				Assert.Equal("Clear filter only", clearButton.ContentDescription);
+				Assert.True(string.IsNullOrEmpty(placeholderButton.ContentDescription));
+			});
+		}
+
 		[Fact(DisplayName = "Collapsible SearchHandler Icon Uses ForegroundColor Set On Parent Shell Element")]
 		public async Task CollapsibleSearchHandlerIconUsesForegroundColorSetOnParentShellElement()
 		{

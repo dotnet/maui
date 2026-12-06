@@ -120,6 +120,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		AImageButton _clearPlaceholderButton;
 		AImageButton _searchButton;
 		ImageSource _queryIcon;
+		ImageSource _clearIcon;
+		ImageSource _clearPlaceholderIcon;
 		AppCompatAutoCompleteTextView _textBlock;
 		bool _disposed;
 		SearchHandlerAppearanceTracker _searchHandlerAppearanceTracker;
@@ -153,7 +155,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_disposed = true;
 
 				SearchHandler.PropertyChanged -= OnSearchHandlerPropertyChanged;
-				TrackQueryIcon(null);
+				TrackIcon(ref _queryIcon, null, OnQueryIconPropertyChanged);
+				TrackIcon(ref _clearIcon, null, OnClearIconPropertyChanged);
+				TrackIcon(ref _clearPlaceholderIcon, null, OnClearPlaceholderIconPropertyChanged);
 
 				_textBlock.ItemClick -= OnTextBlockItemClicked;
 				_textBlock.RemoveTextChangedListener(this);
@@ -209,7 +213,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			int padding = (int)context.ToPixels(8);
 
 			_searchButton = CreateImageButton(context, searchHandler, SearchHandler.QueryIconProperty, Resource.Drawable.abc_ic_search_api_material, padding, 0, "SearchIcon", searchHandler.TextColor?.ToPlatform());
-			TrackQueryIcon(searchHandler.QueryIcon);
+			TrackIcon(ref _queryIcon, searchHandler.QueryIcon, OnQueryIconPropertyChanged);
 
 			lp = new LinearLayout.LayoutParams(0, LP.MatchParent)
 			{
@@ -239,6 +243,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_clearButton = CreateImageButton(context, searchHandler, SearchHandler.ClearIconProperty, Resource.Drawable.abc_ic_clear_material, 0, padding, nameof(SearchHandler.ClearIcon), searchHandler.CancelButtonColor?.ToPlatform());
 			_clearPlaceholderButton = CreateImageButton(context, searchHandler, SearchHandler.ClearPlaceholderIconProperty, -1, 0, padding, nameof(SearchHandler.ClearPlaceholderIcon), searchHandler.TextColor?.ToPlatform());
+			TrackIcon(ref _clearIcon, searchHandler.ClearIcon, OnClearIconPropertyChanged);
+			TrackIcon(ref _clearPlaceholderIcon, searchHandler.ClearPlaceholderIcon, OnClearPlaceholderIconPropertyChanged);
 
 			linearLayout.AddView(_searchButton);
 			linearLayout.AddView(_textBlock);
@@ -277,9 +283,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == SearchHandler.QueryIconProperty.PropertyName)
 			{
-				TrackQueryIcon(SearchHandler.QueryIcon);
-				if (_queryIcon == null)
-					_searchButton.ContentDescription = null;
+				TrackIcon(ref _queryIcon, SearchHandler.QueryIcon, OnQueryIconPropertyChanged);
 				ApplyImageSource(
 					_searchButton,
 					SearchHandler.QueryIcon,
@@ -288,6 +292,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == SearchHandler.ClearIconProperty.PropertyName)
 			{
+				TrackIcon(ref _clearIcon, SearchHandler.ClearIcon, OnClearIconPropertyChanged);
 				ApplyImageSource(
 					_clearButton,
 					SearchHandler.ClearIcon,
@@ -296,6 +301,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == SearchHandler.ClearPlaceholderIconProperty.PropertyName)
 			{
+				TrackIcon(ref _clearPlaceholderIcon, SearchHandler.ClearPlaceholderIcon, OnClearPlaceholderIconPropertyChanged);
 				ApplyImageSource(
 					_clearPlaceholderButton,
 					SearchHandler.ClearPlaceholderIcon,
@@ -328,23 +334,32 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		void TrackQueryIcon(ImageSource image)
+		static void TrackIcon(ref ImageSource current, ImageSource image, PropertyChangedEventHandler handler)
 		{
-			if (ReferenceEquals(_queryIcon, image))
+			if (ReferenceEquals(current, image))
 				return;
 
-			if (_queryIcon != null)
-				_queryIcon.PropertyChanged -= OnQueryIconPropertyChanged;
-			_queryIcon = image;
-			if (_queryIcon != null)
-				_queryIcon.PropertyChanged += OnQueryIconPropertyChanged;
+			if (current != null)
+				current.PropertyChanged -= handler;
+			current = image;
+			if (current != null)
+				current.PropertyChanged += handler;
 		}
 
-		void OnQueryIconPropertyChanged(object sender, PropertyChangedEventArgs e)
+		void OnQueryIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+			UpdateIconDescription(sender, e, _queryIcon, _searchButton);
+
+		void OnClearIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+			UpdateIconDescription(sender, e, _clearIcon, _clearButton);
+
+		void OnClearPlaceholderIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+			UpdateIconDescription(sender, e, _clearPlaceholderIcon, _clearPlaceholderButton);
+
+		void UpdateIconDescription(object sender, PropertyChangedEventArgs e, ImageSource image, AImageButton button)
 		{
-			if (!_disposed && ReferenceEquals(sender, _queryIcon) &&
+			if (!_disposed && ReferenceEquals(sender, image) &&
 				AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
-				AutomationPropertiesProvider.SetBasicContentDescription(_searchButton, _queryIcon, null);
+				AutomationPropertiesProvider.SetBasicContentDescription(button, image, null);
 		}
 
 		void ApplyImageSource(AImageButton button, ImageSource image, int defaultImage, AColor? tint = null)
@@ -363,10 +378,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 			}
 
+			if (image is null)
+				button.ContentDescription = null;
+			else
+				AutomationPropertiesProvider.SetBasicContentDescription(button, image, null);
+
 			if (image is not null)
 			{
-				AutomationPropertiesProvider.SetContentDescription(button, image, null, null);
-
 				image.LoadImage(MauiContext, r =>
 				{
 					if (_disposed)
