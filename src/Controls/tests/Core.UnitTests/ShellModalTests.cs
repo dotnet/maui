@@ -590,6 +590,476 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		public class BottomSheetTestPage : ContentPage
+		{
+			public BottomSheetTestPage()
+			{
+				BottomSheet.SetIsEnabled(this, true);
+			}
+		}
+
+		[Fact]
+		public async Task BottomSheetRouteIsPresentedModally()
+		{
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+
+			await shell.GoToAsync("BottomSheetTestPage");
+
+			var navStack = shell.Items[0].Items[0].Navigation;
+			Assert.IsType<BottomSheetTestPage>(Assert.Single(navStack.ModalStack));
+			Assert.Single(navStack.NavigationStack);
+			Assert.Equal("//NewRoute/Section/Content/BottomSheetTestPage", shell.CurrentState.Location.ToString());
+
+			await shell.GoToAsync("..");
+
+			Assert.Empty(navStack.ModalStack);
+			Assert.Equal("//NewRoute/Section/Content", shell.CurrentState.Location.ToString());
+		}
+
+		[Fact]
+		public async Task BottomSheetRouteIsNotPushedIntoModalNavigationPage()
+		{
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+
+			await shell.GoToAsync("ModalNavigationTestPage/BottomSheetTestPage/ModalTestPage");
+
+			var navStack = shell.Items[0].Items[0].Navigation;
+			Assert.Equal(3, navStack.ModalStack.Count);
+			Assert.Single(navStack.ModalStack[0].Navigation.NavigationStack);
+			Assert.IsType<BottomSheetTestPage>(navStack.ModalStack[1]);
+
+			// A modal route after a sheet is presented above the sheet, not in the navigation stack hidden under it.
+			Assert.IsType<ModalTestPage>(navStack.ModalStack[2]);
+		}
+
+		[Fact]
+		public async Task PlatformDismissalOfShellModalUpdatesShellLocation()
+		{
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Equal("//NewRoute/Section/Content", shell.CurrentState.Location.ToString());
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ModalPushedDuringDeferredPlatformDismissalIsKept(bool cancelNavigation)
+		{
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+
+			ShellNavigatingEventArgs navigating = null;
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) =>
+			{
+				if (deferral is null)
+				{
+					navigating = e;
+					deferral = e.GetDeferral();
+				}
+			};
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+
+			var modal = new ContentPage();
+			await window.Navigation.PushModalAsync(modal);
+
+			if (cancelNavigation)
+				navigating.Cancel();
+			deferral.Complete();
+			await dismissal;
+
+			// The sheet can't come back underneath the newer modal, which stays.
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Null(sheet.Parent);
+		}
+
+		[Fact]
+		public async Task TabSelectedDuringDeferredPlatformDismissalIsKept()
+		{
+			var shell = new TestShell();
+			var first = new Tab { Route = "First", Items = { new ShellContent { Route = "One", Content = new ContentPage() } } };
+			var second = new Tab { Route = "Second", Items = { new ShellContent { Route = "Two", Content = new ContentPage() } } };
+			var tabs = new TabBar { Route = "Tabs", Items = { first, second } };
+			shell.Items.Add(tabs);
+			var window = new TestWindow(shell);
+			var sheet = new BottomSheetTestPage();
+			await shell.Navigation.PushModalAsync(sheet, false);
+			Assert.Same(first, tabs.CurrentItem);
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+			tabs.CurrentItem = second;
+			Assert.Same(second, tabs.CurrentItem);
+			var switchedLocation = shell.CurrentState.Location;
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+
+			deferral.Complete();
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(second, tabs.CurrentItem);
+			Assert.Equal(switchedLocation, shell.CurrentState.Location);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+		}
+
+		[Fact]
+		public async Task TabSelectedFromModalPoppedDuringPlatformDismissalIsKept()
+		{
+			var shell = new TestShell();
+			var first = new Tab { Route = "First", Items = { new ShellContent { Route = "One", Content = new ContentPage() } } };
+			var second = new Tab { Route = "Second", Items = { new ShellContent { Route = "Two", Content = new ContentPage() } } };
+			var tabs = new TabBar { Route = "Tabs", Items = { first, second } };
+			shell.Items.Add(tabs);
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage");
+			var details = shell.CurrentPage;
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+			window.ModalPopped += (_, e) =>
+			{
+				Assert.Same(sheet, e.Modal);
+				tabs.CurrentItem = second;
+				Assert.Same(second, tabs.CurrentItem);
+			};
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Same(second, tabs.CurrentItem);
+			Assert.Equal("//Tabs/Second/Two", shell.CurrentState.Location.ToString());
+			Assert.Same(details, first.Navigation.NavigationStack.Last());
+		}
+
+		[Fact]
+		public async Task DeferredPlatformDismissalDoesNotRestoreRemovedShellPage()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			var section = shell.CurrentItem.CurrentItem;
+
+			await shell.GoToAsync("ContentPage");
+			var details = shell.CurrentPage;
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+
+			Assert.Same(details, section.Stack.Last());
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+
+			try
+			{
+				section.Navigation.RemovePage(details);
+				Assert.Single(section.Stack);
+				Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			}
+			finally
+			{
+				deferral.Complete();
+			}
+
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Single(section.Stack);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+		}
+
+		[Fact]
+		public async Task DeferredPlatformDismissalDoesNotRestoreRemovedModalNavigationPage()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync("ModalNavigationTestPage/ContentPage");
+			var modal = Assert.IsType<ModalNavigationTestPage>(Assert.Single(window.Navigation.ModalStack));
+			var root = modal.RootPage;
+			var details = modal.CurrentPage;
+			Assert.Equal(2, modal.Navigation.NavigationStack.Count);
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.IsType<BottomSheetTestPage>(window.Navigation.ModalStack.Last());
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+
+			try
+			{
+				Assert.Same(details, await modal.Navigation.PopAsync(false));
+				Assert.Same(root, Assert.Single(modal.Navigation.NavigationStack));
+				Assert.Same(sheet, window.Navigation.ModalStack.Last());
+			}
+			finally
+			{
+				deferral.Complete();
+			}
+
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(root, Assert.Single(modal.Navigation.NavigationStack));
+			Assert.Equal(new Page[] { modal, sheet }, window.Navigation.ModalStack);
+		}
+
+		[Fact]
+		public async Task DeferredPlatformDismissalOfAModalAlreadyPoppedDoesNothing()
+		{
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync("BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+
+			await window.ModalNavigationManager.PopModalAsync(false);
+			var details = new ContentPage();
+			await shell.Navigation.PushAsync(details, false);
+
+			deferral.Complete();
+			Assert.Same(dismissal, await Task.WhenAny(dismissal, Task.Delay(5000)));
+			await dismissal;
+
+			// The route captured for the dismissal is stale: replaying it would pop the details page.
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Same(details, shell.Navigation.NavigationStack[shell.Navigation.NavigationStack.Count - 1]);
+		}
+
+		[Fact]
+		public async Task DeferredPlatformDismissalKeepsTheSamePagePresentedAgain()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			var sheet = new BottomSheetTestPage();
+			shell.RegisterPage("ReusedSheet", sheet);
+			await shell.GoToAsync("ReusedSheet");
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+			Assert.Same(sheet, await window.ModalNavigationManager.PopModalAsync(false));
+			Assert.Empty(window.Navigation.ModalStack);
+			await shell.Navigation.PushModalAsync(sheet, false);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			shell.AssertCurrentStateEquals("//NewRoute/Section/Content/ReusedSheet");
+			window.ModalPopped += (_, _) => Assert.Fail("The stale dismissal popped the replacement sheet.");
+
+			deferral.Complete();
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			shell.AssertCurrentStateEquals("//NewRoute/Section/Content/ReusedSheet");
+		}
+
+		[Fact]
+		public async Task CanceledPlatformDismissalKeepsTheModalNavigationStack()
+		{
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			var sheet = new NavigationPage(new ContentPage());
+			BottomSheet.SetIsEnabled(sheet, true);
+			await shell.Navigation.PushModalAsync(sheet);
+			await sheet.PushAsync(new ContentPage());
+			int popping = 0;
+			window.ModalPopping += (_, e) => { popping++; e.Cancel = true; };
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+
+			Assert.Equal(1, popping);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			Assert.Equal(2, sheet.Navigation.NavigationStack.Count);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CanceledPlatformDismissalOfShellModalPresentsItAgain(bool withPushedPage)
+		{
+			Routing.RegisterRoute("ContentPage", typeof(ContentPage));
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync(withPushedPage ? "ContentPage/BottomSheetTestPage" : "BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+			var location = shell.CurrentState.Location.ToString();
+			window.ModalPopping += (_, e) => e.Cancel = true;
+
+			// Shell used to retry the canceled pop forever.
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.Same(dismissal, await Task.WhenAny(dismissal, Task.Delay(5000)));
+			await dismissal;
+
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+			Assert.Equal(location, shell.CurrentState.Location.ToString());
+		}
+
+		[Fact]
+		public async Task OrdinaryPlatformDismissalRaisesNavigatingBeforeModalPopping()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage/ModalTestPage");
+			var modal = Assert.Single(window.Navigation.ModalStack);
+			var events = new List<string>();
+			shell.Navigating += (_, _) => events.Add("Navigating");
+			window.ModalPopping += (_, _) => events.Add("ModalPopping");
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(modal, approveBeforeNavigation: false);
+
+			Assert.Equal(new[] { "Navigating", "ModalPopping" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+		}
+
+		[Theory]
+		[InlineData("..", false)]
+		[InlineData("..", true)]
+		[InlineData("//NewRoute/Section/Content/ContentPage/SomeCustomPage/LifeCyclePage", true)]
+		public async Task ShellRouteStopsWhenModalPopIsCanceled(string route, bool cancel)
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage/BottomSheetTestPage");
+			var modal = Assert.Single(window.Navigation.ModalStack);
+			var location = shell.CurrentState.Location.ToString();
+			var stack = shell.Navigation.NavigationStack.ToArray();
+			int popping = 0;
+			window.ModalPopping += (_, e) => { popping++; e.Cancel = cancel; };
+
+			await shell.GoToAsync(route).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(1, popping);
+			Assert.Equal<Page>(stack, shell.Navigation.NavigationStack);
+			if (cancel)
+			{
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Equal(location, shell.CurrentState.Location.ToString());
+			}
+			else
+			{
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.NotEqual(location, shell.CurrentState.Location.ToString());
+			}
+		}
+
+		[Theory]
+		[InlineData("//NewRoute/Section/Content", "//NewRoute/Section/Content/ModalTestPage")]
+		[InlineData("//NewRoute/Section/Content/SomeCustomPage", "//NewRoute/Section/Content/ModalTestPage")]
+		[InlineData("//Other/Section/Content", "//Other/Section/Content/ModalTestPage")]
+		public async Task CanceledModalUnwindReportsTheRemainingRoute(string destination, string remainingLocation)
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			shell.Items.Add(CreateShellItem(shellItemRoute: "Other", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ModalTestPage");
+			var remaining = Assert.Single(window.Navigation.ModalStack);
+			await shell.GoToAsync("ModalTestPage2");
+			Assert.Equal(2, window.Navigation.ModalStack.Count);
+			var previousLocation = shell.CurrentState.Location;
+			var navigated = new List<ShellNavigatedEventArgs>();
+			int appearing = 0;
+			remaining.Appearing += (_, _) => appearing++;
+			shell.Navigated += (_, e) => navigated.Add(e);
+			window.ModalPopping += (_, e) => e.Cancel = e.Modal == remaining;
+
+			await shell.GoToAsync(destination).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(remaining, Assert.Single(window.Navigation.ModalStack));
+			Assert.Equal(remainingLocation, shell.CurrentState.Location.ToString());
+			Assert.Equal(1, appearing);
+			var args = Assert.Single(navigated);
+			Assert.Equal(previousLocation, args.Previous.Location);
+			Assert.Equal(remainingLocation, args.Current.Location.ToString());
+		}
+
+		[Fact]
+		public async Task PlatformDismissalDoesNotPopModalPushedWhileUnwindingDetails()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage");
+			var sheet = new TestNavigationPage(setforMaui: true, root: new ContentPage());
+			BottomSheet.SetIsEnabled(sheet, true);
+			await shell.Navigation.PushModalAsync(sheet, false);
+			await sheet.PushAsync(new ContentPage(), false);
+			var covering = new ContentPage();
+			Task push = null;
+			sheet.Popped += (_, _) => push = window.Navigation.PushModalAsync(covering, false);
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet).WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.NotNull(push);
+			await push;
+			Assert.Same(covering, Assert.Single(window.Navigation.ModalStack));
+		}
+
+		[Fact]
+		public async Task UnrelatedModalPopDoesNotConsumeDeferredDismissalApproval()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("ContentPage/BottomSheetTestPage");
+			var sheet = Assert.Single(window.Navigation.ModalStack);
+			var covering = new ContentPage();
+			int sheetPopping = 0;
+			window.ModalPopping += (_, e) =>
+			{
+				if (e.Modal == sheet)
+					e.Cancel = ++sheetPopping > 1;
+			};
+			ShellNavigatingDeferral deferral = null;
+			shell.Navigating += (_, e) => deferral ??= e.GetDeferral();
+
+			var dismissal = window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+			Assert.NotNull(deferral);
+			await window.Navigation.PushModalAsync(covering, false);
+			Assert.Same(covering, await window.Navigation.PopModalAsync(false));
+			deferral.Complete();
+			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(1, sheetPopping);
+			Assert.Empty(window.Navigation.ModalStack);
+		}
+
 		public ShellModalTests()
 		{
 
@@ -599,6 +1069,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Routing.RegisterRoute("ContentPage", typeof(ContentPage));
 			Routing.RegisterRoute("LifeCyclePage", typeof(ShellLifeCycleTests.LifeCyclePage));
 			Routing.RegisterRoute("ModalNavigationTestPage", typeof(ModalNavigationTestPage));
+			Routing.RegisterRoute("BottomSheetTestPage", typeof(BottomSheetTestPage));
 		}
 	}
 }
