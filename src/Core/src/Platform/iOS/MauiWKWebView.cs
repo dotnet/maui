@@ -199,13 +199,15 @@ namespace Microsoft.Maui.Platform
 			{
 				if (handler is null || view is null || !IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
-					// Native-managed file loads never use the handler's cookies or request headers.
+					// Native-managed loads must not change the handler's cookies or request headers.
 					if (!_hasDisconnected && headers is null && NavigationDelegate is not MauiWebViewNavigationDelegate &&
 						!string.IsNullOrEmpty(url))
 					{
-						if (!Uri.TryCreate(url, UriKind.Absolute, out var fileUri))
+						if (!Uri.TryCreate(url, UriKind.Absolute, out var nativeUri))
 							LoadBundledFile(url, handler);
-						else if (fileUri.IsFile && fileUri.Host.Length == 0)
+						else if ((nativeUri.IsFile && nativeUri.Host.Length == 0) ||
+							(view is { Cookies: null } && ((IElementHandler?)handler)?.PlatformView is WKWebView owner &&
+								!ReferenceEquals(owner, this)))
 							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
 					}
 

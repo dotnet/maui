@@ -340,6 +340,29 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, handler => AssertNativeManagedBundleLoad(handler, useAbsoluteUrl: false));
 		}
 
+		[Fact]
+		public async Task SecondNativeManagedWebViewLoadsHttpUrlWithoutCookies()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/plain";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var view = new MauiWKWebView(handler);
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadUrl(url);
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+				});
+			});
+		}
+
 		static async Task AssertNativeManagedBundleLoad(WebViewHandler handler, bool useAbsoluteUrl)
 		{
 			using var view = new MauiWKWebView(handler);
