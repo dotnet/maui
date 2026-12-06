@@ -256,7 +256,7 @@ namespace Microsoft.Maui.Controls
 
 				var preparedPages = deferGlobalRouteUntilMoreTabIsSelected && !isRelativePopping &&
 					navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt
-					? nextActiveSection.ApplyRetainedMoreTabRouteQueries(navigationRequest, parameters)
+					? nextActiveSection.PrepareRetainedMoreTabRouteQueries(navigationRequest, parameters, _shell.FindMauiContext()?.Services)
 					: null;
 
 				ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);

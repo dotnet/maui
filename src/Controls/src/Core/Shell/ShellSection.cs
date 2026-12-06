@@ -330,7 +330,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage, bool reconcileMoreStack, List<Page> preparedPages)
+		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Page firstGlobalRoutePage, bool reconcileMoreStack, (Page Page, bool Created)[] preparedPages)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -370,7 +370,7 @@ namespace Microsoft.Maui.Controls
 						int navIndex = i + 1;
 						// Earlier inserts may have shifted the retained destination past its expected index.
 						if (reconcileMoreStack && isLast && pagesToInsert.Count == 0)
-							RemoveExcessPathsBeforeRoute(i, navIndex);
+							RemoveExcessPathsBeforeRoute(_navStack, globalRoutes[i], i, navIndex);
 
 						// Routes match so don't do anything
 						if (navIndex < _navStack.Count && Routing.GetRoute(_navStack[navIndex]) == globalRoutes[i])
@@ -384,7 +384,9 @@ namespace Microsoft.Maui.Controls
 
 						var page = i == 0 && firstGlobalRoutePage != null
 							? firstGlobalRoutePage
-							: GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
+							: preparedPages != null && preparedPages[i].Created
+								? preparedPages[i].Page
+								: GetOrCreateFromRoute(globalRoutes[i], resolvedRoutes?.Count > i ? resolvedRoutes[i] : null, queryData, services, isLast, false);
 						if (IsModal(page))
 						{
 							await PushModalAsync(page, IsNavigationAnimated(page));
@@ -432,7 +434,7 @@ namespace Microsoft.Maui.Controls
 							// if the routes do match and this is the last in the loop
 							// pop everything after this route
 							popCount = i + 2;
-							if (preparedPages == null || i >= preparedPages.Count || !ReferenceEquals(preparedPages[i], navPage))
+							if (preparedPages == null || preparedPages[i].Created || !ReferenceEquals(preparedPages[i].Page, navPage))
 								ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
 
 							// Update ResolvedRoute for reused template pages
@@ -508,21 +510,26 @@ namespace Microsoft.Maui.Controls
 				// //route/page1/page2 => //route/page2
 				// Let's just remove page1 instead of pop, pop, add
 				for (int i = 0; i < globalRoutes.Count; i++)
-					RemoveExcessPathsBeforeRoute(i);
+					RemoveExcessPathsBeforeRoute(_navStack, globalRoutes[i], i);
 			}
+		}
 
-			void RemoveExcessPathsBeforeRoute(int routeIndex, int startIndex = 1)
+		void RemoveExcessPathsBeforeRoute(List<Page> stack, string route, int routeIndex, int startIndex = 1)
+		{
+			for (int j = startIndex; j < stack.Count; j++)
 			{
-				for (int j = startIndex; j < _navStack.Count; j++)
+				if (Routing.GetRoute(stack[j]) != route)
+					continue;
+
+				for (int k = j - 1; k > routeIndex; k--)
 				{
-					if (Routing.GetRoute(_navStack[j]) != globalRoutes[routeIndex])
-						continue;
-
-					for (int k = j - 1; k > routeIndex; k--)
-						OnRemovePage(_navStack[k]);
-
-					break;
+					if (ReferenceEquals(stack, _navStack))
+						OnRemovePage(stack[k]);
+					else
+						stack.RemoveAt(k);
 				}
+
+				break;
 			}
 		}
 
@@ -552,26 +559,67 @@ namespace Microsoft.Maui.Controls
 			GetOrCreateFromRoute(request.Request.GlobalRoutes[0], request.Request.ResolvedGlobalRoutes?.FirstOrDefault(),
 				queryData, services, request.Request.GlobalRoutes.Count == 1, false);
 
-		internal List<Page> ApplyRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData)
+		internal (Page Page, bool Created)[] PrepareRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services)
 		{
 			var routes = request.Request.GlobalRoutes;
 			var resolved = request.Request.ResolvedGlobalRoutes;
-			List<Page> prepared = null;
-			for (int i = 0; i < routes.Count && i + 1 < _navStack.Count; i++)
+			var stack = _navStack;
+			(Page Page, bool Created)[] prepared = null;
+			for (int i = 0; i < routes.Count && i + 1 < stack.Count; i++)
 			{
-				var page = _navStack[i + 1];
+				int navIndex = i + 1;
+				bool isLast = i == routes.Count - 1;
+				if (Routing.GetRoute(stack[navIndex]) != routes[i] && ReferenceEquals(stack, _navStack))
+				{
+					if (Navigation.ModalStack.Count != 0 || !ContainsRetainedRoute(i, navIndex))
+						break;
+
+					// Mirror page retention without touching the inactive native stack.
+					stack = new List<Page>(_navStack);
+					for (int j = i; j < routes.Count; j++)
+						RemoveExcessPathsBeforeRoute(stack, routes[j], j);
+				}
+
+				if (isLast && !ReferenceEquals(stack, _navStack))
+					RemoveExcessPathsBeforeRoute(stack, routes[i], i, navIndex);
+
+				var page = stack[navIndex];
 				if (Routing.GetRoute(page) != routes[i])
-					break;
+				{
+					if (isLast || !ContainsRetainedRoute(i + 1, navIndex))
+						break;
+
+					page = GetOrCreateFromRoute(routes[i], resolved?.Count > i ? resolved[i] : null, queryData, services, false, false);
+					(prepared ??= new (Page, bool)[routes.Count])[i] = (page, true);
+					if (IsModal(page))
+						break;
+
+					stack.Insert(navIndex, page);
+					continue;
+				}
 
 				if (resolved?.Count > i && Routing.IsTemplateRoute(routes[i]))
 					Routing.SetResolvedRoute(page, resolved[i]);
-				ShellNavigationManager.ApplyQueryAttributes(page, queryData, i == routes.Count - 1, false);
-				(prepared ??= new()).Add(page);
+				ShellNavigationManager.ApplyQueryAttributes(page, queryData, isLast, false);
+				(prepared ??= new (Page, bool)[routes.Count])[i] = (page, false);
 			}
 			return prepared;
+
+			bool ContainsRetainedRoute(int firstRoute, int startIndex)
+			{
+				for (int i = startIndex; i < stack.Count; i++)
+				{
+					var route = Routing.GetRoute(stack[i]);
+					for (int j = firstRoute; j < routes.Count; j++)
+						if (route == routes[j])
+							return true;
+				}
+
+				return false;
+			}
 		}
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null, bool reconcileMoreStack = false, List<Page> preparedPages = null)
+		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Page firstGlobalRoutePage = null, bool reconcileMoreStack = false, (Page Page, bool Created)[] preparedPages = null)
 		{
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
