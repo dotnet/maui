@@ -47,6 +47,73 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task UnchangedToolbarItemsDoNotNotifyOnNavigation()
+		{
+			var item = new ToolbarItem { Text = "Action" };
+			var shell = new TestShell(new ContentPage()) { ToolbarItems = { item } };
+			var toolbar = Assert.IsType<ShellToolbar>(shell.Toolbar);
+			var originalItems = toolbar.ToolbarItems;
+			int changes = 0;
+			toolbar.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Toolbar.ToolbarItems))
+					changes++;
+			};
+
+			toolbar.ApplyChanges();
+			await shell.Navigation.PushAsync(new ContentPage());
+			await shell.Navigation.PopAsync();
+
+			Assert.Equal(0, changes);
+			Assert.Same(originalItems, toolbar.ToolbarItems);
+			Assert.Same(item, Assert.Single(toolbar.ToolbarItems));
+		}
+
+		[Fact]
+		public void ToolbarItemCollectionChangesAreApplied()
+		{
+			var first = new ToolbarItem { Text = "First", Priority = 0 };
+			var second = new ToolbarItem { Text = "Second", Priority = 1 };
+			var replacement = new ToolbarItem { Text = "Replacement", Priority = 1 };
+			var page = new ContentPage { ToolbarItems = { first } };
+			var shell = new TestShell(page);
+			var toolbar = shell.Toolbar;
+			int changes = 0;
+			toolbar.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Toolbar.ToolbarItems))
+					changes++;
+			};
+
+			page.ToolbarItems.Add(second);
+			Assert.Equal(1, changes);
+			Assert.Equal(new[] { first, second }, toolbar.ToolbarItems);
+
+			page.ToolbarItems[1] = replacement;
+			Assert.Equal(2, changes);
+			Assert.Equal(new[] { first, replacement }, toolbar.ToolbarItems);
+
+			page.ToolbarItems.Remove(first);
+			Assert.Equal(3, changes);
+			Assert.Same(replacement, Assert.Single(toolbar.ToolbarItems));
+		}
+
+		[Fact]
+		public void ToolbarItemPriorityChangesUpdateOrder()
+		{
+			var first = new ToolbarItem { Text = "First", Priority = 0 };
+			var second = new ToolbarItem { Text = "Second", Priority = 1 };
+			var page = new ContentPage { ToolbarItems = { first, second } };
+			var shell = new TestShell(page);
+			var toolbar = Assert.IsType<ShellToolbar>(shell.Toolbar);
+
+			second.Priority = -1;
+			toolbar.ApplyChanges();
+
+			Assert.Equal(new[] { second, first }, toolbar.ToolbarItems);
+		}
+
+		[Fact]
 		public async Task BackButtonExecutesCommand()
 		{
 			var pushedPage = new ContentPage();
