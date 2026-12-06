@@ -1069,7 +1069,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool RequestEdgeScroll(bool end, bool animate)
 		{
-			if (GetLayoutManager() is null)
+			if (GetLayoutManager() is not { } layout)
 			{
 				return false;
 			}
@@ -1077,17 +1077,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var requestId = ++_nextScrollRequest;
 			var adapter = ItemsViewAdapter;
 			if (adapter?.CollectionChangedDispatcher.HasPendingMainThreadChanges == true &&
-				adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
-				{
-					if (ItemsViewAdapter == adapter)
-						ScrollToEdge(end, animate, requestId);
-				}))
+				TryQueueEdgeScroll(adapter, layout, end, animate, requestId))
 			{
 				return true;
 			}
 
 			return ScrollToEdge(end, animate, requestId);
 		}
+
+		bool TryQueueEdgeScroll(TAdapter adapter, LayoutManager layout, bool end, bool animate, long requestId) =>
+			adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+			{
+				if (ItemsViewAdapter == adapter && GetLayoutManager() == layout)
+					ScrollToEdge(end, animate, requestId);
+			});
 
 		bool ScrollToEdge(bool end, bool animate, long requestId)
 		{
