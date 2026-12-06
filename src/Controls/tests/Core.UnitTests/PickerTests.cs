@@ -1965,8 +1965,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
 
-		[Fact]
-		public void ChangingBindingContextWithReplacementItemsUpdatesOneWaySelectionBeforeTitle()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ChangingBindingContextWithReplacementItemsUpdatesOneWaySelectionBeforeTitle(bool attachHandler, bool changeIndexInTitle)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
@@ -1975,16 +1978,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "A") { Caption = "First" };
 
 			var notifications = new List<(string Property, int Index, object Item)>();
+			if (attachHandler)
+			{
+				var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+				handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
+					notifications.Add(("Reload", picker.SelectedIndex, picker.SelectedItem)));
+				handler.When(h => h.UpdateValue(nameof(IPicker.SelectedIndex))).Do(_ =>
+					notifications.Add(("MapIndex", picker.SelectedIndex, picker.SelectedItem)));
+			}
 			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
+				{
 					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+					if (changeIndexInTitle)
+						picker.SelectedIndex = 0;
+				}
 			};
 
 			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "B") { Caption = "Second" };
 
-			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
+			var expected = new List<(string Property, int Index, object Item)> { ("Index", 1, "B"), ("Title", 1, "B") };
+			int index = changeIndexInTitle ? 0 : 1;
+			string item = changeIndexInTitle ? "A" : "B";
+			if (changeIndexInTitle)
+				expected.Add(("Index", index, item));
+			if (attachHandler)
+			{
+				expected.Add(("Reload", index, item));
+				expected.Add(("MapIndex", index, item));
+			}
+			Assert.Equal(expected, notifications);
 		}
 
 		[Theory]
