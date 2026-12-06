@@ -164,6 +164,35 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void PendingMapperDependencyRunsBeforeDependentAndOnlyOnce()
+		{
+			var mapped = new List<string>();
+			var mapper = new PropertyMapper<IView, HandlerStub>
+			{
+				["Value"] = (handler, view) =>
+				{
+					handler.ApplyPendingDependency("Range");
+					mapped.Add("Value");
+				},
+				["Unrelated"] = (handler, view) => mapped.Add("Unrelated"),
+				["Range"] = (handler, view) => mapped.Add("Range"),
+			};
+			var handler = new HandlerStub(mapper);
+			var view = new AlwaysBatchingButton();
+			handler.SetVirtualView(view);
+			mapped.Clear();
+
+			view.BatchBegin();
+			handler.UpdateValue("Range");
+			handler.UpdateValue("Value");
+			handler.UpdateValue("Unrelated");
+			handler.UpdateValue("Range");
+			view.BatchCommit();
+
+			Assert.Equal(new[] { "Range", "Value", "Unrelated" }, mapped);
+		}
+
+		[Fact]
 		public void BatchedPropertyUpdatesResolveChainedMapperAtFlushTime()
 		{
 			var mapped = new List<string>();

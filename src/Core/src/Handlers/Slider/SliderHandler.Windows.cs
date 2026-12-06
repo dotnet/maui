@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Handlers
 		Size? _thumbSize;
 		PointerEventHandler? _pointerPressedHandler;
 		PointerEventHandler? _pointerReleasedHandler;
+		bool _isApplyingRangeForValue;
 
 		protected override Slider CreatePlatformView()
 		{
@@ -66,9 +67,40 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapValue(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateValue(slider);
+			if (handler.PlatformView is not Slider platformView)
+				return;
+
+			if (handler is SliderHandler sliderHandler &&
+				(sliderHandler.HasPendingPropertyUpdateDuringMapping(nameof(ISlider.Minimum)) ||
+				 sliderHandler.HasPendingPropertyUpdateDuringMapping(nameof(ISlider.Maximum))))
+			{
+				sliderHandler.ApplyPendingRangeForValue(platformView, slider);
+				if (!ReferenceEquals(((IElementHandler)handler).VirtualView, slider))
+					return;
+			}
+
+			platformView.UpdateValue(slider);
 		}
 
+		void ApplyPendingRangeForValue(Slider platformView, ISlider slider)
+		{
+			const string minimum = nameof(ISlider.Minimum);
+			const string maximum = nameof(ISlider.Maximum);
+			// A range key can move behind Value when it is assigned again during a batch.
+			var previous = _isApplyingRangeForValue;
+			_isApplyingRangeForValue = true;
+			try
+			{
+				if (slider.Minimum > platformView.Maximum)
+					ApplyPendingPropertyUpdateDuringMapping(maximum);
+				ApplyPendingPropertyUpdateDuringMapping(minimum);
+				ApplyPendingPropertyUpdateDuringMapping(maximum);
+			}
+			finally
+			{
+				_isApplyingRangeForValue = previous;
+			}
+		}
 		public static void MapMinimumTrackColor(ISliderHandler handler, ISlider slider)
 		{
 			handler.PlatformView?.UpdateMinimumTrackColor(slider);
@@ -119,7 +151,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
 		{
-			if (VirtualView is ISlider view && view.Value != e.NewValue &&
+			if (!_isApplyingRangeForValue && ((IElementHandler)this).VirtualView is ISlider view && view.Value != e.NewValue &&
 				!HasPendingPropertyUpdateDuringMapping(nameof(ISlider.Value)))
 			{
 				view.Value = e.NewValue;

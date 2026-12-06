@@ -466,8 +466,9 @@ namespace Microsoft.Maui.Handlers
 					var node = pending[index];
 					var property = node.Property!;
 					_pendingPropertyUpdateHead = node.Next;
-					indices.Remove(property);
-					InvokePropertyMapper(property);
+					// A dependent mapper may already have applied this property.
+					if (indices.Remove(property))
+						InvokePropertyMapper(property);
 				}
 			}
 			finally
@@ -478,6 +479,12 @@ namespace Microsoft.Maui.Handlers
 
 		private protected bool HasPendingPropertyUpdateDuringMapping(string property) =>
 			_mapperExecutionDepth > 0 && _pendingPropertyUpdateIndices?.ContainsKey(property) == true;
+
+		private protected void ApplyPendingPropertyUpdateDuringMapping(string property)
+		{
+			if (_mapperExecutionDepth > 0 && _pendingPropertyUpdateIndices?.Remove(property) == true)
+				InvokePropertyMapper(property);
+		}
 
 		void InvokePropertyMapper(string property)
 		{

@@ -15,6 +15,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task RepeatedRangeMappingDoesNotCoercePendingSliderValue()
+		{
+			var slider = new BatchingSlider { Maximum = 10, Value = 1 };
+			return AttachAndRun<SliderHandler>(slider, handler =>
+			{
+				var nativeSlider = handler.PlatformView;
+				Assert.True(nativeSlider.IsLoaded);
+
+				slider.BatchBegin();
+				slider.Maximum = 20;
+				slider.Value = 15;
+				slider.Maximum = 30;
+				var valueChangesDuringCommit = 0;
+				slider.ValueChanged += (_, _) => valueChangesDuringCommit++;
+				slider.BatchCommit();
+
+				Assert.Equal(30, nativeSlider.Maximum);
+				Assert.Equal(15, nativeSlider.Value);
+				Assert.Equal(15, slider.Value);
+				Assert.Equal(0, valueChangesDuringCommit);
+			});
+		}
+
+		[Fact]
 		public Task RangeMappingPreservesPendingSliderValue()
 		{
 			var slider = new BatchingSlider { Maximum = 10, Value = 1 };

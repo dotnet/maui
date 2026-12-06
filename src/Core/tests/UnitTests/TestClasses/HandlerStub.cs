@@ -15,6 +15,8 @@ namespace Microsoft.Maui.UnitTests
 		{
 		}
 
+		public void ApplyPendingDependency(string property) => ApplyPendingPropertyUpdateDuringMapping(property);
+
 		protected override object CreatePlatformView()
 		{
 			return new object();
