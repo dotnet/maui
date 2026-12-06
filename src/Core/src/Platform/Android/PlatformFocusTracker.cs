@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Platform
 	/// <para>
 	/// The handler of a focused platform view is resolved when the focus changes, by walking up the platform hierarchy to
 	/// the nearest MAUI layout and back down the visual tree (see <see cref="VisualTreeElementExtensions.GetVisualTreeElement(AView, bool)"/>).
-	/// Focusable views are remembered when their handlers connect, and views that are focused programmatically are
+	/// Focusable views are remembered after initial property mapping, and views that are focused programmatically are
 	/// remembered as well. This avoids a dependent GC handle for every connected view.
 	/// </para>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and

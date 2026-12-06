@@ -259,6 +259,48 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Fact]
+		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) =>
+				{
+					handler.PlatformView.Focusable = true;
+					handler.PlatformView.FocusableInTouchMode = true;
+				});
+				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
+			}));
+
+			var entry = new Entry();
+			var page = new ContentPage { Content = entry };
+			var titleView = new Label { Text = "Title" };
+			Shell.SetTitleView(page, titleView);
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Content = page } }
+			}));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
+					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
+
+				Assert.True(entry.ToPlatform().RequestFocus());
+				await AssertEventually(() => entry.IsFocused && !titleView.IsFocused);
+
+				var focusedCount = 0;
+				titleView.Focused += (_, _) => focusedCount++;
+				var platformView = titleView.ToPlatform();
+				Assert.True(platformView.RequestFocus());
+				await AssertEventually(() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused);
+				Assert.Equal(1, focusedCount);
+			});
+		}
+
+		[Fact]
 		public async Task NativeFocusTracksSelectableShellTitleView()
 		{
 			SetupBuilder();

@@ -47,8 +47,18 @@ namespace Microsoft.Maui.Handlers
 
 		object? IElementHandler.PlatformView => base.PlatformView;
 
-		public virtual void SetVirtualView(IView view) =>
+		public virtual void SetVirtualView(IView view)
+		{
+#if ANDROID
+			var viewChanged = base.VirtualView != view;
+#endif
 			base.SetVirtualView(view);
+#if ANDROID
+			// App mappings can make the native view focusable during initialization.
+			if (viewChanged)
+				ViewHandler.RememberFocusableForFocusTracking(this);
+#endif
+		}
 
 		public sealed override void SetVirtualView(IElement view) =>
 			SetVirtualView((IView)view);
@@ -70,13 +80,8 @@ namespace Microsoft.Maui.Handlers
 			return PlatformViewFactory?.Invoke(this) ?? CreatePlatformView();
 		}
 
-		private protected override void OnConnectHandler(PlatformView platformView)
-		{
+		private protected override void OnConnectHandler(PlatformView platformView) =>
 			ConnectHandler((TPlatformView)platformView);
-#if ANDROID
-			ViewHandler.RememberFocusableForFocusTracking(this);
-#endif
-		}
 
 		private protected override void OnDisconnectHandler(PlatformView platformView) =>
 			DisconnectHandler((TPlatformView)platformView);
