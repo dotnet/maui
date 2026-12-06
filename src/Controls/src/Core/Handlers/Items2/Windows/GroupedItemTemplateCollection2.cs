@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using System.Linq;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
@@ -21,13 +20,20 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	readonly WeakReference<BindableObject> _container;
 	readonly IMauiContext? _mauiContext;
 	// The adapter, not the source, must keep the delegates behind the weak proxies alive.
-	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler)> _groupSubscriptions = new();
+	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler)> _groupSubscriptions = new(ReferenceEqualityComparer.Instance);
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
-	readonly Dictionary<object, (GroupEntry First, int Count)> _groupEntries = new(ReferenceEqualityComparer.Instance);
+	List<GroupEntry> _groupEntries = new();
 	bool _suppressNotifications;
+	bool _isCleanedUp;
 
-	internal sealed record GroupEntry(object Group, int Occurrence);
+	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment)
+	{
+		public object Group { get; } = group;
+		public int Occurrence { get; } = occurrence;
+		public int ItemIndexAdjustment { get; } = itemIndexAdjustment;
+		public int ItemCount { get; set; }
+	}
 
 	~GroupedItemTemplateCollection2() => CleanUp();
 
@@ -44,7 +50,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		_groupsChanged = OnGroupsChanged;
 
 		RebuildFlatList();
-		SubscribeToGroups(_itemsSource);
+		SubscribeToGroups();
 
 		if (_itemsSource is INotifyCollectionChanged incc)
 		{
@@ -73,14 +79,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			? new(_groupFooterTemplate, group, _container, null, null, null, isHeader: false, isFooter: true, mauiContext: _mauiContext)
 			: null;
 
-	void SubscribeToGroups(IEnumerable? groups)
+	void SubscribeToGroups()
 	{
-		if (groups is null)
-			return;
-
-		foreach (var group in groups)
+		foreach (var entry in _groupEntries)
 		{
-			SubscribeToGroup(group);
+			SubscribeToGroup(entry.Group);
 		}
 	}
 
@@ -103,26 +106,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			}
 		};
 
-	void UnsubscribeFromGroups(IEnumerable? groups)
-	{
-		if (groups is null)
-			return;
-
-		foreach (var group in groups)
-		{
-			UnsubscribeFromGroup(group);
-		}
-	}
-
-	void UnsubscribeFromGroup(object group)
-	{
-		if (_groupSubscriptions.TryGetValue(group, out var subscription))
-		{
-			subscription.Proxy.Unsubscribe();
-			_groupSubscriptions.Remove(group);
-		}
-	}
-
 	void UnsubscribeFromAllGroups()
 	{
 		foreach (var kvp in _groupSubscriptions)
@@ -135,7 +118,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	void RebuildFlatList()
 	{
 		Items.Clear();
-		_groupEntries.Clear();
+		_groupEntries = new();
+		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
 		Dictionary<object, int>? valueOccurrences = null;
 
 		foreach (var group in _itemsSource)
@@ -143,24 +127,25 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			if (group is string || group is not IEnumerable itemsList)
 				continue;
 
-			GroupEntry groupEntry;
+			int occurrence;
 			if (group.GetType().IsValueType)
 			{
 				valueOccurrences ??= new();
-				valueOccurrences.TryGetValue(group, out var occurrence);
+				valueOccurrences.TryGetValue(group, out occurrence);
 				valueOccurrences[group] = occurrence + 1;
-				groupEntry = new(group, occurrence);
-			}
-			else if (_groupEntries.TryGetValue(group, out var entry))
-			{
-				groupEntry = new(group, entry.Count);
-				_groupEntries[group] = (entry.First, entry.Count + 1);
 			}
 			else
 			{
-				groupEntry = new(group, 0);
-				_groupEntries.Add(group, (groupEntry, 1));
+				referenceOccurrences.TryGetValue(group, out occurrence);
+				referenceOccurrences[group] = occurrence + 1;
 			}
+
+			// Logical tap indices include every group header and exclude group footers.
+			var groupIndex = _groupEntries.Count;
+			var adjustment = (_groupHeaderTemplate is null ? groupIndex + 1 : 0) -
+				(_groupFooterTemplate is null ? 0 : groupIndex);
+			var groupEntry = new GroupEntry(group, occurrence, adjustment);
+			_groupEntries.Add(groupEntry);
 
 			var header = CreateHeaderContext(group);
 			if (header is not null)
@@ -171,6 +156,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			foreach (var item in itemsList)
 			{
 				Items.Add(CreateItemContext(item, groupEntry));
+				groupEntry.ItemCount++;
 			}
 
 			var footer = CreateFooterContext(group);
@@ -185,115 +171,57 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	{
 		if (_container.TryGetTarget(out var container))
 		{
-			container.Dispatcher.DispatchIfRequired(() => OnGroupsCollectionChanged(args));
+			container.Dispatcher.DispatchIfRequired(Reset);
 		}
-	}
-
-	void OnGroupsCollectionChanged(NotifyCollectionChangedEventArgs args)
-	{
-		switch (args.Action)
-		{
-			case NotifyCollectionChangedAction.Add:
-				SubscribeToGroups(args.NewItems);
-				ResetWithoutResubscribe();
-				break;
-			case NotifyCollectionChangedAction.Move:
-				ResetWithoutResubscribe();
-				break;
-			case NotifyCollectionChangedAction.Remove:
-				if (args.OldItems is not null)
-				{
-					UnsubscribeFromGroups(args.OldItems);
-					ResetWithoutResubscribe();
-				}
-				break;
-
-			case NotifyCollectionChangedAction.Replace:
-			case NotifyCollectionChangedAction.Reset:
-				Reset();
-				break;
-		}
-	}
-
-	/// <summary>
-	/// Gets the flat index for the first item in a group by iterating through the source collection.
-	/// Returns the index after the group header (if present), pointing to where group items start.
-	/// </summary>
-	int GetFlatIndexForGroupItems(object targetGroup)
-	{
-		int flatIndex = 0;
-
-		foreach (var group in _itemsSource)
-		{
-			if (ReferenceEquals(group, targetGroup))
-			{
-				// Found the group - return index after header (if present)
-				return _groupHeaderTemplate is not null ? flatIndex + 1 : flatIndex;
-			}
-
-			if (group is IEnumerable items && group is not string)
-			{
-				// Count header + items + footer for this group
-				if (_groupHeaderTemplate is not null)
-					flatIndex++;
-
-				if (group is ICollection collection)
-					flatIndex += collection.Count;
-				else
-					flatIndex += items.Cast<object>().Count();
-
-				if (_groupFooterTemplate is not null)
-					flatIndex++;
-			}
-		}
-
-		return -1;
 	}
 
 	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e)
 	{
-		if (!_groupEntries.TryGetValue(group, out var groupEntry))
+		if (!_groupSubscriptions.ContainsKey(group))
 			return;
 
-		if (groupEntry.Count > 1)
+		if (group is not IList groupList || e.Action == NotifyCollectionChangedAction.Reset)
 		{
 			ResetWithoutResubscribe();
 			return;
 		}
 
-		int flatIndex = GetFlatIndexForGroupItems(group);
-		if (flatIndex == -1)
-			return;
+		var entries = _groupEntries;
+		int flatIndex = 0;
 
-		// For incremental updates (Add/Remove/Replace/Move), we need IList for indexed access.
-		// For IEnumerable-only groups, fall back to a full Reset.
-		if (group is not IList groupList)
+		foreach (var entry in entries)
 		{
-			ResetWithoutResubscribe();
-			return;
-		}
+			if (_groupHeaderTemplate is not null)
+				flatIndex++;
 
-		switch (e.Action)
-		{
-			case NotifyCollectionChangedAction.Add:
-				HandleGroupItemsAdd(e, flatIndex, groupList, groupEntry.First);
-				break;
+			if (ReferenceEquals(entry.Group, group))
+			{
+				switch (e.Action)
+				{
+					case NotifyCollectionChangedAction.Add:
+						entry.ItemCount += e.NewItems?.Count ?? 0;
+						HandleGroupItemsAdd(e, flatIndex, groupList, entry);
+						break;
+					case NotifyCollectionChangedAction.Remove:
+						entry.ItemCount -= e.OldItems?.Count ?? 0;
+						HandleGroupItemsRemove(e, flatIndex);
+						break;
+					case NotifyCollectionChangedAction.Replace:
+						HandleGroupItemsReplace(e, flatIndex, entry);
+						break;
+					case NotifyCollectionChangedAction.Move:
+						HandleGroupItemsMove(e, flatIndex);
+						break;
+				}
 
-			case NotifyCollectionChangedAction.Remove:
-				HandleGroupItemsRemove(e, flatIndex);
-				break;
+				// A handler may rebuild the projection while processing the collection notification.
+				if (!ReferenceEquals(entries, _groupEntries))
+					return;
+			}
 
-			case NotifyCollectionChangedAction.Replace:
-				HandleGroupItemsReplace(e, flatIndex, groupEntry.First);
-				break;
-
-			case NotifyCollectionChangedAction.Move:
-				HandleGroupItemsMove(e, flatIndex);
-				break;
-
-			case NotifyCollectionChangedAction.Reset:
-				ResetWithoutResubscribe();
-				break;
+			flatIndex += entry.ItemCount;
+			if (_groupFooterTemplate is not null)
+				flatIndex++;
 		}
 	}
 
@@ -427,19 +355,18 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 	}
 
-	/// <summary>
-	/// Full reset that also resubscribes to all groups.
-	/// Used for Replace and Reset actions where group references may have changed.
-	/// </summary>
 	void Reset()
 	{
+		if (_isCleanedUp)
+			return;
+
 		UnsubscribeFromAllGroups();
 
 		_suppressNotifications = true;
 		RebuildFlatList();
 		_suppressNotifications = false;
 
-		SubscribeToGroups(_itemsSource);
+		SubscribeToGroups();
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 	}
 
@@ -449,6 +376,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	/// </summary>
 	internal void CleanUp()
 	{
+		_isCleanedUp = true;
 		UnsubscribeFromAllGroups();
 
 		_groupsProxy.Unsubscribe();

@@ -21,6 +21,80 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public Task TemplatedBoxedObservableGroupUpdatesWhenItemsChange() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var items = new ObservableCollection<string> { "A" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(
+					new object[] { new BoxedObservableGroup(items) }, new Controls.DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					items.Add("B");
+					Assert.Equal(new object[] { "A", "B" }, projection.Select(row => row.Item));
+					items.RemoveAt(0);
+					Assert.Equal("B", Assert.Single(projection).Item);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		readonly struct BoxedObservableGroup(ObservableCollection<string> items) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => items.CollectionChanged += value;
+				remove => items.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => items.GetEnumerator();
+		}
+
+		[Fact]
+		public Task RepeatedTemplatedGroupUpdatesEachOccurrenceWithoutReset() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var repeated = new ObservableCollection<string> { "A", "B" };
+				var owner = new CollectionView();
+				var template = new Controls.DataTemplate(() => new Label());
+				var groups = new ObservableCollection<object> { repeated, new[] { "Unrelated" }, repeated };
+				var projection = new GroupedItemTemplateCollection2(groups, template, template, template, owner);
+				try
+				{
+					var unrelated = projection[5];
+					var changes = new List<(NotifyCollectionChangedAction Action, int Index)>();
+					projection.CollectionChanged += (_, args) => changes.Add((args.Action, args.NewStartingIndex));
+
+					repeated[0] = "C";
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Replace, 1), (NotifyCollectionChangedAction.Replace, 8) }, changes);
+					Assert.Same(unrelated, projection[5]);
+					Assert.Equal("C", projection[1].Item);
+					Assert.Equal("C", projection[8].Item);
+
+					changes.Clear();
+					repeated.Insert(1, "D");
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Add, 2), (NotifyCollectionChangedAction.Add, 10) }, changes);
+					Assert.Same(unrelated, projection[6]);
+					Assert.Equal("D", projection[2].Item);
+					Assert.Equal("D", projection[10].Item);
+
+					groups.RemoveAt(0);
+					changes.Clear();
+					repeated[0] = "E";
+					Assert.Equal((NotifyCollectionChangedAction.Replace, 4), Assert.Single(changes));
+					Assert.Equal("E", projection[4].Item);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
