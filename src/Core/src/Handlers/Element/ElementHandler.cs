@@ -487,7 +487,10 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		private protected bool HasPendingPropertyUpdateDuringMapping(string property) =>
-			_mapperExecutionDepth > 0 && _pendingPropertyUpdateIndices?.ContainsKey(property) == true;
+			_mapperExecutionDepth > 0 && HasPendingPropertyUpdate(property);
+
+		private protected bool HasPendingPropertyUpdate(string property) =>
+			_pendingPropertyUpdateIndices?.ContainsKey(property) == true;
 
 		private protected void ApplyPendingPropertyUpdateDuringMapping(string property)
 		{

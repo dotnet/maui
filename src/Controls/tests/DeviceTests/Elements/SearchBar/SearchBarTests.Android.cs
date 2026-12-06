@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿using System;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Widget;
@@ -268,6 +269,48 @@ namespace Microsoft.Maui.DeviceTests
 					AssertPendingTextSurvivesMaxLengthBatch(searchBar, repeatMaxLength, () => nativeSearchBar.Query, text => nativeSearchBar.SetQuery(text, false));
 				}
 			});
+
+		[Fact]
+		public Task PostedLegacySearchBarSelectionPreservesPendingAppSelection()
+		{
+			var searchBar = new BatchingSearchBar();
+			return AttachAndRun<SearchBarHandler>(searchBar, async handler =>
+			{
+				var nativeSearchBar = handler.PlatformView;
+				var queryEditor = Assert.IsAssignableFrom<EditText>(handler.QueryEditor);
+				queryEditor.RequestFocus();
+				await queryEditor.WaitForFocused();
+				nativeSearchBar.SetQuery("abcdefg", false);
+				Assert.Equal("abcdefg", searchBar.Text);
+
+				searchBar.BatchBegin();
+				try
+				{
+					searchBar.CursorPosition = 2;
+					searchBar.SelectionLength = 2;
+					Assert.NotEqual(2, queryEditor.SelectionStart);
+					await WaitForPostedWork();
+
+					Assert.Equal(2, searchBar.CursorPosition);
+					Assert.Equal(2, searchBar.SelectionLength);
+				}
+				finally
+				{
+					searchBar.BatchCommit();
+				}
+
+				await WaitForPostedWork();
+				Assert.Equal(2, queryEditor.SelectionStart);
+				Assert.Equal(4, queryEditor.SelectionEnd);
+
+				async Task WaitForPostedWork()
+				{
+					var postedWork = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(queryEditor.Post(() => postedWork.SetResult()));
+					await postedWork.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
 
 		static SearchView GetPlatformControl(SearchBarHandler handler) =>
 			handler.PlatformView;

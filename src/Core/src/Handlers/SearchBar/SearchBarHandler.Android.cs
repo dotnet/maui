@@ -240,24 +240,32 @@ namespace Microsoft.Maui.Handlers
 
 		internal void OnQueryEditorSelectionChanged()
 		{
-			QueryEditor?.Post(() =>
+			IElementHandler handler = this;
+			if (QueryEditor is not EditText queryEditor || handler.VirtualView is not ISearchBar searchBar ||
+				PlatformViewWithoutUpdateBarrier is not SearchView platformView)
+				return;
+
+			queryEditor.Post(() =>
 			{
-				if (((IElementHandler)this).VirtualView is ISearchBar searchBar && QueryEditor is EditText queryEditor)
-				{
-					var cursorPosition = queryEditor.GetCursorPosition();
-					var selectedTextLength = queryEditor.GetSelectedTextLength();
+				if (!IsAttached())
+					return;
 
-					if (searchBar.CursorPosition != cursorPosition)
-					{
-						searchBar.CursorPosition = cursorPosition;
-					}
+				var cursorPosition = queryEditor.GetCursorPosition();
+				var selectedTextLength = queryEditor.GetSelectedTextLength();
 
-					if (searchBar.SelectionLength != selectedTextLength)
-					{
-						searchBar.SelectionLength = selectedTextLength;
-					}
-				}
+				// Mapping selection on a focused editor also posts a native write, so flushing
+				// here would not make the queued selection immediately available to read.
+				if (searchBar.CursorPosition != cursorPosition &&
+					!HasPendingPropertyUpdate(nameof(ISearchBar.CursorPosition)))
+					searchBar.CursorPosition = cursorPosition;
+
+				if (IsAttached() && searchBar.SelectionLength != selectedTextLength &&
+					!HasPendingPropertyUpdate(nameof(ISearchBar.SelectionLength)))
+					searchBar.SelectionLength = selectedTextLength;
 			});
+
+			bool IsAttached() => ReferenceEquals(handler.VirtualView, searchBar) &&
+				ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) && ReferenceEquals(QueryEditor, queryEditor);
 		}
 
 		class QueryEditorTouchListener : Java.Lang.Object, AView.IOnTouchListener
