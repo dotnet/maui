@@ -110,6 +110,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(label.Text);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ChangingLocalContextWritesTypedAncestorSourceOnce(bool usePicker)
+		{
+			var owner = new PersonViewModel { Name = "owner" };
+			View target = usePicker ? new Picker() : new Entry();
+			var property = usePicker ? Picker.TitleProperty : Entry.TextProperty;
+			target.SetValue(property, "draft");
+			target.BindingContext = new object();
+			var host = new ContentView { Content = target, BindingContext = owner };
+			int writes = 0;
+			target.SetBinding(property, new TypedBinding<PersonViewModel, string>(
+				person => (person.Name, true), (person, value) =>
+				{
+					writes++;
+					person.Name = value;
+				}, null)
+			{
+				Mode = BindingMode.OneWayToSource,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PersonViewModel)),
+			});
+			Assert.Equal(1, writes);
+			writes = 0;
+
+			target.BindingContext = new object();
+
+			Assert.Equal(1, writes);
+			Assert.Equal("draft", owner.Name);
+			GC.KeepAlive(host);
+		}
+
 		[Fact]
 		public void RelativeSourceBinding_TemplatedParent()
 		{

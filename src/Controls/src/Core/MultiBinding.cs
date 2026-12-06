@@ -253,7 +253,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		class ProxyElement : Element
+		internal class ProxyElement : Element
 		{
 		}
 
