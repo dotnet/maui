@@ -9,13 +9,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
-		enum PendingKind { FollowUp, BackgroundChange, MainThreadChange, ReentrantReplacement }
+		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
 		readonly Queue<(Action Action, PendingKind Kind)> _pending = new();
 		RecyclerView? _recyclerView;
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
 		bool _scheduled;
 		volatile int _pendingChangeCount;
+		volatile int _pendingSelectionCount;
 		volatile int _pendingMainThreadChangeCount;
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
@@ -28,24 +29,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_drain = Drain;
 		}
 
-		// Once Drain takes the last queued change, observer-triggered changes can run inline again.
+		// A pending selection must see the snapshot before any younger observer-triggered change.
 		public bool IsDispatchRequired => _disposed || _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 ||
-			_recyclerView?.IsComputingLayout == true;
+			_pendingSelectionCount > 0 || _recyclerView?.IsComputingLayout == true;
 
 		internal bool HasPendingChanges => _pendingChangeCount > 0;
 		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
 		internal bool HasPendingMainThreadChangesBeforeIndexScroll =>
 			_pendingMainThreadChangeCount > _pendingReentrantReplacementCount;
 
-		internal bool TryDispatchAfterPendingChanges(Action action)
+		internal bool TryDispatchAfterPendingChanges(Action action, bool ordersSelection = false)
 		{
 			lock (_pending)
 			{
 				if (_pendingChangeCount == 0)
 					return false;
 
-				// The collection changes have already scheduled a drain; this follow-up isn't itself a mutation.
-				_pending.Enqueue((action, PendingKind.FollowUp));
+				if (ordersSelection)
+					_pendingSelectionCount++;
+				_pending.Enqueue((action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp));
 				return true;
 			}
 		}
@@ -120,7 +122,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							break;
 
 						pending = _pending.Dequeue();
-						if (pending.Kind != PendingKind.FollowUp)
+						if (pending.Kind == PendingKind.Selection)
+							_pendingSelectionCount--;
+						else if (pending.Kind != PendingKind.FollowUp)
 							_pendingChangeCount--;
 						if (pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement)
 							_pendingMainThreadChangeCount--;
@@ -162,6 +166,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_disposed = true;
 				_pending.Clear();
 				_pendingChangeCount = 0;
+				_pendingSelectionCount = 0;
 				_pendingMainThreadChangeCount = 0;
 				_pendingReentrantReplacementCount = 0;
 				_recyclerView = null;

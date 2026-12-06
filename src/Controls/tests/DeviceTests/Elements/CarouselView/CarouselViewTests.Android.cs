@@ -364,10 +364,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task QueuedPositionKeepsSelectedItemThroughLaterPrepend()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task QueuedSelectionKeepsSelectedItemThroughLaterPrepend(bool fromObserver, bool selectByItem)
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
 			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var carousel = new CarouselView
 			{
@@ -378,7 +385,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
 			{
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
@@ -388,14 +395,66 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				carousel.Position = 3;
-				items.Insert(0, "X");
+				if (selectByItem)
+					carousel.CurrentItem = "D";
+				else
+					carousel.Position = 3;
+				if (fromObserver)
+					handler.OnNextInsertion = () => items.Insert(0, "X");
+				else
+					items.Insert(0, "X");
 				Assert.Equal(3, recycler.GetAdapter().ItemCount);
 
 				await AssertEventually(() => recycler.GetAdapter().ItemCount == 5 &&
 					carousel.Position == 4 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
 				Assert.Contains(3, requestedPositions);
 			});
+		}
+
+		sealed class InsertionObservingCarouselHandler : CarouselViewHandler
+		{
+			InsertionObserver _observer;
+			RecyclerView.Adapter _observedAdapter;
+			public Action OnNextInsertion { get => _observer.Callback; set => _observer.Callback = value; }
+
+			protected override ItemsViewAdapter<CarouselView, IItemsViewSource> CreateAdapter()
+			{
+				StopObserving();
+				var adapter = base.CreateAdapter();
+				_observer = new InsertionObserver();
+				_observedAdapter = adapter;
+				adapter.RegisterAdapterDataObserver(_observer);
+				return adapter;
+			}
+
+			protected override void DisconnectHandler(RecyclerView platformView)
+			{
+				StopObserving();
+				base.DisconnectHandler(platformView);
+			}
+
+			void StopObserving()
+			{
+				if (_observer == null)
+					return;
+				if (!_observedAdapter.IsDisposed())
+					_observedAdapter.UnregisterAdapterDataObserver(_observer);
+				_observer.Dispose();
+				_observer = null;
+				_observedAdapter = null;
+			}
+
+			sealed class InsertionObserver : RecyclerView.AdapterDataObserver
+			{
+				public Action Callback { get; set; }
+
+				public override void OnItemRangeInserted(int positionStart, int itemCount)
+				{
+					var callback = Callback;
+					Callback = null;
+					callback?.Invoke();
+				}
+			}
 		}
 
 		[Theory]

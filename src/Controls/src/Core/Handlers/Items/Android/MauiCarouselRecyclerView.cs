@@ -1164,7 +1164,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (ItemsViewAdapter == adapter && request == _positionRequest)
 					ReplayPendingPosition(rebuiltAdapter: false);
-			}))
+			}, ordersSelection: true))
 				return false;
 
 			_pendingPosition = (position, _applicationScrollCounter, _currentItemUpdateCounter);
@@ -1195,7 +1195,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (ItemsViewAdapter == adapter && ReferenceEquals(_pendingItemRequest, request))
 					ReplayPendingItemRequest(rebuiltAdapter: false);
-			}))
+			}, ordersSelection: scroll == null))
 				return false;
 
 			_pendingPosition = null;
