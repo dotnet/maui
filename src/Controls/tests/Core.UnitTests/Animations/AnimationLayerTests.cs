@@ -518,6 +518,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		{
 			var label = new Label { Opacity = 0.9 };
 			var owner = new TestOwner();
+			var counter = new ChangeCounter(label, nameof(Label.Opacity));
 			var stopped = false;
 			label.PropertyChanging += (_, e) =>
 			{
@@ -532,7 +533,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 
 			Assert.Equal(AnimationWriteResult.Lost, result);
 			Assert.False(label.HasAnimationValue(VisualElement.OpacityProperty));
+			Assert.Null(label.GetAnimationOwner(VisualElement.OpacityProperty));
 			Assert.Equal(0.9, label.Opacity);
+			Assert.Equal(1, counter.Changing);
+			Assert.Equal(1, counter.Changed);
 
 			label.Opacity = 0.5;
 			Assert.Equal(0.5, label.Opacity);
