@@ -212,51 +212,53 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 
-			await InvokeOnMainThreadAsync(() =>
+			var initialEmptyView = new Grid();
+			var collectionView = new CollectionView
 			{
-				var collectionView = new CollectionView
-				{
-					EmptyView = new Grid()
-				};
-				var property = useTemplate
-					? (isHeader ? StructuredItemsView.HeaderTemplateProperty : StructuredItemsView.FooterTemplateProperty)
-					: (isHeader ? StructuredItemsView.HeaderProperty : StructuredItemsView.FooterProperty);
-				object content = useTemplate
-					? new DataTemplate(() => new Grid { HeightRequest = 60 })
-					: new Grid { HeightRequest = 60 };
-				collectionView.SetValue(property, content);
+				EmptyView = initialEmptyView,
+				HeightRequest = 400,
+				WidthRequest = 400
+			};
+			var property = useTemplate
+				? (isHeader ? StructuredItemsView.HeaderTemplateProperty : StructuredItemsView.FooterTemplateProperty)
+				: (isHeader ? StructuredItemsView.HeaderProperty : StructuredItemsView.FooterProperty);
+			object content = useTemplate
+				? new DataTemplate(() => new Grid { HeightRequest = 60 })
+				: new Grid { HeightRequest = 60 };
+			collectionView.SetValue(property, content);
+			var frame = collectionView.Frame;
 
-				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
 				var recyclerView = handler.PlatformView;
-				int viewportSize = (int)recyclerView.Context.ToPixels(400);
 
-				void MeasureAndLayout()
+				bool FillsViewport(Grid expectedView)
 				{
-					int spec = AView.MeasureSpec.MakeMeasureSpec(viewportSize, global::Android.Views.MeasureSpecMode.Exactly);
-					recyclerView.Measure(spec, spec);
-					recyclerView.Layout(0, 0, viewportSize, viewportSize);
+					return recyclerView.GetAdapter()?.ItemCount == 1 &&
+						recyclerView.Height > 1 &&
+						recyclerView.FindViewHolderForAdapterPosition(0) is SimpleViewHolder holder &&
+						ReferenceEquals(holder.View, expectedView) &&
+						// EmptyView sizing round-trips through device-independent units.
+						System.Math.Abs(holder.ItemView.Height - recyclerView.Height) <= 1;
 				}
 
-				int GetItemHeight(int position)
+				await WaitForUIUpdate(frame, collectionView);
+				await AssertEventually(() =>
 				{
-					var holder = recyclerView.FindViewHolderForAdapterPosition(position);
-					Assert.NotNull(holder);
-					return holder.ItemView.Height;
-				}
-
-				MeasureAndLayout();
-				int headerOrFooterHeight = GetItemHeight(isHeader ? 0 : 1);
-				int emptyViewHeight = GetItemHeight(isHeader ? 1 : 0);
-				Assert.True(headerOrFooterHeight > 0);
-				Assert.InRange(emptyViewHeight, 1, viewportSize - 1);
+					var headerOrFooter = recyclerView.FindViewHolderForAdapterPosition(isHeader ? 0 : 1);
+					return headerOrFooter?.ItemView.Height > 0 &&
+						recyclerView.FindViewHolderForAdapterPosition(isHeader ? 1 : 0) is SimpleViewHolder holder &&
+						ReferenceEquals(holder.View, initialEmptyView) &&
+						holder.ItemView.Height > 0 &&
+						holder.ItemView.Height < recyclerView.Height - 1;
+				});
 
 				collectionView.SetValue(property, null);
-				MeasureAndLayout();
-				Assert.Equal(viewportSize, GetItemHeight(0));
+				await AssertEventually(() => FillsViewport(initialEmptyView));
 
-				collectionView.EmptyView = new Grid();
-				MeasureAndLayout();
-				Assert.Equal(viewportSize, GetItemHeight(0));
+				var replacementEmptyView = new Grid();
+				collectionView.EmptyView = replacementEmptyView;
+				await AssertEventually(() => FillsViewport(replacementEmptyView));
 			});
 		}
 
