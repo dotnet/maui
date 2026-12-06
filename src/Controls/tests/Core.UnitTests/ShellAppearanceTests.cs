@@ -92,14 +92,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(result.UsesBackgroundForTabBar);
 		}
 
-		[Fact]
-		public void UsesBackgroundForTabBar_FalseWhenTabBarColorMatchesCachedBackgroundBrush()
+		[Theory]
+		[InlineData(true, 0f, 0f, 0f, 0.001f)]
+		[InlineData(false, 0f, 0f, 0f, 0.001f)]
+		[InlineData(true, 0.5f, 0.501f, 1f, 1f)]
+		[InlineData(false, 0.5f, 0.501f, 1f, 1f)]
+		public void EffectiveTabBarBackground_PreservesExactColorOnCacheCollision(
+			bool useTabBarBackgroundColor, float firstRed, float secondRed, float firstAlpha, float secondAlpha)
 		{
-			// Shell.Background set from a color shares the cached brush that the TabBarBackgroundColor
-			// fallback returns, so iOS must not identify the source by reference.
+			var property = useTabBarBackgroundColor ? Shell.TabBarBackgroundColorProperty : Shell.BackgroundColorProperty;
+			var firstColor = new Color(firstRed, 0f, 0f, firstAlpha);
+			var secondColor = new Color(secondRed, 0f, 0f, secondAlpha);
+			Assert.Equal(firstColor.ToUint(), secondColor.ToUint());
+
+			_ = IngestAppearance(item => item.SetValue(property, firstColor)).EffectiveTabBarBackground;
+			var secondAppearance = IngestAppearance(item => item.SetValue(property, secondColor));
+			var second = Assert.IsAssignableFrom<SolidColorBrush>(secondAppearance.EffectiveTabBarBackground);
+
+			Assert.Equal(secondColor.Red, second.Color.Red);
+			Assert.Equal(secondColor.Green, second.Color.Green);
+			Assert.Equal(secondColor.Blue, second.Color.Blue);
+			Assert.Equal(secondColor.Alpha, second.Color.Alpha);
+			Assert.Same(second, secondAppearance.EffectiveTabBarBackground);
+		}
+
+		[Fact]
+		public void UsesBackgroundForTabBar_FalseWhenTabBarColorSharesBackgroundBrush()
+		{
 			var result = IngestAppearance(item =>
 			{
-				item.SetValue(Shell.BackgroundProperty, (Brush)Colors.Red);
+				item.SetValue(Shell.BackgroundProperty, ShellAppearance.GetTabBarColorBrush(Colors.Red));
 				item.SetValue(Shell.TabBarBackgroundColorProperty, Colors.Red);
 			});
 

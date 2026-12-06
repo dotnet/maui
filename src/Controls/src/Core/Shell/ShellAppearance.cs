@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls
@@ -71,15 +72,38 @@ namespace Microsoft.Maui.Controls
 			TabBarBackgroundColor ?? BackgroundColor;
 
 		// TabBarBackgroundColor > supported Shell.Background brush > Shell.BackgroundColor.
-		// Color fallbacks reuse the shared immutable brush cache instead of allocating a brush per read.
 		internal Brush EffectiveTabBarBackground =>
 			TabBarBackgroundColor is not null
-				? (Brush)TabBarBackgroundColor
+				? GetTabBarColorBrush(TabBarBackgroundColor)
 				: UsesBackgroundForTabBar
 					? Background
 					: BackgroundColor is not null
-						? (Brush)BackgroundColor
+						? GetTabBarColorBrush(BackgroundColor)
 						: null;
+
+		internal static Brush GetTabBarColorBrush(Color color)
+		{
+			lock (TabBarColorCache.Sync)
+				return TabBarColorCache.Brushes.Get(color);
+		}
+
+		// Color.Equals compares packed bytes, but tab bar renderers can observe individual float components.
+		static class TabBarColorCache
+		{
+			internal static readonly System.Threading.Lock Sync = new();
+			internal static readonly LRUBrushCache Brushes = new(new ComponentComparer(), 64);
+
+			sealed class ComponentComparer : IEqualityComparer<Color>
+			{
+				public bool Equals(Color x, Color y) => GetComponents(x) == GetComponents(y);
+
+				public int GetHashCode(Color color) => GetComponents(color).GetHashCode();
+
+				static (int, int, int, int) GetComponents(Color color) =>
+					(BitConverter.SingleToInt32Bits(color.Red), BitConverter.SingleToInt32Bits(color.Green),
+					 BitConverter.SingleToInt32Bits(color.Blue), BitConverter.SingleToInt32Bits(color.Alpha));
+			}
+		}
 
 		// True when EffectiveTabBarBackground is the Shell.Background brush rather than a color fallback.
 		internal bool UsesBackgroundForTabBar =>
