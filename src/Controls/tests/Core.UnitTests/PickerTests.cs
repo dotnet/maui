@@ -1832,6 +1832,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
 		}
 
+		[Fact]
+		public void LaterInputOnlyItemWinsOverDeferredInitialIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+
+			picker.BindingContext = new { Index = 2, Items = new[] { "A", "B", "C" }, Choice = "B" };
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
