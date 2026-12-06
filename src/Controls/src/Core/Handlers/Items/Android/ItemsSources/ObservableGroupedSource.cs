@@ -375,13 +375,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						UpdateObservableGroupCounts(_observedGroupCounts, args.NewItems, 1);
 						if (deferred)
-						{
-							for (int i = 0; i < args.NewItems.Count; i++)
-							{
-								if (args.NewItems[i] is IEnumerable group and INotifyCollectionChanged)
-									PrepareGroupSnapshot(ref snapshots, group);
-							}
-						}
+							PrepareNewGroupSnapshots(ref snapshots, args.NewItems,
+								args.Action == NotifyCollectionChangedAction.Replace ? args.OldItems : null);
 					}
 				}
 
@@ -390,6 +385,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_pendingGroupSnapshots.Add(snapshots);
 				return () => DeliverPreparedGroupChange(snapshots, deliver);
+			}
+		}
+
+		void PrepareNewGroupSnapshots(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IList newItems, IList replacedItems)
+		{
+			// ReplaceGroups can reuse only the occurrences in this event's old range.
+			var single = replacedItems?.Count == 1 ? replacedItems[0] : null;
+			Dictionary<IEnumerable, int> reusable = null;
+			if (replacedItems?.Count > 1)
+			{
+				reusable = new(ReferenceEqualityComparer.Instance);
+				UpdateObservableGroupCounts(reusable, replacedItems, 1);
+			}
+
+			for (int i = 0; i < newItems.Count; i++)
+			{
+				if (newItems[i] is not (IEnumerable group and INotifyCollectionChanged))
+					continue;
+
+				if (ReferenceEquals(single, group))
+					single = null;
+				else if (reusable?.TryGetValue(group, out var count) == true && count > 0)
+					reusable[group] = count - 1;
+				else
+					PrepareGroupSnapshot(ref snapshots, group);
 			}
 		}
 
