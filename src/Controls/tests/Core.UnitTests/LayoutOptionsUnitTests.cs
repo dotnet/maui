@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -17,6 +18,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Throws<InvalidOperationException>(() => converter.ConvertFromInvariantString("foo"));
 			Assert.Throws<InvalidOperationException>(() => converter.ConvertFromInvariantString("foo.bar"));
 			Assert.Throws<InvalidOperationException>(() => converter.ConvertFromInvariantString("foo.bar.baz"));
+		}
+
+		[Fact]
+		public void StandardValuesOnlyOfferConvertibleOptions()
+		{
+			var converter = new LayoutOptionsConverter();
+			var options = converter.GetStandardValues().Cast<string>().ToArray();
+			Assert.Equal(new[] { "Start", "Center", "End", "Fill" }, options);
+			Assert.All(options, option => Assert.IsType<LayoutOptions>(converter.ConvertFromInvariantString(option)));
 		}
 
 		[Theory]

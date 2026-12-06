@@ -78,11 +78,7 @@ namespace Microsoft.Maui.Controls
 				"Start",
 				"Center",
 				"End",
-				"Fill",
-				"StartAndExpand",
-				"CenterAndExpand",
-				"EndAndExpand",
-				"FillAndExpand"
+				"Fill"
 			});
 	}
 }
