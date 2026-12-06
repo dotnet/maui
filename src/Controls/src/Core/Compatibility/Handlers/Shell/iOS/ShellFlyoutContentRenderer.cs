@@ -423,6 +423,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public UIViewController ViewController => this;
 
+		internal UIView FlyoutContentView => _disposed ? null : _shellFlyoutContentManager?.ContentView;
+
 		public override void ViewDidLayoutSubviews()
 		{
 			if (_disposed)

@@ -100,6 +100,15 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 			}
 
+			if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
+			{
+				// Flyout rows host MAUI views that cannot take keyboard focus themselves, so the cells
+				// must be focusable for Tab/arrow navigation. Selection must not follow focus, otherwise
+				// moving through the rows would navigate to (and close the flyout on) every item.
+				TableView.AllowsFocus = true;
+				TableView.SelectionFollowsFocus = false;
+			}
+
 #pragma warning disable CS0618 // Type or member is obsolete
 			TableView.Source = _source;
 #pragma warning restore CS0618 // Type or member is obsolete

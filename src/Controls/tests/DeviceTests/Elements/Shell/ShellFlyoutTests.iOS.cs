@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -250,6 +251,63 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(description, templateRoot.AccessibilityLabel);
 				if (hasHint)
 					Assert.Equal(hint, templateRoot.AccessibilityHint);
+			});
+		}
+
+		[Fact(DisplayName = "Flyout Items Are Keyboard Focusable")]
+		public async Task FlyoutItemsAreKeyboardFocusable()
+		{
+			if (!(OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)))
+				return;
+
+			await RunShellTest(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, nameof(BaseShellItem.Title));
+					label.BindingContextChanged += (_, _) =>
+						label.IsVisible = (label.BindingContext as BaseShellItem)?.Title != "Hidden";
+					return label;
+				});
+
+				foreach (var title in new[] { "Hidden", "Dashboard", "Projects" })
+				{
+					shell.Items.Add(new FlyoutItem
+					{
+						Title = title,
+						Items = { new ShellContent { Content = new ContentPage() } }
+					});
+				}
+			}, async shell =>
+			{
+				var renderer = (ShellRenderer)shell.Handler;
+				shell.FlyoutIsPresented = true;
+				var flyout = renderer.ViewController.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().Single();
+				var table = flyout.View.FindDescendantView<UITableView>();
+				Assert.NotNull(table);
+
+				Assert.True(table.AllowsFocus, "Flyout rows must be focusable for keyboard navigation (issue #36972).");
+				Assert.False(table.SelectionFollowsFocus, "Moving keyboard focus must not select (navigate to) flyout items.");
+
+				using var hiddenPath = NSIndexPath.FromRowSection(0, 0);
+				using var dashboardPath = NSIndexPath.FromRowSection(1, 0);
+				using var projectsPath = NSIndexPath.FromRowSection(2, 0);
+				var source = Assert.IsAssignableFrom<ShellTableViewSource>(table.Source);
+				await AssertEventually(() =>
+					table.CellAt(dashboardPath) is UIContainerCell &&
+					table.CellAt(projectsPath) is UIContainerCell &&
+					!source.CanFocusRow(table, hiddenPath));
+
+				Assert.True(source.CanFocusRow(table, dashboardPath));
+				Assert.True(source.CanFocusRow(table, projectsPath));
+				Assert.True(table.CellAt(dashboardPath).CanBecomeFocused, "Visible flyout cells must be able to become focused.");
+
+				using var preferred = source.GetIndexPathForPreferredFocusedView(table);
+				Assert.NotNull(preferred);
+				Assert.Equal(0, (int)preferred.Section);
+				Assert.Equal(1, (int)preferred.Row);
 			});
 		}
 
