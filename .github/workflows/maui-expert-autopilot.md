@@ -1061,6 +1061,15 @@ steps:
       gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" --paginate \
         --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## Expert Review"))) | .body' \
         | awk '/^## Expert Review/{n++} {b[n]=b[n] $0 "\n"} END{printf "%s", b[n]}' > /tmp/gh-aw/autopilot/expert-review.md || true
+      # Older reviews only link the run whose publication artifact holds those findings; append them from there.
+      ART_RUN="$(grep -oE 'could not be attached inline; retained in \[run artifacts\]\([^)]*/runs/[0-9]+' \
+        /tmp/gh-aw/autopilot/expert-review.md | grep -oE '[0-9]+$' | tail -n 1 || true)"
+      if [ -n "${ART_RUN}" ] && gh run download "${ART_RUN}" -R "${GITHUB_REPOSITORY}" \
+           -n "expert-publication-${ART_RUN}" -D /tmp/gh-aw/autopilot/publication 2>/dev/null; then
+        { printf '\n### Findings without an inline anchor (from run %s)\n\n' "${ART_RUN}"
+          jq -r '.withheld_findings[]? | "- " + .' /tmp/gh-aw/autopilot/publication/publication.json; } \
+          >> /tmp/gh-aw/autopilot/expert-review.md || true
+      fi
       git status --short | sed -n 1,20p
 
   - name: Install the repository's .NET SDK
@@ -1453,7 +1462,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    `TargetFrameworks`). Projects that import the in-tree MAUI targets, such as device-test projects, need
    `dotnet build Microsoft.Maui.BuildTasks.slnf` in that worktree first; on Linux they build only their Android TFM.
    iOS, Mac Catalyst and Windows target frameworks can't build on Linux: a NETSDK1147 or missing-workload error for
-   them is this runner, not a code defect. The agent firewall blocks Maven and Google downloads, so an Android
+   them is this runner, not a code defect. That is never a reason to stop: for code or tests only those platforms
+   compile or run, review the candidates statically, validate everything Linux can build, then publish; the loop's
+   next tests round runs CI on the real platforms and validates it. Don't try to build those target frameworks, and
+   don't report their absence with `MAUI_AUTOPILOT_INCOMPLETE`. To attribute a failure only those platforms show, use
+   the CI logs in `test-failures.md` and trusted CI logs of other PRs or the base branch instead of a local build. The agent firewall blocks Maven and Google downloads, so an Android
    dependency that the base branch doesn't use can't be fetched; report that as a validation blocker.
    If `dotnet workload list` doesn't show `android`, a plain build of `SourceGen.UnitTests` can fail with NETSDK1147.
    Either way, this recipe avoids the platform target frameworks. Restore the test project for the .NET TFM only and each generator for netstandard2.0, then test without
