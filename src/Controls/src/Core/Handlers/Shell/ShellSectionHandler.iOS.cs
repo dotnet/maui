@@ -928,14 +928,14 @@ namespace Microsoft.Maui.Controls.Handlers
             var navigationController = ActiveNavigationController();
             if (_rootViewController is not null && !ReferenceEquals(navigationController, _navigationController))
             {
-                var poppedViewControllers = navigationController.PopToViewController(_rootViewController, animated);
+                navigationController.PopToViewController(_rootViewController, animated);
                 var viewControllers = MoreNavigationViewControllers(navigationController);
                 var rootIndex = Array.IndexOf(viewControllers, _rootViewController);
                 if (rootIndex >= 0)
                 {
                     SetMoreNavigationViewControllers(navigationController, viewControllers.Take(rootIndex + 1).ToArray());
                 }
-                task = WaitForNavigationTransitionAsync(navigationController, animated, poppedViewControllers is { Length: > 0 });
+                task = Task.FromResult(true);
             }
             else if (_rootViewController is not null)
             {
@@ -957,22 +957,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 var page = pages[i];
                 DisposePage(page);
             }
-        }
-
-        static Task<bool> WaitForNavigationTransitionAsync(UINavigationController navigationController, bool animated, bool hasPoppedViewControllers)
-        {
-            if (!animated || !hasPoppedViewControllers || navigationController.GetTransitionCoordinator() is not { } transitionCoordinator)
-            {
-                return Task.FromResult(true);
-            }
-
-            var completionSource = new TaskCompletionSource<bool>();
-            if (!transitionCoordinator.AnimateAlongsideTransition(_ => { }, _ => completionSource.TrySetResult(true)))
-            {
-                completionSource.TrySetResult(true);
-            }
-
-            return completionSource.Task;
         }
 
         void OnInsertRequested(NavigationRequestedEventArgs e)
