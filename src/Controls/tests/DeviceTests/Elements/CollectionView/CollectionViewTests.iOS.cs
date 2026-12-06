@@ -160,6 +160,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task HorizontalEmptyViewPreMountMeasurementUsesAvailableHeight()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+					EmptyView = new Label { Text = "Empty", WidthRequest = 200, HeightRequest = 100 }
+				};
+
+				var handler = new CollectionViewHandler2();
+				handler.SetMauiContext(MauiContext);
+				collectionView.Handler = handler;
+				try
+				{
+					var platformView = handler.Controller.CollectionView;
+					Assert.Null(platformView.Window);
+					var originalFrame = platformView.Frame;
+					Assert.Equal(0, (double)platformView.Bounds.Height);
+					Assert.True(handler.Controller.GetSize().Width > 0);
+
+					Assert.Equal(240, handler.GetDesiredSize(320, 240).Height, 1);
+					Assert.Equal(originalFrame, platformView.Frame);
+
+					Assert.Equal(320, handler.GetDesiredSize(320, 320).Height, 1);
+					Assert.Equal(originalFrame, platformView.Frame);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task HorizontalEmptyViewDesiredWidthIncludesHeaderAndFooterAndShrinksWhenCleared()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

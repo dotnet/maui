@@ -619,6 +619,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true } layout)
 				{
 					size.Width = Math.Max(size.Width, layout.CollectionViewContentSize.Width);
+					size.Height = CollectionView.Bounds.Height;
 				}
 
 				return size;
