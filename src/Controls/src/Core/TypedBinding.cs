@@ -200,7 +200,8 @@ namespace Microsoft.Maui.Controls.Internals
 			var source = Source ?? Context ?? context;
 			var isApplied = IsApplied;
 
-			if (Source != null && isApplied && fromBindingContextChanged)
+			if (Source is not (null or RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }) &&
+				isApplied && fromBindingContextChanged)
 				return;
 
 			base.Apply(source, bindObj, targetProperty, fromBindingContextChanged, specificity);
@@ -300,7 +301,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal override void Unapply(bool fromBindingContextChanged = false)
 		{
-			if (Source != null && fromBindingContextChanged && IsApplied)
+			if (Source is not (null or RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }) &&
+				fromBindingContextChanged && IsApplied)
 				return;
 
 #if (!DO_NOT_CHECK_FOR_BINDING_REUSE)

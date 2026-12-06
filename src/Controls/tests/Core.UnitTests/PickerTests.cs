@@ -2711,6 +2711,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.TwoWay, true, true, true, true)]
 		[InlineData(BindingMode.TwoWay, true, false, true, false, true)]
 		[InlineData(BindingMode.TwoWay, true, true, true, false, true)]
+		[InlineData(BindingMode.TwoWay, true, false, true, true, true)]
 		public void ManualIndexDuringRebindingDoesNotWriteToOutgoingItemSource(BindingMode mode, bool multiBinding,
 			bool nested, bool includeExplicitSource, bool ancestor = false, bool typed = false)
 		{
@@ -2719,12 +2720,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var childMode = multiBinding ? BindingMode.Default : mode;
+			var source = ancestor
+				? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+				: null;
 			BindingBase itemBinding = typed
 				? new TypedBinding<PickerSelectionContext, string>(
-					model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null) { Mode = childMode }
-				: new Binding(nameof(PickerSelectionContext.SelectedItem), childMode, source: ancestor
-					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-					: null);
+					model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+				{
+					Mode = childMode,
+					Source = source
+				}
+				: new Binding(nameof(PickerSelectionContext.SelectedItem), childMode, source: source);
 			var explicitSource = new PickerSelectionContext(null, "Y");
 			if (multiBinding)
 			{
@@ -2741,13 +2747,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SelectedIndex = 2;
 			Assert.Equal("Y", picker.SelectedItem);
 			var previousWrites = previous.ChangedItemWrites;
+			string incomingItem = mode == BindingMode.TwoWay ? "B" : "C";
+			var next = new PickerSelectionContext(new[] { "B", "C" }, incomingItem) { Caption = "Second" };
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
+				{
 					picker.SelectedIndex = 0;
+					Assert.Equal("Y", previous.SelectedItem);
+					Assert.Equal(incomingItem, next.SelectedItem);
+					Assert.Equal(0, next.ChangedItemWrites);
+					if (includeExplicitSource)
+						Assert.Equal("B", explicitSource.SelectedItem);
+				}
 			};
 
-			var next = new PickerSelectionContext(new[] { "B", "C" }, mode == BindingMode.TwoWay ? "B" : "C") { Caption = "Second" };
 			owner.BindingContext = next;
 
 			Assert.Equal("Y", previous.SelectedItem);
