@@ -666,7 +666,7 @@ namespace Microsoft.Maui.DeviceTests
 				var latestReplacement = CreateTemplate("LatestReplacement");
 				var latestScheduled = false;
 
-				void SupersedeTemplate(object? sender, object args)
+				void SupersedeTemplate(object sender, object args)
 				{
 					if (editor.GetDescendantByName<Grid>("FirstReplacement") is null)
 						return;

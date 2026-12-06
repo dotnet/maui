@@ -27,7 +27,7 @@ namespace Microsoft.Maui.DeviceTests
 				var searchBar = new SearchBarStub();
 				var replacement = new SearchBarStub();
 				var handler = new LegacyMappingMaterial3SearchBarHandler();
-				ISearchBar? notified = null;
+				ISearchBar notified = null;
 				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>
 				{
 					["Detach"] = (current, _) =>
@@ -222,7 +222,7 @@ namespace Microsoft.Maui.DeviceTests
 					nativeMaterialLayout!.AddView(input);
 				}
 
-				var native = (View?)nativeSearchView ?? nativeMaterialLayout!;
+				var native = (View)nativeSearchView ?? nativeMaterialLayout;
 				var editor = Assert.IsAssignableFrom<EditText>(nativeMaterialLayout?.EditText ??
 					nativeSearchView?.FindViewById<EditText>(Resource.Id.search_src_text));
 				await native.AttachAndRun(async () =>
@@ -539,7 +539,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, nameof(ISearchBar.Keyboard))]
 		[InlineData(false, true, null)]
 		[InlineData(true, true, null)]
-		public Task PrependedVisibilityMapperHandlesAttachmentChanges(bool material3, bool disconnect, string? property) =>
+		public Task PrependedVisibilityMapperHandlesAttachmentChanges(bool material3, bool disconnect, string property) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				const string key = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);

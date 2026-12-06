@@ -481,7 +481,7 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 				}
 
-				void ReplaceSearchBar(object? sender, UISearchBarTextChangedEventArgs args)
+				void ReplaceSearchBar(object sender, UISearchBarTextChangedEventArgs args)
 				{
 					if (!replaceOnTextSet)
 						return;
@@ -532,7 +532,7 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 				}
 
-				void ReplaceAndBlur(object? sender, EventArgs e)
+				void ReplaceAndBlur(object sender, EventArgs e)
 				{
 					if (replaced)
 						return;
