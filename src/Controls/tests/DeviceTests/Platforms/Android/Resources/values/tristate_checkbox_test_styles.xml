@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="TriStateCheckboxCustomTheme" parent="Maui.MainTheme.Base">
+        <item name="checkboxStyle">@style/TriStateCheckboxCustomButton</item>
+    </style>
+    <style name="TriStateCheckboxCustomButton" parent="MauiCheckBox">
+        <item name="android:button">@drawable/tristate_checkbox_test_button</item>
+        <item name="buttonCompat">@null</item>
+        <item name="buttonIcon">@null</item>
+    </style>
+</resources>

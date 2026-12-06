@@ -5,6 +5,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using Xunit;
 #if ANDROID
+using Android.Graphics;
 using Microsoft.Maui.Platform;
 using NativeCheckBox = Google.Android.Material.CheckBox.MaterialCheckBox;
 #elif WINDOWS
@@ -319,9 +320,59 @@ namespace Microsoft.Maui.DeviceTests
 
 		class CustomAndroidCheckBox(global::Android.Content.Context context) : MauiTriStateCheckBox(context);
 
-#endif
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MixedButtonDrawsDifferentlyFromBothBooleanStates(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var context = MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, material3);
+				using var reference = new NativeCheckBox(context);
+				using var native = new MauiTriStateCheckBox(context);
+				if (material3)
+				{
+					Assert.NotNull(reference.ButtonIconDrawable);
+					Assert.Equal(ReadButtonPixels(reference, null), ReadButtonPixels(native, null));
+				}
+				else
+				{
+					Assert.Null(reference.ButtonIconDrawable);
+				}
 
-#if WINDOWS
+				var mixed = ReadButtonPixels(native, null);
+				Assert.NotEqual(ReadButtonPixels(native, false), mixed);
+				Assert.NotEqual(ReadButtonPixels(native, true), mixed);
+			});
+
+		[Fact]
+		public Task MissingIconDoesNotReplaceCustomStyledButton() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var context = new global::Android.Views.ContextThemeWrapper(
+					MauiContext.Context!, Resource.Style.TriStateCheckboxCustomTheme);
+				using var reference = new NativeCheckBox(context);
+				using var native = new MauiTriStateCheckBox(context);
+				Assert.Null(reference.ButtonIconDrawable);
+				Assert.Null(native.ButtonIconDrawable);
+				Assert.Equal(ReadButtonPixels(reference, false), ReadButtonPixels(native, false));
+			});
+
+		static int[] ReadButtonPixels(NativeCheckBox checkbox, bool? state)
+		{
+			SetNativeState(checkbox, state);
+			checkbox.JumpDrawablesToCurrentState();
+			const int size = 160;
+			int spec = global::Android.Views.View.MeasureSpec.MakeMeasureSpec(size, global::Android.Views.MeasureSpecMode.Exactly);
+			checkbox.Measure(spec, spec);
+			checkbox.Layout(0, 0, size, size);
+			using var bitmap = Bitmap.CreateBitmap(size, size, Bitmap.Config.Argb8888!)!;
+			using var canvas = new Canvas(bitmap);
+			checkbox.Draw(canvas);
+			var pixels = new int[size * size];
+			bitmap.GetPixels(pixels, 0, size, 0, 0, size, size);
+			return pixels;
+		}
+#elif WINDOWS
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
