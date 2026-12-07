@@ -1494,27 +1494,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false)]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
-		public void ItemsSourceMappingUpdatesNativeItemsBeforeAppCallback(bool bindItem, bool explicitIndexSource)
+		[InlineData(true, false, true)]
+		public void ItemsSourceMappingUpdatesNativeItemsBeforeAppCallback(bool bindItem, bool explicitIndexSource, bool shrink = false)
 		{
+			var oldItems = shrink ? new[] { "Z", "Y", "A" } : new[] { "A" };
+			var oldIndex = oldItems.Length - 1;
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
 			if (explicitIndexSource)
 				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
-					BindingMode.TwoWay, source: new PickerSelectionContext(null, selectedIndex: 0)));
+					BindingMode.TwoWay, source: new PickerSelectionContext(null, selectedIndex: oldIndex)));
 			else
 				picker.SetBinding(bindItem ? Picker.SelectedItemProperty : Picker.SelectedIndexProperty,
 					bindItem ? "Choice" : "Index", BindingMode.OneWay);
-			picker.BindingContext = new { Items = new[] { "A" }, Choice = "A", Index = 0 };
+			picker.BindingContext = new { Items = oldItems, Choice = "A", Index = oldIndex };
 
 			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
 			string nativeSelection = "A";
-			string selectionAtItemsSourceMapping = null;
-			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeSelection = picker.Items[picker.SelectedIndex]);
-			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => selectionAtItemsSourceMapping = nativeSelection);
+			var selectionsAtItemsSourceMapping = new List<string>();
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
+				nativeSelection = picker.SelectedIndex >= 0 && picker.SelectedIndex < picker.Items.Count ? picker.Items[picker.SelectedIndex] : null);
+			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => selectionsAtItemsSourceMapping.Add(nativeSelection));
 
 			picker.BindingContext = new { Items = new[] { "B" }, Choice = "B", Index = 0 };
 
-			Assert.Equal("B", selectionAtItemsSourceMapping);
+			Assert.Equal("B", Assert.Single(selectionsAtItemsSourceMapping));
 		}
 
 		[Fact]

@@ -20,6 +20,9 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapItemsSource(IPickerHandler handler, IPicker view)
 		{
+			if (view is Picker { _replayingItemsSourceMapping: true })
+				return;
+
 			if (view is Picker { IsApplyingBindingContext: true, _itemsChangedWhileApplyingBindingContext: true } picker)
 			{
 				if (!picker.CanMapItemsSourceInBindingOrder)

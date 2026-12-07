@@ -285,6 +285,8 @@ namespace Microsoft.Maui.Controls
 		bool _selectedItemChangedBeforeAbortedBindingContext;
 		bool _itemSelectedAfterIndexRequest;
 		bool _handlerItemsPending;
+		IViewHandler _deferredItemsSourceHandler;
+		bool _replayingItemsSourceMapping;
 		bool _itemBindingApplied;
 		BindingBase _reattachedItemBinding;
 		BindingBase _reattachedIndexBinding;
@@ -701,6 +703,9 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnHandlerChanged()
 		{
+			if (!ReferenceEquals(Handler, _deferredItemsSourceHandler))
+				_deferredItemsSourceHandler = null;
+
 			if (Handler is null)
 			{
 				UnsubscribeFromItemsSourceCollection();
@@ -786,8 +791,24 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateHandlerItems()
 		{
+			var handler = Handler;
+			var replayItemsSource = handler is not null && ReferenceEquals(handler, _deferredItemsSourceHandler);
+			_deferredItemsSourceHandler = null;
 			_handlerItemsPending = false;
-			Handler?.UpdateValue(nameof(IPicker.Items));
+			handler?.UpdateValue(nameof(IPicker.Items));
+			if (replayItemsSource && ReferenceEquals(handler, Handler))
+			{
+				var wasReplaying = _replayingItemsSourceMapping;
+				_replayingItemsSourceMapping = true;
+				try
+				{
+					handler.UpdateValue(nameof(ItemsSource));
+				}
+				finally
+				{
+					_replayingItemsSourceMapping = wasReplaying;
+				}
+			}
 		}
 
 		void AddItems(NotifyCollectionChangedEventArgs e)
@@ -1097,6 +1118,32 @@ namespace Microsoft.Maui.Controls
 
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
+			if (property == nameof(ItemsSource) && valueChanged)
+			{
+				if (IsApplyingBindingContext && _itemsChangedWhileApplyingBindingContext && !CanMapItemsSourceInBindingOrder)
+				{
+					// Defer the whole dispatch, including app callbacks, until selection can be displayed.
+					_deferredItemsSourceHandler = Handler;
+					return;
+				}
+
+				_deferredItemsSourceHandler = null;
+
+				if (_replayingItemsSourceMapping)
+				{
+					_replayingItemsSourceMapping = false;
+					try
+					{
+						base.UpdateHandlerValue(property, valueChanged);
+					}
+					finally
+					{
+						_replayingItemsSourceMapping = true;
+					}
+					return;
+				}
+			}
+
 			// Selection mappers can depend on the native items, including on customized handlers.
 			if (property == nameof(SelectedIndex) && _handlerItemsPending && Handler is not null &&
 				((valueChanged && (!IsApplyingBindingContext || !_settingSelectedIndexInternally ||
