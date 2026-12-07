@@ -229,15 +229,12 @@ public partial class EmptyViewOptionsPage : ContentPage
 
 	private static Grid CreateGridEmptyView(string text)
 	{
-		var label = new Label
+		return CreateView(new Label
 		{
 			Text = text,
 			VerticalOptions = LayoutOptions.Center,
 			TextColor = Colors.Blue
-		};
-		var view = CreateView(label);
-		ConfigureEmptyViewDirectionProbe(view, label);
-		return view;
+		});
 	}
 
 	private static Grid CreateView(Label label)
@@ -268,7 +265,6 @@ public partial class EmptyViewOptionsPage : ContentPage
 			VerticalOptions = LayoutOptions.Center,
 			Content = label
 		};
-		ConfigureEmptyViewDirectionProbe(view, label);
 
 		if (borderColor is not null)
 		{
@@ -276,18 +272,6 @@ public partial class EmptyViewOptionsPage : ContentPage
 		}
 
 		return view;
-	}
-
-	private static void ConfigureEmptyViewDirectionProbe(View view, Label label)
-	{
-		// Keep the existing screenshot layouts unchanged on platforms with baselines.
-		if (DeviceInfo.Platform == DevicePlatform.WinUI)
-		{
-			label.HorizontalOptions = LayoutOptions.Start;
-			label.AutomationId = "EmptyViewDirectionCaption";
-			if (view.AutomationId is null)
-				view.AutomationId = "EmptyViewDirectionContainer";
-		}
 	}
 
 	private static Label CreateItemLabel()
