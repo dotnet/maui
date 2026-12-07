@@ -7,6 +7,7 @@ using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
+using Windows.System;
 using Xunit;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
 using WDependencyProperty = Microsoft.UI.Xaml.DependencyProperty;
@@ -18,6 +19,37 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryTests
 	{
+		[Fact]
+		public Task EnterKeyUpStopsWhenPendingMappingDisconnectsNextEntry() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+				mapper.AppendToMapping(nameof(Entry.Opacity), static (handler, view) =>
+				{
+					if (view.Opacity == 0.5)
+						handler.DisconnectHandler();
+				});
+				var entry = new BatchingEntry { ReturnType = ReturnType.Next };
+				var handler = new EntryHandler(mapper);
+				InitializeViewHandler(entry, handler);
+				var nativeEntry = GetPlatformControl(handler);
+				var completed = false;
+				entry.Completed += (_, _) => completed = true;
+
+				entry.BatchBegin();
+				entry.Opacity = 0.5;
+				handler.ProcessPlatformKeyDown(VirtualKey.ProcessKey);
+				handler.ProcessPlatformKeyUp(nativeEntry, VirtualKey.Enter);
+				Assert.Same(handler, entry.Handler);
+				Assert.False(completed);
+
+				handler.ProcessPlatformKeyDown(VirtualKey.Enter);
+				handler.ProcessPlatformKeyUp(nativeEntry, VirtualKey.Enter);
+				Assert.Null(entry.Handler);
+				entry.BatchCommit();
+				Assert.False(completed);
+			});
+
 		[Fact]
 		public Task NativeTextChangeWinsOverPendingEntryText() =>
 			InvokeOnMainThreadAsync(async () =>

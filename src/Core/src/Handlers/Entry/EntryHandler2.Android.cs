@@ -255,6 +255,8 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		if (handler.PlatformView.EndIconMode != targetMode)
 		{
 			handler.PlatformView.EndIconMode = targetMode;
+			if (targetMode == TextInputLayout.EndIconClearText)
+				handler.PlatformView.SetEndIconOnClickListener(handler._clearButtonClickListener);
 		}
 	}
 
@@ -385,13 +387,19 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 		public void OnClick(global::Android.Views.View? v)
 		{
-			if (_handlerRef.TryGetTarget(out var handler) &&
-				handler.VirtualView is not null &&
-				handler.PlatformView.EditText is not null)
+			if (!_handlerRef.TryGetTarget(out var handler) || !ReferenceEquals(handler._clearButtonClickListener, this))
+				return;
+
+			IElementHandler elementHandler = handler;
+			if (handler.PlatformViewWithoutUpdateBarrier is MauiMaterialTextInputLayout layout &&
+				elementHandler.VirtualView is IEntry entry && layout.EditText is { } editText &&
+				ReferenceEquals(elementHandler.PlatformView, layout) &&
+				ReferenceEquals(elementHandler.VirtualView, entry) &&
+				ReferenceEquals(layout.EditText, editText) && layout.EndIconMode == TextInputLayout.EndIconClearText)
 			{
 				// Clear the text — setting EditText.Text fires OnTextChanged,
 				// which propagates the value to VirtualView via UpdateText.
-				handler.PlatformView.EditText.Text = string.Empty;
+				editText.Text = string.Empty;
 			}
 		}
 	}

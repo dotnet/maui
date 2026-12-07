@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Threading.Tasks;
+using Android.Views;
 using Android.Views.InputMethods;
 using AndroidX.AppCompat.Widget;
 using Google.Android.Material.TextField;
@@ -72,6 +73,62 @@ namespace Microsoft.Maui.DeviceTests
 			material3
 				? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
 				: GetPlatformControl(CreateHandler<EntryHandler>(entry));
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearButtonCallbackStopsWhenPendingMappingDisconnectsEntry(bool material3)
+		{
+			var entry = new BatchingEntry
+			{
+				Text = "original",
+				ClearButtonVisibility = ClearButtonVisibility.WhileEditing,
+				UseMaterial3TextMappings = material3,
+				TestMapper = new()
+				{
+					[nameof(Entry.Opacity)] = (handler, view) =>
+					{
+						if (view.Opacity == 0.5)
+							handler.DisconnectHandler();
+					}
+				}
+			};
+
+			return material3
+				? AttachAndRun<EntryHandler2>(entry, async handler =>
+				{
+					var layout = handler.PlatformView;
+					var input = Assert.IsAssignableFrom<AppCompatEditText>(layout.EditText);
+					input.RequestFocus();
+					await input.WaitForFocused();
+					Assert.Equal(TextInputLayout.EndIconClearText, layout.EndIconMode);
+					var iconId = layout.Resources!.GetIdentifier("text_input_end_icon", "id", layout.Context!.PackageName);
+					var icon = Assert.IsAssignableFrom<global::Android.Views.View>(layout.FindViewById(iconId));
+					CheckCallback(input, () => icon.PerformClick());
+				})
+				: AttachAndRun<EntryHandler>(entry, async handler =>
+				{
+					var input = handler.PlatformView;
+					input.RequestFocus();
+					await input.WaitForFocused();
+					Assert.NotNull(input.GetCompoundDrawables()[2]);
+					var now = global::Android.OS.SystemClock.UptimeMillis();
+					using var touch = MotionEvent.Obtain(now, now, MotionEventActions.Down, 0, 0, 0);
+					CheckCallback(input, () => input.DispatchTouchEvent(touch));
+				});
+
+			void CheckCallback(AppCompatEditText input, System.Action callback)
+			{
+				entry.BatchBegin();
+				entry.Opacity = 0.5;
+				Assert.NotNull(entry.Handler);
+				callback();
+				Assert.Null(entry.Handler);
+				entry.BatchCommit();
+				Assert.Equal("original", entry.Text);
+				Assert.Equal("original", input.Text);
+			}
+		}
 
 		[Theory]
 		[InlineData(false)]

@@ -154,17 +154,23 @@ namespace Microsoft.Maui.Handlers
 			_enterKeyDownSeen = false;
 		}
 
-		void OnPlatformKeyDown(object? sender, KeyRoutedEventArgs args)
+		void OnPlatformKeyDown(object? sender, KeyRoutedEventArgs args) =>
+			ProcessPlatformKeyDown(args.Key);
+
+		internal void ProcessPlatformKeyDown(VirtualKey key)
 		{
-			if (args?.Key == VirtualKey.Enter)
+			if (key == VirtualKey.Enter)
 			{
 				_enterKeyDownSeen = true;
 			}
 		}
 
-		void OnPlatformKeyUp(object? sender, KeyRoutedEventArgs args)
+		void OnPlatformKeyUp(object? sender, KeyRoutedEventArgs args) =>
+			ProcessPlatformKeyUp(sender, args.Key);
+
+		internal void ProcessPlatformKeyUp(object? sender, VirtualKey key)
 		{
-			if (args?.Key != VirtualKey.Enter)
+			if (key != VirtualKey.Enter)
 			{
 				return;
 			}
@@ -180,12 +186,22 @@ namespace Microsoft.Maui.Handlers
 
 			_enterKeyDownSeen = false;
 
-			if (VirtualView?.ReturnType == ReturnType.Next)
+			IElementHandler handler = this;
+			if (sender is not TextBox platformView ||
+				!ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) || handler.VirtualView is not IEntry entry)
+				return;
+
+			if (entry.ReturnType == ReturnType.Next)
 			{
-				PlatformView?.TryMoveFocus(FocusNavigationDirection.Next);
+				if (!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, entry))
+					return;
+
+				if (entry.ReturnType == ReturnType.Next)
+					platformView.TryMoveFocus(FocusNavigationDirection.Next);
 			}
 
-			VirtualView?.Completed();
+			if (ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) && ReferenceEquals(handler.VirtualView, entry))
+				entry.Completed();
 		}
 
 		void OnPlatformSelectionChanged(object sender, RoutedEventArgs e)

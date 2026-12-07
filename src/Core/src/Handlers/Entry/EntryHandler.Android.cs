@@ -188,10 +188,15 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		// Check whether the touched position inbounds with clear button.
-		void OnTouch(object? sender, TouchEventArgs e) =>
-			e.Handled =
-				_clearButtonVisible && VirtualView != null &&
-				PlatformView.HandleClearButtonTouched(e, GetClearButtonDrawable);
+		void OnTouch(object? sender, TouchEventArgs e)
+		{
+			IElementHandler handler = this;
+			e.Handled = _clearButtonVisible && sender is MauiAppCompatEditText editText &&
+				ReferenceEquals(PlatformViewWithoutUpdateBarrier, editText) &&
+				handler.VirtualView is IEntry entry && ReferenceEquals(handler.PlatformView, editText) &&
+				ReferenceEquals(handler.VirtualView, entry) && _clearButtonVisible &&
+				editText.HandleClearButtonTouched(e, GetClearButtonDrawable);
+		}
 
 		void OnEditorAction(object? sender, EditorActionEventArgs e)
 		{
