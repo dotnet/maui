@@ -30,7 +30,7 @@ public class XamlNodeDiffSiblingMatchingBenchmarks
 	const string MauiXmlns =
 		"""xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" """;
 
-	[Params(10, 12, 16, 100, 1000, 10000)]
+	[Params(8, 12, 16, 20, 24, 100, 1000, 10000)]
 	public int NewCount { get; set; }
 
 	ElementNode _old = null!;
