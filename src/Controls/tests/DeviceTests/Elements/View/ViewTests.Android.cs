@@ -134,11 +134,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public Task NativeFocusTracksNativeHostedLabelMadeFocusableByMapper(bool useEmbeddingExtensions)
-		{
+		void EnsureLateFocusableLabelHandlersCreated() =>
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
@@ -152,12 +148,25 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<Entry, EntryHandler>();
 			}));
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public Task NativeFocusTracksNativeHostedLabelMadeFocusableByMapper(bool useEmbeddingExtensions, bool insideFrame)
+		{
+			EnsureLateFocusableLabelHandlersCreated();
+
 			return InvokeOnMainThreadAsync(async () =>
 			{
 				var entry = new Entry { Text = "Entry" };
-				var label = new Label { Text = string.Empty, IsTextSelectable = false };
+				var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
+#pragma warning disable CS0618 // Frame is an obsolete compatibility control
+				Microsoft.Maui.Controls.View hostedView = insideFrame ? new Frame { Content = label } : label;
+#pragma warning restore CS0618
 				var nativeEntry = useEmbeddingExtensions ? entry.ToPlatformEmbedded(MauiContext) : entry.ToPlatform(MauiContext);
-				var nativeLabel = useEmbeddingExtensions ? label.ToPlatformEmbedded(MauiContext) : label.ToPlatform(MauiContext);
+				var nativeRoot = useEmbeddingExtensions ? hostedView.ToPlatformEmbedded(MauiContext) : hostedView.ToPlatform(MauiContext);
+				var nativeLabel = label.ToPlatform();
 
 				using var host = new LinearLayout(nativeEntry.Context)
 				{
@@ -165,14 +174,17 @@ namespace Microsoft.Maui.DeviceTests
 					FocusableInTouchMode = true
 				};
 				host.AddView(nativeEntry);
-				host.AddView(nativeLabel);
+				host.AddView(nativeRoot);
 
 				try
 				{
 					await host.AttachAndRun(async () =>
 					{
 						Assert.False(nativeLabel.Focusable);
-						Assert.Null(nativeLabel.GetVisualTreeElement(searchAncestors: false));
+						if (insideFrame)
+							Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
+						else
+							Assert.Null(nativeLabel.GetVisualTreeElement(searchAncestors: false));
 						Assert.True(host.RequestFocus());
 						Assert.True(host.IsFocused);
 						Assert.True(entry.Focus());
@@ -188,6 +200,11 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(nativeLabel.RequestFocus());
 						await AssertHelpers.AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
 						Assert.Equal(1, focusedCount);
+						if (insideFrame)
+						{
+							Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
+							Assert.Same(label, nativeLabel.GetVisualTreeElement(searchAncestors: false));
+						}
 
 						Assert.True(nativeEntry.RequestFocus());
 						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused && !label.IsFocused);
@@ -198,6 +215,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					host.RemoveAllViews();
 					label.Handler?.DisconnectHandler();
+					if (insideFrame)
+						hostedView.Handler?.DisconnectHandler();
 					entry.Handler?.DisconnectHandler();
 				}
 			});
