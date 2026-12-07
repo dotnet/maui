@@ -45,6 +45,8 @@ namespace Microsoft.Maui.Controls
 
 		internal bool CanRecycle => _canRecycle;
 
+		internal bool HasResourcesChangedListeners => _changeHandlers?.Count > 0;
+
 		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
 		internal Type Type => _type;
 
@@ -55,11 +57,9 @@ namespace Microsoft.Maui.Controls
 			{
 				if (_parent == value)
 					return;
-				if (_parent != null)
-					((IElementDefinition)_parent).RemoveResourcesChangedListener(OnResourcesChanged);
+				_parent?.RemoveTemplateResourcesChangedListener(this);
 				_parent = value;
-				if (_parent != null)
-					_parent.AddResourceScopeChangedListener(OnResourcesChanged, includeRemovals: true);
+				_parent?.AddTemplateResourcesChangedListener(this);
 			}
 		}
 
@@ -103,10 +103,11 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		void OnResourcesChanged(object sender, ResourcesChangedEventArgs e)
+		internal void OnResourcesChanged(ResourcesChangedEventArgs e)
 		{
-			if (_changeHandlers == null || _changeHandlers.Count == 0)
+			if (!HasResourcesChangedListeners)
 				return;
+			// A preceding callback can add the first listener after the element's snapshot check.
 			if (e is ResourceScopeChangedEventArgs scope)
 				e = scope.ToSnapshot();
 			if (e.IsRemoval)

@@ -442,6 +442,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("original", second.ResolveValue("text"));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ParentSetTemplateListenerGetsSnapshotBeforeEarlierCallbackChangesResources(bool scopeAware)
+		{
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "text", "original" } }
+			};
+			var child = new Label();
+			Action<object, ResourcesChangedEventArgs> mutate = (_, _) => parent.Resources["text"] = "changed";
+			if (scopeAware)
+				child.AddResourceScopeChangedListener(mutate);
+			else
+				((IElementDefinition)child).AddResourcesChangedListener(mutate);
+
+			IElementDefinition template = new DataTemplate(() => new Label());
+			template.Parent = child;
+			ResourcesChangedEventArgs retained = null;
+			template.AddResourcesChangedListener((_, e) =>
+			{
+				Assert.Equal("changed", parent.Resources["text"]);
+				retained = e;
+			});
+
+			child.Parent = parent;
+
+			Assert.NotNull(retained);
+			Assert.Equal("original", retained.ResolveValue("text"));
+		}
+
 		[Fact]
 		public void ResourcesChangedNotRaisedIfKeyExistsInCurrent()
 		{

@@ -410,6 +410,9 @@ namespace Microsoft.Maui.Controls
 		internal void AddResourceScopeChangedListener(Action<object, ResourcesChangedEventArgs> onchanged, bool includeRemovals = false)
 			=> AddResourcesChangedListener(onchanged, includeRemovals, resourceScopeAware: true);
 
+		internal void AddTemplateResourcesChangedListener(ElementTemplate template)
+			=> AddResourcesChangedListener(template, includeRemovals: true, resourceScopeAware: false);
+
 		void AddResourcesChangedListener(object listener, bool includeRemovals, bool resourceScopeAware)
 		{
 			_changeHandlers ??= new List<(object, bool, bool)>(2);
@@ -485,13 +488,16 @@ namespace Microsoft.Maui.Controls
 		void IElementDefinition.RemoveResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged)
 			=> RemoveResourcesChangedListener(onchanged);
 
+		internal void RemoveTemplateResourcesChangedListener(ElementTemplate template)
+			=> RemoveResourcesChangedListener(template);
+
 		void RemoveResourcesChangedListener(object listener)
 		{
 			if (_changeHandlers == null)
 				return;
 			for (var i = 0; i < _changeHandlers.Count; i++)
 			{
-				if (listener is Element
+				if (listener is Element or ElementTemplate
 					? !ReferenceEquals(_changeHandlers[i].Listener, listener)
 					: !Equals(_changeHandlers[i].Listener, listener))
 					continue;
@@ -1097,7 +1103,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var (handler, includeRemovals, resourceScopeAware) = _changeHandlers[0];
 				if (!e.IsRemoval || includeRemovals)
-					InvokeResourcesChangedListener(handler, !resourceScopeAware && e is ResourceScopeChangedEventArgs scope ? scope.ToSnapshot() : e);
+					InvokeResourcesChangedListener(handler, e is ResourceScopeChangedEventArgs scope && NeedsResourceScopeSnapshot(handler, resourceScopeAware) ? scope.ToSnapshot() : e);
 				return;
 			}
 
@@ -1110,7 +1116,8 @@ namespace Microsoft.Maui.Controls
 				{
 					for (var i = 0; i < count; i++)
 					{
-						if (!handlers[i].ResourceScopeAware)
+						var (handler, _, resourceScopeAware) = handlers[i];
+						if (NeedsResourceScopeSnapshot(handler, resourceScopeAware))
 						{
 							snapshot = scope.ToSnapshot();
 							break;
@@ -1130,10 +1137,15 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		static bool NeedsResourceScopeSnapshot(object listener, bool resourceScopeAware)
+			=> !resourceScopeAware && (listener is not ElementTemplate template || template.HasResourcesChangedListeners);
+
 		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e)
 		{
 			if (listener is Element child)
 				child.OnParentResourcesChanged(this, e);
+			else if (listener is ElementTemplate template)
+				template.OnResourcesChanged(e);
 			else
 				((Action<object, ResourcesChangedEventArgs>)listener)(this, e);
 		}
