@@ -349,7 +349,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			var clearButtonFeatureEnabled = picker is IPickerClearButton { IsClearButtonVisible: true };
-			if (!clearButtonFeatureEnabled)
+			if (!clearButtonFeatureEnabled || picker.SelectedIndex >= 0)
 			{
 				_pickerWithClearedSelection = null;
 			}
@@ -633,10 +633,14 @@ namespace Microsoft.Maui.Handlers
 
 			field.Text = picker.GetItem(pickerSource.SelectedIndex);
 
+			var mappingVersion = picker.GetSelectedIndexMappingVersion();
 			picker.SelectedIndex = pickerSource.SelectedIndex;
 			// Re-apply kern: plain Text assignment above clears iOS kern attributes.
 			if (elementHandler.PlatformView == field && elementHandler.VirtualView == picker)
+			{
 				field.UpdateCharacterSpacing(picker);
+				picker.UpdateClearButtonAfterNativeSelection(this, mappingVersion);
+			}
 		}
 
 		void UpdatePickerSelectedIndex(UIPickerView? pickerView, int formsIndex)

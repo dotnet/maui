@@ -13,6 +13,41 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+#if !MACCATALYST
+		[Fact]
+		public Task DoneRestoresClearButtonForNonNotifyingPicker() => InvokeOnMainThreadAsync(async () =>
+		{
+			var picker = new ClearablePickerStub { Items = ["One", "Two"], SelectedIndex = 1 };
+			var handler = CreateHandler(picker);
+			var field = handler.PlatformView;
+			try
+			{
+				await field.AttachAndRun(async () =>
+				{
+					picker.IsOpen = true;
+					handler.UpdateValue(nameof(IPicker.IsOpen));
+					await AssertHelpers.AssertEventually(() => field.IsFirstResponder);
+
+					Assert.False(field.ShouldClear(field));
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.Equal(UITextFieldViewMode.Never, field.ClearButtonMode);
+
+					var wheel = field.UIPickerView;
+					Assert.IsType<PickerSource>(wheel.Model).Selected(wheel, 0, 0);
+					Assert.IsType<MauiDoneAccessoryView>(field.InputAccessoryView).SendDoneClicked();
+
+					Assert.Equal(0, picker.SelectedIndex);
+					Assert.Equal("One", field.Text);
+					Assert.Equal(UITextFieldViewMode.Always, field.ClearButtonMode);
+				});
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+#endif
+
 		[Fact]
 		public Task WrappedCommandMapperDoesNotRecurse() => InvokeOnMainThreadAsync(() =>
 		{
