@@ -18,9 +18,11 @@
     <PublishAppXPackage Condition=" '$(PublishAppXPackage)' == '' and '$(EnableMsixTooling)' == 'true' and '$(WindowsPackageType)' == 'MSIX' ">true</PublishAppXPackage>
   </PropertyGroup>
 
-  <!-- WinUI includes every *.xaml file as a Page; .NET MAUI XAML is compiled by MAUI instead. -->
+  <!-- Single-project Windows XAML is native, even though it remains in MauiXaml until target execution. -->
   <ItemGroup Condition=" '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows' ">
-    <Page Remove="@(MauiXaml)" />
+    <_MauiXamlPages Include="@(MauiXaml)" />
+    <_MauiXamlPages Remove="$(WindowsProjectFolder)**/*.xaml" Condition=" '$(EnableDefaultItems)' == 'true' and '$(SingleProject)' == 'true' and '$(WindowsProjectFolder)' != '' " />
+    <Page Remove="@(_MauiXamlPages)" />
   </ItemGroup>
 
 </Project>
