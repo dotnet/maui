@@ -1666,6 +1666,7 @@ static class CSharpExpressionHelpers
 				case SyntaxKind.InterpolatedStringEndToken:
 				case SyntaxKind.CloseParenToken:
 				case SyntaxKind.CloseBracketToken:
+				case SyntaxKind.CloseBraceToken:
 				case SyntaxKind.ThisKeyword:
 				case SyntaxKind.BaseKeyword:
 				case SyntaxKind.TrueKeyword:

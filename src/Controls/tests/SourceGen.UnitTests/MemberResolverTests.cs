@@ -280,6 +280,8 @@ public interface IViewModel : IBaseViewModel
 	[InlineData("a !.B", "a !.B")]
 	[InlineData("a /* before */ ! /* after */ .B", "a /* before */ ! /* after */ .B")]
 	[InlineData("! /* negation */ .B", "! /* negation */ B")]
+	[InlineData("new[] { 1, 2 }.Length + .Offset", "new[] { 1, 2 }.Length + Offset")]
+	[InlineData("new Foo { Value = .Name }.Value", "new Foo { Value = Name }.Value")]
 	[InlineData("(a).B", "(a).B")]
 	[InlineData("a[0].B", "a[0].B")]
 	[InlineData("this.A", "this.A")]

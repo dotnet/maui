@@ -3490,6 +3490,7 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{User! .Name == 'x'}", "__source.User! .Name == \"x\"")]
 	[InlineData("{User !.Name == 'x'}", "__source.User !.Name == \"x\"")]
 	[InlineData("{User /* before */ ! /* after */ .Name == 'x'}", "__source.User /* before */ ! /* after */ .Name == \"x\"")]
+	[InlineData("{= new[] { 1, 2 }.Length + Offset > 0}", "new[] { 1, 2 }.Length + __source.Offset")]
 	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)
 	{
 		// https://github.com/dotnet/maui/issues/41382
@@ -3519,6 +3520,7 @@ public class DotPrefixViewModel : INotifyPropertyChanged
 	public bool IsReady { get; set; }
 	public string? Name { get; set; }
 	public DotPrefixViewModel? User { get; set; }
+	public int Offset { get; set; }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
