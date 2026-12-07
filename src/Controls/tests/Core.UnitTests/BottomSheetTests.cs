@@ -283,6 +283,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(BottomSheetDetent.Height(402), Assert.Single(stops[1].Detents));
 		}
 
+		[Theory]
+		[InlineData(600)]
+		[InlineData(601)]
+		public void NativeCoincidentStopsKeepAliasesAndDistinctFullHeight(int projectedFullHeight)
+		{
+			var lower = BottomSheetDetent.Height(797.4);
+			var alias = BottomSheetDetent.Height(798.5);
+			var stops = BottomSheetDetentResolver.Resolve([lower, alias, BottomSheetDetent.Large], 800, null, 1);
+			int[] heights = [599, 599, projectedFullHeight];
+			Assert.Equal(3, stops.Count);
+
+			BottomSheetDetentResolver.MergeCoincidentPixelStops(stops, heights, availablePixels: 600);
+
+			Assert.Equal(2, stops.Count);
+			Assert.Equal(new[] { 599, 600 }, heights[..stops.Count]);
+			Assert.Equal(0, BottomSheetDetentResolver.IndexOf(stops, alias));
+			Assert.Equal(alias, stops[0].ReportedDetent(alias));
+			Assert.Equal(lower, stops[0].ReportedDetent(null));
+			Assert.Equal(BottomSheetDetent.Large, Assert.Single(stops[1].Detents));
+		}
+
 		[Fact]
 		public void FitContentOfEmptyContentStillHasAHeight()
 		{

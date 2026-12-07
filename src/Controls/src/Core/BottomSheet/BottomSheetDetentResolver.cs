@@ -91,6 +91,27 @@ namespace Microsoft.Maui.Controls
 			return stops;
 		}
 
+		// Compact the stops and their ordered native heights together after rounding to pixels.
+		internal static void MergeCoincidentPixelStops(List<BottomSheetStop> stops, Span<int> heights, int availablePixels)
+		{
+			int distinct = 0;
+			for (int i = 0; i < stops.Count; i++)
+			{
+				int height = Math.Clamp(heights[i], 1, availablePixels);
+				if (distinct > 0 && height == heights[distinct - 1])
+				{
+					stops[distinct - 1].Detents.AddRange(stops[i].Detents);
+					continue;
+				}
+
+				stops[distinct] = stops[i];
+				heights[distinct] = height;
+				distinct++;
+			}
+
+			stops.RemoveRange(distinct, stops.Count - distinct);
+		}
+
 		/// <summary>
 		/// Measures the height the content of <paramref name="page"/> needs at <paramref name="width"/>, including its padding.
 		/// Only a <see cref="ContentPage"/> has a content height; other pages fill the available height.

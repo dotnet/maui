@@ -486,16 +486,13 @@ namespace Microsoft.Maui.Controls.Platform
 
 				_stops = BottomSheetDetentResolver.Resolve(BottomSheet.GetDetents(page), available, measure, Tolerance);
 
-				// The content heights of the resting positions, strictly increasing as Material requires.
-				var heights = new int[_stops.Count];
+				Span<int> heights = stackalloc int[_stops.Count];
 				for (int i = 0; i < heights.Length; i++)
-				{
-					heights[i] = Math.Min(availablePx, (int)Math.Round(context.ToPixels(_stops[i].Height)));
-					if (i > 0 && heights[i] <= heights[i - 1])
-						heights[i] = heights[i - 1] + 2;
-				}
+					heights[i] = (int)context.ToPixels(_stops[i].Height);
 
-				int sheetHeight = Math.Min(_parentHeight - topInset, heights[heights.Length - 1] + bottomInset);
+				BottomSheetDetentResolver.MergeCoincidentPixelStops(_stops, heights, availablePx);
+
+				int sheetHeight = Math.Min(_parentHeight - topInset, heights[_stops.Count - 1] + bottomInset);
 				if (sheet.LayoutParameters is ViewGroup.LayoutParams layoutParams && layoutParams.Height != sheetHeight)
 				{
 					layoutParams.Height = sheetHeight;
@@ -505,7 +502,7 @@ namespace Microsoft.Maui.Controls.Platform
 				int previousExpandedOffset = behavior.ExpandedOffset;
 				float previousHalfExpandedRatio = behavior.HalfExpandedRatio;
 
-				switch (heights.Length)
+				switch (_stops.Count)
 				{
 					case 1:
 						// The collapsed position is the sole detent too, so a sheet that can't be dismissed has nowhere else to rest.
@@ -539,7 +536,9 @@ namespace Microsoft.Maui.Controls.Platform
 				if (index < 0)
 				{
 					// A detent the sheet doesn't have leaves the sheet where it is.
-					index = selectDetent && previousIndex >= 0 ? previousIndex : BottomSheetDetentResolver.IndexOf(_stops, restingDetent);
+					index = BottomSheetDetentResolver.IndexOf(_stops, restingDetent);
+					if (selectDetent && index < 0)
+						index = previousIndex;
 					index = index < 0 ? 0 : Math.Min(index, _stops.Count - 1);
 				}
 
