@@ -117,9 +117,33 @@ namespace Microsoft.Maui.Controls
 			return accept;
 		}
 
-		internal bool ProposeTabReselection(ShellSection shellSection) =>
-			shellSection is not null && Parent is Shell shell &&
-			shell.NavigationManager.ProposeTabReselection(this, shellSection, out _);
+		internal bool ProposeTabReselection(ShellSection shellSection)
+		{
+			if (shellSection is null || Parent is not Shell shell)
+				return false;
+
+			var proposedContent = shellSection.CurrentItem;
+			if (!shell.NavigationManager.ProposeTabReselection(this, shellSection, out var proposal) ||
+				!ReferenceEquals(Parent, shell))
+			{
+				return false;
+			}
+
+			if (proposal is not { NavigationDelayedOrCancelled: false })
+				return true;
+
+			// UIKit can only pop the currently selected stack. Replay the approved target
+			// if application code changed the selection.
+			if (!ReferenceEquals(shell.CurrentItem, this) ||
+				!ReferenceEquals(CurrentItem, shellSection) ||
+				!ReferenceEquals(shellSection.CurrentItem, proposedContent))
+			{
+				NavigateToTabReselectionTarget(shell, proposal).FireAndForget(shell.Handler);
+				return false;
+			}
+
+			return true;
+		}
 
 		internal Task SendTabReselectedAsync(ShellSection shellSection)
 		{
@@ -132,17 +156,20 @@ namespace Microsoft.Maui.Controls
 				ReferenceEquals(Parent, shell) &&
 				(shellSection.Stack.Count > 1 || shellSection.Navigation.ModalStack.Count > 0))
 			{
-				return shell.NavigationManager.GoToAsync(new ShellNavigationParameters
-				{
-					Animated = proposal.Animate,
-					TargetState = proposal.Target,
-					DeferredArgs = proposal,
-					PopAllPagesNotSpecifiedOnTargetState = true
-				});
+				return NavigateToTabReselectionTarget(shell, proposal);
 			}
 
 			return Task.CompletedTask;
 		}
+
+		static Task NavigateToTabReselectionTarget(Shell shell, ShellNavigatingEventArgs proposal) =>
+			shell.NavigationManager.GoToAsync(new ShellNavigationParameters
+			{
+				Animated = proposal.Animate,
+				TargetState = proposal.Target,
+				DeferredArgs = proposal,
+				PopAllPagesNotSpecifiedOnTargetState = true
+			});
 
 		// we want the list returned from here to remain point in time accurate
 		ReadOnlyCollection<ShellSection> IShellItemController.GetItems() => ((ShellSectionCollection)Items).VisibleItemsReadOnly;

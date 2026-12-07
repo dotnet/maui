@@ -634,6 +634,72 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeTabReselectionKeepsApprovedRootWhenCallbackSwitchesContent(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var root = new ContentPage { Title = "First" };
+			var first = new ShellContent { Route = "first", Content = root };
+			var second = new ShellContent { Route = "second", Content = new ContentPage { Title = "Second" } };
+			var tab = new Tab { Route = "tab", Items = { first, second } };
+			var shell = new Shell { Items = { new TabBar { Route = "tabs", Items = { tab } } } };
+
+			async Task Verify(UINavigationController native)
+			{
+				await OnLoadedAsync(root);
+				var detail = new ContentPage { Title = "Detail" };
+				await shell.Navigation.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(2));
+				Assert.Equal(2, native.ViewControllers.Length);
+				var tabController = native.TabBarController;
+				Assert.NotNull(tabController);
+				Assert.Same(native, tabController.SelectedViewController);
+
+				ShellNavigatingEventArgs reselection = null;
+				var navigated = new List<ShellNavigatedEventArgs>();
+				shell.Navigated += (_, args) => navigated.Add(args);
+				shell.Navigating += (_, args) =>
+				{
+					if (args.Source == ShellNavigationSource.ShellSectionChanged)
+					{
+						Assert.Null(reselection);
+						reselection = args;
+						tab.CurrentItem = second;
+					}
+				};
+
+				if (tabController.ShouldSelectViewController(tabController, native))
+					native.PopToRootViewController(animated: true);
+
+				Assert.NotNull(reselection);
+				Assert.Equal("//tabs/tab/first", reselection.Target.Location.ToString());
+				await AssertEventually(() => shell.CurrentState.Location == reselection.Target.Location &&
+					shell.Navigation.NavigationStack.Count == 1 && native.ViewControllers.Length == 1);
+				Assert.Same(first, tab.CurrentItem);
+				Assert.Same(root, shell.CurrentPage);
+				Assert.DoesNotContain(navigated, args => args.Current.Location.ToString() == "//tabs/tab/second");
+			}
+
+			if (useShellHandler)
+			{
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ =>
+					Verify(Assert.IsType<Controls.Handlers.ShellSectionHandler>(tab.Handler)._navigationController));
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler =>
+				{
+					var itemRenderer = Assert.IsAssignableFrom<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					return Verify(Assert.IsAssignableFrom<UINavigationController>(itemRenderer.CurrentRenderer.ViewController));
+				});
+			}
+		}
+
 		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller)
 		{
 			// SAFETY: the handles belong to live managed wrappers rooted by controller for the duration of the call,

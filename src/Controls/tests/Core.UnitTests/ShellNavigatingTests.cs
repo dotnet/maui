@@ -1431,8 +1431,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(expectedRoot, navigated.Current.Location.ToString());
 		}
 
-		[Fact]
-		public async Task TabReselectionUsesApprovedTargetWhenNavigatingChangesContent()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabReselectionUsesApprovedTargetWhenNavigatingChangesContent(bool native)
 		{
 			var first = new ShellContent { Route = "first", Content = new ContentPage() };
 			var second = new ShellContent { Route = "second", Content = new ContentPage() };
@@ -1448,7 +1450,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					tab.CurrentItem = second;
 			};
 
-			await shell.CurrentItem.SendTabReselectedAsync(tab);
+			if (native)
+				Assert.False(shell.CurrentItem.ProposeTabReselection(tab));
+			else
+				await shell.CurrentItem.SendTabReselectedAsync(tab);
 
 			var reselection = Assert.Single(events, args => args.Source == ShellNavigationSource.ShellSectionChanged);
 			Assert.Equal("//tabs/home/first", reselection.Target.Location.ToString());
