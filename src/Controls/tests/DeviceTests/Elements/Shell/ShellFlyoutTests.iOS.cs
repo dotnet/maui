@@ -280,8 +280,11 @@ namespace Microsoft.Maui.DeviceTests
 				AddFlyoutItems(shell, "Hidden", "Dashboard", "Projects");
 			}, async (shell, flyout, requests) =>
 			{
-				var table = flyout.View.FindDescendantView<UITableView>();
-				Assert.NotNull(table);
+				// The default table is installed during the flyout content renderer's first layout pass,
+				// which may not have completed yet when the handler is attached.
+				UITableView table = null;
+				await AssertEventually(() => (table = flyout.View.FindDescendantView<UITableView>()) is not null,
+					timeout: 5000, message: "The flyout never installed its default items table.");
 				Assert.True(table.AllowsFocus, "Flyout rows must be focusable for keyboard navigation (issue #36972).");
 				Assert.False(table.SelectionFollowsFocus, "Moving keyboard focus must not select (navigate to) flyout items.");
 
