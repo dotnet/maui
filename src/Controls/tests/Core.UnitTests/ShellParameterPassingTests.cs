@@ -107,6 +107,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public async Task RetainedMoreTabNewPageQuerySeesPrunedMiddlePages()
+		{
+			const string retainedRoute = "more-query-pruned-retained";
+			const string replacementRoute = "more-query-pruned-replacement";
+			var replacement = new QueryPreviewPage();
+			Routing.RegisterRoute(retainedRoute, typeof(ContentPage));
+			Routing.RegisterRoute(replacementRoute, new TestShell.ConcretePageFactory(replacement));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+
+				var first = new ContentPage();
+				var middle = new ContentPage();
+				var retained = new ContentPage();
+				Routing.SetRoute(retained, retainedRoute);
+				await destination.Navigation.PushAsync(first, false);
+				await destination.Navigation.PushAsync(middle, false);
+				await destination.Navigation.PushAsync(retained, false);
+				var observed = new List<Page[]>();
+				replacement.OnQuery = () => observed.Add(destination.Stack.Skip(1).ToArray());
+				var request = ShellUriHandler.GetNavigationRequest(
+					shell, CreateUri($"//tabs/destination/root/{replacementRoute}/{retainedRoute}"));
+				var query = new ShellRouteParameters { [$"{replacementRoute}.id"] = "new" };
+
+				destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+
+				Assert.Equal(new Page[] { first, retained }, Assert.Single(observed));
+				Assert.Equal(new Page[] { replacement, retained }, destination.Stack.Skip(1));
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(replacementRoute);
+				Routing.UnRegisterRoute(retainedRoute);
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

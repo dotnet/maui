@@ -565,6 +565,7 @@ namespace Microsoft.Maui.Controls
 			var sourceStack = _navStack;
 			var stack = sourceStack;
 			Page[] snapshot = null;
+			bool pruningPending = false;
 			for (int i = 0; i < routes.Count && i + 1 < stack.Count; i++)
 			{
 				int navIndex = i + 1;
@@ -579,6 +580,7 @@ namespace Microsoft.Maui.Controls
 					stack = new List<Page>(_navStack);
 					for (int j = i; j < routes.Count; j++)
 						RemoveExcessPathsBeforeRoute(stack, routes[j], j);
+					pruningPending = stack.Count != snapshot.Length;
 				}
 
 				if (isLast && !ReferenceEquals(stack, _navStack))
@@ -589,6 +591,26 @@ namespace Microsoft.Maui.Controls
 				{
 					if (isLast || !ContainsRetainedRoute(i + 1, navIndex))
 						break;
+
+					if (pruningPending)
+					{
+						// Deliver new-page queries after the same middle removals as normal replacement.
+						var expectedAfterRemoval = new List<Page>(snapshot);
+						for (int j = snapshot.Length - 2; j > 0; j--)
+						{
+							if (stack.Contains(snapshot[j]))
+								continue;
+
+							expectedAfterRemoval.RemoveAt(j);
+							OnRemovePage(snapshot[j]);
+							if (!ReferenceEquals(sourceStack, _navStack) ||
+								!sourceStack.SequenceEqual(expectedAfterRemoval, ReferenceEqualityComparer.Instance) ||
+								Navigation.ModalStack.Count != 0)
+								return prepared;
+						}
+						snapshot = sourceStack.ToArray();
+						pruningPending = false;
+					}
 
 					page = prepared != null && prepared[i].Created
 						? prepared[i].Page
