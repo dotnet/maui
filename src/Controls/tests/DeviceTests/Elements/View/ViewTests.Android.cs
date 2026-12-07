@@ -843,7 +843,7 @@ namespace Microsoft.Maui.DeviceTests
 				var other = new ContentView { HeightRequest = 50 };
 				var layout = new VerticalStackLayout { checkBox, other };
 
-				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async layoutHandler =>
 				{
 					var platformCheckBox = MakeFocusable(checkBox);
 					var platformOther = MakeFocusable(other);
@@ -857,18 +857,29 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(platformCheckBox.RequestFocus());
 						Assert.True(checkBox.IsFocused);
 						checkBox.Unfocused += onUnfocused;
-
-						platformOther.RequestFocus();
+						try
+						{
+							platformOther.RequestFocus();
+						}
+						finally
+						{
+							checkBox.Unfocused -= onUnfocused;
+						}
 
 						Assert.True(transferred);
 						Assert.True(platformCheckBox.IsFocused);
 						Assert.True(checkBox.IsFocused);
 						Assert.False(platformOther.IsFocused);
 						Assert.False(other.IsFocused);
+
+						// Remove natively so only the window observer can clear MAUI focus.
+						layoutHandler.PlatformView.RemoveView(platformCheckBox);
+						await AssertHelpers.AssertEventually(() => !checkBox.IsFocused,
+							message: "Removing the CheckBox after it regained native focus did not clear IsFocused.");
+						Assert.Same(appListener, platformCheckBox.OnFocusChangeListener);
 					}
 					finally
 					{
-						checkBox.Unfocused -= onUnfocused;
 						platformCheckBox.OnFocusChangeListener = originalListener;
 					}
 				});
