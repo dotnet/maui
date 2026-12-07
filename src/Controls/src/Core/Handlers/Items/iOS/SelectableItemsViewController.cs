@@ -58,7 +58,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var tap = CreateItemTappedEventArgs(indexPath);
+			var selectingAnotherRow = _preparedTap is { Tap: not null } prepared &&
+				(prepared.Section != indexPath.Section || prepared.Item != indexPath.Item);
+			var tap = selectingAnotherRow ? null : CreateItemTappedEventArgs(indexPath);
 			FormsDeselectItem(indexPath);
 			QueueItemTapped(tap, selected: false);
 		}

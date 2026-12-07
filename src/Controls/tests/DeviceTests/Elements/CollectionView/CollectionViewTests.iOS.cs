@@ -1508,6 +1508,86 @@ namespace Microsoft.Maui.DeviceTests
 
 		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 		[Theory]
+		[InlineData(false, SelectionMode.Single)]
+		[InlineData(true, SelectionMode.Single)]
+		[InlineData(false, SelectionMode.Multiple)]
+		[InlineData(true, SelectionMode.Multiple)]
+		public async Task PreparedGroupedTapDoesNotResolveTheDeselectedRow(bool useItems2, SelectionMode mode)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var first = new CountedGroup { "First" };
+			var tapped = new[] { "Tapped" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new IList[] { first, new[] { "Previous" }, tapped },
+				SelectionMode = mode
+			};
+			if (mode == SelectionMode.Single)
+				collectionView.SelectedItem = "Previous";
+			else
+				collectionView.SelectedItems.Add("Previous");
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				using var previousIndex = NSIndexPath.FromItemSection(0, 1);
+				using var tappedIndex = NSIndexPath.FromItemSection(0, 2);
+
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, tappedIndex));
+				var countReads = first.CountReads;
+				var checkedDeselection = false;
+				collectionView.SelectionChanged += (_, args) =>
+				{
+					if (args.CurrentSelection.Count == 0)
+					{
+						Assert.Equal(countReads, first.CountReads);
+						checkedDeselection = true;
+					}
+				};
+				selectionDelegate.ItemDeselected(platform, previousIndex);
+				if (mode == SelectionMode.Single)
+					Assert.Equal(countReads, first.CountReads);
+				else
+					Assert.True(checkedDeselection);
+				selectionDelegate.ItemSelected(platform, tappedIndex);
+
+				var drained = new TaskCompletionSource();
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+				await drained.Task;
+				var tap = Assert.Single(taps);
+				Assert.Same(tapped, tap.Group);
+				Assert.Equal(5, tap.ItemIndex);
+			});
+		}
+
+		sealed class CountedGroup : ArrayList
+		{
+			public int CountReads { get; private set; }
+
+			public override int Count
+			{
+				get
+				{
+					CountReads++;
+					return base.Count;
+				}
+			}
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task DeferredGroupMaterializationFollowsItemTappedOptIn(bool useItems2)
