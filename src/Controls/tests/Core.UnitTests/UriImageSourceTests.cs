@@ -792,6 +792,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(1, false, false)]
+		[InlineData(2, true, false)]
+		[InlineData(2, true, true)]
+		public async Task PartialCacheWriteFailureReplaysFirstDownload(int failingWrite, bool asyncRead, bool failOnClose)
+		{
+			using var cache = new TemporaryDirectory();
+			var uri = new Uri("https://example.com/single-use.png");
+			byte[] content = [1, 2, 3, 4, 5, 6];
+			var requests = 0;
+			var errors = 0;
+			using (var stream = await UriImageSourceCache.GetStreamAsync(
+				uri, TimeSpan.FromDays(1), _ =>
+				{
+					Assert.Equal(1, ++requests);
+					return Task.FromResult<Stream>(new ChunkedMemoryStream(content) { IsSeekable = false });
+				}, cache.Path, default, ex =>
+				{
+					Assert.IsType<IOException>(ex);
+					errors++;
+				},
+				createTemporaryFile: path => new PartialWriteFailureStream(path, failingWrite, failOnClose)))
+			{
+				using var result = new MemoryStream();
+				if (asyncRead)
+					await stream.CopyToAsync(result);
+				else
+					stream.CopyTo(result);
+				Assert.Equal(content, result.ToArray());
+			}
+
+			Assert.Equal(1, requests);
+			Assert.Equal(failOnClose ? 2 : 1, errors);
+			Assert.False(File.Exists(UriImageSourceCache.GetCachePath(uri, cache.Path)));
+			Assert.Empty(Directory.GetFiles(cache.Path, "*.tmp", SearchOption.AllDirectories));
+		}
+
+		[Theory]
 		[InlineData(0, 0)]
 		[InlineData(1, 1)]
 		public async Task DownloadSucceedsWithoutCacheDirectory(int validityDays, int expectedErrors)
@@ -885,6 +922,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
 				base.ReadAsync(buffer, offset, Math.Min(count, 2), cancellationToken);
+		}
+
+		sealed class PartialWriteFailureStream(string path, int failingWrite, bool failOnClose)
+			: FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 1, useAsync: true)
+		{
+			int _writes;
+
+			public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+			{
+				if (++_writes == failingWrite)
+				{
+					await base.WriteAsync(buffer, offset, count - 1, cancellationToken);
+					throw new IOException("The temporary file write failed after appending part of a chunk.");
+				}
+
+				await base.WriteAsync(buffer, offset, count, cancellationToken);
+			}
+
+			protected override void Dispose(bool disposing)
+			{
+				base.Dispose(disposing);
+				if (disposing && failOnClose)
+					throw new IOException("The temporary file failed to close cleanly.");
+			}
 		}
 
 		sealed class TestHttpHandler(Func<HttpContent> content) : HttpMessageHandler

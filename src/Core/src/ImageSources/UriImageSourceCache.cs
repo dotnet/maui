@@ -57,7 +57,8 @@ namespace Microsoft.Maui
 			string cacheDirectory,
 			CancellationToken cancellationToken,
 			Action<Exception>? cacheError = null,
-			long maxCacheEntrySize = MaxCacheEntrySize)
+			long maxCacheEntrySize = MaxCacheEntrySize,
+			Func<string, FileStream>? createTemporaryFile = null)
 		{
 			if (cacheValidity <= TimeSpan.Zero)
 				return await download(cancellationToken).ConfigureAwait(false);
@@ -122,22 +123,38 @@ namespace Microsoft.Maui
 				TemporaryCacheReservation? reservation = new();
 				try
 				{
-					CopyResult copyResult;
-					using (var cacheStream = File.Create(temporaryPath))
+					CopyResult copyResult = default;
+					var cacheStream = createTemporaryFile?.Invoke(temporaryPath) ?? CreateTemporaryFile(temporaryPath);
+					cacheFileCreated = true;
+					try
 					{
-						cacheFileCreated = true;
 						copyResult = await CopyToCacheAsync(
 							downloaded,
 							cacheStream,
 							maxCacheEntrySize,
 							reservation,
+							cacheError,
 							cancellationToken).ConfigureAwait(false);
+					}
+					finally
+					{
+						try
+						{
+							cacheStream.Dispose();
+						}
+						catch (Exception ex) when (copyResult.Overflow is not null && ex is (IOException or UnauthorizedAccessException))
+						{
+							// The replay path checks the known-good prefix before using it.
+							cancellationToken.ThrowIfCancellationRequested();
+							cacheError?.Invoke(ex);
+						}
 					}
 
 					if (copyResult.Overflow is not null)
 					{
 						var temporaryStream = new TemporaryAndNetworkStream(
 							temporaryPath,
+							copyResult.FileBytes,
 							copyResult.Overflow,
 							downloaded,
 							reservation);
@@ -295,15 +312,20 @@ namespace Microsoft.Maui
 		static FileStream OpenCacheFile(string cachePath) =>
 			new(cachePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
+		// Disable write buffering so a failed write cannot invalidate earlier successful writes.
+		static FileStream CreateTemporaryFile(string path) =>
+			new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 1, useAsync: true);
+
 		static async Task<CopyResult> CopyToCacheAsync(
 			Stream source,
 			Stream destination,
 			long maxCacheEntrySize,
 			TemporaryCacheReservation reservation,
+			Action<Exception>? cacheError,
 			CancellationToken cancellationToken)
 		{
 			var buffer = new byte[81920];
-			long totalBytes = 0;
+			long fileBytes = 0;
 			while (true)
 			{
 				int bytesRead;
@@ -317,17 +339,23 @@ namespace Microsoft.Maui
 				}
 
 				if (bytesRead == 0)
-					return new CopyResult(overflow: null);
+					return new CopyResult(fileBytes, Overflow: null);
 
-				totalBytes += bytesRead;
-				if (totalBytes > maxCacheEntrySize || !reservation.TryReserve(bytesRead))
+				if (fileBytes + bytesRead > maxCacheEntrySize || !reservation.TryReserve(bytesRead))
+					return new CopyResult(fileBytes, buffer.AsSpan(0, bytesRead).ToArray());
+
+				try
 				{
-					var overflow = new byte[bytesRead];
-					Array.Copy(buffer, overflow, bytesRead);
-					return new CopyResult(overflow);
+					await destination.WriteAsync(buffer, 0, bytesRead, cancellationToken).ConfigureAwait(false);
 				}
-
-				await destination.WriteAsync(buffer, 0, bytesRead, cancellationToken).ConfigureAwait(false);
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					cacheError?.Invoke(ex);
+					// Ignore any bytes the failed write may have appended; replay the entire chunk from memory.
+					return new CopyResult(fileBytes, buffer.AsSpan(0, bytesRead).ToArray());
+				}
+				fileBytes += bytesRead;
 			}
 		}
 
@@ -477,26 +505,28 @@ namespace Microsoft.Maui
 			}
 		}
 
-		readonly struct CopyResult
-		{
-			public CopyResult(byte[]? overflow) => Overflow = overflow;
-
-			public byte[]? Overflow { get; }
-		}
+		readonly record struct CopyResult(long FileBytes, byte[]? Overflow);
 
 		sealed class TemporaryAndNetworkStream : Stream
 		{
-			readonly FileStream _fileStream;
+			readonly FileStream? _fileStream;
 			readonly MemoryStream _overflowStream;
 			readonly Stream _networkStream;
 			readonly IDisposable _reservation;
 			readonly string _path;
+			long _fileBytesRemaining;
 			int _currentStream;
 
-			public TemporaryAndNetworkStream(string path, byte[] overflow, Stream networkStream, IDisposable reservation)
+			public TemporaryAndNetworkStream(string path, long fileBytes, byte[] overflow, Stream networkStream, IDisposable reservation)
 			{
 				_path = path;
-				_fileStream = OpenCacheFile(path);
+				if (fileBytes > 0)
+				{
+					if (new FileInfo(path).Length < fileBytes)
+						throw new IOException("The temporary image cache lost part of the response.");
+					_fileStream = OpenCacheFile(path);
+				}
+				_fileBytesRemaining = fileBytes;
 				_overflowStream = new MemoryStream(overflow, writable: false);
 				_networkStream = networkStream;
 				_reservation = reservation;
@@ -511,10 +541,14 @@ namespace Microsoft.Maui
 
 			public override int Read(byte[] buffer, int offset, int count)
 			{
+				ValidateBufferArguments(buffer, offset, count);
 				if (count == 0)
 					return 0;
 
-				while (_currentStream < 3)
+				if (_fileBytesRemaining > 0)
+					return AdvanceFileRead(_fileStream!.Read(buffer, offset, (int)Math.Min(count, _fileBytesRemaining)));
+
+				while (_currentStream < 2)
 				{
 					var bytesRead = GetCurrentStream().Read(buffer, offset, count);
 					if (bytesRead != 0)
@@ -528,10 +562,17 @@ namespace Microsoft.Maui
 
 			public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
 			{
+				ValidateBufferArguments(buffer, offset, count);
 				if (count == 0)
 					return 0;
 
-				while (_currentStream < 3)
+				if (_fileBytesRemaining > 0)
+				{
+					var bytesRead = await _fileStream!.ReadAsync(buffer, offset, (int)Math.Min(count, _fileBytesRemaining), cancellationToken).ConfigureAwait(false);
+					return AdvanceFileRead(bytesRead);
+				}
+
+				while (_currentStream < 2)
 				{
 					var bytesRead = await GetCurrentStream().ReadAsync(buffer, offset, count, cancellationToken).ConfigureAwait(false);
 					if (bytesRead != 0)
@@ -543,13 +584,15 @@ namespace Microsoft.Maui
 				return 0;
 			}
 
-			Stream GetCurrentStream() =>
-				_currentStream switch
-				{
-					0 => _fileStream,
-					1 => _overflowStream,
-					_ => _networkStream,
-				};
+			int AdvanceFileRead(int bytesRead)
+			{
+				if (bytesRead == 0)
+					throw new IOException("The temporary image cache lost part of the response.");
+				_fileBytesRemaining -= bytesRead;
+				return bytesRead;
+			}
+
+			Stream GetCurrentStream() => _currentStream == 0 ? _overflowStream : _networkStream;
 
 			public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 			public override void SetLength(long value) => throw new NotSupportedException();
@@ -559,10 +602,10 @@ namespace Microsoft.Maui
 			{
 				if (disposing)
 				{
-				_fileStream.Dispose();
-				_overflowStream.Dispose();
-				_networkStream.Dispose();
-				_reservation.Dispose();
+					_fileStream?.Dispose();
+					_overflowStream.Dispose();
+					_networkStream.Dispose();
+					_reservation.Dispose();
 				}
 
 				try
