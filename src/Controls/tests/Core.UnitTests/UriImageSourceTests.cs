@@ -463,8 +463,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
 		}
 
-		[Fact]
-		public async Task OversizedImageIsReturnedButNotCached()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OversizedImageIsReturnedButNotCached(bool asyncRead)
 		{
 			using var cache = new TemporaryDirectory();
 			var uri = new Uri("https://example.com/large.png");
@@ -473,7 +475,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Task<Stream> Download(CancellationToken cancellationToken)
 			{
 				networkCalls++;
-				return Task.FromResult<Stream>(new MemoryStream([1, 2, 3, 4]));
+				return Task.FromResult<Stream>(new ChunkedMemoryStream([1, 2, 3, 4, 5, 6]));
 			}
 
 			using var stream = await UriImageSourceCache.GetStreamAsync(
@@ -485,10 +487,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				maxCacheEntrySize: 3);
 
 			Assert.Equal(0, stream.Read([], 0, 0));
-			Assert.Equal([1, 2, 3, 4], await ReadAllBytesAsync(stream));
+			using var contents = new MemoryStream();
+			if (asyncRead)
+				await stream.CopyToAsync(contents);
+			else
+				stream.CopyTo(contents);
+			Assert.Equal([1, 2, 3, 4, 5, 6], contents.ToArray());
 			Assert.Equal(1, networkCalls);
 			Assert.False(File.Exists(UriImageSourceCache.GetCachePath(uri, cache.Path)));
-			Assert.Single(Directory.GetFiles(cache.Path, "*.tmp", SearchOption.AllDirectories));
+			var prefix = Assert.Single(Directory.GetFiles(cache.Path, "*.tmp", SearchOption.AllDirectories));
+			Assert.Equal(2, new FileInfo(prefix).Length);
 
 			stream.Dispose();
 			Assert.Empty(Directory.GetFiles(cache.Path, "*.tmp", SearchOption.AllDirectories));
