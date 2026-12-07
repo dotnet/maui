@@ -264,9 +264,9 @@ namespace Microsoft.Maui.Controls
 
 		void OnNavigationViewSizeChanged(object sender, SizeChangedEventArgs e)
 		{
-			if (_navigationView is { } navigationView && OwnsNavigationView(navigationView))
+			if (GetActiveTabNavigationView() is not null)
 			{
-				if (!_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Automatic &&
+				if (TabBarDisplayMode == TabBarDisplayMode.Automatic &&
 					TabBarDisplayModeExtensions.GetTabPaneDisplayMode(TabBarDisplayMode, e.PreviousSize.Width) !=
 					TabBarDisplayModeExtensions.GetTabPaneDisplayMode(TabBarDisplayMode, e.NewSize.Width))
 					Handler?.UpdateValue(nameof(TabBarDisplayMode));

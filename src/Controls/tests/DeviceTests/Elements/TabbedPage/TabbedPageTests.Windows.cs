@@ -348,9 +348,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task ResizingWithinAutomaticSidebarRangeKeepsAppearanceResources()
+		public async Task ResizingProjectedTabsWithinAutomaticSidebarRangeKeepsAppearanceResources()
 		{
-			SetupBuilder();
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
+					{
+						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView
+							{ NavigationViewControl: { MenuItemsSource: IList<NavigationViewItemViewModel> items } nav })
+							nav.MenuItemsSource = new IndexedTabItems(items);
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
 			var tabs = CreateBasicTabbedPage();
 			tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
 			tabs.SelectedTabColor = Colors.Orange;
@@ -363,11 +376,19 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
 				nav.Width = nav.MinWidth = nav.MaxWidth = 900;
 				await AssertEventually(() => nav.ActualWidth == 900 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
+				nav.UpdateLayout();
+				var layoutSettled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Assert.True(nav.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+					() => layoutSettled.TrySetResult()));
+				await layoutSettled.Task.WaitAsync(System.TimeSpan.FromSeconds(5));
 				var brush = Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Resources[key]);
+				var items = Assert.IsType<IndexedTabItems>(nav.MenuItemsSource);
+				int readsBeforeResize = items.IndexerReads;
 
 				nav.Width = nav.MinWidth = nav.MaxWidth = 920;
 				await AssertEventually(() => nav.ActualWidth == 920);
 				Assert.Same(brush, nav.PaneContentGrid.Resources[key]);
+				Assert.Equal(readsBeforeResize, items.IndexerReads);
 
 				tabs.BarBackgroundColor = Colors.Pink;
 				Assert.Equal(Colors.Pink.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Background).Color);
@@ -377,6 +398,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Colors.Purple.ToWindowsColor(),
 					Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Resources[key]).Color);
 			});
+		}
+
+		sealed class IndexedTabItems(IEnumerable<NavigationViewItemViewModel> items)
+			: List<NavigationViewItemViewModel>(items), IList<NavigationViewItemViewModel>
+		{
+			internal int IndexerReads { get; private set; }
+
+			NavigationViewItemViewModel IList<NavigationViewItemViewModel>.this[int index]
+			{
+				get
+				{
+					IndexerReads++;
+					return this[index];
+				}
+				set => this[index] = value;
+			}
 		}
 
 		[Fact]
