@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.Views.InputMethods;
 using Android.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -13,6 +14,36 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Fact]
+		public Task Material3EditorActionStopsWhenPendingMappingDisconnectsSearchBar() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar
+				{
+					ReturnType = ReturnType.Done,
+					TestMapper = new()
+					{
+						[nameof(SearchBar.Opacity)] = (handler, view) =>
+						{
+							if (view.Opacity == 0.5)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var handler = CreateHandler<SearchBarHandler2>(searchBar);
+				var queryEditor = Assert.IsAssignableFrom<EditText>(handler.PlatformView.EditText);
+				var submitted = false;
+				searchBar.SearchButtonPressed += (_, _) => submitted = true;
+
+				searchBar.BatchBegin();
+				searchBar.Opacity = 0.5;
+				Assert.Same(handler, searchBar.Handler);
+				queryEditor.OnEditorAction(ImeAction.Done);
+				Assert.Null(searchBar.Handler);
+				searchBar.BatchCommit();
+				Assert.False(submitted);
+			});
+
 		[Fact]
 		public Task MaxLengthOnlyBatchTruncatesSearchBarText() =>
 			InvokeOnMainThreadAsync(() =>

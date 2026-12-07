@@ -200,10 +200,19 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateReturnType(searchBar);
 		}
 
-		void UpdateCancelButtonVisibility()
+		void UpdateButtonVisibility(MauiSearchBar platformView, ISearchBar searchBar, bool updateClearButton)
 		{
-			if (PlatformView.ShowsCancelButton != VirtualView.ShouldShowCancelButton())
+			IElementHandler handler = this;
+			if (!ReferenceEquals(handler.VirtualView, searchBar) || !ReferenceEquals(handler.PlatformView, platformView) ||
+				!ReferenceEquals(handler.VirtualView, searchBar))
+				return;
+
+			if (platformView.ShowsCancelButton != searchBar.ShouldShowCancelButton())
 				UpdateValue(nameof(ISearchBar.CancelButtonColor));
+
+			if (updateClearButton && ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) &&
+				ReferenceEquals(handler.VirtualView, searchBar))
+				platformView.UpdateClearButtonVisibility(!string.IsNullOrEmpty(searchBar.Text));
 		}
 
 		class MauiSearchBarProxy
@@ -279,14 +288,10 @@ namespace Microsoft.Maui.Handlers
 				if (SuppressMaxLengthTextFeedback)
 					return;
 
-				if (VirtualView is ISearchBar virtualView)
+				if (sender is MauiSearchBar platformView && Handler is SearchBarHandler handler &&
+					VirtualView is ISearchBar virtualView)
 				{
-					virtualView.UpdateText(a.SearchText);
-
-					if (Handler is SearchBarHandler handler)
-					{
-						handler.UpdateCancelButtonVisibility();
-					}
+					UpdateTextAndButtons(handler, platformView, virtualView, a.SearchText, updateClearButton: false);
 				}
 			}
 
@@ -307,16 +312,26 @@ namespace Microsoft.Maui.Handlers
 				if (SuppressMaxLengthTextFeedback)
 					return;
 
-				if (Handler?.QueryEditor is UITextField textField && VirtualView is ISearchBar virtualView)
+				if (sender is UITextField textField && Handler is SearchBarHandler handler &&
+					ReferenceEquals(handler.QueryEditor, textField) &&
+					handler.PlatformViewWithoutUpdateBarrier is MauiSearchBar platformView && VirtualView is ISearchBar virtualView)
 				{
-					virtualView.UpdateText(textField.Text);
+					UpdateTextAndButtons(handler, platformView, virtualView, textField.Text, updateClearButton: true);
 				}
+			}
 
-				if (Handler is SearchBarHandler handler)
-				{
-					handler.UpdateCancelButtonVisibility();
-					handler.PlatformView?.UpdateClearButtonVisibility(!string.IsNullOrEmpty(VirtualView?.Text));
-				}
+			static void UpdateTextAndButtons(SearchBarHandler handler, MauiSearchBar platformView, ISearchBar virtualView,
+				string? text, bool updateClearButton)
+			{
+				IElementHandler elementHandler = handler;
+				if (!ReferenceEquals(handler.PlatformViewWithoutUpdateBarrier, platformView) ||
+					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
+					!ReferenceEquals(elementHandler.PlatformView, platformView) ||
+					!ReferenceEquals(elementHandler.VirtualView, virtualView))
+					return;
+
+				virtualView.UpdateText(text);
+				handler.UpdateButtonVisibility(platformView, virtualView, updateClearButton);
 			}
 
 			void OnSelectionChanged(object? sender, EventArgs e)

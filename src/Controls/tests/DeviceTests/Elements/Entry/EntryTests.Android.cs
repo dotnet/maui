@@ -112,13 +112,16 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public Task EditorActionStopsWhenPendingMappingDisconnectsLegacyEntry() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task EditorActionStopsWhenPendingMappingDisconnectsEntry(bool material3) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var entry = new BatchingEntry
 				{
 					ReturnType = ReturnType.Done,
+					UseMaterial3TextMappings = material3,
 					TestMapper = new()
 					{
 						[nameof(Entry.Opacity)] = (handler, view) =>
@@ -128,14 +131,15 @@ namespace Microsoft.Maui.DeviceTests
 						}
 					}
 				};
-				var handler = CreateHandler<EntryHandler>(entry);
-				var nativeEntry = handler.PlatformView;
+				var nativeEntry = material3
+					? Assert.IsAssignableFrom<AppCompatEditText>(CreateHandler<EntryHandler2>(entry).PlatformView.EditText)
+					: GetPlatformControl(CreateHandler<EntryHandler>(entry));
 				var completed = false;
 				entry.Completed += (_, _) => completed = true;
 
 				entry.BatchBegin();
 				entry.Opacity = 0.5;
-				Assert.Same(handler, entry.Handler);
+				Assert.NotNull(entry.Handler);
 				nativeEntry.OnEditorAction(ImeAction.Done);
 				Assert.Null(entry.Handler);
 				entry.BatchCommit();

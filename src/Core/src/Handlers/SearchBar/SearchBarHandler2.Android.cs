@@ -246,20 +246,23 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnEditorAction(object? sender, TextView.EditorActionEventArgs e)
     {
-        var returnType = VirtualView?.ReturnType;
+        IElementHandler handler = this;
 
         // Inside android implementations that map events to listeners, the default return value for "Handled" is always true.
         // Setting handled to false here maintains default behavior.
         bool handled = false;
 
-        if (returnType is not null && PlatformView?.EditText is not null)
+        if (sender is EditText editText && handler.VirtualView is ISearchBar searchBar &&
+            PlatformViewWithoutUpdateBarrier is MauiMaterialSearchBarTextInputLayout layout &&
+            ReferenceEquals(layout.EditText, editText) && ReferenceEquals(handler.PlatformView, layout) &&
+            ReferenceEquals(layout.EditText, editText) && ReferenceEquals(handler.VirtualView, searchBar))
         {
             var actionId = e.ActionId;
             var evt = e.Event;
             // Mask out ImeFlags (e.g., NoFullscreen) so we compare only the action bits.
             // Without the mask, ImeOptions may contain 0x02000000 (NoFullscreen) OR'd with
             // the action value, causing action comparisons (e.g., ImeAction.Done) to fail.
-            ImeAction currentInputImeFlag = (ImeAction)((int)PlatformView.EditText.ImeOptions & (int)ImeAction.ImeMaskAction);
+            ImeAction currentInputImeFlag = (ImeAction)((int)editText.ImeOptions & (int)ImeAction.ImeMaskAction);
 
             // On API 34 the issue where actionId is ImeAction.ImeNull when using a hardware keyboard was fixed.
             // Normalize it here so the rest of the logic is consistent across API levels.
@@ -275,13 +278,13 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
             }
             else if (evt?.KeyCode == Keycode.Enter && evt?.Action == KeyEventActions.Up)
             {
-                VirtualView?.SearchButtonPressed();
+                searchBar.SearchButtonPressed();
             }
             // Input pane path: fire when the action matches either the default Search action
             // or the ImeAction configured via ReturnType (Go, Send, Done, etc.).
             else if (evt?.KeyCode is null && (actionId == ImeAction.Search || actionId == currentInputImeFlag))
             {
-                VirtualView?.SearchButtonPressed();
+                searchBar.SearchButtonPressed();
                 // For Search, Go, Send the EditorAction is also invoked for KeyEventActions,
                 // which would cause SearchButtonPressed to fire twice — so consume the event.
                 if (actionId == ImeAction.Search ||

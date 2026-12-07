@@ -8,6 +8,42 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeTextCallbackStopsWhenPendingMappingDisconnectsSearchBar(bool useEditingChanged) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBar.Opacity), static (handler, view) =>
+				{
+					if (view.Opacity == 0.5)
+						handler.DisconnectHandler();
+				});
+				var searchBar = new BatchingSearchBar { Text = "original" };
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+				var nativeSearchBar = handler.PlatformView;
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+
+				searchBar.BatchBegin();
+				searchBar.Opacity = 0.5;
+				Assert.Same(handler, searchBar.Handler);
+				if (useEditingChanged)
+				{
+					editor.Text = "native";
+					editor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+				}
+				else
+				{
+					nativeSearchBar.Text = "native";
+				}
+
+				Assert.Null(searchBar.Handler);
+				Assert.Equal("original", searchBar.Text);
+				searchBar.BatchCommit();
+			});
+
 		[Fact]
 		public Task MaxLengthOnlyBatchTruncatesSearchBarText() =>
 			InvokeOnMainThreadAsync(() =>
