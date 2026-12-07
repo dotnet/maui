@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -9,6 +10,44 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ShellTests
 	{
+		[Fact]
+		public async Task ChangingDisplayModeRetainsVisibilityMapperOverride()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			SetupShellHandlerHierarchy();
+			var tabs = new HiddenNativeTabBar
+			{
+				Items = { new ShellContent { Content = new ContentPage() }, new ShellContent { Content = new ContentPage() } },
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabs));
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+
+				Assert.True(controller.TabBarHidden);
+			});
+		}
+
+		sealed class HiddenNativeTabBar : TabBar, IPropertyMapperView
+		{
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
+				mapper.AppendToMapping(Shell.TabBarIsVisibleProperty.PropertyName, (handler, _) =>
+				{
+					if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18)) &&
+						handler.PlatformView.NextResponder is UITabBarController controller)
+						controller.TabBarHidden = true;
+				});
+				return mapper;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

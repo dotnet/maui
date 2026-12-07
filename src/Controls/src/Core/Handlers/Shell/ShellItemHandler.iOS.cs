@@ -1122,7 +1122,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             handler._tabBarController.UpdateTabBarDisplayMode(
                 Shell.GetEffectiveTabBarDisplayMode(shellItem), handler._tabManager.DisplayMode);
-            handler.UpdateTabBarHidden();
+            handler.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 
         public static void MapPrefersHomeIndicatorAutoHidden(ShellItemHandler handler, ShellItem item)
