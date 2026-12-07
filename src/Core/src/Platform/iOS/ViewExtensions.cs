@@ -434,7 +434,7 @@ namespace Microsoft.Maui.Platform
 			platformView.UpdateBackgroundImageSourceAsync(imageSource, provider, null);
 
 		internal static async Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource,
-			IImageSourceServiceProvider? provider, Action<CoreAnimation.CALayer>? apply)
+			IImageSourceServiceProvider? provider, Action<CoreAnimation.CALayer>? apply, Func<bool>? isCurrent = null)
 		{
 			if (provider == null)
 				return;
@@ -447,6 +447,12 @@ namespace Microsoft.Maui.Platform
 
 				var scale = platformView.GetDisplayDensity();
 				var result = await service.GetImageAsync(imageSource, scale);
+				if (platformView.Handle == IntPtr.Zero || (isCurrent is not null && !isCurrent()))
+				{
+					result?.Dispose();
+					return;
+				}
+
 				var backgroundImage = result?.Value;
 
 				if (backgroundImage == null)

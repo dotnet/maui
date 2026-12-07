@@ -164,6 +164,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("clear")]
 		[InlineData("replace")]
 		[InlineData("disconnect")]
+		[InlineData("dispose")]
 		public Task LateImageBackgroundDoesNotOverwriteNewerBackground(string reset)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
@@ -206,12 +207,20 @@ namespace Microsoft.Maui.DeviceTests
 							checkbox.Background = new SolidColorBrush(Colors.Blue);
 							break;
 						case "disconnect":
+						case "dispose":
 							handler.DisconnectHandler();
 							connected = false;
 							break;
 					}
 
-					await stale.CompleteAsync(image);
+					if (reset == "dispose")
+						native.Dispose();
+
+					var result = await stale.CompleteAsync(image);
+					Assert.True(result.IsDisposed);
+					if (reset == "dispose")
+						return;
+
 					Assert.Equal(reset == "replace" ? UIColor.Blue : UIColor.Red, native.BackgroundColor);
 					if (reset == "replace")
 						Assert.DoesNotContain(native.Layer.Sublayers ?? [], layer => layer.Name == layerName);
@@ -241,28 +250,29 @@ namespace Microsoft.Maui.DeviceTests
 				return _completion.Task;
 			}
 
-			public async Task CompleteAsync(UIImage image)
+			public async Task<DelayedBackgroundImageResult> CompleteAsync(UIImage image)
 			{
 				await WaitForLoadAsync();
-				var result = new DelayedBackgroundImageResult(image);
+				var processed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var result = new DelayedBackgroundImageResult(image, processed);
 				_completion.SetResult(result);
-				await result.Processed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await processed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				return result;
 			}
 
 			public Task WaitForLoadAsync() => _started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
-		sealed class DelayedBackgroundImageResult(UIImage image) : ImageSourceServiceLoadResult, IImageSourceServiceResult<UIImage>
+		sealed class DelayedBackgroundImageResult(UIImage image, TaskCompletionSource<bool> processed)
+			: ImageSourceServiceLoadResult(() => processed.TrySetResult(true)), IImageSourceServiceResult<UIImage>
 		{
-			public TaskCompletionSource<bool> Processed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
 			public UIImage Value
 			{
 				get
 				{
 					// The mapper has no awaits after reading Value, so this runs after it finishes on the main thread.
 					Assert.True(Foundation.NSThread.IsMain);
-					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => { Processed.TrySetResult(true); });
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => { processed.TrySetResult(true); });
 					return image;
 				}
 			}

@@ -65,19 +65,22 @@ namespace Microsoft.Maui.Handlers
 						triState.RestoreBackground(platformView);
 					break;
 				case ImageSourcePaint { ImageSource: { } source }:
-					var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-					platformView.UpdateBackgroundImageSourceAsync(source, provider, imageLayer =>
-					{
-						if (request == triState._backgroundRequest)
-							triState.ApplyBackground(platformView, UIColor.Clear, imageLayer);
-						else
-							imageLayer.Dispose();
-					}).FireAndForget(handler);
+					triState.MapImageBackground(platformView, checkbox, source, request);
 					break;
 				default:
 					triState.RestoreBackground(platformView);
 					break;
 			}
+		}
+
+		void MapImageBackground(MauiCheckBox platformView, ITriStateCheckbox checkbox, IImageSource source, uint request)
+		{
+			var handler = (IElementHandler)this;
+			var provider = this.GetRequiredService<IImageSourceServiceProvider>();
+			platformView.UpdateBackgroundImageSourceAsync(source, provider,
+				layer => ApplyBackground(platformView, UIColor.Clear, layer),
+				() => request == _backgroundRequest && ReferenceEquals(handler.VirtualView, checkbox) &&
+					ReferenceEquals(handler.PlatformView, platformView)).FireAndForget(this);
 		}
 
 		void ApplyBackground(MauiCheckBox platformView, UIColor color, CALayer? layer = null)
