@@ -735,13 +735,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			bool isPlatformReady = IsModalReady;
-			// A deferred pop may leave an older modal on the platform stack. Reconcile it before
-			// presenting this page, rather than putting the new page above a stale modal.
-			bool platformStackMatches = _platformModalPages.Count == _modalPages.Count - 1;
-			for (int i = 0; platformStackMatches && i < _platformModalPages.Count; i++)
-				platformStackMatches = _platformModalPages[i] == _modalPages[i].Page;
-
-			if (isPlatformReady && !syncing && platformStackMatches)
+			if (isPlatformReady && !syncing)
 			{
 				if (ModalStack.Count == 0)
 				{
@@ -763,7 +757,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_window.OnModalPushed(modal);
 
-			if (!isPlatformReady || !platformStackMatches)
+			if (!isPlatformReady)
 				SyncModalStackWhenPlatformIsReady();
 		}
 
