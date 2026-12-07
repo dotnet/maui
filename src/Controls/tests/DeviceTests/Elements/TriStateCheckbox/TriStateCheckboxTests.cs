@@ -757,6 +757,56 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task RemappingIsThreeStateDoesNotOverwriteReplacementOnSamePeer() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var native = new NativeCheckBox();
+				var original = new TriStateCheckbox { IsChecked = true };
+				var source = new StateHolder { State = false };
+				var replacement = new TriStateCheckbox { BindingContext = source };
+				replacement.SetBinding(TriStateCheckbox.IsCheckedProperty, nameof(StateHolder.State));
+				var handler = (IElementHandler)CreateWindowsFactoryHandler(original, native);
+				bool reattached = false;
+				native.IsThreeState = false;
+				var property = NativeCheckBox.IsThreeStateProperty;
+				long token = 0;
+				token = native.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					native.UnregisterPropertyChangedCallback(property, token);
+					token = 0;
+					handler.DisconnectHandler();
+					var factory = TriStateCheckboxHandler.PlatformViewFactory;
+					TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+					try
+					{
+						handler.SetVirtualView(replacement);
+						reattached = true;
+					}
+					finally
+					{
+						TriStateCheckboxHandler.PlatformViewFactory = factory;
+					}
+				});
+				try
+				{
+					handler.UpdateValue(nameof(ITriStateCheckbox.IsChecked));
+
+					Assert.True(reattached);
+					Assert.Same(native, handler.PlatformView);
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.False(native.IsChecked);
+					Assert.False(replacement.IsChecked);
+					Assert.False(source.State);
+				}
+				finally
+				{
+					if (token != 0)
+						native.UnregisterPropertyChangedCallback(property, token);
+					handler.DisconnectHandler();
+				}
+			});
+
 		TriStateCheckboxHandler CreateWindowsFactoryHandler(TriStateCheckbox checkbox, NativeCheckBox native)
 		{
 			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
