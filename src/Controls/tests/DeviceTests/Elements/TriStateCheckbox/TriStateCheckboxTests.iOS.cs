@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -235,6 +236,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PublicBackgroundImageUpdateChecksViewLifetimeAfterLoad(bool dispose)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IDelayedBackgroundImageSource>(_ => new DelayedBackgroundImageService())));
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var bounds = new CGRect(0, 0, 24, 24);
+				using var native = new UIView { Frame = bounds, BackgroundColor = UIColor.Red };
+				using var renderer = new UIGraphicsImageRenderer(bounds.Size);
+				using var image = renderer.CreateImage(context =>
+				{
+					UIColor.Green.SetFill();
+					context.CGContext.FillRect(bounds);
+				});
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var source = new DelayedBackgroundImageSource();
+				var update = native.UpdateBackgroundImageSourceAsync(source, provider);
+				await source.WaitForLoadAsync();
+				if (dispose)
+					native.Dispose();
+
+				using var result = await source.CompleteAsync(image);
+				await update;
+				Assert.Equal(dispose, result.IsDisposed);
+				Assert.Equal(!dispose, result.WasRead);
+				if (!dispose)
+				{
+					Assert.Equal(UIColor.Clear, native.BackgroundColor);
+					var layer = Assert.Single(native.Layer.Sublayers!, layer =>
+						layer.Name == Microsoft.Maui.Platform.ViewExtensions.BackgroundLayerName);
+					Assert.NotNull(layer.Contents);
+				}
+			});
+		}
+
 		interface IDelayedBackgroundImageSource : IImageSource
 		{
 		}
@@ -266,10 +305,13 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class DelayedBackgroundImageResult(UIImage image, TaskCompletionSource<bool> processed)
 			: ImageSourceServiceLoadResult(() => processed.TrySetResult(true)), IImageSourceServiceResult<UIImage>
 		{
+			public bool WasRead { get; private set; }
+
 			public UIImage Value
 			{
 				get
 				{
+					WasRead = true;
 					// The mapper has no awaits after reading Value, so this runs after it finishes on the main thread.
 					Assert.True(Foundation.NSThread.IsMain);
 					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => { processed.TrySetResult(true); });
