@@ -505,12 +505,16 @@ static class CSharpExpressionHelpers
 		if (token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token)
 		{
 			var operand = logical.Right;
+			if (CannotBeBoolean(operand))
+				return true;
+
+			// The logical parse may consume 'not' as an identifier and leave the rest
+			// of the pattern unparsed. A complete Boolean operand takes precedence.
+			if (right is UnaryPatternSyntax && !right.ContainsDiagnostics && operand.Span.End < right.Span.End)
+				return true;
+
 			while (operand is ParenthesizedExpressionSyntax parenthesized)
 				operand = parenthesized.Expression;
-
-			if (operand.Kind() is SyntaxKind.NumericLiteralExpression or SyntaxKind.StringLiteralExpression
-				or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression)
-				return true;
 
 			if (!operand.ContainsDiagnostics)
 				return right is ListPatternSyntax && operand is CollectionExpressionSyntax;
@@ -518,6 +522,17 @@ static class CSharpExpressionHelpers
 
 		return right is ListPatternSyntax or RecursivePatternSyntax && !right.ContainsDiagnostics;
 	}
+
+	static bool CannotBeBoolean(ExpressionSyntax expression) => expression switch
+	{
+		ParenthesizedExpressionSyntax parenthesized => CannotBeBoolean(parenthesized.Expression),
+		PrefixUnaryExpressionSyntax unary when unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression
+			=> unary.Operand.IsKind(SyntaxKind.NumericLiteralExpression),
+		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalAndExpression
+			=> CannotBeBoolean(binary.Left) || CannotBeBoolean(binary.Right),
+		_ => expression.Kind() is SyntaxKind.NumericLiteralExpression or SyntaxKind.StringLiteralExpression
+			or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression,
+	};
 
 	/// <summary>
 	/// Walks the expression and parenthesizes any ternary/conditional expression that

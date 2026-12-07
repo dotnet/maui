@@ -3544,6 +3544,11 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{IsReady or (Count is GT 0 and LT 10)}\" />", "|| (__source.Count is > 0 and < 10)")]
 	[InlineData("<Label IsVisible=\"{local:PatternHelper.Count is GT 0 and LT 10}\" />", "global::TestApp.PatternHelper.Count is > 0 and < 10")]
 	[InlineData("<Label IsVisible=\"{Count is 1 or 2 &lt; Count}\" />", " is 1 || 2 < ")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or -1}\" />", " is 0 or -1")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or 1 AND HasData}\" />", " is 0 or 1 && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not 1}\" />", " is 0 or not 1")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not (1)}\" />", " is 0 || __source.not")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or 2 is GT 1}\" />", " is 0 || 2 is > 1")]
 	[InlineData("<Label IsVisible=\"{Name is null or (HasData)}\" />", " is null || (")]
 	[InlineData("<Label IsVisible=\"{= Count switch { &gt; 0 and &lt; 10 => true, _ => false }}\" />", " switch { > 0 and < 10 =>")]
 	[InlineData("<Label IsVisible=\"{= Name is null or { Length: &gt; 0 }}\" />", " is null or { Length: > 0 }")]
@@ -3581,6 +3586,7 @@ public class PatternCombinatorViewModel : INotifyPropertyChanged
 	public int Count { get; set; }
 	public bool IsReady { get; set; }
 	public bool HasData { get; set; }
+	public bool not(int value) => Count == value;
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
