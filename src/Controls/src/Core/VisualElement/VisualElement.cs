@@ -2374,6 +2374,11 @@ namespace Microsoft.Maui.Controls
 
 		static void ZIndexPropertyChanged(BindableObject bindable, int oldValue, int newValue)
 		{
+			if (bindable is VisualElement { Parent: Layout layout } child)
+			{
+				layout.OnChildZIndexChanged(child, oldValue, newValue);
+			}
+
 			if (bindable is IView view)
 			{
 				view.Handler?.Invoke(nameof(IView.ZIndex));

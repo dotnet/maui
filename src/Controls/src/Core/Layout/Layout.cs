@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 	[ContentProperty(nameof(Children))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler(typeof(LayoutHandler))]
-	public abstract partial class Layout : View, Maui.ILayout, IList<IView>, IBindableLayout, IPaddingElement, IVisualTreeElement, ISafeAreaView, IInputTransparentContainerElement, ISafeAreaView2, ISafeAreaElementController
+	public abstract partial class Layout : View, Maui.ILayout, IZIndexTrackingLayout, IList<IView>, IBindableLayout, IPaddingElement, IVisualTreeElement, ISafeAreaView, IInputTransparentContainerElement, ISafeAreaView2, ISafeAreaElementController
 	{
 		protected ILayoutManager _layoutManager;
 
@@ -40,6 +40,9 @@ namespace Microsoft.Maui.Controls
 
 		// The actual backing store for the IViews in the ILayout
 		readonly private protected List<IView> _children = new();
+
+		// Children whose ZIndex is not 0 (or cannot be observed), so handlers can skip z-ordering when it is 0.
+		int _childrenWithZIndexCount;
 
 		/// <summary>
 		/// Gets the child objects contained in this layout.
@@ -71,12 +74,14 @@ namespace Microsoft.Maui.Controls
 				}
 
 				_children.RemoveAt(index);
+				UntrackChildZIndex(old);
 				if (old is Element oldElement)
 				{
 					RemoveLogicalChild(oldElement);
 				}
 
 				_children.Insert(index, value);
+				TrackChildZIndex(value);
 
 				if (value is Element newElement)
 				{
@@ -183,6 +188,7 @@ namespace Microsoft.Maui.Controls
 
 			var index = _children.Count;
 			_children.Add(child);
+			TrackChildZIndex(child);
 
 			if (child is Element element)
 			{
@@ -201,11 +207,13 @@ namespace Microsoft.Maui.Controls
 			{
 				var child = _children[i];
 				_children.RemoveAt(i);
+				UntrackChildZIndex(child);
 				if (child is Element element)
 				{
 					RemoveLogicalChild(element);
 				}
 			}
+			_childrenWithZIndexCount = 0;
 			OnClear();
 		}
 
@@ -252,6 +260,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			_children.Insert(index, child);
+			TrackChildZIndex(child);
 
 			if (child is Element element)
 			{
@@ -299,6 +308,7 @@ namespace Microsoft.Maui.Controls
 			var child = _children[index];
 
 			_children.RemoveAt(index);
+			UntrackChildZIndex(child);
 
 			if (child is Element element)
 			{
@@ -355,6 +365,45 @@ namespace Microsoft.Maui.Controls
 		protected virtual void OnUpdate(int index, IView view, IView oldView)
 		{
 			NotifyHandler(nameof(ILayoutHandler.Update), index, view);
+		}
+
+		bool IZIndexTrackingLayout.AllChildrenHaveDefaultZIndex => _childrenWithZIndexCount == 0;
+
+		// Only VisualElement children report ZIndex changes (see OnChildZIndexChanged), so any other
+		// child is conservatively treated as having a z-index.
+		static bool MayHaveZIndex(IView child) => child is not VisualElement || child.ZIndex != 0;
+
+		void TrackChildZIndex(IView child)
+		{
+			if (MayHaveZIndex(child))
+			{
+				_childrenWithZIndexCount++;
+			}
+		}
+
+		void UntrackChildZIndex(IView child)
+		{
+			if (MayHaveZIndex(child) && _childrenWithZIndexCount > 0)
+			{
+				_childrenWithZIndexCount--;
+			}
+		}
+
+		internal void OnChildZIndexChanged(VisualElement child, int oldValue, int newValue)
+		{
+			if ((oldValue == 0) == (newValue == 0) || !_children.Contains(child))
+			{
+				return;
+			}
+
+			if (newValue != 0)
+			{
+				_childrenWithZIndexCount++;
+			}
+			else if (_childrenWithZIndexCount > 0)
+			{
+				_childrenWithZIndexCount--;
+			}
 		}
 
 		void NotifyHandler(string action, int index, IView view)
