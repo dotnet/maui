@@ -13,6 +13,9 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler(typeof(Handlers.Compatibility.ViewCellRenderer))]
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
+#if WINDOWS
+	[Microsoft.UI.Xaml.Data.Bindable]
+#endif
 	public class ViewCell : Cell
 	{
 		View _view;

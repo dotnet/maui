@@ -8,6 +8,9 @@ namespace Microsoft.Maui.Controls
 #if WINDOWS || ANDROID || IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Compatibility.ImageCellRenderer))]
 #endif
+#if WINDOWS
+	[Microsoft.UI.Xaml.Data.Bindable]
+#endif
 	public class ImageCell : TextCell
 	{
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>

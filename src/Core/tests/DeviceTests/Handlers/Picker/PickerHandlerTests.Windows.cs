@@ -1,7 +1,12 @@
 ﻿using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
@@ -9,6 +14,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
+		[Fact]
+		public async Task HeaderTracksCustomPickerWithoutWinRTBindingMetadata()
+		{
+			var picker = new NotifyingPickerStub
+			{
+				Title = "Initial title",
+				TitleColor = Colors.Red,
+				CharacterSpacing = 2
+			};
+
+			await AttachAndRun(picker, async handler =>
+			{
+				TextBlock FindHeader() => handler.PlatformView.GetDescendants<TextBlock>()
+					.FirstOrDefault(header => ReferenceEquals(MauiComboBoxHeader.GetPicker(header), picker));
+
+				await AssertEventually(() => FindHeader() is { IsLoaded: true }, message: "Picker header should be loaded.");
+				var header = FindHeader();
+				Assert.Equal(picker.Title, header.Text);
+				Assert.Equal(picker.CharacterSpacing.ToEm(), header.CharacterSpacing);
+				Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
+
+				picker.Title = "Updated title";
+				picker.TitleColor = Colors.Blue;
+				picker.CharacterSpacing = 4;
+				picker.NotifyPropertyChanged(string.Empty);
+
+				Assert.Equal(picker.Title, header.Text);
+				Assert.Equal(picker.CharacterSpacing.ToEm(), header.CharacterSpacing);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
+
+				var replacement = new NotifyingPickerStub { Title = "Replacement", TitleColor = Colors.Green };
+				MauiComboBoxHeader.SetPicker(header, replacement);
+				picker.Title = "Old source";
+				picker.NotifyPropertyChanged(nameof(IPicker.Title));
+				Assert.Equal(replacement.Title, header.Text);
+
+				replacement.Title = "Replacement updated";
+				replacement.NotifyPropertyChanged(nameof(IPicker.Title));
+				Assert.Equal(replacement.Title, header.Text);
+			});
+		}
+
 		[Fact]
 		public async Task MenuPresentationUsesComboBoxAndKeepsSelectionWhenModeChanges()
 		{
@@ -116,6 +163,14 @@ namespace Microsoft.Maui.DeviceTests
 			var comboBox = GetNativePicker(pickerHandler);
 
 			return comboBox.Items[comboBox.SelectedIndex].ToString();
+		}
+
+		sealed partial class NotifyingPickerStub : PickerStub, INotifyPropertyChanged
+		{
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void NotifyPropertyChanged(string propertyName) =>
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 		}
 	}
 }

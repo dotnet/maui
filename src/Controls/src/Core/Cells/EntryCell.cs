@@ -12,6 +12,9 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler(typeof(Handlers.Compatibility.EntryCellRenderer))]
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
+#if WINDOWS
+	[Microsoft.UI.Xaml.Data.Bindable]
+#endif
 	public class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>

@@ -92,6 +92,16 @@ the same command releases them.
 
 ## Windows-specific notes
 
+- WinUI style `{Binding}` paths must have `x:DataType` for their actual source and
+  trim-safe accessors, for example `WinRT.GeneratedBindableCustomProperty` on the
+  model. Annotate nested data-context changes and explicit binding sources
+  separately. A clean non-Windows build cannot validate these paths: check
+  WMC1510 diagnostics in both Debug and Release Windows builds. Suppress only
+  individually verified paths, such as registered native dependency properties,
+  with an explanation next to the binding.
+  Prefer WinUI's `Bindable` metadata on extensible public classes: a generated
+  custom-property implementation is inherited and replaces reflection even in
+  JIT builds, so it can hide properties added by application subclasses.
 - Enable long paths (`git config --global core.longpaths true` and the
   `LongPathsEnabled` registry setting). Worktree paths plus generated
   intermediate paths can exceed `MAX_PATH` and fail with misleading

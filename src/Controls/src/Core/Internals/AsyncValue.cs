@@ -34,7 +34,10 @@ using System.Threading.Tasks;
 namespace Microsoft.Maui.Controls.Internals
 {
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	public sealed class AsyncValue<T> : INotifyPropertyChanged
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty]
+#endif
+	public sealed partial class AsyncValue<T> : INotifyPropertyChanged
 	{
 		readonly T _defaultValue;
 		readonly Task<T> _valueTask;

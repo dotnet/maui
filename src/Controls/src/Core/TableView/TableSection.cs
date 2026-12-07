@@ -168,7 +168,10 @@ namespace Microsoft.Maui.Controls
 	/// A logical grouping of cells in a <see cref="TableView"/>.
 	/// </summary>
 #pragma warning disable CS0618 // Type or member is obsolete
-	public sealed class TableSection : TableSectionBase<Cell>
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty]
+#endif
+	public sealed partial class TableSection : TableSectionBase<Cell>
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 		/// <summary>

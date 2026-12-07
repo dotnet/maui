@@ -8,6 +8,7 @@
     xmlns:contract7NotPresent="http://schemas.microsoft.com/winfx/2006/xaml/presentation?IsApiContractNotPresent(Windows.Foundation.UniversalApiContract,7)"
     xmlns:primitiveContract7Present="using:Microsoft.UI.Xaml.Controls.Primitives?IsApiContractPresent(Windows.Foundation.UniversalApiContract,7)"
     xmlns:maui="using:Microsoft.Maui.Controls.Platform"
+    xmlns:controls="using:Microsoft.Maui.Controls"
 	xmlns:platform="using:Microsoft.Maui.Controls.Platform.Compatibility">
 
 
@@ -29,8 +30,10 @@
         <TextBlock Text="{Binding}" Style="{ThemeResource BaseTextBlockStyle}" />
     </DataTemplate>
 
+    <!-- Cell is a registered CellControl dependency property; RenderHeight has generated
+         XAML metadata on the Bindable cell types used by these templates. -->
     <DataTemplate x:Key="CellTemplate">
-        <platform:CellControl HorizontalContentAlignment="Stretch" Height="{Binding Cell.RenderHeight,RelativeSource={RelativeSource Mode=Self},Converter={StaticResource HeightConverter}}" />
+        <platform:CellControl HorizontalContentAlignment="Stretch" Height="{Binding Cell.RenderHeight,RelativeSource={RelativeSource Mode=Self},Converter={StaticResource HeightConverter},x:SuppressXamlTrimWarnings=True}" />
     </DataTemplate>
     
     <GroupStyle x:Key="ListViewGroup" HidesIfEmpty="False">
@@ -53,12 +56,13 @@
     </GroupStyle>
 
     <DataTemplate x:Key="ViewCell">
-        <ContentControl DataContext="{Binding Cell}">
-            <ContentPresenter Height="{Binding RenderHeight, Converter={StaticResource HeightConverter}}" Content="{Binding View, Converter={StaticResource ViewToRenderer}}" />
+        <!-- Cell is a registered CellControl dependency property, resolved without CLR reflection. -->
+        <ContentControl DataContext="{Binding Cell, x:SuppressXamlTrimWarnings=True}">
+            <ContentPresenter x:DataType="controls:ViewCell" Height="{Binding RenderHeight, Converter={StaticResource HeightConverter}}" Content="{Binding View, Converter={StaticResource ViewToRenderer}}" />
         </ContentControl>
     </DataTemplate>
     
-    <DataTemplate x:Key="TextCell">
+    <DataTemplate x:Key="TextCell" x:DataType="controls:TextCell">
         <StackPanel AutomationProperties.AutomationId="{Binding AutomationId}">
             <TextBlock
 				Text="{Binding Text}"
@@ -75,7 +79,7 @@
         </StackPanel>
     </DataTemplate>
 
-    <DataTemplate x:Key="ListViewHeaderTextCell">
+    <DataTemplate x:Key="ListViewHeaderTextCell" x:DataType="controls:TextCell">
         <StackPanel>
             <TextBlock
 				Text="{Binding Text}"
@@ -92,7 +96,7 @@
         </StackPanel>
     </DataTemplate>
 
-    <DataTemplate x:Key="ImageCell">
+    <DataTemplate x:Key="ImageCell" x:DataType="controls:ImageCell">
         <Grid AutomationProperties.AutomationId="{Binding AutomationId}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -104,9 +108,11 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
+            <!-- ImageConverter returns AsyncValue<ImageSource>, whose Value accessor is source-generated.
+                 WinUI's x:DataType directive cannot name a constructed generic type. -->
             <Image Grid.Column="0" Grid.RowSpan="2"
 				DataContext="{Binding ImageSource, Converter={StaticResource ImageConverter}}"
-				Source="{Binding Value}"
+				Source="{Binding Value, x:SuppressXamlTrimWarnings=True}"
 				VerticalAlignment="Center" />
 
             <TextBlock Grid.Column="1" Grid.Row="0"
@@ -124,7 +130,7 @@
         </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="SwitchCell">
+    <DataTemplate x:Key="SwitchCell" x:DataType="controls:SwitchCell">
         <Grid HorizontalAlignment="Stretch" x:Name="ParentGrid"  AutomationProperties.AutomationId="{Binding AutomationId}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -133,14 +139,15 @@
 
             <TextBlock Grid.Column="0" Text="{Binding Text}" VerticalAlignment="Center" Style="{ThemeResource BaseTextBlockStyle}" />
 
-            <ToggleSwitch Grid.Column="1" IsOn="{Binding On, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" FlowDirection="{Binding FlowDirection, ElementName=ParentGrid }" IsEnabled="{Binding IsEnabled}" />
+            <!-- FlowDirection is the named Grid's native dependency property; no CLR reflection is used. -->
+            <ToggleSwitch Grid.Column="1" IsOn="{Binding On, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" FlowDirection="{Binding FlowDirection, ElementName=ParentGrid, x:SuppressXamlTrimWarnings=True}" IsEnabled="{Binding IsEnabled}" />
         </Grid>
     </DataTemplate>
 
-    <DataTemplate x:Key="EntryCell">
+    <DataTemplate x:Key="EntryCell" x:DataType="controls:EntryCell">
         <platform:EntryCellTextBox  AutomationProperties.AutomationId="{Binding AutomationId}" IsEnabled="{Binding IsEnabled}" Header="{Binding}" Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextAlignment="{Binding HorizontalTextAlignment,Converter={StaticResource HorizontalTextAlignmentConverter}}" PlaceholderText="{Binding Placeholder}"  InputScope="{Binding Keyboard,Converter={StaticResource KeyboardConverter}}" HorizontalAlignment="Stretch">
             <platform:EntryCellTextBox.HeaderTemplate>
-                <DataTemplate>
+                <DataTemplate x:DataType="controls:EntryCell">
                     <TextBlock Text="{Binding Label}" IsHitTestVisible="False" Style="{ThemeResource BaseTextBlockStyle}" Foreground="{Binding LabelColor, Converter={StaticResource ColorConverter}, ConverterParameter=DefaultTextForegroundThemeBrush}" />
                 </DataTemplate>
             </platform:EntryCellTextBox.HeaderTemplate>
