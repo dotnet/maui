@@ -573,10 +573,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool HasPotentialSizingBindings(Element element)
 		{
+			// IsEnabled can affect sizing indirectly through visual-state setters.
+			if (element is Grid grid && grid.GetIsBound(VisualElement.IsEnabledProperty) && grid.HasVisualStateGroups())
+				return true;
+
 			// These appearance, input, and metadata bindings don't affect the measure of a plain, childless Grid.
 			bool hasBindings = element is Grid { Count: 0 } && element.GetType() == typeof(Grid)
 				? element.HasBindingsOtherThan(static (property, binding) => property == VisualElement.OpacityProperty ||
 					property == VisualElement.InputTransparentProperty ||
+					property == VisualElement.IsEnabledProperty ||
 					property == VisualElement.BackgroundColorProperty ||
 					property == Element.AutomationIdProperty ||
 					// A direct source supplies the height before the template gets its binding context.
