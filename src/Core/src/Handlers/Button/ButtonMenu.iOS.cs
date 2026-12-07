@@ -85,7 +85,8 @@ namespace Microsoft.Maui.Handlers
 			var elements = new List<UIMenuElement>();
 			var section = new List<UIMenuElement>();
 			bool hasSeparator = false;
-			foreach (var item in items)
+			// Attaching item handlers can synchronously mutate the virtual menu.
+			foreach (var item in new List<IMenuElement>(items))
 			{
 				if (item is IMenuFlyoutSeparator)
 				{

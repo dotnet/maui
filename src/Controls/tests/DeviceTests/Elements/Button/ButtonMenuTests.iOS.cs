@@ -13,6 +13,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ButtonMenuTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AppleMenuSnapshotSurvivesRemovalDuringHandlerAttachment(bool nested) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var removed = new MenuFlyoutItem { Text = "Remove" };
+				var kept = new MenuFlyoutItem { Text = "Keep" };
+				var menu = new MenuFlyout();
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				System.Collections.Generic.IList<IMenuElement> items = nested ? submenu : menu;
+				items.Add(removed);
+				items.Add(kept);
+				if (nested)
+					menu.Add(submenu);
+				FlyoutBase.SetMenu(new Button(), menu);
+				removed.HandlerChanged += (_, _) =>
+				{
+					if (removed.Handler is not null)
+						Assert.True(items.Remove(removed));
+				};
+
+				IMenuElement? selected = null;
+				var first = GetSnapshotActions();
+				Assert.Equal(new[] { "Remove", "Keep" }, first.Select(action => action.Title));
+				using var sender = new UIButton();
+				sender.SendAction(first[0]);
+				Assert.Null(selected);
+				sender.SendAction(first[1]);
+				Assert.Same(kept, selected);
+				Assert.Equal("Keep", Assert.Single(GetSnapshotActions()).Title);
+				GC.KeepAlive(menu);
+
+				UIAction[] GetSnapshotActions()
+				{
+					var section = Assert.IsType<UIMenu>(Assert.Single(
+						ButtonMenu.CreateElements(menu, MauiContext, true, item => selected = item)));
+					return (nested ? Assert.IsType<UIMenu>(Assert.Single(section.Children)).Children : section.Children)
+						.Cast<UIAction>().ToArray();
+				}
+			});
+
 		[Fact]
 		public Task AppleMenuSnapshotOmitsUnsupportedIcons() =>
 			InvokeOnMainThreadAsync(() =>
