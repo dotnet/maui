@@ -141,14 +141,15 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		""";
 
 	static (ContentPage Page, string Output, object Model) Compile(string expression, bool raw = false,
-		string modelCode = ModelCode, string? attribute = null, string? sibling = null, bool nameRoot = false, bool typed = true)
+		string modelCode = ModelCode, string? attribute = null, string? sibling = null, bool nameRoot = false, bool typed = true,
+		string? xaml = null)
 	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation($"ExplicitAsyncXaml_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(modelCode, cancellationToken: TestContext.Current.CancellationToken));
 		if (attribute is not null)
 			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(attribute, cancellationToken: TestContext.Current.CancellationToken));
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation,
-			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), PageXaml(expression, raw, nameRoot, typed)),
+			new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml ?? PageXaml(expression, raw, nameRoot, typed)),
 			assertNoCompilationErrors: sibling is null);
 		Assert.Empty(result.Diagnostics);
 		var output = result.Results.Single().GeneratedSources.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
@@ -174,6 +175,25 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		var (page, output, _) = Compile($"{{Binding Path={path}}}", modelCode: model, typed: false);
 		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
+	public void LocalCommandWithAsyncCallbackDoesNotRequireDataType()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.TestPage">
+				<Button Command="{= new Microsoft.Maui.Controls.Command(async () => await this.SaveAsync())}" />
+			</ContentPage>
+			""";
+		var code = ModelCode.Replace("Task<string>? Cached => null;", """
+			public bool Saved { get; private set; }
+			Task SaveAsync() { Saved = true; return Task.CompletedTask; }
+			""", StringComparison.Ordinal);
+		var (page, output, _) = Compile("", modelCode: code, xaml: xaml);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.IsType<Command>(Assert.IsType<Button>(page.Content).Command).Execute(null);
+		Assert.Equal(true, page.GetType().GetProperty("Saved")!.GetValue(page));
 	}
 
 	[Theory]
