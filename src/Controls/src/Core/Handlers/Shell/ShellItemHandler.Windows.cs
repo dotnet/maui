@@ -903,9 +903,11 @@ namespace Microsoft.Maui.Controls.Handlers
 				if (item.ShowTabs && mode != TabBarDisplayMode.Default)
 					_paneBeforeOptIn ??= (mauiNavView.IsPaneToggleButtonVisible, mauiNavView.IsPaneOpen);
 
+				bool wasAdaptive = _paneBeforeOptIn is not null;
 				var previousMode = mauiNavView.PaneDisplayMode;
-				mauiNavView.UpdateTabBarDisplayMode(item.ShowTabs ? mode : TabBarDisplayMode.Default,
-					item.ShowTabs || _currentSearchHandler is not null);
+				mauiNavView.UpdateTabBarDisplayMode(displayedMode, visible, clearSidebarAppearance: wasAdaptive);
+				var displayedMode = item.ShowTabs ? mode : TabBarDisplayMode.Default;
+				bool visible = item.ShowTabs || _currentSearchHandler is not null;
 				if (item.ShowTabs && mode == TabBarDisplayMode.Default && _paneBeforeOptIn is { } pane)
 				{
 					_paneBeforeOptIn = null;
@@ -913,7 +915,8 @@ namespace Microsoft.Maui.Controls.Handlers
 					mauiNavView.IsPaneOpen = pane.IsOpen;
 				}
 
-				if (previousMode != mauiNavView.PaneDisplayMode && _shellAppearanceElement is not null)
+				if ((wasAdaptive || _paneBeforeOptIn is not null) && previousMode != mauiNavView.PaneDisplayMode &&
+					_shellAppearanceElement is not null)
 					UpdateAppearance(_shellAppearanceElement);
 			}
 		}

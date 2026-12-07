@@ -13,11 +13,11 @@ namespace Microsoft.Maui.Controls.Platform
 				: NavigationViewPaneDisplayMode.Top;
 
 		internal static void UpdateTabBarDisplayMode(this MauiNavigationView navigationView,
-			TabBarDisplayMode mode, bool visible = true)
+			TabBarDisplayMode mode, bool visible = true, bool clearSidebarAppearance = true)
 		{
 			var displayMode = GetTabPaneDisplayMode(mode, navigationView.ActualWidth, visible);
 
-			if (navigationView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
+			if (clearSidebarAppearance && navigationView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
 				displayMode != NavigationViewPaneDisplayMode.Left)
 				navigationView.UpdateTabSidebarAppearance(null, null, null, null);
 

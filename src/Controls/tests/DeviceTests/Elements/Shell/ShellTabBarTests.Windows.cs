@@ -115,6 +115,23 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(nav.IsPaneOpen);
 				return Task.CompletedTask;
 			});
+		[Fact]
+		public async Task DefaultTabBarVisibilityRetainsNativeBackground()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarBackgroundColor(shell, Colors.Blue), async shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				nav.UpdateTopNavAreaBackground(new SolidPaint(Colors.Purple));
+				var background = nav.TopNavArea.Background;
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+
+				Assert.Same(background, nav.TopNavArea.Background);
+			});
+		}
+
 		}
 
 		[Fact]
