@@ -224,6 +224,6 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		void OnPlatformViewSizeChanged(object sender, SizeChangedEventArgs e) =>
-			MauiTextBox.InvalidateAttachedProperties(PlatformView);
+			InvalidateTextInputAttachedProperties(sender);
 	}
 }

@@ -3,6 +3,7 @@ using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
@@ -16,6 +17,17 @@ public partial class ViewHandler
 
 	private protected bool ShouldPreserveTextInputSelectionLength(ITextInput input) =>
 		ReferenceEquals(_preservingSelectionLengthFor, input) || HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.SelectionLength));
+
+	private protected void InvalidateTextInputAttachedProperties(object sender)
+	{
+		if (sender is not TextBox textBox || !ReferenceEquals(PlatformViewWithoutUpdateBarrier, textBox) ||
+			VirtualView is not ITextInput input)
+			return;
+
+		FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+		if (ReferenceEquals(PlatformViewWithoutUpdateBarrier, textBox) && ReferenceEquals(VirtualView, input))
+			MauiTextBox.InvalidateAttachedProperties(textBox);
+	}
 
 	private protected static void UpdateTextInputSelectionLength(IElementHandler handler, ITextInput input)
 	{

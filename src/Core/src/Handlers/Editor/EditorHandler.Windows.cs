@@ -130,7 +130,7 @@ namespace Microsoft.Maui.Handlers
 			VirtualView?.Completed();
 
 		void OnPlatformViewSizeChanged(object sender, SizeChangedEventArgs e) =>
-			MauiTextBox.InvalidateAttachedProperties(PlatformView);
+			InvalidateTextInputAttachedProperties(sender);
 
 		private void OnSelectionChanged(object sender, RoutedEventArgs e)
 		{

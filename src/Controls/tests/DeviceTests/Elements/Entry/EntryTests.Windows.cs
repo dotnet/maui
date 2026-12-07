@@ -20,6 +20,63 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class EntryTests
 	{
 		[Fact]
+		public Task SizeChangedStopsWhenPendingMappingDisconnectsEntry() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+				mapper.AppendToMapping(nameof(Entry.Opacity), static (handler, view) =>
+				{
+					if (view.Opacity == 0.5)
+						handler.DisconnectHandler();
+				});
+				var entry = new BatchingEntry { VerticalTextAlignment = TextAlignment.Start };
+				var handler = new EntryHandler(mapper);
+				InitializeViewHandler(entry, handler);
+				var textBox = GetPlatformControl(handler);
+				textBox.Width = 120;
+				await textBox.AttachAndRun(async () =>
+				{
+					var content = Assert.IsAssignableFrom<ScrollViewer>(textBox.GetDescendantByName<ScrollViewer>("ContentElement"));
+					content.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom;
+					await ResizeAsync(80);
+					Assert.Equal(Microsoft.UI.Xaml.VerticalAlignment.Top, content.VerticalAlignment);
+
+					entry.BatchBegin();
+					try
+					{
+						entry.Opacity = 0.5;
+						Assert.Same(handler, entry.Handler);
+						await ResizeAsync(81);
+						Assert.Null(entry.Handler);
+					}
+					finally
+					{
+						entry.BatchCommit();
+					}
+				}, MauiContext);
+
+				async Task ResizeAsync(double width)
+				{
+					var resized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					void OnSizeChanged(object sender, Microsoft.UI.Xaml.SizeChangedEventArgs args)
+					{
+						if (args.NewSize.Width == width)
+							resized.TrySetResult();
+					}
+					textBox.SizeChanged += OnSizeChanged;
+					try
+					{
+						textBox.Width = width;
+						await resized.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					}
+					finally
+					{
+						textBox.SizeChanged -= OnSizeChanged;
+					}
+				}
+			});
+
+		[Fact]
 		public Task EnterKeyUpStopsWhenPendingMappingDisconnectsNextEntry() =>
 			InvokeOnMainThreadAsync(() =>
 			{

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
 using WFlowDirection = Microsoft.UI.Xaml.FlowDirection;
@@ -14,6 +15,63 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorTests
 	{
+		[Fact]
+		public Task SizeChangedStopsWhenPendingMappingDisconnectsEditor() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var mapper = new PropertyMapper<IEditor, IEditorHandler>(EditorHandler.Mapper);
+				mapper.AppendToMapping(nameof(Editor.Opacity), static (handler, view) =>
+				{
+					if (view.Opacity == 0.5)
+						handler.DisconnectHandler();
+				});
+				var editor = new BatchingEditor { VerticalTextAlignment = TextAlignment.Start };
+				var handler = new EditorHandler(mapper);
+				InitializeViewHandler(editor, handler);
+				var textBox = GetPlatformControl(handler);
+				textBox.Width = 120;
+				await textBox.AttachAndRun(async () =>
+				{
+					var content = Assert.IsAssignableFrom<ScrollViewer>(textBox.GetDescendantByName<ScrollViewer>("ContentElement"));
+					content.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom;
+					await ResizeAsync(80);
+					Assert.Equal(Microsoft.UI.Xaml.VerticalAlignment.Top, content.VerticalAlignment);
+
+					editor.BatchBegin();
+					try
+					{
+						editor.Opacity = 0.5;
+						Assert.Same(handler, editor.Handler);
+						await ResizeAsync(81);
+						Assert.Null(editor.Handler);
+					}
+					finally
+					{
+						editor.BatchCommit();
+					}
+				}, MauiContext);
+
+				async Task ResizeAsync(double width)
+				{
+					var resized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					void OnSizeChanged(object sender, Microsoft.UI.Xaml.SizeChangedEventArgs args)
+					{
+						if (args.NewSize.Width == width)
+							resized.TrySetResult();
+					}
+					textBox.SizeChanged += OnSizeChanged;
+					try
+					{
+						textBox.Width = width;
+						await resized.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					}
+					finally
+					{
+						textBox.SizeChanged -= OnSizeChanged;
+					}
+				}
+			});
+
 		[Fact]
 		public Task NativeTextChangeWinsOverPendingEditorText() =>
 			InvokeOnMainThreadAsync(async () =>
