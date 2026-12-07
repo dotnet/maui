@@ -57,4 +57,28 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    WORKAROUND: self-contained AnyCPU apps without a RID must use the SDK-selected apphost
+    architecture. Remove this override when Windows App SDK fixes:
+    https://github.com/microsoft/WindowsAppSDK/issues/7026
+  -->
+  <Target Name="GetWindowsAppSDKNativePlatform">
+    <PropertyGroup>
+      <NativePlatform>Invalid</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'x86' or '$(Platform)' == 'Win32'">x86</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'x64'">x64</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'arm64'">arm64</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'arm64ec'">arm64ec</NativePlatform>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Platform)' == 'AnyCPU' or '$(Platform)' == 'Any CPU'">
+      <_MauiSelfContainedRid>$(RuntimeIdentifier)</_MauiSelfContainedRid>
+      <_MauiSelfContainedRid Condition="'$(_MauiSelfContainedRid)' == '' and '$(UseAppHost)' == 'true'">$(DefaultAppHostRuntimeIdentifier)</_MauiSelfContainedRid>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win10-x64' or '$(_MauiSelfContainedRid)' == 'win-x64'">x64</NativePlatform>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win10-x86' or '$(_MauiSelfContainedRid)' == 'win-x86'">x86</NativePlatform>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win10-arm64' or '$(_MauiSelfContainedRid)' == 'win-arm64'">arm64</NativePlatform>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win-arm'">arm</NativePlatform>
+    </PropertyGroup>
+    <Error Condition="'$(NativePlatform)' == 'Invalid'" Text="WindowsAppSDKSelfContained requires a supported Windows architecture." />
+  </Target>
+
 </Project>

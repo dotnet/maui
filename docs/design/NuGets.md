@@ -82,7 +82,7 @@ There are 2 key files that must be present in a workload:
  - `Sdk.targets`  
    This file imports `BundledVersions.targets`.
 
-The current SDK pack no longer changes how apps build. The NuGet packages own all build behavior, project capabilities and platform defaults, so a project with a plain `<PackageReference>` builds the same with or without the workload:
+The current MAUI SDK pack no longer provides MAUI build behavior. The NuGet packages own the MAUI build targets, project capabilities and platform defaults. Platform SDKs can still require their own workloads, and projects without the MAUI workload must specify package versions rather than relying on `$(MauiVersion)`:
  - `BundledVersions.targets`  
    This file sets `$(MauiWorkloadVersion)`, `$(MauiWorkloadTargetFramework)` and a default `$(MauiVersion)` (kept for compatibility with projects that use `Version="$(MauiVersion)"`), and adds the `Microsoft.Maui.Workload.Version.*` project capability for telemetry. It does not add implicit package references.
 
