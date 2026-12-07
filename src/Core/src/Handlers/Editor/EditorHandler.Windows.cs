@@ -117,9 +117,13 @@ namespace Microsoft.Maui.Handlers
 		void OnTextChanged(object sender, TextChangedEventArgs args)
 		{
 			IElementHandler handler = this;
-			if (!_suppressTextFeedback && sender is TextBox platformView && handler.VirtualView is IEditor editor &&
-				ReferenceEquals(handler.PlatformView, platformView) && ReferenceEquals(handler.VirtualView, editor))
-				editor.UpdateText(platformView.Text);
+			if (_suppressTextFeedback || sender is not TextBox platformView || handler.VirtualView is not IEditor editor ||
+				!ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView))
+				return;
+
+			var text = platformView.Text;
+			if (ReferenceEquals(handler.PlatformView, platformView) && ReferenceEquals(handler.VirtualView, editor))
+				editor.UpdateText(text);
 		}
 
 		void OnLostFocus(object? sender, RoutedEventArgs e) =>

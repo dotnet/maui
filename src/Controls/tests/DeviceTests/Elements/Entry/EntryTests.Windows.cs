@@ -1,4 +1,5 @@
 ﻿#nullable enable
+using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -17,6 +18,32 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryTests
 	{
+		[Fact]
+		public Task NativeTextChangeWinsOverPendingEntryText() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var entry = new BatchingEntry { Text = "original" };
+				var nativeEntry = GetPlatformControl(CreateHandler<EntryHandler>(entry));
+				var textChanged = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+				nativeEntry.TextChanged += (_, _) => textChanged.TrySetResult(entry.Text);
+
+				entry.BatchBegin();
+				try
+				{
+					entry.Text = "app";
+					Assert.Equal("original", nativeEntry.Text);
+					nativeEntry.Text = "native";
+					Assert.Equal("native", await textChanged.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+				}
+				finally
+				{
+					entry.BatchCommit();
+				}
+
+				Assert.Equal("native", entry.Text);
+				Assert.Equal("native", nativeEntry.Text);
+			});
+
 		static TextBox GetPlatformControl(EntryHandler handler) =>
 			handler.PlatformView;
 

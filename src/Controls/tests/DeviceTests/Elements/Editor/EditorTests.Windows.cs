@@ -15,6 +15,32 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class EditorTests
 	{
 		[Fact]
+		public Task NativeTextChangeWinsOverPendingEditorText() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var editor = new BatchingEditor { Text = "original" };
+				var nativeEditor = GetPlatformControl(CreateHandler<EditorHandler>(editor));
+				var textChanged = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+				nativeEditor.TextChanged += (_, _) => textChanged.TrySetResult(editor.Text);
+
+				editor.BatchBegin();
+				try
+				{
+					editor.Text = "app";
+					Assert.Equal("original", nativeEditor.Text);
+					nativeEditor.Text = "native";
+					Assert.Equal("native", await textChanged.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+				}
+				finally
+				{
+					editor.BatchCommit();
+				}
+
+				Assert.Equal("native", editor.Text);
+				Assert.Equal("native", nativeEditor.Text);
+			});
+
+		[Fact]
 		public Task TextCallbackStopsWhenPendingMappingDisconnectsEditor() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
