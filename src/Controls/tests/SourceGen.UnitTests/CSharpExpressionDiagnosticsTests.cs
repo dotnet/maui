@@ -3540,6 +3540,9 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{Name is null or HasData}\" />", " is null || ")]
 	[InlineData("<Label IsVisible=\"{Name is not null and HasData}\" />", " is not null && ")]
 	[InlineData("<Label IsVisible=\"{IsReady is true or false}\" />", " is true || false")]
+	[InlineData("<Label IsVisible=\"{IsReady AND (Count is GT 0 and LT 10)}\" />", "&& (__source.Count is > 0 and < 10)")]
+	[InlineData("<Label IsVisible=\"{IsReady or (Count is GT 0 and LT 10)}\" />", "|| (__source.Count is > 0 and < 10)")]
+	[InlineData("<Label IsVisible=\"{local:PatternHelper.Count is GT 0 and LT 10}\" />", "global::TestApp.PatternHelper.Count is > 0 and < 10")]
 	[InlineData("<Label IsVisible=\"{Count is 1 or 2 &lt; Count}\" />", " is 1 || 2 < ")]
 	[InlineData("<Label IsVisible=\"{Name is null or (HasData)}\" />", " is null || (")]
 	[InlineData("<Label IsVisible=\"{= Count switch { &gt; 0 and &lt; 10 => true, _ => false }}\" />", " switch { > 0 and < 10 =>")]
@@ -3566,6 +3569,11 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace TestApp;
+
+public static class PatternHelper
+{
+	public static int Count => 5;
+}
 
 public class PatternCombinatorViewModel : INotifyPropertyChanged
 {

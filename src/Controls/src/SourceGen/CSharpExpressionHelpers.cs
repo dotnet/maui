@@ -433,7 +433,7 @@ static class CSharpExpressionHelpers
 			(!result.Contains("is") && !result.Contains("switch")))
 			return ReplaceWordOperator(ReplaceWordOperator(result, " AND ", " && "), " OR ", " || ");
 
-		// Parse a shadow of the expression with the other aliases normalized.
+		// Parse a shadow of the expression so aliases and xmlns prefixes don't obscure a pattern.
 		// Padding keeps Roslyn's token positions aligned with the original expression.
 		var aliases = new SortedDictionary<int, (string Keyword, string Operator)>();
 		CollectAliases("and", "&&");
@@ -452,7 +452,17 @@ static class CSharpExpressionHelpers
 
 			var legacyCode = shadow.ToString();
 			shadow.Remove(position, alias.Keyword.Length).Insert(position, alias.Keyword);
-			var token = SyntaxFactory.ParseExpression(shadow.ToString()).FindToken(position);
+			var codeWithPattern = shadow.ToString();
+			var token = SyntaxFactory.ParseExpression(codeWithPattern).FindToken(position);
+			if (token.Parent is not BinaryPatternSyntax)
+			{
+				var withPrefixes = NormalizePatternXmlnsPrefixes(codeWithPattern);
+				if (withPrefixes != codeWithPattern)
+				{
+					legacyCode = NormalizePatternXmlnsPrefixes(legacyCode);
+					token = SyntaxFactory.ParseExpression(withPrefixes).FindToken(position);
+				}
+			}
 
 			// Keep the legacy logical operator whenever its right operand could be Boolean.
 			// In particular, an identifier or even 'false' may be valid in both interpretations.
@@ -482,6 +492,9 @@ static class CSharpExpressionHelpers
 			});
 		}
 	}
+
+	static string NormalizePatternXmlnsPrefixes(string code)
+		=> ReplaceOutsideLiteralSegments(code, XmlnsPrefixPattern, match => match.Value.Replace(':', '.'));
 
 	static bool IsUnambiguousPatternCombinator(PatternSyntax right, string legacyCode, int position)
 	{
