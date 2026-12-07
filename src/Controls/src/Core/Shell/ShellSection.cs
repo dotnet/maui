@@ -575,6 +575,7 @@ namespace Microsoft.Maui.Controls
 						break;
 
 					// Mirror page retention without touching the inactive native stack.
+					snapshot ??= sourceStack.ToArray();
 					stack = new List<Page>(_navStack);
 					for (int j = i; j < routes.Count; j++)
 						RemoveExcessPathsBeforeRoute(stack, routes[j], j);
@@ -589,7 +590,6 @@ namespace Microsoft.Maui.Controls
 					if (isLast || !ContainsRetainedRoute(i + 1, navIndex))
 						break;
 
-					snapshot ??= sourceStack.ToArray();
 					page = prepared != null && prepared[i].Created
 						? prepared[i].Page
 						: GetOrCreateFromRoute(routes[i], resolved?.Count > i ? resolved[i] : null, queryData, services, false, false);
@@ -601,12 +601,13 @@ namespace Microsoft.Maui.Controls
 					continue;
 				}
 
-				if (resolved?.Count > i && Routing.IsTemplateRoute(routes[i]))
-					Routing.SetResolvedRoute(page, resolved[i]);
+				// A match in the copied stack is not ready for callbacks until its real prefix is in place.
+				if (!ReferenceEquals(stack, sourceStack))
+					continue;
+
 				if (!isLast && navIndex + 1 < stack.Count)
 					snapshot ??= sourceStack.ToArray();
-				ShellNavigationManager.ApplyQueryAttributes(page, queryData, isLast, false);
-				(prepared ??= new (Page, bool)[routes.Count])[i] = (page, false);
+				ApplyRetainedQuery(page, i);
 				if (snapshot != null && SourceStackChanged())
 					break;
 			}
@@ -640,9 +641,31 @@ namespace Microsoft.Maui.Controls
 						if (!stack.Contains(snapshot[i]))
 							OnRemovePage(snapshot[i]);
 					}
+
+					for (int i = 0; i < routes.Count; i++)
+					{
+						if (!ReferenceEquals(sourceStack, _navStack) ||
+							!sourceStack.SequenceEqual(stack, ReferenceEqualityComparer.Instance) ||
+							Navigation.ModalStack.Count != 0)
+							break;
+
+						var page = stack[i + 1];
+						if (prepared != null && ReferenceEquals(prepared[i].Page, page))
+							continue;
+
+						ApplyRetainedQuery(page, i);
+					}
 				}
 			}
 			return prepared;
+
+			void ApplyRetainedQuery(Page page, int index)
+			{
+				if (resolved?.Count > index && Routing.IsTemplateRoute(routes[index]))
+					Routing.SetResolvedRoute(page, resolved[index]);
+				ShellNavigationManager.ApplyQueryAttributes(page, queryData, index == routes.Count - 1, false);
+				(prepared ??= new (Page, bool)[routes.Count])[index] = (page, false);
+			}
 
 			bool SourceStackChanged() =>
 				!ReferenceEquals(sourceStack, _navStack) ||
