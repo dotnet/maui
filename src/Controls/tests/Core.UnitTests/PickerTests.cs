@@ -2032,6 +2032,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, (object)"B"), ("Title", 1, (object)"B") }, notifications);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BoundItemsPreserveTwoWayItemSelectionOrder(bool replaceItems)
+		{
+			var items = new[] { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			var previous = new PickerSelectionContext(items, selectedIndex: 0) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal(0, picker.SelectedIndex);
+			var previousWrites = previous.ChangedItemWrites;
+			var notifications = new List<(string Property, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+			};
+			var next = new PickerSelectionContext(replaceItems ? new[] { "C", "B" } : items,
+				"B", replaceItems ? 0 : 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			var expected = new List<(string Property, int Index, object Item)> { ("Index", 1, "B"), ("Title", 1, "B") };
+			if (replaceItems)
+				expected.Add(("Index", 0, "C"));
+			Assert.Equal(expected, notifications);
+			Assert.Equal(previousWrites, previous.ChangedItemWrites);
+			Assert.Equal(replaceItems ? "C" : "B", next.SelectedItem);
+			Assert.Equal(replaceItems ? 1 : 0, next.ChangedItemWrites);
+		}
+
 		[Fact]
 		public void IncomingIndexSetterRunsBeforeSelectionObserversAndLaterBindings()
 		{

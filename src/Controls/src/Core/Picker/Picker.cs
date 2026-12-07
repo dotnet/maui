@@ -469,10 +469,10 @@ namespace Microsoft.Maui.Controls
 			 (!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false })) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 
-		// The incoming TwoWay item can update an input-only index on a fixed list.
-		bool CanApplyTwoWayItemBeforeIndex =>
+		// On a bound list, synchronize the incoming TwoWay item only if it resolves in the current items.
+		bool CanApplyTwoWayItemBeforeIndex(int index) =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
-			GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			(index >= 0 || GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null) &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			IsInputOnlySelectionBinding(SelectedIndexProperty);
 
@@ -1071,7 +1071,7 @@ namespace Microsoft.Maui.Controls
 			bool canSelectFromRebuiltItems = newValue is not null && index >= 0 && picker.CanUseRebuiltItemsForSelectionInOrder;
 			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
 				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
-				  !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex &&
+				  !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex(index) &&
 				  !picker.CanApplyItemBeforeExplicitIndex && !canSelectFromRebuiltItems) ||
 				 (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
 				 (index == -1 && newValue is not null &&
