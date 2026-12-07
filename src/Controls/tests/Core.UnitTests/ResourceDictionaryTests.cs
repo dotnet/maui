@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
@@ -620,6 +622,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public ResourceDictionary Resources { get; } = new() { ["SharedKey"] = "Platform" };
 
 			public IResourceDictionary GetSystemResources() => Resources;
+		}
+
+		[Fact]
+		[Obsolete("Temporarily hides the legacy test registration to exercise the platform fallback.")]
+		public void PlatformSystemResourcesResolveAndNotifyDynamicResourceConsumers()
+		{
+			// The assembly-level test provider implements both interfaces. Hide only its
+			// legacy lookup for this test, without changing either assembly registration.
+			Assert.NotNull(DependencyService.Get<ISystemResourcesProvider>());
+			var registrations = Assert.IsAssignableFrom<IDictionary>(typeof(DependencyService)
+				.GetField("DependencyImplementations", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null));
+			var legacyType = typeof(ISystemResourcesProvider);
+			var originalRegistration = registrations[legacyType];
+			var previousApplication = Application.Current;
+			registrations[legacyType] = null;
+			try
+			{
+				var app = new MockApplication();
+				var label = new Label();
+				label.SetDynamicResource(VisualElement.StyleProperty, "TitleStyle");
+				app.AddWindow(new Window(new ContentPage { Content = label }));
+
+				Assert.Equal(50, label.FontSize);
+				var resources = Assert.IsType<ResourceDictionary>(app.SystemResources);
+				resources["TitleStyle"] = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = Label.FontSizeProperty, Value = 42d } },
+				};
+				Assert.Equal(42, label.FontSize);
+			}
+			finally
+			{
+				registrations[legacyType] = originalRegistration;
+				Application.Current = previousApplication;
+			}
 		}
 
 		[Fact]
