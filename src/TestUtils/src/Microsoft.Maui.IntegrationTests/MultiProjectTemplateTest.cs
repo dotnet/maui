@@ -1,4 +1,6 @@
-﻿namespace Microsoft.Maui.IntegrationTests;
+﻿using System.Text.Json;
+
+namespace Microsoft.Maui.IntegrationTests;
 
 [Trait("Category", "MultiProject")]
 public class MultiProjectTemplateTest : BaseTemplateTests
@@ -15,6 +17,56 @@ public class MultiProjectTemplateTest : BaseTemplateTests
 			$"Unable to create template maui-multiproject. Check test output for errors.");
 
 		AssertIncludesRootGitIgnore(projectDir);
+	}
+
+	[Fact]
+	public void WindowsPublishProfilesRespectReadyToRunSetting()
+	{
+		Assert.SkipUnless(TestEnvironment.IsWindows, "Windows publish profiles are only supported on Windows.");
+
+		var projectDir = TestDirectory;
+		var name = Path.GetFileName(projectDir);
+		var projectFile = Path.Combine(projectDir, $"{name}.WinUI", $"{name}.WinUI.csproj");
+
+		Assert.True(DotnetInternal.New("maui-multiproject --windows", projectDir, DotNetCurrent, output: _output),
+			"Unable to create the multi-project template.");
+
+		FileUtilities.ReplaceInFile(projectFile, "</Project>",
+			"<PropertyGroup><PublishReadyToRun Condition=\"'$(TestPublishReadyToRun)' != ''\">$(TestPublishReadyToRun)</PublishReadyToRun></PropertyGroup></Project>");
+
+		foreach (var platform in new[] { "x86", "x64", "ARM64" })
+		{
+			foreach (var (config, requestedValue) in new[] { ("Debug", "true"), ("Release", "false") })
+			{
+				var defaultProperties = GetPublishProperties(projectFile, platform, config, "");
+				Assert.Equal("true", defaultProperties.Imported, ignoreCase: true);
+				Assert.Equal($"win-{platform.ToLowerInvariant()}", defaultProperties.RuntimeIdentifier, ignoreCase: true);
+				Assert.False(string.Equals("true", defaultProperties.ReadyToRun, StringComparison.OrdinalIgnoreCase),
+					$"{platform} {config} unexpectedly enables ReadyToRun by default.");
+
+				var explicitProperties = GetPublishProperties(projectFile, platform, config, requestedValue);
+				Assert.Equal(requestedValue, explicitProperties.ReadyToRun, ignoreCase: true);
+			}
+		}
+	}
+
+	(string Imported, string RuntimeIdentifier, string ReadyToRun) GetPublishProperties(
+		string projectFile, string platform, string configuration, string requestedValue)
+	{
+		var resultFile = Path.Combine(TestDirectory, "publish-properties.json");
+		var arguments = $"\"{projectFile}\" -nologo -verbosity:quiet " +
+			$"-p:SkipMauiWorkloadManifest=true -p:Platform={platform} -p:Configuration={configuration} " +
+			$"-p:TestPublishReadyToRun={requestedValue} " +
+			$"-getProperty:PublishProfileImported,RuntimeIdentifier,PublishReadyToRun -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild property evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var properties = result.RootElement.GetProperty("Properties");
+		return (
+			properties.GetProperty("PublishProfileImported").GetString() ?? "",
+			properties.GetProperty("RuntimeIdentifier").GetString() ?? "",
+			properties.GetProperty("PublishReadyToRun").GetString() ?? "");
 	}
 
 	[Theory]
