@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using NativeGridLength = Microsoft.UI.Xaml.GridLength;
 using NativeVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.DeviceTests
@@ -722,6 +723,133 @@ namespace Microsoft.Maui.DeviceTests
 				replacementColumn.Width = new Microsoft.UI.Xaml.GridLength(48);
 				await AssertEventually(() => button.IsEnabled && button.Visibility == NativeVisibility.Visible && column.Width.Value == 48);
 			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ClearingNativeDeleteButtonBindingsPreservesCallbackValues(bool useBindings, bool disconnect)
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				editor.Template = (ControlTemplate)XamlReader.Load(
+					"""
+					<ControlTemplate
+						xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+						TargetType="TextBox">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*" />
+								<ColumnDefinition />
+							</Grid.ColumnDefinitions>
+							<ScrollViewer x:Name="ContentElement" />
+							<Button x:Name="DeleteButton" Grid.Column="1" />
+						</Grid>
+					</ControlTemplate>
+					""");
+				editor.ApplyTemplate();
+				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[Grid.GetColumn(button)];
+				var enabledProperty = Control.IsEnabledProperty;
+				var visibilityProperty = UIElement.VisibilityProperty;
+				var widthProperty = ColumnDefinition.WidthProperty;
+				var unboundWidth = column.Width;
+				var originalButton = new Button { IsEnabled = false, Visibility = NativeVisibility.Collapsed };
+				var replacementButton = new Button { IsEnabled = false, Visibility = NativeVisibility.Collapsed };
+				var originalColumn = new ColumnDefinition { Width = new NativeGridLength(32) };
+				var replacementColumn = new ColumnDefinition { Width = new NativeGridLength(48) };
+
+				button.SetBinding(enabledProperty, CreateBinding(originalButton, nameof(Button.IsEnabled)));
+				button.SetBinding(visibilityProperty, CreateBinding(originalButton, nameof(Button.Visibility)));
+				BindingOperations.SetBinding(column, widthProperty, CreateBinding(originalColumn, nameof(ColumnDefinition.Width)));
+				await AssertEventually(() => !button.IsEnabled && button.Visibility == NativeVisibility.Collapsed && column.Width.Value == 32);
+
+				bool enabledReplaced = false, visibilityReplaced = false, widthReplaced = false;
+				var enabledToken = button.RegisterPropertyChangedCallback(enabledProperty, (_, _) =>
+				{
+					if (enabledReplaced || !button.IsEnabled)
+						return;
+					enabledReplaced = true;
+					if (useBindings)
+						button.SetBinding(enabledProperty, CreateBinding(replacementButton, nameof(Button.IsEnabled)));
+					else
+						button.IsEnabled = true;
+				});
+				var visibilityToken = button.RegisterPropertyChangedCallback(visibilityProperty, (_, _) =>
+				{
+					if (visibilityReplaced || button.Visibility != NativeVisibility.Visible)
+						return;
+					visibilityReplaced = true;
+					if (useBindings)
+						button.SetBinding(visibilityProperty, CreateBinding(replacementButton, nameof(Button.Visibility)));
+					else
+						button.Visibility = NativeVisibility.Visible;
+				});
+				var widthToken = column.RegisterPropertyChangedCallback(widthProperty, (_, _) =>
+				{
+					if (widthReplaced || !column.Width.Equals(unboundWidth))
+						return;
+					widthReplaced = true;
+					if (useBindings)
+						BindingOperations.SetBinding(column, widthProperty, CreateBinding(replacementColumn, nameof(ColumnDefinition.Width)));
+					else
+						column.Width = replacementColumn.Width;
+				});
+				try
+				{
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					Assert.True(enabledReplaced);
+					Assert.True(visibilityReplaced);
+					Assert.True(widthReplaced);
+					Assert.False(button.IsEnabled);
+					Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
+					Assert.Equal(0d, column.Width.Value);
+					Assert.Null(button.GetBindingExpression(enabledProperty));
+					Assert.Null(button.GetBindingExpression(visibilityProperty));
+
+					if (disconnect)
+						((IElementHandler)handler).DisconnectHandler();
+					else
+						searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+
+					if (useBindings)
+					{
+						Assert.Same(replacementButton, button.GetBindingExpression(enabledProperty)?.ParentBinding.Source);
+						Assert.Same(replacementButton, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
+						Assert.Same(replacementColumn, Assert.IsAssignableFrom<BindingExpression>(column.ReadLocalValue(widthProperty)).ParentBinding.Source);
+						await AssertEventually(() => column.Width.Value == 48);
+						replacementButton.IsEnabled = true;
+						replacementButton.Visibility = NativeVisibility.Visible;
+						replacementColumn.Width = new NativeGridLength(64);
+						await AssertEventually(() => button.IsEnabled && button.Visibility == NativeVisibility.Visible && column.Width.Value == 64);
+					}
+					else
+					{
+						Assert.True(Assert.IsType<bool>(button.ReadLocalValue(enabledProperty)));
+						Assert.Equal(NativeVisibility.Visible, Assert.IsType<NativeVisibility>(button.ReadLocalValue(visibilityProperty)));
+						Assert.Equal(replacementColumn.Width, Assert.IsType<NativeGridLength>(column.ReadLocalValue(widthProperty)));
+					}
+				}
+				finally
+				{
+					button.UnregisterPropertyChangedCallback(enabledProperty, enabledToken);
+					button.UnregisterPropertyChangedCallback(visibilityProperty, visibilityToken);
+					column.UnregisterPropertyChangedCallback(widthProperty, widthToken);
+				}
+			});
+
+			static Binding CreateBinding(object source, string path) => new()
+			{
+				Source = source,
+				Path = new PropertyPath(path),
+				Mode = BindingMode.OneWay,
+			};
 		}
 
 		[Fact]

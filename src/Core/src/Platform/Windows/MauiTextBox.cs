@@ -234,6 +234,14 @@ namespace Microsoft.Maui.Platform
 						column.ClearValue(property);
 						if (version != cache.SearchDeleteButtonUpdateVersion)
 							return;
+
+						localValue = column.ReadLocalValue(property);
+						if (localValue != DependencyProperty.UnsetValue)
+						{
+							s_deleteButtonColumns.Remove(column);
+							state = new DeleteButtonColumnState(localValue, (localValue as BindingExpression)?.ParentBinding);
+							s_deleteButtonColumns.Add(column, state);
+						}
 					}
 				}
 
@@ -302,6 +310,11 @@ namespace Microsoft.Maui.Platform
 					button.ClearValue(property);
 					if (version != cache.SearchDeleteButtonUpdateVersion)
 						return;
+
+					// Clearing a binding can synchronously install a new value source.
+					var replacement = ButtonPropertyState.Capture(button, property);
+					if (replacement.LocalValue != DependencyProperty.UnsetValue || replacement.Binding is not null)
+						original = replacement;
 				}
 			}
 
