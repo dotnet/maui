@@ -76,6 +76,44 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 	}
 
 	[Fact]
+	public void SimplificationAllowsCustomOnPlatformUwpAttachedProperty()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:Test"
+			             x:Class="Test.TestPage">
+				<Label>
+					<Label.FontSize>
+						<OnPlatformExtension Android="20">
+							<local:OnPlatformExtension.UWP>25</local:OnPlatformExtension.UWP>
+						</OnPlatformExtension>
+					</Label.FontSize>
+				</Label>
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			public static class OnPlatformExtension
+			{
+				public static void SetUWP(Microsoft.Maui.Controls.Xaml.OnPlatformExtension target, double value) { }
+			}
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("FontSize", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void SimplificationAllowsOnPlatformValueOnCustomUwpProperty()
 	{
 		const string xaml = """
