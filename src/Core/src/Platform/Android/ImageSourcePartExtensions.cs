@@ -58,7 +58,15 @@ namespace Microsoft.Maui.Platform
 					}
 
 					if (result is null)
-						throw new InvalidOperationException("Glide failed to load image");
+					{
+						if (!imageSource.IsEmpty)
+						{
+							throw new InvalidOperationException("Glide failed to load image");
+						}
+
+						// Empty sources return null without starting an image load.
+						setImage?.Invoke(null);
+					}
 				}
 
 				events?.LoadingCompleted(applied);
