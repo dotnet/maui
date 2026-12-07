@@ -26,10 +26,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		#region IShellContentRenderer
 
 		bool _isInMoreTab;
+		bool _reconcilingMoreStack;
 		public bool IsInMoreTab
 		{
 			get => _isInMoreTab && (ParentViewController is not UITabBarController controller
-				|| controller.UsesLegacyMoreNavigation(ShellSection?.Parent as ShellItem));
+				|| controller.UsesMoreNavigationForStack(this, ShellSection));
 			set => _isInMoreTab = value;
 		}
 
@@ -867,7 +868,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				// UINavigationItem.BackAction requires iOS 16.0+; UIAction.Create requires iOS 14.0+.
 				if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
 				{
-					viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(tabBarController.MoreNavigationController.TopViewController));
+					viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
 				}
 				CompleteMoreNavigationAfterTransition(tabBarController, viewController);
 			}
@@ -941,6 +942,26 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			return this;
+		}
+
+		internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
+		{
+			if (_reconcilingMoreStack || !_isInMoreTab || _renderer?.ViewController is not { } root)
+				return false;
+
+			_reconcilingMoreStack = true;
+			try
+			{
+				if (!controller.ReconcileMoreNavigationStack(this, root, ShellSection.Stack, useMore))
+					return false;
+
+				_pendingViewControllers = null;
+				return true;
+			}
+			finally
+			{
+				_reconcilingMoreStack = false;
+			}
 		}
 
 		UIViewController[] NavigationViewControllers()

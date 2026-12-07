@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -21,6 +23,72 @@ namespace Microsoft.Maui.Controls.Platform
 				TabBarDisplayMode.TabBar => UITabBarControllerMode.TabBar,
 				_ => UITabBarControllerMode.TabSidebar
 			}, mode == TabBarDisplayMode.Sidebar);
+		}
+
+		internal static bool UsesMoreNavigationForStack(this UITabBarController controller, UINavigationController section,
+			ShellSection? shellSection)
+		{
+			var pages = shellSection?.Stack;
+			if (pages is not null)
+			{
+				// A new push may already be in Shell's stack but not yet in a native controller.
+				for (int i = pages.Count - 1; i > 0; i--)
+				{
+					if (pages[i]?.Handler is not IPlatformViewHandler { ViewController.NavigationController: { } owner })
+						continue;
+
+					if (owner == section)
+						return false;
+					if (owner == controller.MoreNavigationController)
+						return true;
+				}
+			}
+
+			return controller.UsesLegacyMoreNavigation(shellSection?.Parent as ShellItem);
+		}
+
+		internal static bool ReconcileMoreNavigationStack(this UITabBarController controller, UINavigationController section,
+			UIViewController root, IReadOnlyList<Page> pages, bool useMore)
+		{
+			if (pages.Count <= 1 || pages[^1]?.Handler is not IPlatformViewHandler { ViewController: { } top })
+				return false;
+
+			var more = controller.MoreNavigationController;
+			var destination = useMore ? more : section;
+			if (destination.TopViewController == top)
+				return false;
+			var source = useMore ? section : more;
+			if (top.NavigationController is { } owner && owner != source && owner != destination)
+				return false;
+
+			var moreStack = more.ViewControllers ?? Array.Empty<UIViewController>();
+			int moreRootIndex = Array.IndexOf(moreStack, root);
+			int prefixLength = useMore ? (moreRootIndex >= 0 ? moreRootIndex : 1) : 0;
+			if (useMore && moreRootIndex < 0 && moreStack.Length != 1)
+				return false;
+
+			var stack = new UIViewController[prefixLength + pages.Count];
+			Array.Copy(moreStack, stack, prefixLength);
+			stack[prefixLength] = root;
+			for (int i = 1; i < pages.Count; i++)
+			{
+				if (pages[i]?.Handler is not IPlatformViewHandler { ViewController: { } pageController })
+					return false;
+				stack[prefixLength + i] = pageController;
+			}
+
+			if (useMore && section.ViewControllers is { Length: > 0 })
+				section.SetViewControllers([], false);
+			else if (!useMore && moreRootIndex >= 0)
+				more.SetViewControllers(moreStack[..moreRootIndex], false);
+			else if (!useMore && Array.Exists(moreStack, viewController => Array.IndexOf(stack, viewController) >= 0))
+			{
+				// UIKit may have removed the section root when it changed presentation.
+				more.SetViewControllers(Array.FindAll(moreStack, viewController => Array.IndexOf(stack, viewController) < 0), false);
+			}
+
+			destination.SetViewControllers(stack, false);
+			return true;
 		}
 	}
 }

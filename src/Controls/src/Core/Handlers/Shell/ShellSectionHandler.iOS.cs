@@ -313,6 +313,9 @@ namespace Microsoft.Maui.Controls.Handlers
             UINavigationController navigationController,
             UIViewController viewController)
         {
+            if (_reconcilingMoreStack)
+                return;
+
             _interactivePopGesturePending = false;
 
             // Resolve an interactive-pop completion that was started in OnInteractivePopCompleted.
@@ -1053,7 +1056,7 @@ namespace Microsoft.Maui.Controls.Handlers
                         moreNavigationController.PushViewController(pageViewController, animated);
                         if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
                         {
-                            pageViewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(moreNavigationController.TopViewController));
+                            pageViewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
                         }
                     },
                     () => completionSource?.TrySetResult(true));
@@ -1639,8 +1642,33 @@ namespace Microsoft.Maui.Controls.Handlers
         internal bool IsInMoreTab
         {
             get => _isInMoreTab && (_navigationController?.ParentViewController is not UITabBarController controller
-                || controller.UsesLegacyMoreNavigation(VirtualView?.Parent as ShellItem));
+                || controller.UsesMoreNavigationForStack(_navigationController, ((IElementHandler)this).VirtualView as ShellSection));
             set => _isInMoreTab = value;
+        }
+
+        bool _reconcilingMoreStack;
+
+        internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
+        {
+            if (_reconcilingMoreStack || !_isInMoreTab || ((IElementHandler)this).VirtualView is not ShellSection section ||
+                _rootViewController is not { } root)
+                return false;
+
+            _reconcilingMoreStack = true;
+            try
+            {
+                if (!controller.ReconcileMoreNavigationStack(_navigationController, root, section.Stack, useMore))
+                    return false;
+
+                _navManager?.ClearPendingViewControllers();
+                if (_navigationController.TopViewController is { } top)
+                    _navManager?.UpdateTopVCCache(top);
+                return true;
+            }
+            finally
+            {
+                _reconcilingMoreStack = false;
+            }
         }
 
         #endregion

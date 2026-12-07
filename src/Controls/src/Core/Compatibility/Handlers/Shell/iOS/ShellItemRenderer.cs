@@ -266,6 +266,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (CustomizableViewControllers?.Length > 0)
 				CustomizableViewControllers = Array.Empty<UIViewController>();
 
+			if (previousTraitCollection?.HorizontalSizeClass != TraitCollection.HorizontalSizeClass)
+				ReconcileMoreNavigationStack();
+
 			if (previousTraitCollection.VerticalSizeClass == TraitCollection.VerticalSizeClass)
 				return;
 
@@ -279,6 +282,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			base.ViewDidLayoutSubviews();
 
+			ReconcileMoreNavigationStack();
 			_appearanceTracker?.UpdateLayout(this);
 			UpdateNavBarHidden();
 			RegisterVisibleTabViews();
@@ -523,7 +527,27 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode);
+			_hasUsedAdaptiveTabs |= _displayMode.UsingAdaptiveTabs;
+			ReconcileMoreNavigationStack();
 			UpdateTabBarHidden();
+		}
+
+		bool _hasUsedAdaptiveTabs;
+
+		void ReconcileMoreNavigationStack()
+		{
+			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs ||
+				ShellItem?.CurrentItem is not { } current || current.Stack.Count <= 1 ||
+				RendererForShellContent(current) is not ShellSectionRenderer renderer)
+				return;
+
+			bool useMore = this.UsesLegacyMoreNavigation(ShellItem);
+			if (renderer.ReconcileMoreNavigationStack(this, useMore))
+			{
+				var destination = useMore ? MoreNavigationController : (UINavigationController)renderer;
+				if (SelectedViewController != destination)
+					SelectedViewController = destination;
+			}
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The ShellItemController.ItemsCollectionChanged subscription is removed in Disconnect before the shell item is released.")]

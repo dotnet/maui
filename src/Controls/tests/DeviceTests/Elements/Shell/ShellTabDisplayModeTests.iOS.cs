@@ -103,6 +103,86 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task AdaptiveSidebarTransfersExistingMoreNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic)
+		{
+			if ((!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18)) ||
+				(!OperatingSystem.IsMacCatalyst() && UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var root = new ContentPage { Title = "Overflow" };
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 6; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				tabs.Items.Add(new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } });
+				shell.Items.Add(tabs);
+				if (resizeAutomatic)
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				if (resizeAutomatic)
+				{
+					if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+						return;
+					controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Compact;
+					await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Compact);
+				}
+
+				var overflow = shell.CurrentItem.Items[6];
+				shell.CurrentItem.CurrentItem = overflow;
+				await OnNavigatedToAsync(root);
+				var detail = new ContentPage { Title = "Detail" };
+				await root.Navigation.PushAsync(detail, false);
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				Assert.Same(nativeDetail, controller.MoreNavigationController.TopViewController);
+
+				if (resizeAutomatic)
+				{
+					controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+					await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+				}
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+					return;
+
+				await AssertEventually(() => controller.SelectedViewController is UINavigationController selected &&
+					selected != controller.MoreNavigationController && selected.TopViewController == nativeDetail);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				Assert.NotSame(controller.MoreNavigationController, navigation);
+				Assert.Same(nativeDetail, navigation.TopViewController);
+				var inserted = new ContentPage { Title = "Inserted" };
+				detail.Navigation.InsertPageBefore(inserted, detail);
+				await AssertEventually(() => inserted.Handler is IPlatformViewHandler { ViewController: { } nativeInserted } &&
+					navigation.ViewControllers is { Length: 3 } stack && stack[1] == nativeInserted);
+
+				if (resizeAutomatic)
+					controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Compact;
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+
+				var more = controller.MoreNavigationController;
+				await AssertEventually(() => more.TopViewController == nativeDetail);
+				Assert.Same(detail, await detail.Navigation.PopAsync(false));
+				Assert.Same(inserted, shell.CurrentPage);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task CompactAutomaticOverflowSectionUsesMoreNavigationStack(bool useShellHandlerHierarchy)
