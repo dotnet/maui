@@ -131,18 +131,7 @@ namespace Microsoft.Maui.Handlers
 			if (sender is not MauiAppCompatEditText platformView || handler.VirtualView is not IEditor editor)
 				return;
 
-			FlushPendingPropertyUpdatesBeforePlatformViewAccess();
-			if (!ReferenceEquals(handler.VirtualView, editor))
-				return;
-
-			var cursorPosition = platformView.GetCursorPosition();
-			var selectedTextLength = platformView.GetSelectedTextLength();
-
-			if (editor.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.CursorPosition)))
-				editor.CursorPosition = cursorPosition;
-
-			if (editor.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.SelectionLength)))
-				editor.SelectionLength = selectedTextLength;
+			UpdateTextInputSelectionFromPlatform(editor, platformView);
 		}
 
 		private void OnFocusChange(object? sender, FocusChangeEventArgs e)

@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		bool _suppressTextInputFeedback;
 		bool _applyingPendingMaxLengthBeforeText;
+		bool _preservingNativeTextInputSelection;
 
 		private protected bool IsTextInputFeedbackSuppressed => _suppressTextInputFeedback;
 		private protected bool HasTextToMapAfterMaxLength =>
@@ -93,6 +94,61 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			return true;
+		}
+
+		private protected void UpdateTextInputSelectionFromPlatform(ITextInput input, EditText editText)
+		{
+			var platformView = PlatformViewWithoutUpdateBarrier;
+			if (_preservingNativeTextInputSelection ||
+				(!ReferenceEquals(platformView, editText) &&
+				 (platformView is not MauiMaterialTextInputLayout layout || !ReferenceEquals(layout.EditText, editText))))
+				return;
+
+			var start = editText.SelectionStart;
+			var end = editText.SelectionEnd;
+			if (start >= 0 && end >= 0 &&
+				(DiscardPendingPropertyUpdateFromPlatform(nameof(ITextInput.CursorPosition)) |
+				 DiscardPendingPropertyUpdateFromPlatform(nameof(ITextInput.SelectionLength))))
+			{
+				// A later native selection supersedes queued managed selection, not other queued mappings.
+				_preservingNativeTextInputSelection = true;
+				try
+				{
+					FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+					if (!IsAttached())
+						return;
+
+					var length = editText.Length();
+					start = Math.Min(start, length);
+					end = Math.Min(end, length);
+					if (start != editText.SelectionStart || end != editText.SelectionEnd)
+						editText.SetSelection(start, end);
+				}
+				finally
+				{
+					_preservingNativeTextInputSelection = false;
+				}
+			}
+			else
+			{
+				FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+			}
+
+			if (!IsAttached())
+				return;
+
+			var cursorPosition = editText.GetCursorPosition();
+			var selectedTextLength = editText.GetSelectedTextLength();
+			if (input.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.CursorPosition)))
+				input.CursorPosition = cursorPosition;
+
+			if (IsAttached() && input.SelectionLength != selectedTextLength &&
+				!HasPendingPropertyUpdateDuringMapping(nameof(ITextInput.SelectionLength)))
+				input.SelectionLength = selectedTextLength;
+
+			bool IsAttached() =>
+				ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) && ReferenceEquals(VirtualView, input) &&
+				(platformView is not MauiMaterialTextInputLayout currentLayout || ReferenceEquals(currentLayout.EditText, editText));
 		}
 
 		partial void ConnectingHandler(PlatformView? platformView)

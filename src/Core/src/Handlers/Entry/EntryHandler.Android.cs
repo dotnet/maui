@@ -252,20 +252,7 @@ namespace Microsoft.Maui.Handlers
 			if (sender is not MauiAppCompatEditText editText || handler.VirtualView is not IEntry entry)
 				return;
 
-			// The untyped getter flushes pending mappings, which may detach this input.
-			var attachedView = handler.PlatformView;
-			if (!ReferenceEquals(attachedView, editText) || !ReferenceEquals(handler.VirtualView, entry))
-				return;
-
-			var cursorPosition = editText.GetCursorPosition();
-			var selectedTextLength = editText.GetSelectedTextLength();
-
-			if (entry.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
-				entry.CursorPosition = cursorPosition;
-
-			if (ReferenceEquals(handler.VirtualView, entry) &&
-				entry.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
-				entry.SelectionLength = selectedTextLength;
+			UpdateTextInputSelectionFromPlatform(entry, editText);
 		}
 
 		internal void ShowClearButton()

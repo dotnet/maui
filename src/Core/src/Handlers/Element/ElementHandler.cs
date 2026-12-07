@@ -492,6 +492,17 @@ namespace Microsoft.Maui.Handlers
 		private protected bool HasPendingPropertyUpdate(string property) =>
 			_pendingPropertyUpdateIndices?.ContainsKey(property) == true;
 
+		private protected bool DiscardPendingPropertyUpdateFromPlatform(string property)
+		{
+			if (_mapperExecutionDepth != 0 || _pendingPropertyUpdateIndices?.Remove(property) != true)
+				return false;
+
+			if (_pendingPropertyUpdateIndices.Count == 0)
+				ClearPendingPropertyUpdates();
+
+			return true;
+		}
+
 		private protected void ApplyPendingPropertyUpdateDuringMapping(string property)
 		{
 			if (_mapperExecutionDepth > 0 && _pendingPropertyUpdateIndices?.Remove(property) == true)

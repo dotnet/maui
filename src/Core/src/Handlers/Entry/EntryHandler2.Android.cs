@@ -360,20 +360,7 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 		if (sender is not MauiMaterialEditText editText || handler.VirtualView is not IEntry entry)
 			return;
 
-		// The untyped getter flushes pending mappings, which may detach this input.
-		if (handler.PlatformView is not MauiMaterialTextInputLayout layout ||
-			!ReferenceEquals(layout.EditText, editText) || !ReferenceEquals(handler.VirtualView, entry))
-			return;
-
-		var cursorPosition = editText.GetCursorPosition();
-		var selectedTextLength = editText.GetSelectedTextLength();
-
-		if (entry.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
-			entry.CursorPosition = cursorPosition;
-
-		if (ReferenceEquals(handler.VirtualView, entry) &&
-			entry.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.SelectionLength)))
-			entry.SelectionLength = selectedTextLength;
+		UpdateTextInputSelectionFromPlatform(entry, editText);
 	}
 
 	class ClearButtonClickListener : Java.Lang.Object, IOnClickListener

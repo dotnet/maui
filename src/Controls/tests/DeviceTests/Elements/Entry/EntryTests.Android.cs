@@ -204,6 +204,28 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeEntrySelectionWinsOverPendingSelection(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "abcdef", UseMaterial3TextMappings = material3 };
+				var nativeEntry = CreateBatchingEntryControl(entry, material3);
+				Assert.False(nativeEntry.IsFocused);
+
+				entry.BatchBegin();
+				entry.CursorPosition = 2;
+				entry.SelectionLength = 1;
+				nativeEntry.SetSelection(4, 6);
+				entry.BatchCommit();
+
+				Assert.Equal(4, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+				Assert.Equal(4, nativeEntry.SelectionStart);
+				Assert.Equal(6, nativeEntry.SelectionEnd);
+			});
+
+		[Theory]
 		[InlineData(false, "old", 3, 12, "abcdef")]
 		[InlineData(true, "old", 3, 12, "abcdef")]
 		[InlineData(false, "original", 20, 3, "new")]

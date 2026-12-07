@@ -211,22 +211,7 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 		if (sender is not MauiMaterialEditText platformView || handler.VirtualView is not IEditor editor)
 			return;
 
-		FlushPendingPropertyUpdatesBeforePlatformViewAccess();
-		if (!ReferenceEquals(handler.VirtualView, editor))
-			return;
-
-		var cursorPosition = platformView.GetCursorPosition();
-		var selectedTextLength = platformView.GetSelectedTextLength();
-
-		if (editor.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.CursorPosition)))
-		{
-			editor.CursorPosition = cursorPosition;
-		}
-
-		if (editor.SelectionLength != selectedTextLength && !HasPendingPropertyUpdateDuringMapping(nameof(IEditor.SelectionLength)))
-		{
-			editor.SelectionLength = selectedTextLength;
-		}
+		UpdateTextInputSelectionFromPlatform(editor, platformView);
 	}
 
 	public override void PlatformArrange(Rect frame)

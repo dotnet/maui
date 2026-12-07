@@ -14,6 +14,28 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task NativeEditorSelectionWinsOverPendingSelection(bool material3) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var editor = new BatchingEditor { Text = "abcdef", UseMaterial3TextMappings = material3 };
+				var nativeEditor = GetPlatformControl(editor, material3);
+				Assert.False(nativeEditor.IsFocused);
+
+				editor.BatchBegin();
+				editor.CursorPosition = 2;
+				editor.SelectionLength = 1;
+				nativeEditor.SetSelection(4, 6);
+				editor.BatchCommit();
+
+				Assert.Equal(4, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+				Assert.Equal(4, nativeEditor.SelectionStart);
+				Assert.Equal(6, nativeEditor.SelectionEnd);
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task TransformedNativeEditorTextPreservesCursorWithAutomaticBatching(bool material3) =>
 			InvokeOnMainThreadAsync(() =>
 			{
