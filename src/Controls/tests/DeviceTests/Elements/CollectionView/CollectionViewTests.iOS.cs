@@ -1301,13 +1301,23 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var platform = handler.Controller.CollectionView;
 				await AssertHelpers.AssertEventually(() => platform.VisibleCells.OfType<DefaultCell2>().Count() == 2);
+				var cells = platform.VisibleCells.OfType<DefaultCell2>().ToArray();
 
-				foreach (var cell in platform.VisibleCells.OfType<DefaultCell2>())
+				foreach (var cell in cells)
+					Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+
+				collectionView.IsEnabled = false;
+				foreach (var cell in cells)
+					Assert.False(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+
+				cells[0].Label.AccessibilityTraits |= UIAccessibilityTrait.Button;
+				collectionView.IsEnabled = true;
+				foreach (var cell in cells)
 					Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
 
 				collectionView.ItemTappedCommand = null;
-				foreach (var cell in platform.VisibleCells.OfType<DefaultCell2>())
-					Assert.False(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				Assert.True(cells[0].Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				Assert.False(cells[1].Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
 			});
 		}
 

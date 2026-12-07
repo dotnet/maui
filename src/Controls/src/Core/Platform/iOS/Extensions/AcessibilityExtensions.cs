@@ -40,7 +40,7 @@ internal static class AccessibilityExtensions
 	{
 		var selectionMode = (itemsView as CollectionView)?.SelectionMode;
 		var needsButtonTrait = selectionMode.HasValue && (selectionMode != SelectionMode.None ||
-			(itemsView is SelectableItemsView { IsItemTapEnabled: true } && !IsSupplementaryView(cell)));
+			(itemsView is SelectableItemsView { IsItemTapEnabled: true, IsEnabled: true } && !IsSupplementaryView(cell)));
 		var subviews = needsButtonTrait ? cell.ContentView?.Subviews : null;
 
 		if (subviews is not { Length: > 0 })
