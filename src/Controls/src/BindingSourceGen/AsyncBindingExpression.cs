@@ -13,14 +13,15 @@ public static class AsyncBindingExpression
 	public static ExpressionSyntax Rewrite(ExpressionSyntax expression, SemanticModel semanticModel, string contextName)
 		=> (ExpressionSyntax)new DependencyRewriter(semanticModel, contextName).Visit(expression)!;
 
-	/// <summary>Finds property patterns in code whose dependencies the binding observes.</summary>
-	public static PropertyPatternClauseSyntax? FindUntrackedPropertyPattern(ExpressionSyntax expression)
+	/// <summary>Finds patterns with implicit member reads in code whose dependencies the binding observes.</summary>
+	public static SyntaxNode? FindUntrackedPattern(ExpressionSyntax expression)
 		=> expression.DescendantNodesAndSelf(static node => node switch
 		{
 			AnonymousFunctionExpressionSyntax callback => !IsStaticCallback(callback.Modifiers),
 			LocalFunctionStatementSyntax callback => !IsStaticCallback(callback.Modifiers),
 			_ => true,
-		}).OfType<PropertyPatternClauseSyntax>().FirstOrDefault(static pattern => pattern.Subpatterns.Count > 0);
+		}).FirstOrDefault(static node =>
+			node is PropertyPatternClauseSyntax { Subpatterns.Count: > 0 } or ListPatternSyntax);
 
 	static bool IsStaticCallback(SyntaxTokenList modifiers) => modifiers.Any(SyntaxKind.StaticKeyword);
 

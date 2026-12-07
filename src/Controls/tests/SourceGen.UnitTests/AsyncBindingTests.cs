@@ -376,13 +376,19 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
-	[InlineData("{= (await GetUserDataAsync(ct)) is { Name: 'ready' }}")]
-	[InlineData("{Binding Path=(await GetUserDataAsync(ct)) is { Name: 'ready' }}")]
-	public void ExplicitAsyncGetterRejectsUnobservablePropertyPattern(string expression)
+	[InlineData("{= (await GetUserDataAsync(ct)) is { Name: 'ready' }}", "property")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)) is { Name: 'ready' }}", "property")]
+	[InlineData("{= (await GetItemsAsync()) is []}", "list")]
+	[InlineData("{Binding Path=(await GetItemsAsync()) is []}", "list")]
+	public void ExplicitAsyncGetterRejectsUnobservablePattern(string expression, string patternKind)
 	{
-		var (result, _) = RunGenerator(PageXaml(expression), ModelCode);
+		var code = ModelCode.Replace("public string Name => User.Name;", """
+			public string Name => User.Name;
+			public Task<System.Collections.ObjectModel.ObservableCollection<string>> GetItemsAsync() => Task.FromResult(new System.Collections.ObjectModel.ObservableCollection<string>());
+			""", StringComparison.Ordinal);
+		var (result, _) = RunGenerator(PageXaml(expression), code);
 		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error
-			&& diagnostic.GetMessage().Contains("cannot observe members read by a property pattern", StringComparison.Ordinal));
+			&& diagnostic.GetMessage().Contains($"cannot observe members read by a {patternKind} pattern", StringComparison.Ordinal));
 	}
 
 	[Theory]

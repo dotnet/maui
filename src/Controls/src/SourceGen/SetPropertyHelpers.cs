@@ -1740,9 +1740,10 @@ static class SetPropertyHelpers
 			?.InstanceConstructors.Any(static constructor => constructor.Parameters.Length == 4
 				&& constructor.Parameters[0].Name == "getter" && constructor.Parameters[3].Name == "asyncSetter") != true))
 			return false;
-		if (isAsync && AsyncBindingExpression.FindUntrackedPropertyPattern(syntax) is not null)
+		if (isAsync && AsyncBindingExpression.FindUntrackedPattern(syntax) is { } pattern)
 		{
-			error = "Explicit asynchronous bindings cannot observe members read by a property pattern. Read the properties directly instead.";
+			var kind = pattern is ListPatternSyntax ? "list" : "property";
+			error = $"Explicit asynchronous bindings cannot observe members read by a {kind} pattern. Read the members directly instead.";
 			return true;
 		}
 

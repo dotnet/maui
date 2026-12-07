@@ -10,17 +10,21 @@ namespace BindingSourceGen.UnitTests;
 [Collection("Dispatcher provider")]
 public class AsyncBindingTests
 {
-	[Fact]
-	public void ExplicitAsyncGetterRejectsUnobservablePropertyPattern()
+	[Theory]
+	[InlineData("(await vm.ReadAsync()) is { Active: true }")]
+	[InlineData("(await vm.ReadItemsAsync()) is []")]
+	public void ExplicitAsyncGetterRejectsUnobservablePattern(string patternTest)
 	{
-		const string source = """
+		var source = $$"""
+			using System.Collections.ObjectModel;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
-			_ = Binding.Create(static async (VM vm) => (await vm.ReadAsync()) is { Active: true } ? "active" : "inactive");
+			_ = Binding.Create(static async (VM vm) => {{patternTest}} ? "active" : "inactive");
 			public class VM
 			{
 				public bool Active => true;
 				public Task<VM> ReadAsync() => Task.FromResult(this);
+				public Task<ObservableCollection<string>> ReadItemsAsync() => Task.FromResult(new ObservableCollection<string>());
 			}
 			""";
 		var result = SourceGenHelpers.Run(source, [new BindingSourceGenerator()]);
@@ -53,6 +57,7 @@ public class AsyncBindingTests
 	[Theory]
 	[InlineData("static user => user.Name", "ready")]
 	[InlineData("static user => user is { Name: \"ready\" } ? \"matched\" : \"empty\"", "matched")]
+	[InlineData("static user => new[] { user.Name } is [\"ready\"] ? \"matched\" : \"empty\"", "matched")]
 	[InlineData("static delegate (User user) { return user.Name; }", "ready")]
 	[InlineData("static _ => { static string Format() => \"local\"; return Format(); }", "local")]
 	[InlineData("static _ => { static T Format<T>(T value) => value; return Format<string>(\"generic\"); }", "generic")]
