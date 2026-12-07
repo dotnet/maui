@@ -568,6 +568,7 @@ internal static class ExpressionAnalyzer
 			if (node is GenericNameSyntax generic
 				&& generic.Parent is InvocationExpressionSyntax invocationWithTypeArguments
 				&& invocationWithTypeArguments.Expression == generic
+				&& !IsCallbackLocal(generic, generic.Identifier.ValueText)
 				&& MemberResolver.HasMember(dataType, generic.Identifier.Text, includeMethods: true, compilation))
 			{
 				identifiersToTransform.Add((generic.Identifier.SpanStart, generic.Identifier.Span.Length,
@@ -576,6 +577,9 @@ internal static class ExpressionAnalyzer
 			if (node is IdentifierNameSyntax identifier)
 			{
 				var identifierName = identifier.Identifier.Text;
+
+				if (IsCallbackLocal(identifier, identifier.Identifier.ValueText))
+					continue;
 
 				// Skip if it's a captured variable
 				if (identifierName.StartsWith("__capture_", StringComparison.Ordinal))
@@ -630,6 +634,27 @@ internal static class ExpressionAnalyzer
 		}
 
 		return result;
+	}
+
+	static bool IsCallbackLocal(SimpleNameSyntax identifier, string name)
+	{
+		return identifier.Ancestors().Any(node => node switch
+		{
+			SimpleLambdaExpressionSyntax lambda => lambda.Parameter.Identifier.ValueText == name,
+			ParenthesizedLambdaExpressionSyntax lambda => HasParameter(lambda.ParameterList),
+			AnonymousMethodExpressionSyntax method => HasParameter(method.ParameterList),
+			LocalFunctionStatementSyntax function => HasParameter(function.ParameterList),
+			BlockSyntax block => block.Statements.Any(statement => statement switch
+			{
+				LocalDeclarationStatementSyntax declaration => declaration.Declaration.Variables.Any(variable => variable.Identifier.ValueText == name),
+				LocalFunctionStatementSyntax function => function.Identifier.ValueText == name,
+				_ => false,
+			}),
+			_ => false,
+		});
+
+		bool HasParameter(ParameterListSyntax? parameters)
+			=> parameters?.Parameters.Any(parameter => parameter.Identifier.ValueText == name) == true;
 	}
 
 	/// <summary>

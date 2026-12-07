@@ -332,24 +332,27 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData(true, "static user => user.Name")]
 	[InlineData(false, "static user => user is { Name: 'ready' } ? 'ready' : 'empty'")]
 	[InlineData(true, "static user => user is { Name: 'ready' } ? 'ready' : 'empty'")]
+	[InlineData(false, "User => User.Name")]
+	[InlineData(true, "(@User) => User.Name")]
 	[InlineData(false, "static delegate (SelectorUser user) { return user.Name; }")]
 	[InlineData(true, "static delegate (SelectorUser user) { return user.Name; }")]
 	[InlineData(false, "static user => { static string Format() => 'ready'; return Format(); }")]
 	[InlineData(true, "static user => { static T Format&lt;T&gt;(T value) => value; return Format&lt;string&gt;(user.Name); }")]
-	public void ExplicitAsyncGetterPreservesNestedStaticCallback(bool bindingPath, string selector)
+	public void ExplicitAsyncGetterPreservesNestedCallback(bool bindingPath, string selector)
 	{
 		var code = ModelCode.Replace("using System;", "using System;\nusing SelectorUser = Test.User;", StringComparison.Ordinal)
 			.Replace("public string Name => User.Name;", """
 			public string Name => User.Name;
-			public Task<string> ReadWithSelector(Func<User, string> selector) => Task.FromResult(selector(User));
+			public Task<string> ReadWithSelector(Func<User, string> selector) => Task.FromResult(selector(new User()));
 			""", StringComparison.Ordinal);
+		code = code.Replace("public User User { get; } = new();", "public User User { get; } = new() { Name = \"outer\" };", StringComparison.Ordinal);
 		var expression = $"{{{(bindingPath ? "Binding Path=" : "= ")}await ReadWithSelector({selector}) + Prefix}}";
 		var (page, _, model) = Compile(expression, modelCode: code);
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 		model.GetType().GetProperty("Prefix")!.SetValue(model, " updated");
 		Assert.Equal("ready updated", Assert.IsType<Entry>(page.Content).Text);
 
-		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAsyncGetterPreservesNestedStaticCallback), "Test.TestPage", code);
+		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAsyncGetterPreservesNestedCallback), "Test.TestPage", code);
 		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
 		harness.RunLive(generation, live =>
 		{
