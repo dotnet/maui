@@ -363,6 +363,65 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task RemovingHeaderOrFooterRestoresEmptyViewHeight(bool isHeader, bool useTemplate)
+		{
+			SetupBuilder();
+
+			var initialEmptyView = new Grid();
+			var collectionView = new CollectionView
+			{
+				EmptyView = initialEmptyView,
+				HeightRequest = 400,
+				WidthRequest = 400
+			};
+			var property = useTemplate
+				? (isHeader ? StructuredItemsView.HeaderTemplateProperty : StructuredItemsView.FooterTemplateProperty)
+				: (isHeader ? StructuredItemsView.HeaderProperty : StructuredItemsView.FooterProperty);
+			object content = useTemplate
+				? new DataTemplate(() => new Grid { HeightRequest = 60 })
+				: new Grid { HeightRequest = 60 };
+			collectionView.SetValue(property, content);
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+
+				bool FillsViewport(Grid expectedView)
+				{
+					return recyclerView.GetAdapter()?.ItemCount == 1 &&
+						recyclerView.Height > 1 &&
+						recyclerView.FindViewHolderForAdapterPosition(0) is SimpleViewHolder holder &&
+						ReferenceEquals(holder.View, expectedView) &&
+						// EmptyView sizing round-trips through device-independent units.
+						System.Math.Abs(holder.ItemView.Height - recyclerView.Height) <= 1;
+				}
+
+				await WaitForUIUpdate(frame, collectionView);
+				await AssertEventually(() =>
+				{
+					var headerOrFooter = recyclerView.FindViewHolderForAdapterPosition(isHeader ? 0 : 1);
+					return headerOrFooter?.ItemView.Height > 0 &&
+						recyclerView.FindViewHolderForAdapterPosition(isHeader ? 1 : 0) is SimpleViewHolder holder &&
+						ReferenceEquals(holder.View, initialEmptyView) &&
+						holder.ItemView.Height > 0 &&
+						holder.ItemView.Height < recyclerView.Height - 1;
+				});
+
+				collectionView.SetValue(property, null);
+				await AssertEventually(() => FillsViewport(initialEmptyView));
+
+				var replacementEmptyView = new Grid();
+				collectionView.EmptyView = replacementEmptyView;
+				await AssertEventually(() => FillsViewport(replacementEmptyView));
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView accessibility item count excludes Header and Footer")]
 		public async Task AccessibilityItemCountExcludesHeaderAndFooter()
 		{
