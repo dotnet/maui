@@ -12,11 +12,12 @@
     <Using Remove="@(Using->HasMetadata('Platform'))" />
   </ItemGroup>
 
-  <!-- IDE capabilities for projects that use the NuGet packages without the maui workload SDK -->
-  <ItemGroup Condition=" '$(UsingMicrosoftMauiSdk)' != 'true' ">
-    <ProjectCapability Include="Maui;MauiCore;MauiEssentials" />
+  <!-- The IDE uses the @(ProjectCapability) items to activate the .NET MAUI tooling -->
+  <ItemGroup>
+    <ProjectCapability Include="Maui;MauiAssets;MauiCore;MauiEssentials" />
+    <ProjectCapability Include="MauiBlazor" Condition=" '$(UsingMicrosoftNETSdkRazor)' == 'true' " />
   </ItemGroup>
-  <ItemGroup Condition=" '$(UsingMicrosoftMauiSdk)' != 'true' and '$(SingleProject)' == 'true' ">
+  <ItemGroup Condition=" '$(SingleProject)' == 'true' ">
     <ProjectCapability Include="Msix;MauiSingleProject;LaunchProfiles;LaunchProfilesGroupByPlatformFilters" />
     <ProjectCapability Include="SingleTargetBuildForStartupProjects" Condition=" '$(EnableSingleTargetBuildForStartupProjects)' != 'false' " />
   </ItemGroup>

@@ -80,28 +80,13 @@ There are 2 key files that must be present in a workload:
  - `AutoImport.props`  
    This file is empty as this is just needed by MSBuild.
  - `Sdk.targets`  
-   This file imports the `BundledVersions.targets` and `Microsoft.Maui.Sdk.targets` files depending on the `UseXxx` MSBuild properties.
+   This file imports `BundledVersions.targets`.
 
-The targets file can then import all the SDK:
+The current SDK pack no longer changes how apps build. The NuGet packages own all build behavior, project capabilities and platform defaults, so a project with a plain `<PackageReference>` builds the same with or without the workload:
  - `BundledVersions.targets`  
-   This file sets various version properties and then implicitly imports all the required NuGet packages depending on the `UseXxx` MSBuild properties.
- - `Microsoft.Maui.Sdk.targets`  
-   This is the actual start of the targets for the MAUI framework. It does a few things:
-   1. Imports the `Microsoft.Maui.Sdk.Before.targets` file that runs before any MAUI targets run (but after all props have run).
-   2. Imports any targets from the nugets that need to run after the .csproj but before the nuget .targets using the `$(MicrosoftMauiSdkPlatformTargets)` MSBuild property. If a nuget needs to have some targets run at this point, then that nuget can append the file to the property:
-      ```xml
-      <PropertyGroup>
-        <MicrosoftMauiSdkPlatformTargets>$(MicrosoftMauiSdkPlatformTargets);$(MSBuildThisFileDirectory)Microsoft.Maui.Sdk.[platform].targets</MicrosoftMauiSdkPlatformTargets>
-      </PropertyGroup>
-      ```
-   3. Queues up the `Microsoft.Maui.Sdk.After.targets` file to run after all the targets have been imported.
+   This file sets `$(MauiWorkloadVersion)`, `$(MauiWorkloadTargetFramework)` and a default `$(MauiVersion)` (kept for compatibility with projects that use `Version="$(MauiVersion)"`), and adds the `Microsoft.Maui.Workload.Version.*` project capability for telemetry. It does not add implicit package references.
 
-   Windows does not use `$(MicrosoftMauiSdkPlatformTargets)`. The Controls package appends `Microsoft.Maui.Controls.Windows.Before.targets` to `$(BeforeMicrosoftNETSdkTargets)`, so the Windows defaults (`WinExe`, `WindowsPackageType`, `WindowsAppSDKSelfContained` and removing MAUI XAML from WinUI `Page` items) apply from a plain `PackageReference`, with or without the workload. The package also adds the `Maui*` project capabilities when the workload SDK is not imported.
- - `Microsoft.Maui.Sdk.Before.targets`  
-   This file sets any pre-nuget-restore properties required by the framework. This currently includes anything that NuGet will use as part of the restore - such as RIDs and R2R values. These properties cannot be in the nugets as restoring the nugets will make it such that the restore state is now invalidated.  
-   _This file technically could be merged into `Microsoft.Maui.Sdk.targets`, but is split out to make the organization of the targets easier.
- - `Microsoft.Maui.Sdk.After.targets`  
-   This file runs after most of the targets have run and currently just ensures all the `ProjectCapability` items are included based on the `UseXxx` MSBuild properties. These values are used by the IDE to determine what to do and how to restore. So, these must also be on disk prior to any nuget install.
+For the previous TFM, the workload manifest imports the released previous SDK pack (`Microsoft.Maui.Sdk.net11`), so previous-TFM projects build exactly as they did on the previous .NET SDK. That pack still carries the Android pre-restore `AndroidManifest` shim from dotnet/maui#22559.
 
 ### Targets in the Packs
 

@@ -10,7 +10,7 @@ namespace Microsoft.Maui
 	/// </summary>
 	/// <remarks>
 	/// Mapping of MSBuild properties to feature switches and the default values of feature switches
-	/// is defined in Microsoft.Maui.Sdk.Before.targets.
+	/// is defined in the Microsoft.Maui.Core NuGet package (Microsoft.Maui.Core.Before.targets and Microsoft.Maui.Core.After.targets).
 	/// </remarks>
 	static class RuntimeFeature
 	{

@@ -494,8 +494,7 @@ public class SimpleTemplateTest : BaseTemplateTests
 		};
 		if (framework != "net7.0")
 		{
-			// On versions after net7.0 this package reference also has to be updated to ensure the version of the MAUI Core package
-			// is specified and avoids the MA002 warning.
+			// The project must reference the MAUI Core package explicitly; <UseMauiCore> does not add package references.
 			projectSectionsToReplace.Add("Include=\"Microsoft.Maui.Controls\"", "Include=\"Microsoft.Maui.Core\"");
 		}
 
@@ -506,11 +505,38 @@ public class SimpleTemplateTest : BaseTemplateTests
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 	}
 
+	/// <summary>
+	/// The .NET MAUI NuGet packages provide everything needed to build, so a project with explicit
+	/// package references must build without the .NET MAUI workload SDK.
+	/// </summary>
 	[Theory]
-	[InlineData("maui", DotNetCurrent, "Debug")]
-	[InlineData("mauilib", DotNetCurrent, "Debug")]
-	[InlineData("maui-blazor", DotNetCurrent, "Debug")]
-	public void BuildWithoutPackageReference(string id, string framework, string config)
+	[InlineData("maui", "Debug")]
+	[InlineData("maui", "Release")]
+	[InlineData("maui-blazor", "Debug")]
+	[InlineData("mauilib", "Debug")]
+	public void BuildWithoutMauiWorkloadSdk(string id, string config)
+	{
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+
+		Assert.True(DotnetInternal.New(id, projectDir, DotNetCurrent, output: _output),
+			$"Unable to create template {id}. Check test output for errors.");
+
+		// $(MauiVersion) comes from the workload SDK, so use the package version directly.
+		FileUtilities.ReplaceInFile(projectFile, "$(MauiVersion)", MauiPackageVersion);
+
+		var buildProps = BuildProps;
+		buildProps.Add("SkipMauiWorkloadManifest=true");
+
+		Assert.True(DotnetInternal.Build(projectFile, config, properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
+			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+	}
+
+	[Theory]
+	[InlineData("maui", DotNetPrevious)]
+	[InlineData("maui", DotNetCurrent)]
+	[InlineData("maui-blazor", DotNetCurrent)]
+	public void UseMauiDoesNotAddImplicitPackageReferences(string id, string framework)
 	{
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
@@ -518,15 +544,25 @@ public class SimpleTemplateTest : BaseTemplateTests
 		Assert.True(DotnetInternal.New(id, projectDir, framework, output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
-		FileUtilities.ReplaceInFile(projectFile,
-			"</Project>",
-			"<PropertyGroup><SkipValidateMauiImplicitPackageReferences>true</SkipValidateMauiImplicitPackageReferences></PropertyGroup></Project>");
-		FileUtilities.ReplaceInFile(projectFile,
-			"<PackageReference Include=\"Microsoft.Maui.Controls\" Version=\"$(MauiVersion)\" />",
-			"");
+		var project = XDocument.Load(projectFile);
+		project.Descendants("PackageReference")
+			.Where(p => ((string?)p.Attribute("Include"))?.StartsWith("Microsoft.Maui.", StringComparison.Ordinal) == true ||
+				(string?)p.Attribute("Include") == "Microsoft.AspNetCore.Components.WebView.Maui")
+			.Remove();
+		project.Save(projectFile);
 
-		Assert.True(DotnetInternal.Build(projectFile, config, properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
-			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", target: "Restore", properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
+			$"Project {Path.GetFileName(projectFile)} failed to restore. Check test output/attachments for errors.");
+
+		using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
+		foreach (var targetFramework in assets.RootElement.GetProperty("project").GetProperty("frameworks").EnumerateObject())
+		{
+			if (!targetFramework.Value.TryGetProperty("dependencies", out var dependencies))
+				continue;
+			foreach (var dependency in dependencies.EnumerateObject())
+				Assert.False(dependency.Name.StartsWith("Microsoft.Maui.", StringComparison.Ordinal) || dependency.Name == "Microsoft.AspNetCore.Components.WebView.Maui",
+					$"Target {targetFramework.Name} has an implicit package reference to {dependency.Name}.");
+		}
 	}
 
 	[Theory]

@@ -7,6 +7,10 @@
     <WinUISDKReferences Condition=" '$(WinUISDKReferences)' == '' and '$(EnableMsixTooling)' == 'true' ">false</WinUISDKReferences>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <BeforeMicrosoftNETSdkTargets>$(BeforeMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)Microsoft.Maui.Core.Windows.Before.targets</BeforeMicrosoftNETSdkTargets>
+  </PropertyGroup>
+
   <Import Project="$(MSBuildThisFileDirectory)..\Microsoft.Maui.Core.props" />
 
 </Project>
