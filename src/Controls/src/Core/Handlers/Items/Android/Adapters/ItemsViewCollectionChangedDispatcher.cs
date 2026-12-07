@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile int _pendingMainThreadChangeCount;
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
+		bool _deliveringSelection;
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
@@ -31,7 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		// A pending selection must see the snapshot before any younger observer-triggered change.
 		public bool IsDispatchRequired => _disposed || _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 ||
-			_pendingSelectionCount > 0 || _recyclerView?.IsComputingLayout == true;
+			_pendingSelectionCount > 0 || _deliveringSelection || _recyclerView?.IsComputingLayout == true;
 
 		internal bool HasPendingChanges => _pendingChangeCount > 0;
 		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
@@ -135,11 +136,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					try
 					{
 						_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
+						_deliveringSelection = pending.Kind == PendingKind.Selection;
 						pending.Action();
 					}
 					finally
 					{
 						_deliveringBackgroundChange = false;
+						_deliveringSelection = false;
 					}
 				}
 				ScheduleDrain();

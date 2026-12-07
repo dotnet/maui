@@ -542,6 +542,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task QueuedCurrentItemScrollsBeforePositionChangedMutatesItems()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				var scrolls = new List<(int Position, int Count)>();
+				recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+					position => scrolls.Add((position, adapter.ItemCount))));
+				var countAfterPrepend = 0;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition == 3 && countAfterPrepend == 0)
+					{
+						items.Insert(0, "X");
+						countAfterPrepend = adapter.ItemCount;
+					}
+				};
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+
+				await AssertEventually(() => carousel.Position == 4 &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
+				Assert.Equal(4, countAfterPrepend);
+				Assert.Contains((3, 4), scrolls);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -852,7 +896,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ScrollRecordingLayoutManager(global::Android.Content.Context context)
+		sealed class ScrollRecordingLayoutManager(global::Android.Content.Context context, Action<int> onScroll = null)
 			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
 		{
 			public List<int> Targets { get; } = new();
@@ -860,6 +904,7 @@ namespace Microsoft.Maui.DeviceTests
 			public override void ScrollToPosition(int position)
 			{
 				Targets.Add(position);
+				onScroll?.Invoke(position);
 				base.ScrollToPosition(position);
 			}
 		}
