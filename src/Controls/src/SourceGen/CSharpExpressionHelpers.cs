@@ -517,11 +517,20 @@ static class CSharpExpressionHelpers
 				return right is ListPatternSyntax && operand is CollectionExpressionSyntax;
 		}
 
-		return right is ListPatternSyntax or RecursivePatternSyntax && !right.ContainsDiagnostics;
+		// Later aliases still look like logical operators in the shadow. The opening
+		// subpattern can identify a parenthesized pattern even if its end did not parse.
+		while (right is ParenthesizedPatternSyntax parenthesizedPattern)
+			right = parenthesizedPattern.Pattern;
+
+		return right is RelationalPatternSyntax
+			|| right is RecursivePatternSyntax { Type: null, PropertyPatternClause: null, PositionalPatternClause: { Subpatterns.Count: > 0 } positional }
+				&& positional.Subpatterns[0].Pattern is RelationalPatternSyntax
+			|| right is ListPatternSyntax or RecursivePatternSyntax or TypePatternSyntax && !right.ContainsDiagnostics;
 	}
 
 	static bool CannotBeBoolean(ExpressionSyntax expression) => expression switch
 	{
+		PredefinedTypeSyntax => true,
 		ParenthesizedExpressionSyntax parenthesized => CannotBeBoolean(parenthesized.Expression),
 		PrefixUnaryExpressionSyntax unary when unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression
 			=> unary.Operand.IsKind(SyntaxKind.NumericLiteralExpression),
