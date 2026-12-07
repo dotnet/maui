@@ -875,6 +875,7 @@ engine:
     # .NET named mutexes need an existing runtime directory inside the container.
     XDG_RUNTIME_DIR: /tmp/gh-aw/autopilot/dotnet-runtime
     DOTNET_CLI_HOME: /tmp/gh-aw/autopilot/dotnet-home
+    NUGET_PACKAGES: /tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
     # CI=true unblocks TypeScript compilation (Directory.Build.props), so building Core would
     # rewrite the tracked HybridWebView.js and dirty the publication checkout.
     TypeScriptCompileBlocked: "true"
@@ -1061,6 +1062,15 @@ steps:
       gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" --paginate \
         --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## Expert Review"))) | .body' \
         | awk '/^## Expert Review/{n++} {b[n]=b[n] $0 "\n"} END{printf "%s", b[n]}' > /tmp/gh-aw/autopilot/expert-review.md || true
+      # Older reviews only link the run whose publication artifact holds those findings; append them from there.
+      ART_RUN="$(grep -oE 'could not be attached inline; retained in \[run artifacts\]\([^)]*/runs/[0-9]+' \
+        /tmp/gh-aw/autopilot/expert-review.md | grep -oE '[0-9]+$' | tail -n 1 || true)"
+      if [ -n "${ART_RUN}" ] && gh run download "${ART_RUN}" -R "${GITHUB_REPOSITORY}" \
+           -n "expert-publication-${ART_RUN}" -D /tmp/gh-aw/autopilot/publication 2>/dev/null; then
+        { printf '\n### Findings without an inline anchor (from run %s)\n\n' "${ART_RUN}"
+          jq -r '.withheld_findings[]? | "- " + .' /tmp/gh-aw/autopilot/publication/publication.json; } \
+          >> /tmp/gh-aw/autopilot/expert-review.md || true
+      fi
       git status --short | sed -n 1,20p
 
   - name: Install the repository's .NET SDK
@@ -1097,6 +1107,12 @@ steps:
       DIR="${RUNNER_TOOL_CACHE}/maui-dotnet/x64/bin"
       if [ ! -x "${DIR}/dotnet" ]; then echo "No repository SDK was installed."; exit 0; fi
       PROVISION=/tmp/gh-aw/autopilot/provision
+      # One NuGet package root for this restore and the agent's builds. Without it this step restores into ~/.nuget,
+      # the agent into $DOTNET_CLI_HOME/.nuget, and MSBuild can read either, so netstandard references (CS0518) and
+      # AndroidX resources (APT2260) go missing. Restoring here also fills the agent's cache.
+      export NUGET_PACKAGES=/tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
+      mkdir -p "${NUGET_PACKAGES}"
+      echo "NUGET_PACKAGES=${NUGET_PACKAGES}" >> "${GITHUB_ENV}"
       export GRADLE_USER_HOME=/tmp/gh-aw/autopilot/gradle-home
       export XamarinBuildDownloadDir=/tmp/gh-aw/autopilot/xbd-cache/
       mkdir -p "${GRADLE_USER_HOME}" "${XamarinBuildDownloadDir}"
@@ -1114,8 +1130,13 @@ steps:
         TFM="$(cd "${PROVISION}" && "${DIR}/dotnet" msbuild "${WARM}" -getProperty:TargetFrameworks 2>/dev/null \
           | tr ';' '\n' | grep -E -- '-android[0-9]' | head -n 1)"
         if [ -n "${TFM}" ]; then
-          ( cd "${PROVISION}" && timeout 20m "${DIR}/dotnet" build "${WARM}" -f "${TFM}" \
-              -nodeReuse:false -v:minimal -nologo -clp:ErrorsOnly ) || echo "::warning::The Android warm-up build for ${TFM} failed."
+          # The Gradle wrapper gives up after 10 seconds, so a slow services.gradle.org leaves the cache empty and the
+          # agent, whose firewall blocks that download, can't build Android at all. Retry once before giving up.
+          for TRY in 1 2; do
+            ( cd "${PROVISION}" && timeout 20m "${DIR}/dotnet" build "${WARM}" -f "${TFM}" \
+                -nodeReuse:false -v:minimal -nologo -clp:ErrorsOnly ) && break
+            echo "::warning::The Android warm-up build for ${TFM} failed (attempt ${TRY})."
+          done
         fi
       else
         echo "::warning::Android workload provisioning failed; fix rounds keep the plain SDK."
@@ -1151,9 +1172,10 @@ steps:
           printf '\n### Log %s: error lines\n\n```\n' "${LOG}" >> "${OUT}"
           # The agent can't fetch logs itself, so keep the lines that explain the failure: compiler and test errors,
           # the task's own ##[error] lines, and test-run summaries (a filter that matched nothing reports "Zero tests
-          # ran", not a test failure). If none match, keep the log's tail instead of an empty excerpt.
+          # ran", not a test failure), and a test-host crash with the test that was running when it crashed. If none
+          # match, keep the log's tail instead of an empty excerpt.
           LOG_TEXT="$(curl -fsSL "${API}/${BUILD}/logs/${LOG}?api-version=7.1" | sed -E 's/^[0-9T:.Z-]+ //')"
-          LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
+          LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests|crashed|were still running|exit code is|\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] \[' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
           if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
         done
@@ -1443,7 +1465,8 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    not a completed review. Do not bypass the two-candidate comparison or invent a passing test result.
 4. **Validate** the chosen changes. The SDK pinned in `global.json` is installed with the Android workload,
    JDK 21 in `JAVA_HOME`, and Gradle, Maven and Google Play Services download caches filled from the base branch
-   (`dotnet workload list` shows `android` when that setup succeeded). Unit tests in
+   (`dotnet workload list` shows `android` when that setup succeeded). `NUGET_PACKAGES` points restore and build at
+   one package cache that setup already filled from the base branch; don't override it. Unit tests in
    `src/Controls/tests/Core.UnitTests`, `src/Controls/tests/Xaml.UnitTests`, `src/Controls/tests/SourceGen.UnitTests`
    and `src/Core/tests/UnitTests` build on Linux, for example
    `dotnet test src/Controls/tests/Core.UnitTests/Controls.Core.UnitTests.csproj --filter "FullyQualifiedName~<Test>"`.
@@ -1452,7 +1475,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    `TargetFrameworks`). Projects that import the in-tree MAUI targets, such as device-test projects, need
    `dotnet build Microsoft.Maui.BuildTasks.slnf` in that worktree first; on Linux they build only their Android TFM.
    iOS, Mac Catalyst and Windows target frameworks can't build on Linux: a NETSDK1147 or missing-workload error for
-   them is this runner, not a code defect. The agent firewall blocks Maven and Google downloads, so an Android
+   them is this runner, not a code defect. That is never a reason to stop: for code or tests only those platforms
+   compile or run, review the candidates statically, validate everything Linux can build, then publish; the loop's
+   next tests round runs CI on the real platforms and validates it. Don't try to build those target frameworks, and
+   don't report their absence with `MAUI_AUTOPILOT_INCOMPLETE`. To attribute a failure only those platforms show, use
+   the CI logs in `test-failures.md` and trusted CI logs of other PRs or the base branch instead of a local build. The agent firewall blocks Maven and Google downloads, so an Android
    dependency that the base branch doesn't use can't be fetched; report that as a validation blocker.
    If `dotnet workload list` doesn't show `android`, a plain build of `SourceGen.UnitTests` can fail with NETSDK1147.
    Either way, this recipe avoids the platform target frameworks. Restore the test project for the .NET TFM only and each generator for netstandard2.0, then test without
