@@ -95,6 +95,8 @@ The targets file can then import all the SDK:
       </PropertyGroup>
       ```
    3. Queues up the `Microsoft.Maui.Sdk.After.targets` file to run after all the targets have been imported.
+
+   Windows does not use `$(MicrosoftMauiSdkPlatformTargets)`. The Controls package appends `Microsoft.Maui.Controls.Windows.Before.targets` to `$(BeforeMicrosoftNETSdkTargets)`, so the Windows defaults (`WinExe`, `WindowsPackageType`, `WindowsAppSDKSelfContained` and removing MAUI XAML from WinUI `Page` items) apply from a plain `PackageReference`, with or without the workload. The package also adds the `Maui*` project capabilities when the workload SDK is not imported.
  - `Microsoft.Maui.Sdk.Before.targets`  
    This file sets any pre-nuget-restore properties required by the framework. This currently includes anything that NuGet will use as part of the restore - such as RIDs and R2R values. These properties cannot be in the nugets as restoring the nugets will make it such that the restore state is now invalidated.  
    _This file technically could be merged into `Microsoft.Maui.Sdk.targets`, but is split out to make the organization of the targets easier.
