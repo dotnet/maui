@@ -3488,6 +3488,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedAncestorInputItemRetainsBindingContextChangedOrder()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var parent = new ContentView
+			{
+				BindingContext = new PickerSelectionContext(null, "A"),
+				Content = picker
+			};
+			var observed = new List<(int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+				model => (model.SelectedItem, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+
+			parent.BindingContext = new PickerSelectionContext(null, "B");
+
+			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Fact]
 		public void TypedAncestorItemsSourceRefreshesBeforeImplicitTwoWaySelection()
 		{
 			var picker = new Picker();

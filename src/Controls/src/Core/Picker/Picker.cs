@@ -524,7 +524,9 @@ namespace Microsoft.Maui.Controls
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null;
 
 			if (property == SelectedItemProperty)
-				return true;
+				return !IsInputOnlySelectionBinding(property) ||
+					GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null;
 
 			if (property != SelectedIndexProperty)
 				return false;
