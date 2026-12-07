@@ -196,10 +196,10 @@ namespace Microsoft.Maui.Controls.Platform
 			if (View is null)
 				return false;
 
-			int count = View.GestureRecognizers.Count;
+			int count = View.GestureRecognizersOrEmpty.Count;
 			for (var i = 0; i < count; i++)
 			{
-				if (View.GestureRecognizers[i] is PinchGestureRecognizer)
+				if (View.GestureRecognizersOrEmpty[i] is PinchGestureRecognizer)
 					return true;
 			}
 
@@ -209,7 +209,7 @@ namespace Microsoft.Maui.Controls.Platform
 		// Whether the gesture recognizers take the touch (drop targets only watch drags) and handle long presses
 		static (bool ConsumesTouches, bool HandlesLongPress) GetTouchBehavior(View view)
 		{
-			int count = view.GestureRecognizers.Count;
+			int count = view.GestureRecognizersOrEmpty.Count;
 			if (count == 0)
 				return (true, false);
 
@@ -217,7 +217,7 @@ namespace Microsoft.Maui.Controls.Platform
 			var handlesLongPress = false;
 			for (var i = 0; i < count; i++)
 			{
-				var recognizer = view.GestureRecognizers[i];
+				var recognizer = view.GestureRecognizersOrEmpty[i];
 				consumesTouches |= recognizer is not DropGestureRecognizer;
 
 				// A drag recognizer that can't drag does nothing on a long press
@@ -247,7 +247,7 @@ namespace Microsoft.Maui.Controls.Platform
 			//
 			// Most likely we should just not subscribe to Touch at all if the only gesture is a PGR
 			// But that will be re-evaluated for preview6
-			if (View.GestureRecognizers.Count == 0)
+			if (View.GestureRecognizersOrEmpty.Count == 0)
 			{
 				var recognizers = View.GestureController.CompositeGestureRecognizers;
 				foreach (var recognizer in recognizers)
@@ -526,9 +526,9 @@ namespace Microsoft.Maui.Controls.Platform
 			if (view is null)
 				return;
 
-			for (var i = 0; i < view.GestureRecognizers.Count; i++)
+			for (var i = 0; i < view.GestureRecognizersOrEmpty.Count; i++)
 			{
-				if (view.GestureRecognizers[i] is DragGestureRecognizer drag)
+				if (view.GestureRecognizersOrEmpty[i] is DragGestureRecognizer drag)
 				{
 					drag.PropertyChanged += OnDragRecognizerPropertyChanged;
 					(_observedDragRecognizers ??= new List<DragGestureRecognizer>()).Add(drag);
