@@ -91,6 +91,91 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task NativeFocusTracksNativeHostedPlainLabelItemMadeFocusableByMapper()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ILabel.Text), (handler, label) =>
+				{
+					var focusable = !string.IsNullOrEmpty(label.Text);
+					handler.PlatformView.Focusable = focusable;
+					handler.PlatformView.FocusableInTouchMode = focusable;
+				});
+				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
+				handlers.AddHandler<Entry, EntryHandler>();
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new List<Label>();
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new[] { "Item" },
+					ItemTemplate = new DataTemplate(() =>
+					{
+						var item = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 80 };
+						items.Add(item);
+						return item;
+					})
+				};
+				var entry = new Entry { Text = "Entry" };
+				var nativeEntry = entry.ToPlatform(MauiContext);
+				var nativeCollection = collectionView.ToPlatform(MauiContext);
+				using var host = new LinearLayout(nativeEntry.Context)
+				{
+					Orientation = global::Android.Widget.Orientation.Vertical,
+					FocusableInTouchMode = true
+				};
+				host.AddView(nativeEntry);
+				host.AddView(nativeCollection, 400, 400);
+
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						await AssertEventually(() =>
+							items.Any(item => item.Handler?.PlatformView is AView { IsAttachedToWindow: true }));
+						var item = items.First(item =>
+							item.Handler?.PlatformView is AView { IsAttachedToWindow: true });
+						Assert.NotNull(item);
+						var nativeItem = item.ToPlatform();
+						Assert.False(nativeItem.Focusable);
+						Assert.False(PlatformFocusTracker.IsRemembered(nativeItem));
+						Assert.True(entry.Focus());
+						await AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused);
+
+						var focusedCount = 0;
+						var unfocusedCount = 0;
+						item.Focused += (_, _) => focusedCount++;
+						item.Unfocused += (_, _) => unfocusedCount++;
+						item.Text = "Late collection focus";
+						Assert.True(nativeItem.FocusableInTouchMode);
+						Assert.True(nativeItem.RequestFocus());
+						await AssertEventually(() =>
+							nativeItem.IsFocused && item.IsFocused && !entry.IsFocused);
+						Assert.Equal(1, focusedCount);
+						Assert.False(PlatformFocusTracker.IsRemembered(nativeItem));
+
+						Assert.True(nativeEntry.RequestFocus());
+						await AssertEventually(() => entry.IsFocused && !item.IsFocused);
+						Assert.Equal(1, unfocusedCount);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+					foreach (var item in items)
+						item.Handler?.DisconnectHandler();
+					entry.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
