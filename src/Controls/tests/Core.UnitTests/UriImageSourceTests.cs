@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -391,6 +392,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal([1], await ReadAllBytesAsync(first));
 			Assert.Equal([2], await ReadAllBytesAsync(second));
 			Assert.Equal(2, networkCalls);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FreshCacheHitDoesNotWaitForTrimming(bool initialized)
+		{
+			using var cache = new TemporaryDirectory();
+			var uri = new Uri("https://example.com/image.png");
+			var validity = TimeSpan.FromDays(1);
+			var cachePath = UriImageSourceCache.GetCachePath(uri, cache.Path);
+			Directory.CreateDirectory(Path.GetDirectoryName(cachePath));
+			await File.WriteAllBytesAsync(cachePath, [1, 2, 3]);
+			if (initialized)
+			{
+				using var first = await UriImageSourceCache.GetStreamAsync(
+					new Uri(uri, "/initialize"), validity, _ => Task.FromResult<Stream>(null), cache.Path, default);
+			}
+
+			// Hold the maintenance lock deterministically, without relying on directory size or disk speed.
+			var trimLock = typeof(UriImageSourceCache).GetField("s_trimSync", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+			var acquired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var release = new ManualResetEventSlim();
+			var maintenance = Task.Run(() =>
+			{
+				lock (trimLock)
+				{
+					acquired.SetResult();
+					release.Wait();
+				}
+			});
+			await acquired.Task;
+
+			var hit = Task.Run(async () =>
+			{
+				using var stream = await UriImageSourceCache.GetStreamAsync(
+					uri, validity, _ => throw new InvalidOperationException("Unexpected download."), cache.Path, default);
+				return await ReadAllBytesAsync(stream);
+			});
+			try
+			{
+				Assert.Equal([1, 2, 3], await hit.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			finally
+			{
+				release.Set();
+				await maintenance;
+				await hit;
+				// Join any startup cleanup before the temporary directory is removed.
+				using var miss = await UriImageSourceCache.GetStreamAsync(
+					new Uri(uri, "/miss"), validity, _ => Task.FromResult<Stream>(null), cache.Path, default);
+			}
 		}
 
 		[Theory]

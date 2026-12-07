@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -21,7 +22,7 @@ namespace Microsoft.Maui
 		static readonly Dictionary<string, CacheLock> s_locks = new();
 		static readonly object s_trimSync = new();
 		static readonly object s_temporaryCacheSync = new();
-		static readonly HashSet<string> s_trimmedDirectories = new(StringComparer.Ordinal);
+		static readonly ConcurrentDictionary<string, Lazy<Task>> s_startupTrims = new(StringComparer.Ordinal);
 		static long s_temporaryCacheSize;
 
 		public static async Task<Stream?> GetStreamAsync(
@@ -61,13 +62,18 @@ namespace Microsoft.Maui
 				return await download(cancellationToken).ConfigureAwait(false);
 
 			var cachePath = GetCachePath(uri, cacheDirectory);
-			TrimCacheOnce(cacheDirectory, cacheError);
-
 			using var cacheLock = await AcquireLockAsync(cachePath, cancellationToken).ConfigureAwait(false);
 
 			var cached = TryOpenCachedFile(cachePath, cacheValidity, cacheError);
+			var startupTrim = s_startupTrims.GetOrAdd(cacheDirectory, static (directory, state) =>
+				new Lazy<Task>(() => Task.Run(() => TrimCache(
+					directory, MaxCacheSize, state.cachePath, state.cacheError, removeAllTemporaryFiles: true))), (cachePath, cacheError)).Value;
 			if (cached is not null)
 				return cached;
+
+			// Startup cleanup must finish before a miss can create a temporary file.
+			if (!startupTrim.IsCompletedSuccessfully)
+				await startupTrim.WaitAsync(cancellationToken).ConfigureAwait(false);
 
 			string? temporaryPath;
 			try
@@ -156,8 +162,17 @@ namespace Microsoft.Maui
 
 					temporaryPath = null;
 					var completedStream = OpenCacheFile(cachePath);
-					TrimCache(cacheDirectory, MaxCacheSize, cachePath, cacheError);
-					return completedStream;
+					cacheLock.Dispose();
+					try
+					{
+						await Task.Run(() => TrimCache(cacheDirectory, MaxCacheSize, cachePath, cacheError)).ConfigureAwait(false);
+						return completedStream;
+					}
+					catch
+					{
+						completedStream.Dispose();
+						throw;
+					}
 				}
 				finally
 				{
@@ -352,22 +367,6 @@ namespace Microsoft.Maui
 				{
 					cacheError?.Invoke(ex);
 				}
-			}
-		}
-
-		static void TrimCacheOnce(string cacheDirectory, Action<Exception>? cacheError)
-		{
-			lock (s_trimSync)
-			{
-				if (!s_trimmedDirectories.Add(cacheDirectory))
-					return;
-
-				TrimCache(
-					cacheDirectory,
-					MaxCacheSize,
-					protectedPath: null,
-					cacheError,
-					removeAllTemporaryFiles: true);
 			}
 		}
 
