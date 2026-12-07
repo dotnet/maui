@@ -332,7 +332,9 @@ namespace Microsoft.Maui.Handlers
 				if (picker.SelectedIndex >= 0)
 					pickerHandler._pickerWithClearedSelection = null;
 #if MACCATALYST
-				if (pickerHandler._pickerView?.Model is PickerSource source)
+				if (picker is IPickerClearButton { IsClearButtonVisible: true } &&
+					pickerHandler._pickerController is not null &&
+					pickerHandler._pickerView?.Model is PickerSource source)
 				{
 					source.SelectedIndex = picker.SelectedIndex;
 					pickerHandler._pickerView.Select(Math.Max(picker.SelectedIndex, 0), 0, false);

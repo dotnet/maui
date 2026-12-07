@@ -615,6 +615,38 @@ public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 
 #else
 		[Fact]
+		public async Task ExternalIndexDoesNotReplacePendingMacCatalystWheelSelectionByDefault()
+		{
+			var picker = new Picker { Items = { "One", "Two", "Three" }, SelectedIndex = 0 };
+			_ = await CreateHandlerAsync<PickerHandler>(picker);
+			await CreateHandlerAndAddToWindow<PickerHandler>(picker, async handler =>
+			{
+				picker.IsOpen = true;
+				try
+				{
+					await AssertEventually(() => CurrentController(handler.PlatformView.Window?.RootViewController) is UIAlertController);
+					var dialog = Assert.IsAssignableFrom<UIAlertController>(
+						CurrentController(handler.PlatformView.Window?.RootViewController));
+					var wheel = Assert.Single(dialog.View.Subviews.OfType<UIPickerView>());
+					var source = Assert.IsType<PickerSource>(wheel.Model);
+					wheel.Select(1, 0, false);
+					source.Selected(wheel, 1, 0);
+
+					picker.SelectedIndex = 2;
+
+					Assert.Equal(2, picker.SelectedIndex);
+					Assert.Equal(1, source.SelectedIndex);
+					Assert.Equal(1, (int)wheel.SelectedRowInComponent(0));
+				}
+				finally
+				{
+					handler.Invoke(nameof(IView.Unfocus), null);
+					await AssertEventually(() => !picker.IsOpen);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ClearButtonKeepsMacCatalystDialogOpen()
 		{
 			var picker = new Picker
