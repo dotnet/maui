@@ -108,8 +108,27 @@ namespace Microsoft.Maui.Platform
 				provider.GetElement() is IElement { Handler: IViewHandler ownHandler } && IsHandlerOf(ownHandler, view))
 				return ownHandler;
 
-			return view.GetVisualTreeElement(searchAncestors: false) is IElement { Handler: IViewHandler handler } &&
-				IsHandlerOf(handler, view) ? handler : null;
+			var element = view.GetVisualTreeElement(searchAncestors: false);
+			if (element is not IElement { Handler: IViewHandler handler } || !IsHandlerOf(handler, view))
+				return null;
+
+			return GetNativeOwner(element, handler, view);
+		}
+
+		static IViewHandler GetNativeOwner(IVisualTreeElement element, IViewHandler handler, AView view)
+		{
+			if (handler is Handlers.ViewHandler)
+				return handler;
+
+			// Compatibility renderers can expose their content's platform view instead of their own.
+			var children = element.GetVisualChildren();
+			for (var i = 0; i < children.Count; i++)
+			{
+				if (children[i] is IElement { Handler: IViewHandler childHandler } && IsHandlerOf(childHandler, view))
+					return GetNativeOwner(children[i], childHandler, view);
+			}
+
+			return handler;
 		}
 
 		static bool IsHandlerOf(IViewHandler handler, AView view) =>

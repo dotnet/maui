@@ -134,7 +134,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		void EnsureLateFocusableLabelHandlersCreated() =>
+		void EnsureLateFocusableLabelHandlersCreated(Action<IMauiHandlersCollection>? configure = null) =>
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
@@ -146,6 +146,7 @@ namespace Microsoft.Maui.DeviceTests
 				});
 				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
 				handlers.AddHandler<Entry, EntryHandler>();
+				configure?.Invoke(handlers);
 			}));
 
 		[Theory]
@@ -326,27 +327,30 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public Task NativeFocusFavorsLabelOverCompatibilityRendererAlias()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeFocusFavorsLabelOverCompatibilityRendererAlias(bool selectable)
 		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<LegacyFocusContentView, LegacyFocusRenderer>()));
+			EnsureLateFocusableLabelHandlersCreated(handlers =>
+				handlers.AddHandler<LegacyFocusContentView, LegacyFocusRenderer>());
 
-			var label = new Label { Text = "Selectable text", IsTextSelectable = true };
-			var sibling = new Label { Text = "Sibling" };
+			var label = new Label { Text = selectable ? "Selectable text" : string.Empty, IsTextSelectable = selectable, HeightRequest = 48 };
+			var sibling = new Entry { Text = "Sibling" };
 			var legacy = new LegacyFocusContentView { Content = label };
 			var layout = new VerticalStackLayout { legacy, sibling };
 
 			return InvokeOnMainThreadAsync(() => CreateHandlerAndAddToWindow(layout, async (LayoutHandler _) =>
 			{
-				var nativeLabel = label.ToPlatform();
+				var nativeLabel = Assert.IsAssignableFrom<AppCompatTextView>(label.Handler?.PlatformView);
 				var nativeSibling = sibling.ToPlatform();
 				Assert.Same(nativeLabel, legacy.Handler!.PlatformView);
-				Assert.True(PlatformFocusTracker.IsRemembered(nativeLabel));
-				nativeLabel.FocusableInTouchMode = true;
-				nativeSibling.Focusable = true;
-				nativeSibling.FocusableInTouchMode = true;
-				Assert.True(nativeSibling.RequestFocus());
+				Assert.Equal(selectable, PlatformFocusTracker.IsRemembered(nativeLabel));
+				if (selectable)
+					nativeLabel.FocusableInTouchMode = true;
+				else
+					Assert.False(nativeLabel.Focusable);
+				Assert.True(sibling.Focus());
 				await AssertHelpers.AssertEventually(() => sibling.IsFocused);
 
 				var focusedCount = 0;
@@ -356,6 +360,9 @@ namespace Microsoft.Maui.DeviceTests
 				label.Unfocused += (_, _) => unfocusedCount++;
 				legacy.Focused += (_, _) => legacyFocusCount++;
 
+				if (!selectable)
+					label.Text = "Focus target";
+				Assert.Equal(selectable, PlatformFocusTracker.IsRemembered(nativeLabel));
 				Assert.True(nativeLabel.RequestFocus());
 				await AssertHelpers.AssertEventually(() => label.IsFocused && !sibling.IsFocused);
 				Assert.False(legacy.IsFocused);
