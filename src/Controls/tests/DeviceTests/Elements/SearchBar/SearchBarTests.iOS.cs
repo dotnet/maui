@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System;
+using System.Threading.Tasks;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using UIKit;
@@ -60,6 +61,47 @@ namespace Microsoft.Maui.DeviceTests
 				var searchBar = new BatchingSearchBar { Text = "original" };
 				var nativeSearchBar = GetPlatformControl(CreateHandler<SearchBarHandler>(searchBar));
 				AssertPendingTextSurvivesMaxLengthBatch(searchBar, false, () => nativeSearchBar.Text, text => nativeSearchBar.Text = text);
+			});
+
+		[Fact]
+		public Task DeferredSearchBarSelectionDoesNotOverwritePendingSelection() =>
+			AttachAndRun<SearchBarHandler>(new BatchingSearchBar { Text = "abcdef" }, async handler =>
+			{
+				var searchBar = Assert.IsType<BatchingSearchBar>(handler.VirtualView);
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+				Assert.True(editor.BecomeFirstResponder());
+				Assert.True(searchBar.IsFocused);
+				var start = editor.BeginningOfDocument;
+				editor.SelectedTextRange = editor.GetTextRange(start, start);
+				Assert.Equal(0, searchBar.CursorPosition);
+				Assert.Equal(0, searchBar.SelectionLength);
+
+				searchBar.CursorPosition = 1;
+				Assert.Equal(0, editor.GetCursorPosition());
+				searchBar.BatchBegin();
+				try
+				{
+					searchBar.CursorPosition = 2;
+					searchBar.SelectionLength = 2;
+					await DrainPostedSelectionAsync();
+					Assert.Equal(2, searchBar.CursorPosition);
+					Assert.Equal(2, searchBar.SelectionLength);
+				}
+				finally
+				{
+					searchBar.BatchCommit();
+				}
+
+				await DrainPostedSelectionAsync();
+				Assert.Equal(2, editor.GetCursorPosition());
+				Assert.Equal(2, editor.GetSelectedTextLength());
+
+				static Task DrainPostedSelectionAsync()
+				{
+					var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+					return drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
 			});
 
 		static MauiSearchBar GetPlatformControl(SearchBarHandler handler) =>

@@ -445,7 +445,7 @@ namespace Microsoft.Maui.Platform
 
 			if (searchBar.IsFocused)
 			{
-				DispatchSelectionUpdate(textField, cursorPosition, selectionLength);
+				DispatchSelectionUpdate(textField, searchBar, cursorPosition, selectionLength);
 			}
 			else
 			{
@@ -453,9 +453,15 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		static void DispatchSelectionUpdate(UITextField textField, int cursorPosition, int selectionLength)
+		static void DispatchSelectionUpdate(UITextField textField, ISearchBar searchBar, int cursorPosition, int selectionLength)
 		{
-			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => UpdateSelection(textField, cursorPosition, selectionLength));
+			var handler = searchBar.Handler;
+			CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+			{
+				if (ReferenceEquals(searchBar.Handler, handler) &&
+					searchBar.CursorPosition == cursorPosition && searchBar.SelectionLength == selectionLength)
+					UpdateSelection(textField, cursorPosition, selectionLength);
+			});
 		}
 
 		static void UpdateSelection(UITextField textField, int cursorPosition, int selectionLength)
