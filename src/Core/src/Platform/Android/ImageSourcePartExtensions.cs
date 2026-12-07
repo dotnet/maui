@@ -53,18 +53,15 @@ namespace Microsoft.Maui.Platform
 					else
 					{
 						result = await service.GetDrawableAsync(imageSource, context, cancellationToken);
+						if (setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
+							setImage.Invoke(drawableResult.Value);
 					}
 
-					applied = !cancellationToken.IsCancellationRequested && destinationContext.IsAlive() && imageSource == image.Source;
-
-					if (applied)
+					if (result is null)
 					{
-						if (destinationImageView is null && setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
-						{
-							setImage.Invoke(drawableResult.Value);
-						}
+						applied = !cancellationToken.IsCancellationRequested && destinationContext.IsAlive() && imageSource == image.Source;
 
-						if (result is null)
+						if (applied)
 						{
 							if (!imageSource.IsEmpty)
 							{
