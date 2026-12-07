@@ -125,8 +125,13 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapSelectionLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			if (handler is SearchBarHandler searchBarHandler && searchBarHandler._queryTextBox is TextBox textBox)
+			if (handler is SearchBarHandler searchBarHandler && searchBarHandler._queryTextBox is TextBox textBox &&
+				ReferenceEquals(searchBarHandler.VirtualView, searchBar))
 			{
+				if (searchBarHandler.ApplyPendingTextInputCursorPosition(searchBar) &&
+					(!ReferenceEquals(searchBarHandler._queryTextBox, textBox) || !ReferenceEquals(searchBarHandler.VirtualView, searchBar)))
+					return;
+
 				textBox.UpdateSelectionLength(searchBar);
 			}
 		}
@@ -216,22 +221,23 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformSelectionChanged(object sender, UI.Xaml.RoutedEventArgs e)
 		{
-			if (VirtualView is null || _queryTextBox is null)
+			if (sender is not TextBox textBox || !ReferenceEquals(_queryTextBox, textBox) || VirtualView is not ISearchBar searchBar)
 			{
 				return;
 			}
 
-			var cursorPosition = _queryTextBox.GetCursorPosition();
-			var selectedTextLength = _queryTextBox.SelectionLength;
+			var cursorPosition = textBox.GetCursorPosition();
+			var selectedTextLength = textBox.SelectionLength;
 
-			if (VirtualView.CursorPosition != cursorPosition)
+			if (searchBar.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(ISearchBar.CursorPosition)))
 			{
-				VirtualView.CursorPosition = cursorPosition;
+				searchBar.CursorPosition = cursorPosition;
 			}
 
-			if (VirtualView.SelectionLength != selectedTextLength)
+			if (ReferenceEquals(_queryTextBox, textBox) && ReferenceEquals(VirtualView, searchBar) &&
+				searchBar.SelectionLength != selectedTextLength && !ShouldPreserveTextInputSelectionLength(searchBar))
 			{
-				VirtualView.SelectionLength = selectedTextLength;
+				searchBar.SelectionLength = selectedTextLength;
 			}
 		}
 	}

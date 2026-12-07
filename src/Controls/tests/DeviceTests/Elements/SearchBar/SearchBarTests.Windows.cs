@@ -11,6 +11,28 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Fact]
+		public Task RepeatedCursorPositionMapsBeforePendingSearchBarSelectionLength() =>
+			AttachAndRun<SearchBarHandler>(new BatchingSearchBar { Text = "abcdef" }, handler =>
+			{
+				var searchBar = Assert.IsType<BatchingSearchBar>(handler.VirtualView);
+				var textBox = Assert.IsAssignableFrom<TextBox>(GetPlatformControl(handler).GetFirstDescendant<TextBox>());
+				textBox.Select(6, 0);
+				Assert.Equal(6, searchBar.CursorPosition);
+
+				searchBar.BatchBegin();
+				searchBar.CursorPosition = 2;
+				searchBar.SelectionLength = 2;
+				searchBar.CursorPosition = 2;
+				Assert.Equal(6, textBox.SelectionStart);
+				searchBar.BatchCommit();
+
+				Assert.Equal(2, searchBar.CursorPosition);
+				Assert.Equal(2, searchBar.SelectionLength);
+				Assert.Equal(2, textBox.SelectionStart);
+				Assert.Equal(2, textBox.SelectionLength);
+			});
+
 		static AutoSuggestBox GetPlatformControl(SearchBarHandler handler) =>
 			handler.PlatformView;
 

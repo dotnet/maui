@@ -12,7 +12,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.SearchBar)]
 	public partial class SearchBarTests : ControlsHandlerTestBase
 	{
-#if ANDROID || IOS || MACCATALYST
 		sealed class BatchingSearchBar : SearchBar, IPropertyUpdateBatchingElement
 #if ANDROID
 			, IPropertyMapperView
@@ -29,6 +28,7 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 		}
 
+#if ANDROID || IOS || MACCATALYST
 		static void AssertPendingTextSurvivesMaxLengthBatch(BatchingSearchBar searchBar, bool repeatMaxLength,
 			Func<string> getNativeText, Action<string> setNativeText)
 		{
