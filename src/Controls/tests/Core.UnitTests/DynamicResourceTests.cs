@@ -1532,6 +1532,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("FromResource", label.Text);
 		}
 
+		[Fact]
+		public void SharedDynamicResourceKeepsNotificationOrderWhenPropertyIsRegisteredAgain()
+		{
+			var label = new Label();
+			label.Resources["shared"] = "old";
+			label.SetDynamicResource(Label.TextProperty, "shared");
+			label.SetDynamicResource(Label.FontFamilyProperty, "shared");
+			label.RemoveDynamicResource(Label.TextProperty);
+			label.SetDynamicResource(Label.TextProperty, "shared");
+
+			var fontFamilyAtTextChange = new List<string>();
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.Text))
+					fontFamilyAtTextChange.Add(label.FontFamily);
+			};
+
+			label.Resources["shared"] = "new";
+
+			Assert.Equal(new[] { "old" }, fontFamilyAtTextChange);
+			Assert.Equal("new", label.Text);
+			Assert.Equal("new", label.FontFamily);
+		}
+
+		[Fact]
+		public void ManyDynamicResourcesKeepTrackingAfterRemovingSome()
+		{
+			var properties = new BindableProperty[12];
+			var element = new MockBindable { Resources = new ResourceDictionary() };
+			for (var i = 0; i < properties.Length; i++)
+			{
+				properties[i] = BindableProperty.Create($"P{i}", typeof(string), typeof(MockBindable));
+				element.Resources[$"key{i}"] = $"v{i}";
+				element.SetDynamicResource(properties[i], $"key{i}");
+			}
+
+			for (var i = 0; i < properties.Length; i += 3)
+				element.RemoveDynamicResource(properties[i]);
+
+			for (var i = 0; i < properties.Length; i++)
+				element.Resources[$"key{i}"] = $"updated{i}";
+
+			for (var i = 0; i < properties.Length; i++)
+				Assert.Equal(i % 3 == 0 ? $"v{i}" : $"updated{i}", element.GetValue(properties[i]));
+
+			element.SetDynamicResource(properties[0], "key1");
+			Assert.Equal("updated1", element.GetValue(properties[0]));
+		}
+
 		sealed class ManualValueDuringBindingConverter : IValueConverter
 		{
 			readonly Action _setManualValue;
