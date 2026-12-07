@@ -388,6 +388,74 @@ namespace Microsoft.Maui.DeviceTests
 
 #pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls
 		[Fact]
+		public Task NativeFocusTracksLateFocusableLabelInNativeHostedTableView()
+		{
+			EnsureLateFocusableLabelHandlersCreated(handlers =>
+			{
+				handlers.AddHandler<TableView, TableViewRenderer>();
+				handlers.AddHandler<ViewCell, ViewCellRenderer>();
+			});
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var entry = new Entry();
+				var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
+				var table = new TableView
+				{
+					RowHeight = 64,
+					Root = new TableRoot { new TableSection { new ViewCell { View = label } } }
+				};
+				var nativeEntry = entry.ToPlatform(MauiContext);
+				var nativeTable = table.ToPlatform(MauiContext);
+				using var host = new LinearLayout(nativeEntry.Context)
+				{
+					Orientation = global::Android.Widget.Orientation.Vertical,
+					FocusableInTouchMode = true
+				};
+				host.AddView(nativeEntry);
+				var viewport = (int)nativeEntry.Context.ToPixels(192);
+				host.AddView(nativeTable, viewport, viewport);
+
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						await AssertHelpers.AssertEventually(() =>
+							label.Handler?.PlatformView is AppCompatTextView { IsAttachedToWindow: true });
+						var nativeLabel = Assert.IsAssignableFrom<AppCompatTextView>(label.Handler?.PlatformView);
+						var cell = Assert.IsType<ConditionalFocusLayout>(nativeLabel.GetParentOfType<ConditionalFocusLayout>());
+						cell.DescendantFocusability = DescendantFocusability.AfterDescendants;
+
+						Assert.False(nativeLabel.Focusable);
+						Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
+						Assert.True(entry.Focus());
+						await AssertHelpers.AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused);
+
+						var events = new List<bool>();
+						label.Focused += (_, _) => events.Add(true);
+						label.Unfocused += (_, _) => events.Add(false);
+						label.Text = "Item";
+
+						Assert.True(nativeLabel.RequestFocus());
+						await AssertHelpers.AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
+						Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
+
+						Assert.True(nativeEntry.RequestFocus());
+						await AssertHelpers.AssertEventually(() => entry.IsFocused && !label.IsFocused);
+						Assert.Equal(new[] { true, false }, events);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					table.Handler?.DisconnectHandler();
+					label.Handler?.DisconnectHandler();
+					entry.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task NativeFocusTracksLegacyTableViewCellView()
 		{
 			EnsureFocusHandlersCreated();

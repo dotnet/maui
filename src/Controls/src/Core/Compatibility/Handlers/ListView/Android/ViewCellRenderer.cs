@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			c?.DisconnectHandler();
 		}
 
-		internal sealed class ViewCellContainer : ViewGroup, INativeElementView
+		internal sealed class ViewCellContainer : ViewGroup, INativeElementView, IVisualTreeElementProvidable
 		{
 			readonly View _parent;
 			readonly BindableProperty _rowHeight;
@@ -93,6 +93,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			ListViewRenderer _listViewRenderer;
 			bool _watchForLongPress;
 			AView _currentView;
+
+			IVisualTreeElement IVisualTreeElementProvidable.GetElement() => _viewHandler?.VirtualView as IVisualTreeElement;
 
 			ListViewRenderer ListViewRenderer
 			{
