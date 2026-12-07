@@ -9,6 +9,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -167,15 +168,55 @@ namespace Microsoft.Maui.DeviceTests
 				scrollView.DisconnectHandlers();
 				layout.Children.Add(scrollView);
 
-				await WaitAssert(
-					() => scrollView.Handler?.PlatformView is { } platformView && !ReferenceEquals(oldPlatformView, platformView),
-					timeout: 5000,
-					message: "The ScrollView handler did not create a new platform view.");
-				await WaitAssert(() => scrollView.ScrollY == 0, timeout: 5000);
+				await WaitForRecreatedScrollViewOffsetsAsync(scrollView, oldPlatformView);
 
 				Assert.Equal(0, scrolledCount);
 			});
 		}
+
+		async Task WaitForRecreatedScrollViewOffsetsAsync(ScrollView scrollView, object oldPlatformView)
+		{
+			var deadline = DateTime.UtcNow.AddSeconds(5);
+			while (DateTime.UtcNow < deadline)
+			{
+				var synchronized = await InvokeOnMainThreadAsync(() =>
+					scrollView.Handler?.PlatformView is { } platformView &&
+					!ReferenceEquals(oldPlatformView, platformView) &&
+					HasNativeLayout(scrollView) &&
+					Math.Abs(scrollView.ScrollY - GetNativeVerticalOffset(scrollView)) < 1);
+
+				if (synchronized)
+				{
+					return;
+				}
+
+				await Task.Delay(100);
+			}
+
+			Assert.Fail("The reattached ScrollView did not lay out with matching virtual and native offsets.");
+		}
+
+#if ANDROID
+		static bool HasNativeLayout(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView &&
+			platformView.Width > 0 &&
+			platformView.Height > 0;
+
+		static double GetNativeVerticalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView { Context: { } context } platformView
+				? context.FromPixels(platformView.ScrollY)
+				: double.NaN;
+#elif IOS || MACCATALYST
+		static bool HasNativeLayout(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView &&
+			platformView.Bounds.Width > 0 &&
+			platformView.Bounds.Height > 0;
+
+		static double GetNativeVerticalOffset(ScrollView scrollView) =>
+			scrollView.Handler?.PlatformView is MauiScrollView platformView
+				? platformView.ContentOffset.Y + platformView.AdjustedContentInset.Top
+				: double.NaN;
+#endif
 #endif
 
 		[Fact(DisplayName = "ScrollView inside layouts do not grow")]
