@@ -338,6 +338,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData(true, "static delegate (SelectorUser user) { return user.Name; }")]
 	[InlineData(false, "static user => { static string Format() => 'ready'; return Format(); }")]
 	[InlineData(true, "static user => { static T Format&lt;T&gt;(T value) => value; return Format&lt;string&gt;(user.Name); }")]
+	[InlineData(false, "_ => { foreach (var Users in Users) return Users.Name; return 'empty'; }")]
+	[InlineData(true, "_ => { foreach (var User in Users) return User.Name; return 'empty'; }")]
 	public void ExplicitAsyncGetterPreservesNestedCallback(bool bindingPath, string selector)
 	{
 		var code = ModelCode.Replace("using System;", "using System;\nusing SelectorUser = Test.User;", StringComparison.Ordinal)
@@ -345,12 +347,17 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public string Name => User.Name;
 			public Task<string> ReadWithSelector(Func<User, string> selector) => Task.FromResult(selector(new User()));
 			""", StringComparison.Ordinal);
-		code = code.Replace("public User User { get; } = new();", "public User User { get; } = new() { Name = \"outer\" };", StringComparison.Ordinal);
+		code = code.Replace("public User User { get; } = new();", """
+			public int OuterUserReads { get; private set; }
+			public User User { get { OuterUserReads++; return new() { Name = "outer" }; } }
+			public User[] Users => [new User()];
+			""", StringComparison.Ordinal);
 		var expression = $"{{{(bindingPath ? "Binding Path=" : "= ")}await ReadWithSelector({selector}) + Prefix}}";
 		var (page, _, model) = Compile(expression, modelCode: code);
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 		model.GetType().GetProperty("Prefix")!.SetValue(model, " updated");
 		Assert.Equal("ready updated", Assert.IsType<Entry>(page.Content).Text);
+		Assert.Equal(0, model.GetType().GetProperty("OuterUserReads")!.GetValue(model));
 
 		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAsyncGetterPreservesNestedCallback), "Test.TestPage", code);
 		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
@@ -363,6 +370,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			Assert.Equal("ready", Assert.IsType<Entry>(updated.Content).Text);
 			updatedModel.GetType().GetProperty("Prefix")!.SetValue(updatedModel, " updated");
 			Assert.Equal("ready updated", Assert.IsType<Entry>(updated.Content).Text);
+			Assert.Equal(0, updatedModel.GetType().GetProperty("OuterUserReads")!.GetValue(updatedModel));
 		});
 	}
 

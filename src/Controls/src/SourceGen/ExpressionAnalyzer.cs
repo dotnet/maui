@@ -644,6 +644,8 @@ internal static class ExpressionAnalyzer
 			ParenthesizedLambdaExpressionSyntax lambda => HasParameter(lambda.ParameterList),
 			AnonymousMethodExpressionSyntax method => HasParameter(method.ParameterList),
 			LocalFunctionStatementSyntax function => HasParameter(function.ParameterList),
+			ForEachStatementSyntax loop => loop.Statement.Span.Contains(identifier.Span)
+				&& loop.Identifier.ValueText == name,
 			BlockSyntax block => block.Statements.Any(statement => statement switch
 			{
 				LocalDeclarationStatementSyntax declaration => declaration.Declaration.Variables.Any(variable => variable.Identifier.ValueText == name),
