@@ -90,7 +90,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, "new")]
 		public Task MaxLengthMappingPreservesPendingEditorText(bool queueText, string expectedText) =>
 #endif
+#if WINDOWS
+			InvokeOnMainThreadAsync(async () =>
+#else
 			InvokeOnMainThreadAsync(() =>
+#endif
 			{
 				var editor = new BatchingEditor { Text = "original" };
 #if ANDROID
@@ -108,6 +112,26 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(expectedText, editor.Text);
 				Assert.Equal(expectedText, nativeEditor.Text);
+
+#if WINDOWS
+				if (queueText)
+				{
+					var changed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+					nativeEditor.TextChanged += (_, _) =>
+					{
+						if (nativeEditor.Text == "ok")
+							changed.TrySetResult(editor.Text);
+					};
+					nativeEditor.Text = "ok";
+					Assert.Equal("ok", await changed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+				}
+#elif IOS || MACCATALYST
+				if (queueText)
+				{
+					nativeEditor.Text = "ok";
+					Assert.Equal("ok", editor.Text);
+				}
+#endif
 			});
 #endif
 
