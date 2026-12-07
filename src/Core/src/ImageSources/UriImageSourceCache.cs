@@ -141,34 +141,29 @@ namespace Microsoft.Maui
 
 					downloaded.Dispose();
 					downloaded = null;
-					reservation.Dispose();
-					reservation = null;
-
-					var completedStream = OpenCacheFile(temporaryPath);
 					try
 					{
-						if (File.Exists(cachePath))
-							File.Replace(temporaryPath, cachePath, null);
-						else
-							File.Move(temporaryPath, cachePath);
+						File.Move(temporaryPath, cachePath, overwrite: true);
 					}
 					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 					{
 						cacheError?.Invoke(ex);
-						var temporaryStream = new TemporaryFileStream(completedStream, temporaryPath);
+						var temporaryStream = new TemporaryFileStream(OpenCacheFile(temporaryPath), temporaryPath, reservation, cacheError);
 						temporaryPath = null;
+						reservation = null;
 						return temporaryStream;
 					}
 
-					TrimCache(cacheDirectory, MaxCacheSize, cachePath, DateTime.UtcNow, cacheError);
 					temporaryPath = null;
+					var completedStream = OpenCacheFile(cachePath);
+					TrimCache(cacheDirectory, MaxCacheSize, cachePath, cacheError);
 					return completedStream;
 				}
 				finally
 				{
-					reservation?.Dispose();
 					if (temporaryPath is not null)
 						TryDelete(new FileInfo(temporaryPath), cacheError);
+					reservation?.Dispose();
 				}
 			}
 			catch (IOException ex)
@@ -310,7 +305,6 @@ namespace Microsoft.Maui
 			string cacheDirectory,
 			long maxCacheSize,
 			string? protectedPath,
-			DateTime utcNow,
 			Action<Exception>? cacheError = null,
 			bool removeAllTemporaryFiles = false)
 		{
@@ -372,7 +366,6 @@ namespace Microsoft.Maui
 					cacheDirectory,
 					MaxCacheSize,
 					protectedPath: null,
-					DateTime.UtcNow,
 					cacheError,
 					removeAllTemporaryFiles: true);
 			}
@@ -572,11 +565,15 @@ namespace Microsoft.Maui
 		{
 			readonly Stream _stream;
 			readonly string _path;
+			readonly IDisposable _reservation;
+			readonly Action<Exception>? _cacheError;
 
-			public TemporaryFileStream(Stream stream, string path)
+			public TemporaryFileStream(Stream stream, string path, IDisposable reservation, Action<Exception>? cacheError)
 			{
 				_stream = stream;
 				_path = path;
+				_reservation = reservation;
+				_cacheError = cacheError;
 			}
 
 			public override bool CanRead => _stream.CanRead;
@@ -595,9 +592,18 @@ namespace Microsoft.Maui
 			protected override void Dispose(bool disposing)
 			{
 				if (disposing)
-					_stream.Dispose();
+				{
+					try
+					{
+						_stream.Dispose();
+					}
+					finally
+					{
+						TryDelete(new FileInfo(_path), _cacheError);
+						_reservation.Dispose();
+					}
+				}
 
-				TryDelete(new FileInfo(_path), cacheError: null);
 				base.Dispose(disposing);
 			}
 		}

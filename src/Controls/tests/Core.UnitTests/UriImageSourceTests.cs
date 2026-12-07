@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -520,7 +521,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				cache.Path,
 				3,
 				newest,
-				DateTime.UtcNow,
 				removeAllTemporaryFiles: true);
 
 			Assert.False(File.Exists(oldest));
@@ -702,6 +702,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				System.IO.Path.GetDirectoryName(cachePath),
 				"*.tmp",
 				SearchOption.TopDirectoryOnly));
+		}
+
+		[Fact]
+		public async Task CachePublishFailureKeepsTemporaryBytesReserved()
+		{
+			using var cache = new TemporaryDirectory();
+			var firstUri = new Uri("https://example.com/first.png");
+			var secondUri = new Uri("https://example.com/second.png");
+			var firstPath = UriImageSourceCache.GetCachePath(firstUri, cache.Path);
+			var secondPath = UriImageSourceCache.GetCachePath(secondUri, cache.Path);
+			Directory.CreateDirectory(firstPath);
+			var data = new byte[16 * 1024 * 1024];
+			Task<Stream> Download(CancellationToken _) => Task.FromResult<Stream>(new MemoryStream(data));
+
+			using var first = await UriImageSourceCache.GetStreamAsync(firstUri, TimeSpan.FromDays(1), Download, cache.Path, default);
+			Assert.True(first.CanSeek);
+			using (var second = await UriImageSourceCache.GetStreamAsync(secondUri, TimeSpan.FromDays(1), Download, cache.Path, default))
+			{
+				Assert.False(second.CanSeek);
+				Assert.False(File.Exists(secondPath));
+				Assert.InRange(Directory.GetFiles(cache.Path, "*.tmp", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length),
+					data.Length, UriImageSourceCache.MaxTemporaryCacheSize);
+			}
+
+			first.Dispose();
+			using var restored = await UriImageSourceCache.GetStreamAsync(secondUri, TimeSpan.FromDays(1), Download, cache.Path, default);
+			Assert.True(restored.CanSeek);
+			Assert.True(File.Exists(secondPath));
 		}
 
 		sealed class ChunkedMemoryStream(byte[] data) : MemoryStream(data)
