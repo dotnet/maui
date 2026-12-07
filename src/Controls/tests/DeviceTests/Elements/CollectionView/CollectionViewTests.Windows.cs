@@ -535,11 +535,23 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task DeferredInnerGroupTapUsesItsMaterializedRowAndIndex(bool templated)
 		{
 			SetupBuilderCollectionView2();
-			var group = Enumerable.Range(0, 2).Select(_ => new object());
+			var precedingReads = 0;
+			var groupReads = 0;
+			var preceding = Enumerable.Range(0, 2).Select(_ =>
+			{
+				precedingReads++;
+				return new object();
+			});
+			var mutable = new List<object> { new object() };
+			var group = Enumerable.Range(0, 2).Select(_ =>
+			{
+				groupReads++;
+				return new object();
+			});
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
-				ItemsSource = new[] { group },
+				ItemsSource = new IEnumerable<object>[] { preceding, mutable, group },
 				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
 			};
 			var taps = new List<ItemTappedEventArgs>();
@@ -548,14 +560,17 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
-				var row = rows[1];
-				handler.ReportItemTapped(1);
+				var row = rows[4];
+				mutable.Add(new object());
+				var readsAtTap = (precedingReads, groupReads);
+				handler.ReportItemTapped(4);
+				Assert.Equal(readsAtTap, (precedingReads, groupReads));
 				await AssertEventually(() => taps.Count == 1);
 
 				var tap = Assert.Single(taps);
 				Assert.Same(row is ItemTemplateContext2 context ? context.Item : row, tap.Item);
 				Assert.Same(group, tap.Group);
-				Assert.Equal(2, tap.ItemIndex);
+				Assert.Equal(8, tap.ItemIndex);
 			});
 		}
 

@@ -93,6 +93,24 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return false;
 	}
 
+	internal int GetMaterializedGroupCount(object group, int groupIndex)
+	{
+		if ((uint)groupIndex < (uint)_groupEntries.Count && IsSameGroup(_groupEntries[groupIndex].Group, group))
+			return _groupEntries[groupIndex].ItemCount;
+
+		foreach (var entry in _groupEntries)
+		{
+			if (IsSameGroup(entry.Group, group))
+				return entry.ItemCount;
+		}
+
+		return -1;
+	}
+
+	internal static bool IsSameGroup(object? displayed, object candidate) =>
+		ReferenceEquals(displayed, candidate) ||
+		(candidate.GetType().IsValueType && displayed?.GetType() == candidate.GetType() && Equals(displayed, candidate));
+
 	ItemTemplateContext2? CreateHeaderContext(object group) =>
 		_groupHeaderTemplate is not null
 			? new(_groupHeaderTemplate, group, _container, null, null, null, isHeader: true, isFooter: false, mauiContext: _mauiContext)

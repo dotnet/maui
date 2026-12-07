@@ -243,12 +243,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (entry is ItemTemplateContext2 { GroupEntry: { } groupEntry })
 		{
 			var indexInProjection = GetIndexInProjectedGroup(rows, index, groupEntry);
-			tap = CreateGroupedTap(groupEntry.Group, groupEntry.Occurrence, indexInProjection, index + groupEntry.ItemIndexAdjustment);
+			tap = CreateGroupedTap(groupEntry, indexInProjection);
 		}
 		else if (GroupedRows is { } groupedRows &&
 			groupedRows.TryGetUntemplatedGroupRow(index, out var group, out var indexInProjection) && group is not null)
 		{
-			tap = CreateGroupedTap(group.Group, group.Occurrence, indexInProjection, index + group.ItemIndexAdjustment);
+			tap = CreateGroupedTap(group, indexInProjection);
 		}
 		else
 		{
@@ -270,18 +270,18 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				itemsView.SendItemTapped(tap);
 		}
 
-		ItemTappedEventArgs CreateGroupedTap(object? displayedGroup, int groupOccurrence, int projectedIndex, int materializedIndex)
+		ItemTappedEventArgs CreateGroupedTap(GroupedItemTemplateCollection2.GroupEntry group, int projectedIndex)
 		{
 			var source = itemsView.ItemsSource;
-			var itemIndex = GetGroupedItemIndex(source, displayedGroup, groupOccurrence, item, projectedIndex, out var matchedGroup);
+			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, out var matchedGroup);
 			// A deferred enumerable can materialize new group objects every time it is read.
 			if (!matchedGroup && source is not null and not ICollection and not INotifyCollectionChanged &&
-				displayedGroup is not INotifyCollectionChanged)
+				group.Group is not INotifyCollectionChanged)
 			{
-				itemIndex = materializedIndex;
+				itemIndex = index + group.ItemIndexAdjustment;
 			}
 
-			return new(displayedGroup, item, itemIndex);
+			return new(group.Group, item, itemIndex);
 		}
 	}
 
@@ -302,15 +302,17 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		return index - start;
 	}
 
-	static int GetGroupedItemIndex(IEnumerable? groups, object? group, int occurrence, object? item, int snapshotIndex, out bool matchedGroup)
+	static int GetGroupedItemIndex(IEnumerable? groups, GroupedItemTemplateCollection2? projection,
+		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, out bool matchedGroup)
 	{
 		matchedGroup = false;
 		if (groups is null)
 			return -1;
 
 		var offset = 0;
-		var groupType = group?.GetType();
-		var isValueTypeGroup = groupType?.IsValueType == true;
+		var hasKnownOffset = true;
+		var groupIndex = -1;
+		var occurrence = group.Occurrence;
 		foreach (var candidate in groups)
 		{
 			if (candidate is not IEnumerable items || candidate is string)
@@ -318,16 +320,26 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 			// Match ListView's flattened index, including one header row per group.
 			offset++;
+			groupIndex++;
 			// Value-type groups are boxed again when the source is enumerated.
-			var sameGroup = ReferenceEquals(candidate, group) ||
-				(isValueTypeGroup && candidate.GetType() == groupType && Equals(group, candidate));
-			if (!sameGroup || occurrence-- > 0)
+			if (!GroupedItemTemplateCollection2.IsSameGroup(group.Group, candidate) || occurrence-- > 0)
 			{
-				offset += items is ICollection collection ? collection.Count : CountItems(items);
+				var count = items is ICollection collection ? collection.Count : projection?.GetMaterializedGroupCount(candidate, groupIndex) ?? -1;
+				if (count < 0)
+					hasKnownOffset = false;
+				else
+					offset += count;
 				continue;
 			}
 
 			matchedGroup = true;
+			if (!hasKnownOffset)
+				return -1;
+
+			// Non-countable groups have already been materialized for display.
+			if (items is not ICollection)
+				return offset + snapshotIndex;
+
 			var isValueType = item?.GetType().IsValueType == true;
 			if (items is IList list && (uint)snapshotIndex < (uint)list.Count &&
 				IsSameItem(list[snapshotIndex], item, isValueType))
@@ -350,10 +362,6 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 				index++;
 			}
-
-			// A deferred inner group can remake the rows without changing its own identity.
-			if (firstMatch < 0 && items is not ICollection and not INotifyCollectionChanged && snapshotIndex < index)
-				return offset + snapshotIndex;
 
 			return firstMatch;
 		}
