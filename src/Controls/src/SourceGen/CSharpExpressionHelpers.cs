@@ -4357,7 +4357,7 @@ static class CSharpExpressionHelpers
 			while (GetResult(method) is { } result)
 			{
 				var model = compilation.GetSemanticModel(tree);
-				var replacements = new Dictionary<MemberAccessExpressionSyntax, string>();
+				var replacements = new Dictionary<ExpressionSyntax, (string LocalName, string PropertyName, string? ReceiverLocal, TypeSyntax? LiftedType)>();
 				var declarations = new List<StatementSyntax>();
 				foreach (var read in result.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
 				{
@@ -4371,17 +4371,62 @@ static class CSharpExpressionHelpers
 					do
 						name = "__mauiObservableProperty" + nextName++;
 					while (!names.Add(name));
-					replacements.Add(read, name);
+					replacements.Add(read, (name, read.Name.Identifier.ValueText, null, null));
 					declarations.Add(SyntaxFactory.ParseStatement($"static {propertyType.ToFQDisplayString()} {name}({receiver.ToFQDisplayString()} receiver) => throw null!;"));
+				}
+				foreach (var conditional in result.DescendantNodesAndSelf().OfType<ConditionalAccessExpressionSyntax>())
+				{
+					if (conditional.WhenNotNull is not MemberBindingExpressionSyntax binding
+						|| model.GetSymbolInfo(binding) is not { Symbol: null, CandidateReason: CandidateReason.None }
+						|| model.GetTypeInfo(conditional.Expression).Type is not { TypeKind: not TypeKind.Error } receiver)
+						continue;
+
+					var receiverType = receiver is INamedTypeSymbol
+					{ OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableReceiver
+						? nullableReceiver.TypeArguments[0] : receiver;
+					if (!receiverType.TryGetObservablePropertyType(binding.Name.Identifier.ValueText, compilation, out var propertyType)
+						|| propertyType is not { TypeKind: not TypeKind.Error })
+						continue;
+
+					string name;
+					do
+						name = "__mauiObservableProperty" + nextName++;
+					while (!names.Add(name));
+					string receiverLocal;
+					do
+						receiverLocal = "__mauiObservableReceiver" + nextName++;
+					while (!names.Add(receiverLocal));
+					var liftedType = propertyType.IsValueType
+						&& propertyType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
+						? SyntaxFactory.NullableType(SyntaxFactory.ParseTypeName(propertyType.ToFQDisplayString())) : null;
+					replacements.Add(conditional, (name, binding.Name.Identifier.ValueText, receiverLocal, liftedType));
+					declarations.Add(SyntaxFactory.ParseStatement($"static {propertyType.ToFQDisplayString()} {name}({receiverType.ToFQDisplayString()} receiver) => throw null!;"));
 				}
 				if (replacements.Count == 0)
 					return;
 
 				// Model the generated read with a typed local function, retaining the real receiver for dependency rewriting.
-				var rewritten = method.ReplaceNodes(replacements.Keys.Cast<ExpressionSyntax>(), (original, current) =>
-					SyntaxFactory.InvocationExpression(SyntaxFactory.IdentifierName(replacements[(MemberAccessExpressionSyntax)original]),
-						SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(((MemberAccessExpressionSyntax)current).Expression))))
-					.WithAdditionalAnnotations(new SyntaxAnnotation(BindingSourceGen.AsyncBindingExpression.GeneratedPropertyRead, ((MemberAccessExpressionSyntax)original).Name.Identifier.ValueText)));
+				var rewritten = method.ReplaceNodes(replacements.Keys, (original, current) =>
+				{
+					var replacement = replacements[original];
+					var invocation = SyntaxFactory.InvocationExpression(
+						SyntaxFactory.IdentifierName(replacement.LocalName),
+						SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(
+							original is MemberAccessExpressionSyntax
+								? ((MemberAccessExpressionSyntax)current).Expression
+								: SyntaxFactory.IdentifierName(replacement.ReceiverLocal!)))))
+						.WithAdditionalAnnotations(new SyntaxAnnotation(BindingSourceGen.AsyncBindingExpression.GeneratedPropertyRead, replacement.PropertyName));
+					if (current is not ConditionalAccessExpressionSyntax currentConditional)
+						return invocation;
+
+					var hasReceiver = (IsPatternExpressionSyntax)SyntaxFactory.ParseExpression($"receiver is {{ }} {replacement.ReceiverLocal}");
+					return SyntaxFactory.ParenthesizedExpression(
+						SyntaxFactory.ConditionalExpression(
+							hasReceiver.WithExpression(SyntaxFactory.ParenthesizedExpression(currentConditional.Expression)),
+							replacement.LiftedType is { } liftedType ? SyntaxFactory.CastExpression(liftedType, invocation) : invocation,
+							SyntaxFactory.LiteralExpression(SyntaxKind.DefaultLiteralExpression)))
+						.WithTriviaFrom(current);
+				});
 				rewritten = rewritten.WithBody(rewritten.Body!.WithStatements(rewritten.Body.Statements.InsertRange(0, declarations)));
 				var updatedTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(method, rewritten), tree.Options);
 				compilation = compilation.ReplaceSyntaxTree(tree, updatedTree);

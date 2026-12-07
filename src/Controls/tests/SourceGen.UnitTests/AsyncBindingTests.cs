@@ -565,6 +565,54 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		});
 	}
 
+	[MetadataUpdateTheory]
+	[InlineData("{Binding Path=await Child?.NameTask, FallbackValue=pending}", "pending", "restored")]
+	[InlineData("{= await Child?.NameTask}", null, "restored")]
+	[InlineData("{Binding Path=(await Value) + (Child?.GeneratedCount ?? 42)}", "ready42", "ready7")]
+	[InlineData("{= (await Value) + (Child?.GeneratedCount ?? 42)}", "ready42", "ready7")]
+	public void ExplicitAwaitSupportsConditionalSiblingGeneratedProperties(string expression, string? initial, string restored)
+	{
+		var code = ModelCode.Replace("public class User :", "public partial class User :", StringComparison.Ordinal)
+			.Replace("public Task<string> NameTask", """
+				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] Task<string> _nameTask = Task.FromResult("restored");
+				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] int _generatedCount = 7;
+				public Task<string> ExistingNameTask
+				""", StringComparison.Ordinal)
+			.Replace("new User { NameTask =", "new User { ExistingNameTask =", StringComparison.Ordinal);
+		const string attribute = """
+			namespace CommunityToolkit.Mvvm.ComponentModel;
+			public sealed class ObservablePropertyAttribute : System.Attribute { }
+			""";
+		const string sibling = """
+			namespace Test;
+			public partial class User
+			{
+				public System.Threading.Tasks.Task<string> NameTask => _nameTask;
+				public int GeneratedCount => _generatedCount;
+			}
+			""";
+		var (initialized, _, model) = Compile(expression, modelCode: code, attribute: attribute, sibling: sibling);
+		Assert.Equal(initial, Assert.IsType<Entry>(initialized.Content).Text);
+		model.GetType().GetMethod("RestoreChild")!.Invoke(model, [false]);
+		Assert.Equal(restored, Assert.IsType<Entry>(initialized.Content).Text);
+
+		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAwaitSupportsConditionalSiblingGeneratedProperties), "Test.TestPage", code, attribute)
+		{
+			SiblingGeneratedSource = sibling,
+		};
+		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var liveModel = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!)!;
+			page.BindingContext = liveModel;
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Equal(initial, Assert.IsType<Entry>(page.Content).Text);
+			liveModel.GetType().GetMethod("RestoreChild")!.Invoke(liveModel, [false]);
+			Assert.Equal(restored, Assert.IsType<Entry>(page.Content).Text);
+		});
+	}
+
 	[Theory]
 	[InlineData("{Binding Path=await Child.NameTask, FallbackValue=pending}", "pending")]
 	[InlineData("{= await Child.NameTask}", null)]
