@@ -589,6 +589,58 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task QueuedIndexScrollRunsBeforeYoungerObserverMutation(bool removeEarlierItem)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				var scrolls = new List<(int Position, int Count)>();
+				recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+					position => scrolls.Add((position, adapter.ItemCount))));
+				var mutated = false;
+				handler.OnNextInsertion = () =>
+				{
+					if (removeEarlierItem)
+						items.RemoveAt(0);
+					else
+						items.Insert(0, "X");
+					mutated = true;
+				};
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+
+				var expectedPosition = removeEarlierItem ? 2 : 4;
+				await AssertEventually(() => mutated && adapter.ItemCount == items.Count &&
+					carousel.Position == expectedPosition && Equals(carousel.CurrentItem, "D") &&
+					GetPlatformPosition(handler) == expectedPosition);
+				Assert.Contains((3, 4), scrolls);
+				Assert.Contains((expectedPosition, items.Count), scrolls);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task QueuedItemScrollSurvivesLoopingAdapterRebuildOnlyIfTargetRemains(bool removeTarget)
 		{
 			SetupBuilder();

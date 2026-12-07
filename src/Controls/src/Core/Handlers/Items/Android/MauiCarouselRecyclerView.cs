@@ -1195,7 +1195,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (ItemsViewAdapter == adapter && ReferenceEquals(_pendingItemRequest, request))
 					ReplayPendingItemRequest(rebuiltAdapter: false);
-			}, ordersSelection: scroll == null))
+			}, ordersSelection: scroll == null || scroll.Mode == ScrollToMode.Position))
 				return false;
 
 			_pendingPosition = null;
@@ -1247,6 +1247,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
+				if (pending.Scroll.Mode == ScrollToMode.Position &&
+					ItemsViewAdapter.CollectionChangedDispatcher.HasPendingChanges)
+					KeepIndexedReplayTarget(ItemsViewAdapter, pending);
 				ApplyScrollTo(pending.Scroll, position);
 				return;
 			}
@@ -1271,6 +1274,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateLoopCentering(ItemsViewAdapter.ItemsSource.Count);
 			else
 				ItemsView.RequestScroll(new SelectionReplayScrollRequest(position, Carousel.AnimateCurrentItemChanges));
+		}
+
+		void KeepIndexedReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, PendingItemRequest pending)
+		{
+			var scroll = pending.Scroll;
+			var source = adapter.ItemsSource;
+			if (scroll.Index < 0 || scroll.Index >= source.Count)
+				return;
+
+			var item = source.GetItem(scroll.Index);
+			adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+			{
+				if (ItemsViewAdapter != adapter || Carousel is null ||
+					_positionRequest != pending.PositionRequest || _applicationScrollCounter != pending.ScrollCounter ||
+					_currentItemUpdateCounter != pending.ItemCounter)
+					return;
+
+				if (scroll.Index < source.Count && ReferenceEquals(source.GetItem(scroll.Index), item))
+					return;
+
+				var index = source.GetPosition(item);
+				if (index < 0 || index == scroll.Index)
+					return;
+
+				// Native layout may not have consumed the original jump when the item moves.
+				var adjusted = new ScrollToRequestEventArgs(index, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated);
+				var position = DetermineTargetPosition(adjusted);
+				if (position < 0 || position >= adapter.ItemCount)
+					return;
+
+				_gotoPosition = -1;
+				_noNeedForScroll = false;
+				_isInternalPositionUpdate = false;
+				_scrollToCounter++;
+				ApplyScrollTo(adjusted, position);
+			}, ordersSelection: true);
 		}
 
 		sealed class PendingItemRequest(object item, ScrollToRequestEventArgs scroll, int positionRequest, int scrollCounter, int itemCounter)
