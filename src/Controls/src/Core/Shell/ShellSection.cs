@@ -598,64 +598,55 @@ namespace Microsoft.Maui.Controls
 						break;
 
 					stack.Insert(navIndex, page);
-					continue;
 				}
-
-				// A match in the copied stack is not ready for callbacks until its real prefix is in place.
-				if (!ReferenceEquals(stack, sourceStack))
-					continue;
-
-				if (!isLast && navIndex + 1 < stack.Count)
-					snapshot ??= sourceStack.ToArray();
-				ApplyRetainedQuery(page, i);
-				if (snapshot != null && SourceStackChanged())
-					break;
 			}
 
-			if (snapshot != null && !ReferenceEquals(stack, sourceStack) &&
-				stack.Count == routes.Count + 1 && ReferenceEquals(stack[^1], sourceStack[^1]) &&
-				Navigation.ModalStack.Count == 0 && !SourceStackChanged())
+			// Retained callbacks must see the real replacement stack. If a native push
+			// is needed, let GoToAsync deliver them after the tab is selected and built.
+			if (stack.Count != routes.Count + 1 || !ReferenceEquals(stack[^1], sourceStack[^1]) ||
+				Navigation.ModalStack.Count != 0 || (snapshot != null && SourceStackChanged()))
+				return prepared;
+
+			for (int i = 0; i < routes.Count; i++)
+				if (Routing.GetRoute(stack[i + 1]) != routes[i])
+					return prepared;
+
+			snapshot ??= sourceStack.ToArray();
+			if (!ReferenceEquals(stack, sourceStack))
 			{
-				bool matches = true;
-				for (int i = 0; i < routes.Count && matches; i++)
-					matches = Routing.GetRoute(stack[i + 1]) == routes[i];
-
-				if (matches)
+				// The iOS handlers route middle edits to the stack that owns the affected controllers.
+				for (int i = stack.Count - 2; i > 0; i--)
 				{
-					// With the top page retained, only middle edits are needed. The iOS
-					// handlers route these to the stack that owns the affected controllers.
-					for (int i = stack.Count - 2; i > 0; i--)
-					{
-						if (!ReferenceEquals(sourceStack, _navStack) || !sourceStack.Contains(stack[i + 1]))
-							return prepared;
+					if (!ReferenceEquals(sourceStack, _navStack) || !sourceStack.Contains(stack[i + 1]))
+						return prepared;
 
-						if (!sourceStack.Contains(stack[i]))
-							Navigation.InsertPageBefore(stack[i], stack[i + 1]);
-					}
-
-					for (int i = snapshot.Length - 2; i > 0; i--)
-					{
-						if (!ReferenceEquals(sourceStack, _navStack) || !ReferenceEquals(sourceStack[^1], stack[^1]))
-							break;
-
-						if (!stack.Contains(snapshot[i]))
-							OnRemovePage(snapshot[i]);
-					}
-
-					for (int i = 0; i < routes.Count; i++)
-					{
-						if (!ReferenceEquals(sourceStack, _navStack) ||
-							!sourceStack.SequenceEqual(stack, ReferenceEqualityComparer.Instance) ||
-							Navigation.ModalStack.Count != 0)
-							break;
-
-						var page = stack[i + 1];
-						if (prepared != null && ReferenceEquals(prepared[i].Page, page))
-							continue;
-
-						ApplyRetainedQuery(page, i);
-					}
+					if (!sourceStack.Contains(stack[i]))
+						Navigation.InsertPageBefore(stack[i], stack[i + 1]);
 				}
+
+				for (int i = snapshot.Length - 2; i > 0; i--)
+				{
+					if (!ReferenceEquals(sourceStack, _navStack) || !ReferenceEquals(sourceStack[^1], stack[^1]))
+						return prepared;
+
+					if (!stack.Contains(snapshot[i]))
+						OnRemovePage(snapshot[i]);
+				}
+			}
+
+			IReadOnlyList<Page> expectedStack = ReferenceEquals(stack, sourceStack) ? snapshot : stack;
+			for (int i = 0; i < routes.Count; i++)
+			{
+				if (!ReferenceEquals(sourceStack, _navStack) ||
+					!sourceStack.SequenceEqual(expectedStack, ReferenceEqualityComparer.Instance) ||
+					Navigation.ModalStack.Count != 0)
+					break;
+
+				var page = expectedStack[i + 1];
+				if (prepared != null && ReferenceEquals(prepared[i].Page, page))
+					continue;
+
+				ApplyRetainedQuery(page, i);
 			}
 			return prepared;
 
