@@ -3468,4 +3468,117 @@ namespace Repro.Views
 			.ToArray();
 		Assert.Empty(compileErrors);
 	}
+
+	// https://github.com/dotnet/maui/issues/41389
+	[Theory]
+	[InlineData("<Label IsVisible=\"{Child?.Name != null}\" />")]
+	[InlineData("<Label Text=\"{Child?.Name ?? '(none)'}\" />")]
+	[InlineData("<Label Text=\"{Child?.Name.ToUpper()}\" />")]
+	[InlineData("<Label Text=\"{Child?.Describe()}\" />")]
+	public void NullConditionalMember_IsNotPrefixedWithSource(string labelXaml)
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.NullConditionalPage"
+             x:DataType="local:NullConditionalViewModel">
+    {labelXaml}
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class Person
+{
+	public string? Name { get; set; }
+	public string Describe() => Name ?? string.Empty;
+}
+
+public class NullConditionalViewModel : INotifyPropertyChanged
+{
+	public string? Name { get; set; }
+	public string Describe() => Name ?? string.Empty;
+	public Person? Child { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class NullConditionalPage : ContentPage
+{
+	public NullConditionalPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.NotNull(output);
+		Assert.Contains("__source.Child?.", output!, StringComparison.Ordinal);
+		Assert.DoesNotContain("?.__source.", output!, StringComparison.Ordinal);
+		// The view model's own Name must not be tracked for a member of Child.
+		Assert.DoesNotContain("(static __source => __source, \"Name\")", output!, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+	}
+
+	// https://github.com/dotnet/maui/issues/41390
+	[Theory]
+	[InlineData("<Label IsVisible=\"{Name is null or ''}\" />", " is null or ")]
+	[InlineData("<Label IsVisible=\"{Count is &gt; 0 and &lt; 10}\" />", " is > 0 and < 10")]
+	[InlineData("<Label IsVisible=\"{Count is GT 0 and LT 10}\" />", " is > 0 and < 10")]
+	[InlineData("<Label IsVisible=\"{Count is not (0 or 1) AND HasData}\" />", " is not (0 or 1) && ")]
+	[InlineData("<Label IsVisible=\"{IsReady and HasData}\" />", " && ")]
+	[InlineData("<Label IsVisible=\"{IsReady or HasData}\" />", " || ")]
+	[InlineData("<Label IsVisible=\"{Name is null OR HasData}\" />", " is null || ")]
+	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.PatternCombinatorPage"
+             x:DataType="local:PatternCombinatorViewModel">
+    {labelXaml}
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class PatternCombinatorViewModel : INotifyPropertyChanged
+{
+	public string? Name { get; set; }
+	public int Count { get; set; }
+	public bool IsReady { get; set; }
+	public bool HasData { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class PatternCombinatorPage : ContentPage
+{
+	public PatternCombinatorPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.NotNull(output);
+		Assert.Contains(expectedFragment, output!, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+	}
 }

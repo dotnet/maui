@@ -423,15 +423,17 @@ static class CSharpExpressionHelpers
 		// Replace word-based aliases with C# operators (case-insensitive, with spaces)
 		var result = code;
 
-		// Logical operators
-		result = ReplaceWordOperator(result, " AND ", " && ");
-		result = ReplaceWordOperator(result, " OR ", " || ");
-
 		// Comparison operators (must do multi-char first to avoid partial replacements)
 		result = ReplaceWordOperator(result, " LTE ", " <= ");
 		result = ReplaceWordOperator(result, " GTE ", " >= ");
 		result = ReplaceWordOperator(result, " LT ", " < ");
 		result = ReplaceWordOperator(result, " GT ", " > ");
+
+		// Logical operators. Lowercase `and`/`or` are also C# pattern combinators
+		// (`x is null or ''`, `x is > 0 and < 10`); those keep their C# meaning.
+		// Runs after the comparison aliases so `x is GT 0 and LT 10` parses as a pattern.
+		result = ReplaceWordOperator(result, " AND ", " && ", FindPatternCombinators(result, SyntaxKind.AndKeyword));
+		result = ReplaceWordOperator(result, " OR ", " || ", FindPatternCombinators(result, SyntaxKind.OrKeyword));
 
 		return result;
 	}
@@ -1244,9 +1246,29 @@ static class CSharpExpressionHelpers
 	}
 
 	/// <summary>
-	/// Replaces a word operator case-insensitively, but only outside of string literals.
+	/// Returns the positions of the space preceding each lowercase <c>and</c>/<c>or</c> token
+	/// that C# parses as a pattern combinator, so it is not rewritten as a logical alias.
 	/// </summary>
-	static string ReplaceWordOperator(string code, string word, string replacement)
+	static HashSet<int>? FindPatternCombinators(string code, SyntaxKind keywordKind)
+	{
+		var keyword = SyntaxFacts.GetText(keywordKind);
+		if (code.IndexOf(" " + keyword + " ", StringComparison.Ordinal) < 0)
+			return null;
+
+		HashSet<int>? positions = null;
+		foreach (var token in SyntaxFactory.ParseExpression(code).DescendantTokens())
+		{
+			if (token.IsKind(keywordKind) && token.Parent is BinaryPatternSyntax)
+				(positions ??= new HashSet<int>()).Add(token.SpanStart - 1);
+		}
+		return positions;
+	}
+
+	/// <summary>
+	/// Replaces a word operator case-insensitively, but only outside of string literals.
+	/// Occurrences starting at <paramref name="skipPositions"/> are left unchanged.
+	/// </summary>
+	static string ReplaceWordOperator(string code, string word, string replacement, HashSet<int>? skipPositions = null)
 	{
 		var result = new StringBuilder();
 		int i = 0;
@@ -1285,7 +1307,7 @@ static class CSharpExpressionHelpers
 			if (i + word.Length <= code.Length)
 			{
 				var segment = code.Substring(i, word.Length);
-				if (segment.Equals(word, StringComparison.OrdinalIgnoreCase))
+				if (segment.Equals(word, StringComparison.OrdinalIgnoreCase) && (skipPositions is null || !skipPositions.Contains(i)))
 				{
 					result.Append(replacement);
 					i += word.Length;
