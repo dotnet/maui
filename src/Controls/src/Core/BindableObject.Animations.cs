@@ -336,8 +336,17 @@ namespace Microsoft.Maui.Controls
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
+				var beforeChanging = property.RecoerceAfterPropertyChanging ? context.Values.GetValue() : null;
 				property.PropertyChanging?.Invoke(this, oldValue, newValue);
 				NotifyPropertyChanging(property);
+
+				if (property.RecoerceAfterPropertyChanging)
+				{
+					// A reentrant clear can already have published a change before the first frame is stored.
+					var afterChanging = context.Values.GetValue();
+					if (!IsSameValue(property, beforeChanging, afterChanging))
+						oldValue = afterChanging;
+				}
 
 				if (mutation == AnimationMutation.Remove)
 				{

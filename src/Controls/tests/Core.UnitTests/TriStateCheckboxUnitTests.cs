@@ -161,8 +161,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(checkbox.IsSet(TriStateCheckbox.IsCheckedProperty));
 		}
 
-		[Fact]
-		public void ClearDuringOrdinaryCheckedWriteNotifiesOnce()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearDuringCheckedWriteNotifiesOnce(bool animated)
 		{
 			var checkbox = new TriStateCheckbox { IsChecked = true };
 			var values = new List<bool?>();
@@ -180,7 +182,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
 			};
 
-			checkbox.IsChecked = null;
+			if (animated)
+			{
+				var owner = new AnimationTestBase.TestOwner();
+				Assert.Equal(AnimationWriteResult.Written, checkbox.SetAnimationValue(TriStateCheckbox.IsCheckedProperty, null, owner));
+				checkbox.ClearAnimationValue(TriStateCheckbox.IsCheckedProperty, owner);
+			}
+			else
+			{
+				checkbox.IsChecked = null;
+			}
 
 			Assert.False(checkbox.IsChecked);
 			Assert.Equal(new bool?[] { false }, values);
