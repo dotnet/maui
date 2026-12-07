@@ -10,7 +10,13 @@ internal sealed partial class DefaultItemFactory(ItemsView owner) : IElementFact
 {
 	// WinUI can retain the factory after the owner dies. Keep the recycle pool dependent on the owner.
 	readonly WeakReference<ItemsView> _owner = new(owner);
-	readonly ConditionalWeakTable<ItemsView, Stack<TextItemContainer>> _recyclePools = new();
+	readonly ConditionalWeakTable<ItemsView, Stack<ItemContainer>> _recyclePools = new();
+
+	// Use plain ItemContainer instances: WinUI cannot apply the implicit ItemContainer style to a
+	// managed ItemContainer subclass and fails with 0x800F1000. Track the containers created here
+	// so native ItemContainer data items are never pooled.
+	static readonly object s_owned = new();
+	readonly ConditionalWeakTable<ItemContainer, object> _ownedContainers = new();
 
 	public UIElement GetElement(ElementFactoryGetArgs args)
 	{
@@ -19,27 +25,26 @@ internal sealed partial class DefaultItemFactory(ItemsView owner) : IElementFact
 			return element;
 		}
 
-		return _owner.TryGetTarget(out var owner) &&
-			_recyclePools.TryGetValue(owner, out var pool) && pool.Count > 0
-			? pool.Pop()
-			: new TextItemContainer();
+		if (_owner.TryGetTarget(out var owner) &&
+			_recyclePools.TryGetValue(owner, out var pool) && pool.Count > 0)
+		{
+			return pool.Pop();
+		}
+
+		var text = new TextBlock();
+		text.SetBinding(TextBlock.TextProperty, new Microsoft.UI.Xaml.Data.Binding());
+		var container = new ItemContainer { Child = text };
+		_ownedContainers.AddOrUpdate(container, s_owned);
+		return container;
 	}
 
 	public void RecycleElement(ElementFactoryRecycleArgs args)
 	{
-		if (args.Element is TextItemContainer textContainer && _owner.TryGetTarget(out var owner))
+		if (args.Element is ItemContainer container &&
+			_ownedContainers.TryGetValue(container, out _) &&
+			_owner.TryGetTarget(out var owner))
 		{
-			_recyclePools.GetOrCreateValue(owner).Push(textContainer);
-		}
-	}
-
-	sealed partial class TextItemContainer : ItemContainer
-	{
-		public TextItemContainer()
-		{
-			var text = new TextBlock();
-			text.SetBinding(TextBlock.TextProperty, new Microsoft.UI.Xaml.Data.Binding());
-			Child = text;
+			_recyclePools.GetOrCreateValue(owner).Push(container);
 		}
 	}
 }
