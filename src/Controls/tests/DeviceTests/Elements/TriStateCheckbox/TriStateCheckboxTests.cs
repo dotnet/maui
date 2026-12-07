@@ -10,6 +10,8 @@ using Xunit;
 #if ANDROID
 using Android.Graphics;
 using Android.Graphics.Drawables;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Platform;
 using NativeCheckBox = Google.Android.Material.CheckBox.MaterialCheckBox;
 using NativeImage = Android.Graphics.Drawables.Drawable;
@@ -402,6 +404,75 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					handler.DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class SourceCancelledUriImageService : ImageSourceService, IImageSourceService<UriImageSource>
+		{
+			public CancellationToken HandlerToken { get; private set; }
+			public bool SourceCancelled { get; private set; }
+
+			public override Task<IImageSourceServiceResult<NativeImage>> GetDrawableAsync(IImageSource source,
+				global::Android.Content.Context context, CancellationToken cancellationToken = default)
+			{
+				HandlerToken = cancellationToken;
+				var uri = Assert.IsType<UriImageSource>(source);
+				return ((ILoaderUriImageSource)uri).RunLoadAsync<IImageSourceServiceResult<NativeImage>>(
+					async token =>
+					{
+						// Cancel the pending source load inline so the mapper observes the result before returning.
+						SourceCancelled = await uri.Cancel();
+						token.ThrowIfCancellationRequested();
+						return null;
+					}, cancellationToken);
+			}
+		}
+
+		sealed class BackgroundMappingLogger : ILogger<ITriStateCheckboxHandler>
+		{
+			public Exception Error { get; private set; }
+
+			public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Error;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception,
+				Func<TState, Exception, string> formatter)
+			{
+				if (logLevel == LogLevel.Error)
+					Error = exception;
+			}
+		}
+
+		[Fact]
+		public Task CancellingUriSourceDoesNotFaultBackgroundMapping()
+		{
+			var service = new SourceCancelledUriImageService();
+			var logger = new BackgroundMappingLogger();
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureImageSources(services => services.AddService<UriImageSource>(_ => service));
+				builder.Services.AddSingleton<ILogger<ITriStateCheckboxHandler>>(logger);
+			});
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				try
+				{
+					var native = handler.PlatformView;
+					var original = native.Background;
+					checkbox.Background = new ImageBrush(new UriImageSource { Uri = new Uri("https://example.invalid/checkbox.png") });
+					Assert.True(service.HandlerToken.CanBeCanceled);
+					Assert.True(service.SourceCancelled);
+					Assert.False(service.HandlerToken.IsCancellationRequested);
+					Assert.Null(logger.Error);
+					Assert.Same(original, native.Background);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
 		}

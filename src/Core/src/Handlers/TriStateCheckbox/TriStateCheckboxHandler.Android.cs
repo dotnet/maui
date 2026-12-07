@@ -76,7 +76,17 @@ namespace Microsoft.Maui.Handlers
 			try
 			{
 				var service = this.GetRequiredService<IImageSourceServiceProvider>().GetRequiredImageSourceService(source);
-				var result = await service.GetDrawableAsync(source, context, load.Token);
+				IImageSourceServiceResult<Drawable>? result;
+				try
+				{
+					result = await service.GetDrawableAsync(source, context, load.Token);
+				}
+				catch (OperationCanceledException)
+				{
+					// The image source can cancel independently of this handler's token.
+					return;
+				}
+
 				if (result is null)
 					return;
 
@@ -89,9 +99,6 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				SetManagedBackground(platformView, result.Value, result);
-			}
-			catch (OperationCanceledException) when (load.IsCancellationRequested)
-			{
 			}
 			finally
 			{
