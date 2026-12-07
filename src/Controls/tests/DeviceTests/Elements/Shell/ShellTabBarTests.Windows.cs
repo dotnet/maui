@@ -112,6 +112,81 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task InvokingInactiveTabAndSiblingKeepsRetainedShellStack()
+		{
+			SetupBuilder();
+			var homeRoot = new ContentPage();
+			var settingsRoot = new ContentPage();
+			var home = new Tab
+			{
+				Title = "Home", Route = "home",
+				Items = { new ShellContent { Title = "Home", Route = "homeRoot", Content = homeRoot } }
+			};
+			var general = new ShellContent { Title = "General", Route = "general", Content = settingsRoot };
+			var advanced = new ShellContent { Title = "Advanced", Route = "advanced", Content = new ContentPage() };
+			var settings = new Tab { Title = "Settings", Route = "settings", Items = { general, advanced } };
+			var tabs = new TabBar { Route = "tabs", Items = { home, settings } };
+			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(homeRoot);
+				var navView = Assert.IsType<MauiNavigationView>(tabs.Handler.PlatformView);
+				async Task<WNavigationViewItem> GetTabAsync(BaseShellItem item)
+				{
+					WNavigationViewItem container = null;
+					await AssertEventually(() => (container = GetPopupMenuItem(navView, item) ??
+						navView.GetChildren<WNavigationViewItem>()
+							.FirstOrDefault(candidate => IsNavigationViewItemFor(candidate, item) && candidate.IsLoaded)) is not null,
+						message: $"WinUI did not realize {item.Title}.");
+					Assert.True(container.SelectsOnInvoked);
+					return container;
+				}
+
+				ClickNavigationViewItem(await GetTabAsync(settings));
+				await AssertEventually(() => tabs.CurrentItem == settings && shell.CurrentPage == settingsRoot);
+				var first = new ContentPage();
+				var second = new ContentPage();
+				Routing.SetRoute(first, "first");
+				Routing.SetRoute(second, "second");
+				await shell.Navigation.PushAsync(first, animated: false);
+				await shell.Navigation.PushAsync(second, animated: false);
+				Assert.Equal("//tabs/settings/general/first/second", shell.CurrentState.Location.OriginalString);
+
+				ClickNavigationViewItem(await GetTabAsync(home));
+				await AssertEventually(() => tabs.CurrentItem == home && shell.CurrentPage == homeRoot);
+				Assert.Equal(new Page[] { null, first, second }, settings.Stack);
+
+				var proposals = new List<ShellNavigatingEventArgs>();
+				var notifications = new List<ShellNavigatedEventArgs>();
+				shell.Navigating += (_, args) => proposals.Add(args);
+				shell.Navigated += (_, args) => notifications.Add(args);
+
+				ClickNavigationViewItem(await GetTabAsync(settings));
+				await AssertEventually(() => tabs.CurrentItem == settings);
+				await WaitForCompositionRendering();
+				Assert.Same(second, shell.CurrentPage);
+				Assert.Same(settingsRoot, general.Content);
+				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
+				var sectionChange = Assert.Single(proposals);
+				Assert.Equal(ShellNavigationSource.ShellSectionChanged, sectionChange.Source);
+				Assert.Equal("//tabs/settings/general/first/second", sectionChange.Target.Location.OriginalString);
+
+				proposals.Clear();
+				(await GetTabAsync(settings)).IsExpanded = true;
+				ClickNavigationViewItem(await GetTabAsync(advanced));
+				await AssertEventually(() => settings.CurrentItem == advanced);
+				await WaitForCompositionRendering();
+				Assert.Same(second, shell.CurrentPage);
+				var contentChange = Assert.Single(proposals);
+				Assert.Equal(ShellNavigationSource.ShellContentChanged, contentChange.Source);
+				Assert.Equal("//tabs/settings/advanced/first/second", contentChange.Target.Location.OriginalString);
+				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
+				Assert.DoesNotContain(notifications, args => args.Source is ShellNavigationSource.Pop or ShellNavigationSource.PopToRoot);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -474,11 +549,11 @@ namespace Microsoft.Maui.DeviceTests
 			overflowButton.Flyout.ShowAt(overflowButton);
 
 			WNavigationViewItem item = null;
-			await AssertEventually(() => (item = GetOverflowMenuItem(navView, shellItem)) is not null, message: $"\"{shellItem.Title}\" is not in the overflow menu");
+			await AssertEventually(() => (item = GetPopupMenuItem(navView, shellItem)) is not null, message: $"\"{shellItem.Title}\" is not in the overflow menu");
 			return item;
 		}
 
-		static WNavigationViewItem GetOverflowMenuItem(NavigationView navView, BaseShellItem shellItem) =>
+		static WNavigationViewItem GetPopupMenuItem(NavigationView navView, BaseShellItem shellItem) =>
 			WVisualTreeHelper.GetOpenPopupsForXamlRoot(navView.XamlRoot)
 				.Where(popup => popup.Child is not null)
 				.SelectMany(popup => popup.Child.GetChildren<WNavigationViewItem>())
