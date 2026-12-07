@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -13,6 +14,141 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	[Collection(nameof(FileSystemCollection))]
 	public class UriImageSourceTests : BaseTestFixture
 	{
+		readonly bool _useStreamingCache = AppContext.TryGetSwitch(UriImageSource.UseStreamingCacheSwitch, out var enabled) && enabled;
+
+		public UriImageSourceTests() => AppContext.SetSwitch(UriImageSource.UseStreamingCacheSwitch, true);
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+				AppContext.SetSwitch(UriImageSource.UseStreamingCacheSwitch, _useStreamingCache);
+			base.Dispose(disposing);
+		}
+
+		[Fact]
+		public async Task StandaloneStreamIsSeekableByDefault()
+		{
+			AppContext.SetSwitch(UriImageSource.UseStreamingCacheSwitch, false);
+			using var server = new LoopbackHttpServer([1, 2, 3]);
+			IStreamImageSource source = new UriImageSource { Uri = server.Uri, CachingEnabled = false };
+
+			using var stream = await source.GetStreamAsync();
+			Assert.True(stream.CanSeek);
+			Assert.Equal(3, stream.Length);
+			Assert.Equal(1, stream.ReadByte());
+			stream.Position = 0;
+			Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
+		}
+
+		[Fact]
+		public async Task StreamingResponseBodyHasDeadlineWithoutCallerCancellation()
+		{
+			using var server = new LoopbackHttpServer([1, 2], chunkDelay: TimeSpan.FromSeconds(30), chunkSize: 1);
+			using var stream = await StreamWrapper.GetStreamAsync(server.Uri, default, new HttpClient(), bodyTimeout: TimeSpan.FromMilliseconds(250));
+
+			var error = await Assert.ThrowsAsync<TimeoutException>(() => ReadAllBytesAsync(stream).WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal("Downloading the image response body timed out.", error.Message);
+		}
+
+		[Fact]
+		public async Task StreamingResponseCanOutlastIdleDeadlineWhileMakingProgress()
+		{
+			byte[] bytes = [1, 2, 3, 4, 5, 6];
+			using var server = new LoopbackHttpServer(bytes, chunkDelay: TimeSpan.FromMilliseconds(175), chunkSize: 1);
+			using var stream = await StreamWrapper.GetStreamAsync(
+				server.Uri, default, new HttpClient(), bodyTimeout: TimeSpan.FromMilliseconds(650));
+
+			Assert.Equal(bytes, await ReadAllBytesAsync(stream).WaitAsync(TimeSpan.FromSeconds(5)));
+		}
+
+		[Fact]
+		public async Task StreamingResponsesHoldSharedDownloadSlotsUntilBodyCompletes()
+		{
+			var uri = new Uri("https://example.com/image.png");
+			var streams = new Stream[ImageLoadingOptions.DefaultMaxConcurrentDownloads];
+			var nextHandler = new TestHttpHandler(() => new ByteArrayContent([9]));
+			using var nextClient = new HttpClient(nextHandler);
+			using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+			try
+			{
+				for (var i = 0; i < streams.Length; i++)
+				{
+					var client = new HttpClient(new TestHttpHandler(() => new ByteArrayContent([1, 2, 3])));
+					streams[i] = await StreamWrapper.GetStreamAsync(uri, cancellation.Token, client);
+				}
+
+				var waiting = StreamWrapper.GetStreamAsync(uri, cancellation.Token, nextClient);
+				Assert.Equal(0, nextHandler.Requests);
+				Assert.False(waiting.IsCompleted);
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(streams[0]));
+				using var next = await waiting;
+				Assert.Equal(1, nextHandler.Requests);
+				Assert.Equal([9], await ReadAllBytesAsync(next));
+			}
+			finally
+			{
+				foreach (var stream in streams)
+					stream?.Dispose();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StreamingResponseRejectsDownloadOverLimit(bool hasContentLength)
+		{
+			var previous = AppContext.GetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey);
+			AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, 2);
+			var uri = new Uri("https://example.com/image.png");
+			var content = new byte[] { 1, 2, 3 };
+			var handler = new TestHttpHandler(() => hasContentLength
+				? new ByteArrayContent(content)
+				: new StreamContent(new ChunkedMemoryStream(content) { IsSeekable = false }));
+			using var client = new HttpClient(handler);
+
+			try
+			{
+				if (hasContentLength)
+				{
+					await Assert.ThrowsAsync<InvalidDataException>(() => StreamWrapper.GetStreamAsync(uri, default, client));
+				}
+				else
+				{
+					using var stream = await StreamWrapper.GetStreamAsync(uri, default, client);
+					await Assert.ThrowsAsync<InvalidDataException>(() => ReadAllBytesAsync(stream));
+				}
+			}
+			finally
+			{
+				AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, previous);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StreamingCacheValidatesMislabelledImagesBeforePublication(bool validImage)
+		{
+			using var cache = new TemporaryDirectory();
+			byte[] content = validImage ? [0x89, 0x50, 0x4E, 0x47, 1, 2] : [1, 2, 3];
+			using var server = new LoopbackHttpServer(content, responseHeaders: "Content-Type: text/html\r\n");
+			FileSystem.SetCurrent(new TestFileSystem(cache.Path));
+			try
+			{
+				IStreamImageSource source = new UriImageSource { Uri = server.Uri };
+				using var stream = await source.GetStreamAsync();
+				if (validImage)
+					Assert.Equal(content, await ReadAllBytesAsync(stream));
+				else
+					Assert.Null(stream);
+				Assert.Equal(validImage, File.Exists(UriImageSourceCache.GetCachePath(server.Uri, cache.Path)));
+			}
+			finally
+			{
+				FileSystem.SetCurrent(null);
+			}
+		}
+
 		[Theory]
 		[InlineData(true, 1)]
 		[InlineData(false, 2)]
@@ -216,6 +352,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal([1], await ReadAllBytesAsync(first));
 			Assert.Equal([2], await ReadAllBytesAsync(second));
 			Assert.Equal(2, networkCalls);
+		}
+
+		[Theory]
+		[InlineData("503 Service Unavailable", true)]
+		[InlineData("404 Not Found", false)]
+		public async Task StandaloneStreamKeepsExpiredImageOnlyForTransientRefreshFailures(string failureStatus, bool keepsCacheEntry)
+		{
+			using var cache = new TemporaryDirectory();
+			using var server = new LoopbackHttpServer([1, 2, 3], failureStatusAfterFirstRequest: failureStatus);
+			FileSystem.SetCurrent(new TestFileSystem(cache.Path));
+			try
+			{
+				IStreamImageSource source = new UriImageSource { Uri = server.Uri, CacheValidity = TimeSpan.FromMinutes(1) };
+				using var first = await source.GetStreamAsync();
+				var path = UriImageSourceCache.GetCachePath(server.Uri, cache.Path);
+				var stale = DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(2));
+				File.SetLastWriteTimeUtc(path, stale);
+				using var second = await source.GetStreamAsync();
+				Assert.Equal(2, server.RequestCount);
+				Assert.Equal(keepsCacheEntry, File.Exists(path));
+				if (keepsCacheEntry)
+				{
+					Assert.Equal([1, 2, 3], await ReadAllBytesAsync(second));
+					Assert.Equal(stale, File.GetLastWriteTimeUtc(path), TimeSpan.FromSeconds(1));
+				}
+				else
+				{
+					Assert.Null(second);
+				}
+			}
+			finally
+			{
+				FileSystem.SetCurrent(null);
+			}
 		}
 
 		[Fact]
@@ -509,6 +679,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				SearchOption.TopDirectoryOnly));
 		}
 
+		sealed class ChunkedMemoryStream(byte[] data) : MemoryStream(data)
+		{
+			public bool IsSeekable { get; init; } = true;
+			public override bool CanSeek => IsSeekable;
+
+			public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+				base.ReadAsync(buffer, offset, Math.Min(count, 2), cancellationToken);
+		}
+
+		sealed class TestHttpHandler(Func<HttpContent> content) : HttpMessageHandler
+		{
+			public int Requests { get; private set; }
+
+			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				Requests++;
+				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content() });
+			}
+		}
+
 		[Fact]
 		public async Task CancelCancelsTheLoadsOfTheImageSource()
 		{
@@ -715,19 +905,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		readonly string _responseHeaders;
 		readonly TimeSpan _chunkDelay;
 		readonly int _chunkSize;
+		readonly string _failureStatusAfterFirstRequest;
 
 		public LoopbackHttpServer(
 			byte[] content,
 			TimeSpan responseDelay = default,
 			string responseHeaders = "",
 			TimeSpan chunkDelay = default,
-			int chunkSize = int.MaxValue)
+			int chunkSize = int.MaxValue,
+			string failureStatusAfterFirstRequest = null)
 		{
 			_content = content;
 			_responseDelay = responseDelay;
 			_responseHeaders = responseHeaders;
 			_chunkDelay = chunkDelay;
 			_chunkSize = chunkSize;
+			_failureStatusAfterFirstRequest = failureStatusAfterFirstRequest;
 			_listener.Start();
 			Uri = new Uri($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/image");
 			_serverTask = RunAsync(_cancellationTokenSource.Token);
@@ -766,9 +959,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 			}
 
-			Interlocked.Increment(ref _requestCount);
+			var request = Interlocked.Increment(ref _requestCount);
 			_requestReceived.TrySetResult();
 			await Task.Delay(_responseDelay, cancellationToken);
+
+			if (_failureStatusAfterFirstRequest is not null && request > 1)
+			{
+				await stream.WriteAsync(Encoding.ASCII.GetBytes(
+					$"HTTP/1.1 {_failureStatusAfterFirstRequest}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), cancellationToken);
+				return;
+			}
 
 			var headers = Encoding.ASCII.GetBytes(
 				$"HTTP/1.1 200 OK\r\nContent-Length: {_content.Length}\r\n{_responseHeaders}Connection: close\r\n\r\n");

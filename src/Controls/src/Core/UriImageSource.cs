@@ -15,11 +15,15 @@ namespace Microsoft.Maui.Controls
 	/// Images are downloaded with a shared <see cref="System.Net.Http.HttpClient"/> and cached in memory and on disk for <see cref="CacheValidity"/>.
 	/// Expired images are revalidated with the server and are still shown when the server cannot be reached.
 	/// Configure downloading and caching with <c>MauiAppBuilder.ConfigureImageLoading</c>, and clear the cache with <see cref="IImageCache"/>.
+	/// Without an app-configured loader, the <c>Microsoft.Maui.Controls.UriImageSource.UseStreamingCache</c>
+	/// AppContext switch opts stream consumers into a separate disk cache. Requests that bypass this cache can
+	/// return a non-seekable stream before all image bytes arrive.
 	/// </remarks>
 	public sealed partial class UriImageSource : ImageSource, IStreamImageSource, ILoaderUriImageSource
 	{
 		internal const int DefaultMaxResponseContentBufferSize = UriImageLoader.DefaultMaxDownloadSize;
 		internal const string MaxResponseContentBufferSizeAppContextKey = UriImageLoader.MaxDownloadSizeAppContextKey;
+		internal const string UseStreamingCacheSwitch = "Microsoft.Maui.Controls.UriImageSource.UseStreamingCache";
 
 		/// <summary>Bindable property for <see cref="Uri"/>.</summary>
 		public static readonly BindableProperty UriProperty = BindableProperty<Uri>.CreateCompatible(
@@ -105,52 +109,38 @@ namespace Microsoft.Maui.Controls
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			// In an app, streams and platform image services must share the configured loader and cache.
-			if (IPlatformApplication.Current?.Services?.GetService<UriImageLoader>() is { } loader)
+			var loader = IPlatformApplication.Current?.Services?.GetService<UriImageLoader>();
+			if (loader is not null ||
+				!AppContext.TryGetSwitch(UseStreamingCacheSwitch, out var useStreamingCache) || !useStreamingCache)
 			{
 				try
 				{
-					var data = await loader.LoadAsync(uri, CachingEnabled, CacheValidity, cancellationToken).ConfigureAwait(false);
+					var data = await (loader ?? UriImageLoader.Shared)
+						.LoadAsync(uri, CachingEnabled, CacheValidity, cancellationToken).ConfigureAwait(false);
 					return new MemoryStream(data, writable: false);
 				}
-				catch (Exception ex) when (ex is not OperationCanceledException)
+				catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 				{
 					MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {uri}");
 					return null;
 				}
 			}
 
-			if (CachingEnabled)
-			{
-				return await UriImageSourceCache.GetStreamAsync(
-					uri,
-					CacheValidity,
-					token => DownloadStreamAsync(uri, token, responseCancellationToken),
-					ex => MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Unable to cache image URI '{uri}'."),
-					cancellationToken).ConfigureAwait(false);
-			}
+			Task<Stream> DownloadAsync(CancellationToken token) =>
+				StreamWrapper.GetStreamAsync(uri, token, new HttpClient { Timeout = ImageLoadingOptions.DefaultRequestTimeout }, responseCancellationToken);
 
-			return await DownloadStreamAsync(uri, cancellationToken, responseCancellationToken).ConfigureAwait(false);
-		}
-
-		async Task<Stream> DownloadStreamAsync(
-			Uri uri,
-			CancellationToken cancellationToken,
-			CancellationToken responseCancellationToken)
-		{
 			try
 			{
-				return await StreamWrapper.GetStreamAsync(
-					uri,
-					cancellationToken,
-					new HttpClient(),
-					responseCancellationToken).ConfigureAwait(false);
+				return CachingEnabled
+					? await UriImageSourceCache.GetStreamAsync(
+						uri,
+						CacheValidity,
+						DownloadAsync,
+						ex => MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Unable to cache image URI '{uri}'."),
+						cancellationToken).ConfigureAwait(false)
+					: await DownloadAsync(cancellationToken).ConfigureAwait(false);
 			}
-			catch (OperationCanceledException)
-			{
-				throw;
-			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 			{
 				MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {uri}");
 				return null;

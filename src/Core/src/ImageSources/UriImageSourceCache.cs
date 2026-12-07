@@ -71,7 +71,10 @@ namespace Microsoft.Maui
 				return await download(cancellationToken).ConfigureAwait(false);
 			}
 
-			var downloaded = await download(cancellationToken).ConfigureAwait(false);
+			var (downloaded, isExpired) = await DownloadOrOpenExpiredAsync().ConfigureAwait(false);
+			if (isExpired)
+				return downloaded;
+
 			if (downloaded is null || !downloaded.CanRead)
 			{
 				downloaded?.Dispose();
@@ -79,7 +82,10 @@ namespace Microsoft.Maui
 			}
 
 			if (downloaded is IImageSourceCacheStream { CanCache: false })
+			{
+				TryDelete(new FileInfo(cachePath), cacheError);
 				return downloaded;
+			}
 
 			if (downloaded is IImageSourceCacheStream { ExpectedLength: long contentLength } &&
 				contentLength > maxCacheEntrySize)
@@ -167,13 +173,44 @@ namespace Microsoft.Maui
 
 				downloaded?.Dispose();
 			}
+			catch (TimeoutException ex) when (UriImageLoader.IsTransient(ex, cancellationToken))
+			{
+				downloaded?.Dispose();
+				var stale = TryOpenCachedFile(cachePath, TimeSpan.MaxValue, cacheError);
+				if (stale is null)
+					throw;
+				cacheError?.Invoke(ex);
+				return stale;
+			}
 			catch
 			{
 				downloaded?.Dispose();
 				throw;
 			}
 
-			return await download(cancellationToken).ConfigureAwait(false);
+			var (fallback, _) = await DownloadOrOpenExpiredAsync().ConfigureAwait(false);
+			return fallback;
+
+			async Task<(Stream? Stream, bool IsExpired)> DownloadOrOpenExpiredAsync()
+			{
+				try
+				{
+					return (await download(cancellationToken).ConfigureAwait(false), false);
+				}
+				catch (Exception ex) when (UriImageLoader.IsPermanentHttpFailure(ex))
+				{
+					TryDelete(new FileInfo(cachePath), cacheError);
+					throw;
+				}
+				catch (Exception ex) when (UriImageLoader.IsTransient(ex, cancellationToken))
+				{
+					var stale = TryOpenCachedFile(cachePath, TimeSpan.MaxValue, cacheError);
+					if (stale is null)
+						throw;
+					cacheError?.Invoke(ex);
+					return (stale, true);
+				}
+			}
 		}
 
 		internal static string GetCachePath(Uri uri, string cacheDirectory)
@@ -206,11 +243,7 @@ namespace Microsoft.Maui
 			try
 			{
 				if (!IsCacheValid(cachePath, cacheValidity))
-				{
-					if (File.Exists(cachePath))
-						File.Delete(cachePath);
 					return null;
-				}
 
 				File.SetLastAccessTimeUtc(cachePath, DateTime.UtcNow);
 				return OpenCacheFile(cachePath);
