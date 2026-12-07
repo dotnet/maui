@@ -157,6 +157,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Platform", "Frame")]
 		[InlineData("Embedded", "ScrollView")]
 		[InlineData("Platform", "RefreshView")]
+		[InlineData("Native", "ScrollView")]
+		[InlineData("Native", "RefreshView")]
 		public Task NativeFocusTracksNativeHostedLabelMadeFocusableByMapper(string conversion, string root)
 		{
 			EnsureLateFocusableLabelHandlersCreated();
@@ -165,9 +167,12 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var entry = new Entry { Text = "Entry" };
 				var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
+				var nativeEntry = entry.ToPlatformEmbedded(MauiContext);
+				using var nativeHost = conversion == "Native" ? CreateNativeContentHost() : null;
 #pragma warning disable CS0618 // Frame is an obsolete compatibility control
 				Microsoft.Maui.Controls.View hostedView = root switch
 				{
+					_ when nativeHost is not null => label,
 					"Label" => label,
 					"Frame" => new Frame { Content = label },
 					"ScrollView" => new ScrollView { Content = label, HeightRequest = 96 },
@@ -175,9 +180,9 @@ namespace Microsoft.Maui.DeviceTests
 					_ => throw new ArgumentOutOfRangeException(nameof(root))
 				};
 #pragma warning restore CS0618
-				var nativeEntry = entry.ToPlatformEmbedded(MauiContext);
 				var nativeRoot = conversion switch
 				{
+					"Native" => nativeHost!,
 					"Embedded" => hostedView.ToPlatformEmbedded(MauiContext),
 					"Platform" => hostedView.ToPlatform(MauiContext),
 					"Handler" => hostedView.ToHandler(MauiContext).PlatformView,
@@ -192,16 +197,18 @@ namespace Microsoft.Maui.DeviceTests
 					FocusableInTouchMode = true
 				};
 				host.AddView(nativeEntry);
-				host.AddView(nativeRoot);
+				if (nativeHost is null)
+					host.AddView(nativeRoot);
+				else
+					host.AddView(nativeRoot, ViewGroup.LayoutParams.MatchParent, (int)nativeEntry.Context.ToPixels(96));
 
 				try
 				{
 					await host.AttachAndRun(async () =>
 					{
 						Assert.False(nativeLabel.Focusable);
-						if (isNested)
-							Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
-						else
+						Assert.Equal(!isNested, PlatformFocusTracker.IsRemembered(nativeLabel));
+						if (!isNested)
 							Assert.Null(nativeLabel.GetVisualTreeElement(searchAncestors: false));
 						Assert.True(host.RequestFocus());
 						Assert.True(host.IsFocused);
@@ -236,6 +243,20 @@ namespace Microsoft.Maui.DeviceTests
 					if (isNested)
 						hostedView.Handler?.DisconnectHandler();
 					entry.Handler?.DisconnectHandler();
+				}
+
+				ViewGroup CreateNativeContentHost()
+				{
+					if (root == "ScrollView")
+					{
+						var scroll = new MauiScrollView(nativeEntry.Context);
+						scroll.UpdateContent(label, MauiContext);
+						return scroll;
+					}
+
+					var refresh = new MauiSwipeRefreshLayout(nativeEntry.Context);
+					refresh.UpdateContent(label, MauiContext);
+					return refresh;
 				}
 			});
 		}
