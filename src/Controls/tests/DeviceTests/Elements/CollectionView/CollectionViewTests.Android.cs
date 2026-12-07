@@ -893,13 +893,14 @@ namespace Microsoft.Maui.DeviceTests
 				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
 				collectionView.ItemTapped += OnItemTapped;
 
-				Assert.NotNull(itemView.Foreground);
-				Assert.NotSame(original, itemView.Foreground);
+				var ripple = itemView.Foreground;
+				Assert.NotNull(ripple);
+				Assert.NotSame(original, ripple);
 
 				itemView.PerformClick();
 
 				Assert.Null(collectionView.SelectedItem);
-				Assert.NotNull(itemView.Foreground);
+				Assert.Same(ripple, itemView.Foreground);
 
 				collectionView.ItemTapped -= OnItemTapped;
 				Assert.True(itemView.Clickable);
