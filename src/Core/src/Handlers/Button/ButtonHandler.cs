@@ -70,12 +70,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapMenu(IButtonHandler handler, IButton button)
 		{
 			if (handler is ButtonHandler buttonHandler)
-			{
-				buttonHandler._menu?.Dispose();
-				buttonHandler._menu = null;
-				if (button.Menu is { } menu)
-					buttonHandler._menu = new ButtonMenu(handler, menu);
-			}
+				ButtonMenu.Map(handler, button, ref buttonHandler._menu);
 		}
 
 		partial class ButtonImageSourcePartSetter : ImageSourcePartSetter<IButtonHandler>

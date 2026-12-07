@@ -16,6 +16,71 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ButtonMenuTests
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearingMenuDuringFlyoutAttachmentPreservesOriginalFlyout(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				var native = Assert.IsAssignableFrom<NativeButton>(handler.PlatformView);
+				var original = new NativeMenuFlyout();
+				native.Flyout = original;
+
+				var obsolete = new MenuFlyout { new MenuFlyoutItem { Text = "Obsolete" } };
+				obsolete.HandlerChanged += (_, _) =>
+				{
+					if (obsolete.Handler is not null)
+						button.ClearValue(FlyoutBase.MenuProperty);
+				};
+
+				try
+				{
+					FlyoutBase.SetMenu(button, obsolete);
+					Assert.Null(FlyoutBase.GetMenu(button));
+					Assert.Same(original, native.Flyout);
+					Assert.Null(obsolete.Handler);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReplacingMenuDuringInitialHandlerMappingKeepsReplacementFlyout(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				var obsolete = new MenuFlyout { new MenuFlyoutItem { Text = "Obsolete" } };
+				var replacement = new MenuFlyout { new MenuFlyoutItem { Text = "Replacement" } };
+				FlyoutBase.SetMenu(button, obsolete);
+				obsolete.HandlerChanged += (_, _) =>
+				{
+					if (obsolete.Handler is not null)
+						FlyoutBase.SetMenu(button, replacement);
+				};
+
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				try
+				{
+					var native = Assert.IsAssignableFrom<NativeButton>(handler.PlatformView);
+					Assert.Same(replacement, FlyoutBase.GetMenu(button));
+					Assert.Same(replacement.Handler.PlatformView, native.Flyout);
+					Assert.Null(obsolete.Handler);
+
+					button.ClearValue(FlyoutBase.MenuProperty);
+					Assert.Null(native.Flyout);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
