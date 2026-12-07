@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Content;
@@ -651,6 +653,28 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal("Second", source.ElementAt(1));
 		}
 
+		[Theory]
+		[InlineData(false, 2, 2, 3)]
+		[InlineData(true, 2, 3, 3)]
+		[InlineData(false, 3, -1, 4)]
+		[InlineData(true, 3, -1, 4)]
+		public void ObservableSourceGetPositionEnumeratesNonListOnce(bool hasHeader, int item, int expectedPosition, int expectedMoveNextCount)
+		{
+			SetupBuilder();
+			var items = new CountingObservableEnumerable(3);
+			using var source = new ObservableItemsSource(items, Application.Current, new MockCollectionChangedNotifier())
+			{
+				HasHeader = hasHeader
+			};
+
+			items.ResetCounts();
+			int position = source.GetPosition(item);
+
+			Assert.Equal(expectedPosition, position);
+			Assert.Equal(1, items.EnumerationCount);
+			Assert.Equal(expectedMoveNextCount, items.MoveNextCount);
+		}
+
 		[Fact]
 		public async Task ObservableSourceClearedCollectionReturnsNull()
 		{
@@ -1189,6 +1213,42 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True((bool)seenField.GetValue(handler));
 				Assert.Same(headerTemplate, lastTemplateField.GetValue(handler));
 			});
+		}
+
+		sealed class CountingObservableEnumerable(int count) : IEnumerable, INotifyCollectionChanged
+		{
+			public int EnumerationCount { get; private set; }
+			public int MoveNextCount { get; private set; }
+
+			event NotifyCollectionChangedEventHandler INotifyCollectionChanged.CollectionChanged
+			{
+				add { }
+				remove { }
+			}
+
+			public void ResetCounts()
+			{
+				EnumerationCount = 0;
+				MoveNextCount = 0;
+			}
+
+			public IEnumerator GetEnumerator()
+			{
+				EnumerationCount++;
+				return Enumerate();
+			}
+
+			IEnumerator Enumerate()
+			{
+				for (int i = 0; i < count; i++)
+				{
+					MoveNextCount++;
+					yield return i;
+				}
+
+				// Count the final MoveNext that returns false.
+				MoveNextCount++;
+			}
 		}
 
 		class MockCollectionChangedNotifier : ICollectionChangedNotifier
