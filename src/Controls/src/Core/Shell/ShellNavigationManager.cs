@@ -229,28 +229,32 @@ namespace Microsoft.Maui.Controls
 				{
 					deferGlobalRouteUntilMoreTabIsSelected = false;
 				}
-				else if (modalStack.Count == 0)
+				else
 				{
+					int modalCount = modalStack.Count;
 					int nextRouteIndex = 0;
-					while (nextRouteIndex < routes.Count && nextRouteIndex + 1 < stack.Count &&
+					while (nextRouteIndex < routes.Count && nextRouteIndex + 1 < nonModalCount &&
 						Routing.GetRoute(stack[nextRouteIndex + 1]) == routes[nextRouteIndex])
 						nextRouteIndex++;
 
-					if (nextRouteIndex < routes.Count && !ContainsRoute(stack, routes[nextRouteIndex], nextRouteIndex + 1))
+					if (nextRouteIndex < routes.Count &&
+						(modalCount == 0 ? !ContainsRoute(stack, routes[nextRouteIndex], nextRouteIndex + 1) : nextRouteIndex == nonModalCount - 1))
 					{
-						// A first modal can append to the retained prefix or replace its suffix without a More-stack push.
 						var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, _shell.FindMauiContext()?.Services);
 						preparedPages = new (Page, bool)[routes.Count];
 						preparedPages[nextRouteIndex] = (page, true);
 						// Route creation and query callbacks can change the destination stack.
 						var currentStack = nextActiveSection.Stack;
-						bool stackStillMatches = nextActiveSection.Navigation.ModalStack.Count == 0 &&
+						var currentModalStack = nextActiveSection.Navigation.ModalStack;
+						bool stackStillMatches = currentModalStack.Count == modalCount &&
 							currentStack.Count == nonModalCount &&
 							StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
-							!ContainsRoute(currentStack, routes[nextRouteIndex], nextRouteIndex + 1);
+							(modalCount == 0
+								? !ContainsRoute(currentStack, routes[nextRouteIndex], nextRouteIndex + 1)
+								: BuildFlattenedNavigationStack(currentStack, currentModalStack).SequenceEqual(stack, ReferenceEqualityComparer.Instance));
 						bool isModal = ShellSection.IsModal(page);
 						// A populated prefix can be extended or have its top replaced on its owning controller.
-						extendsRetainedMoreStack = stackStillMatches && !isModal && nextRouteIndex > 0 &&
+						extendsRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0 &&
 							(nextRouteIndex == nonModalCount - 1 ||
 								(nextRouteIndex == nonModalCount - 2 && nextRouteIndex == routes.Count - 1));
 						deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !extendsRetainedMoreStack);

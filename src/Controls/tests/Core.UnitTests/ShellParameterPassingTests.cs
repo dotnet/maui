@@ -75,6 +75,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public void ApplyQueryAttributes(IDictionary<string, object> query) => OnQuery?.Invoke();
 		}
 
+		[Fact]
+		public async Task ReplacingModalUsesPreparedRoutePage()
+		{
+			const string replacementRoute = "prepared-replacement-modal";
+			Routing.RegisterRoute(replacementRoute, typeof(ShellModalTests.ModalTestPage));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+				var modalNavigation = new NavigationProxy();
+				destination.NavigationProxy.Inner = modalNavigation;
+				await modalNavigation.PushModalAsync(new ContentPage(), false);
+
+				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{replacementRoute}"));
+				Assert.Equal(replacementRoute, Assert.Single(request.Request.GlobalRoutes));
+				var query = new ShellRouteParameters();
+				var replacement = destination.CreateGlobalRoutePage(request, 0, query, null);
+
+				await destination.GoToAsync(request, query, null, false, false, preparedPages: [(replacement, true)]);
+
+				Assert.Same(replacement, Assert.Single(modalNavigation.ModalStack));
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(replacementRoute);
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
