@@ -920,6 +920,83 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Selected CollectionView item follows changes to its visual state groups")]
+		public async Task SelectedItemFollowsVisualStateGroupChanges()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				static VisualStateGroupList SelectedStateGroups(BindableProperty property, object value)
+				{
+					var selected = new VisualState { Name = VisualStateManager.CommonStates.Selected };
+					selected.Setters.Add(new Setter { Property = property, Value = value });
+					var commonStates = new VisualStateGroup { Name = nameof(VisualStateManager.CommonStates) };
+					commonStates.States.Add(new VisualState { Name = VisualStateManager.CommonStates.Normal });
+					commonStates.States.Add(selected);
+					return new VisualStateGroupList { commonStates };
+				}
+
+				var items = new ObservableCollection<string> { "Item 0", "Item 1", "Item 2" };
+				var collectionView = new CollectionView
+				{
+					SelectionMode = SelectionMode.Single,
+					ItemTemplate = new DataTemplate(() =>
+					{
+						var label = new Label { HeightRequest = 40 };
+						label.SetBinding(Label.TextProperty, ".");
+						VisualStateManager.SetVisualStateGroups(label, SelectedStateGroups(VisualElement.BackgroundColorProperty, Colors.Orange));
+						return label;
+					}),
+					ItemsSource = items
+				};
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var recyclerView = handler.PlatformView;
+				// Without change animations, RecyclerView rebinds a changed item to the holder that shows it.
+				recyclerView.SetItemAnimator(null);
+				int itemSize = (int)recyclerView.Context.ToPixels(40);
+
+				void MeasureAndLayout()
+				{
+					recyclerView.Measure(
+						AView.MeasureSpec.MakeMeasureSpec(4 * itemSize, global::Android.Views.MeasureSpecMode.Exactly),
+						AView.MeasureSpec.MakeMeasureSpec(5 * itemSize, global::Android.Views.MeasureSpecMode.Exactly));
+					recyclerView.Layout(0, 0, 4 * itemSize, 5 * itemSize);
+				}
+
+				MeasureAndLayout();
+				collectionView.SelectedItem = items[1];
+
+				var holder = (TemplatedItemViewHolder)recyclerView.FindViewHolderForAdapterPosition(1);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.View.IsItemSelected);
+				Assert.Equal(Colors.Orange, holder.View.BackgroundColor);
+				// The template colors the selection, so the item view doesn't show the default selection color.
+				Assert.Null(holder.ItemView.Background);
+
+				// New visual state groups apply the Selected state of the item at once.
+				VisualStateManager.SetVisualStateGroups(holder.View, SelectedStateGroups(Label.TextColorProperty, Colors.Red));
+				Assert.Equal(VisualStateManager.CommonStates.Selected, VisualStateManager.GetVisualStateGroups(holder.View)[0].CurrentState?.Name);
+				Assert.Equal(Colors.Red, ((Label)holder.View).TextColor);
+
+				// The new groups don't color the selection, so binding the item again shows the default selection color.
+				recyclerView.GetAdapter().NotifyItemChanged(1);
+				MeasureAndLayout();
+
+				Assert.Same(holder, recyclerView.FindViewHolderForAdapterPosition(1));
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.Activated);
+				Assert.True(holder.View.IsItemSelected);
+				Assert.NotNull(holder.ItemView.Background);
+
+				// Deselecting clears the default selection color.
+				collectionView.SelectedItem = null;
+				Assert.False(holder.IsSelected);
+				Assert.False(holder.ItemView.Activated);
+				Assert.Null(holder.ItemView.Background);
+			});
+		}
+
 		[Theory(DisplayName = "CollectionView linear item spacing changes between zero and non-zero")]
 		[InlineData(ItemsLayoutOrientation.Vertical)]
 		[InlineData(ItemsLayoutOrientation.Horizontal)]
