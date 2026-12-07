@@ -53,6 +53,32 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(SelectionMode.Single)]
 		[InlineData(SelectionMode.Multiple)]
+		public Task BindSelectionOnlySelectsFirstEqualItem(SelectionMode mode)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var rows = new[] { new EqualSelectionRow(1), new EqualSelectionRow(1) };
+				var collectionView = CreatePreselectedCollectionView(mode, rows, new EqualSelectionRow(1));
+				using var adapter = new SelectableItemsViewAdapter<CollectionView, IItemsViewSource>(collectionView);
+				using var textView = new TextView(MauiContext.Context);
+				using var holder = new TextViewHolder(textView);
+
+				adapter.OnBindViewHolder(holder, 1);
+				Assert.False(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 0);
+				Assert.True(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 1);
+				Assert.False(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
+		[Theory]
+		[InlineData(SelectionMode.Single)]
+		[InlineData(SelectionMode.Multiple)]
 		public Task CheckingSelectedPositionDoesNotAllocate(SelectionMode mode)
 		{
 			SetupBuilder();
@@ -93,6 +119,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public int Id { get; } = id;
 		}
+
+		sealed record EqualSelectionRow(int Id);
 
 		sealed class StableIdSelectionAdapter(CollectionView view, bool overrideAdapterPosition)
 			: SelectableItemsViewAdapter<CollectionView, IItemsViewSource>(view)
