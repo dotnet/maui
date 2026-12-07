@@ -532,7 +532,7 @@ static class CSharpExpressionHelpers
 				return true;
 
 			if (!operand.ContainsDiagnostics)
-				return right is ListPatternSyntax && operand is CollectionExpressionSyntax;
+				return innerPattern is ListPatternSyntax && operand is CollectionExpressionSyntax;
 		}
 
 		return innerPattern is RelationalPatternSyntax

@@ -3570,6 +3570,7 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{Value is null or local:PatternHelper.HasData}\" />", " is null || global::TestApp.PatternHelper.HasData")]
 	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } AND (Count is GT 0 and LT 10)}\" />", " is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } && ")]
 	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
+	[InlineData("<Label IsVisible=\"{= Name is null or ([_, _])}\" />", " is null or ([_, _])")]
 	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
 	{
 		var xaml =
