@@ -1102,6 +1102,9 @@ namespace Microsoft.Maui.Controls.Internals
 		void UpdateSource(TSource source, object sourceObject, BindableObject target, BindableProperty property, int version)
 		{
 			var write = ++_write;
+			if (_asyncSetter != null && !SupersedePendingWrite(sourceObject, target, property, version, write))
+				return;
+
 			TProperty sourceValue;
 			if (Converter == null && property is BindableProperty<TProperty> typedProperty)
 			{
@@ -1147,29 +1150,31 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		void StartPendingSetter(TSource source, TProperty value, object sourceObject, BindableObject target, BindableProperty property, int version, int write)
+		bool SupersedePendingWrite(object sourceObject, BindableObject target, BindableProperty property, int version, int write)
 		{
 			var previous = _pendingSetter;
 			_pendingSetter = null;
 			if (previous?.Stop() is { } cancellationError)
 				ReportSetterException(cancellationError, sourceObject, target, property);
 			if (version != _version || write != _write)
-				return;
+				return false;
 
 			++_refresh;
 			// Invalidate the previous result without detaching dependencies that can report source changes during the write.
 			if (_pendingValue?.Context == null)
 				CancelPendingGetter();
-			if (version != _version || write != _write)
-				return;
+			return version == _version && write == _write;
+		}
 
+		void StartPendingSetter(TSource source, TProperty value, object sourceObject, BindableObject target, BindableProperty property, int version, int write)
+		{
 			var weakBinding = new WeakReference<TypedBinding<TSource, TProperty>>(this);
 			var weakTarget = new WeakReference<BindableObject>(target);
 			var weakSource = new WeakReference<object>(sourceObject);
 			var pending = new AsyncBindingOperation<TProperty>(target.Dispatcher, (operation, _, error) =>
 			{
 				if (operation.IsStopped || !weakBinding.TryGetTarget(out var binding)
-					|| binding._version != version || !ReferenceEquals(binding._pendingSetter, operation)
+					|| binding._version != version || binding._write != write || !ReferenceEquals(binding._pendingSetter, operation)
 					|| !weakTarget.TryGetTarget(out var currentTarget))
 					return;
 				binding._pendingSetter = null;

@@ -582,6 +582,28 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void RejectedDecimalEditCancelsPendingSetterWithoutRefreshingTarget()
+	{
+		var completion = new TaskCompletionSource();
+		var model = new Model();
+		var target = new MockBindable { BindingContext = model };
+		CancellationToken setterToken = default;
+		var writes = 0;
+		target.SetBinding(ValueProperty, new TypedBinding<Model, decimal>(_ => (0m, true), 0, null,
+			(_, _, token) => { writes++; setterToken = token; return completion.Task; }));
+
+		target.SetValue(ValueProperty, "1");
+		var partial = "1" + CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator;
+		target.SetValue(ValueProperty, partial);
+
+		Assert.Equal(1, writes);
+		Assert.True(setterToken.IsCancellationRequested);
+		completion.SetResult();
+		_dispatcher.Drain();
+		Assert.Equal(partial, target.GetValue(ValueProperty));
+	}
+
+	[Fact]
 	public void SetterCancellationCallbackCanRemoveBindingBeforeNextWrite()
 	{
 		var target = new MockBindable { BindingContext = new Model { Name = "initial" } };
