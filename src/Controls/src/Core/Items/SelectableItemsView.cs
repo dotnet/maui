@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="ItemTappedCommand"/>.</summary>
 		public static readonly BindableProperty ItemTappedCommandProperty =
-			BindableProperty.Create(nameof(ItemTappedCommand), typeof(ICommand), typeof(SelectableItemsView),
+			BindableProperty<ICommand>.CreateCompatible(nameof(ItemTappedCommand), typeof(SelectableItemsView), null,
 				propertyChanged: (bindable, oldValue, newValue) =>
 					((SelectableItemsView)bindable).OnIsItemTapEnabledChanged(oldValue is not null || ((SelectableItemsView)bindable)._itemTapped is not null));
 
