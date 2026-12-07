@@ -3549,8 +3549,12 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{Count is 0 or not 1}\" />", " is 0 or not 1")]
 	[InlineData("<Label IsVisible=\"{Count is 0 or not (1)}\" />", " is 0 || __source.not")]
 	[InlineData("<Label IsVisible=\"{Count is 0 or 2 is GT 1}\" />", " is 0 || 2 is > 1")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (1 or 2)}\" />", " is 0 or (1 or 2)")]
+	[InlineData("<Label IsVisible=\"{Value is 0 or (1 or true)}\" />", " is 0 or (1 or true)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (HasData or IsReady)}\" />", " is 0 || (__source.HasData || __source.IsReady)")]
 	[InlineData("<Label IsVisible=\"{Name is null or (HasData)}\" />", " is null || (")]
 	[InlineData("<Label IsVisible=\"{= Count switch { &gt; 0 and &lt; 10 => true, _ => false }}\" />", " switch { > 0 and < 10 =>")]
+	[InlineData("<Label IsVisible=\"{= Value switch { 0 or true => true, _ => false }}\" />", " switch { 0 or true =>")]
 	[InlineData("<Label IsVisible=\"{= Name is null or { Length: &gt; 0 }}\" />", " is null or { Length: > 0 }")]
 	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
 	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
@@ -3586,6 +3590,7 @@ public class PatternCombinatorViewModel : INotifyPropertyChanged
 	public int Count { get; set; }
 	public bool IsReady { get; set; }
 	public bool HasData { get; set; }
+	public object? Value { get; set; }
 	public bool not(int value) => Count == value;
 	public event PropertyChangedEventHandler? PropertyChanged;
 }

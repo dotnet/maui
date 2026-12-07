@@ -505,7 +505,7 @@ static class CSharpExpressionHelpers
 		if (token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token)
 		{
 			var operand = logical.Right;
-			if (CannotBeBoolean(operand))
+			if (CannotBeBoolean(logical))
 				return true;
 
 			// The logical parse may consume 'not' as an identifier and leave the rest
@@ -528,7 +528,7 @@ static class CSharpExpressionHelpers
 		ParenthesizedExpressionSyntax parenthesized => CannotBeBoolean(parenthesized.Expression),
 		PrefixUnaryExpressionSyntax unary when unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression
 			=> unary.Operand.IsKind(SyntaxKind.NumericLiteralExpression),
-		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalAndExpression
+		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression
 			=> CannotBeBoolean(binary.Left) || CannotBeBoolean(binary.Right),
 		_ => expression.Kind() is SyntaxKind.NumericLiteralExpression or SyntaxKind.StringLiteralExpression
 			or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression,
