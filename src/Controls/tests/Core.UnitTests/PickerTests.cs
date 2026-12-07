@@ -229,6 +229,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SettingSelectedItemToNullSelectsNullRowWhenClearButtonIsDisabled()
+		{
+			var picker = new Picker { ItemsSource = new object[] { null, "Two" } };
+			var missingItem = new object();
+			picker.SelectedItem = missingItem;
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Same(missingItem, picker.SelectedItem);
+			var changes = 0;
+			picker.SelectedIndexChanged += (_, _) => changes++;
+
+			picker.SelectedItem = null;
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal(1, changes);
+		}
+
+		[Fact]
 		public void SettingSelectedItemToNullClearsSelectedIndexAndBindings()
 		{
 			var context = new ClearSelectionBindingContext { SelectedIndex = 1, SelectedItem = "Two" };
