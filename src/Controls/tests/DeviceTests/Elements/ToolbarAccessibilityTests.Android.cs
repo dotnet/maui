@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
+using Android.OS;
 using Android.Views;
+using AndroidX.Core.View;
 using AndroidX.Core.View.Accessibility;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -94,6 +96,55 @@ namespace Microsoft.Maui.DeviceTests
 			void AssertDescription(string expected) =>
 				Assert.Equal(expected, AndroidX.Core.View.MenuItemCompat.GetContentDescription(nativeItem)?.ToString());
 		});
+
+		[Fact]
+		public Task PrimaryToolbarButtonKeepsAppAccessibilityDelegate() => InvokeOnMainThreadAsync(() =>
+		{
+			var item = new ToolbarItem { Text = "Open", Order = ToolbarItemOrder.Primary };
+			using var toolbar = new AToolbar(MauiContext.Context);
+			List<IMenuItem> nativeItems = [];
+			List<ToolbarItem> toolbarItems = [];
+			void OnItemChanged(object sender, PropertyChangedEventArgs e) =>
+				toolbar.OnToolbarItemPropertyChanged(e, item, toolbarItems, MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+
+			try
+			{
+				toolbar.UpdateMenuItems([item], MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+				var button = Assert.IsAssignableFrom<AView>(toolbar.FindViewById(Assert.Single(nativeItems).ItemId));
+				using var appDelegate = new AppAccessibilityDelegate();
+				ViewCompat.SetAccessibilityDelegate(button, appDelegate);
+
+				item.SetValue(AutomationProperties.LegacyNameProperty, "Open account");
+				Assert.Same(appDelegate, ViewCompat.GetAccessibilityDelegate(button));
+				item.ClearValue(AutomationProperties.LegacyNameProperty);
+
+				SemanticProperties.SetDescription(item, "Open settings");
+				SemanticProperties.SetHint(item, "Shows settings");
+				using (var node = AccessibilityNodeInfoCompat.Wrap(button.CreateAccessibilityNodeInfo()))
+				{
+					Assert.Equal("Open settings", node.ContentDescription);
+					Assert.Equal("Shows settings", node.HintText);
+				}
+				Assert.True(button.PerformAccessibilityAction(AppAccessibilityDelegate.Action, null));
+
+				item.ClearValue(SemanticProperties.DescriptionProperty);
+				item.ClearValue(SemanticProperties.HintProperty);
+				Assert.Same(appDelegate, ViewCompat.GetAccessibilityDelegate(button));
+				Assert.True(button.PerformAccessibilityAction(AppAccessibilityDelegate.Action, null));
+			}
+			finally
+			{
+				toolbar.UpdateMenuItems([], MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+			}
+		});
+
+		sealed class AppAccessibilityDelegate : AccessibilityDelegateCompat
+		{
+			public const global::Android.Views.Accessibility.Action Action = (global::Android.Views.Accessibility.Action)0x10000000;
+
+			public override bool PerformAccessibilityAction(AView host, int action, Bundle args) =>
+				action == (int)Action || base.PerformAccessibilityAction(host, action, args);
+		}
 
 		[Fact]
 		public Task PrimaryToolbarButtonUpdatesAndClearsSemanticText() => InvokeOnMainThreadAsync(() =>

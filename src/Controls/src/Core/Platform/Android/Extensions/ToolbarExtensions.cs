@@ -869,26 +869,30 @@ namespace Microsoft.Maui.Controls.Platform
 			var semantics = SemanticProperties.UpdateSemantics(menuItem, null);
 			var desc = semantics?.Description;
 			var hint = semantics?.Hint;
+			var currentDelegate = ViewCompat.GetAccessibilityDelegate(view);
 
 			// Only apply delegate if we have meaningful accessibility information
 			if (!string.IsNullOrWhiteSpace(desc) || !string.IsNullOrWhiteSpace(hint))
 			{
 				view.ImportantForAccessibility = ImportantForAccessibility.Yes;
-				ViewCompat.SetAccessibilityDelegate(view, new AccessibilityDelegateCompatImpl(desc, hint));
+				var originalDelegate = currentDelegate is AccessibilityDelegateCompatImpl applied
+					? applied.WrappedDelegate
+					: currentDelegate;
+				ViewCompat.SetAccessibilityDelegate(view, new AccessibilityDelegateCompatImpl(originalDelegate, desc, hint));
 			}
-			else
+			else if (currentDelegate is AccessibilityDelegateCompatImpl applied)
 			{
-				// Remove any previously set delegate if no accessibility info is present
-				ViewCompat.SetAccessibilityDelegate(view, null);
+				ViewCompat.SetAccessibilityDelegate(view, applied.WrappedDelegate);
 			}
 		}
 
-		class AccessibilityDelegateCompatImpl : AccessibilityDelegateCompat
+		sealed class AccessibilityDelegateCompatImpl : AccessibilityDelegateCompatWrapper
 		{
 			private readonly string? _desc;
 			private readonly string? _hint;
 
-			public AccessibilityDelegateCompatImpl(string? desc, string? hint)
+			public AccessibilityDelegateCompatImpl(AccessibilityDelegateCompat? originalDelegate, string? desc, string? hint)
+				: base(originalDelegate)
 			{
 				_desc = desc;
 				_hint = hint;
