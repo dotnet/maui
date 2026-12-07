@@ -32,13 +32,9 @@ public class Issue21814TabbedPage : _IssuesUITest
 	public void SelectingMoreTabRaisesNavigatedToAndSelectsPage()
 	{
 		// Issue 16175: exercise UIKit's real More-list selection, not a programmatic push.
-		App.TapTab("Tab 1");
-		App.WaitForElement(Tab1Content);
-		App.WaitForElement("More");
-		App.Tap("More");
-		App.WaitForElement("Tab 6");
-		App.Tap("Tab 6");
-		App.WaitForElement("MoreTabContent");
+		SelectFirstTab();
+		SelectMoreTab("Tab 6");
+		App.WaitForElement("MoreTabContent", "The Tab 6 content did not appear after selecting its More row.");
 
 		Assert.That(App.WaitForTextEqualToElement("MoreTabNavigationStatus", "Navigated"), Is.True,
 			"OnNavigatedTo should be raised for the More child.");
@@ -50,23 +46,20 @@ public class Issue21814TabbedPage : _IssuesUITest
 	[Category(UITestCategories.TabbedPage)]
 	public void ReselectingNavigationPageFromMorePreservesPushedPage()
 	{
-		App.TapTab("Tab 1");
-		App.WaitForElement(Tab1Content);
-		SelectMoreNavigationTab();
+		SelectFirstTab();
+		SelectMoreTab("Tab 7");
 
 		Assert.That(App.WaitForTextEqualToElement("MoreNavigationTabStatus", "1"), Is.True,
 			"The NavigationPage tab should receive NavigatedTo on the first selection.");
 		Assert.That(App.WaitForTextEqualToElement("MoreNavigationTabSelection", "Selected"), Is.True,
 			"The NavigationPage should become TabbedPage.CurrentPage.");
 
-		App.WaitForElement("PushMoreDetail");
-		App.Tap("PushMoreDetail");
+		App.WaitForElement("PushMoreDetail", "The push button did not appear on the NavigationPage root.").Click();
 		Assert.That(App.WaitForTextEqualToElement("MoreDetailStatus", "Navigated"), Is.True,
 			"The push should display the detail page and raise its NavigatedTo event.");
 
-		App.TapTab("Tab 1");
-		App.WaitForElement(Tab1Content);
-		SelectMoreNavigationTab();
+		SelectFirstTab();
+		SelectMoreTab("Tab 7");
 
 		Assert.That(App.WaitForTextEqualToElement("MoreDetailTabStatus", "2"), Is.True,
 			"The detail page should still be visible and its NavigationPage should receive a new NavigatedTo event.");
@@ -74,13 +67,44 @@ public class Issue21814TabbedPage : _IssuesUITest
 			"The NavigationPage, not its detail page, should be TabbedPage.CurrentPage.");
 	}
 
-	void SelectMoreNavigationTab()
+	void SelectFirstTab()
 	{
-		App.WaitForElement("More");
-		App.Tap("More");
-		App.WaitForElement("Tab 7");
-		App.Tap("Tab 7");
+		SelectNativeTab("Tab 1");
+		App.WaitForElement(() => App.FindElements(Tab1Content).FirstOrDefault(element => element.IsDisplayed()),
+			"The Tab 1 content did not appear after selecting its tab.");
 	}
+
+	void SelectNativeTab(string title)
+	{
+		// The navigation bar can also expose the tab's title as a back button.
+		var tab = AppiumQuery.ByXPath($"//XCUIElementTypeTabBar//*[@name='{title}' or @label='{title}']");
+		App.WaitForElement(() => FindVisibleElement(tab), $"The native tab bar did not expose '{title}'.").Click();
+	}
+
+	void SelectMoreTab(string title)
+	{
+		SelectNativeTab("More");
+		var rowQuery = AppiumQuery.ByXPath(
+			$"//XCUIElementTypeTable//XCUIElementTypeCell[@name='{title}' or @label='{title}' or .//XCUIElementTypeStaticText[@name='{title}' or @label='{title}']]");
+		var retainedPageQuery = AppiumQuery.ByXPath(
+			"//*[@name='MoreTabContent' or @name='MoreNavigationTabStatus' or @name='MoreDetailStatus']");
+
+		// UIKit can restore the last overflow page on the first tap and open the list on the second.
+		IUIElement? row = null;
+		App.WaitForElement(() => (row = FindVisibleElement(rowQuery)) ?? FindVisibleElement(retainedPageQuery),
+			$"Neither the native More row '{title}' nor a retained More page appeared.");
+
+		if (row is null)
+		{
+			SelectNativeTab("More");
+			row = App.WaitForElement(() => FindVisibleElement(rowQuery),
+				$"The native More list did not expose the '{title}' row after the second tap.");
+		}
+
+		row.Click();
+	}
+
+	IUIElement? FindVisibleElement(IQuery query) => App.FindElements(query).FirstOrDefault(element => element.IsDisplayed());
 #endif
 
 	[Test, Order(1)]
