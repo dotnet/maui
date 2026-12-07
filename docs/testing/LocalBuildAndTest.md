@@ -99,9 +99,19 @@ the same command releases them.
   WMC1510 diagnostics in both Debug and Release Windows builds. Do not use
   `x:SuppressXamlTrimWarnings`; use `TemplateBinding`, or set values from code
   or an attached property when no bindable source type is available.
+  An internal model in another assembly cannot be used as `x:DataType`.
+  Bind the whole object (with no property path) to an attached property and
+  read its members from typed code; detach notifications on unload and
+  restore them on reload. Image-source observers must also handle in-place
+  mutations and cancel obsolete loads, not just compare source references.
   Prefer WinUI's `Bindable` metadata on extensible public classes: a generated
   custom-property implementation is inherited and replaces reflection even in
   JIT builds, so it can hide properties added by application subclasses.
+  WinUI's XAML compiler emits the `Bindable` accessors in `XamlTypeInfo.g.cs`
+  (`IXamlMetadataProvider`/`IXamlMember`), not in CsWinRT's
+  `WinRTCustomBindableProperties.g.cs`. Inspect the generated members and
+  exercise the bindings in a Native AOT app; an absent CsWinRT entry or a
+  clean WMC1510 count alone does not establish runtime trim safety.
 - Enable long paths (`git config --global core.longpaths true` and the
   `LongPathsEnabled` registry setting). Worktree paths plus generated
   intermediate paths can exceed `MAX_PATH` and fail with misleading
