@@ -1484,6 +1484,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task NativeTabReselectionWithOneDetailKeepsPopNotificationWhenOptedOut()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsAppleShellTabReselectionPopToRootEnabled";
+			var original = !AppContext.TryGetSwitch(switchName, out bool enabled) || enabled;
+			try
+			{
+				AppContext.SetSwitch(switchName, false);
+				var shell = new TestShell(CreateShellItem<TabBar>());
+				var detail = new ContentPage();
+				await shell.Navigation.PushAsync(detail);
+				var navigating = new List<ShellNavigatingEventArgs>();
+				var navigated = new List<ShellNavigatedEventArgs>();
+				shell.Navigating += (_, args) => navigating.Add(args);
+				shell.Navigated += (_, args) => navigated.Add(args);
+
+				Assert.True(shell.CurrentItem.ProposeTabReselection(shell.CurrentSection, manageSinglePagePop: true));
+
+				var proposal = Assert.Single(navigating);
+				Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+				Assert.NotEqual(proposal.Current.Location, proposal.Target.Location);
+				Assert.Same(detail, shell.Navigation.NavigationStack[1]);
+				Assert.Empty(navigated);
+
+				((IShellSectionController)shell.CurrentSection).SendPopping(Task.CompletedTask);
+
+				Assert.Equal(ShellNavigationSource.Pop, Assert.Single(navigated).Source);
+				Assert.Single(shell.Navigation.NavigationStack);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, original);
+			}
+		}
+
+		[Fact]
 		public async Task TabReselectionCanBeCancelledInOnNavigating()
 		{
 			var tabBar = new TabBar();

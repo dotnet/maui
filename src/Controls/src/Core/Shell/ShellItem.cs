@@ -138,7 +138,7 @@ namespace Microsoft.Maui.Controls
 			if (!ReferenceEquals(shell.CurrentItem, this) ||
 				!ReferenceEquals(CurrentItem, shellSection) ||
 				!ReferenceEquals(shellSection.CurrentItem, proposedContent) ||
-				(manageSinglePagePop && shellSection.Stack.Count == 2))
+				(manageSinglePagePop && shellSection.Stack.Count == 2 && RuntimeFeature.IsAppleShellTabReselectionPopToRootEnabled))
 			{
 				NavigateToTabReselectionTarget(shell, proposal).FireAndForget(shell.Handler);
 				return false;

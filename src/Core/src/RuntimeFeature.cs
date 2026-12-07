@@ -25,6 +25,15 @@ namespace Microsoft.Maui
 		internal static bool IsShellTabReselectionEnabled =>
 			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsShellTabReselectionEnabled)}", out bool isEnabled) || isEnabled;
 
+		/// <summary>
+		/// The Apple Shell handler reports <c>Navigated(PopToRoot)</c> when reselecting a tab with
+		/// one detail page. Set Microsoft.Maui.RuntimeFeature.IsAppleShellTabReselectionPopToRootEnabled
+		/// to false in runtime configuration to retain the <c>Navigated(Pop)</c> notification when UIKit
+		/// can perform the pop on the current tab.
+		/// </summary>
+		internal static bool IsAppleShellTabReselectionPopToRootEnabled =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAppleShellTabReselectionPopToRootEnabled)}", out bool isEnabled) || isEnabled;
+
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
 		const bool IsImplicitCastOperatorsUsageViaReflectionSupportedByDefault = true;

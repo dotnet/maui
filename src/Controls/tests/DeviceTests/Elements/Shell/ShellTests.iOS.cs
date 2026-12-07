@@ -1075,6 +1075,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 #endif
+		[Fact]
+		public async Task ShellHandlerNativeReselectionAppleCompatibilityReportsSinglePop()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsAppleShellTabReselectionPopToRootEnabled";
+			var original = !AppContext.TryGetSwitch(switchName, out bool enabled) || enabled;
+			try
+			{
+				AppContext.SetSwitch(switchName, false);
+				SetupShellHandlerHierarchy();
+				var root = new ContentPage { Title = "Root" };
+				var tab = new Tab { Items = { new ShellContent { Content = root } } };
+				var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
+
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					await OnLoadedAsync(root);
+					var detail = new ContentPage { Title = "Detail" };
+					await shell.Navigation.PushAsync(detail, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
+					var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(tab.Handler);
+					var native = sectionHandler._navigationController;
+					var tabController = native.TabBarController;
+					Assert.NotNull(tabController);
+					Assert.Same(native, tabController.SelectedViewController);
+					Assert.Equal(2, native.ViewControllers.Length);
+					var navigated = new List<ShellNavigatedEventArgs>();
+					shell.Navigated += (_, args) => navigated.Add(args);
+
+					Assert.True(tabController.ShouldSelectViewController(tabController, native));
+					native.PopToRootViewController(animated: true);
+
+					await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1 &&
+						native.ViewControllers.Length == 1 && detail.Handler is null && navigated.Count > 0);
+					Assert.Same(root, shell.CurrentPage);
+					Assert.Equal(ShellNavigationSource.Pop, Assert.Single(navigated).Source);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, original);
+			}
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
