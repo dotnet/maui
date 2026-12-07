@@ -563,14 +563,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource)
 		{
 			SetupBuilder();
 			var empty = new Grid();
 			double? firstHeight = null;
 			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var model = new FooterLayout(48, false);
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 300,
@@ -579,7 +581,8 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
-				Footer = new FooterLayout(48, false),
+				BindingContext = useRelativeSource ? model : null,
+				Footer = useRelativeSource ? null : model,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					var footer = new Grid();
@@ -605,7 +608,12 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 					{
-						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(nameof(FooterLayout.Height)) { FallbackValue = 0d });
+						var binding = useRelativeSource
+							? new Binding($"{nameof(BindableObject.BindingContext)}.{nameof(FooterLayout.Height)}",
+								source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(CollectionView)))
+							: new Binding(nameof(FooterLayout.Height));
+						binding.FallbackValue = 0d;
+						footer.SetBinding(VisualElement.HeightRequestProperty, binding);
 						Assert.Equal(0d, footer.HeightRequest);
 					}
 					return footer;
