@@ -1686,7 +1686,6 @@ static class CSharpExpressionHelpers
 				case SyntaxKind.CharacterLiteralToken:
 				case SyntaxKind.InterpolatedStringToken:
 				case SyntaxKind.InterpolatedStringEndToken:
-				case SyntaxKind.CloseParenToken:
 				case SyntaxKind.CloseBracketToken:
 				case SyntaxKind.CloseBraceToken:
 				case SyntaxKind.ThisKeyword:
@@ -1695,6 +1694,8 @@ static class CSharpExpressionHelpers
 				case SyntaxKind.FalseKeyword:
 				case SyntaxKind.NullKeyword:
 					return true;
+				case SyntaxKind.CloseParenToken:
+					return !ClosesUnambiguousCast(expression, tokens, index);
 				// a?.B (conditional access) only when written without a space
 				case SyntaxKind.QuestionToken:
 					return adjacent;
@@ -1704,6 +1705,26 @@ static class CSharpExpressionHelpers
 				default:
 					return SyntaxFacts.IsPredefinedType(token.Kind());
 			}
+		}
+
+		static bool ClosesUnambiguousCast(string expression, List<SyntaxToken> tokens, int index)
+		{
+			var depth = 1;
+			for (int j = index - 1; j >= 0; j--)
+			{
+				if (tokens[j].IsKind(SyntaxKind.CloseParenToken))
+					depth++;
+				else if (tokens[j].IsKind(SyntaxKind.OpenParenToken) && --depth == 0)
+				{
+					var start = tokens[j].Span.End;
+					var type = expression.Substring(start, tokens[index].SpanStart - start);
+					// If the contents can be a value, preserve ordinary member access, e.g. (value).Member.
+					var typeSyntax = SyntaxFactory.ParseTypeName(type);
+					return !typeSyntax.ContainsDiagnostics
+						&& (typeSyntax is PredefinedTypeSyntax || SyntaxFactory.ParseExpression(type).ContainsDiagnostics);
+				}
+			}
+			return false;
 		}
 
 		static bool ClosesTypeArgumentList(string expression, List<SyntaxToken> tokens, int index)

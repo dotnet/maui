@@ -3493,6 +3493,8 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{= new[] { 1, 2 }.Length + Offset > 0}", "new[] { 1, 2 }.Length + __source.Offset")]
 	[InlineData("{= Offset++.ToString() == '1'}", "__source.Offset++.ToString() == \"1\"")]
 	[InlineData("{= Offset-- /* trivia */ .ToString() == '1'}", "__source.Offset-- /* trivia */ .ToString() == \"1\"")]
+	[InlineData("{= (int).Amount > 0}", "(int)__source.Amount > 0")]
+	[InlineData("{= (User).Name == 'x'}", "(__source.User).Name == \"x\"")]
 	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)
 	{
 		// https://github.com/dotnet/maui/issues/41382
@@ -3523,6 +3525,7 @@ public class DotPrefixViewModel : INotifyPropertyChanged
 	public string? Name { get; set; }
 	public DotPrefixViewModel? User { get; set; }
 	public int Offset { get; set; }
+	public decimal Amount { get; set; }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
