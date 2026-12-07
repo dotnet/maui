@@ -28,6 +28,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private readonly ILogger _logger;
 		private readonly AWebView _webview;
 		private readonly string _contentRootRelativeToAppRoot;
+		private WebMessagePort? _nativePort;
 
 		/// <summary>
 		/// Constructs an instance of <see cref="AndroidWebKitWebViewManager"/>.
@@ -68,7 +69,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <inheritdoc />
 		protected override void SendMessage(string message)
 		{
-			_webview.PostWebMessage(new WebMessage(message), AndroidAppOriginUri);
+			// Not WebView.PostWebMessage: Chromium drops its messages while the page is paused (e.g. at a JavaScript
+			// breakpoint), which loses render batches. A port holds its messages until the page resumes.
+			_nativePort?.PostMessage(new WebMessage(message));
 		}
 
 		internal bool TryGetResponseContentInternal(string uri, bool allowFallbackOnHostPage, out int statusCode, out string statusMessage, out Stream content, out IDictionary<string, string> headers)
@@ -97,15 +100,19 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 			// These ports will be closed automatically when the webview gets disposed.
 			var nativeToJSPorts = _webview.CreateWebMessageChannel();
+			var nativePort = nativeToJSPorts[0];
 
 			var nativeToJs = new BlazorWebMessageCallback(message =>
 			{
+				// Set here and not when the channel is created, because the page ignores a new port if it already has one.
+				_nativePort = nativePort;
+
 				MessageReceived(AppOriginUri, message!);
 			});
 
 			var destPort = new[] { nativeToJSPorts[1] };
 
-			nativeToJSPorts[0].SetWebMessageCallback(nativeToJs);
+			nativePort.SetWebMessageCallback(nativeToJs);
 
 			_webview.PostWebMessage(new WebMessage("capturePort", destPort), AndroidAppOriginUri);
 		}
