@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Foundation;
@@ -38,8 +39,7 @@ namespace Microsoft.Maui.DeviceTests
 					element =>
 					{
 						var more = Assert.IsType<UIMenu>(element);
-						var nestedSection = Assert.IsType<UIMenu>(Assert.Single(more.Children));
-						var open = Assert.IsType<UIAction>(Assert.Single(nestedSection.Children));
+						var open = Assert.IsType<UIAction>(Assert.Single(more.Children));
 						Assert.Equal("Open", open.Title);
 						Assert.Null(open.Image);
 					},
@@ -99,6 +99,79 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					MenuFlyoutItemHandler.Mapper = originalMapper;
+				}
+			});
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task AppleMenuSnapshotsApplySubmenuMappings(bool imageButton, bool withSeparator) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var originalMapper = MenuFlyoutSubItemHandler.Mapper;
+				var mapper = new PropertyMapper<IMenuFlyoutSubItem, IMenuFlyoutSubItemHandler>(originalMapper);
+				mapper.AppendToMapping("DisableDeleteAction", (handler, _) =>
+				{
+					var children = handler.PlatformView.Children;
+					var actions = withSeparator ? children.Cast<UIMenu>().SelectMany(section => section.Children) : children;
+					foreach (var action in actions.OfType<UIAction>().Where(action => action.Title == "Delete"))
+						action.Attributes |= UIMenuElementAttributes.Disabled;
+				});
+				MenuFlyoutSubItemHandler.Mapper = mapper;
+				try
+				{
+					View button = imageButton ? new ImageButton() : new Button();
+					var delete = new MenuFlyoutItem { Text = "Delete" };
+					var open = new MenuFlyoutItem { Text = "Open" };
+					var submenu = new MenuFlyoutSubItem { Text = "More" };
+					submenu.Add(delete);
+					if (withSeparator)
+						submenu.Add(new MenuFlyoutSeparator());
+					submenu.Add(open);
+					var menu = new MenuFlyout { submenu };
+					FlyoutBase.SetMenu(button, menu);
+
+					IMenuElement? selected = null;
+					using var sender = new UIButton();
+					var first = GetActions();
+					sender.SendAction(first.Delete);
+					Assert.Null(selected);
+					sender.SendAction(first.Open);
+					Assert.Same(open, selected);
+
+					delete.IsEnabled = false;
+					delete.IsEnabled = true;
+					selected = null;
+					var reopened = GetActions();
+					Assert.NotEqual(first.Delete.Handle, reopened.Delete.Handle);
+					sender.SendAction(reopened.Delete);
+					Assert.Null(selected);
+					sender.SendAction(reopened.Open);
+					Assert.Same(open, selected);
+					GC.KeepAlive(menu);
+
+					(UIAction Delete, UIAction Open) GetActions()
+					{
+						var section = Assert.IsType<UIMenu>(Assert.Single(
+							ButtonMenu.CreateElements(menu, MauiContext, true, item => selected = item)));
+						var snapshot = Assert.IsType<UIMenu>(Assert.Single(section.Children));
+						var children = snapshot.Children;
+						var actions = children.SelectMany(child => child is UIMenu group ? group.Children : new[] { child })
+							.Cast<UIAction>().ToArray();
+						Assert.Equal(2, actions.Length);
+						Assert.True(delete.IsEnabled);
+						Assert.Equal(UIMenuElementAttributes.Disabled, actions[0].Attributes);
+						Assert.Equal((UIMenuElementAttributes)0, actions[1].Attributes);
+						Assert.NotEqual(Assert.IsType<UIMenu>(submenu.Handler.PlatformView).Handle, snapshot.Handle);
+						Assert.NotEqual(Assert.IsType<UIAction>(delete.Handler.PlatformView).Handle, actions[0].Handle);
+						return (actions[0], actions[1]);
+					}
+				}
+				finally
+				{
+					MenuFlyoutSubItemHandler.Mapper = originalMapper;
 				}
 			});
 

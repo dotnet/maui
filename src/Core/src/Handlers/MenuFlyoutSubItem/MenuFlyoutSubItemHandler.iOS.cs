@@ -13,6 +13,22 @@ namespace Microsoft.Maui.Handlers
 		bool _childrenChanged;
 		WeakReference<IMenuFlyoutSubItem>? _contextChildrenSource;
 
+		internal void ApplyMappingsToSnapshot(UIMenu snapshot)
+		{
+			// Apply parent customizations to the guarded actions, not to the shared context menu.
+			var original = PlatformView;
+			PlatformView = snapshot;
+			try
+			{
+				_mapper.UpdateProperties(this, VirtualView);
+			}
+			finally
+			{
+				if (ReferenceEquals(PlatformView, snapshot))
+					PlatformView = original;
+			}
+		}
+
 		internal static bool RefreshContextChildren(IList<IMenuElement> elements, IMauiContext context)
 		{
 			bool changed = false;

@@ -80,14 +80,16 @@ namespace Microsoft.Maui.Handlers
 			return false;
 		}
 
-		static UIMenuElement[] CreateSnapshot(IList<IMenuElement> items, IMauiContext context, bool isEnabled, Action<IMenuElement> clicked)
+		static UIMenuElement[] CreateSnapshot(IList<IMenuElement> items, IMauiContext context, bool isEnabled, Action<IMenuElement> clicked, bool isSubmenu = false)
 		{
 			var elements = new List<UIMenuElement>();
 			var section = new List<UIMenuElement>();
+			bool hasSeparator = false;
 			foreach (var item in items)
 			{
 				if (item is IMenuFlyoutSeparator)
 				{
+					hasSeparator = true;
 					AddSection(elements, section);
 					continue;
 				}
@@ -95,14 +97,21 @@ namespace Microsoft.Maui.Handlers
 				var enabled = isEnabled && item.IsEnabled;
 				if (item is IMenuFlyoutSubItem subItem && enabled)
 				{
-					section.Add(UIMenu.Create(item.Text, item.Source.GetPlatformContextMenuImage(context), UIMenuIdentifier.None, 0,
-						CreateSnapshot(subItem, context, enabled, clicked)));
+					var menu = UIMenu.Create(item.Text, item.Source.GetPlatformContextMenuImage(context), UIMenuIdentifier.None, 0,
+						CreateSnapshot(subItem, context, enabled, clicked, isSubmenu: true));
+					if (item.IsInContextFlyout() && item.ToHandler(context, required: false) is MenuFlyoutSubItemHandler handler)
+						handler.ApplyMappingsToSnapshot(menu);
+					section.Add(menu);
 				}
 				else
 				{
 					section.Add(CreateAction(item, context, enabled, clicked));
 				}
 			}
+
+			// Match context flyout child layout so submenu mappings see the same direct children.
+			if (isSubmenu && !hasSeparator)
+				return section.ToArray();
 
 			AddSection(elements, section);
 			return elements.ToArray();
