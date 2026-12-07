@@ -238,7 +238,7 @@ namespace Microsoft.Maui.Controls
 						nextRouteIndex++;
 
 					if (nextRouteIndex < routes.Count &&
-						(modalCount == 0 ? !ContainsRoute(stack, routes[nextRouteIndex], nextRouteIndex + 1) : nextRouteIndex == nonModalCount - 1))
+						(modalCount == 0 ? CanProbeMoreRoute(stack, routes, nextRouteIndex) : nextRouteIndex == nonModalCount - 1))
 					{
 						var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, _shell.FindMauiContext()?.Services);
 						preparedPages = new (Page, bool)[routes.Count];
@@ -250,7 +250,7 @@ namespace Microsoft.Maui.Controls
 							currentStack.Count == nonModalCount &&
 							StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
 							(modalCount == 0
-								? !ContainsRoute(currentStack, routes[nextRouteIndex], nextRouteIndex + 1)
+								? CanProbeMoreRoute(currentStack, routes, nextRouteIndex)
 								: BuildFlattenedNavigationStack(currentStack, currentModalStack).SequenceEqual(stack, ReferenceEqualityComparer.Instance));
 						bool isModal = ShellSection.IsModal(page);
 						// A populated prefix can be extended or have its top replaced on its owning controller.
@@ -433,13 +433,18 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
-		static bool ContainsRoute(IReadOnlyList<Page> stack, string route, int startIndex)
+		static bool CanProbeMoreRoute(IReadOnlyList<Page> stack, List<string> routes, int firstMissingRoute)
 		{
-			for (int i = startIndex; i < stack.Count; i++)
-				if (Routing.GetRoute(stack[i]) == route)
-					return true;
+			// Let normal replacement prune any intervening pages before creating a new route page.
+			for (int i = firstMissingRoute; i < routes.Count && i + 1 < stack.Count; i++)
+			{
+				int start = i == firstMissingRoute ? i + 1 : i + 2;
+				for (int j = start; j < stack.Count; j++)
+					if (Routing.GetRoute(stack[j]) == routes[i])
+						return false;
+			}
 
-			return false;
+			return true;
 		}
 
 		ActionDisposable _waitingForWindow;
