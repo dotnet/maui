@@ -249,9 +249,10 @@ namespace Microsoft.Maui.Controls
 							StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
 							!ContainsRoute(currentStack, routes[nextRouteIndex], nextRouteIndex + 1);
 						bool isModal = ShellSection.IsModal(page);
-						// A populated prefix can be extended on its owning controller, before selection observers run.
-						extendsRetainedMoreStack = stackStillMatches && !isModal &&
-							nextRouteIndex > 0 && nextRouteIndex == nonModalCount - 1;
+						// A populated prefix can be extended or have its top replaced on its owning controller.
+						extendsRetainedMoreStack = stackStillMatches && !isModal && nextRouteIndex > 0 &&
+							(nextRouteIndex == nonModalCount - 1 ||
+								(nextRouteIndex == nonModalCount - 2 && nextRouteIndex == routes.Count - 1));
 						deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !extendsRetainedMoreStack);
 					}
 				}

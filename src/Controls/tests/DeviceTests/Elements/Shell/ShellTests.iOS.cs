@@ -1268,13 +1268,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(true, false, false)]
-		[InlineData(true, true, false)]
-		[InlineData(false, true, true)]
-		[InlineData(true, true, true)]
-		public async Task MoreTabAbsoluteRouteAppearsOnlyPreparedDestination(bool useShellHandler, bool extendStack, bool switchFromAnotherMoreTab)
+		[InlineData(false, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, true, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, true, false, true)]
+		public async Task MoreTabAbsoluteRouteAppearsOnlyPreparedDestination(bool useShellHandler, bool extendStack, bool switchFromAnotherMoreTab, bool replaceTop)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1283,9 +1285,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			const string detailRoute = "populated-more-detail";
 			const string subRoute = "populated-more-sub";
+			const string replacedRoute = "populated-more-old-sub";
 			const string detailPath = "//MoreTabs/Tab6/" + detailRoute;
 			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
 			Routing.RegisterRoute(subRoute, typeof(ContentPage));
+			Routing.RegisterRoute(replacedRoute, typeof(ContentPage));
 			try
 			{
 				var shell = await CreateShellAsync(AddMoreTabs);
@@ -1307,6 +1311,13 @@ namespace Microsoft.Maui.DeviceTests
 					var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
 					await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
 					Assert.Equal("old", detail.Id);
+
+					if (replaceTop)
+					{
+						await shell.GoToAsync(replacedRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+						var replacedController = ((IPlatformViewHandler)shell.CurrentPage.Handler).ViewController;
+						await AssertEventually(() => more.TopViewController == replacedController && more.GetTransitionCoordinator() is null);
+					}
 
 					var previousTab = tabs.Items[switchFromAnotherMoreTab ? 6 : 0];
 					await shell.GoToAsync($"//MoreTabs/{previousTab.Route}", false).WaitAsync(TimeSpan.FromSeconds(5));
@@ -1367,6 +1378,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							Assert.Equal(3, moreTab.Stack.Count);
 							Assert.Same(moreTab.Stack[2], shell.CurrentPage);
+							Assert.Equal(subRoute, Routing.GetRoute(shell.CurrentPage));
 							var subController = ((IPlatformViewHandler)shell.CurrentPage.Handler).ViewController;
 							await AssertEventually(() => more.TopViewController == subController && subController.View.Window is not null);
 							Assert.Empty(observedIds);
@@ -1390,6 +1402,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
+				Routing.UnRegisterRoute(replacedRoute);
 				Routing.UnRegisterRoute(subRoute);
 				Routing.UnRegisterRoute(detailRoute);
 			}
