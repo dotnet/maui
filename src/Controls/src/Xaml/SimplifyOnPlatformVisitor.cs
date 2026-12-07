@@ -55,8 +55,10 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 			foreach (var property in element.Properties)
 			{
 				var name = property.Key;
+				var separator = name.LocalName.IndexOf(".", StringComparison.Ordinal);
 				if ((name.LocalName == "UWP" && name.NamespaceURI is null or "" or XamlParser.MauiUri or XamlParser.MauiGlobalUri) ||
-					(name.LocalName == "OnPlatformExtension.UWP" && _isOnPlatformExtension(new XmlType(name.NamespaceURI ?? "", "OnPlatformExtension", null))))
+					(separator > 0 && name.LocalName.Substring(separator + 1) == "UWP" &&
+					 _isOnPlatformExtension(new XmlType(name.NamespaceURI ?? "", name.LocalName.Substring(0, separator), null))))
 				{
 					throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
 						(System.Xml.IXmlLineInfo)property.Value);

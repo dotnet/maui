@@ -38,10 +38,11 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 	}
 
 	[Theory]
-	[InlineData("http://schemas.microsoft.com/dotnet/maui/global", "m:")]
-	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "")]
-	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "")]
-	public void SimplificationRejectsRetiredUwpPropertyElement(string propertyNamespace, string extensionPrefix)
+	[InlineData("http://schemas.microsoft.com/dotnet/maui/global", "m:", "OnPlatformExtension")]
+	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "", "OnPlatform")]
+	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "", "OnPlatformExtension")]
+	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "", "OnPlatformExtension")]
+	public void SimplificationRejectsRetiredUwpPropertyElement(string propertyNamespace, string extensionPrefix, string owner)
 	{
 		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -51,7 +52,7 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 				<Label>
 					<Label.FontSize>
 						<{{extensionPrefix}}OnPlatformExtension Android="20">
-							<m:OnPlatformExtension.UWP>25</m:OnPlatformExtension.UWP>
+							<m:{{owner}}.UWP>25</m:{{owner}}.UWP>
 						</{{extensionPrefix}}OnPlatformExtension>
 					</Label.FontSize>
 				</Label>
