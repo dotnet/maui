@@ -576,6 +576,37 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task GroupedItemTappedTracksRepeatedOccurrenceAfterSilentEdits(bool templated, bool insertIdenticalItem)
+		{
+			SetupBuilderCollectionView2();
+			var item = new object();
+			var group = new List<object> { item, item };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				group.Insert(0, insertIdenticalItem ? item : new object());
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count == 1);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(item, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(insertIdenticalItem ? -1 : 3, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		public async Task UntemplatedGroupedItemTappedReportsDisplayedGroupOccurrence(bool useValueTypeGroups, bool insertGroup)

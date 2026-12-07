@@ -273,7 +273,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		ItemTappedEventArgs CreateGroupedTap(GroupedItemTemplateCollection2.GroupEntry group, int projectedIndex)
 		{
 			var source = itemsView.ItemsSource;
-			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, out var matchedGroup);
+			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, rows, index, out var matchedGroup);
 			// A deferred enumerable can materialize new group objects every time it is read.
 			if (!matchedGroup && source is not null and not ICollection and not INotifyCollectionChanged &&
 				group.Group is not INotifyCollectionChanged)
@@ -303,7 +303,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	}
 
 	static int GetGroupedItemIndex(IEnumerable? groups, GroupedItemTemplateCollection2? projection,
-		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, out bool matchedGroup)
+		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, ICollectionView rows, int rowIndex, out bool matchedGroup)
 	{
 		matchedGroup = false;
 		if (groups is null)
@@ -341,10 +341,38 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				return offset + snapshotIndex;
 
 			var isValueType = item?.GetType().IsValueType == true;
-			if (items is IList list && (uint)snapshotIndex < (uint)list.Count &&
-				IsSameItem(list[snapshotIndex], item, isValueType))
+			if (items is IList list)
 			{
-				return offset + snapshotIndex;
+				if (items is not INotifyCollectionChanged)
+				{
+					var projectedOccurrence = 0;
+					var projectedMatches = 0;
+					var firstRow = rowIndex - snapshotIndex;
+					for (var i = 0; i < group.ItemCount; i++)
+					{
+						var row = rows[firstRow + i];
+						if (IsSameItem(row is ItemTemplateContext2 context ? context.Item : row, item, isValueType))
+						{
+							if (i < snapshotIndex)
+								projectedOccurrence++;
+							projectedMatches++;
+						}
+					}
+
+					var liveMatches = 0;
+					var resolvedIndex = -1;
+					for (var i = 0; i < list.Count; i++)
+					{
+						if (IsSameItem(list[i], item, isValueType) && liveMatches++ == projectedOccurrence)
+							resolvedIndex = i;
+					}
+
+					// A silent insertion or removal of indistinguishable rows makes their identity unknown.
+					return liveMatches == projectedMatches && resolvedIndex >= 0 ? offset + resolvedIndex : -1;
+				}
+
+				if ((uint)snapshotIndex < (uint)list.Count && IsSameItem(list[snapshotIndex], item, isValueType))
+					return offset + snapshotIndex;
 			}
 
 			var index = 0;
