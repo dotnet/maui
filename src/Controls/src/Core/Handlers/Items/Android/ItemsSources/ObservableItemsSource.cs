@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
+		int _itemsCount = -1;
 		bool _disposed;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -54,18 +55,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			for (int n = 0; n < ItemsCount(); n++)
-			{
-				var elementByIndex = ElementAt(n);
-				var isEqual = elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
-
-				if (isEqual)
-				{
-					return AdjustPositionForHeader(n);
-				}
-			}
-
-			return -1;
+			int index = ItemsSourceHelper.IndexOf(_itemsSource, item);
+			return index < 0 ? -1 : AdjustPositionForHeader(index);
 		}
 
 		public object GetItem(int position)
@@ -108,6 +99,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
+			// Reordering suppresses notifications, not changes to the underlying source.
+			_itemsCount = -1;
+
 			if (!ObserveChanges)
 			{
 				return;
@@ -227,13 +221,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int ItemsCount()
 		{
-			if (_itemsSource is IList list)
-				return list.Count;
+			if (_itemsSource is ICollection collection)
+				return collection.Count;
+
+			if (_itemsCount >= 0)
+				return _itemsCount;
 
 			int count = 0;
 			foreach (var item in _itemsSource)
 				count++;
-			return count;
+			return _itemsCount = count;
 		}
 
 		internal object ElementAt(int index)
