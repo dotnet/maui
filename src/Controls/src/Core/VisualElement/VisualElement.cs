@@ -1371,6 +1371,9 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public event EventHandler MeasureInvalidated;
 
+		internal bool HasMeasureInvalidatedSubscribers(EventHandler except = null) =>
+			MeasureInvalidated is not null && MeasureInvalidated != except;
+
 		/// <summary>
 		/// Occurs when the size of an element changed.
 		/// </summary>
@@ -1438,6 +1441,17 @@ namespace Microsoft.Maui.Controls
 			if (child is View view)
 			{
 				view.ComputedConstraint = LayoutConstraint.None;
+			}
+		}
+
+		private protected override void OnParentChangingCore(Element oldParent, Element newParent)
+		{
+			base.OnParentChangingCore(oldParent, newParent);
+
+			if (oldParent is StructuredItemsView && IsSet(StructuredItemsView.IsItemTemplateRootProperty))
+			{
+				ClearValue(StructuredItemsView.IsItemTemplateRootProperty);
+				ComputedConstraint = LayoutConstraint.None;
 			}
 		}
 
