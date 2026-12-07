@@ -1411,7 +1411,7 @@ static class XamlNodeDiff
 	/// Finds the minimum-cost matching between same-type siblings.
 	/// Priority 1: Match by x:Name (exact identity match, cost 0).
 	/// Priority 2: Compute cost matrix and find min-cost assignment.
-	/// For N≤8, uses brute-force permutation search. For N>8, uses greedy matching.
+	/// When min(old, new) ≤ 8, finds an exact min-cost assignment. Otherwise uses greedy matching.
 	/// Returns a list of (oldIdx, newIdx) pairs for matched elements,
 	/// plus lists of unmatched old (removed) and unmatched new (added) indices.
 	/// </summary>
@@ -1473,8 +1473,8 @@ static class XamlNodeDiff
 
 			if (matchCount <= 8)
 			{
-				// Brute-force: try all permutations to find minimum total cost
-				var bestAssignment = MinCostAssignmentBruteForce(cost, uOld, uNew);
+				// Exact min-cost assignment; polynomial in the larger side
+				var bestAssignment = MinCostAssignment(cost, uOld, uNew);
 				foreach (var (oi, ni) in bestAssignment)
 					matched.Add((oldIndices[unmatchedOld[oi]], newIndices[unmatchedNew[ni]]));
 
@@ -1537,65 +1537,113 @@ static class XamlNodeDiff
 	}
 
 	/// <summary>
-	/// Brute-force min-cost assignment for small N (≤8).
-	/// Finds the assignment of min(rows,cols) pairs that minimizes total cost.
+	/// Exact min-cost assignment of the min(rows, cols) ≤ 8 nodes on the smaller ("primary") side
+	/// to distinct nodes on the larger side. Among optimal assignments it returns the one whose
+	/// primary-ordered vector of larger-side indices is lexicographically smallest — the same
+	/// result as an exhaustive depth-first search over larger-side indices in ascending order.
 	/// </summary>
-	static List<(int row, int col)> MinCostAssignmentBruteForce(int[,] cost, int rows, int cols)
+	/// <remarks>
+	/// Runs in O(k·m + k³·2^k) for k primary and m larger-side nodes instead of the O(m^k)
+	/// exhaustive search. Only each primary's k best (cost, index) candidates can occur in the
+	/// result: if a primary used a worse candidate, one of its k best would be unused by the other
+	/// k−1 primaries, and switching to it lowers the cost or keeps it while lowering the index.
+	/// </remarks>
+	internal static List<(int row, int col)> MinCostAssignment(int[,] cost, int rows, int cols)
 	{
-		int matchCount = Math.Min(rows, cols);
-		var bestAssignment = new List<(int, int)>();
-		int bestTotalCost = int.MaxValue;
+		bool rowsArePrimary = rows <= cols;
+		int k = rowsArePrimary ? rows : cols;
+		int m = rowsArePrimary ? cols : rows;
+		if (k > 8)
+			throw new ArgumentOutOfRangeException(nameof(cost));
+		if (k == 0)
+			return new List<(int, int)>();
 
-		// Generate all matchCount-permutations from the larger set
-		if (rows <= cols)
+		int Cost(int p, int s) => rowsArePrimary ? cost[p, s] : cost[s, p];
+
+		// Each primary's k best larger-side candidates by (cost, index); ties keep the lower index
+		// because indices are scanned in ascending order and insertion is strict.
+		var candidateSet = new SortedSet<int>();
+		var best = new int[k];
+		for (int p = 0; p < k; p++)
 		{
-			// Each old row picks a unique column
-			var assignment = new int[matchCount];
-			var usedCols = new bool[cols];
-			FindBestAssignment(cost, assignment, usedCols, 0, matchCount, cols, 0, ref bestTotalCost, ref bestAssignment, true);
-		}
-		else
-		{
-			// Each new column picks a unique row
-			var assignment = new int[matchCount];
-			var usedRows = new bool[rows];
-			FindBestAssignment(cost, assignment, usedRows, 0, matchCount, rows, 0, ref bestTotalCost, ref bestAssignment, false);
+			int count = 0;
+			for (int s = 0; s < m; s++)
+			{
+				int c = Cost(p, s);
+				if (count == k && c >= Cost(p, best[k - 1]))
+					continue;
+				int pos = count < k ? count++ : k - 1;
+				while (pos > 0 && Cost(p, best[pos - 1]) > c)
+				{
+					best[pos] = best[pos - 1];
+					pos--;
+				}
+				best[pos] = s;
+			}
+			for (int i = 0; i < count; i++)
+				candidateSet.Add(best[i]);
 		}
 
-		return bestAssignment;
+		// dp[mask] = cheapest, then lexicographically smallest, assignment of the primaries in mask
+		// to candidates seen so far. Candidates are added in ascending order and masks are visited
+		// in descending order so each candidate is used at most once. Comparing only positions in
+		// the mask is sound: extensions assign the same remaining positions in both solutions.
+		int full = (1 << k) - 1;
+		var dpCost = new int[full + 1];
+		var dpVec = new int[(full + 1) * k];
+		for (int mask = 1; mask <= full; mask++)
+			dpCost[mask] = int.MaxValue;
+
+		foreach (int s in candidateSet)
+		{
+			for (int mask = full - 1; mask >= 0; mask--)
+			{
+				if (dpCost[mask] == int.MaxValue)
+					continue;
+				for (int p = 0; p < k; p++)
+				{
+					int bit = 1 << p;
+					if ((mask & bit) != 0)
+						continue;
+					int next = mask | bit;
+					int nextCost = dpCost[mask] + Cost(p, s);
+					if (nextCost > dpCost[next])
+						continue;
+					if (nextCost == dpCost[next] && !IsLexicographicallySmaller(dpVec, mask, p, s, next, k))
+						continue;
+					dpCost[next] = nextCost;
+					Array.Copy(dpVec, mask * k, dpVec, next * k, k);
+					dpVec[next * k + p] = s;
+				}
+			}
+		}
+
+		var result = new List<(int, int)>(k);
+		for (int p = 0; p < k; p++)
+		{
+			int s = dpVec[full * k + p];
+			result.Add(rowsArePrimary ? (p, s) : (s, p));
+		}
+		return result;
 	}
 
-	static void FindBestAssignment(
-		int[,] cost, int[] assignment, bool[] used,
-		int depth, int matchCount, int maxIdx, int currentCost,
-		ref int bestCost, ref List<(int, int)> bestAssignment, bool rowsArePrimary)
+	/// <summary>
+	/// Whether dp[<paramref name="mask"/>] extended with primary <paramref name="p"/> →
+	/// <paramref name="s"/> is lexicographically smaller than dp[<paramref name="next"/>]
+	/// over the positions in <paramref name="next"/>.
+	/// </summary>
+	static bool IsLexicographicallySmaller(int[] dpVec, int mask, int p, int s, int next, int k)
 	{
-		if (currentCost >= bestCost)
-			return; // prune
-
-		if (depth == matchCount)
+		for (int i = 0; i < k; i++)
 		{
-			bestCost = currentCost;
-			bestAssignment = new List<(int, int)>(matchCount);
-			for (int i = 0; i < matchCount; i++)
-			{
-				bestAssignment.Add(rowsArePrimary
-					? (i, assignment[i])
-					: (assignment[i], i));
-			}
-			return;
-		}
-
-		for (int idx = 0; idx < maxIdx; idx++)
-		{
-			if (used[idx])
+			if ((next & (1 << i)) == 0)
 				continue;
-			assignment[depth] = idx;
-			used[idx] = true;
-			int pairCost = rowsArePrimary ? cost[depth, idx] : cost[idx, depth];
-			FindBestAssignment(cost, assignment, used, depth + 1, matchCount, maxIdx, currentCost + pairCost, ref bestCost, ref bestAssignment, rowsArePrimary);
-			used[idx] = false;
+			int candidate = i == p ? s : dpVec[mask * k + i];
+			int existing = dpVec[next * k + i];
+			if (candidate != existing)
+				return candidate < existing;
 		}
+		return false;
 	}
 
 	/// <summary>

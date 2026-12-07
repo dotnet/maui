@@ -688,6 +688,111 @@ public class XamlNodeDiffTests
 		Assert.Equal(ChildChangeKind.Added, change.NewChildren[2].Kind);
 	}
 
+	[Theory]
+	[InlineData(24)]
+	[InlineData(500)]
+	public void ManyNewSiblings_AllChanged_MatchesInOrderAndCompletes(int newCount)
+	{
+		var old = Parse(Page(Labels(8, i => $"<Label Text=\"Old{i}\" />")));
+		var @new = Parse(Page(Labels(newCount, i => $"<Label Text=\"New{i}\" />")));
+
+		var diff = XamlNodeDiff.ComputeDiff(old, @new);
+
+		Assert.NotNull(diff);
+		var change = Assert.Single(diff.ChildListChanges);
+		Assert.Equal(newCount, change.NewChildren.Count);
+		Assert.Empty(change.RemovedNodeIds);
+		for (int i = 0; i < newCount; i++)
+		{
+			var entry = change.NewChildren[i];
+			Assert.Equal(i < 8 ? ChildChangeKind.Retained : ChildChangeKind.Added, entry.Kind);
+			Assert.Equal(i < 8 ? i : -1, entry.OldIndex);
+		}
+	}
+
+	[Fact]
+	public void ManyNewSiblings_ClosestMatchesAtEnd_AreRetained()
+	{
+		const int filler = 200;
+		var old = Parse(Page(Labels(8, i => $"<Label Text=\"T{i}\" TextColor=\"Red\" />")));
+		var @new = Parse(Page(Labels(filler + 8, i => i < filler
+			? $"<Label Text=\"F{i}\" />"
+			: $"<Label Text=\"T{i - filler}\" TextColor=\"Blue\" />")));
+
+		var diff = XamlNodeDiff.ComputeDiff(old, @new);
+
+		Assert.NotNull(diff);
+		var change = Assert.Single(diff.ChildListChanges);
+		Assert.Empty(change.RemovedNodeIds);
+		for (int i = 0; i < filler + 8; i++)
+		{
+			var entry = change.NewChildren[i];
+			Assert.Equal(i < filler ? ChildChangeKind.Added : ChildChangeKind.Retained, entry.Kind);
+			Assert.Equal(i < filler ? -1 : i - filler, entry.OldIndex);
+		}
+	}
+
+	[Fact]
+	public void MinCostAssignment_MatchesExhaustiveSearch()
+	{
+		var random = new Random(41470);
+		for (int trial = 0; trial < 5000; trial++)
+		{
+			int k = random.Next(1, 7);
+			int m = random.Next(k, 10);
+			int maxCost = random.Next(1, 4);
+			bool rowsArePrimary = random.Next(2) == 0;
+			int rows = rowsArePrimary ? k : m;
+			int cols = rowsArePrimary ? m : k;
+			var cost = new int[rows, cols];
+			for (int r = 0; r < rows; r++)
+				for (int c = 0; c < cols; c++)
+					cost[r, c] = random.Next(maxCost + 1);
+
+			Assert.Equal(ExhaustiveAssignment(cost, rows, cols), XamlNodeDiff.MinCostAssignment(cost, rows, cols));
+		}
+	}
+
+	static string Labels(int count, Func<int, string> label) =>
+		"<VerticalStackLayout>" + string.Concat(Enumerable.Range(0, count).Select(label)) + "</VerticalStackLayout>";
+
+	// Reference implementation: the exhaustive search the product used before it switched to an
+	// exact polynomial algorithm. Returns the lexicographically first optimal assignment.
+	static List<(int row, int col)> ExhaustiveAssignment(int[,] cost, int rows, int cols)
+	{
+		bool rowsArePrimary = rows <= cols;
+		int k = Math.Min(rows, cols);
+		int m = Math.Max(rows, cols);
+		var assignment = new int[k];
+		var used = new bool[m];
+		int bestCost = int.MaxValue;
+		var best = new List<(int, int)>();
+
+		void Search(int depth, int current)
+		{
+			if (current >= bestCost)
+				return;
+			if (depth == k)
+			{
+				bestCost = current;
+				best = Enumerable.Range(0, k).Select(i => rowsArePrimary ? (i, assignment[i]) : (assignment[i], i)).ToList();
+				return;
+			}
+			for (int idx = 0; idx < m; idx++)
+			{
+				if (used[idx])
+					continue;
+				assignment[depth] = idx;
+				used[idx] = true;
+				Search(depth + 1, current + (rowsArePrimary ? cost[depth, idx] : cost[idx, depth]));
+				used[idx] = false;
+			}
+		}
+
+		Search(0, 0);
+		return best;
+	}
+
 	// Debug output (ToDebugString) — canonical diff verification
 
 	[Fact]
