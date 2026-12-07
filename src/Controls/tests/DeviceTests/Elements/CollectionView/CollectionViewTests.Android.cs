@@ -496,15 +496,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(null, null)]
-		[InlineData(null, nameof(VisualElement.Opacity))]
-		[InlineData(null, nameof(VisualElement.InputTransparent))]
-		[InlineData(null, nameof(VisualElement.BackgroundColor))]
-		[InlineData(null, nameof(Element.AutomationId))]
-		[InlineData(null, nameof(VisualElement.HeightRequest))]
-		[InlineData(0, null)]
-		[InlineData(48, null)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding)
+		[InlineData(null, null, false)]
+		[InlineData(null, nameof(VisualElement.Opacity), false)]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
+		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
+		[InlineData(null, nameof(Element.AutomationId), false)]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
+		[InlineData(0, null, false)]
+		[InlineData(0, null, true)]
+		[InlineData(48, null, false)]
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -518,9 +519,16 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
+				Footer = bindDescendantHeight ? 20d : null,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					var footer = footerHeight is double height ? new Grid { HeightRequest = height } : new Grid();
+					if (bindDescendantHeight)
+					{
+						var child = new Grid();
+						child.SetBinding(VisualElement.HeightRequestProperty, ".");
+						footer.Add(child);
+					}
 					if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 1d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
