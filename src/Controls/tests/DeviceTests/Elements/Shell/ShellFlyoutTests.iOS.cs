@@ -371,8 +371,11 @@ namespace Microsoft.Maui.DeviceTests
 				AddFlyoutItems(shell, "Dashboard", "Projects");
 			}, async (shell, flyout, requests) =>
 			{
-				var table = flyout.View.FindDescendantView<UITableView>();
-				Assert.NotNull(table);
+				// The default table is installed during the flyout content renderer's first layout pass,
+				// which a Locked flyout may not have completed yet when the handler is attached.
+				UITableView table = null;
+				await AssertEventually(() => (table = flyout.View.FindDescendantView<UITableView>()) is not null,
+					timeout: 5000, message: "The locked flyout never installed its default items table.");
 				await Task.Delay(500);
 				Assert.Empty(requests);
 
