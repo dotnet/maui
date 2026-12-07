@@ -23,6 +23,77 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Theory]
+		[InlineData(SelectionMode.Single, false)]
+		[InlineData(SelectionMode.Single, true)]
+		[InlineData(SelectionMode.Multiple, false)]
+		[InlineData(SelectionMode.Multiple, true)]
+		public Task BindSelectionUsesCustomPositionMapping(SelectionMode mode, bool overrideAdapterPosition)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var rows = new[] { new SelectionRow(1), new SelectionRow(2) };
+				var collectionView = CreatePreselectedCollectionView(mode, rows, new SelectionRow(2));
+				using var adapter = new StableIdSelectionAdapter(collectionView, overrideAdapterPosition);
+				using var textView = new TextView(MauiContext.Context);
+				using var holder = new TextViewHolder(textView);
+
+				// The source maps by ID, while the adapter override can deliberately remap that ID.
+				int selectedPosition = overrideAdapterPosition ? 0 : 1;
+				adapter.OnBindViewHolder(holder, selectedPosition);
+				Assert.True(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 1 - selectedPosition);
+				Assert.False(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
+		static CollectionView CreatePreselectedCollectionView(SelectionMode mode, object[] rows, object selection)
+		{
+			var collectionView = new CollectionView { ItemsSource = rows, SelectionMode = mode };
+			if (mode == SelectionMode.Single)
+				collectionView.SelectedItem = selection;
+			else
+				collectionView.SelectedItems.Add(selection);
+			return collectionView;
+		}
+
+		sealed class SelectionRow(int id)
+		{
+			public int Id { get; } = id;
+		}
+
+		sealed class StableIdSelectionAdapter(CollectionView view, bool overrideAdapterPosition)
+			: SelectableItemsViewAdapter<CollectionView, IItemsViewSource>(view)
+		{
+			protected override IItemsViewSource CreateItemsSource() => new StableIdItemsSource((SelectionRow[])ItemsView.ItemsSource);
+
+			public override int GetPositionForItem(object item) =>
+				overrideAdapterPosition && item is SelectionRow { Id: 2 } ? 0 : base.GetPositionForItem(item);
+		}
+
+		sealed class StableIdItemsSource(SelectionRow[] rows) : IItemsViewSource
+		{
+			public int Count => rows.Length;
+			public bool HasHeader { get; set; }
+			public bool HasFooter { get; set; }
+			public bool IsHeader(int position) => false;
+			public bool IsFooter(int position) => false;
+			public void Dispose() { }
+
+			public object GetItem(int position) => rows[position];
+
+			public int GetPosition(object item)
+			{
+				for (int i = 0; i < rows.Length; i++)
+					if (item is SelectionRow row && rows[i].Id == row.Id)
+						return i;
+				return -1;
+			}
+		}
+
+		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
 		[InlineData(ItemsLayoutOrientation.Horizontal, ItemSizingStrategy.MeasureAllItems)]

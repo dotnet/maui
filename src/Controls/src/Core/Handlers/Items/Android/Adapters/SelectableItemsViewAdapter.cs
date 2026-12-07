@@ -144,26 +144,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return ItemsView.SelectionMode != SelectionMode.None;
 		}
 
-		bool PositionIsSelected(int position)
+		internal bool PositionIsSelected(int position)
 		{
 			switch (ItemsView.SelectionMode)
 			{
 				case SelectionMode.Single:
 					var selectedItem = ItemsView.SelectedItem;
-					return selectedItem is not null
-						&& IsFirstPositionOf(selectedItem, ItemsSource.GetItem(position), position);
+					return selectedItem is not null && GetPositionForItem(selectedItem) == position;
 
 				case SelectionMode.Multiple:
 					var selectedItems = ItemsView.SelectedItems;
-					if (selectedItems.Count == 0)
-					{
-						return false;
-					}
-
-					var item = ItemsSource.GetItem(position);
 					for (int n = 0; n < selectedItems.Count; n++)
 					{
-						if (IsFirstPositionOf(selectedItems[n], item, position))
+						if (GetPositionForItem(selectedItems[n]) == position)
 						{
 							return true;
 						}
@@ -174,10 +167,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			return false;
 		}
-
-		bool IsFirstPositionOf(object selectedItem, object item, int position) =>
-			(item == selectedItem || (item is not null && selectedItem is not null && item.Equals(selectedItem)))
-			&& GetPositionForItem(selectedItem) == position;
 
 		void SelectableClicked(object sender, int adapterPosition)
 		{
