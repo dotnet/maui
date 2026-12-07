@@ -44,6 +44,56 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task FreshAppleSubmenuSnapshotsHandlerlessItem() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var item = new HandlerlessMenuItem();
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				submenu.Add(item);
+				var menu = new MenuFlyout { submenu };
+				var button = new Button();
+				FlyoutBase.SetMenu(button, menu);
+				Assert.Null(submenu.Handler);
+
+				IMenuElement? selected = null;
+				var section = Assert.IsType<UIMenu>(Assert.Single(
+					ButtonMenu.CreateElements(menu, MauiContext, true, value => selected = value)));
+				var snapshot = Assert.IsType<UIMenu>(Assert.Single(section.Children));
+				var action = Assert.IsType<UIAction>(Assert.Single(snapshot.Children));
+				Assert.Equal("Open", action.Title);
+				Assert.IsType<MenuFlyoutSubItemHandler>(submenu.Handler);
+				Assert.Null(item.Handler);
+				using var sender = new UIButton();
+				sender.SendAction(action);
+				Assert.Same(item, selected);
+				GC.KeepAlive(button);
+			});
+
+		[Fact]
+		public Task FreshAppleContextSubmenuStillRequiresChildHandlers() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var submenu = new MenuFlyoutSubItem { new HandlerlessMenuItem() };
+				var button = new Button();
+				FlyoutBase.SetContextFlyout(button, new MenuFlyout { submenu });
+				Assert.Throws<HandlerNotFoundException>(() => submenu.ToHandler(MauiContext));
+				GC.KeepAlive(button);
+			});
+
+		sealed class HandlerlessMenuItem : Element, IMenuFlyoutItem
+		{
+			public string Text => "Open";
+			public Graphics.Color TextColor => Graphics.Colors.Black;
+			public Font Font => Font.Default;
+			public double CharacterSpacing => 0;
+			public bool IsEnabled => true;
+			public IImageSource? Source => null;
+			public bool IsAnimationPlaying => false;
+			public void UpdateIsLoading(bool isLoading) { }
+			public void Clicked() { }
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

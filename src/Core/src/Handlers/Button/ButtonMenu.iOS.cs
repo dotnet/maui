@@ -93,7 +93,8 @@ namespace Microsoft.Maui.Handlers
 				if (item is IMenuFlyoutSubItem subItem && enabled)
 				{
 					var children = CreateSnapshot(subItem, context, enabled, clicked, isSubmenu: true);
-					if (item.IsInContextFlyout() && item.ToHandler(context, required: false) is MenuFlyoutSubItemHandler handler)
+					if (item.IsInContextFlyout() &&
+						MenuFlyoutSubItemHandler.AttachPrimaryMenuHandler(subItem, context) is MenuFlyoutSubItemHandler handler)
 						section.Add(handler.CreatePrimaryMenuSnapshot(children));
 					else
 						section.Add(UIMenu.Create(item.Text, item.Source.GetPlatformContextMenuImage(context), UIMenuIdentifier.None, 0, children));
