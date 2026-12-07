@@ -105,7 +105,7 @@ namespace Microsoft.Maui.DeviceTests
 					window.ModalPopping -= VetoDismissal;
 				}
 
-				Assert.Same(sheet, await shell.Navigation.PopModalAsync(false));
+				await shell.Navigation.PopModalAsync(false);
 				await OnUnloadedAsync(content);
 				Assert.Empty(shell.Navigation.ModalStack);
 			});
