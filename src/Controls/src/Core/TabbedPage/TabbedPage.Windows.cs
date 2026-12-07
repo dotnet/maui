@@ -487,7 +487,7 @@ namespace Microsoft.Maui.Controls
 			MapBarBackground(handler, view);
 		}
 
-		void UpdateBarTextColor()
+		void UpdateBarTextColor(bool updateSelected = true, bool updateUnselected = true)
 		{
 			var unselected = (BarTextColor ?? UnselectedTabColor);
 			var selected = (BarTextColor ?? SelectedTabColor);
@@ -495,10 +495,14 @@ namespace Microsoft.Maui.Controls
 			if (GetActiveTabNavigationView() is not { } navigationView)
 				return;
 
-			navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
-			navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
-			if (TabBarDisplayMode != TabBarDisplayMode.Default)
-				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint());
+			bool adaptive = TabBarDisplayMode != TabBarDisplayMode.Default;
+			if (!adaptive || updateUnselected)
+				navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
+			if (!adaptive || updateSelected)
+				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
+			if (adaptive)
+				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
+					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: !updateUnselected);
 		}
 
 		internal static void MapBarTextColor(ITabbedViewHandler handler, TabbedPage view)
@@ -509,13 +513,13 @@ namespace Microsoft.Maui.Controls
 		internal static void MapUnselectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
 			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(view.UnselectedTabColor?.AsPaint());
-			view.UpdateBarTextColor();
+			view.UpdateBarTextColor(updateUnselected: false);
 		}
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
 			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemSelectedColor(view.SelectedTabColor?.AsPaint());
-			view.UpdateBarTextColor();
+			view.UpdateBarTextColor(updateSelected: false);
 		}
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)

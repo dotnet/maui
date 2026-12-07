@@ -129,6 +129,16 @@ namespace Microsoft.Maui.DeviceTests
 						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
 							nav.UpdatePaneBackground(new SolidPaint(Colors.Purple));
 					});
+					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (handler, _) =>
+					{
+						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl.PaneContentGrid: { } pane })
+							pane.Resources["NavigationViewSelectionIndicatorForeground"] = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+					});
+					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (handler, _) =>
+					{
+						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl.PaneContentGrid: { } pane })
+							pane.Resources["NavigationViewItemForeground"] = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+					});
 					return new TabbedViewHandler(mapper);
 				});
 			}));
@@ -153,8 +163,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(displayModeUpdates > updatesBeforePop);
 				var pane = nav.PaneContentGrid;
 				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Background).Color);
-				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
+				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
 					pane.Resources["NavigationViewSelectionIndicatorForeground"]).Color);
+				Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
+					pane.Resources["NavigationViewItemForeground"]).Color);
 			});
 		}
 

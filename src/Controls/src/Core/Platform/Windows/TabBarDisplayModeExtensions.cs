@@ -10,6 +10,13 @@ namespace Microsoft.Maui.Controls.Platform
 			!visible ? NavigationViewPaneDisplayMode.LeftMinimal :
 			mode == TabBarDisplayMode.Sidebar || (mode == TabBarDisplayMode.Automatic && width >= 840)
 				? NavigationViewPaneDisplayMode.Left
+		static readonly string[] s_sidebarForegroundKeys =
+		[
+			"NavigationViewItemForeground", "NavigationViewItemForegroundPointerOver", "NavigationViewItemForegroundPressed",
+			"NavigationViewItemForegroundSelected", "NavigationViewItemForegroundSelectedPointerOver", "NavigationViewItemForegroundSelectedPressed",
+			"NavigationViewItemForegroundDisabled", "NavigationViewSelectionIndicatorForeground"
+		];
+
 				: NavigationViewPaneDisplayMode.Top;
 
 		internal static void UpdateTabBarDisplayMode(this MauiNavigationView navigationView,
@@ -45,20 +52,26 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		internal static void UpdateTabSidebarForeground(this MauiNavigationView navigationView,
-			Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null)
+			Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null,
+			bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true)
 		{
 			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Left ||
 				navigationView.PaneContentGrid is not { } pane)
 				return;
 
-			SetBrush("NavigationViewItemForeground", unselectedText);
-			SetBrush("NavigationViewItemForegroundPointerOver", unselectedText);
-			SetBrush("NavigationViewItemForegroundPressed", unselectedText);
-			SetBrush("NavigationViewItemForegroundSelected", selectedText);
-			SetBrush("NavigationViewItemForegroundSelectedPointerOver", selectedText);
-			SetBrush("NavigationViewItemForegroundSelectedPressed", selectedText);
-			SetBrush("NavigationViewItemForegroundDisabled", disabledText ?? unselectedText);
-			SetBrush("NavigationViewSelectionIndicatorForeground", indicator);
+			if (updateUnselected)
+			{
+				for (int i = 0; i < 3; i++)
+					SetBrush(s_sidebarForegroundKeys[i], unselectedText);
+				SetBrush(s_sidebarForegroundKeys[6], disabledText ?? unselectedText);
+			}
+			if (updateSelected)
+			{
+				for (int i = 3; i < 6; i++)
+					SetBrush(s_sidebarForegroundKeys[i], selectedText);
+			}
+			if (updateIndicator)
+				SetBrush(s_sidebarForegroundKeys[7], indicator);
 			pane.RefreshThemeResources();
 
 			void SetBrush(string key, Paint? paint)
