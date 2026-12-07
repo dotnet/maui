@@ -97,10 +97,26 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			return icon;
 		}
 
-		static bool IsAccessibilityProperty(PropertyChangedEventArgs args) =>
-			args.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
-				SemanticProperties.HeadingLevelProperty, AutomationProperties.LegacyNameProperty,
-				AutomationProperties.LegacyHelpTextProperty);
+		static void OnAccessibilityPropertyChanged(UIBarItem button, ToolbarItem item, PropertyChangedEventArgs args)
+		{
+			if (args.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty, SemanticProperties.HeadingLevelProperty))
+				UpdateAccessibility(button, item);
+			else if (args.PropertyName == AutomationProperties.LegacyNameProperty.PropertyName)
+			{
+				var semantics = SemanticProperties.UpdateSemantics(item, null);
+				button.AccessibilityLabel = semantics is not null
+					? semantics.Description ?? item.Text
+					: !string.IsNullOrEmpty(item.Text) ? item.Text
+					: item.GetValue(AutomationProperties.LegacyNameProperty) ?? button.AccessibilityLabel;
+			}
+			else if (args.PropertyName == AutomationProperties.LegacyHelpTextProperty.PropertyName)
+			{
+				var semantics = SemanticProperties.UpdateSemantics(item, null);
+				button.AccessibilityHint = semantics is not null
+					? semantics.Hint
+					: item.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? button.AccessibilityHint;
+			}
+		}
 
 		static void UpdateAccessibility(UIBarItem button, ToolbarItem item)
 		{
@@ -187,8 +203,8 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				}
 				else if (e.PropertyName == nameof(ToolbarItem.BadgeText) || e.PropertyName == nameof(ToolbarItem.BadgeColor) || e.PropertyName == nameof(ToolbarItem.BadgeTextColor))
 					UpdateBadge(item);
-				else if (IsAccessibilityProperty(e))
-					UpdateAccessibility(this, item);
+				else
+					OnAccessibilityPropertyChanged(this, item, e);
 			}
 
 			void UpdateContentAndStyle(ToolbarItem item)
@@ -417,8 +433,8 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 					UpdateIcon(item);
 				else if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName)
 					UpdateIsEnabled(item);
-				else if (IsAccessibilityProperty(e))
-					UpdateAccessibility(this, item);
+				else
+					OnAccessibilityPropertyChanged(this, item, e);
 			}
 
 			void UpdateIcon(ToolbarItem item)
