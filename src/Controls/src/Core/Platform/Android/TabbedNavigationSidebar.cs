@@ -26,6 +26,10 @@ namespace Microsoft.Maui.Controls.Handlers;
 /// </summary>
 internal sealed class TabbedNavigationSidebar : IDisposable
 {
+	static readonly int[] s_enabledCheckedSelected = [global::Android.Resource.Attribute.StateEnabled,
+		global::Android.Resource.Attribute.StateChecked, global::Android.Resource.Attribute.StateSelected];
+	static readonly int[] s_disabled = [-global::Android.Resource.Attribute.StateEnabled];
+
 	readonly IMauiContext _context;
 	readonly Func<ITabbedViewSource?> _getSource;
 	readonly Action<int> _selected;
@@ -41,6 +45,9 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	ColorStateList? _defaultIconColors;
 	ColorStateList? _iconColors;
 	ColorStateList? _textColors;
+	CheckedColors? _appliedTextColors;
+	CheckedColors? _appliedIconColors;
+	bool _hasAppliedForeground;
 	ADrawable? _defaultBackground;
 	(AColor Background, AColor Foreground, string? DotDescription)? _badgeDefaults;
 
@@ -175,6 +182,9 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		_textColors = null;
 		_iconColors?.Dispose();
 		_iconColors = null;
+		_appliedTextColors = null;
+		_appliedIconColors = null;
+		_hasAppliedForeground = false;
 	}
 
 	void OnMenuChildAttached(object? sender, RecyclerView.ChildViewAttachedToWindowEventArgs e)
@@ -448,12 +458,24 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			return;
 
 		var source = _getSource();
-		var oldTextColors = _textColors;
+		var text = GetCheckedColors(textColors ?? _defaultTextColors);
+		var icon = GetCheckedColors(iconColors ?? _defaultIconColors, source?.UnselectedTabColor, source?.SelectedTabColor);
+		if (!_hasAppliedForeground || _appliedTextColors != text)
+		{
+			var oldTextColors = _textColors;
+			_textColors = text?.ToColorStateList();
+			_appliedTextColors = text;
+			_view.ItemTextColor = _textColors;
+			oldTextColors?.Dispose();
+		}
+
+		if (_hasAppliedForeground && _appliedIconColors == icon)
+			return;
+
+		_hasAppliedForeground = true;
 		var oldIconColors = _iconColors;
-		_textColors = ForCheckedState(textColors ?? _defaultTextColors);
-		_iconColors = ForCheckedState(iconColors ?? _defaultIconColors,
-			source?.UnselectedTabColor, source?.SelectedTabColor);
-		_view.ItemTextColor = _textColors;
+		_iconColors = icon?.ToColorStateList();
+		_appliedIconColors = icon;
 		if (source?.Tabs is { } tabs)
 		{
 			var menu = _view.Menu;
@@ -467,7 +489,6 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 					TintIcon(item, tabs[index].Icon is FontImageSource { Color: not null });
 			}
 		}
-		oldTextColors?.Dispose();
 		oldIconColors?.Dispose();
 	}
 
@@ -488,21 +509,25 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		}
 	}
 
-	static ColorStateList? ForCheckedState(ColorStateList? colors, Graphics.Color? normal = null, Graphics.Color? selected = null)
+	static CheckedColors? GetCheckedColors(ColorStateList? colors, Graphics.Color? normal = null, Graphics.Color? selected = null)
 	{
 		if (colors is null)
 			return null;
 
-		int enabled = global::Android.Resource.Attribute.StateEnabled;
-		int isChecked = global::Android.Resource.Attribute.StateChecked;
-		int isSelected = global::Android.Resource.Attribute.StateSelected;
-		int defaultColor = normal?.ToPlatform().ToArgb() ?? colors.DefaultColor;
+		var fallback = new AColor(colors.DefaultColor);
+		int defaultColor = normal?.ToPlatform().ToArgb() ?? fallback.ToArgb();
 		int selectedColor = selected?.ToPlatform().ToArgb() ??
-			colors.GetColorForState(new[] { enabled, isChecked, isSelected }, new AColor(colors.DefaultColor));
-		int disabledColor = colors.GetColorForState(new[] { -enabled }, new AColor(colors.DefaultColor));
+			colors.GetColorForState(s_enabledCheckedSelected, fallback);
+		int disabledColor = colors.GetColorForState(s_disabled, fallback);
+		return new(defaultColor, selectedColor, disabledColor);
+	}
+
+	readonly record struct CheckedColors(int Normal, int Selected, int Disabled)
+	{
+		internal ColorStateList ToColorStateList() =>
 #pragma warning disable RS0030 // Native state lists distinguish checked menu items from selected top tabs.
-		return new ColorStateList(new[] { new[] { -enabled }, new[] { isChecked }, Array.Empty<int>() },
-			new[] { disabledColor, selectedColor, defaultColor });
+			new([s_disabled, [global::Android.Resource.Attribute.StateChecked], Array.Empty<int>()],
+				[Disabled, Selected, Normal]);
 #pragma warning restore RS0030
 	}
 

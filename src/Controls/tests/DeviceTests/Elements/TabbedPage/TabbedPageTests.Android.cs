@@ -55,6 +55,18 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(1, source.TabsReads);
 				Assert.Equal(navigation.Menu.Size(), source.IconReads);
+				var textColors = navigation.ItemTextColor;
+
+				sidebar.UpdateAppearance(null, null, null);
+				Assert.Same(textColors, navigation.ItemTextColor);
+				Assert.Equal(1, source.TabsReads);
+				Assert.Equal(navigation.Menu.Size(), source.IconReads);
+
+				source.SelectedTabColor = Colors.Red;
+				sidebar.UpdateAppearance(null, null, null);
+				Assert.Same(textColors, navigation.ItemTextColor);
+				Assert.Equal(2, source.TabsReads);
+				Assert.Equal(navigation.Menu.Size() * 2, source.IconReads);
 				return Task.CompletedTask;
 			});
 		}
@@ -110,7 +122,7 @@ namespace Microsoft.Maui.DeviceTests
 			public object BarBackground => null;
 			public Color BarTextColor => null;
 			public Color UnselectedTabColor => null;
-			public Color SelectedTabColor => null;
+			public Color SelectedTabColor { get; set; }
 			public TabBarPlacement TabBarPlacement => TabBarPlacement.Top;
 			public int OffscreenPageLimit => 0;
 			public bool IsSwipePagingEnabled => false;

@@ -95,6 +95,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SidebarBackgroundChangeKeepsTextTintList()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			Shell.SetTabBarForegroundColor(shell, Graphics.Colors.Orange);
+			Shell.SetTabBarUnselectedColor(shell, Graphics.Colors.Blue);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar?.ItemTextColor is not null);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				var originalTint = sidebar.ItemTextColor;
+
+				Shell.SetTabBarBackgroundColor(shell, Graphics.Colors.Purple);
+
+				Assert.Same(originalTint, sidebar.ItemTextColor);
+			});
+		}
+
+		[Fact]
 		public async Task SidebarSelectsOverflowAndHonorsCancelledNavigation()
 		{
 			SetupBuilder(customizeSidebar: true);
