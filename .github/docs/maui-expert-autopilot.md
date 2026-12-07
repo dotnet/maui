@@ -178,13 +178,10 @@ How the fixes are published:
 - **Findings without an inline anchor:** the expert review lists them in its body (under "findings without an
   inline anchor") instead of only in run artifacts. The fix round reads the latest review body and fixes them too.
   For older reviews that only link the run, setup appends them from that run's `expert-publication-<run>` artifact.
-<<<<<<< HEAD
 - **Failed test evidence:** for a tests fix round, setup lists every failed test of each linked build (Azure DevOps
   `resultsbybuild`, then each result's own record) with its message and the top of its stack trace.
-=======
 - **One NuGet package root:** setup and the agent share `NUGET_PACKAGES` under `$DOTNET_CLI_HOME`, so the
   agent reuses the packages setup restored and MSBuild can't read a different root than restore wrote.
->>>>>>> origin/main
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
 - **Behind the base:** before an expert review, a test run, or a round fixing failing tests (results from an
