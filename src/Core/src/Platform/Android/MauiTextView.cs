@@ -1,5 +1,6 @@
 ﻿using System;
 using Android.Content;
+using Android.Views;
 using AndroidX.AppCompat.Widget;
 
 namespace Microsoft.Maui.Platform
@@ -8,6 +9,12 @@ namespace Microsoft.Maui.Platform
 	{
 		public MauiTextView(Context context) : base(context)
 		{
+		}
+
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
 		}
 
 		internal event EventHandler<LayoutChangedEventArgs>? LayoutChanged;

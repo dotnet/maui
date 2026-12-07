@@ -73,6 +73,12 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+		}
+
 		protected override void OnDetachedFromWindow()
 		{
 			base.OnDetachedFromWindow();

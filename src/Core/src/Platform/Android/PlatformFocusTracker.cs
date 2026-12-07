@@ -6,27 +6,57 @@ using AView = Android.Views.View;
 namespace Microsoft.Maui.Platform
 {
 	/// <summary>
-	/// Keeps <see cref="IView.IsFocused"/> in sync with the platform focus using one global focus listener per window,
-	/// instead of an <see cref="AView.IOnFocusChangeListener"/> (a Java object with a peer and a GC handle) per view.
+	/// Keeps <see cref="IView.IsFocused"/> in sync with the platform focus using a global focus listener per window
+	/// and early focus callbacks from MAUI platform views.
 	/// </summary>
 	/// <remarks>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
-	/// after the view's own listener when the focus is lost, so platform views that MAUI owns call
-	/// <see cref="OnFocusChanged"/> to update <see cref="IView.IsFocused"/> before their listeners run.
+	/// after the view's own listener when the focus is lost, so MAUI platform views call
+	/// <see cref="OnFocusChanged"/> before their listeners run. Other platform views use a per-view subscription
+	/// to preserve that ordering.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
 		static readonly ConditionalWeakTable<AView, IViewHandler> s_handlers = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
+		static readonly AttachListener s_attachListener = new();
 
-		internal static void Register(AView platformView, IViewHandler handler) =>
+		internal static void Register(AView platformView, IViewHandler handler)
+		{
+			var registered = s_handlers.TryGetValue(platformView, out _);
 			s_handlers.AddOrUpdate(platformView, handler);
+			if (!registered)
+			{
+				platformView.AddOnAttachStateChangeListener(s_attachListener);
+				if (!HasEarlyFocusCallback(platformView))
+					platformView.FocusChange += OnViewFocusChange;
+			}
+
+			Observe(platformView);
+		}
 
 		internal static void Unregister(AView platformView, IViewHandler handler)
 		{
 			if (s_handlers.TryGetValue(platformView, out var registered) && ReferenceEquals(registered, handler))
+			{
 				s_handlers.Remove(platformView);
+				if (platformView.IsAlive())
+				{
+					platformView.RemoveOnAttachStateChangeListener(s_attachListener);
+					if (!HasEarlyFocusCallback(platformView))
+						platformView.FocusChange -= OnViewFocusChange;
+				}
+			}
+		}
+
+		static bool HasEarlyFocusCallback(AView view) =>
+			view is MauiMaterialButton or MauiShapeableImageView or MauiTextView or ContentViewGroup or LayoutViewGroup;
+
+		static void OnViewFocusChange(object? sender, AView.FocusChangeEventArgs e)
+		{
+			if (sender is AView view)
+				OnFocusChanged(view, e.HasFocus);
 		}
 
 		/// <summary>
@@ -63,6 +93,19 @@ namespace Microsoft.Maui.Platform
 		{
 			if (handler.VirtualView is IView view)
 				view.IsFocused = isFocused;
+		}
+
+		sealed class AttachListener : Java.Lang.Object, AView.IOnAttachStateChangeListener
+		{
+			public void OnViewAttachedToWindow(AView? view)
+			{
+				if (view is not null)
+					Observe(view);
+			}
+
+			public void OnViewDetachedFromWindow(AView? view)
+			{
+			}
 		}
 
 		sealed class WindowState
