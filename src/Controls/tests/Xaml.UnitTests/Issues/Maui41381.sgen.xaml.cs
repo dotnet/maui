@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.UnitTests;
 using Xunit;
 
@@ -37,6 +38,9 @@ public class Maui41381Child : Maui41381Observable
 
 	Maui41381Inner _details = new();
 	public Maui41381Inner Details { get => _details; set => Set(ref _details, value); }
+
+	Point _location;
+	public Point Location { get => _location; set => Set(ref _location, value); }
 }
 
 public class Maui41381Root : Maui41381Observable
@@ -49,6 +53,9 @@ public class Maui41381ViewModel : Maui41381Observable
 {
 	Maui41381Child? _child;
 	public Maui41381Child? Child { get => _child; set => Set(ref _child, value); }
+
+	Maui41381Child? _other;
+	public Maui41381Child? Other { get => _other; set => Set(ref _other, value); }
 
 	public Maui41381Root Root { get; } = new();
 
@@ -112,6 +119,9 @@ public partial class Maui41381 : ContentPage
 
 			vm.Items!.Add("item");
 			Assert.Equal("1", page.itemsCount.Text);
+
+			vm.Child!.Location = new Point(3, 4);
+			Assert.Equal("3", page.valueTypeIntermediate.Text);
 		}
 
 		[Fact]
@@ -134,6 +144,34 @@ public partial class Maui41381 : ContentPage
 			child.Name = "late renamed";
 			Assert.Equal("late renamed", page.childName.Text);
 			Assert.Equal("late renamed", page.coalesce.Text);
+		}
+
+		[Fact]
+		internal void NullPathDoesNotStopTrackingIndependentPaths()
+		{
+			var other = new Maui41381Child { Name = "other" };
+			var vm = new Maui41381ViewModel { Child = null, Other = other };
+			var page = new Maui41381(XamlInflator.SourceGen) { BindingContext = vm };
+
+			Assert.Equal("other", page.childOrOther.Text);
+			Assert.Equal("other", page.otherOrChild.Text);
+			Assert.Equal("-1", page.valueTypeIntermediate.Text);
+
+			// Child is null: tracking Other.Name must not be blocked by the null Child path.
+			other.Name = "other renamed";
+			Assert.Equal("other renamed", page.childOrOther.Text);
+			Assert.Equal("other renamed", page.otherOrChild.Text);
+
+			var child = new Maui41381Child { Name = "child" };
+			vm.Child = child;
+			vm.Other = null;
+			Assert.Equal("child", page.childOrOther.Text);
+			Assert.Equal("child", page.otherOrChild.Text);
+
+			// Other is null: tracking Child.Name must not be blocked by the null Other path.
+			child.Name = "child renamed";
+			Assert.Equal("child renamed", page.childOrOther.Text);
+			Assert.Equal("child renamed", page.otherOrChild.Text);
 		}
 	}
 }

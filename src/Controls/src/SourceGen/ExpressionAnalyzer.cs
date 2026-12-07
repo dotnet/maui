@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -589,20 +590,12 @@ internal static class ExpressionAnalyzer
 		// - (vm => vm.User, "Address")
 		// - (vm => vm.User.Address, "City")
 
-		// Keys of nested handlers reached through at least one chain without `?.`.
-		var plainChainKeys = new HashSet<string>();
 		foreach (var memberAccess in memberAccesses)
 		{
-			var chain = BuildPropertyChain(memberAccess, out var isConditional);
+			var chain = BuildPropertyChain(memberAccess);
 			if (chain.Count > 0)
 			{
-				var start = handlers.Count;
 				AddHandlersForChain(handlers, chain, sourceParameterName);
-				if (!isConditional)
-				{
-					for (var i = start; i < handlers.Count; i++)
-						plainChainKeys.Add(GetHandlerKey(handlers[i]));
-				}
 			}
 		}
 
@@ -629,20 +622,19 @@ internal static class ExpressionAnalyzer
 			handlers.Add(new BindingHandler(sourceParameterName, "."));
 		}
 
-		// Deduplicate handlers (same parent + property), then order them for TypedBinding.
-		// TypedBinding stops subscribing at the first handler whose parent evaluates to null, so a
-		// null intermediate (expected with `?.`) must not prevent subscribing to unrelated members.
-		// Top-level handlers come first, then nested handlers of plain chains, then nested handlers
-		// only reached through `?.`. The sort is stable, so each chain keeps its root-to-leaf order.
-		return DeduplicateHandlers(handlers)
-			.OrderBy(h => h.ParentExpression == sourceParameterName ? 0 : plainChainKeys.Contains(GetHandlerKey(h)) ? 1 : 2)
-			.ToList();
+		// Deduplicate handlers (same parent + property)
+		return DeduplicateHandlers(handlers);
 	}
 
 	/// <summary>
-	/// Returns the body of the part getter lambda emitted for a handler. Intermediate members are
-	/// null-forgiven (e.g. "__source.Child!.Inner!"): members reached through `?.` are typically
-	/// nullable, and TypedBinding only evaluates a part once every shorter part was non-null.
+	/// Returns the body of the part getter lambda emitted for a handler.
+	/// TypedBinding stops subscribing at the first part that evaluates to null, and skips parts that
+	/// aren't INotifyPropertyChanged. Members reached through `?.` are expected to be null, and a null
+	/// part on one path (e.g. A in "A?.Name ?? B?.Name") must not prevent subscribing to another path.
+	/// So nested parts are read null-safely, and a null intermediate yields a non-null object that
+	/// doesn't implement INotifyPropertyChanged, which TypedBinding skips instead of stopping.
+	/// Patterns are used rather than `?.`/`??` so value-type intermediates compile too.
+	/// e.g. "__source.A.B" becomes "__source.A is { } __p0 &amp;&amp; __p0.B is { } __p1 ? __p1 : (object)\"\"".
 	/// </summary>
 	public static string GetHandlerPartGetterBody(BindingHandler handler, string sourceParameterName = "__source")
 	{
@@ -650,7 +642,18 @@ internal static class ExpressionAnalyzer
 		if (!parent.StartsWith(sourceParameterName + ".", StringComparison.Ordinal))
 			return parent;
 
-		return sourceParameterName + parent.Substring(sourceParameterName.Length).Replace(".", "!.").Substring(1) + "!";
+		var members = parent.Substring(sourceParameterName.Length + 1).Split('.');
+		var sb = new StringBuilder();
+		var current = sourceParameterName;
+		for (var i = 0; i < members.Length; i++)
+		{
+			if (i > 0)
+				sb.Append(" && ");
+			sb.Append(current).Append('.').Append(members[i]).Append(" is { } __p").Append(i);
+			current = "__p" + i;
+		}
+		sb.Append(" ? ").Append(current).Append(" : (object)\"\"");
+		return sb.ToString();
 	}
 
 	private static string GetHandlerKey(BindingHandler handler) => handler.ParentExpression + "|" + handler.PropertyName;
@@ -682,9 +685,8 @@ internal static class ExpressionAnalyzer
 	/// Returns the chain from root to leaf (e.g., ["User", "Address", "City"]), treating `?.` like `.`
 	/// so that "User?.Address?.City" yields the same chain as "User.Address.City".
 	/// </summary>
-	private static List<string> BuildPropertyChain(ExpressionSyntax memberAccess, out bool isConditional)
+	private static List<string> BuildPropertyChain(ExpressionSyntax memberAccess)
 	{
-		isConditional = false;
 		var chain = new List<string>();
 		ExpressionSyntax? current = memberAccess;
 
@@ -703,7 +705,6 @@ internal static class ExpressionAnalyzer
 			{
 				chain.Insert(0, mb.Name.Identifier.Text);
 				current = GetMemberBindingTarget(mb);
-				isConditional = true;
 			}
 			else
 			{
