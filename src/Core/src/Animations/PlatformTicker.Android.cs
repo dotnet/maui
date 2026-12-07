@@ -93,11 +93,15 @@ namespace Microsoft.Maui.Animations
 
 			// For API levels which support power saving but not AreAnimatorsEnabled, we can check the
 			// power save mode; for these API levels, power saving == ON will mean that animations are disabled
-			return Devices.Battery.EnergySaverStatus switch
-			{
-				Devices.EnergySaverStatus.On => false,
-				_ => true,
-			};
+			// For API levels which support power saving but not AreAnimatorsEnabled, we can check the
+            // power save mode; for these API levels, power saving == ON will mean that animations are disabled
+			if (Devices.Battery.EnergySaverStatus == Devices.EnergySaverStatus.On)
+			return false;
+
+			// Android 7.x ends the ticker's ValueAnimator after one frame at duration scale 0, despite
+			// RepeatCount Infinite, so awaited animations would never finish.
+			var contentResolver = global::Android.App.Application.Context.ContentResolver;
+			return global::Android.Provider.Settings.Global.GetFloat(contentResolver, global::Android.Provider.Settings.Global.AnimatorDurationScale,1f) > 0;
 		}
 
 		class DurationScaleListener : Java.Lang.Object, ValueAnimator.IDurationScaleChangeListener
