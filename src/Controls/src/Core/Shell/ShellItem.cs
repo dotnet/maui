@@ -149,14 +149,16 @@ namespace Microsoft.Maui.Controls
 
 		internal Task SendTabReselectedAsync(ShellSection shellSection)
 		{
-			if (!Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled)
+			if (!RuntimeFeature.IsShellTabReselectionEnabled || shellSection is null || Parent is not Shell shell)
 				return Task.CompletedTask;
 
-			if (shellSection is not null && Parent is Shell shell &&
-				shell.NavigationManager.ProposeTabReselection(this, shellSection, out var proposal) &&
+			var proposedContent = shellSection.CurrentItem;
+			if (shell.NavigationManager.ProposeTabReselection(this, shellSection, out var proposal) &&
 				proposal is { NavigationDelayedOrCancelled: false } &&
 				ReferenceEquals(Parent, shell) &&
-				(shellSection.Stack.Count > 1 || shellSection.Navigation.ModalStack.Count > 0))
+				(!ReferenceEquals(shell.CurrentItem, this) || !ReferenceEquals(CurrentItem, shellSection) ||
+					!ReferenceEquals(shellSection.CurrentItem, proposedContent) ||
+					shellSection.Stack.Count > 1 || shellSection.Navigation.ModalStack.Count > 0))
 			{
 				return NavigateToTabReselectionTarget(shell, proposal);
 			}

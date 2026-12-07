@@ -1432,16 +1432,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task TabReselectionUsesApprovedTargetWhenNavigatingChangesContent(bool native)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task TabReselectionUsesApprovedTargetWhenNavigatingChangesContent(bool native, bool hasDetail)
 		{
 			var first = new ShellContent { Route = "first", Content = new ContentPage() };
 			var second = new ShellContent { Route = "second", Content = new ContentPage() };
 			var tab = new Tab { Route = "home", Items = { first, second } };
 			var shell = new TestShell(new TabBar { Route = "tabs", Items = { tab } });
-			Routing.RegisterRoute("reselectionDetail", typeof(ContentPage));
-			await shell.GoToAsync("reselectionDetail");
+			if (hasDetail)
+			{
+				Routing.RegisterRoute("reselectionDetail", typeof(ContentPage));
+				await shell.GoToAsync("reselectionDetail");
+			}
 			var events = new List<ShellNavigatingEventArgs>();
 			shell.Navigating += (_, args) =>
 			{
@@ -1458,7 +1463,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var reselection = Assert.Single(events, args => args.Source == ShellNavigationSource.ShellSectionChanged);
 			Assert.Equal("//tabs/home/first", reselection.Target.Location.ToString());
 			var contentSwitch = Assert.Single(events, args => args.Source == ShellNavigationSource.ShellContentChanged);
-			Assert.Equal("//tabs/home/second/reselectionDetail", contentSwitch.Target.Location.ToString());
+			Assert.Equal(hasDetail ? "//tabs/home/second/reselectionDetail" : "//tabs/home/second", contentSwitch.Target.Location.ToString());
 			Assert.Equal(2, events.Count);
 			Assert.Same(first, tab.CurrentItem);
 			Assert.Single(shell.Navigation.NavigationStack);
