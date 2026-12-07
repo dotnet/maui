@@ -1179,6 +1179,18 @@ steps:
           if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
         done
+        # Every failed test of the build, by name, with its message and the top of its stack. resultsbybuild lists
+        # them but can mislabel names, so each result's own record supplies the name and message.
+        FAILED="$(curl -fsSL "https://vstmr.dev.azure.com/dnceng-public/public/_apis/testresults/resultsbybuild?buildId=${BUILD}&outcomes=Failed&api-version=7.1-preview.1" \
+          | jq -r '.value[]? | "\(.runId) \(.id)"' | sed -n 1,80p)"
+        if [ -n "${FAILED}" ]; then
+          printf '\n### Failed tests (%s)\n\n' "$(wc -l <<< "${FAILED}" | tr -d ' ')" >> "${OUT}"
+          while read -r RUN RES; do
+            curl -fsSL "https://dev.azure.com/dnceng-public/public/_apis/test/Runs/${RUN}/results/${RES}?api-version=7.1" | jq -r \
+              '"- **\(.automatedTestName // .testCaseTitle)** (\(.testRun.name // "run")): \((.errorMessage // "") | gsub("\\s+"; " ") | .[0:400])" +
+               ((.stackTrace // "") | split("\n") | map(select(test("\\S"))) | .[0:3] | map("\n    " + (.[0:200])) | join(""))' >> "${OUT}" 2>/dev/null
+          done <<< "${FAILED}"
+        fi
       done
       # UI test screenshots: each uitest-snapshot-results-* artifact holds snapshots-diff/<env>/<Test>.png (the new
       # screenshot) and <Test>-diff.png. Map each to the baseline it belongs to in this repo.
