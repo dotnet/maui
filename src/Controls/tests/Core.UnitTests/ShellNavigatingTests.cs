@@ -1642,6 +1642,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(3, shell.Navigation.NavigationStack.Count);
 		}
 
+		[Fact]
+		public async Task TabReselectionProjectsRootForForwardedStackSnapshot()
+		{
+			var section = MakeSimpleShellSection("snapshotTab", "snapshotRoot");
+			var tabBar = new SnapshotReselectionTabBar { Route = "tabs", Items = { section } };
+			var shell = new TestShell(tabBar);
+			var detail = new ContentPage();
+			await shell.Navigation.PushAsync(detail);
+			var proposals = new List<ShellNavigatingEventArgs>();
+			shell.Navigating += (_, args) =>
+			{
+				proposals.Add(args);
+				if (args.Current.Location != args.Target.Location)
+					args.Cancel();
+			};
+
+			Assert.False(tabBar.ProposeTabReselection(section));
+
+			Assert.Equal("//tabs/snapshotTab/snapshotRoot", Assert.Single(proposals).Target.Location.ToString());
+			Assert.Same(detail, shell.Navigation.NavigationStack[1]);
+		}
+
+		sealed class SnapshotReselectionTabBar : TabBar, IShellItemController
+		{
+			bool IShellItemController.ProposeSection(ShellSection section, bool setValue) =>
+				((IShellController)Parent).ProposeNavigation(ShellNavigationSource.ShellSectionChanged, this,
+					section, section.CurrentItem, section.Stack.ToArray(), canCancel: true);
+		}
+
 		sealed class VetoReselectionTabBar : TabBar, IShellItemController
 		{
 			public Action BeforeVeto { get; set; }

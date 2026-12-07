@@ -556,7 +556,7 @@ namespace Microsoft.Maui.Controls
 				ReferenceEquals(shellSection, _tabReselection.Section) &&
 				ReferenceEquals(shellItem, shellSection.Parent) &&
 				ReferenceEquals(shellContent, shellSection.CurrentItem) &&
-				ReferenceEquals(stack, shellSection.Stack);
+				IsSameStack(stack, shellSection.Stack);
 			if (isTabReselection)
 				_tabReselection.Section = null;
 
@@ -593,6 +593,22 @@ namespace Microsoft.Maui.Controls
 			}
 
 			return !navArgs.NavigationDelayedOrCancelled;
+		}
+
+		static bool IsSameStack(IReadOnlyList<Page> proposedStack, IReadOnlyList<Page> sectionStack)
+		{
+			if (ReferenceEquals(proposedStack, sectionStack))
+				return true;
+			if (proposedStack is null || proposedStack.Count != sectionStack.Count)
+				return false;
+
+			for (int i = 0; i < sectionStack.Count; i++)
+			{
+				if (!ReferenceEquals(proposedStack[i], sectionStack[i]))
+					return false;
+			}
+
+			return true;
 		}
 
 		ShellNavigatingEventArgs ProposeNavigation(
