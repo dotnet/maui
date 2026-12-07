@@ -103,9 +103,7 @@ namespace Microsoft.Maui.Handlers
 			var paint = checkbox.Background;
 			if (paint is ImageSourcePaint { ImageSource: { } source })
 			{
-				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-				platformView.UpdateBackgroundImageAsync(source, provider, imageBrush => triState.ApplyBackground(platformView, imageBrush))
-					.FireAndForget(handler);
+				triState.MapImageBackground(platformView, source);
 				return;
 			}
 
@@ -119,6 +117,13 @@ namespace Microsoft.Maui.Handlers
 			{
 				triState.RestoreBackground(platformView);
 			}
+		}
+
+		void MapImageBackground(CheckBox platformView, IImageSource source)
+		{
+			var provider = this.GetRequiredService<IImageSourceServiceProvider>();
+			platformView.UpdateBackgroundImageAsync(source, provider, brush => ApplyBackground(platformView, brush))
+				.FireAndForget(this);
 		}
 
 		void ApplyBackground(CheckBox platformView, Brush brush)

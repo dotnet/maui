@@ -286,6 +286,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task MappingEmptyBackgroundDoesNotAllocatePerUpdate() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiCheckBox();
+				var handler = CreateFactoryHandler(new TriStateCheckbox(), native);
+				try
+				{
+					var property = nameof(IView.Background);
+					for (int i = 0; i < 128; i++)
+						handler.UpdateValue(property);
+
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 1024; i++)
+						handler.UpdateValue(property);
+					Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 4096);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public Task ClearingManagedBackgroundKeepsEqualNativeColorReplacement() =>
 			InvokeOnMainThreadAsync(() =>
 			{

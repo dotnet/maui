@@ -943,6 +943,28 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task MappingEmptyBackgroundDoesNotAllocatePerUpdate() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateWindowsFactoryHandler(new TriStateCheckbox(), new NativeCheckBox());
+				try
+				{
+					var property = nameof(IView.Background);
+					for (int i = 0; i < 128; i++)
+						handler.UpdateValue(property);
+
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 1024; i++)
+						handler.UpdateValue(property);
+					Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 4096);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		TriStateCheckboxHandler CreateWindowsFactoryHandler(TriStateCheckbox checkbox, NativeCheckBox native)
 		{
 			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
