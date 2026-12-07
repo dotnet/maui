@@ -127,7 +127,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			Task<Stream> DownloadAsync(CancellationToken token) =>
-				StreamWrapper.GetStreamAsync(uri, token, new HttpClient { Timeout = ImageLoadingOptions.DefaultRequestTimeout }, responseCancellationToken);
+				StreamWrapper.GetStreamAsync(uri, token, StreamingHttpClient.Instance, responseCancellationToken);
 
 			try
 			{
@@ -145,6 +145,15 @@ namespace Microsoft.Maui.Controls
 				MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {uri}");
 				return null;
 			}
+		}
+
+		static class StreamingHttpClient
+		{
+			// A shared connection pool must not share cookies between image sources.
+			internal static readonly HttpClient Instance = new(new HttpClientHandler { UseCookies = false })
+			{
+				Timeout = ImageLoadingOptions.DefaultRequestTimeout,
+			};
 		}
 
 		// The loads of this image source that are in progress, which Cancel cancels.

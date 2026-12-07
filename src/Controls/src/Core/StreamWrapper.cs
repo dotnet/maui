@@ -218,7 +218,7 @@ namespace Microsoft.Maui.Controls
 				if (length > maxSize)
 					throw new InvalidDataException($"The image at '{uri}' exceeded the configured maximum download size.");
 
-				owner = new HttpResponseOwner(response, client, responseCancellationToken, bodyTimeout ?? ImageLoadingOptions.DefaultRequestTimeout);
+				owner = new HttpResponseOwner(response, responseCancellationToken, bodyTimeout ?? ImageLoadingOptions.DefaultRequestTimeout);
 				hasSlot = false;
 				var stream = await response.Content.ReadAsStreamAsync(owner.Token).ConfigureAwait(false);
 				var wrapper = new StreamWrapper(
@@ -263,7 +263,6 @@ namespace Microsoft.Maui.Controls
 				else if (!transferred)
 				{
 					response?.Dispose();
-					client.Dispose();
 					if (hasSlot)
 						UriImageLoader.SharedDownloadSlots.Release();
 				}
@@ -272,7 +271,6 @@ namespace Microsoft.Maui.Controls
 
 		sealed class HttpResponseOwner : IDisposable
 		{
-			readonly HttpClient _client;
 			readonly HttpResponseMessage _response;
 			readonly CancellationTokenSource _deadline;
 			readonly CancellationToken _userToken;
@@ -281,10 +279,9 @@ namespace Microsoft.Maui.Controls
 			int _disposed;
 			int _ownershipReleased;
 
-			public HttpResponseOwner(HttpResponseMessage response, HttpClient client, CancellationToken cancellationToken, TimeSpan timeout)
+			public HttpResponseOwner(HttpResponseMessage response, CancellationToken cancellationToken, TimeSpan timeout)
 			{
 				_response = response;
-				_client = client;
 				_userToken = cancellationToken;
 				_timeout = timeout;
 				_deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -313,7 +310,6 @@ namespace Microsoft.Maui.Controls
 					return;
 
 				_response.Dispose();
-				_client.Dispose();
 				UriImageLoader.SharedDownloadSlots.Release();
 			}
 		}

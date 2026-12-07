@@ -84,7 +84,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public async Task StreamingResponseBodyHasDeadlineWithoutCallerCancellation()
 		{
 			using var server = new LoopbackHttpServer([1, 2], chunkDelay: TimeSpan.FromSeconds(30), chunkSize: 1);
-			using var stream = await StreamWrapper.GetStreamAsync(server.Uri, default, new HttpClient(), bodyTimeout: TimeSpan.FromMilliseconds(250));
+			using var client = new HttpClient();
+			using var stream = await StreamWrapper.GetStreamAsync(server.Uri, default, client, bodyTimeout: TimeSpan.FromMilliseconds(250));
 
 			var error = await Assert.ThrowsAsync<TimeoutException>(() => ReadAllBytesAsync(stream).WaitAsync(TimeSpan.FromSeconds(5)));
 			Assert.Equal("Downloading the image response body timed out.", error.Message);
@@ -95,8 +96,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			byte[] bytes = [1, 2, 3, 4, 5, 6];
 			using var server = new LoopbackHttpServer(bytes, chunkDelay: TimeSpan.FromMilliseconds(175), chunkSize: 1);
+			using var client = new HttpClient();
 			using var stream = await StreamWrapper.GetStreamAsync(
-				server.Uri, default, new HttpClient(), bodyTimeout: TimeSpan.FromMilliseconds(650));
+				server.Uri, default, client, bodyTimeout: TimeSpan.FromMilliseconds(650));
 
 			Assert.Equal(bytes, await ReadAllBytesAsync(stream).WaitAsync(TimeSpan.FromSeconds(5)));
 		}
@@ -106,6 +108,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var uri = new Uri("https://example.com/image.png");
 			var streams = new Stream[ImageLoadingOptions.DefaultMaxConcurrentDownloads];
+			using var client = new HttpClient(new TestHttpHandler(() => new ByteArrayContent([1, 2, 3])));
 			var nextHandler = new TestHttpHandler(() => new ByteArrayContent([9]));
 			using var nextClient = new HttpClient(nextHandler);
 			using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -113,7 +116,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				for (var i = 0; i < streams.Length; i++)
 				{
-					var client = new HttpClient(new TestHttpHandler(() => new ByteArrayContent([1, 2, 3])));
 					streams[i] = await StreamWrapper.GetStreamAsync(uri, cancellation.Token, client);
 				}
 
@@ -130,6 +132,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				foreach (var stream in streams)
 					stream?.Dispose();
 			}
+		}
+
+		[Fact]
+		public async Task StandaloneStreamingRequestsReuseConnectionWithoutSharingCookies()
+		{
+			using var server = new LoopbackHttpServer([1, 2, 3], keepAlive: true, responseHeaders: "Set-Cookie: image=1\r\n");
+			using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			IStreamImageSource first = new UriImageSource { Uri = server.Uri, CachingEnabled = false };
+			IStreamImageSource second = new UriImageSource { Uri = new Uri(server.Uri, "/other-image"), CachingEnabled = false };
+
+			using (var stream = await first.GetStreamAsync(cancellation.Token))
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
+			using (var stream = await second.GetStreamAsync(cancellation.Token))
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
+
+			Assert.Equal(2, server.RequestCount);
+			Assert.Equal(1, server.ConnectionCount);
+			Assert.False(server.ReceivedCookie);
 		}
 
 		[Theory]
@@ -481,26 +501,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task ZeroValidityAlwaysDownloads()
-		{
-			using var cache = new TemporaryDirectory();
-			var uri = new Uri("https://example.com/image.png");
-			var networkCalls = 0;
-
-			Task<Stream> Download(CancellationToken cancellationToken)
-			{
-				networkCalls++;
-				return Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
-			}
-
-			using var first = await UriImageSourceCache.GetStreamAsync(uri, TimeSpan.Zero, Download, cache.Path, default);
-			using var second = await UriImageSourceCache.GetStreamAsync(uri, TimeSpan.Zero, Download, cache.Path, default);
-
-			Assert.Equal(2, networkCalls);
-			Assert.False(File.Exists(UriImageSourceCache.GetCachePath(uri, cache.Path)));
-		}
-
-		[Fact]
 		public async Task StandaloneStreamKeepsExpiredImageWhenRefreshBodyIsTruncated()
 		{
 			using var cache = new TemporaryDirectory();
@@ -525,6 +525,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				FileSystem.SetCurrent(null);
 			}
+		}
+
+		[Fact]
+		public async Task ZeroValidityAlwaysDownloads()
+		{
+			using var cache = new TemporaryDirectory();
+			var uri = new Uri("https://example.com/image.png");
+			var networkCalls = 0;
+
+			Task<Stream> Download(CancellationToken cancellationToken)
+			{
+				networkCalls++;
+				return Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
+			}
+
+			using var first = await UriImageSourceCache.GetStreamAsync(uri, TimeSpan.Zero, Download, cache.Path, default);
+			using var second = await UriImageSourceCache.GetStreamAsync(uri, TimeSpan.Zero, Download, cache.Path, default);
+
+			Assert.Equal(2, networkCalls);
+			Assert.False(File.Exists(UriImageSourceCache.GetCachePath(uri, cache.Path)));
 		}
 
 		[Fact]
@@ -1094,12 +1114,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		readonly TaskCompletionSource _requestReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		readonly Task _serverTask;
 		int _requestCount;
+		int _connectionCount;
+		int _receivedCookie;
 
 		readonly string _responseHeaders;
 		readonly TimeSpan _chunkDelay;
 		readonly int _chunkSize;
 		readonly string _failureStatusAfterFirstRequest;
 		readonly bool _truncateAfterFirstRequest;
+		readonly bool _keepAlive;
 
 		public LoopbackHttpServer(
 			byte[] content,
@@ -1108,7 +1131,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			TimeSpan chunkDelay = default,
 			int chunkSize = int.MaxValue,
 			string failureStatusAfterFirstRequest = null,
-			bool truncateAfterFirstRequest = false)
+			bool truncateAfterFirstRequest = false,
+			bool keepAlive = false)
 		{
 			_content = content;
 			_responseDelay = responseDelay;
@@ -1117,6 +1141,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_chunkSize = chunkSize;
 			_failureStatusAfterFirstRequest = failureStatusAfterFirstRequest;
 			_truncateAfterFirstRequest = truncateAfterFirstRequest;
+			_keepAlive = keepAlive;
 			_listener.Start();
 			Uri = new Uri($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/image");
 			_serverTask = RunAsync(_cancellationTokenSource.Token);
@@ -1125,6 +1150,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public Uri Uri { get; }
 
 		public int RequestCount => Volatile.Read(ref _requestCount);
+		public int ConnectionCount => Volatile.Read(ref _connectionCount);
+		public bool ReceivedCookie => Volatile.Read(ref _receivedCookie) != 0;
 
 		public Task RequestReceived => _requestReceived.Task;
 
@@ -1135,7 +1162,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				while (!cancellationToken.IsCancellationRequested)
 				{
 					using var client = await _listener.AcceptTcpClientAsync(cancellationToken);
-					await HandleRequestAsync(client, cancellationToken);
+					Interlocked.Increment(ref _connectionCount);
+					var stream = client.GetStream();
+					using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+					while (await HandleRequestAsync(stream, reader, cancellationToken) && _keepAlive)
+					{
+					}
 				}
 			}
 			catch (OperationCanceledException)
@@ -1146,13 +1178,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		async Task HandleRequestAsync(TcpClient client, CancellationToken cancellationToken)
+		async Task<bool> HandleRequestAsync(NetworkStream stream, StreamReader reader, CancellationToken cancellationToken)
 		{
-			var stream = client.GetStream();
-			using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+			if (await reader.ReadLineAsync(cancellationToken) is null)
+				return false;
 
-			while (!string.IsNullOrEmpty(await reader.ReadLineAsync(cancellationToken)))
+			while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } header)
 			{
+				if (header.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase))
+					Volatile.Write(ref _receivedCookie, 1);
 			}
 
 			var request = Interlocked.Increment(ref _requestCount);
@@ -1163,11 +1197,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				await stream.WriteAsync(Encoding.ASCII.GetBytes(
 					$"HTTP/1.1 {_failureStatusAfterFirstRequest}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), cancellationToken);
-				return;
+				return false;
 			}
 
 			var headers = Encoding.ASCII.GetBytes(
-				$"HTTP/1.1 200 OK\r\nContent-Length: {_content.Length}\r\n{_responseHeaders}Connection: close\r\n\r\n");
+				$"HTTP/1.1 200 OK\r\nContent-Length: {_content.Length}\r\n{_responseHeaders}Connection: {(_keepAlive ? "keep-alive" : "close")}\r\n\r\n");
 			await stream.WriteAsync(headers, cancellationToken);
 
 			var bytesToSend = _truncateAfterFirstRequest && request > 1 ? _content.Length - 1 : _content.Length;
@@ -1178,6 +1212,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (offset + count < bytesToSend)
 					await Task.Delay(_chunkDelay, cancellationToken);
 			}
+			return bytesToSend == _content.Length;
 		}
 
 		public void Dispose()
