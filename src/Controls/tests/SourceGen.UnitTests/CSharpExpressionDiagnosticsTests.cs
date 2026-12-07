@@ -3543,6 +3543,7 @@ public partial class DotPrefixPage : ContentPage
 	[InlineData("{.Count >= .Limit}", "__source.Count >= __source.Limit")]
 	[InlineData("{this.Title != .Title}", "__capture_Title != __source.Title")]
 	[InlineData("{.Title != this.Title}", "__source.Title != __capture_Title")]
+	[InlineData("{this.Title != $'Title: {.Title,10:.units}'}", "__capture_Title != $\"Title: {__source.Title,10:.units}\"")]
 	public void DotPrefix_NotAtStart_PreservesBindingContextResolution(string expression, string expectedGetter)
 	{
 		// https://github.com/dotnet/maui/issues/41382

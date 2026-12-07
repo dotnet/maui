@@ -316,6 +316,17 @@ public interface IViewModel : IBaseViewModel
 	}
 
 	[Fact]
+	public void StripBindingContextDotPrefixes_OnlyRewritesInterpolationExpressions()
+	{
+		var stripped = CSharpExpressionHelpers.StripBindingContextDotPrefixes(
+			"$\".NotAnExpression {.Amount,8:0.00 .units} {User! .Name} {.Other}\"", out var prefixed, keepLeading: true);
+
+		Assert.Equal("$\".NotAnExpression {Amount,8:0.00 .units} {User! .Name} {Other}\"", stripped);
+		Assert.NotNull(prefixed);
+		Assert.Equal(new[] { "Amount", "Other" }, prefixed!.OrderBy(n => n, StringComparer.Ordinal));
+	}
+
+	[Fact]
 	public void Resolve_DataTypeIsThisType_ReturnsDataType()
 	{
 		var page = GetPageType();

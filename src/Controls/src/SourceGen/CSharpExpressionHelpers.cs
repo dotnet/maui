@@ -1619,22 +1619,10 @@ static class CSharpExpressionHelpers
 		if (string.IsNullOrEmpty(code) || code.IndexOf('.') < 0)
 			return code;
 
-		var tokens = SyntaxFactory.ParseTokens(code).Where(t => !t.IsKind(SyntaxKind.EndOfFileToken)).ToList();
+		HashSet<string>? identifiers = null;
 		List<int>? positions = null;
-		for (int i = 0; i < tokens.Count; i++)
-		{
-			if (!tokens[i].IsKind(SyntaxKind.DotToken)
-				|| i + 1 >= tokens.Count
-				|| !tokens[i + 1].IsKind(SyntaxKind.IdentifierToken)
-				|| (i > 0 && EndsOperand(tokens, i - 1, tokens[i])))
-				continue;
-
-			(prefixedIdentifiers ??= new HashSet<string>(StringComparer.Ordinal)).Add(tokens[i + 1].ValueText);
-			if (i == 0 && keepLeading)
-				continue;
-
-			(positions ??= new List<int>()).Add(tokens[i].SpanStart);
-		}
+		CollectPrefixes(code, 0, keepLeading);
+		prefixedIdentifiers = identifiers;
 
 		if (positions == null)
 			return code;
@@ -1643,6 +1631,40 @@ static class CSharpExpressionHelpers
 		for (int i = positions.Count - 1; i >= 0; i--)
 			sb.Remove(positions[i], 1);
 		return sb.ToString();
+
+		void CollectPrefixes(string expression, int offset, bool preserveLeading)
+		{
+			var tokens = SyntaxFactory.ParseTokens(expression).Where(t => !t.IsKind(SyntaxKind.EndOfFileToken)).ToList();
+			for (int i = 0; i < tokens.Count; i++)
+			{
+				var token = tokens[i];
+				if (token.IsKind(SyntaxKind.InterpolatedStringToken) && token.Text.IndexOf('.') >= 0
+					&& SyntaxFactory.ParseExpression(token.Text) is InterpolatedStringExpressionSyntax interpolated)
+				{
+					foreach (var content in interpolated.Contents)
+					{
+						if (content is not InterpolationSyntax hole || hole.CloseBraceToken.IsMissing)
+							continue;
+
+						// Expression.Span may omit the shorthand dot as skipped trivia during error recovery.
+						var start = hole.OpenBraceToken.Span.End;
+						var end = hole.AlignmentClause?.CommaToken.SpanStart
+							?? hole.FormatClause?.ColonToken.SpanStart
+							?? hole.CloseBraceToken.SpanStart;
+						CollectPrefixes(token.Text.Substring(start, end - start), offset + token.SpanStart + start, false);
+					}
+				}
+				else if (token.IsKind(SyntaxKind.DotToken)
+					&& i + 1 < tokens.Count
+					&& tokens[i + 1].IsKind(SyntaxKind.IdentifierToken)
+					&& (i == 0 || !EndsOperand(tokens, i - 1, token)))
+				{
+					(identifiers ??= new HashSet<string>(StringComparer.Ordinal)).Add(tokens[i + 1].ValueText);
+					if (i != 0 || !preserveLeading)
+						(positions ??= new List<int>()).Add(offset + token.SpanStart);
+				}
+			}
+		}
 
 		static bool EndsOperand(List<SyntaxToken> tokens, int index, SyntaxToken dot)
 		{
