@@ -545,12 +545,24 @@ static class CSharpExpressionHelpers
 	{
 		PredefinedTypeSyntax => true,
 		ParenthesizedExpressionSyntax parenthesized => CannotBeBoolean(parenthesized.Expression),
-		PrefixUnaryExpressionSyntax unary when unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression
-			=> unary.Operand.IsKind(SyntaxKind.NumericLiteralExpression),
 		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression
 			=> CannotBeBoolean(binary.Left) || CannotBeBoolean(binary.Right),
-		_ => expression.Kind() is SyntaxKind.NumericLiteralExpression or SyntaxKind.StringLiteralExpression
-			or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression,
+		_ => expression.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.CharacterLiteralExpression
+			or SyntaxKind.NullLiteralExpression || IsNumericConstantExpression(expression),
+	};
+
+	static bool IsNumericConstantExpression(ExpressionSyntax expression) => expression switch
+	{
+		ParenthesizedExpressionSyntax parenthesized => IsNumericConstantExpression(parenthesized.Expression),
+		PrefixUnaryExpressionSyntax unary when unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression
+			or SyntaxKind.BitwiseNotExpression
+			=> IsNumericConstantExpression(unary.Operand),
+		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.AddExpression or SyntaxKind.SubtractExpression
+			or SyntaxKind.MultiplyExpression or SyntaxKind.DivideExpression or SyntaxKind.ModuloExpression
+			or SyntaxKind.LeftShiftExpression or SyntaxKind.RightShiftExpression or SyntaxKind.UnsignedRightShiftExpression
+			or SyntaxKind.BitwiseAndExpression or SyntaxKind.BitwiseOrExpression or SyntaxKind.ExclusiveOrExpression
+			=> IsNumericConstantExpression(binary.Left) && IsNumericConstantExpression(binary.Right),
+		_ => expression.IsKind(SyntaxKind.NumericLiteralExpression),
 	};
 
 	/// <summary>
