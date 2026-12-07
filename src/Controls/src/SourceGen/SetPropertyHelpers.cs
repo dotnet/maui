@@ -1271,7 +1271,10 @@ static class SetPropertyHelpers
 		if (string.IsNullOrEmpty(memberName) || memberName.Contains('(') || memberName.Contains(' ') || memberName.Contains('['))
 			return false;
 
-		var member = currentType.GetAllMembers(memberName, context).FirstOrDefault();
+		var lookupName = memberName.IndexOf('@') >= 0 || memberName.IndexOf('\\') >= 0
+			? SyntaxFactory.ParseToken(memberName).ValueText
+			: memberName;
+		var member = currentType.GetAllMembers(lookupName, context).FirstOrDefault();
 		if (member is IPropertySymbol prop)
 		{
 			memberType = prop.Type;
@@ -1290,7 +1293,7 @@ static class SetPropertyHelpers
 		}
 
 		if (member == null
-			&& currentType.TryGetProperty(memberName, context, compilation, out _, out var inferredType, out var isAssumedWritable)
+			&& currentType.TryGetProperty(lookupName, context, compilation, out _, out var inferredType, out var isAssumedWritable)
 			&& inferredType != null)
 		{
 			memberType = inferredType;

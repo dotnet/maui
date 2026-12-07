@@ -108,11 +108,12 @@ internal static class MemberResolver
 		}
 
 		// "." prefix means BindingContext (shorthand)
-		if (trimmed.StartsWith(DotPrefix, StringComparison.Ordinal) && trimmed.Length > 1 && char.IsLetter(trimmed[1]))
+		if (trimmed.StartsWith(DotPrefix, StringComparison.Ordinal))
 		{
-			var stripped = trimmed.Substring(1);
+			var stripped = trimmed.Substring(DotPrefix.Length);
 			var root = GetRootIdentifier(stripped);
-			return new MemberResolutionResult(MemberLocation.ForcedDataType, stripped, root);
+			if (root.Length != 0)
+				return new MemberResolutionResult(MemberLocation.ForcedDataType, stripped, root);
 		}
 
 		// No explicit prefix - need to resolve
@@ -393,11 +394,11 @@ internal static class MemberResolver
 		while (i < expression.Length && char.IsWhiteSpace(expression[i]))
 			i++;
 
-		if (i >= expression.Length)
-			return string.Empty;
+		if (i < expression.Length && expression[i] == '@')
+			i++;
 
 		// First char must be letter or underscore
-		if (!char.IsLetter(expression[i]) && expression[i] != '_')
+		if (i >= expression.Length || (!char.IsLetter(expression[i]) && expression[i] != '_'))
 			return string.Empty;
 
 		int start = i;

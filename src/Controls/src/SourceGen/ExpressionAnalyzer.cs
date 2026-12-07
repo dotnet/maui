@@ -251,7 +251,7 @@ internal static class ExpressionAnalyzer
 	private static bool HasBindingContextArgument(InvocationExpressionSyntax invocation, HashSet<string> forcedMembers)
 		=> forcedMembers.Count != 0 && invocation.ArgumentList.Arguments
 			.SelectMany(argument => argument.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
-			.Any(identifier => IsUnqualifiedIdentifier(identifier) && forcedMembers.Contains(identifier.Identifier.Text));
+			.Any(identifier => IsUnqualifiedIdentifier(identifier) && forcedMembers.Contains(identifier.Identifier.ValueText));
 
 	private static bool IsUnqualifiedIdentifier(IdentifierNameSyntax identifier)
 		=> !(identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
@@ -399,7 +399,7 @@ internal static class ExpressionAnalyzer
 				if (h.PropertyName == ".")
 					return true;
 
-				if (forcedMembers.Count > 0 && GetHandlerChain(h, sourceParameterName) is { Count: > 0 } chain && forcedMembers.Contains(chain[0]))
+				if (forcedMembers.Count > 0 && GetHandlerChain(h, sourceParameterName) is { Count: > 0 } chain && forcedMembers.Contains(GetIdentifierValue(chain[0])))
 					return true;
 
 				if (IsStaticTypeHandler(h, sourceParameterName, dataType, rootType, compilation))
@@ -417,7 +417,7 @@ internal static class ExpressionAnalyzer
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOf('.');
 				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
-				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
+				return MemberResolver.HasMember(dataType, GetIdentifierValue(rootIdent), includeMethods: false, compilation);
 			}).ToList();
 		}
 
@@ -434,6 +434,9 @@ internal static class ExpressionAnalyzer
 		return new ExpressionAnalysisResult(handlers, captures, transformedExpression, isSettable);
 	}
 
+	private static string GetIdentifierValue(string text)
+		=> text.IndexOf('@') >= 0 || text.IndexOf('\\') >= 0 ? SyntaxFactory.ParseToken(text).ValueText : text;
+
 	private static bool IsStaticTypeHandler(BindingHandler handler, string sourceParameterName, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation? compilation)
 	{
 		if (compilation == null)
@@ -444,7 +447,7 @@ internal static class ExpressionAnalyzer
 			return false;
 
 		var rootIdentifier = chain[0];
-		if (MemberResolver.HasMember(dataType, rootIdentifier, includeMethods: false, compilation))
+		if (MemberResolver.HasMember(dataType, GetIdentifierValue(rootIdentifier), includeMethods: false, compilation))
 			return false;
 
 		for (var i = chain.Count; i >= 1; i--)
@@ -554,7 +557,8 @@ internal static class ExpressionAnalyzer
 		{
 			if (node is IdentifierNameSyntax identifier)
 			{
-				var identifierName = identifier.Identifier.Text;
+				var identifierText = identifier.Identifier.Text;
+				var identifierName = identifier.Identifier.ValueText;
 
 				// Skip if it's a captured variable
 				if (identifierName.StartsWith("__capture_", StringComparison.Ordinal))
@@ -566,7 +570,7 @@ internal static class ExpressionAnalyzer
 				// Written as .X: always the BindingContext member, even if this.X is also captured
 				if (forcedMembers.Contains(identifierName))
 				{
-					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierName}"));
+					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierText}"));
 					continue;
 				}
 
@@ -581,7 +585,7 @@ internal static class ExpressionAnalyzer
 					// This is a standalone method call - check if method exists on DataType
 					if (MemberResolver.HasMember(dataType, identifierName, includeMethods: true, compilation))
 					{
-						identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierName}"));
+						identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierText}"));
 					}
 					continue;
 				}
@@ -589,7 +593,7 @@ internal static class ExpressionAnalyzer
 				// Check if this identifier exists on the DataType
 				if (MemberResolver.HasMember(dataType, identifierName, includeMethods: true, compilation))
 				{
-					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierName}"));
+					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierText}"));
 				}
 			}
 		}
@@ -654,7 +658,7 @@ internal static class ExpressionAnalyzer
 				continue;
 
 			// This is a standalone identifier - add handler for it
-			handlers.Add(new BindingHandler(sourceParameterName, identifier.Identifier.Text));
+			handlers.Add(new BindingHandler(sourceParameterName, identifier.Identifier.ValueText));
 		}
 
 		// If no handlers were found but expression is non-empty, add a "." handler
@@ -745,7 +749,7 @@ internal static class ExpressionAnalyzer
 		for (int i = 0; i < chain.Count; i++)
 		{
 			var propertyName = chain[i];
-			handlers.Add(new BindingHandler(parentPath, propertyName));
+			handlers.Add(new BindingHandler(parentPath, GetIdentifierValue(propertyName)));
 
 			// Build up the parent path for the next level
 			parentPath = parentPath + "." + propertyName;

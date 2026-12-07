@@ -3495,6 +3495,8 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{= Offset-- /* trivia */ .ToString() == '1'}", "__source.Offset-- /* trivia */ .ToString() == \"1\"")]
 	[InlineData("{= (int).Amount > 0}", "(int)__source.Amount > 0")]
 	[InlineData("{= (User).Name == 'x'}", "(__source.User).Name == \"x\"")]
+	[InlineData("{.IsReady AND .@checked}", "__source.IsReady && __source.@checked")]
+	[InlineData("{.@checked}", "__source.@checked")]
 	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)
 	{
 		// https://github.com/dotnet/maui/issues/41382
@@ -3526,6 +3528,7 @@ public class DotPrefixViewModel : INotifyPropertyChanged
 	public DotPrefixViewModel? User { get; set; }
 	public int Offset { get; set; }
 	public decimal Amount { get; set; }
+	public bool @checked { get; set; }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -3533,6 +3536,7 @@ public class DotPrefixViewModel : INotifyPropertyChanged
 public partial class DotPrefixPage : ContentPage
 {
 	public DotPrefixPage() => InitializeComponent();
+	public bool @checked { get; set; }
 }
 """;
 
@@ -3541,6 +3545,10 @@ public partial class DotPrefixPage : ContentPage
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 		Assert.NotNull(output);
 		Assert.Contains(expectedGetter, output, StringComparison.Ordinal);
+		if (expression.Contains(".@checked", StringComparison.Ordinal))
+			Assert.Contains("new(static __source => __source, \"checked\")", output, StringComparison.Ordinal);
+		if (expression == "{.@checked}")
+			Assert.Contains("(__source, __value) => __source.@checked = __value", output, StringComparison.Ordinal);
 	}
 
 	[Theory]
