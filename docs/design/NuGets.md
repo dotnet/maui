@@ -86,7 +86,7 @@ The current SDK pack no longer changes how apps build. The NuGet packages own al
  - `BundledVersions.targets`  
    This file sets `$(MauiWorkloadVersion)`, `$(MauiWorkloadTargetFramework)` and a default `$(MauiVersion)` (kept for compatibility with projects that use `Version="$(MauiVersion)"`), and adds the `Microsoft.Maui.Workload.Version.*` project capability for telemetry. It does not add implicit package references.
 
-For the previous TFM, the workload manifest imports the released previous SDK pack (`Microsoft.Maui.Sdk.net11`), so previous-TFM projects build exactly as they did on the previous .NET SDK. That pack still carries the Android pre-restore `AndroidManifest` shim from dotnet/maui#22559.
+For the previous TFM, the workload manifest imports the released previous SDK pack (`Microsoft.Maui.Sdk.net11`), including the Android pre-restore `AndroidManifest` shim from dotnet/maui#22559. Implicit MAUI package references are disabled for the previous TFM too, so projects must reference those packages explicitly.
 
 ### Targets in the Packs
 
