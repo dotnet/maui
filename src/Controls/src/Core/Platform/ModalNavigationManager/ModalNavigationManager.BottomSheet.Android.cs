@@ -100,7 +100,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				var dialog = new MauiBottomSheetDialog(RequireContext(), Theme, this)
 				{
-					DismissWithAnimation = true
+					DismissWithAnimation = _animated
 				};
 
 				if (!_animated)
