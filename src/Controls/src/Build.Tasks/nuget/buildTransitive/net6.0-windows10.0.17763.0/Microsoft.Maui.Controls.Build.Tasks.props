@@ -1,9 +1,5 @@
 <Project>
 
-  <PropertyGroup>
-    <BeforeMicrosoftNETSdkTargets>$(BeforeMicrosoftNETSdkTargets);$(MSBuildThisFileDirectory)Microsoft.Maui.Controls.Windows.Before.targets</BeforeMicrosoftNETSdkTargets>
-  </PropertyGroup>
-
   <Import Project="$(MSBuildThisFileDirectory)..\Microsoft.Maui.Controls.Build.Tasks.props" />
 
 </Project>
