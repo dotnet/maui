@@ -101,6 +101,10 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeEntry = GetPlatformControl(handler);
 
 				CommitMaxLengthAndTextBatch(entry, () => nativeEntry.Text);
+#if IOS || MACCATALYST
+				nativeEntry.Text = "ok";
+				Assert.Equal("ok", entry.Text);
+#endif
 			});
 
 		static void CommitMaxLengthAndTextBatch(Entry entry, Func<string> nativeText)

@@ -129,7 +129,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Fact]
 		public Task MaxLengthMappingPreservesPendingEntryText() =>
-			InvokeOnMainThreadAsync(() =>
+			InvokeOnMainThreadAsync(async () =>
 			{
 				var entry = new BatchingEntry { Text = "original" };
 				var handler = CreateHandler<EntryHandler>(entry);
@@ -143,6 +143,15 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal("new", entry.Text);
 				Assert.Equal("new", nativeEntry.Text);
+
+				var changed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+				nativeEntry.TextChanged += (_, _) =>
+				{
+					if (nativeEntry.Text == "ok")
+						changed.TrySetResult(entry.Text);
+				};
+				nativeEntry.Text = "ok";
+				Assert.Equal("ok", await changed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
 			});
 
 		[Fact]
