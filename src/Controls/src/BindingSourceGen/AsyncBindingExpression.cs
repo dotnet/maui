@@ -13,6 +13,17 @@ public static class AsyncBindingExpression
 	public static ExpressionSyntax Rewrite(ExpressionSyntax expression, SemanticModel semanticModel, string contextName)
 		=> (ExpressionSyntax)new DependencyRewriter(semanticModel, contextName).Visit(expression)!;
 
+	/// <summary>Finds property patterns in code whose dependencies the binding observes.</summary>
+	public static PropertyPatternClauseSyntax? FindUntrackedPropertyPattern(ExpressionSyntax expression)
+		=> expression.DescendantNodesAndSelf(static node => node switch
+		{
+			AnonymousFunctionExpressionSyntax callback => !IsStaticCallback(callback.Modifiers),
+			LocalFunctionStatementSyntax callback => !IsStaticCallback(callback.Modifiers),
+			_ => true,
+		}).OfType<PropertyPatternClauseSyntax>().FirstOrDefault(static pattern => pattern.Subpatterns.Count > 0);
+
+	static bool IsStaticCallback(SyntaxTokenList modifiers) => modifiers.Any(SyntaxKind.StaticKeyword);
+
 	sealed class DependencyRewriter(SemanticModel model, string contextName) : CSharpSyntaxRewriter
 	{
 		readonly Stack<string?> _conditionalReceivers = new();
@@ -40,7 +51,7 @@ public static class AsyncBindingExpression
 		{
 			// Static callbacks cannot capture the outer getter's binding context.
 			var trackDependencies = _trackDependencies;
-			_trackDependencies &= !modifiers.Any(SyntaxKind.StaticKeyword);
+			_trackDependencies &= !IsStaticCallback(modifiers);
 			try
 			{
 				return visit();

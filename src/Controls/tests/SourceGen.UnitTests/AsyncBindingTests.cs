@@ -330,6 +330,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[MetadataUpdateTheory]
 	[InlineData(false, "static user => user.Name")]
 	[InlineData(true, "static user => user.Name")]
+	[InlineData(false, "static user => user is { Name: 'ready' } ? 'ready' : 'empty'")]
+	[InlineData(true, "static user => user is { Name: 'ready' } ? 'ready' : 'empty'")]
 	[InlineData(false, "static delegate (SelectorUser user) { return user.Name; }")]
 	[InlineData(true, "static delegate (SelectorUser user) { return user.Name; }")]
 	[InlineData(false, "static user => { static string Format() => 'ready'; return Format(); }")]

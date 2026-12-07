@@ -278,7 +278,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				|| (hasToken && lambdaSymbol.Parameters[1].Type.ToDisplayString() != "System.Threading.CancellationToken"))
 				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.LambdaParameterCannotBeResolved(lambdaResult.Value.GetLocation()));
 
-			if (expression.DescendantNodesAndSelf().FirstOrDefault(static node => node is PropertyPatternClauseSyntax { Subpatterns.Count: > 0 }) is { } pattern)
+			if (AsyncBindingExpression.FindUntrackedPropertyPattern(expression) is { } pattern)
 				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterUsesUnsupportedPropertyPattern(pattern.GetLocation()));
 
 			var result = isAsyncLambda ? AsyncBindingType.Get(lambdaSymbol.ReturnType).ResultType : lambdaSymbol.ReturnType;

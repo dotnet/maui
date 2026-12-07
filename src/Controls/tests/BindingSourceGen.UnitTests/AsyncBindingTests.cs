@@ -52,6 +52,7 @@ public class AsyncBindingTests
 
 	[Theory]
 	[InlineData("static user => user.Name", "ready")]
+	[InlineData("static user => user is { Name: \"ready\" } ? \"matched\" : \"empty\"", "matched")]
 	[InlineData("static delegate (User user) { return user.Name; }", "ready")]
 	[InlineData("static _ => { static string Format() => \"local\"; return Format(); }", "local")]
 	[InlineData("static _ => { static T Format<T>(T value) => value; return Format<string>(\"generic\"); }", "generic")]
