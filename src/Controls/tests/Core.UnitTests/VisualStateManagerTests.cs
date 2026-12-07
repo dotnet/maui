@@ -1538,6 +1538,81 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(state, trigger.VisualState);
 		}
 
+		[Theory]
+		[InlineData(TriggerCallbackPath.GroupAdded)]
+		[InlineData(TriggerCallbackPath.StateAdded)]
+		[InlineData(TriggerCallbackPath.GroupRemoved)]
+		[InlineData(TriggerCallbackPath.StateRemoved)]
+		public void TriggerCallbackModifyingItsStateTriggersThrows(TriggerCallbackPath path)
+		{
+			var trigger = new MutatingStateTrigger();
+			var state = new VisualState { Name = "Active", StateTriggers = { trigger } };
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+			var groups = new VisualStateGroupList();
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, groups);
+			_ = new Window { Page = new ContentPage { Content = label } };
+
+			group.States.Add(state);
+			if (path != TriggerCallbackPath.GroupAdded)
+				groups.Add(group);
+			if (path == TriggerCallbackPath.StateAdded)
+				group.States.Remove(state);
+
+			if (path is TriggerCallbackPath.GroupAdded or TriggerCallbackPath.StateAdded)
+				trigger.MutateOnAttached = true;
+			else
+				trigger.MutateOnDetached = true;
+
+			// The trigger collection is being iterated while the callback modifies it.
+			Assert.Throws<InvalidOperationException>(() =>
+			{
+				switch (path)
+				{
+					case TriggerCallbackPath.GroupAdded:
+						groups.Add(group);
+						break;
+					case TriggerCallbackPath.StateAdded:
+						group.States.Add(state);
+						break;
+					case TriggerCallbackPath.GroupRemoved:
+						groups.Remove(group);
+						break;
+					case TriggerCallbackPath.StateRemoved:
+						group.States.Remove(state);
+						break;
+				}
+			});
+			Assert.Equal(2, state.StateTriggers.Count);
+		}
+
+		public enum TriggerCallbackPath
+		{
+			GroupAdded,
+			StateAdded,
+			GroupRemoved,
+			StateRemoved,
+		}
+
+		sealed class MutatingStateTrigger : StateTriggerBase
+		{
+			public bool MutateOnAttached { get; set; }
+			public bool MutateOnDetached { get; set; }
+
+			protected override void OnAttached() => Mutate(MutateOnAttached);
+
+			protected override void OnDetached() => Mutate(MutateOnDetached);
+
+			void Mutate(bool enabled)
+			{
+				if (enabled && VisualState is { } state)
+				{
+					MutateOnAttached = MutateOnDetached = false;
+					state.StateTriggers.Add(new StateTrigger());
+				}
+			}
+		}
+
 		static VisualStateGroupList CreateStateGroupsWithSelectedAndPointerOver()
 		{
 			return new VisualStateGroupList
@@ -1671,6 +1746,146 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(group, Assert.Single(groups));
 			Assert.True(label.HasVisualStateGroups());
 			Assert.True(VisualStateManager.GoToState(label, NormalStateName));
+		}
+
+		[Fact]
+		public void ClonedStatesKeepSettersAndTriggersIndependentOfTheSource()
+		{
+			const string selectedStateName = "Selected";
+			var setter = new Setter { Property = Label.TextProperty, Value = "selected" };
+			var trigger = new TestStateTrigger();
+			var source = new VisualStateGroupList();
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+			group.States.Add(new VisualState { Name = NormalStateName });
+			var selected = new VisualState { Name = selectedStateName };
+			selected.Setters.Add(setter);
+			selected.StateTriggers.Add(trigger);
+			group.States.Add(selected);
+			source.Add(group);
+
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, (VisualStateGroupList)source.Clone());
+			var clonedGroup = VisualStateManager.GetVisualStateGroups(label)[0];
+			var clonedNormal = clonedGroup.States[0];
+			var clonedSelected = clonedGroup.States[1];
+
+			Assert.Empty(clonedNormal.Setters);
+			Assert.Empty(clonedNormal.StateTriggers);
+			Assert.Same(setter, Assert.Single(clonedSelected.Setters));
+			Assert.Same(trigger, Assert.Single(clonedSelected.StateTriggers));
+			Assert.Same(clonedSelected, trigger.VisualState);
+			Assert.Equal(group.States[0], clonedNormal);
+			Assert.Equal(selected, clonedSelected);
+
+			// Setters added to a clone's initially empty state apply to that element only.
+			clonedNormal.Setters.Add(new Setter { Property = Label.TextProperty, Value = "normal" });
+			Assert.Empty(group.States[0].Setters);
+			Assert.NotEqual(group.States[0], clonedNormal);
+
+			Assert.True(VisualStateManager.GoToState(label, selectedStateName));
+			Assert.Equal("selected", label.Text);
+			Assert.True(VisualStateManager.GoToState(label, NormalStateName));
+			Assert.Equal("normal", label.Text);
+		}
+
+		[Fact]
+		public void TriggersAddedToAnEmptyStateAreAttachedAndActivateIt()
+		{
+			var page = new ContentPage();
+			_ = new TestWindow(page);
+			var label = new Label();
+			page.Content = label;
+			VisualStateManager.SetVisualStateGroups(label, CreateTestStateGroups());
+			var group = VisualStateManager.GetVisualStateGroups(label)[0];
+			var pressed = group.States.Single(state => state.Name == PressedStateName);
+
+			var trigger = new StateTrigger();
+			pressed.StateTriggers.Add(trigger);
+			Assert.Same(pressed, trigger.VisualState);
+
+			trigger.IsActive = true;
+
+			Assert.Equal(PressedStateName, group.CurrentState.Name);
+		}
+
+		[Fact]
+		public void CloningEmptyStatesDoesNotAllocateTheirCollections()
+		{
+			const int stateCount = 64;
+			var groups = new VisualStateGroupList();
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+			for (var i = 0; i < stateCount; i++)
+				group.States.Add(new VisualState { Name = "State" + i });
+			groups.Add(group);
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				GC.KeepAlive(groups.Clone());
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			// A cloned state is the VisualState object plus its slot in the group's list; empty setter
+			// and trigger collections (and the trigger list's delegates) must not be created.
+			var perState = allocated / stateCount;
+			Assert.True(perState <= 20 * IntPtr.Size, $"Cloning allocated {perState} bytes per state ({allocated} total).");
+		}
+
+		[Fact]
+		public void GoToStateDoesNotAllocate()
+		{
+			var label = new Label();
+			var groups = CreateTestStateGroups();
+			// Setters on both states exercise the apply/unapply loops on each transition.
+			groups[0].States.Single(state => state.Name == NormalStateName).Setters.Add(new Setter { Property = Label.TextProperty, Value = "normal" });
+			groups[0].States.Single(state => state.Name == InvalidStateName).Setters.Add(new Setter { Property = Label.TextProperty, Value = "invalid" });
+			VisualStateManager.SetVisualStateGroups(label, groups);
+			const int transitions = 200;
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < transitions / 2; i++)
+				{
+					VisualStateManager.GoToState(label, InvalidStateName);
+					VisualStateManager.GoToState(label, NormalStateName);
+				}
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			Assert.Equal(0, allocated);
+			Assert.Equal("normal", label.Text);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void GoToStateThrowsWhenPropertyChangedRemovesASetter(bool unapply)
+		{
+			var groups = CreateTestStateGroups();
+			var state = groups[0].States.Single(state => state.Name == InvalidStateName);
+			state.Setters.Add(new Setter { Property = Label.TextProperty, Value = "invalid" });
+			state.Setters.Add(new Setter { Property = Label.TextColorProperty, Value = Colors.Red });
+			var label = new Label();
+			VisualStateManager.SetVisualStateGroups(label, groups);
+			if (unapply)
+				Assert.True(VisualStateManager.GoToState(label, InvalidStateName));
+
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.Text))
+					state.Setters.RemoveAt(0);
+			};
+
+			Assert.Throws<InvalidOperationException>(() =>
+				VisualStateManager.GoToState(label, unapply ? NormalStateName : InvalidStateName));
+			Assert.Same(Label.TextColorProperty, Assert.Single(state.Setters).Property);
 		}
 	}
 }
