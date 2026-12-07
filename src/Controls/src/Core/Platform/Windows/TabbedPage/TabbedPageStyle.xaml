@@ -1,24 +1,20 @@
 <ResourceDictionary
 	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:maui="using:Microsoft.Maui.Platform">
-    <DataTemplate x:Key="TabBarNavigationViewMenuItem" x:DataType="maui:NavigationViewItemViewModel">
+    xmlns:platform="using:Microsoft.Maui.Controls.Platform">
+    <DataTemplate x:Key="TabBarNavigationViewMenuItem">
         <NavigationViewItem 
             x:Name="navViewItem"
-            AutomationProperties.AutomationId="{Binding AutomationId}"
-            AutomationProperties.AccessibilityView="{Binding AccessibilityView}"
-            Content="{Binding Content}"
-            Background="{Binding Background}" 
-            IsEnabled="{Binding IsEnabled}"
-            IsSelected="{Binding IsSelected, Mode=TwoWay}"
-            MenuItemsSource="{Binding MenuItemsSource}"
-            Icon="{Binding Icon}">
+            platform:NavigationViewItemBinding.ViewModel="{Binding}">
             <NavigationViewItem.InfoBadge>
-                <InfoBadge
-                    Value="{Binding BadgeValue}"
-                    Background="{Binding BadgeBackground, TargetNullValue={ThemeResource InfoBadgeBackground}}"
-                    Foreground="{Binding BadgeForeground, TargetNullValue={ThemeResource InfoBadgeForeground}}"
-                    Visibility="{Binding BadgeVisibility}" />
+                <InfoBadge>
+                    <InfoBadge.Style>
+                        <Style TargetType="InfoBadge">
+                            <Setter Property="Background" Value="{ThemeResource InfoBadgeBackground}" />
+                            <Setter Property="Foreground" Value="{ThemeResource InfoBadgeForeground}" />
+                        </Style>
+                    </InfoBadge.Style>
+                </InfoBadge>
             </NavigationViewItem.InfoBadge>
         </NavigationViewItem>
     </DataTemplate>
