@@ -67,8 +67,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal("Open. Open menu. Shows available pages", AndroidX.Core.View.MenuItemCompat.GetContentDescription(nativeItem)?.ToString());
 		});
 
-		[Fact]
-		public Task NativeMenuItemPreservesAppContentDescription() => InvokeOnMainThreadAsync(() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeMenuItemPreservesAppContentDescription(bool updateBeforeClear) => InvokeOnMainThreadAsync(() =>
 		{
 			var item = new ToolbarItem { Text = "Open", Order = ToolbarItemOrder.Secondary };
 			using var toolbar = new AToolbar(MauiContext.Context);
@@ -89,6 +91,12 @@ namespace Microsoft.Maui.DeviceTests
 			SemanticProperties.SetDescription(item, "Open settings");
 			nativeItem.SetTitleOrContentDescription(item);
 			AndroidX.Core.View.MenuItemCompat.SetContentDescription(nativeItem, "Custom override");
+			if (updateBeforeClear)
+			{
+				SemanticProperties.SetDescription(item, "Open profile");
+				nativeItem.SetTitleOrContentDescription(item);
+				AssertDescription("Open. Open profile");
+			}
 			item.ClearValue(SemanticProperties.DescriptionProperty);
 			nativeItem.SetTitleOrContentDescription(item);
 			AssertDescription("Custom override");
