@@ -60,24 +60,36 @@ public class AsyncBindingTests
 	{
 		var source = $$"""
 			using System;
+			using System.ComponentModel;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			public sealed class User { public string Name => "ready"; }
-			public sealed class VM
+			public sealed class VM : INotifyPropertyChanged
 			{
+				public string Prefix { get; private set; } = "";
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void ChangePrefix()
+				{
+					Prefix = "updated ";
+					PropertyChanged?.Invoke(this, new(nameof(Prefix)));
+				}
 				public Task<string> Read(Func<User, string> selector) => Task.FromResult(selector(new User()));
 			}
 			public static class Scenario
 			{
 				public static string Run()
 				{
-					var label = new Label { BindingContext = new VM() };
-					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read({{selector}}));
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read({{selector}}) + vm.Prefix);
+					if (label.Text != "{{expected}}")
+						throw new InvalidOperationException("Unexpected initial value.");
+					vm.ChangePrefix();
 					return label.Text;
 				}
 			}
 			""";
-		Assert.Equal(expected, RunScenario(source));
+		Assert.Equal(expected + "updated ", RunScenario(source));
 	}
 
 	[Fact]

@@ -329,18 +329,23 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public string Name => User.Name;
 			public Task<string> ReadWithSelector(Func<User, string> selector) => Task.FromResult(selector(User));
 			""", StringComparison.Ordinal);
-		var expression = $"{{{(bindingPath ? "Binding Path=" : "= ")}await ReadWithSelector({selector})}}";
-		var (page, _, _) = Compile(expression, modelCode: code);
+		var expression = $"{{{(bindingPath ? "Binding Path=" : "= ")}await ReadWithSelector({selector}) + Prefix}}";
+		var (page, _, model) = Compile(expression, modelCode: code);
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+		model.GetType().GetProperty("Prefix")!.SetValue(model, " updated");
+		Assert.Equal("ready updated", Assert.IsType<Entry>(page.Content).Text);
 
 		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAsyncGetterPreservesNestedStaticCallback), "Test.TestPage", code);
 		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
 		harness.RunLive(generation, live =>
 		{
 			var updated = live.GetInstance<ContentPage>();
-			updated.BindingContext = Activator.CreateInstance(updated.GetType().Assembly.GetType("Test.VM")!);
+			var updatedModel = Activator.CreateInstance(updated.GetType().Assembly.GetType("Test.VM")!)!;
+			updated.BindingContext = updatedModel;
 			live.ApplyUpdate<ContentPage>(1);
 			Assert.Equal("ready", Assert.IsType<Entry>(updated.Content).Text);
+			updatedModel.GetType().GetProperty("Prefix")!.SetValue(updatedModel, " updated");
+			Assert.Equal("ready updated", Assert.IsType<Entry>(updated.Content).Text);
 		});
 	}
 
