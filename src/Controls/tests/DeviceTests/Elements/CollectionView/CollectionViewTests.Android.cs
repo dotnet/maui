@@ -46,6 +46,7 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.OnBindViewHolder(holder, 1 - selectedPosition);
 				Assert.False(holder.IsSelected);
 				adapter.OnViewRecycled(holder);
+				Assert.Equal(2, adapter.ItemReads);
 			});
 		}
 
@@ -67,6 +68,8 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class StableIdSelectionAdapter(CollectionView view, bool overrideAdapterPosition)
 			: SelectableItemsViewAdapter<CollectionView, IItemsViewSource>(view)
 		{
+			public int ItemReads => ((StableIdItemsSource)ItemsSource).ItemReads;
+
 			protected override IItemsViewSource CreateItemsSource() => new StableIdItemsSource((SelectionRow[])ItemsView.ItemsSource);
 
 			public override int GetPositionForItem(object item) =>
@@ -75,6 +78,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class StableIdItemsSource(SelectionRow[] rows) : IItemsViewSource
 		{
+			public int ItemReads { get; private set; }
 			public int Count => rows.Length;
 			public bool HasHeader { get; set; }
 			public bool HasFooter { get; set; }
@@ -82,7 +86,11 @@ namespace Microsoft.Maui.DeviceTests
 			public bool IsFooter(int position) => false;
 			public void Dispose() { }
 
-			public object GetItem(int position) => rows[position];
+			public object GetItem(int position)
+			{
+				ItemReads++;
+				return rows[position];
+			}
 
 			public int GetPosition(object item)
 			{
