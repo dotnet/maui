@@ -875,6 +875,7 @@ engine:
     # .NET named mutexes need an existing runtime directory inside the container.
     XDG_RUNTIME_DIR: /tmp/gh-aw/autopilot/dotnet-runtime
     DOTNET_CLI_HOME: /tmp/gh-aw/autopilot/dotnet-home
+    NUGET_PACKAGES: /tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
     # CI=true unblocks TypeScript compilation (Directory.Build.props), so building Core would
     # rewrite the tracked HybridWebView.js and dirty the publication checkout.
     TypeScriptCompileBlocked: "true"
@@ -1106,6 +1107,12 @@ steps:
       DIR="${RUNNER_TOOL_CACHE}/maui-dotnet/x64/bin"
       if [ ! -x "${DIR}/dotnet" ]; then echo "No repository SDK was installed."; exit 0; fi
       PROVISION=/tmp/gh-aw/autopilot/provision
+      # One NuGet package root for this restore and the agent's builds. Without it this step restores into ~/.nuget,
+      # the agent into $DOTNET_CLI_HOME/.nuget, and MSBuild can read either, so netstandard references (CS0518) and
+      # AndroidX resources (APT2260) go missing. Restoring here also fills the agent's cache.
+      export NUGET_PACKAGES=/tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
+      mkdir -p "${NUGET_PACKAGES}"
+      echo "NUGET_PACKAGES=${NUGET_PACKAGES}" >> "${GITHUB_ENV}"
       export GRADLE_USER_HOME=/tmp/gh-aw/autopilot/gradle-home
       export XamarinBuildDownloadDir=/tmp/gh-aw/autopilot/xbd-cache/
       mkdir -p "${GRADLE_USER_HOME}" "${XamarinBuildDownloadDir}"
@@ -1470,7 +1477,8 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    not a completed review. Do not bypass the two-candidate comparison or invent a passing test result.
 4. **Validate** the chosen changes. The SDK pinned in `global.json` is installed with the Android workload,
    JDK 21 in `JAVA_HOME`, and Gradle, Maven and Google Play Services download caches filled from the base branch
-   (`dotnet workload list` shows `android` when that setup succeeded). Unit tests in
+   (`dotnet workload list` shows `android` when that setup succeeded). `NUGET_PACKAGES` points restore and build at
+   one package cache that setup already filled from the base branch; don't override it. Unit tests in
    `src/Controls/tests/Core.UnitTests`, `src/Controls/tests/Xaml.UnitTests`, `src/Controls/tests/SourceGen.UnitTests`
    and `src/Core/tests/UnitTests` build on Linux, for example
    `dotnet test src/Controls/tests/Core.UnitTests/Controls.Core.UnitTests.csproj --filter "FullyQualifiedName~<Test>"`.
