@@ -565,7 +565,7 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Func<bool> dismissalStillApplies = null, Func<bool> dismissalDestinationStillApplies = null)
+		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping, Func<bool> dismissalStillApplies = null, Func<bool> dismissalDestinationStillApplies = null, bool isBottomSheetDismissal = false)
 		{
 			if (dismissalStillApplies?.Invoke() == false)
 				return false;
@@ -582,7 +582,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			bool isPopping = isRelativePopping || dismissalStillApplies is not null;
+			bool isPopping = isRelativePopping || isBottomSheetDismissal;
 			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isPopping, dismissalStillApplies, dismissalDestinationStillApplies))
 				return false;
 

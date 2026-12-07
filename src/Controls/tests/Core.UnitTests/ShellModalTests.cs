@@ -690,6 +690,78 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task OrdinaryPlatformDismissalReplaysEmptyShellContentQuery()
+		{
+			const string rootRoute = "//NewRoute/Section/Content";
+			var page = new ResettingQueryPage();
+			var shell = new TestShell(CreateShellItem(page, shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			await shell.GoToAsync(rootRoute, new ShellNavigationQueryParameters { ["id"] = "42" });
+			Assert.Equal("42", page.Title);
+			Assert.Equal(1, page.QueryApplications);
+			Assert.Empty(Assert.IsType<ShellRouteParameters>(page.GetValue(ShellContent.QueryAttributesProperty)));
+
+			var modal = new ContentPage();
+			await window.Navigation.PushModalAsync(modal);
+			Assert.Equal("42", page.Title);
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(modal, isBottomSheet: false);
+
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Same(page, shell.CurrentPage);
+			Assert.Equal("Default", page.Title);
+			Assert.Equal("42", page.Id);
+			Assert.Equal(2, page.QueryApplications);
+			shell.AssertCurrentStateEquals(rootRoute);
+		}
+
+		[Fact]
+		public async Task OrdinaryPlatformDismissalDoesNotReplaySurvivingModalDetailQuery()
+		{
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+			Routing.RegisterRoute(nameof(ResettingQueryPage), typeof(ResettingQueryPage));
+
+			await shell.GoToAsync($"ModalNavigationTestPage/{nameof(ResettingQueryPage)}?id=42");
+			var survivingModal = Assert.IsType<ModalNavigationTestPage>(Assert.Single(window.Navigation.ModalStack));
+			var detail = Assert.IsType<ResettingQueryPage>(survivingModal.CurrentPage);
+			Assert.Equal("42", detail.Title);
+
+			var ordinaryModal = new ContentPage();
+			await window.Navigation.PushModalAsync(ordinaryModal);
+			Assert.Same(ordinaryModal, window.Navigation.ModalStack.Last());
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(ordinaryModal, isBottomSheet: false);
+
+			Assert.Same(survivingModal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(detail, survivingModal.CurrentPage);
+			Assert.Equal("Default", detail.Title);
+			shell.AssertCurrentStateEquals($"//NewRoute/Section/Content/ModalNavigationTestPage/{nameof(ResettingQueryPage)}");
+		}
+
+		public sealed class ResettingQueryPage : ContentPage, IQueryAttributable
+		{
+			public string Id { get; private set; }
+			public int QueryApplications { get; private set; }
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query)
+			{
+				QueryApplications++;
+				if (query.TryGetValue("id", out var id))
+				{
+					Id = (string)id;
+					Title = Id;
+				}
+				else
+				{
+					Title = "Default";
+				}
+			}
+		}
+
+		[Fact]
 		public async Task BottomSheetRouteIsNotPushedIntoModalNavigationPage()
 		{
 			Shell shell = new TestShell();
@@ -1119,7 +1191,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.Navigating += (_, _) => events.Add("Navigating");
 			window.ModalPopping += (_, _) => events.Add("ModalPopping");
 
-			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(modal, approveBeforeNavigation: false);
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(modal, isBottomSheet: false);
 
 			Assert.Equal(new[] { "Navigating", "ModalPopping" }, events);
 			Assert.Empty(window.Navigation.ModalStack);

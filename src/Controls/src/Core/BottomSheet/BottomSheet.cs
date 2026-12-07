@@ -18,6 +18,11 @@ namespace Microsoft.Maui.Controls
 	/// The page keeps the lifecycle of a modal page.
 	/// </para>
 	/// <para>
+	/// When a user dismisses a native bottom sheet in Shell, the destination receives query attributes as on back
+	/// navigation: if there are no remaining query attributes, Shell does not send an empty query to the destination.
+	/// This does not change query delivery for ordinary modal pages.
+	/// </para>
+	/// <para>
 	/// Set the properties on the page that is pushed, for example on the <see cref="NavigationPage"/> when a navigation stack
 	/// is shown in the sheet.
 	/// </para>
