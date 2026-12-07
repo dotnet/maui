@@ -67,5 +67,11 @@ public static class TransformationExtensions
 				};
 			}
 		}
+
+		// A render transform alone does not arrange the parent again.
+		if (!view.IsConnectingHandler() && VisualTreeHelper.GetParent(frameworkElement) is LayoutPanel layout)
+		{
+			layout.UpdateConstrainedStackClip();
+		}
 	}
 }
