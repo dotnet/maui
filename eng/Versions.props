@@ -83,6 +83,9 @@
     <MicrosoftWindowsSDKBuildToolsWinAppPackageVersion>0.7.1</MicrosoftWindowsSDKBuildToolsWinAppPackageVersion>
     <MicrosoftWindowsAppSDKPackageVersion>2.5.1</MicrosoftWindowsAppSDKPackageVersion>
     <MicrosoftWindowsSDKBuildToolsPackageVersion>10.0.28000.2705</MicrosoftWindowsSDKBuildToolsPackageVersion>
+    <!-- 1.7.261119100+ passes SetTargetFramework/GlobalPropertiesToRemove when collecting referenced PRI files,
+         so RID-specific builds/publishes of apps referencing RID-agnostic WinUI libraries find the library PRI. -->
+    <MicrosoftWindowsSDKBuildToolsMSIXPackageVersion>1.7.261119100</MicrosoftWindowsSDKBuildToolsMSIXPackageVersion>
     <MicrosoftGraphicsWin2DPackageVersion>1.4.0</MicrosoftGraphicsWin2DPackageVersion>
     <MicrosoftWindowsWebView2PackageVersion>1.0.4258.31</MicrosoftWindowsWebView2PackageVersion>
     <!-- Everything else -->

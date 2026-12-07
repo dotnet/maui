@@ -12,6 +12,15 @@
     <Using Remove="@(Using->HasMetadata('Platform'))" />
   </ItemGroup>
 
+  <!-- IDE capabilities for projects that use the NuGet packages without the maui workload SDK -->
+  <ItemGroup Condition=" '$(UsingMicrosoftMauiSdk)' != 'true' ">
+    <ProjectCapability Include="Maui;MauiCore;MauiEssentials" />
+  </ItemGroup>
+  <ItemGroup Condition=" '$(UsingMicrosoftMauiSdk)' != 'true' and '$(SingleProject)' == 'true' ">
+    <ProjectCapability Include="Msix;MauiSingleProject;LaunchProfiles;LaunchProfilesGroupByPlatformFilters" />
+    <ProjectCapability Include="SingleTargetBuildForStartupProjects" Condition=" '$(EnableSingleTargetBuildForStartupProjects)' != 'false' " />
+  </ItemGroup>
+
   <Import Project="Microsoft.Maui.Controls.targets" />
   <Import Project="Microsoft.Maui.Controls.DefaultItems.targets" />
 
