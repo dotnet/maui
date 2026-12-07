@@ -1887,6 +1887,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding()
+		{
+			var source = new PickerSelectionContext(null, "A");
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.SetBinding(Picker.SelectedItemProperty,
+				new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: source));
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			picker.BindingContext = new { Index = 0, Caption = "First" };
+
+			var observed = new List<(string Notification, int Index, object Item, string SourceItem)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem, source.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					observed.Add(("Title", picker.SelectedIndex, picker.SelectedItem, source.SelectedItem));
+			};
+			picker.BindingContext = new { Index = 1, Caption = "Second" };
+
+			Assert.Equal(new[] { ("Index", 1, (object)"B", "B"), ("Title", 1, (object)"B", "B") }, observed);
+		}
+
+		[Fact]
 		public void LaterInputOnlyItemWinsOverDeferredInitialIndex()
 		{
 			var picker = new Picker();

@@ -409,7 +409,8 @@ namespace Microsoft.Maui.Controls
 			bool explicitItemsSource = HasExplicitItemsSourceBinding;
 			bool applyImmediately = itemCount > 0 &&
 				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
-				 CanApplyInputOnlySelectionInOrder || CanUseRebuiltItemsForSelectionInOrder) &&
+				 CanApplyInputOnlySelectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
+				 (indexMode is BindingMode.OneWay or BindingMode.OneTime && CanApplyIndexWithFixedExplicitItemSource)) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			_indexRequest = (index, attributes, privateAttributes, specificity,
@@ -500,6 +501,10 @@ namespace Microsoft.Maui.Controls
 			GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue());
+
+		bool CanApplyIndexWithFixedExplicitItemSource =>
+			!_itemsChangedWhileApplyingBindingContext && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			HasExplicitSource(GetContext(SelectedItemProperty)?.Bindings.GetValue());
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
 			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
