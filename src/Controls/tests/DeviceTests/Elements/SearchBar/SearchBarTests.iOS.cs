@@ -45,6 +45,52 @@ namespace Microsoft.Maui.DeviceTests
 				searchBar.BatchCommit();
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeTextCallbackStopsWhenPendingMappingReplacesSearchBar(bool useEditingChanged) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var replacement = new BatchingSearchBar { Text = "replacement" };
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBar.Opacity), (handler, view) =>
+				{
+					if (view.Opacity == 0.5)
+						handler.SetVirtualView(replacement);
+				});
+				var searchBar = new BatchingSearchBar { Text = "original" };
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+				var nativeSearchBar = handler.PlatformView;
+				var editor = Assert.IsAssignableFrom<UITextField>(handler.QueryEditor);
+
+				searchBar.BatchBegin();
+				try
+				{
+					searchBar.Opacity = 0.5;
+					Assert.Same(handler, searchBar.Handler);
+					if (useEditingChanged)
+					{
+						editor.Text = "native";
+						editor.SendActionForControlEvents(UIControlEvent.EditingChanged);
+					}
+					else
+					{
+						nativeSearchBar.Text = "native";
+					}
+
+					Assert.Null(searchBar.Handler);
+					Assert.Same(handler, replacement.Handler);
+					Assert.Same(nativeSearchBar, handler.PlatformView);
+					Assert.Equal("original", searchBar.Text);
+					Assert.Equal("replacement", replacement.Text);
+				}
+				finally
+				{
+					searchBar.BatchCommit();
+				}
+			});
+
 		[Fact]
 		public Task MaxLengthOnlyBatchTruncatesSearchBarText() =>
 			InvokeOnMainThreadAsync(() =>
