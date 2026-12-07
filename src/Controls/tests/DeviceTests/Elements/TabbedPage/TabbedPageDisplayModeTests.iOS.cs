@@ -4,6 +4,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using UIKit;
 using Xunit;
 
@@ -11,6 +12,42 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TabbedPageTests
 	{
+		[Fact]
+		public async Task PreconfiguredSidebarRetainsCompatibilityMapperOverride()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<SidebarOverrideTabbedPage, TabbedRenderer>()));
+			var page = new SidebarOverrideTabbedPage
+			{
+				TabBarDisplayMode = TabBarDisplayMode.Sidebar,
+				Children = { new ContentPage(), new ContentPage() },
+			};
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
+			{
+				var renderer = Assert.IsType<TabbedRenderer>(page.Handler);
+				Assert.True(renderer.Sidebar.Hidden);
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class SidebarOverrideTabbedPage : TabbedPage, IPropertyMapperView
+		{
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<TabbedPage, TabbedRenderer>(TabbedRenderer.Mapper);
+				mapper.AppendToMapping(nameof(TabBarDisplayMode), (renderer, _) =>
+				{
+					if (OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18))
+						renderer.Sidebar.Hidden = true;
+				});
+				return mapper;
+			}
+		}
+
 		[Fact]
 		public Task CompatibilityRendererCanBeDisposedDuringDisplayModeChange() =>
 			InvokeOnMainThreadAsync(() =>

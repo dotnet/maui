@@ -150,6 +150,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			UpdatePageSpecifics();
 			UpdateFlowDirection();
 			UpdateTabBarDisplayMode();
+			// The initial mapping ran before native setup; let app customizations run last.
+			if (!_disposed)
+				_viewHandlerWrapper.UpdateProperty(nameof(TabbedPage.TabBarDisplayMode));
 		}
 
 		public UIViewController ViewController
