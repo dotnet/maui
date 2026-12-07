@@ -1,6 +1,10 @@
 <Project>
 
+  <!--
+    The workload no longer changes how .NET MAUI apps build: the NuGet packages own all build behavior.
+    The Android pre-restore AndroidManifest shim (dotnet/maui#22559) only exists in the previous (net11)
+    SDK pack, which the workload manifest imports for net11 TFMs.
+  -->
   <Import Project="BundledVersions.targets" />
-  <Import Project="Microsoft.Maui.Sdk.targets" Condition=" '$(UseMaui)' == 'true' or '$(UseMauiCore)' == 'true' " />
 
 </Project>

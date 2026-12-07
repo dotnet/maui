@@ -20,6 +20,11 @@
 
   <Import Project="$(MSBuildThisFileDirectory)Microsoft.Maui.Core.BundledVersions.targets" />
 
+  <!-- Default MAUI projects for the supported TFM to Runtime Async while allowing an explicit project or command-line opt-out. -->
+  <PropertyGroup Condition=" '$(TargetFrameworkIdentifier)' == '.NETCoreApp' and '$(MauiCoreTargetFrameworkVersion)' != '' ">
+    <Features Condition="$([MSBuild]::VersionEquals($(TargetFrameworkVersion), $(MauiCoreTargetFrameworkVersion))) and !$([System.String]::Copy('$(Features)').Contains('runtime-async='))">runtime-async=on;$(Features)</Features>
+  </PropertyGroup>
+
   <PropertyGroup>
     <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == ''">$(EnableDiagnostics)</EnableMauiDiagnostics>
     <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == '' and '$(Optimize)' != 'true'">true</EnableMauiDiagnostics>

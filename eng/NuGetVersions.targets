@@ -192,10 +192,6 @@
         Version="$(MicrosoftWindowsSDKBuildToolsPackageVersion)"
     />
     <PackageReference
-        Update="Microsoft.Windows.SDK.BuildTools.MSIX"
-        Version="$(MicrosoftWindowsSDKBuildToolsMSIXPackageVersion)"
-    />
-    <PackageReference
         Update="Microsoft.Windows.SDK.BuildTools.WinApp"
         Version="$(MicrosoftWindowsSDKBuildToolsWinAppPackageVersion)"
     />

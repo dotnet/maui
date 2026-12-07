@@ -22,4 +22,53 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    WORKAROUND: RID-specific packaged builds of an app that references a RID-agnostic WinUI library fail with
+    "PRI252: The file ...\win-x64\Library.pri does not exist". Microsoft.Windows.SDK.BuildTools.MSIX before
+    1.7.261119100 collects the referenced PRI files without running _GetProjectReferenceTargetFrameworkProperties,
+    so the RuntimeIdentifier is not removed and the library is evaluated with the app RID. PrepareProjectReferences
+    computes SetTargetFramework and GlobalPropertiesToRemove first, as 1.7.261119100 does.
+    Issue: https://github.com/microsoft/WindowsAppSDK/issues/7024
+    Repro: https://github.com/mattleibow/winui-msix-rid-pri252-repro
+    Remove once Microsoft.WindowsAppSDK depends on Microsoft.Windows.SDK.BuildTools.MSIX 1.7.261119100 or later.
+  -->
+  <PropertyGroup>
+    <GetPackagingOutputsDependsOn>$(GetPackagingOutputsDependsOn);PrepareProjectReferences</GetPackagingOutputsDependsOn>
+  </PropertyGroup>
+
+  <!--
+    WORKAROUND: packaged AnyCPU apps without a RuntimeIdentifier fail with "Packaged .NET applications
+    with an app host exe cannot be ProcessorArchitecture neutral", even though the .NET SDK builds the
+    apphost for $(DefaultAppHostRuntimeIdentifier). This makes a plain `dotnet build` / `dotnet run`
+    of a packaged app fail. This replaces the MSIX tooling target (it is imported after it) and uses
+    the apphost architecture when there is no RID, as console and web apps do.
+    Issue: https://github.com/microsoft/WindowsAppSDK/issues/4932
+    Repro: https://github.com/mattleibow/winui-anycpu-msix-repro
+    Remove once the MSIX tooling falls back to the apphost RID.
+  -->
+  <Target Name="_GetProjectArchitecture" Returns="@(ProjectArchitecture)">
+    <PropertyGroup>
+      <_ProjectArchitectureOutput>Invalid</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'x86'">x86</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'Win32'">x86</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'x64'">x64</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'arm'">arm</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'arm64'">arm64</_ProjectArchitectureOutput>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Platform)' == 'AnyCPU' or '$(Platform)' == 'Any CPU'">
+      <_MauiProjectArchitectureRid>$(RuntimeIdentifier)</_MauiProjectArchitectureRid>
+      <_MauiProjectArchitectureRid Condition="'$(_MauiProjectArchitectureRid)' == '' and '$(UseAppHost)' == 'true' and '$(WindowsPackageType)' == 'MSIX'">$(DefaultAppHostRuntimeIdentifier)</_MauiProjectArchitectureRid>
+      <_ProjectArchitectureOutput>neutral</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win-x64' or '$(_MauiProjectArchitectureRid)' == 'win10-x64'">x64</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win-x86' or '$(_MauiProjectArchitectureRid)' == 'win10-x86'">x86</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win-arm64' or '$(_MauiProjectArchitectureRid)' == 'win10-arm64'">arm64</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win10-arm'">arm</_ProjectArchitectureOutput>
+    </PropertyGroup>
+    <Error Condition="'$(UseAppHost)' == 'true' and '$(_ProjectArchitectureOutput)' == 'neutral' and '$(AllowNeutralPackageWithAppHost)' != 'true' and '$(WindowsPackageType)' == 'MSIX'"
+      Text="Packaged .NET applications with an app host exe cannot be ProcessorArchitecture neutral. Please specify a RuntimeIdentifier or a Platform other than AnyCPU." />
+    <ItemGroup>
+      <ProjectArchitecture Include="$(_ProjectArchitectureOutput)" />
+    </ItemGroup>
+  </Target>
+
 </Project>
