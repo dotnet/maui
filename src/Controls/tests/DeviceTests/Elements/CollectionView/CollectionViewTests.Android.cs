@@ -553,7 +553,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task HorizontalEmptyViewTracksHeaderAndFooterInConcatAdapter(bool isolateViewTypes, bool hasEmptyView, int prefixItems, int suffixItems)
 		{
 			SetupBuilder();
-			const double spacing = 12;
+			var layout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { ItemSpacing = 12 };
 			var footer = new Grid { WidthRequest = 65, HeightRequest = 50 };
 			var collection = new CollectionView
 			{
@@ -561,7 +561,7 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Start,
 				VerticalOptions = LayoutOptions.Start,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { ItemSpacing = spacing },
+				ItemsLayout = layout,
 				EmptyView = hasEmptyView ? new Grid() : null
 			};
 
@@ -584,6 +584,8 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					await AssertLayout(65);
+					layout.ItemSpacing = 24;
+					await AssertLayout(65);
 					footer.WidthRequest = 80;
 					await AssertLayout(80);
 				}
@@ -594,7 +596,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task AssertLayout(double footerWidth) => AssertEventually(() =>
 				{
-					int gap = 2 * (int)recycler.Context.ToPixels(spacing / 2);
+					int gap = 2 * (int)recycler.Context.ToPixels(layout.ItemSpacing / 2);
 					var header = recycler.FindViewHolderForAdapterPosition(prefixItems)?.ItemView;
 					var empty = recycler.FindViewHolderForAdapterPosition(prefixItems + 1)?.ItemView;
 					var nativeFooter = recycler.FindViewHolderForAdapterPosition(prefixItems + 2)?.ItemView;
@@ -716,6 +718,12 @@ namespace Microsoft.Maui.DeviceTests
 							Math.Abs(header.ItemView.Width - (int)recyclerView.Context.ToPixels(80)) <= 2);
 						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
 					}
+
+					if (collectionView.ItemsLayout is GridItemsLayout grid)
+						grid.HorizontalItemSpacing = 24;
+					else
+						((LinearItemsLayout)collectionView.ItemsLayout).ItemSpacing = 24;
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
 				}
 				finally
 				{

@@ -492,15 +492,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			});
 		}
 
-		internal void InvalidateHorizontalEmptyView(RecyclerView parent)
+		internal static void InvalidateHorizontalEmptyViews(RecyclerView parent)
 		{
-			if (!IsVerticalItemsLayout())
-				InvalidateEmptyView(parent);
+			if (parent.GetAdapter() is EmptyViewAdapter adapter)
+			{
+				if (!adapter.IsVerticalItemsLayout())
+					adapter.InvalidateEmptyView(parent);
+				return;
+			}
+
+			for (int i = 0, count = parent.ChildCount; i < count; i++)
+			{
+				var child = parent.GetChildAt(i);
+				if (parent.GetChildViewHolder(child) is { BindingAdapter: EmptyViewAdapter nested } holder &&
+					nested.IsEmpty(holder.BindingAdapterPosition) && !nested.IsVerticalItemsLayout())
+				{
+					child.RequestLayout();
+				}
+			}
 		}
 
 		void InvalidateEmptyView(RecyclerView parent)
 		{
-			if (parent.GetAdapter() is not { } root)
+			if ((EmptyView is null && EmptyViewTemplate is null) || parent.GetAdapter() is not { } root)
 				return;
 
 			int emptyPosition = IsHeader(0) ? 1 : 0;

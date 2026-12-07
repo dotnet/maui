@@ -701,7 +701,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				GridItemsLayout.HorizontalItemSpacingProperty, GridItemsLayout.VerticalItemSpacingProperty))
 			{
 				UpdateItemSpacing();
-				_emptyViewAdapter?.InvalidateHorizontalEmptyView(this);
+				EmptyViewAdapter.InvalidateHorizontalEmptyViews(this);
 			}
 		}
 
