@@ -692,8 +692,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopingRebuildForQueuedPositionCallsUpdateAdapterOverride()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task LoopingRebuildForQueuedPositionCallsUpdateAdapterOverride(bool prepend, bool repeatedTarget)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -703,12 +706,12 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<Label, LabelHandler>();
 				});
 			});
-			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var items = new ObservableCollection<string> { "A", repeatedTarget ? "D" : "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
 				Loop = true,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				ItemsUpdatingScrollMode = prepend ? ItemsUpdatingScrollMode.KeepScrollOffset : ItemsUpdatingScrollMode.KeepItemsInView,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -719,17 +722,25 @@ namespace Microsoft.Maui.DeviceTests
 				await recycler.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
 				var originalAdapter = recycler.GetAdapter();
+				ScrollRecordingLayoutManager layout = null;
+				if (repeatedTarget)
+					recycler.SetLayoutManager(layout = new ScrollRecordingLayoutManager(recycler.Context));
 
 				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
 				carousel.Position = 3;
+				if (prepend)
+					items.Insert(0, "X");
 
-				await AssertEventually(() => recycler.GetAdapter() != originalAdapter &&
-					carousel.Position == 3 && Equals(carousel.CurrentItem, "D"));
+				await AssertEventually(() => recycler.GetAdapter() != originalAdapter && Equals(carousel.CurrentItem, "D") &&
+					(repeatedTarget
+						? layout.Targets.Exists(target => target % items.Count == 4)
+						: carousel.Position == (prepend ? 4 : 3) &&
+							(!prepend || GetPlatformPosition(handler) % items.Count == 4)));
 				Assert.Same(recycler.GetAdapter(), recycler.AdapterSeenByOverride);
 				recycler.Observer.Events.Clear();
 				items.Add("E");
-				await AssertEventually(() => recycler.Observer.Events.Contains("insert:4:1"));
+				await AssertEventually(() => recycler.Observer.Events.Contains($"insert:{(prepend ? 5 : 4)}:1"));
 			});
 		}
 
