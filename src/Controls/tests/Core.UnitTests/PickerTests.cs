@@ -1393,7 +1393,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(next.Changes);
 		}
 
-		static IViewHandler AttachPickerReloadHandler(Picker picker, bool mapItemsSource = false)
+		static IViewHandler AttachPickerReloadHandler(Picker picker, bool mapItemsSource = false, bool echoIndexOnReload = true)
 		{
 			IViewHandler handler = mapItemsSource ? Substitute.For<PickerHandler>() : Substitute.For<IViewHandler>();
 			if (mapItemsSource)
@@ -1403,11 +1403,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					PickerHandler.Mapper.UpdateProperty(handler, picker, nameof(Picker.ItemsSource)));
 			}
 			var pickerView = (IPicker)picker;
-			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
-			{
-				var currentIndex = pickerView.SelectedIndex;
-				pickerView.SelectedIndex = currentIndex;
-			});
+			if (echoIndexOnReload)
+				handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
+				{
+					var currentIndex = pickerView.SelectedIndex;
+					pickerView.SelectedIndex = currentIndex;
+				});
 			picker.Handler = handler;
 			handler.ClearReceivedCalls();
 			return handler;
@@ -1495,30 +1496,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
 		public void ItemsSourceMappingUpdatesNativeItemsBeforeAppCallback(bool bindItem, bool explicitIndexSource, bool shrink = false)
 		{
 			var oldItems = shrink ? new[] { "Z", "Y", "A" } : new[] { "A" };
 			var oldIndex = oldItems.Length - 1;
+			var indexSource = new PickerSelectionContext(null, selectedIndex: oldIndex);
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
 			if (explicitIndexSource)
 				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
-					BindingMode.TwoWay, source: new PickerSelectionContext(null, selectedIndex: oldIndex)));
+					BindingMode.TwoWay, source: indexSource));
 			else
 				picker.SetBinding(bindItem ? Picker.SelectedItemProperty : Picker.SelectedIndexProperty,
 					bindItem ? "Choice" : "Index", BindingMode.OneWay);
-			picker.BindingContext = new { Items = oldItems, Choice = "A", Index = oldIndex };
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.BindingContext = new { Items = oldItems, Choice = "A", Index = oldIndex, Caption = "First" };
 
-			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true, echoIndexOnReload: !explicitIndexSource);
 			string nativeSelection = "A";
 			var selectionsAtItemsSourceMapping = new List<string>();
 			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
 				nativeSelection = picker.SelectedIndex >= 0 && picker.SelectedIndex < picker.Items.Count ? picker.Items[picker.SelectedIndex] : null);
 			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => selectionsAtItemsSourceMapping.Add(nativeSelection));
+			var selectionAtTitle = (-1, (object)null, -1);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					selectionAtTitle = (picker.SelectedIndex, picker.SelectedItem, indexSource.SelectedIndex);
+			};
 
-			picker.BindingContext = new { Items = new[] { "B" }, Choice = "B", Index = 0 };
+			picker.BindingContext = new { Items = new[] { "B" }, Choice = "B", Index = 0, Caption = "Second" };
 
 			Assert.Equal("B", Assert.Single(selectionsAtItemsSourceMapping));
+			if (explicitIndexSource && shrink)
+				Assert.Equal((0, (object)"B", 0), selectionAtTitle);
 		}
 
 		[Fact]

@@ -1120,11 +1120,18 @@ namespace Microsoft.Maui.Controls
 		{
 			if (property == nameof(ItemsSource) && valueChanged)
 			{
-				if (IsApplyingBindingContext && _itemsChangedWhileApplyingBindingContext && !CanMapItemsSourceInBindingOrder)
+				if (IsApplyingBindingContext && _itemsChangedWhileApplyingBindingContext)
 				{
-					// Defer the whole dispatch, including app callbacks, until selection can be displayed.
-					_deferredItemsSourceHandler = Handler;
-					return;
+					if (!CanMapItemsSourceInBindingOrder)
+					{
+						// Defer the whole dispatch, including app callbacks, until selection can be displayed.
+						_deferredItemsSourceHandler = Handler;
+						return;
+					}
+
+					if (Handler is not null && SelectedIndex >= Items.Count &&
+						HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
+						ClampSelectedIndex(SelectedIndex);
 				}
 
 				_deferredItemsSourceHandler = null;
