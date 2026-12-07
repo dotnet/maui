@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Handlers
 		static readonly bool s_shouldBeDelayed = DeviceInfo.Idiom != DeviceIdiom.Desktop;
 		bool _set;
 		bool _suppressTextFeedback;
+		bool _preservingNativeSelection;
 
 		// Some Windows IMEs use Enter to confirm the current composition.
 		// Those Enter presses should not trigger Entry.Completed.
@@ -206,21 +207,55 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformSelectionChanged(object sender, RoutedEventArgs e)
 		{
-			IElementHandler handler = this;
-			if (sender is not TextBox platformView || handler.VirtualView is not IEntry view ||
-				!ReferenceEquals(handler.PlatformView, platformView) || !ReferenceEquals(handler.VirtualView, view))
+			if (_preservingNativeSelection || sender is not TextBox platformView ||
+				!ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) || VirtualView is not IEntry view)
 				return;
 
 			var cursorPosition = platformView.GetCursorPosition();
 			var selectedTextLength = platformView.SelectionLength;
+			if (DiscardPendingPropertyUpdateFromPlatform(nameof(IEntry.CursorPosition)) |
+				DiscardPendingPropertyUpdateFromPlatform(nameof(IEntry.SelectionLength)))
+			{
+				// A later native selection supersedes the queued range, not unrelated mappings.
+				_preservingNativeSelection = true;
+				try
+				{
+					FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+					if (!IsAttached())
+						return;
+
+					var textLength = platformView.Text.Length;
+					cursorPosition = System.Math.Min(cursorPosition, textLength);
+					selectedTextLength = System.Math.Min(selectedTextLength, textLength - cursorPosition);
+					if (platformView.SelectionStart != cursorPosition || platformView.SelectionLength != selectedTextLength)
+						platformView.Select(cursorPosition, selectedTextLength);
+				}
+				finally
+				{
+					_preservingNativeSelection = false;
+				}
+			}
+			else
+			{
+				FlushPendingPropertyUpdatesBeforePlatformViewAccess();
+				if (!IsAttached())
+					return;
+
+				cursorPosition = platformView.GetCursorPosition();
+				selectedTextLength = platformView.SelectionLength;
+			}
 
 			// An earlier mapper (such as Text) can reset native selection before the
 			// queued selection mappers have applied the application's values.
-			if (view.CursorPosition != cursorPosition && !HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
+			if (IsAttached() && view.CursorPosition != cursorPosition &&
+				!HasPendingPropertyUpdateDuringMapping(nameof(IEntry.CursorPosition)))
 				view.CursorPosition = cursorPosition;
 
-			if (view.SelectionLength != selectedTextLength && !ShouldPreserveTextInputSelectionLength(view))
+			if (IsAttached() && view.SelectionLength != selectedTextLength && !ShouldPreserveTextInputSelectionLength(view))
 				view.SelectionLength = selectedTextLength;
+
+			bool IsAttached() =>
+				ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) && ReferenceEquals(VirtualView, view);
 		}
 
 		void OnPlatformViewSizeChanged(object sender, SizeChangedEventArgs e) =>

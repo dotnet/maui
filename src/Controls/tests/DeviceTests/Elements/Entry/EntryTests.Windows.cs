@@ -213,6 +213,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task NativeEntrySelectionWinsOverPendingSelection() =>
+			AttachAndRun<EntryHandler>(new BatchingEntry { Text = "abcdef" }, handler =>
+			{
+				var entry = Assert.IsType<BatchingEntry>(handler.VirtualView);
+				var textBox = GetPlatformControl(handler);
+				textBox.Select(0, 0);
+
+				entry.BatchBegin();
+				entry.CursorPosition = 2;
+				entry.SelectionLength = 1;
+				Assert.Equal(0, textBox.SelectionStart);
+				textBox.Select(4, 2);
+				entry.BatchCommit();
+
+				Assert.Equal(4, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+				Assert.Equal(4, textBox.SelectionStart);
+				Assert.Equal(2, textBox.SelectionLength);
+
+				textBox.Select(1, 1);
+				Assert.Equal(1, entry.CursorPosition);
+				Assert.Equal(1, entry.SelectionLength);
+			});
+
+		[Fact]
 		public Task MaxLengthMappingPreservesPendingEntryText() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
