@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Android.Views;
 using Microsoft.Maui.Graphics;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Platform
 {
@@ -40,6 +41,17 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 
 			var handler = _handlerGetter();
+			if (view is IButton && handler?.PlatformView is AView platformView && HasAnyGestures())
+			{
+				// Cancel the native Button's pending click without dispatching the cancel back to the gesture detector.
+				using var cancelEvent = MotionEvent.Obtain(e);
+				if (cancelEvent is not null)
+				{
+					cancelEvent.Action = MotionEventActions.Cancel;
+					platformView.OnTouchEvent(cancelEvent);
+				}
+			}
+
 			var originPoint = new Point(e.GetX(), e.GetY());
 			Func<IElement, Point?> getPosition = (relativeTo) => CalculatePosition(relativeTo, originPoint, handler);
 

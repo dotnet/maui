@@ -144,6 +144,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Releasing A Button After A Long Press Does Not Raise Clicked")]
+		public async Task ReleasingButtonAfterLongPressDoesNotRaiseClicked()
+		{
+			var (layout, longPressedCounts, clickedCounts) = CreateLongPressOnlyButtonLayout();
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+
+				await Task.Delay(ViewConfiguration.LongPressTimeout + 500);
+
+				Assert.Equal(1, longPressedCounts[0]);
+
+				DispatchTouchEvent(platformLayout, downTime, global::Android.OS.SystemClock.UptimeMillis(), MotionEventActions.Up, x, y);
+
+				// The native Button can post its click callback instead of invoking it during ACTION_UP.
+				await Task.Yield();
+
+				Assert.Equal(0, clickedCounts[0]);
+			});
+		}
+
 		(Grid Layout, int[] LongPressedCounts, int[] ClickedCounts) CreateLongPressOnlyButtonLayout()
 		{
 			EnsureHandlerCreated(builder =>
