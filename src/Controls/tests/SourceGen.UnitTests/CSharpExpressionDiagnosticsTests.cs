@@ -3487,6 +3487,9 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{.IsBusy == false AND !.IsReady}", "__source.IsBusy == false && !__source.IsReady")]
 	[InlineData("{string.IsNullOrEmpty(.Name)}", "string.IsNullOrEmpty(__source.Name)")]
 	[InlineData("{(.Name ?? 'x') == 'x'}", "(__source.Name ?? \"x\") == \"x\"")]
+	[InlineData("{User! .Name == 'x'}", "__source.User! .Name == \"x\"")]
+	[InlineData("{User !.Name == 'x'}", "__source.User !.Name == \"x\"")]
+	[InlineData("{User /* before */ ! /* after */ .Name == 'x'}", "__source.User /* before */ ! /* after */ .Name == \"x\"")]
 	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)
 	{
 		// https://github.com/dotnet/maui/issues/41382
@@ -3515,6 +3518,7 @@ public class DotPrefixViewModel : INotifyPropertyChanged
 	public bool IsBusy { get; set; }
 	public bool IsReady { get; set; }
 	public string? Name { get; set; }
+	public DotPrefixViewModel? User { get; set; }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 

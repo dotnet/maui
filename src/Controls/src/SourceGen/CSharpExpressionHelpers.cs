@@ -1646,6 +1646,14 @@ static class CSharpExpressionHelpers
 
 		static bool EndsOperand(List<SyntaxToken> tokens, int index, SyntaxToken dot)
 		{
+			// a!.B (null-forgiving) vs. !.B (logical not of a prefixed member). Trivia is irrelevant.
+			while (tokens[index].IsKind(SyntaxKind.ExclamationToken))
+			{
+				dot = tokens[index];
+				if (--index < 0)
+					return false;
+			}
+
 			var token = tokens[index];
 			var adjacent = token.Span.End == dot.SpanStart;
 			switch (token.Kind())
@@ -1670,9 +1678,6 @@ static class CSharpExpressionHelpers
 				// Foo<T>.B (generic type) vs. Value >.Limit (comparison with a prefixed member)
 				case SyntaxKind.GreaterThanToken:
 					return adjacent && ClosesTypeArgumentList(tokens, index);
-				// a!.B (null-forgiving) vs. !.B (logical not of a prefixed member)
-				case SyntaxKind.ExclamationToken:
-					return adjacent && index > 0 && tokens[index - 1].Span.End == token.SpanStart && EndsOperand(tokens, index - 1, token);
 				default:
 					return SyntaxFacts.IsPredefinedType(token.Kind());
 			}
