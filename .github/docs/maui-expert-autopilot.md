@@ -77,7 +77,7 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   `noop`, it reads the round's own comment instead, so a comment reporting an incomplete attempt also gets the retry.
   If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
-- **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
+- **Waiting for the Copilot API rate limit**: a 429 (`429 Too Many Requests` or `429 quota exceeded`). Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
@@ -182,8 +182,8 @@ How the fixes are published:
   agent reuses the packages setup restored and MSBuild can't read a different root than restore wrote.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
-- **Behind the base:** before an expert review, a test run, or a round fixing failing tests (results from an
-  older base say little about the PR), a PR branch that is behind its base (and has no
+- **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
+  about the PR, and a fix round on an old base rediscovers base breaks already fixed upstream), a PR branch that is behind its base (and has no
   conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
   twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when

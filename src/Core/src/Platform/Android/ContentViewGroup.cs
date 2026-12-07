@@ -29,6 +29,8 @@ namespace Microsoft.Maui.Platform
 		bool _hasManagedClip;
 		bool _hasTranslucentWrapper;
 		bool _hasHardwareLayer;
+		bool _isUpdatingHardwareLayer;
+		bool _isLayerTypeSetByApp;
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -242,8 +244,20 @@ namespace Microsoft.Maui.Platform
 			UpdateHardwareLayer();
 		}
 
+		public override void SetLayerType(LayerType layerType, global::Android.Graphics.Paint? paint)
+		{
+			if (!_isUpdatingHardwareLayer)
+				_isLayerTypeSetByApp = true;
+
+			base.SetLayerType(layerType, paint);
+		}
+
 		void UpdateHardwareLayer()
 		{
+			// A layer type set by the app takes precedence over the layer MAUI would use for the clip or opacity
+			if (_isLayerTypeSetByApp)
+				return;
+
 			var useHardwareLayer = _hasTranslucentWrapper || (UseHardwareLayerForManagedClip && _hasManagedClip);
 			if (useHardwareLayer == _hasHardwareLayer)
 			{
@@ -251,7 +265,15 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_hasHardwareLayer = useHardwareLayer;
-			SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
+			_isUpdatingHardwareLayer = true;
+			try
+			{
+				SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
+			}
+			finally
+			{
+				_isUpdatingHardwareLayer = false;
+			}
 		}
 
 		protected override Path? GetClipPath(int width, int height)

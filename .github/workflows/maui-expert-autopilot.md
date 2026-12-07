@@ -324,11 +324,11 @@ on:
               '</details>',
             ].join('\n'));
           }
-          // Review, test and fix failing tests on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          // Review, test and fix on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
-          if ((['review', 'tests'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
+          if ((['review', 'tests', 'fix'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
               (pr.head.repo?.full_name === pr.base.repo.full_name || pr.maintainer_can_modify)) {
             const behind = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${head}` }).catch(() => null))?.data.behind_by;
             for (const m of behind > 0 ? ['REBASE', 'MERGE'] : []) {
@@ -626,13 +626,13 @@ jobs:
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
-                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 Too Many Requests$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;

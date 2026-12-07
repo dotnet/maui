@@ -34,65 +34,38 @@ namespace Microsoft.Maui.Devices
 
 		public DevicePlatform Platform => DevicePlatform.Android;
 
-		// The idiom only changes with the configuration (for example docking or unfolding a device),
-		// so it is cached until the configuration changes instead of querying Android on every read.
+		// The idiom only depends on the UI mode and the smallest screen width, so it is cached for the configuration
+		// they came from. Comparing them on every read keeps the idiom current even in configuration callbacks that
+		// run before a cache invalidation callback would (for example ones registered earlier).
 		readonly object idiomLock = new object();
-		DeviceIdiom? cachedIdiom;
-		IdiomCacheInvalidator idiomCacheInvalidator;
+		(UiMode UiMode, int SmallestScreenWidthDp)? cachedIdiomKey;
+		DeviceIdiom cachedIdiom;
 
 		public DeviceIdiom Idiom
 		{
 			get
 			{
+				var configuration = Application.Context.Resources?.Configuration;
+				if (configuration is null)
+					return GetIdiom();
+
+				var key = (configuration.UiMode, configuration.SmallestScreenWidthDp);
+
 				lock (idiomLock)
 				{
-					if (cachedIdiom is DeviceIdiom idiom)
-						return idiom;
-
-					idiom = GetIdiom();
-
-					if (idiomCacheInvalidator is null)
-					{
-						try
-						{
-							idiomCacheInvalidator = new IdiomCacheInvalidator(this);
-							Application.Context.RegisterComponentCallbacks(idiomCacheInvalidator);
-						}
-						catch (Exception ex)
-						{
-							idiomCacheInvalidator = null;
-							System.Diagnostics.Debug.WriteLine($"Unable to observe configuration changes: {ex.Message}");
-							return idiom;
-						}
-					}
-
-					cachedIdiom = idiom;
-					return idiom;
+					if (cachedIdiomKey == key)
+						return cachedIdiom;
 				}
-			}
-		}
 
-		void InvalidateIdiom()
-		{
-			lock (idiomLock)
-				cachedIdiom = null;
-		}
+				var idiom = GetIdiom();
 
-		sealed class IdiomCacheInvalidator : Java.Lang.Object, global::Android.Content.IComponentCallbacks
-		{
-			readonly WeakReference<DeviceInfoImplementation> owner;
+				lock (idiomLock)
+				{
+					cachedIdiomKey = key;
+					cachedIdiom = idiom;
+				}
 
-			public IdiomCacheInvalidator(DeviceInfoImplementation owner) =>
-				this.owner = new WeakReference<DeviceInfoImplementation>(owner);
-
-			public void OnConfigurationChanged(Configuration newConfig)
-			{
-				if (owner.TryGetTarget(out var target))
-					target.InvalidateIdiom();
-			}
-
-			public void OnLowMemory()
-			{
+				return idiom;
 			}
 		}
 

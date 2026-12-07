@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Android.Views;
 using AView = Android.Views.View;
@@ -10,6 +11,12 @@ namespace Microsoft.Maui.Platform
 	/// and early focus callbacks from MAUI platform views.
 	/// </summary>
 	/// <remarks>
+	/// <para>
+	/// The handler of a focused platform view is resolved when the focus changes, by walking up the platform hierarchy to
+	/// the nearest MAUI layout and back down the visual tree (see <see cref="VisualTreeElementExtensions.GetVisualTreeElement(AView, bool)"/>).
+	/// Focusable views are remembered after initial property mapping. Views that are focused programmatically or have
+	/// no MAUI visual parent may also be remembered. This avoids a dependent GC handle for every connected view.
+	/// </para>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
 	/// after the view's own listener when the focus is lost, so MAUI platform views call
@@ -18,35 +25,34 @@ namespace Microsoft.Maui.Platform
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
-		static readonly ConditionalWeakTable<AView, IViewHandler> s_handlers = new();
+		// Views that may not be found through a MAUI layout
+		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
 		static readonly AttachListener s_attachListener = new();
 
-		internal static void Register(AView platformView, IViewHandler handler)
-		{
-			var registered = s_handlers.TryGetValue(platformView, out _);
-			s_handlers.AddOrUpdate(platformView, handler);
-			if (!registered)
-			{
-				platformView.AddOnAttachStateChangeListener(s_attachListener);
-				if (!HasEarlyFocusCallback(platformView))
-					platformView.FocusChange += OnViewFocusChange;
-			}
+		[ThreadStatic]
+		static List<IViewHandler>? s_connecting;
 
-			Observe(platformView);
+		internal static void StartTracking(AView platformView, IViewHandler handler)
+		{
+			// A directly connected view may be hosted in a native window with no MAUI layout to look it up.
+			if (platformView is not IVisualTreeElementProvidable &&
+				(handler.VirtualView is not IVisualTreeElement element || element.GetVisualParent() is null))
+				Remember(platformView, handler);
+
+			platformView.AddOnAttachStateChangeListener(s_attachListener);
+			if (!HasEarlyFocusCallback(platformView))
+				platformView.FocusChange += OnViewFocusChange;
 		}
 
-		internal static void Unregister(AView platformView, IViewHandler handler)
+		internal static void StopTracking(AView platformView, IViewHandler handler)
 		{
-			if (s_handlers.TryGetValue(platformView, out var registered) && ReferenceEquals(registered, handler))
+			Forget(platformView, handler);
+			if (platformView.IsAlive())
 			{
-				s_handlers.Remove(platformView);
-				if (platformView.IsAlive())
-				{
-					platformView.RemoveOnAttachStateChangeListener(s_attachListener);
-					if (!HasEarlyFocusCallback(platformView))
-						platformView.FocusChange -= OnViewFocusChange;
-				}
+				platformView.RemoveOnAttachStateChangeListener(s_attachListener);
+				if (!HasEarlyFocusCallback(platformView))
+					platformView.FocusChange -= OnViewFocusChange;
 			}
 		}
 
@@ -57,6 +63,37 @@ namespace Microsoft.Maui.Platform
 		{
 			if (sender is AView view)
 				OnFocusChanged(view, e.HasFocus);
+		}
+
+		internal readonly ref struct ConnectingHandlerScope
+		{
+			readonly List<IViewHandler>? _connecting;
+
+			internal ConnectingHandlerScope(IViewHandler handler)
+			{
+				_connecting = s_connecting ??= new();
+				_connecting.Add(handler);
+			}
+
+			public void Dispose()
+			{
+				if (_connecting is not null)
+					_connecting.RemoveAt(_connecting.Count - 1);
+			}
+		}
+
+		/// <summary>
+		/// Remembers a platform view's handler when it may not be found through the MAUI visual tree.
+		/// </summary>
+		internal static void Remember(AView platformView, IViewHandler handler) =>
+			s_remembered.AddOrUpdate(platformView, handler);
+
+		internal static bool IsRemembered(AView platformView) => s_remembered.TryGetValue(platformView, out _);
+
+		internal static void Forget(AView platformView, IViewHandler handler)
+		{
+			if (s_remembered.TryGetValue(platformView, out var remembered) && ReferenceEquals(remembered, handler))
+				s_remembered.Remove(platformView);
 		}
 
 		/// <summary>
@@ -86,8 +123,54 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool IsObserving(ViewTreeObserver observer) => s_windows.TryGetValue(observer, out _);
 
-		static IViewHandler? GetHandler(AView? view) =>
-			view is not null && s_handlers.TryGetValue(view, out var handler) ? handler : null;
+		static IViewHandler? GetHandler(AView? view)
+		{
+			if (view is null)
+				return null;
+
+			// Custom connection code or initial mappings can attach and focus the view synchronously.
+			if (s_connecting is { } connecting)
+			{
+				for (var i = connecting.Count - 1; i >= 0; i--)
+				{
+					if (IsHandlerOf(connecting[i], view))
+						return connecting[i];
+				}
+			}
+
+			// A compatibility renderer can report its child's native view as its own platform view.
+			if (s_remembered.TryGetValue(view, out var remembered) && IsHandlerOf(remembered, view))
+				return remembered;
+
+			if (view is IVisualTreeElementProvidable provider &&
+				provider.GetElement() is IElement { Handler: IViewHandler ownHandler } && IsHandlerOf(ownHandler, view))
+				return ownHandler;
+
+			var element = view.GetVisualTreeElement(searchAncestors: false);
+			if (element is not IElement { Handler: IViewHandler handler } || !IsHandlerOf(handler, view))
+				return null;
+
+			return GetNativeOwner(element, handler, view);
+		}
+
+		static IViewHandler GetNativeOwner(IVisualTreeElement element, IViewHandler handler, AView view)
+		{
+			if (handler is Handlers.ViewHandler)
+				return handler;
+
+			// Compatibility renderers can expose their content's platform view instead of their own.
+			var children = element.GetVisualChildren();
+			for (var i = 0; i < children.Count; i++)
+			{
+				if (children[i] is IElement { Handler: IViewHandler childHandler } && IsHandlerOf(childHandler, view))
+					return GetNativeOwner(children[i], childHandler, view);
+			}
+
+			return handler;
+		}
+
+		static bool IsHandlerOf(IViewHandler handler, AView view) =>
+			ReferenceEquals(handler.PlatformView, view) && handler.VirtualView is not null;
 
 		static void SetIsFocused(IViewHandler handler, bool isFocused)
 		{
@@ -139,10 +222,13 @@ namespace Microsoft.Maui.Platform
 				// Android doesn't always report the view that lost focus: when a cleared focus moves to another view the
 				// old focus is null, and when a focused view is removed it's its parent. The last focused view is tracked
 				// for these cases.
-				if (_focused.TryGetTarget(out var focused) && focused is not null && !ReferenceEquals(focused, newHandler))
-					SetIsFocused(focused, false);
+				var hasFocused = _focused.TryGetTarget(out var focused) && focused is not null;
+				if (hasFocused && !ReferenceEquals(focused, newHandler))
+					SetIsFocused(focused!, false);
 
-				if (GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
+				// The old focus usually is the last focused view, which doesn't need to be looked up again
+				if ((!hasFocused || !ReferenceEquals(focused!.PlatformView, e.OldFocus)) &&
+					GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
 					SetIsFocused(oldHandler, false);
 
 				_focused.SetTarget(newHandler);

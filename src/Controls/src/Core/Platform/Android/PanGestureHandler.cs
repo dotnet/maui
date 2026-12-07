@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var result = false;
 			foreach (PanGestureRecognizer panGesture in
-				view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>(g => g.TouchPoints == pointerCount))
+				view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>(g => g.TouchPoints == pointerCount))
 			{
 				((IPanGestureController)panGesture).SendPan(view, PixelTranslation(x), PixelTranslation(y), PanGestureRecognizer.CurrentId.Value);
 				result = true;
@@ -55,7 +55,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return false;
 
 			var result = false;
-			foreach (PanGestureRecognizer panGesture in view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>())
+			foreach (PanGestureRecognizer panGesture in view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>())
 			{
 				((IPanGestureController)panGesture).SendPanCompleted(view, PanGestureRecognizer.CurrentId.Value);
 				result = true;
@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var result = false;
 			foreach (PanGestureRecognizer panGesture in
-				view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>(g => g.TouchPoints == pointerCount))
+				view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>(g => g.TouchPoints == pointerCount))
 			{
 				((IPanGestureController)panGesture).SendPanStarted(view, PanGestureRecognizer.CurrentId.Value);
 				result = true;
@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public bool HasAnyGestures()
 		{
 			var view = GetView();
-			return view != null && view.GestureRecognizers.OfType<PanGestureRecognizer>().Any();
+			return view != null && view.GestureRecognizersOrEmpty.OfType<PanGestureRecognizer>().Any();
 		}
 	}
 }
