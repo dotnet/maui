@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Android;
 using Microsoft.Maui.ApplicationModel;
 using Xunit;
+using AndroidPermission = Android.Content.PM.Permission;
 
 namespace Microsoft.Maui.Essentials.DeviceTests
 {
@@ -23,6 +24,21 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			}).ConfigureAwait(false);
 
 			Assert.Equal(initialPendingRequestCount, GetPendingRequestCount());
+		}
+
+		[Fact]
+		public async Task CoarseOnlyLocationCanBeRequestedTwice()
+		{
+			var permission = new CoarseOnlyLocationPermission();
+
+			for (var i = 0; i < 2; i++)
+			{
+				var status = await permission.RequestAsync();
+				Assert.Equal(PermissionStatus.Restricted, status);
+			}
+
+			Assert.Equal(new[] { Manifest.Permission.AccessCoarseLocation }, permission.RequestedPermissions);
+			Assert.Equal(1, permission.RequestCount);
 		}
 
 		static int GetPendingRequestCount()
@@ -53,6 +69,28 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 			public override Task<PermissionStatus> CheckStatusAsync() =>
 				Task.FromResult(PermissionStatus.Denied);
+		}
+
+		class CoarseOnlyLocationPermission : Permissions.LocationWhenInUse
+		{
+			bool coarseGranted;
+
+			public int RequestCount { get; private set; }
+			public string[] RequestedPermissions { get; private set; } = [];
+
+			public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
+				[(Manifest.Permission.AccessCoarseLocation, true)];
+
+			protected override PermissionStatus DoCheck(string androidPermission) =>
+				coarseGranted ? PermissionStatus.Granted : PermissionStatus.Denied;
+
+			protected override Task<Permissions.PermissionResult> DoRequest(string[] permissions)
+			{
+				RequestedPermissions = permissions;
+				RequestCount++;
+				coarseGranted = true;
+				return Task.FromResult(new Permissions.PermissionResult(permissions, [AndroidPermission.Granted]));
+			}
 		}
 	}
 
