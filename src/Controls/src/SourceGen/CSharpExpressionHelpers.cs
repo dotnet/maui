@@ -1599,17 +1599,23 @@ static class CSharpExpressionHelpers
 	}
 
 	/// <summary>
-	/// Escapes a string for use in a C# string literal.
-	/// </summary>
-	/// <summary>
 	/// Removes the <c>.</c> BindingContext shorthand prefix (e.g. <c>.Name</c>) wherever it appears
 	/// in an expression, not only at its start: <c>!.IsBusy</c> becomes <c>!IsBusy</c> and
 	/// <c>.A &amp;&amp; .B</c> becomes <c>A &amp;&amp; B</c>. Member access (<c>a.B</c>, <c>(x).B</c>,
-	/// <c>a?.B</c>, <c>a!.B</c>), ranges (<c>..</c>) and numeric literals (<c>.5</c>) are left untouched.
+	/// <c>a?.B</c>, <c>a!.B</c>, <c>Foo&lt;T&gt;.B</c>), ranges (<c>..</c>) and numeric literals (<c>.5</c>) are left untouched.
 	/// </summary>
 	/// <param name="keepLeading">When true, a prefix at the very start of the expression is preserved.</param>
 	internal static string StripBindingContextDotPrefixes(string code, bool keepLeading = false)
+		=> StripBindingContextDotPrefixes(code, out _, keepLeading);
+
+	/// <inheritdoc cref="StripBindingContextDotPrefixes(string, bool)"/>
+	/// <param name="prefixedIdentifiers">
+	/// The identifiers written with the prefix (including a preserved leading one). They explicitly
+	/// reference the BindingContext and must not be resolved against the page.
+	/// </param>
+	internal static string StripBindingContextDotPrefixes(string code, out HashSet<string>? prefixedIdentifiers, bool keepLeading = false)
 	{
+		prefixedIdentifiers = null;
 		if (string.IsNullOrEmpty(code) || code.IndexOf('.') < 0)
 			return code;
 
@@ -1623,6 +1629,7 @@ static class CSharpExpressionHelpers
 				|| (i > 0 && EndsOperand(tokens, i - 1, tokens[i])))
 				continue;
 
+			(prefixedIdentifiers ??= new HashSet<string>(StringComparer.Ordinal)).Add(tokens[i + 1].ValueText);
 			if (i == 0 && keepLeading)
 				continue;
 
@@ -1657,10 +1664,12 @@ static class CSharpExpressionHelpers
 				case SyntaxKind.FalseKeyword:
 				case SyntaxKind.NullKeyword:
 					return true;
-				// a?.B (conditional access) and Foo<T>.B (generic type) only when written without spaces
+				// a?.B (conditional access) only when written without a space
 				case SyntaxKind.QuestionToken:
-				case SyntaxKind.GreaterThanToken:
 					return adjacent;
+				// Foo<T>.B (generic type) vs. Value >.Limit (comparison with a prefixed member)
+				case SyntaxKind.GreaterThanToken:
+					return adjacent && ClosesTypeArgumentList(tokens, index);
 				// a!.B (null-forgiving) vs. !.B (logical not of a prefixed member)
 				case SyntaxKind.ExclamationToken:
 					return adjacent && index > 0 && tokens[index - 1].Span.End == token.SpanStart && EndsOperand(tokens, index - 1, token);
@@ -1668,8 +1677,44 @@ static class CSharpExpressionHelpers
 					return SyntaxFacts.IsPredefinedType(token.Kind());
 			}
 		}
+
+		// Walks back from a '>' to its matching '<' through tokens that can only appear in a type
+		// argument list, and requires a generic name (identifier) before the '<'.
+		static bool ClosesTypeArgumentList(List<SyntaxToken> tokens, int index)
+		{
+			var depth = 0;
+			for (int j = index; j >= 0; j--)
+			{
+				switch (tokens[j].Kind())
+				{
+					case SyntaxKind.GreaterThanToken:
+						depth++;
+						break;
+					case SyntaxKind.LessThanToken:
+						if (--depth == 0)
+							return j > 0 && tokens[j - 1].IsKind(SyntaxKind.IdentifierToken);
+						break;
+					case SyntaxKind.IdentifierToken:
+					case SyntaxKind.CommaToken:
+					case SyntaxKind.DotToken:
+					case SyntaxKind.QuestionToken:
+					case SyntaxKind.OpenBracketToken:
+					case SyntaxKind.CloseBracketToken:
+					case SyntaxKind.ColonColonToken:
+						break;
+					default:
+						if (!SyntaxFacts.IsPredefinedType(tokens[j].Kind()))
+							return false;
+						break;
+				}
+			}
+			return false;
+		}
 	}
 
+	/// <summary>
+	/// Escapes a string for use in a C# string literal.
+	/// </summary>
 	internal static string EscapeForString(string value)
 	{
 		var sb = new StringBuilder();

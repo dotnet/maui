@@ -918,12 +918,13 @@ static class SetPropertyHelpers
 			return false;
 		}
 
-		// The '.' BindingContext prefix may appear anywhere (e.g. "!.IsBusy", ".A && .B"). Only a leading
-		// prefix is meaningful to MemberResolver (it forces DataType resolution), so strip the others.
-		var code = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression.Code, keepLeading: true);
+		// The '.' BindingContext prefix may appear anywhere (e.g. "!.IsBusy", ".A && .B"). MemberResolver only
+		// understands a leading prefix (it forces DataType resolution), so strip the others here and hand the
+		// prefixed identifiers to ExpressionAnalyzer, which binds them to the BindingContext.
+		var code = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression.Code, out var bindingContextMembers, keepLeading: true);
 
 		// Analyze the expression for mixed local+binding scenarios
-		var analysis = ExpressionAnalyzer.Analyze(code, "__source", dataTypeSymbol, context.RootType, context.Compilation);
+		var analysis = ExpressionAnalyzer.Analyze(code, "__source", dataTypeSymbol, context.RootType, context.Compilation, bindingContextMembers);
 
 		// Check for ambiguity first - resolve the expression
 		var resolution = MemberResolver.Resolve(code, context.RootType, dataTypeSymbol, context.Compilation);
@@ -988,7 +989,7 @@ static class SetPropertyHelpers
 		// This covers complex expressions like (Price * TaxRate) where MemberResolver returns Neither
 		if (analysis.HasBindingProperties)
 		{
-			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, code, dataTypeSymbol, context, vn);
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, code, dataTypeSymbol, context, vn, bindingContextMembers);
 			return true;
 		}
 
@@ -1003,7 +1004,7 @@ static class SetPropertyHelpers
 			case MemberLocation.DataType:
 			case MemberLocation.ForcedDataType:
 				// Binding expression - generate TypedBinding
-				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, dataTypeSymbol, context, vn);
+				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, dataTypeSymbol, context, vn, bindingContextMembers);
 				return true;
 
 			case MemberLocation.Neither:
@@ -1023,10 +1024,11 @@ static class SetPropertyHelpers
 	{
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
+		expression = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression, out var bindingContextMembers, keepLeading: true);
 		var transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(
 			expression, compilation, dataTypeSymbol, rootType);
 
-		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
+		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation, bindingContextMembers);
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
@@ -1093,7 +1095,7 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// </summary>
-	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode)
+	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode, IReadOnlyCollection<string>? bindingContextMembers)
 	{
 		var bpName = bpFieldSymbol != null
 			? bpFieldSymbol.ToFQDisplayString()
@@ -1106,7 +1108,7 @@ static class SetPropertyHelpers
 			expression, context.Compilation, dataTypeSymbol, context.RootType);
 
 		// Analyze expression for mixed local+binding scenarios
-		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, context.RootType, context.Compilation);
+		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, context.RootType, context.Compilation, bindingContextMembers);
 		var handlers = analysis.Handlers;
 
 		// Resolve the expression's result type for TProperty.

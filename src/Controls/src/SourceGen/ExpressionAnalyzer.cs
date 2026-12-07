@@ -168,7 +168,7 @@ internal static class ExpressionAnalyzer
 	/// Finds bare method calls (without 'this.' prefix) that exist on rootType but not on dataType,
 	/// and returns captures for them.
 	/// </summary>
-	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured)
+	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured, HashSet<string> forcedMembers)
 	{
 		var captures = new List<LocalCapture>();
 		var capturedInvocations = new HashSet<string>(StringComparer.Ordinal);
@@ -190,8 +190,8 @@ internal static class ExpressionAnalyzer
 				if (alreadyCaptured.Contains(methodName))
 					continue;
 
-				// Skip if this is a method on the DataType (will be transformed to __source.X)
-				if (dataType != null && HasMethod(dataType, methodName))
+				// Skip if this is a method on the DataType or written as .Method() (will be transformed to __source.X)
+				if ((dataType != null && HasMethod(dataType, methodName)) || forcedMembers.Contains(methodName))
 					continue;
 
 				// Check if method exists on rootType (local page/view method)
@@ -273,8 +273,12 @@ internal static class ExpressionAnalyzer
 	/// <param name="sourceParameterName">The lambda parameter name (e.g., "__source")</param>
 	/// <param name="dataType">Optional DataType symbol to filter handlers (only include members on this type)</param>
 	/// <param name="rootType">Optional root type (page/view) to identify local members that need capturing</param>
+	/// <param name="bindingContextMembers">
+	/// Identifiers the author wrote with the <c>.</c> BindingContext prefix before the caller stripped it.
+	/// Prefixes still present in <paramref name="expression"/> are detected here.
+	/// </param>
 	/// <returns>Analysis result with handlers, captures, and transformed expression</returns>
-	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null)
+	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, IReadOnlyCollection<string>? bindingContextMembers = null)
 	{
 		var captures = new List<LocalCapture>();
 		var transformedExpression = expression;
@@ -283,8 +287,13 @@ internal static class ExpressionAnalyzer
 			return new ExpressionAnalysisResult(new List<BindingHandler>(), captures, expression);
 
 		// Handle special prefixes first
-		// Strip dot prefixes anywhere in the expression (e.g., ".Name" -> "Name", "!.IsBusy" -> "!IsBusy")
-		transformedExpression = CSharpExpressionHelpers.StripBindingContextDotPrefixes(transformedExpression);
+		// Strip dot prefixes anywhere in the expression (e.g., ".Name" -> "Name", "!.IsBusy" -> "!IsBusy").
+		// The prefixed identifiers explicitly reference the BindingContext, even when the page has
+		// (or captures) a member with the same name, or the member is missing from x:DataType.
+		transformedExpression = CSharpExpressionHelpers.StripBindingContextDotPrefixes(transformedExpression, out var prefixedIdentifiers);
+		var forcedMembers = prefixedIdentifiers ?? new HashSet<string>(StringComparer.Ordinal);
+		if (bindingContextMembers != null)
+			forcedMembers.UnionWith(bindingContextMembers);
 
 		// Strip BindingContext. prefix (e.g., "BindingContext.Name" -> "Name")
 		if (transformedExpression.TrimStart().StartsWith("BindingContext.", StringComparison.Ordinal))
@@ -326,7 +335,7 @@ internal static class ExpressionAnalyzer
 		// Capture bare local method calls (without 'this.' prefix) that exist on rootType but not on dataType
 		if (rootType != null)
 		{
-			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures);
+			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures, forcedMembers);
 			foreach (var capture in localMethodCaptures)
 			{
 				captures.Add(capture);
@@ -352,6 +361,9 @@ internal static class ExpressionAnalyzer
 				if (h.PropertyName == ".")
 					return true;
 
+				if (forcedMembers.Count > 0 && GetHandlerChain(h, sourceParameterName) is { Count: > 0 } chain && forcedMembers.Contains(chain[0]))
+					return true;
+
 				if (IsStaticTypeHandler(h, sourceParameterName, dataType, rootType, compilation))
 					return false;
 
@@ -375,7 +387,7 @@ internal static class ExpressionAnalyzer
 		// This handles complex expressions like "(Price * __capture_TaxRate).ToString()" -> "(__source.Price * __capture_TaxRate).ToString()"
 		if (dataType != null)
 		{
-			transformedExpression = TransformRootIdentifiers(transformedExpression, sourceParameterName, dataType, seenCaptures, compilation);
+			transformedExpression = TransformRootIdentifiers(transformedExpression, sourceParameterName, dataType, seenCaptures, forcedMembers, compilation);
 		}
 
 		// Determine if this is a simple settable property chain (no captures, just member access)
@@ -491,7 +503,7 @@ internal static class ExpressionAnalyzer
 	/// <summary>
 	/// Transforms root identifiers that are on the DataType to use the source parameter prefix.
 	/// </summary>
-	private static string TransformRootIdentifiers(string expression, string sourceParameterName, ITypeSymbol dataType, HashSet<string> capturedIdentifiers, Compilation? compilation)
+	private static string TransformRootIdentifiers(string expression, string sourceParameterName, ITypeSymbol dataType, HashSet<string> capturedIdentifiers, HashSet<string> forcedMembers, Compilation? compilation)
 	{
 		// Parse as an expression and walk the syntax tree
 		var tree = CSharpSyntaxTree.ParseText(expression, new CSharpParseOptions(kind: SourceCodeKind.Script));
@@ -510,10 +522,6 @@ internal static class ExpressionAnalyzer
 				if (identifierName.StartsWith("__capture_", StringComparison.Ordinal))
 					continue;
 
-				// Skip if it's part of this.X (already handled as capture)
-				if (capturedIdentifiers.Contains(identifierName))
-					continue;
-
 				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
 				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
 					continue;
@@ -524,6 +532,17 @@ internal static class ExpressionAnalyzer
 
 				// Skip if it's a named-argument label (e.g., Format(local:Name) - skip "local")
 				if (identifier.Parent is NameColonSyntax nameColon && nameColon.Name == identifier)
+					continue;
+
+				// Written as .X: always the BindingContext member, even if this.X is also captured
+				if (forcedMembers.Contains(identifierName))
+				{
+					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierName}"));
+					continue;
+				}
+
+				// Skip if it's part of this.X (already handled as capture)
+				if (capturedIdentifiers.Contains(identifierName))
 					continue;
 
 				// Check if this is a root-level invocation (not already prefixed)

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -282,6 +283,11 @@ public interface IViewModel : IBaseViewModel
 	[InlineData("\"x\".Length", "\"x\".Length")]
 	[InlineData("a[..2]", "a[..2]")]
 	[InlineData(".5 * .A", ".5 * A")]
+	[InlineData("Value >.Limit", "Value >Limit")]
+	[InlineData("x >= .A", "x >= A")]
+	[InlineData("A < B && C >.D", "A < B && C >D")]
+	[InlineData("Foo<T>.B", "Foo<T>.B")]
+	[InlineData("Dictionary<string, int>.Empty", "Dictionary<string, int>.Empty")]
 	public void StripBindingContextDotPrefixes_OnlyRemovesPrefixDots(string input, string expected)
 	{
 		Assert.Equal(expected, CSharpExpressionHelpers.StripBindingContextDotPrefixes(input));
@@ -291,6 +297,16 @@ public interface IViewModel : IBaseViewModel
 	public void StripBindingContextDotPrefixes_KeepLeading()
 	{
 		Assert.Equal(".A && B", CSharpExpressionHelpers.StripBindingContextDotPrefixes(".A && .B", keepLeading: true));
+	}
+
+	[Fact]
+	public void StripBindingContextDotPrefixes_ReportsPrefixedIdentifiers()
+	{
+		var stripped = CSharpExpressionHelpers.StripBindingContextDotPrefixes(".A && this.B != .C(.D) && E.F", out var prefixed, keepLeading: true);
+
+		Assert.Equal(".A && this.B != C(D) && E.F", stripped);
+		Assert.NotNull(prefixed);
+		Assert.Equal(new[] { "A", "C", "D" }, prefixed!.OrderBy(n => n, StringComparer.Ordinal));
 	}
 
 	[Fact]

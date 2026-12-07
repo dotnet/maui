@@ -3532,6 +3532,101 @@ public partial class DotPrefixPage : ContentPage
 		Assert.Contains(expectedGetter, output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("{.Count >.Limit}", "__source.Count >__source.Limit")]
+	[InlineData("{.Count >= .Limit}", "__source.Count >= __source.Limit")]
+	[InlineData("{this.Title != .Title}", "__capture_Title != __source.Title")]
+	[InlineData("{.Title != this.Title}", "__source.Title != __capture_Title")]
+	public void DotPrefix_NotAtStart_PreservesBindingContextResolution(string expression, string expectedGetter)
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.DotPrefixPage"
+             x:DataType="local:DotPrefixViewModel">
+    <Label IsVisible="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class DotPrefixViewModel : INotifyPropertyChanged
+{
+	public int Count { get; set; }
+	public int Limit { get; set; }
+	public string? Title { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class DotPrefixPage : ContentPage
+{
+	public DotPrefixPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains(expectedGetter, output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void DotPrefix_NotAtStart_MemberOnlyOnPage_DoesNotBindToPage()
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		// '.PageOnly' explicitly targets the BindingContext, so it must not silently fall back to the page member.
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.DotPrefixPage"
+             x:DataType="local:DotPrefixViewModel">
+    <Label IsVisible="{!.PageOnly}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class DotPrefixViewModel : INotifyPropertyChanged
+{
+	public bool IsBusy { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class DotPrefixPage : ContentPage
+{
+	public bool PageOnly { get; set; }
+	public DotPrefixPage() => InitializeComponent();
+}
+""";
+
+		var (_, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
+
+		Assert.NotNull(output);
+		Assert.Contains("!__source.PageOnly", output, StringComparison.Ordinal);
+	}
+
 	static void AssertEachSetBindingContains(string output, int expectedCount, string requiredSnippet, params string[] expectedBindingExpressions)
 	{
 		var matches = System.Text.RegularExpressions.Regex.Matches(output, @"\bSetBinding\s*\(");
