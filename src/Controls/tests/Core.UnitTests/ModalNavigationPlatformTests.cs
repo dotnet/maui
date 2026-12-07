@@ -319,6 +319,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(replacement, Assert.Single(observedStack));
 		}
 
+		[Fact]
+		public Task QueuedPushWaitsForBothModalDismissals() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform();
+				AttachRootPage(window);
+				var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+				var first = new ContentPage();
+				var second = new ContentPage();
+				var replacement = new ContentPage();
+				var navigation = window.Navigation;
+				await navigation.PushModalAsync(first);
+				await navigation.PushModalAsync(second);
+
+				var finishSecond = new TaskCompletionSource();
+				var finishFirst = new TaskCompletionSource();
+				var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				platform.PopTaskBehavior = (page, _) =>
+				{
+					if (page == second)
+						return finishSecond.Task;
+
+					Assert.Same(first, page);
+					Assert.Same(second, Assert.Single(platform.Popped).Page);
+					firstStarted.SetResult();
+					return finishFirst.Task;
+				};
+				platform.PushBehavior = (page, _) =>
+				{
+					Assert.Same(replacement, page);
+					Assert.Equal(2, platform.Popped.Count);
+				};
+
+				var popSecond = navigation.PopModalAsync();
+				var popFirst = navigation.PopModalAsync();
+				var push = navigation.PushModalAsync(replacement);
+				Assert.Same(first, Assert.Single(navigation.ModalStack));
+
+				finishSecond.SetResult();
+				await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				// Give the queued push a turn while the second dismissal is still blocked.
+				await Task.Yield();
+				Assert.Empty(navigation.ModalStack);
+				finishFirst.SetResult();
+
+				await Task.WhenAll(popSecond, popFirst, push).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(second, await popSecond);
+				Assert.Same(first, await popFirst);
+				Assert.Same(replacement, Assert.Single(navigation.ModalStack));
+				Assert.Same(replacement, Assert.Single(Host(window).PlatformModalStack));
+			});
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
