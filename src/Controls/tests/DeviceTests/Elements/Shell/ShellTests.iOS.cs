@@ -2244,14 +2244,23 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
 			{
+				var section = shell.CurrentItem.CurrentItem;
+				var itemRenderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				var renderer = Assert.IsType<HeldPopSectionRenderer>(itemRenderer.CurrentRenderer);
+				var untrackedPage = new ContentPage();
+				renderer.HandlePushWithoutBase = true;
+				await shell.Navigation.PushAsync(untrackedPage, false).WaitAsync(TimeSpan.FromSeconds(5));
+				renderer.HandlePushWithoutBase = false;
+				var untrackedHandler = untrackedPage.Handler;
+				Assert.NotNull(untrackedHandler.PlatformView);
+				Assert.Contains(untrackedPage, section.Stack);
+				Assert.DoesNotContain(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == untrackedPage);
+
 				var detail = new ContentPage();
 				await shell.Navigation.PushAsync(detail, false).WaitAsync(TimeSpan.FromSeconds(5));
 				var detailHandler = detail.Handler;
 				Assert.NotNull(detailHandler.PlatformView);
 				var tracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == detail);
-				var section = shell.CurrentItem.CurrentItem;
-				var itemRenderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
-				var renderer = Assert.IsType<HeldPopSectionRenderer>(itemRenderer.CurrentRenderer);
 
 				renderer.HoldPop = true;
 				var pop = shell.Navigation.PopAsync(false);
@@ -2265,6 +2274,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(detail, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
 				Assert.True(tracker.IsDisposed);
 				Assert.Null(detailHandler.PlatformView);
+				Assert.Null(untrackedHandler.PlatformView);
 			});
 		}
 
@@ -2289,9 +2299,23 @@ namespace Microsoft.Maui.DeviceTests
 
 			public bool HoldPop { get; set; }
 			public bool HandlePopWithoutBase { get; set; }
+			public bool HandlePushWithoutBase { get; set; }
 			public Task PopRequested => _popRequested.Task;
 			public int PopToRootCalls { get; private set; }
 			public int PopCalls { get; private set; }
+
+			protected override void OnPushRequested(NavigationRequestedEventArgs e)
+			{
+				if (!HandlePushWithoutBase)
+				{
+					base.OnPushRequested(e);
+					return;
+				}
+
+				var pageHandler = (IPlatformViewHandler)e.Page.ToHandler(ShellSection.FindMauiContext()!);
+				PushViewController(pageHandler.ViewController, e.Animated);
+				e.Task = Task.CompletedTask;
+			}
 
 			public override UIViewController[] PopToRootViewController(bool animated)
 			{
