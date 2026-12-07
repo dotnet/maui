@@ -171,6 +171,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task InitialDisplayModeReplayCanDisconnectTabbedPageHandler()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(new ContentPage())), async windowHandler =>
+			{
+				var nav = GetMauiNavigationView(windowHandler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var originalItems = nav.MenuItemsSource;
+				var tabs = CreateBasicTabbedPage();
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+				mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+				{
+					if (!ReferenceEquals(nav.MenuItemsSource, originalItems))
+						handler.DisconnectHandler();
+				});
+				var handler = new TabbedViewHandler(mapper);
+				handler.SetMauiContext(windowHandler.MauiContext);
+
+				tabs.Handler = handler;
+
+				Assert.Null(tabs.Handler);
+			});
+		}
+
+		[Fact]
+		public async Task DisplayModeMapperCanDisconnectWhenTabbedPageReappears()
+		{
+			bool disconnectOnMap = false;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+					{
+						if (disconnectOnMap)
+							handler.DisconnectHandler();
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabs = CreateBasicTabbedPage();
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabs, handler =>
+			{
+				tabs.SendAppearing();
+				tabs.SendDisappearing();
+				disconnectOnMap = true;
+
+				tabs.SendAppearing();
+
+				Assert.Null(tabs.Handler);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task DefaultDisplayModeKeepsItemsSourceBackgroundOverride()
 		{
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
