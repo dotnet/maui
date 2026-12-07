@@ -1,6 +1,7 @@
 <ResourceDictionary
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Microsoft.Maui.Controls.Platform.ItemsViewStyles"
         xmlns:local="using:Microsoft.Maui.Controls.Platform"
         xmlns:controls="using:Microsoft.UI.Xaml.Controls"
         xmlns:items2="using:Microsoft.Maui.Controls.Handlers.Items2">
@@ -46,10 +47,12 @@
                 </local:ItemContentControl>
         </DataTemplate>
 
-        <DataTemplate x:Key="GroupHeaderTemplate" x:DataType="local:ItemTemplateContext">
+        <DataTemplate x:Key="GroupHeaderTemplate" x:DataType="local:GroupTemplateContext">
+                <!-- DataContext is rebound to the group's header ItemTemplateContext, which the remaining bindings use. -->
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
-                        DataContext="{Binding HeaderItemTemplateContext, x:DataType=local:GroupTemplateContext}"
+                        x:DataType="local:ItemTemplateContext"
+                        DataContext="{Binding HeaderItemTemplateContext}"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
                         FormsDataContext="{Binding Item}"

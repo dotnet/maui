@@ -1,6 +1,7 @@
 <ResourceDictionary
 	xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+	x:Class="Microsoft.Maui.Controls.Platform.MauiControlsPageControlStyle"
 	xmlns:controls="using:Microsoft.Maui.Controls"
 	xmlns:uwp="using:Microsoft.Maui.Controls.Platform">
 
