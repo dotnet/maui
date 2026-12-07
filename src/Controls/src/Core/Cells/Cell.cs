@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 
@@ -11,12 +12,17 @@ namespace Microsoft.Maui.Controls
 {
 	// Don't add IElementConfiguration<Cell> because it kills performance on UWP structures that use Cells
 	/// <summary>Provides base class and capabilities for all Microsoft.Maui.Controls cells. Cells are elements meant to be added to <see cref="Microsoft.Maui.Controls.ListView"/> or <see cref="Microsoft.Maui.Controls.TableView"/>.</summary>
+#if WINDOWS || ANDROID || IOS || MACCATALYST
+#pragma warning disable CS0618 // Type or member is obsolete
+	[ElementHandler(typeof(Handlers.Compatibility.CellRenderer))]
+#pragma warning restore CS0618 // Type or member is obsolete
+#endif
 	public abstract class Cell : Element, ICellController, IFlowDirectionController, IPropertyPropagationController, IVisualController, IWindowController, IVisualTreeElement
 	{
 		/// <summary>The default height of cells.</summary>
 		public const int DefaultCellHeight = 40;
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(Cell), BooleanBoxes.TrueBox, propertyChanged: OnIsEnabledPropertyChanged);
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(Cell), true, propertyChanged: OnIsEnabledPropertyChanged);
 
 		ObservableCollection<MenuItem> _contextActions;
 		List<MenuItem> _currentContextActions;
@@ -28,6 +34,13 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Initializes a new instance of the Cell class.</summary>
 		/// <remarks>Cell class is abstract, this constructor is never invoked directly.</remarks>
+#pragma warning disable CS0618 // Type or member is obsolete
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(TextCell))]
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(EntryCell))]
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(ImageCell))]
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(SwitchCell))]
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(ViewCell))]
+#pragma warning restore CS0618 // Type or member is obsolete
 		public Cell()
 		{
 			_elementConfiguration = new Lazy<ElementConfiguration>(() => new ElementConfiguration(this));
@@ -129,8 +142,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the IsEnabled state of the Cell. This is a bindable property.</summary>
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
-			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
 		}
 
 		/// <summary>Gets the height of the rendered cell on the device.</summary>
@@ -291,7 +304,7 @@ namespace Microsoft.Maui.Controls
 			_nextCallToForceUpdateSizeQueued = false;
 		}
 
-		static void OnIsEnabledPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnIsEnabledPropertyChanged(BindableObject bindable, bool oldvalue, bool newvalue)
 		{
 			(bindable as Cell).OnPropertyChanged(nameof(HasContextActions));
 		}

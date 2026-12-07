@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.IO;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Graphics;
@@ -8,7 +9,9 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 {
 	using StackLayout = Microsoft.Maui.Controls.Compatibility.StackLayout;
 
-
+	// All CSS-related tests share this collection to prevent parallel execution,
+	// since CssDisabledTests modifies global AppContext state
+	[Collection("StyleSheet")]
 	public class StyleTests : BaseTestFixture
 	{
 		public StyleTests()
@@ -168,5 +171,183 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Green, button.BackgroundColor);
 		}
 
+		[Theory]
+		[InlineData("en-US")]
+		[InlineData("de-DE")]
+		[InlineData("fr-FR")]
+		public void TransformValuesUseInvariantCulture(string culture)
+		{
+			CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+			var styleString = @"transform: translate(10.5,20.25) scale(1.5,1.5) rotate(45.5);";
+			var style = Style.Parse(new CssReader(new StringReader(styleString)), '}');
+			Assert.NotNull(style);
+
+			var ve = new VisualElement();
+			style.Apply(ve);
+
+			Assert.Equal(10.5, ve.TranslationX);
+			Assert.Equal(20.25, ve.TranslationY);
+			Assert.Equal(1.5, ve.ScaleX);
+			Assert.Equal(1.5, ve.ScaleY);
+			Assert.Equal(45.5, ve.Rotation);
+		}
+
+		[Theory]
+		[InlineData("en-US")]
+		[InlineData("de-DE")]
+		public void SingleAxisTransformValuesUseInvariantCulture(string culture)
+		{
+			CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+			var styleString = @"transform: translateX(1.5) translateY(2.5) scaleX(0.5) scaleY(0.75) rotateX(12.5) rotateY(22.5);";
+			var style = Style.Parse(new CssReader(new StringReader(styleString)), '}');
+			Assert.NotNull(style);
+
+			var ve = new VisualElement();
+			style.Apply(ve);
+
+			Assert.Equal(1.5, ve.TranslationX);
+			Assert.Equal(2.5, ve.TranslationY);
+			Assert.Equal(0.5, ve.ScaleX);
+			Assert.Equal(0.75, ve.ScaleY);
+			Assert.Equal(12.5, ve.RotationX);
+			Assert.Equal(22.5, ve.RotationY);
+		}
+
+		[Theory]
+		[InlineData("en-US")]
+		[InlineData("de-DE")]
+		public void TransformValuesAcceptExponentNotation(string culture)
+		{
+			CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+			var styleString = @"transform: rotate(1e2) scale(1e-1,2.5e-1);";
+			var style = Style.Parse(new CssReader(new StringReader(styleString)), '}');
+			Assert.NotNull(style);
+
+			var ve = new VisualElement();
+			style.Apply(ve);
+
+			Assert.Equal(100, ve.Rotation);
+			Assert.Equal(0.1, ve.ScaleX);
+			Assert.Equal(0.25, ve.ScaleY);
+		}
+
+		[Theory]
+		[InlineData("en-US")]
+		[InlineData("de-DE")]
+		[InlineData("fr-FR")]
+		public void TransformScaleWithSingleValueScalesBothAxes(string culture)
+		{
+			CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+			var styleString = @"transform: scale(2.5);";
+			var style = Style.Parse(new CssReader(new StringReader(styleString)), '}');
+			Assert.NotNull(style);
+
+			var ve = new VisualElement();
+			style.Apply(ve);
+
+			Assert.Equal(2.5, ve.ScaleX);
+			Assert.Equal(2.5, ve.ScaleY);
+		}
+
+		[Theory]
+		[InlineData("en-US")]
+		[InlineData("de-DE")]
+		[InlineData("fr-FR")]
+		public void TransformTranslateWithSingleValueTranslatesXOnly(string culture)
+		{
+			CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+			var styleString = @"transform: translate(10.5);";
+			var style = Style.Parse(new CssReader(new StringReader(styleString)), '}');
+			Assert.NotNull(style);
+
+			var ve = new VisualElement();
+			style.Apply(ve);
+
+			Assert.Equal(10.5, ve.TranslationX);
+			Assert.Equal(0, ve.TranslationY);
+		}
+
+		[Fact]
+		public void TransformScaleAndTranslateWithTwoValues()
+		{
+			var styleString = @"transform: scale(2,3) translate(10,20);";
+			var style = Style.Parse(new CssReader(new StringReader(styleString)), '}');
+			Assert.NotNull(style);
+
+			var ve = new VisualElement();
+			style.Apply(ve);
+
+			Assert.Equal(2, ve.ScaleX);
+			Assert.Equal(3, ve.ScaleY);
+			Assert.Equal(10, ve.TranslationX);
+			Assert.Equal(20, ve.TranslationY);
+		}
+
+	}
+
+	// All CSS-related tests share this collection to prevent parallel execution,
+	// since CssDisabledTests modifies global AppContext state
+	[Collection("StyleSheet")]
+	public class CssDisabledTests : BaseTestFixture
+	{
+		const string CssSwitchName = "Microsoft.Maui.RuntimeFeature.IsCssEnabled";
+		readonly bool _originalCssEnabled;
+
+		public CssDisabledTests()
+		{
+			// Save original value
+			_originalCssEnabled = RuntimeFeature.IsCssEnabled;
+
+			// Disable CSS for these tests
+			AppContext.SetSwitch(CssSwitchName, false);
+			ApplicationExtensions.CreateAndSetMockApplication();
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				// Restore original CSS setting
+				AppContext.SetSwitch(CssSwitchName, _originalCssEnabled);
+				Application.ClearCurrent();
+			}
+
+			base.Dispose(disposing);
+		}
+
+		[Fact]
+		public void StyleParseThrowsWhenCssDisabled()
+		{
+			var styleString = @"background-color: #ff0000;";
+			Assert.Throws<NotSupportedException>(() =>
+				Style.Parse(new CssReader(new StringReader(styleString)), '}'));
+		}
+
+		[Fact]
+		public void SettingStyleClassDoesNotThrowWhenCssDisabled()
+		{
+			// This simulates what happens in the test host app when CSS is disabled
+			// Setting StyleClass should not throw even when CSS is disabled
+			var label = new Label();
+
+			// This should NOT throw - the app should work even when CSS is disabled
+			// and no CSS stylesheets are actually used
+			label.StyleClass = new[] { "myclass" };
+		}
+
+		[Fact]
+		public void GetPropertyThrowsWhenCssDisabled()
+		{
+			// When CSS is disabled, GetProperty should throw because CSS operations are not supported
+			var ve = new VisualElement();
+			var stylable = (IStylable)ve;
+
+			Assert.Throws<NotSupportedException>(() => stylable.GetProperty("background-color", false));
+		}
 	}
 }

@@ -1,4 +1,5 @@
 ﻿using System.Threading.Tasks;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Primitives;
 using UIKit;
 
@@ -23,11 +24,38 @@ namespace Microsoft.Maui.Handlers
 		{
 			handler.UpdateValue(nameof(IViewHandler.ContainerView));
 
-			handler.ToPlatform().UpdateBackground(image);
+			var platformView = handler.ToPlatform();
+
+			if (image.Background is ImageSourcePaint imagePaint)
+			{
+				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
+				platformView.UpdateBackgroundImageSourceAsync(imagePaint.ImageSource, provider)
+					.FireAndForget(handler);
+			}
+			else if (image.Background.IsNullOrEmpty())
+			{
+				platformView.RemoveBackgroundLayer();
+				platformView.BackgroundColor = null;
+			}
+			else
+			{
+				platformView.UpdateBackground(image);
+			}
+
+			// After the container transition (wrapper added or removed), re-run the full
+			// opacity mapper so the container receives view.Opacity and the inner UIImageView
+			// is reset to alpha 1. Using UpdateOpacity(image) directly would only set the
+			// container alpha, leaving the inner view at its previous alpha and compounding it.
+			handler.UpdateValue(nameof(IView.Opacity));
 		}
 
-		public static void MapAspect(IImageHandler handler, IImage image) =>
+		public static void MapAspect(IImageHandler handler, IImage image)
+		{
 			handler.PlatformView?.UpdateAspect(image);
+
+			// An image decoded at a smaller size may not be sharp enough for the new aspect (for example Center).
+			handler.SourceLoader.UpdateDecodedSize();
+		}
 
 		public static void MapIsAnimationPlaying(IImageHandler handler, IImage image) =>
 			handler.PlatformView?.UpdateIsAnimationPlaying(image);
@@ -40,8 +68,15 @@ namespace Microsoft.Maui.Handlers
 
 		public void OnWindowChanged()
 		{
+			// The platform view can move out of its window after the handler was disconnected,
+			// e.g. an Image in NavigationPage.TitleView when its page is popped (https://github.com/dotnet/maui/issues/39949)
+			if (!this.IsConnected())
+				return;
+
 			if (SourceLoader.SourceManager.RequiresReload(PlatformView))
 				UpdateValue(nameof(IImage.Source));
+			else
+				SourceLoader.UpdateDecodedSize();
 		}
 
 		partial class ImageImageSourcePartSetter

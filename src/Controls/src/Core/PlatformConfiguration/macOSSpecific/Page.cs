@@ -8,14 +8,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 	{
 		#region TabsStyle
 		/// <summary>Bindable property for attached property <c>TabOrder</c>.</summary>
-		public static readonly BindableProperty TabOrderProperty = BindableProperty.Create("TabOrder", typeof(VisualElement[]), typeof(Page), null);
+		public static readonly BindableProperty TabOrderProperty = BindableProperty<VisualElement[]>.CreateCompatible("TabOrder", typeof(Page), null);
 
 		/// <summary>Gets the tab order for keyboard navigation on the page.</summary>
 		/// <param name="element">The element whose tab order to get.</param>
 		/// <returns>An array of visual elements in their tab order sequence.</returns>
 		public static VisualElement[] GetTabOrder(BindableObject element)
 		{
-			return (VisualElement[])element.GetValue(TabOrderProperty);
+			return element.GetValue((BindableProperty<VisualElement[]>)TabOrderProperty);
 		}
 
 		/// <summary>Sets the tab order for keyboard navigation on the page.</summary>
@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 		/// <param name="value">The visual elements in the desired tab order sequence.</param>
 		public static void SetTabOrder(BindableObject element, params VisualElement[] value)
 		{
-			element.SetValue(TabOrderProperty, value);
+			element.SetValue((BindableProperty<VisualElement[]>)TabOrderProperty, value);
 		}
 
 		/// <summary>Gets the tab order for keyboard navigation on the page.</summary>

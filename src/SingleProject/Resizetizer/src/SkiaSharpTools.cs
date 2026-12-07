@@ -3,53 +3,15 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.Build.Framework;
 using SkiaSharp;
 
 namespace Microsoft.Maui.Resizetizer
 {
 	internal abstract class SkiaSharpTools
 	{
-		const int ERROR_ACCESS_DENIED = -2147024891;
-		const int ERROR_SHARING_VIOLATION = -2147024864;
-		const int DEFAULT_FILE_WRITE_RETRY_ATTEMPTS = 10;
-		const int DEFAULT_FILE_WRITE_RETRY_DELAY_MS = 1000;
-
-		static int fileWriteRetry = -1;
-		static int fileWriteRetryDelay = -1;
-
-		/// <summary>
-		/// Checks for the environment variable DOTNET_ANDROID_FILE_WRITE_RETRY_ATTEMPTS to
-		/// see if a custom value for the number of times to retry writing a file has been 
-		/// set.
-		/// </summary>
-		/// <returns>The value of DOTNET_ANDROID_FILE_WRITE_RETRY_ATTEMPTS or the default of DEFAULT_FILE_WRITE_RETRY_ATTEMPTS</returns>
-		public static int GetFileWriteRetryAttempts()
-		{
-			if (fileWriteRetry == -1)
-			{
-				var retryVariable = Environment.GetEnvironmentVariable("DOTNET_ANDROID_FILE_WRITE_RETRY_ATTEMPTS");
-				if (string.IsNullOrEmpty(retryVariable) || !int.TryParse(retryVariable, out fileWriteRetry))
-					fileWriteRetry = DEFAULT_FILE_WRITE_RETRY_ATTEMPTS;
-			}
-			return fileWriteRetry;
-		}
-
-		/// <summary>
-		/// Checks for the environment variable DOTNET_ANDROID_FILE_WRITE_RETRY_DELAY_MS to
-		/// see if a custom value for the delay between trying to write a file has been 
-		/// set.
-		/// </summary>
-		/// <returns>The value of DOTNET_ANDROID_FILE_WRITE_RETRY_DELAY_MS or the default of DEFAULT_FILE_WRITE_RETRY_DELAY_MS</returns>
-		public static int GetFileWriteRetryDelay()
-		{
-			if (fileWriteRetryDelay == -1)
-			{
-				var delayVariable = Environment.GetEnvironmentVariable("DOTNET_ANDROID_FILE_WRITE_RETRY_DELAY_MS");
-				if (string.IsNullOrEmpty(delayVariable) || !int.TryParse(delayVariable, out fileWriteRetryDelay))
-					fileWriteRetryDelay = DEFAULT_FILE_WRITE_RETRY_DELAY_MS;
-			}
-			return fileWriteRetryDelay;
-		}
+		internal const int ERROR_ACCESS_DENIED = -2147024891;
+		internal const int ERROR_SHARING_VIOLATION = -2147024864;
 
 		static SkiaSharpTools()
 		{
@@ -61,20 +23,20 @@ namespace Microsoft.Maui.Resizetizer
 			span[0] = new SKPoint();
 		}
 
-		public static SkiaSharpTools Create(bool isVector, string filename, SKSize? baseSize, SKColor? backgroundColor, SKColor? tintColor, ILogger logger)
+		public static SkiaSharpTools Create(bool isVector, string filename, SKSize? baseSize, SKColor? backgroundColor, SKColor? tintColor, ResizeQuality quality, ILogger logger)
 			=> isVector
-				? new SkiaSharpSvgTools(filename, baseSize, backgroundColor, tintColor, logger) as SkiaSharpTools
-				: new SkiaSharpRasterTools(filename, baseSize, backgroundColor, tintColor, logger);
+				? new SkiaSharpSvgTools(filename, baseSize, backgroundColor, tintColor, quality, logger) as SkiaSharpTools
+				: new SkiaSharpRasterTools(filename, baseSize, backgroundColor, tintColor, quality, logger);
 
 		public static SkiaSharpTools CreateImaginary(SKColor? backgroundColor, ILogger logger)
 			=> new SkiaSharpImaginaryTools(backgroundColor, logger);
 
 		public SkiaSharpTools(ResizeImageInfo info, ILogger logger)
-			: this(info.Filename, info.BaseSize, info.Color, info.TintColor, logger)
+			: this(info.Filename, info.BaseSize, info.Color, info.TintColor, info.Quality, logger)
 		{
 		}
 
-		public SkiaSharpTools(string filename, SKSize? baseSize, SKColor? backgroundColor, SKColor? tintColor, ILogger logger)
+		public SkiaSharpTools(string filename, SKSize? baseSize, SKColor? backgroundColor, SKColor? tintColor, ResizeQuality quality, ILogger logger)
 		{
 			Logger = logger;
 			Filename = filename;
@@ -83,9 +45,6 @@ namespace Microsoft.Maui.Resizetizer
 			Paint = new SKPaint
 			{
 				IsAntialias = true,
-#pragma warning disable CS0618 // Type or member is obsolete
-				FilterQuality = SKFilterQuality.High,
-#pragma warning restore CS0618 // Type or member is obsolete
 			};
 
 			if (tintColor is SKColor tint)
@@ -94,9 +53,17 @@ namespace Microsoft.Maui.Resizetizer
 				Paint.ColorFilter = SKColorFilter.CreateBlendMode(tint, SKBlendMode.SrcIn);
 			}
 
-			// Typically the Mitchell cubic resampler is for upsampling
-			// and the bilinear with mipmaps is for downsampling.
-			SamplingOptions = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+			Quality = Enum.IsDefined(typeof(ResizeQuality), quality) ? quality : ResizeQuality.Auto;
+
+			// Map ResizeQuality to SKSamplingOptions which controls actual resampling.
+			// Auto preserves the original bilinear+mipmaps behavior for backward compatibility.
+			SamplingOptions = Quality switch
+			{
+				ResizeQuality.Best => new SKSamplingOptions(SKCubicResampler.Mitchell),
+				ResizeQuality.Fastest => new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None),
+				// Auto and default preserve the original hardcoded behavior
+				_ => new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear),
+			};
 		}
 
 		public string Filename { get; }
@@ -109,9 +76,13 @@ namespace Microsoft.Maui.Resizetizer
 
 		public SKPaint Paint { get; }
 
+		public ResizeQuality Quality { get; }
+
 		public SKSamplingOptions SamplingOptions { get; }
 
-		public void Resize(DpiPath dpi, string destination, double additionalScale = 1.0, bool dpiSizeIsAbsolute = false)
+		public FileRetryPolicy RetryPolicy { get; set; } = FileRetryPolicy.Default;
+
+		public void Resize(DpiPath dpi, string destination, double additionalScale = 1.0, bool dpiSizeIsAbsolute = false, bool losslessWebP = false)
 		{
 			var sw = new Stopwatch();
 			sw.Start();
@@ -124,7 +95,15 @@ namespace Microsoft.Maui.Resizetizer
 			using (var tempBitmap = new SKBitmap(canvasSize.Width, canvasSize.Height))
 			{
 				Draw(tempBitmap, additionalScale, originalSize, scale, scaledSize);
-				Save(destination, tempBitmap);
+				if (losslessWebP)
+				{
+					var webp = EncodeLosslessWebP(tempBitmap);
+					Save(destination, stream => stream.Write(webp, 0, webp.Length));
+				}
+				else
+				{
+					Save(destination, stream => tempBitmap.Encode(stream, SKEncodedImageFormat.Png, 100));
+				}
 			}
 
 			sw.Stop();
@@ -201,17 +180,58 @@ namespace Microsoft.Maui.Resizetizer
 			DrawUnscaled(canvas, scale);
 		}
 
-		void Save(string destination, SKBitmap tempBitmap)
+		// The managed encoder needs tens of bytes of working memory per pixel, so very large images use
+		// SkiaSharp's faster (but less effective) lossless WebP encoder instead.
+		internal const int MaxManagedWebPPixels = 2048 * 2048;
+
+		internal static byte[] EncodeLosslessWebP(SKBitmap bitmap)
+		{
+			using var source = bitmap.PeekPixels();
+			var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+			var pixels = new uint[info.Width * info.Height];
+			var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+			try
+			{
+				if (!source.ReadPixels(info, handle.AddrOfPinnedObject(), info.RowBytes, 0, 0))
+					throw new InvalidOperationException("Unable to read the image pixels.");
+
+				if ((long)info.Width * info.Height > MaxManagedWebPPixels)
+				{
+					using var pixmap = new SKPixmap(info, handle.AddrOfPinnedObject());
+					using var data = pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, 100));
+					return data.ToArray();
+				}
+			}
+			finally
+			{
+				handle.Free();
+			}
+
+			// On little-endian platforms, BGRA bytes read as 0xAARRGGBB values.
+			if (!BitConverter.IsLittleEndian)
+			{
+				for (var i = 0; i < pixels.Length; i++)
+				{
+					var p = pixels[i];
+					pixels[i] = (p >> 24) | ((p >> 8) & 0xff00) | ((p << 8) & 0xff0000) | (p << 24);
+				}
+			}
+
+			return WebPLosslessEncoder.Encode(pixels, info.Width, info.Height);
+		}
+
+		void Save(string destination, Action<Stream> write)
 		{
 			int attempt = 0;
-			int attempts = GetFileWriteRetryAttempts();
-			int delay = GetFileWriteRetryDelay();
+			AbsolutePath file = new(destination);
+			int attempts = RetryPolicy.Attempts;
+			int delay = RetryPolicy.DelayMilliseconds;
 			while (attempt <= attempts)
 			{
 				try
 				{
-					using var stream = File.Create(destination);
-					tempBitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
+					using var stream = File.Create(file);
+					write(stream);
 					return;
 				}
 				catch (Exception ex)

@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
@@ -13,7 +14,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The command to invoke when the pointer has entered the view. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerEnteredCommandProperty = BindableProperty.Create(nameof(PointerEnteredCommand), typeof(ICommand), typeof(PointerGestureRecognizer), null);
+		public static readonly BindableProperty PointerEnteredCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerEnteredCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to PointerEnteredCommand. This is a bindable property.
@@ -23,7 +24,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The command to invoke when the pointer has exited the view. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerExitedCommandProperty = BindableProperty.Create(nameof(PointerExitedCommand), typeof(ICommand), typeof(PointerGestureRecognizer), null);
+		public static readonly BindableProperty PointerExitedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerExitedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to PointerExitedCommand. This is a bindable property.
@@ -33,7 +34,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The command to invoke when the pointer has moved within the view. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerMovedCommandProperty = BindableProperty.Create(nameof(PointerMovedCommand), typeof(ICommand), typeof(PointerGestureRecognizer), null);
+		public static readonly BindableProperty PointerMovedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerMovedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerMovedCommand. This is a bindable property.
@@ -43,7 +44,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The command to invoke when the pointer initiates a press within the view. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerPressedCommandProperty = BindableProperty.Create(nameof(PointerPressedCommand), typeof(ICommand), typeof(PointerGestureRecognizer), null);
+		public static readonly BindableProperty PointerPressedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerPressedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerPressedCommand. This is a bindable property.
@@ -53,7 +54,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// A command to invoke when the pointer that has previous initiated a press is released within the view. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerReleasedCommandProperty = BindableProperty.Create(nameof(PointerReleasedCommand), typeof(ICommand), typeof(PointerGestureRecognizer), null);
+		public static readonly BindableProperty PointerReleasedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerReleasedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerReleasedCommand. This is a bindable property.
@@ -63,7 +64,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Bindable property for <see cref="Buttons"/>.
 		/// </summary>
-		public static readonly BindableProperty ButtonsProperty = BindableProperty.Create(nameof(Buttons), typeof(ButtonsMask), typeof(PointerGestureRecognizer), ButtonsMask.Primary);
+		public static readonly BindableProperty ButtonsProperty = BindableProperty<ButtonsMask>.CreateCompatible(nameof(Buttons), typeof(PointerGestureRecognizer), ButtonsMask.Primary);
 
 		/// <summary>
 		/// Initializes a new instance of PointerGestureRecognizer.
@@ -117,8 +118,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand PointerEnteredCommand
 		{
-			get { return (ICommand)GetValue(PointerEnteredCommandProperty); }
-			set { SetValue(PointerEnteredCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)PointerEnteredCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)PointerEnteredCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -135,8 +136,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand PointerExitedCommand
 		{
-			get { return (ICommand)GetValue(PointerExitedCommandProperty); }
-			set { SetValue(PointerExitedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)PointerExitedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)PointerExitedCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -153,8 +154,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand PointerMovedCommand
 		{
-			get { return (ICommand)GetValue(PointerMovedCommandProperty); }
-			set { SetValue(PointerMovedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)PointerMovedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)PointerMovedCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -171,8 +172,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand PointerPressedCommand
 		{
-			get { return (ICommand)GetValue(PointerPressedCommandProperty); }
-			set { SetValue(PointerPressedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)PointerPressedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)PointerPressedCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -193,8 +194,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ICommand PointerReleasedCommand
 		{
-			get { return (ICommand)GetValue(PointerReleasedCommandProperty); }
-			set { SetValue(PointerReleasedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)PointerReleasedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)PointerReleasedCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -211,15 +212,24 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ButtonsMask Buttons
 		{
-			get { return (ButtonsMask)GetValue(ButtonsProperty); }
-			set { SetValue(ButtonsProperty, value); }
+			get { return GetValue((BindableProperty<ButtonsMask>)ButtonsProperty); }
+			set { SetValue((BindableProperty<ButtonsMask>)ButtonsProperty, value); }
 		}
 
 		/// <summary>
-		/// For internal use by the .NET MAUI platform.
+		/// Executes the associated command and raises the <see cref="PointerEntered"/> event.
 		/// </summary>
-		internal void SendPointerEntered(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
+		/// <param name="sender">The view that the pointer entered.</param>
+		/// <param name="getPosition">A function that returns the pointer position relative to a specified element.</param>
+		/// <param name="platformArgs">The platform-specific data associated with the pointer event.</param>
+		/// <param name="button">The button associated with the pointer event.</param>
+		/// <remarks>This infrastructure method is intended for gesture platform managers.</remarks>
+		/// <exception cref="ArgumentNullException"><paramref name="sender"/> is <see langword="null"/>.</exception>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public void SendPointerEntered(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
 		{
+			_ = sender ?? throw new ArgumentNullException(nameof(sender));
+
 			ICommand cmd = PointerEnteredCommand;
 			if (cmd?.CanExecute(PointerEnteredCommandParameter) == true)
 				cmd.Execute(PointerEnteredCommandParameter);
@@ -229,10 +239,19 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// For internal use by the .NET MAUI platform.
+		/// Executes the associated command and raises the <see cref="PointerExited"/> event.
 		/// </summary>
-		internal void SendPointerExited(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
+		/// <param name="sender">The view that the pointer exited.</param>
+		/// <param name="getPosition">A function that returns the pointer position relative to a specified element.</param>
+		/// <param name="platformArgs">The platform-specific data associated with the pointer event.</param>
+		/// <param name="button">The button associated with the pointer event.</param>
+		/// <remarks>This infrastructure method is intended for gesture platform managers.</remarks>
+		/// <exception cref="ArgumentNullException"><paramref name="sender"/> is <see langword="null"/>.</exception>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public void SendPointerExited(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
 		{
+			_ = sender ?? throw new ArgumentNullException(nameof(sender));
+
 			ICommand cmd = PointerExitedCommand;
 			if (cmd?.CanExecute(PointerExitedCommandParameter) == true)
 				cmd.Execute(PointerExitedCommandParameter);
@@ -242,10 +261,19 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// For internal use by the .NET MAUI platform.
+		/// Executes the associated command and raises the <see cref="PointerMoved"/> event.
 		/// </summary>
-		internal void SendPointerMoved(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
+		/// <param name="sender">The view within which the pointer moved.</param>
+		/// <param name="getPosition">A function that returns the pointer position relative to a specified element.</param>
+		/// <param name="platformArgs">The platform-specific data associated with the pointer event.</param>
+		/// <param name="button">The button associated with the pointer event.</param>
+		/// <remarks>This infrastructure method is intended for gesture platform managers.</remarks>
+		/// <exception cref="ArgumentNullException"><paramref name="sender"/> is <see langword="null"/>.</exception>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public void SendPointerMoved(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
 		{
+			_ = sender ?? throw new ArgumentNullException(nameof(sender));
+
 			ICommand cmd = PointerMovedCommand;
 			if (cmd?.CanExecute(PointerMovedCommandParameter) == true)
 				cmd.Execute(PointerMovedCommandParameter);
@@ -255,10 +283,19 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// For internal use by the .NET MAUI platform.
+		/// Executes the associated command and raises the <see cref="PointerPressed"/> event.
 		/// </summary>
-		internal void SendPointerPressed(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
+		/// <param name="sender">The view on which the pointer was pressed.</param>
+		/// <param name="getPosition">A function that returns the pointer position relative to a specified element.</param>
+		/// <param name="platformArgs">The platform-specific data associated with the pointer event.</param>
+		/// <param name="button">The button associated with the pointer event.</param>
+		/// <remarks>This infrastructure method is intended for gesture platform managers.</remarks>
+		/// <exception cref="ArgumentNullException"><paramref name="sender"/> is <see langword="null"/>.</exception>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public void SendPointerPressed(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
 		{
+			_ = sender ?? throw new ArgumentNullException(nameof(sender));
+
 			ICommand cmd = PointerPressedCommand;
 			if (cmd?.CanExecute(PointerPressedCommandParameter) == true)
 				cmd.Execute(PointerPressedCommandParameter);
@@ -268,10 +305,19 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// For internal use by the .NET MAUI platform.
+		/// Executes the associated command and raises the <see cref="PointerReleased"/> event.
 		/// </summary>
-		internal void SendPointerReleased(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
+		/// <param name="sender">The view on which the pointer was released.</param>
+		/// <param name="getPosition">A function that returns the pointer position relative to a specified element.</param>
+		/// <param name="platformArgs">The platform-specific data associated with the pointer event.</param>
+		/// <param name="button">The button associated with the pointer event.</param>
+		/// <remarks>This infrastructure method is intended for gesture platform managers.</remarks>
+		/// <exception cref="ArgumentNullException"><paramref name="sender"/> is <see langword="null"/>.</exception>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		public void SendPointerReleased(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs = null, ButtonsMask button = ButtonsMask.Primary)
 		{
+			_ = sender ?? throw new ArgumentNullException(nameof(sender));
+
 			ICommand cmd = PointerReleasedCommand;
 			if (cmd?.CanExecute(PointerReleasedCommandParameter) == true)
 				cmd.Execute(PointerReleasedCommandParameter);
@@ -280,9 +326,10 @@ namespace Microsoft.Maui.Controls
 			handler?.Invoke(sender, new PointerEventArgs(getPosition, platformArgs, button));
 		}
 
+		// Runs on every visual state change, so nothing is allocated unless the recognizer is created.
 		internal static void SetupForPointerOverVSM(
 			VisualElement element,
-			Action<bool> updatePointerState,
+			Action<VisualElement, bool> updatePointerState,
 			ref PointerGestureRecognizer? recognizer)
 		{
 			bool hasPointerOverVSM =
@@ -290,18 +337,7 @@ namespace Microsoft.Maui.Controls
 
 			if (hasPointerOverVSM && recognizer == null)
 			{
-				recognizer = new PointerGestureRecognizer();
-
-				recognizer.PointerEntered += (s, e) =>
-				{
-					updatePointerState.Invoke(true);
-				};
-
-				recognizer.PointerExited += (s, e) =>
-				{
-					updatePointerState.Invoke(false);
-				};
-
+				recognizer = CreateForPointerOverVSM(element, updatePointerState);
 				((IGestureController)element).CompositeGestureRecognizers.Add(recognizer);
 			}
 			else if (!hasPointerOverVSM && recognizer != null)
@@ -309,6 +345,14 @@ namespace Microsoft.Maui.Controls
 				((IGestureController)element).CompositeGestureRecognizers.Remove(recognizer);
 				recognizer = null;
 			}
+		}
+
+		static PointerGestureRecognizer CreateForPointerOverVSM(VisualElement element, Action<VisualElement, bool> updatePointerState)
+		{
+			var recognizer = new PointerGestureRecognizer();
+			recognizer.PointerEntered += (s, e) => updatePointerState(element, true);
+			recognizer.PointerExited += (s, e) => updatePointerState(element, false);
+			return recognizer;
 		}
 	}
 }

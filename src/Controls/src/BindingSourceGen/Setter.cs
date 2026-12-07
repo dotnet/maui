@@ -2,7 +2,10 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 using static Microsoft.Maui.Controls.BindingSourceGen.UnsafeAccessorsMethodName;
 
-public sealed record Setter(string[] PatternMatchingExpressions, string AssignmentStatement)
+public sealed record Setter(
+	string[] PatternMatchingExpressions,
+	string AssignmentStatement,
+	string[] CopyBackStatements)
 {
 	public static Setter From(
 		IEnumerable<IPathPart> path,
@@ -11,6 +14,7 @@ public sealed record Setter(string[] PatternMatchingExpressions, string Assignme
 	{
 		string accessAccumulator = sourceVariableName;
 		List<string> patternMatchingExpressions = new();
+		List<string> copyBackStatements = new();
 		bool skipNextConditionalAccess = false;
 
 		void AddPatternMatchingExpression(string pattern)
@@ -20,11 +24,14 @@ public sealed record Setter(string[] PatternMatchingExpressions, string Assignme
 			accessAccumulator = tmpVariableName;
 		}
 
-		foreach (var part in path)
+		var parts = path as IReadOnlyList<IPathPart> ?? path.ToArray();
+
+		for (int i = 0; i < parts.Count; i++)
 		{
+			var part = parts[i];
 			var skipConditionalAccess = skipNextConditionalAccess;
 			skipNextConditionalAccess = false;
-			bool isLastPart = part == path.Last();
+			bool isLastPart = i == parts.Count - 1;
 
 			if (part is Cast { TargetType: var targetType })
 			{
@@ -41,19 +48,31 @@ public sealed record Setter(string[] PatternMatchingExpressions, string Assignme
 					AddPatternMatchingExpression("{}");
 				}
 
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart);
+				var copyBackTarget = accessAccumulator;
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart, sourceVariableName);
+
+				// A value-type member/indexer result accessed mid-path through a possibly-null receiver
+				// is an rvalue, so a following inline member/index assignment would fail with CS1612
+				// ("cannot modify the return value ... because it is not a variable"). Capture it into a
+				// local first. If the next part is itself a conditional access, it introduces its own
+				// local, so no extra capture is needed.
+				if (RequiresCopyBack(parts, i))
+				{
+					AddPatternMatchingExpression("{}");
+					copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, innerPart, accessAccumulator));
+				}
 			}
-			else if (part is MemberAccess { IsValueType: true } && !isLastPart)
+			else if (RequiresCopyBack(parts, i))
 			{
-				// It is necessary to create a variable for value types in order to set their properties.
-				// We can simply reuse the pattern matching mechanism to declare the variable.
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
+				var copyBackTarget = accessAccumulator;
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part, sourceVariableName);
 				AddPatternMatchingExpression("{}");
+				copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, part, accessAccumulator));
 			}
 			else if (!isLastPart)
 			{
 				// For non-last parts, extend the expression using the getter path
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
+				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part, sourceVariableName);
 			}
 			// For the last part, we don't extend the expression here
 			// The assignment is handled by BuildAssignmentStatement
@@ -61,14 +80,32 @@ public sealed record Setter(string[] PatternMatchingExpressions, string Assignme
 
 		return new Setter(
 			patternMatchingExpressions.ToArray(),
-			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, path.Any() ? path.Last() : null, assignedValueExpression));
+			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression),
+			CopyBackStatements: copyBackStatements.AsEnumerable().Reverse().ToArray());
+	}
+
+	// Fields and array elements are variables; value-type properties and indexers return a copy.
+	internal static bool RequiresCopyBack(IReadOnlyList<IPathPart> parts, int index)
+	{
+		if (index == parts.Count - 1 || parts[index + 1] is ConditionalAccess)
+		{
+			return false;
+		}
+
+		var part = parts[index] is ConditionalAccess conditional ? conditional.Part : parts[index];
+		return part switch
+		{
+			MemberAccess { IsValueType: true, Kind: not AccessorKind.Field } => true,
+			IndexAccess { IsValueType: true, IsArrayElement: false } => true,
+			_ => false,
+		};
 	}
 
 	public static string BuildAssignmentStatement(string accessAccumulator, IPathPart? lastPart, string assignedValueExpression = "value") =>
 		lastPart switch
 		{
-			MemberAccess { Kind: AccessorKind.Field, IsSetterInaccessible: true } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
-			MemberAccess { Kind: AccessorKind.Property, IsSetterInaccessible: true } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
+			MemberAccess { Kind: AccessorKind.Field, IsSetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
+			MemberAccess { Kind: AccessorKind.Property, IsSetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
 			MemberAccess memberAccess => $"{accessAccumulator}.{memberAccess.MemberName} = {assignedValueExpression};",
 			IndexAccess indexAccess => indexAccess.Index switch
 			{

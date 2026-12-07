@@ -2,7 +2,9 @@
 using System;
 using System.Collections;
 using System.Collections.Specialized;
+using System.Diagnostics.CodeAnalysis;
 using Foundation;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -12,6 +14,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		where TItemsView : ReorderableItemsView
 	{
 		bool _disposed;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		UILongPressGestureRecognizer _longPressGestureRecognizer;
 		nint _lastMoveSourceSection = -1;
 		nint _lastMoveDestinationSection = -1;
@@ -231,6 +234,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (_longPressGestureRecognizer == null)
 				{
 					_longPressGestureRecognizer = new UILongPressGestureRecognizer(HandleLongPress);
+
+					// Reordering keeps priority over context flyouts on the items
+					MauiUIContextMenuInteraction.MarkLongPressRecognizer(_longPressGestureRecognizer);
 #if MACCATALYST
 					// On Mac Catalyst, we disable the default drag interaction and instead handle dragging using a long press gesture recognizer.
 					// Since a long press typically takes more time to trigger than the system's default drag interaction, 

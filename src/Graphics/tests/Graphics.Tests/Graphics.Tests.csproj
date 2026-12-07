@@ -1,18 +1,17 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
+		<MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
+		<OutputType>Exe</OutputType>
+		<UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
 		<TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
 		<IsPackable>false</IsPackable>
 	</PropertyGroup>
 
 	<ItemGroup>
-		<Compile Include="..\..\src\Graphics\Matrix3x2Extensions.cs" Link="Matrix3x2Extensions.cs" />
-	</ItemGroup>
-
-	<ItemGroup>
-		<PackageReference Include="xunit" Version="$(XunitPackageVersion)" />
-		<PackageReference Include="coverlet.collector" Version="$(CoverletCollectorPackageVersion)">
-			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		<PackageReference Include="xunit.v3.mtp-v2" Version="$(XunitPackageVersion)" />
+		<PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage">
+			<IncludeAssets>compile; runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 			<PrivateAssets>all</PrivateAssets>
 		</PackageReference>
     <PackageReference Include="SkiaSharp" />
@@ -23,6 +22,7 @@
 		<ProjectReference Include="..\..\samples\GraphicsTester.Portable\GraphicsTester.Portable.csproj" />
 		<ProjectReference Include="..\..\src\Graphics.Skia\Graphics.Skia.csproj" />
 		<ProjectReference Include="..\..\src\Graphics\Graphics.csproj" />
+		<ProjectReference Include="..\..\src\Text.Markdig\Graphics.Text.Markdig.csproj" />
 	</ItemGroup>
 
   <ItemGroup>

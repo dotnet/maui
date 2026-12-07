@@ -13,7 +13,7 @@ namespace Microsoft.Maui
 {
 	internal static class UriImageSourceCache
 	{
-		const string CacheFolderName = "MauiUriImages";
+		const string CacheFolderName = "MauiUriImageStreams";
 		internal const long MaxCacheSize = 100 * 1024 * 1024;
 		internal const long MaxCacheEntrySize = 25 * 1024 * 1024;
 		internal const long MaxTemporaryCacheSize = 25 * 1024 * 1024;

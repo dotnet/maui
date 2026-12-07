@@ -73,11 +73,7 @@ namespace Microsoft.Maui.Hosting
 
 					// Normalize the key, matching the logic here:
 					// https://github.dev/dotnet/runtime/blob/main/src/libraries/Microsoft.Extensions.Configuration.EnvironmentVariables/src/EnvironmentVariablesConfigurationProvider.cs
-#if NETSTANDARD2_0
-					variableName = variableName.Replace("__", ":");
-#else
 					variableName = variableName.Replace("__", ":", StringComparison.OrdinalIgnoreCase);
-#endif
 
 					// For defined prefixes, add the variable with the prefix removed, matching the logic
 					// in EnvironmentVariablesConfigurationProvider.cs. Also add the variable with the
@@ -107,28 +103,22 @@ namespace Microsoft.Maui.Hosting
 			return builder;
 		}
 
-		static string ReplaceLocalhost(string uri, string devTunnelId)
+		internal static string ReplaceLocalhost(string uri, string devTunnelId)
 		{
 			// source format is `http[s]://localhost:[port]`
 			// tunnel format is `http[s]://exciting-tunnel-[port].devtunnels.ms`
 
 			var tunnel = $"://{devTunnelId}-$1.devtunnels.ms$2";
 
-#if NET7_0_OR_GREATER
 			var replacement = LocalhostRegex().Replace(uri, tunnel);
-#else
-			var replacement = Regex.Replace(uri, LocalhostPattern, tunnel, RegexOptions.Compiled);
-#endif
 
 			return replacement;
 		}
 
 		const string LocalhostPattern = @"://localhost\:(\d+)(.*)";
 
-#if NET7_0_OR_GREATER
 		[GeneratedRegex(LocalhostPattern, RegexOptions.IgnoreCase)]
 		private static partial Regex LocalhostRegex();
-#endif
 
 		internal static IDispatcher GetRequiredApplicationDispatcher(this IServiceProvider provider)
 		{

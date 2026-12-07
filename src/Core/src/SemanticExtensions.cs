@@ -9,9 +9,7 @@ using Android.Views.Accessibility;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif TIZEN
-using PlatformView = Tizen.NUI.BaseComponents.View;
-#elif (NETSTANDARD || !PLATFORM)
+#elif !PLATFORM
 using PlatformView = System.Object;
 #endif
 

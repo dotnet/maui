@@ -11,9 +11,11 @@ using AndroidX.Activity;
 using AndroidX.Core.View;
 using AndroidX.Fragment.App;
 using Microsoft.Maui.LifecycleEvents;
+using Microsoft.Maui.Platform;
 using AAnimation = Android.Views.Animations.Animation;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
+using AWindow = Android.Views.Window;
 
 namespace Microsoft.Maui.Controls.Platform
 {
@@ -91,7 +93,7 @@ namespace Microsoft.Maui.Controls.Platform
 				throw new InvalidOperationException("Root View Needs to be set");
 		}
 
-		Task<Page> PopModalPlatformAsync(bool animated)
+		async Task<Page> PopModalPlatformCoreAsync(bool animated)
 		{
 			Page modal = CurrentPlatformModalPage;
 			_platformModalPages.Remove(modal);
@@ -104,10 +106,30 @@ namespace Microsoft.Maui.Controls.Platform
 			// If for the dialog is null what we want to do?
 			if (dialogFragment is null)
 			{
-				return Task.FromResult(modal);
+				return modal;
+			}
+
+			// A deferred pop can arrive before the first layout starts the entrance animation.
+			// Wait for it so the entrance and exit animations cannot replace each other.
+			if (animated && dialogFragment.IsAnimated && dialogFragment.View is not null)
+			{
+				await dialogFragment.AnimationTask;
 			}
 
 			var source = new TaskCompletionSource<Page>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			// Page transitions: the modal's own dismissal, or a per-navigation one.
+			var presenter = _platformModalPages.Count > 0 ? _platformModalPages[_platformModalPages.Count - 1] : _window.Page;
+			var resolved = Animations.PageTransitionResolver.Resolve(Animations.NavigationTransitionKind.PopModal, modal, presenter, animated);
+			if (resolved.IsSuppressed)
+			{
+				animated = false;
+			}
+			else if (!resolved.IsPlatformDefault && animated)
+			{
+				_dismissAnimation = resolved.Platform.CreateAnimation(false);
+				animated = _dismissAnimation is not null;
+			}
 
 			if (animated && dialogFragment.View is not null)
 			{
@@ -133,7 +155,7 @@ namespace Microsoft.Maui.Controls.Platform
 				source.TrySetResult(modal);
 			}
 
-			return source.Task;
+			return await source.Task;
 
 			void OnAnimationEnded(object? sender, AAnimation.AnimationEndEventArgs e)
 			{
@@ -160,7 +182,7 @@ namespace Microsoft.Maui.Controls.Platform
 					throw new InvalidOperationException("Current Root View cannot be null");
 		}
 
-		async Task PushModalPlatformAsync(Page modal, bool animated)
+		async Task PushModalPlatformCoreAsync(Page modal, bool animated)
 		{
 			var viewToHide = GetCurrentRootView();
 
@@ -180,10 +202,25 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			var parentView = GetModalParentView();
 
+			// Page transitions: the modal's own presentation, or a per-navigation one.
+			var presenter = _platformModalPages.Count > 1 ? _platformModalPages[_platformModalPages.Count - 2] : _window.Page;
+			var resolved = Animations.PageTransitionResolver.Resolve(Animations.NavigationTransitionKind.PushModal, presenter, modal, animated);
+			AAnimation? enterAnimation = null;
+			if (resolved.IsSuppressed)
+			{
+				animated = false;
+			}
+			else if (!resolved.IsPlatformDefault && animated)
+			{
+				enterAnimation = resolved.Platform.CreateAnimation(true);
+				animated = enterAnimation is not null;
+			}
+
 			var dialogFragment = new ModalFragment(WindowMauiContext, modal)
 			{
 				Cancelable = false,
-				IsAnimated = animated
+				IsAnimated = animated,
+				EnterAnimation = enterAnimation
 			};
 
 			var fragmentManager = WindowMauiContext.GetFragmentManager();
@@ -193,17 +230,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (animated)
 			{
-				TaskCompletionSource<bool> animationCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-				dialogFragment.AnimationEnded += OnAnimationEnded;
-
-				void OnAnimationEnded(object? sender, EventArgs e)
-				{
-					dialogFragment.AnimationEnded -= OnAnimationEnded;
-					animationCompletionSource.SetResult(true);
-				}
-
-				await animationCompletionSource.Task;
+				await dialogFragment.AnimationTask;
 			}
 			else
 			{
@@ -228,17 +255,21 @@ namespace Microsoft.Maui.Controls.Platform
 			IMauiContext _mauiWindowContext;
 			NavigationRootManager? _navigationRootManager;
 			static readonly ColorDrawable TransparentColorDrawable = new(AColor.Transparent);
-			bool _pendingAnimation = true;
+			readonly TaskCompletionSource<bool> _animationCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			bool _pendingNavigation = true;
 
-			internal event EventHandler? AnimationEnded;
+			internal Task AnimationTask => _animationCompletionSource.Task;
 			internal event EventHandler? PresentationCompleted;
 
 			public bool IsAnimated { get; internal set; }
 
+			// A page transition's entrance, in place of the default slide-up.
+			internal AAnimation? EnterAnimation { get; set; }
+
 			public ModalFragment(IMauiContext mauiContext, Page modal)
 			{
 				_modal = modal;
+				_modal.Loaded += OnModalLoaded;
 				_modal.PropertyChanged += OnModalPagePropertyChanged;
 				_modal.HandlerChanged += OnPageHandlerChanged;
 				_mauiWindowContext = mauiContext;
@@ -261,7 +292,6 @@ namespace Microsoft.Maui.Controls.Platform
 					dialog.Window.SetSoftInputMode(attributes.SoftInputMode);
 				}
 
-				// Configure translucent system bars for modal pages on Android API 30+
 				if (OperatingSystem.IsAndroidVersionAtLeast(30) && Context?.GetActivity() is global::Android.App.Activity activity)
 				{
 					dialog.Window.ConfigureTranslucentSystemBars(activity);
@@ -277,8 +307,28 @@ namespace Microsoft.Maui.Controls.Platform
 #pragma warning restore CA1422
 				}
 
+				if (RuntimeFeature.UseMauiAndroidSystemBarBackgrounds && mainActivityWindow is not null)
+				{
+					CopySystemBarForegroundAppearance(mainActivityWindow, dialog.Window);
+				}
+
+				UpdateModalWindowChrome(dialog.Window, Context);
 
 				return dialog;
+			}
+
+			static void CopySystemBarForegroundAppearance(AWindow sourceWindow, AWindow targetWindow)
+			{
+				var sourceWindowInsetsController = WindowCompat.GetInsetsController(sourceWindow, sourceWindow.DecorView);
+				var targetWindowInsetsController = WindowCompat.GetInsetsController(targetWindow, targetWindow.DecorView);
+
+				if (sourceWindowInsetsController is null || targetWindowInsetsController is null)
+				{
+					return;
+				}
+
+				targetWindowInsetsController.AppearanceLightStatusBars = sourceWindowInsetsController.AppearanceLightStatusBars;
+				targetWindowInsetsController.AppearanceLightNavigationBars = sourceWindowInsetsController.AppearanceLightNavigationBars;
 			}
 
 			void OnPageHandlerChanged(object? sender, EventArgs e)
@@ -305,7 +355,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 
-				if (e.IsOneOf(Page.BackgroundColorProperty, Page.BackgroundProperty))
+				if (e.IsOneOf(Page.BackgroundColorProperty, Page.BackgroundProperty) ||
+					IsNavigationPageBarProperty(e.PropertyName))
 				{
 					UpdateBackgroundColor();
 				}
@@ -323,9 +374,52 @@ namespace Microsoft.Maui.Controls.Platform
 				if (pageView is null)
 					return;
 
-				var modalBkgndColor = view.Background;
-				if (modalBkgndColor is null)
+				var modalBackground = view.Background;
+				if (modalBackground is null)
 					pageView.SetWindowBackground();
+
+				UpdateModalWindowChrome(Dialog?.Window, pageView.Context);
+			}
+
+			void UpdateModalWindowChrome(AWindow? window, Context? context)
+			{
+				var modalBackground = (_modal as IView)?.Background;
+
+				if (_modal is NavigationPage navigationPage)
+				{
+					AndroidSystemChrome.UpdateWindowChrome(
+						context ?? Context,
+						window,
+						updateStatusBar: true,
+						updateNavigationBar: true,
+						statusBarBackground: GetNavigationPageBarBackground(navigationPage),
+						navigationBarBackground: modalBackground);
+					return;
+				}
+
+				AndroidSystemChrome.UpdateWindowChrome(
+					context ?? Context,
+					window,
+					updateStatusBar: true,
+					updateNavigationBar: true,
+					background: modalBackground);
+			}
+
+			static bool IsNavigationPageBarProperty(string? propertyName)
+			{
+				return propertyName == NavigationPage.BarBackgroundColorProperty.PropertyName ||
+					propertyName == NavigationPage.BarBackgroundProperty.PropertyName ||
+					propertyName == NavigationPage.BarTextColorProperty.PropertyName;
+			}
+
+			static Brush? GetNavigationPageBarBackground(NavigationPage navigationPage)
+			{
+				if (navigationPage.BarBackground is not null)
+				{
+					return navigationPage.BarBackground;
+				}
+
+				return navigationPage.BarBackgroundColor is null ? null : new SolidColorBrush(navigationPage.BarBackgroundColor);
 			}
 
 			public override AView OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState)
@@ -334,7 +428,8 @@ namespace Microsoft.Maui.Controls.Platform
 					.MakeScoped(layoutInflater: inflater, fragmentManager: ChildFragmentManager, registerNewNavigationRoot: true);
 
 				_navigationRootManager = modalContext.GetNavigationRootManager();
-				_navigationRootManager.Connect(_modal, modalContext);
+				if (!_navigationRootManager.Connect(_modal, modalContext))
+					throw new InvalidOperationException("A modal navigation root must be initialized synchronously.");
 
 				UpdateBackgroundColor();
 
@@ -348,7 +443,8 @@ namespace Microsoft.Maui.Controls.Platform
 						listener.Invalidate();
 						if (view is not null)
 						{
-							var animation = AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_enter_anim)!;
+							var animation = EnterAnimation ?? AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_enter_anim)!;
+							EnterAnimation = null;
 							view.StartAnimation(animation);
 							animation.AnimationEnd += OnAnimationEnded;
 						}
@@ -393,12 +489,20 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				base.OnResume();
 
-				// Signal that the modal is fully presented and ready
-				FirePresentationCompleted();
+				// OnResume can precede attachment; an immediate pop requires a loaded platform view.
+				if (_modal.IsLoaded)
+					FirePresentationCompleted();
+			}
+
+			void OnModalLoaded(object? sender, EventArgs e)
+			{
+				if (IsResumed)
+					FirePresentationCompleted();
 			}
 
 			public override void OnDismiss(IDialogInterface dialog)
 			{
+				_modal.Loaded -= OnModalLoaded;
 				_modal.PropertyChanged -= OnModalPagePropertyChanged;
 				_modal.HandlerChanged -= OnPageHandlerChanged;
 
@@ -426,13 +530,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			void FireAnimationEnded()
 			{
-				if (!_pendingAnimation)
-				{
-					return;
-				}
-
-				_pendingAnimation = false;
-				AnimationEnded?.Invoke(this, EventArgs.Empty);
+				_animationCompletionSource.TrySetResult(true);
 			}
 
 			void FirePresentationCompleted()
@@ -441,6 +539,7 @@ namespace Microsoft.Maui.Controls.Platform
 					return;
 
 				_pendingNavigation = false;
+				_modal?.Loaded -= OnModalLoaded;
 				PresentationCompleted?.Invoke(this, EventArgs.Empty);
 			}
 
@@ -507,12 +606,24 @@ namespace Microsoft.Maui.Controls.Platform
 					return handled || base.OnKeyUp(keyCode, e);
 				}
 
+				public override void OnAttachedToWindow()
+				{
+					base.OnAttachedToWindow();
+
+					// Context flyouts open when a confirm key is held on the focused view (see MauiAppCompatActivity)
+					ContextFlyoutKeyTracker.Observe(Window?.DecorView);
+				}
+
 				public override bool DispatchTouchEvent(MotionEvent? e)
 				{
 					if (e is null)
 					{
 						return false;
 					}
+
+					// Context flyouts observe touches before they're dispatched (see MauiAppCompatActivity)
+					if (ContextFlyoutTouchTracker.OnDispatchTouchEvent(Window, e))
+						return true;
 
 					bool handled = base.DispatchTouchEvent(e);
 

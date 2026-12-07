@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -10,6 +11,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class LabelTests : BaseTestFixture
 	{
+		[Fact]
+		public void IsTextSelectableDefaultsToFalseAndIsBindable()
+		{
+			var label = new Label();
+			Assert.False(label.IsTextSelectable);
+			Assert.False(((ILabel)label).IsTextSelectable);
+
+			label.BindingContext = new { Selectable = true };
+			label.SetBinding(Label.IsTextSelectableProperty, "Selectable");
+
+			Assert.True(label.IsTextSelectable);
+			Assert.True(((ILabel)label).IsTextSelectable);
+		}
+
 		[Fact]
 		public void TextAndAttributedTextMutuallyExclusive()
 		{
@@ -67,6 +82,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			fired = false;
 			fs.Spans.Add(new Span { Text = "bar" });
 			Assert.True(fired);
+		}
+
+		[Fact]
+		public void ReparentingItemTemplateRootClearsOnlyInheritedConstraints()
+		{
+			var label = new Label { WidthRequest = 100 };
+			label.SetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty, true);
+			label.Parent = new CollectionView();
+			label.ComputedConstraint = LayoutConstraint.HorizontallyFixed;
+
+			label.Parent = new VerticalStackLayout();
+
+			Assert.False(label.IsSet(StructuredItemsView.IsItemTemplateRootProperty));
+			Assert.Equal(LayoutConstraint.None, label.ComputedConstraint);
+			Assert.Equal(100, label.WidthRequest);
+			Assert.Equal(LayoutConstraint.HorizontallyFixed, label.Constraint);
+		}
+
+		[Fact]
+		public void InvalidateMeasureWhenTextChangesOnTruncatedMultiLineLabelWithFixedWidth()
+		{
+			var label = new Label { WidthRequest = 100, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2, Text = "Foo" };
+
+			bool fired = false;
+			label.MeasureInvalidated += (sender, args) => fired = true;
+
+			label.Text = "A longer text that may need a second line";
+
+			Assert.True(fired);
+		}
+
+		[Fact]
+		public void TextChangeOnTruncatedSingleLineLabelWithFixedWidthDoesNotInvalidateMeasure()
+		{
+			var label = new Label { WidthRequest = 100, LineBreakMode = LineBreakMode.TailTruncation, Text = "Foo" };
+
+			bool fired = false;
+			label.MeasureInvalidated += (sender, args) => fired = true;
+
+			label.Text = "Bar";
+
+			Assert.False(fired);
 		}
 
 		[Fact]
@@ -133,6 +190,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			label.SetValue(Label.FontSizeProperty, 1.0, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
 			Assert.Equal(2.0, label.FontSize);
+		}
+
+		[Fact]
+		public void DefaultFontSizeComesFromNearestAncestorWithMauiContext()
+		{
+			var label = new Label();
+			var layout = new StackLayout { label };
+			var page = new ContentPage { Content = layout };
+
+			Assert.Equal(0d, label.GetDefaultFontSize());
+
+			var handler = new PageHandlerStub();
+			handler.SetMauiContext(new MauiContext(new MockServiceProvider()));
+			page.Handler = handler;
+
+			Assert.Equal(new MockFontManager().DefaultFontSize, label.GetDefaultFontSize());
+			Assert.Equal(new MockFontManager().DefaultFontSize, label.FontSize);
+		}
+
+		class PageHandlerStub : ViewHandler<ContentPage, object>
+		{
+			public PageHandlerStub() : base(new PropertyMapper<IView>())
+			{
+			}
+
+			protected override object CreatePlatformView() => new object();
 		}
 
 		[Fact]
@@ -328,6 +411,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			return refs;
 		}
+
+		[Fact]
+		public void HasSpanGestureRecognizersTracksSpanRecognizers()
+		{
+			var span = new Span { Text = "tap" };
+			var label = new Label { FormattedText = new FormattedString { Spans = { new Span { Text = "plain" }, span } } };
+
+			Assert.False(label.HasSpanGestureRecognizers());
+
+			var tap = new TapGestureRecognizer();
+			span.GestureRecognizers.Add(tap);
+			Assert.True(label.HasSpanGestureRecognizers());
+
+			span.GestureRecognizers.Remove(tap);
+			Assert.False(label.HasSpanGestureRecognizers());
+		}
 	}
 }
-

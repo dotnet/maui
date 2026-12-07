@@ -31,7 +31,13 @@ This document provides specific guidance for GitHub Copilot when writing UI test
    - Create corresponding Appium-based NUnit tests that inherit from `_IssuesUITest`
    - Use the `AutomationId` values to locate and interact with UI elements
    - Follow naming convention: `IssueXXXXX.cs` (matches the HostApp page file)
-   - Include appropriate `[Category(UITestCategories.XYZ)]` attributes (only ONE per test)
+   - Include one functional `[Category(UITestCategories.XYZ)]` attribute per test
+   - CollectionView tests use `[ShardedTestCategory(UITestCategories.CollectionView, shard: N)]`, which exposes both the `CollectionView` umbrella and one numbered CI shard category
+   - Shell tests use `[ShardedTestCategory(UITestCategories.Shell, shard: N)]`; CI uses `Shell1` and `Shell2` on Android, iOS, Windows, and MacCatalyst, while local umbrella runs continue to use `Shell`
+   - Omitted `shard` defaults to shard 1 so a new test cannot silently cease running; the rebalancing skill assigns the durable shard
+   - Put `ShardedTestCategory` on each test method; never put it on the class
+   - A fixture split across shards must initialize every shard in `FixtureSetup`; never use an `Order(1)` test as setup for later tests
+   - Dedicated stages using `testConfigurationArgs` (for example `ios_ui_tests_mono_cv1`) are separate configuration coverage and are not ordinary category-matrix shard entries
    - Test should validate expected behavior through UI interactions and assertions
 
 ### Base Class and Infrastructure
@@ -351,7 +357,7 @@ grep -r "tolerance:" src/Controls/tests/TestCases.Shared.Tests/Tests/
 
 ### Category Guidelines
 - Use appropriate categories from `UITestCategories`
-- **Only ONE** `[Category]` attribute per test
+- Use only one functional category attribute per test: either `[Category]` or `[ShardedTestCategory]`
 - Pick the most specific category that applies
 
 ### Test Categories
@@ -437,7 +443,7 @@ pwsh .github/scripts/BuildAndRunHostApp.ps1 -Platform ios -TestFilter "Issue1234
 ```
 
 **What the script handles automatically:**
-- ✅ Automatic device detection and boot (iPhone Xs for iOS, first available for Android)
+- ✅ Automatic device detection and boot (375pt iPhone 11 Pro/Xs on iOS 26.4 to match snapshots, first available for Android)
 - ✅ Building TestCases.HostApp (always fresh build)
 - ✅ App installation and deployment
 - ✅ Running your NUnit test via `dotnet test`
@@ -464,8 +470,8 @@ Time 120000 ms for the service starting has been expired!
 **Solution: Always kill existing Appium processes before running tests:**
 
 ```bash
-# Kill any Appium processes on port 4723
-lsof -i :4723 | grep LISTEN | awk '{print $2}' | xargs kill -9 2>/dev/null && echo "✅ Killed existing Appium processes" || echo "ℹ️ No Appium processes running on port 4723"
+lsof -nP -i :4723 -sTCP:LISTEN   # inspect first; kill only your own stale Appium PID
+kill <PID>
 ```
 
 **Why this is needed:** The UITest framework automatically starts and manages its own Appium server. If there's already an Appium process running (from a previous test run or manual testing), the framework will timeout trying to start a new one.
@@ -543,7 +549,7 @@ Verify the following checklist before committing UI tests:
 - [ ] Ensure file names follow the `IssueXXXXX` pattern and match between projects
 - [ ] Ensure test methods have descriptive names
 - [ ] Verify test inherits from `_IssuesUITest`
-- [ ] Confirm only ONE `[Category]` attribute per test
+- [ ] Confirm only one functional `[Category]` or `[ShardedTestCategory]` attribute per test
 - [ ] No inline `#if` directives in test code (use extension methods)
 - [ ] Test passes locally on at least one platform
 
@@ -573,7 +579,7 @@ Verify the following checklist before committing UI tests:
 - ✅ Testing XAML templates (DataTemplate, ControlTemplate)
 - ✅ Testing XAML styles and resources
 - ✅ Testing XAML markup extensions
-- ✅ Testing XamlC compilation behavior
+- ✅ Testing XAML source generator (XSG) compilation behavior
 - ✅ Testing XAML-specific parsing or compilation issues
 
 **Examples:**
@@ -740,8 +746,8 @@ Safe area behavior differs significantly between macOS versions. Tests must acco
 
 | macOS Version | Title Bar Safe Area | CI Environment |
 |---------------|---------------------|----------------|
-| **macOS 14/15** | ~28px top inset | ✅ Used by CI |
-| **macOS 26 (Liquid Glass)** | ~0px top inset | ❌ Local dev only |
+| **macOS 14/15** | ~28px top inset | ❌ |
+| **macOS 26 (Liquid Glass)** | ~0px top inset | ✅ Used by CI (Tahoe) |
 
 **Rules for safe area tests:**
 
@@ -772,4 +778,4 @@ Assert.That(contentRect.Y, Is.GreaterThan(0).And.LessThan(50),
 
 **Platform scope**: Safe area tests should typically run on iOS and MacCatalyst (not just one).
 
-**See also**: `.github/instructions/safe-area-debugging.instructions.md` for investigation guidelines
+**See also**: `.github/instructions/safe-area-ios.instructions.md`

@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
 using Foundation;
 using ObjCRuntime;
@@ -20,6 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// TemplatedCell2 _measurementCellTemplated;
 		// DefaultCell2 _measurementCellDefault;
 
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Transient: cleared (set to null) immediately after it is invoked, so it is not retained.")]
 		Action _scrollAnimationEndedCallback;
 
 		public GroupableItemsViewController2(TItemsView groupableItemsView, UICollectionViewLayout layout)
@@ -228,8 +230,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void HandleScrollAnimationEnded()
 		{
-			_scrollAnimationEndedCallback?.Invoke();
+			// Ending an earlier scroll can synchronously start a newer animation from Scrolled.
+			// UIKit reports the earlier end after that request returns; it must not finish the newer scroll.
+			if (HasSupersededNativeScrollRequest)
+			{
+				return;
+			}
+
+			ScrollAnimationEnded();
+
+			// Clear it first: what it does can raise Scrolled, from which the app can start a newer scroll that leaves what to
+			// do once its own animation ends.
+			var callback = _scrollAnimationEndedCallback;
 			_scrollAnimationEndedCallback = null;
+			callback?.Invoke();
+		}
+
+		internal override void ScrollingToEdge(Action animationEnded)
+		{
+			base.ScrollingToEdge(animationEnded);
+			SetScrollAnimationEndedCallback(animationEnded);
 		}
 
 

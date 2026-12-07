@@ -4,11 +4,11 @@
 .SYNOPSIS
     Determines which .NET MAUI Release Readiness tracker issues should
     exist right now based on shipped tags + current release branches.
-    Covers both Servicing Releases (SR) AND Previews.
+    Covers Servicing Releases (SR), Previews, and Release Candidates (RC).
 
 .DESCRIPTION
     Deterministic auto-detection used by the daily release-readiness workflow.
-    Implements a four-lane algorithm documented in the release-readiness
+    Implements a five-lane algorithm documented in the release-readiness
     SKILL.md:
 
       Lane 1 — in-flight SR branches
@@ -46,6 +46,13 @@
         iteration number has no matching tag AND no matching branch, propose
         a candidate preview tracker. Skipped for majors that are in SR phase
         (PreReleaseVersionLabel is not 'preview').
+
+      Lane 5 — RC branches and candidates
+        Applies the same immutable-tag lifecycle as Preview, using strict
+        `release/<major>.0.<band>xx-rc<N>` branches and
+        `<major>.0.0-rc.<N>.<date>[.<build>]` tags. A survey ref whose
+        Versions.props advertises rc/N creates an RC candidate when the branch
+        has not been cut.
 
         Tag existence is the authoritative ship signal (the release-notes
         publish job creates the tag). This is more robust than comparing
@@ -123,8 +130,8 @@
         regressionLabels, hasRecentActivity, recentCommitCount,
         priorShippedPatch, priorShippedTag }
 
-    Each tracker (preview):
-      { branchType: 'preview', previewNumber, majorVersion, mode, branchName,
+    Each tracker (preview or RC):
+      { branchType: 'preview'|'rc', previewNumber|rcNumber, majorVersion, mode, branchName,
         surveyRef, canonicalKey, issueTitle, expectedTagPrefix, milestoneName,
         regressionLabels, hasRecentActivity, recentCommitCount }
 #>
@@ -144,6 +151,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 Import-Module (Join-Path $PSScriptRoot '..' '..' '..' 'scripts' 'shared' 'MauiReleaseVersioning.psm1') -Force
+. (Join-Path $PSScriptRoot 'ReleaseBranchRoles.ps1')
 
 # Strict regex contracts. These deliberately reject malformed/temporary refs
 # so abandoned, backup, or experimental branches don't masquerade as tracks.
@@ -153,23 +161,31 @@ $Script:StrictSrBranchRegex = '^release/(\d+)\.0\.\d+xx-sr(\d+)$'
 #   Preview branch: must end in `-preview<digits>` with no further qualifiers.
 #     rejects: preview-next, preview6.1 (sub-preview), preview7-test
 $Script:StrictPreviewBranchRegex = '^release/(\d+)\.0\.\d+xx-preview(\d+)$'
+#   RC branch: must end in `-rc<digits>` with no further qualifiers.
+$Script:StrictRcBranchRegex = '^release/(\d+)\.0\.\d+xx-rc(\d+)$'
 #   Stable tag: exactly `<major>.0.<patch>`, no prerelease suffix.
 $Script:StrictStableTagRegex = '^(\d+)\.0\.(\d+)$'
 #   Preview tag: `<major>.0.0-preview.<N>.<YYYYMMDD>[.<build>]`
 #     e.g., 11.0.0-preview.5.26304.4
-$Script:StrictPreviewTagRegex = '^(\d+)\.0\.0-preview\.(\d+)\.\d+(?:\.\d+)?$'
+$Script:StrictPreviewTagRegex = '^(\d+)\.0\.(?:0|100)-preview\.(\d+)\.\d+(?:\.\d+)?$'
+#   RC tag: `<major>.0.0-rc.<N>.<YYYYMMDD>[.<build>]`
+$Script:StrictRcTagRegex = '^(\d+)\.0\.(?:0|100)-rc\.(\d+)\.\d+(?:\.\d+)?$'
 # .NET 6 through the currently active majors use seven previews before RC1.
 # This is release policy, not a pointer to the current preview. If a future
 # major changes cadence, update this explicit invariant (and its RC tests)
 # rather than silently inferring a stage from branch/tag names.
 $Script:FinalPreviewNumber = 7
+# .NET release trains currently use two RCs before GA.
+$Script:FinalRcNumber = 2
 
 # Backwards-compatible exports for tests that dot-source this script.
 # Tests assert against the same regex strings the algorithm uses.
 $Global:FindReleaseReadinessTrackers_StrictSrBranchRegex = $Script:StrictSrBranchRegex
 $Global:FindReleaseReadinessTrackers_StrictPreviewBranchRegex = $Script:StrictPreviewBranchRegex
+$Global:FindReleaseReadinessTrackers_StrictRcBranchRegex = $Script:StrictRcBranchRegex
 $Global:FindReleaseReadinessTrackers_StrictStableTagRegex = $Script:StrictStableTagRegex
 $Global:FindReleaseReadinessTrackers_StrictPreviewTagRegex = $Script:StrictPreviewTagRegex
+$Global:FindReleaseReadinessTrackers_StrictRcTagRegex = $Script:StrictRcTagRegex
 
 function Invoke-GitOrFail {
     <#
@@ -225,6 +241,18 @@ function Get-PreviewTagsForMajor {
     ,$tags
 }
 
+function Get-RcTagsForMajor {
+    param([int]$Major)
+
+    $allTags = Invoke-GitOrFail @('--no-pager', 'tag', '-l') "Could not list tags"
+    $tags = @($allTags | Where-Object {
+        $_ -and ($_ -match $Script:StrictRcTagRegex) -and ([int]$Matches[1] -eq $Major)
+    } | Sort-Object {
+        if ($_ -match $Script:StrictRcTagRegex) { [int]$Matches[2] } else { 0 }
+    }, { $_ })
+    ,$tags
+}
+
 function Get-ShippedPatchSet {
     <#
     .SYNOPSIS
@@ -266,6 +294,19 @@ function Get-ShippedPreviewSet {
     if ($null -eq $PreviewTags) { return ,$set }
     foreach ($tag in $PreviewTags) {
         if ($tag -and ($tag -match $Script:StrictPreviewTagRegex)) {
+            [void]$set.Add([int]$Matches[2])
+        }
+    }
+    ,$set
+}
+
+function Get-ShippedRcSet {
+    param([AllowEmptyCollection()][string[]]$RcTags)
+
+    $set = [System.Collections.Generic.HashSet[int]]::new()
+    if ($null -eq $RcTags) { return ,$set }
+    foreach ($tag in $RcTags) {
+        if ($tag -and ($tag -match $Script:StrictRcTagRegex)) {
             [void]$set.Add([int]$Matches[2])
         }
     }
@@ -405,10 +446,9 @@ function Get-ActiveMajorVersions {
         main is still on major N but net(N+1).0 has forked off to start the
         next major's preview cycle.
 
-        Older `net<N>.0` branches (N < main's major) are frozen artifacts
-        from previous major cycles — surveying them produces dead trackers
-        with no shipped tags (because they predate the modern preview-tag
-        scheme) and no recent activity. We exclude them.
+        Older trains remain active when their servicing release or coherent
+        fixes source has current work. Frozen historical preview branches alone
+        do not reactivate an old major.
 
         Returned list is sorted ascending and deduplicated.
     #>
@@ -417,6 +457,43 @@ function Get-ActiveMajorVersions {
     $majors = New-Object System.Collections.Generic.SortedSet[int]
     $mainMajor = Get-CurrentMajorVersion -Repo $Repo
     [void]$majors.Add($mainMajor)
+    $state = Get-ReadinessReleaseState -RepositoryPath $Repo
+    if ($state -and $state.releaseBand -match '^(\d+)\.') {
+        [void]$majors.Add([int]$Matches[1])
+    }
+
+    # Keep active historical servicing trains after main advances, without
+    # resurrecting every frozen preview branch from unsupported old majors.
+    $releaseHeads = Invoke-GitOrFail @('ls-remote', '--heads', 'origin', 'release/*-sr*') `
+        "Could not enumerate historical servicing trains"
+    foreach ($line in $releaseHeads) {
+        if ($line -match 'refs/heads/(release/(\d+)\.0\.\d+xx-sr(\d+))$') {
+            $releaseBranch = $Matches[1]
+            $releaseMajor = [int]$Matches[2]
+            $releaseSr = [int]$Matches[3]
+            if ($majors.Contains($releaseMajor)) { continue }
+            $source = Get-MainBranchForVersion -Major $releaseMajor -Repo $Repo
+            $sourceXml = & git -C $Repo show "origin/${source}:eng/Versions.props" 2>$null
+            if ($LASTEXITCODE -ne 0 -or ($sourceXml -join "`n") -notmatch "<MajorVersion>$releaseMajor</MajorVersion>") { continue }
+            $releaseXml = & git -C $Repo show "origin/${releaseBranch}:eng/Versions.props" 2>$null
+            if ($LASTEXITCODE -ne 0) { continue }
+            $version = Get-VersionFromGitRef -GitRef "origin/$releaseBranch" -Repo $Repo
+            if (-not $version -or $version.Tag -notmatch "^$releaseMajor\.0\.(\d+)$") { continue }
+            $patch = [int]$Matches[1]
+            if (-not (Test-IsPatchInSrCycle -SrNumber $releaseSr -Patch $patch)) { continue }
+            $tags = Get-StableTagsForMajor -Major $releaseMajor
+            $highestPatch = if ($tags.Count) { [int]($tags[-1] -split '\.')[2] } else { 0 }
+            $sourceVersion = Get-VersionFromGitRef -GitRef "origin/$source" -Repo $Repo
+            $sourceRecent = 0
+            if ($sourceVersion -and $sourceVersion.Tag -match "^$releaseMajor\.0\.(\d+)$" -and
+                [int]$Matches[1] -ge $highestPatch) {
+                $sourceRecent = Get-RecentCommitCount -Ref $source -Days $ActivityWindowDays
+            }
+            $unshippedLatest = $patch -ge $highestPatch -and $version.Tag -notin $tags
+            $recent = if ($patch -ge $highestPatch) { Get-RecentCommitCount -Ref $releaseBranch -Days $ActivityWindowDays } else { 0 }
+            if ($unshippedLatest -or $recent -gt 0 -or $sourceRecent -gt 0) { [void]$majors.Add($releaseMajor) }
+        }
+    }
 
     # Inspect any `net<N>.0` branches on origin, only N >= main's major.
     $lines = Invoke-GitOrFail @('ls-remote', '--heads', 'origin', 'net*.0') `
@@ -522,6 +599,37 @@ function Get-RemotePreviewBranchesForMajor {
     ,$branches
 }
 
+function Get-RemoteRcBranchesForMajor {
+    param([int]$Major)
+
+    $lines = Invoke-GitOrFail @('ls-remote', '--heads', 'origin', "release/$Major.0.*xx-rc*") `
+        "Could not list remote RC branches for major $Major"
+    $branches = @()
+    foreach ($line in $lines) {
+        if (-not $line) { continue }
+        if ($line -match '^[0-9a-f]{40}\s+refs/heads/(.+)$') {
+            $branch = $Matches[1]
+            if ($branch -match $Script:StrictRcBranchRegex) {
+                $branchMajor = [int]$Matches[1]
+                $rcN = [int]$Matches[2]
+                if ($branchMajor -eq $Major) {
+                    $branches += [pscustomobject]@{
+                        branch   = $branch
+                        rcNumber = $rcN
+                    }
+                }
+            } else {
+                Write-Verbose "Skipping non-strict RC branch '$branch'"
+            }
+        }
+    }
+    $branches = @($branches | Sort-Object rcNumber)
+    if ($branches.Count -gt $MaxBranches) {
+        throw "Fail-closed: matched $($branches.Count) RC branches for major $Major (> MaxBranches=$MaxBranches)."
+    }
+    ,$branches
+}
+
 function Get-RecentCommitCount {
     <#
     .SYNOPSIS
@@ -529,7 +637,7 @@ function Get-RecentCommitCount {
         "create a NEW tracker issue" decisions.
     #>
     param([string]$Ref, [int]$Days)
-    $remoteRef = if ($Ref -match '^origin/') { $Ref } else { "origin/$Ref" }
+    $remoteRef = if ($Ref -match '^origin/' -or $Ref -cmatch '^[0-9a-f]{40}$') { $Ref } else { "origin/$Ref" }
     # Use --pretty=format:%H to count lines without a trailing newline.
     $lines = Invoke-GitOrFail @('--no-pager', 'log', $remoteRef, "--since=${Days}.days", '--pretty=format:%H') `
         "Could not count recent commits on $remoteRef"
@@ -710,6 +818,127 @@ function New-PreviewTracker {
     }
 }
 
+function New-RcRegressionLabelList {
+    param([int]$Major, [int]$RcNumber)
+
+    $labels = New-Object System.Collections.Generic.List[string]
+    if ($RcNumber -gt 1) {
+        $labels.Add("regressed-in-$Major.0.0-rc$($RcNumber - 1)")
+    }
+    $labels.Add("regressed-in-$Major.0.0-rc$RcNumber")
+    return $labels
+}
+
+function New-RcTracker {
+    param(
+        [int]$Major,
+        [int]$RcNumber,
+        [string]$Mode,
+        [string]$BranchName,
+        [string]$SurveyRef,
+        [int]$HasRecentActivityCount
+    )
+
+    $canonical = "net$Major-rc$RcNumber"
+    $branchExists = [bool]$BranchName
+    $effectiveBranchName = if ($BranchName) { $BranchName } else { "release/$Major.0.1xx-rc$RcNumber" }
+    $title = if ($Mode -eq 'candidate') {
+        "[Release Readiness] .NET $Major.0 RC $RcNumber — candidate from $SurveyRef"
+    } else {
+        "[Release Readiness] .NET $Major.0 RC $RcNumber — $effectiveBranchName"
+    }
+
+    return [pscustomobject]@{
+        branchType           = 'rc'
+        rcNumber             = $RcNumber
+        majorVersion         = $Major
+        mode                 = $Mode
+        branchName           = $effectiveBranchName
+        branchExists         = $branchExists
+        surveyRef            = $SurveyRef
+        canonicalKey         = $canonical
+        issueTitle           = $title
+        milestoneName        = ".NET $Major.0-rc$RcNumber"
+        expectedChannelName  = ".NET $Major.0.1xx SDK RC $RcNumber"
+        expectedTagPrefix    = "$Major.0.0-rc.$RcNumber."
+        regressionLabels     = @(New-RcRegressionLabelList -Major $Major -RcNumber $RcNumber)
+        hasRecentActivity    = ($HasRecentActivityCount -gt 0)
+        recentCommitCount    = $HasRecentActivityCount
+    }
+}
+
+function Get-ConfiguredProgressSnapshot {
+    param([Parameter(Mandatory)][string]$Branch)
+    $lines = @(Invoke-GitOrFail @('ls-remote', '--heads', 'origin', "refs/heads/$Branch") "Could not inspect progress source '$Branch'")
+    if (!$lines.Count) { return $null }
+    if ($lines.Count -ne 1 -or $lines[0] -cnotmatch "^(?<sha>[0-9a-f]{40})`trefs/heads/$([regex]::Escape($Branch))$") {
+        throw "Unexpected progress source '$Branch'."
+    }
+    $sha = $Matches.sha
+    $version = Get-VersionFromGitRef -GitRef $sha -Repo $Repo
+    if (!$version) { throw "Cannot read the pinned progress source '$Branch' at $sha." }
+    [pscustomobject]@{ branch = $Branch; sha = $sha; version = $version }
+}
+
+function Get-ConfiguredServicingProgress {
+    param([Parameter(Mandatory)]$Roles, [Parameter(Mandatory)][int]$Major)
+    $trackers = [Collections.Generic.List[object]]::new()
+    $cycles = @([int]$Roles.currentSr)
+    if ($Roles.currentSr -gt 1) { $cycles += ([int]$Roles.currentSr - 1) }
+    foreach ($sr in $cycles) {
+        $branch = "release/$($Roles.releaseBand)-sr$sr"
+        $snapshot = Get-ConfiguredProgressSnapshot -Branch $branch
+        $candidate = !$snapshot
+        if ($candidate) {
+            if ($sr -ne $Roles.currentSr) { continue }
+            $snapshot = Get-ConfiguredProgressSnapshot -Branch $Roles.candidateBranch
+            if (!$snapshot) { throw 'The configured candidate source is missing; no alternate source is substituted.' }
+        }
+        $versionMatch = [regex]::Match($snapshot.version.Tag, "^$Major\.0\.(?<patch>[0-9]+)$")
+        if (!$versionMatch.Success -or [int]$versionMatch.Groups['patch'].Value -lt ($sr * 10) -or
+            [int]$versionMatch.Groups['patch'].Value -ge (($sr + 1) * 10)) {
+            $kind = if ($candidate) { 'Configured candidate' } else { 'Configured release' }
+            $actual = if ($versionMatch.Success) { $versionMatch.Groups['patch'].Value } else { "unverified ($($snapshot.version.Tag))" }
+            throw "$kind '$($snapshot.branch)' has patch $actual outside SR$sr; no progress source is substituted."
+        }
+        $patch = [int]$versionMatch.Groups['patch'].Value
+        $baselineBranch = if ($sr -eq 1) { "release/$($Roles.releaseBand)" } else { "release/$($Roles.releaseBand)-sr$($sr - 1)" }
+        $baseline = Get-ConfiguredProgressSnapshot -Branch $baselineBranch
+        if ($baseline) {
+            $boundMatch = [regex]::Match($baseline.version.Tag, "^$Major\.0\.(?<patch>[0-9]+)$")
+            if (!$boundMatch.Success -or [int]$boundMatch.Groups['patch'].Value -lt (($sr - 1) * 10) -or
+                [int]$boundMatch.Groups['patch'].Value -ge ($sr * 10)) {
+                throw "Progress baseline '$baselineBranch' does not identify the preceding GA/SR cycle."
+            }
+        }
+        $tracker = New-Tracker -Major $Major -SrNumber $sr -Mode $(if ($candidate) { 'candidate' } else { 'in-flight' }) `
+            -BranchName $branch -SurveyRef $snapshot.branch -ExpectedPatch $patch `
+            -HasRecentActivityCount (Get-RecentCommitCount -Ref $snapshot.sha -Days $ActivityWindowDays)
+        $tracker.branchExists = !$candidate
+        $tracker.priorShippedPatch = $null
+        $tracker.priorShippedTag = $null
+        $tracker | Add-Member -NotePropertyMembers @{
+            sourceBranch = $Roles.sourceBranch; featureBranch = $Roles.featureBranch
+            nightlyBranch = $Roles.nightlyBranch; tagIndependent = $true
+            baselineBranch = $baselineBranch
+            baselineSha = if ($baseline) { $baseline.sha } else { $null }
+        }
+        if ($candidate) {
+            $tracker | Add-Member -NotePropertyMembers @{
+                candidateTargetBranch = $branch
+                candidateBaselineRef = if ($baseline) { $baseline.sha } else { $null }
+            }
+        }
+        $trackers.Add($tracker)
+    }
+    [pscustomobject]@{
+        majorVersion = $Major; mainBranch = $Roles.sourceBranch
+        highestShippedPatch = $null; highestShippedTag = $null
+        highestShippedPreview = $null; highestShippedPreviewTag = $null
+        tagIndependent = $true; trackers = $trackers.ToArray()
+    }
+}
+
 function Invoke-DetectionForMajor {
     <#
     .SYNOPSIS
@@ -721,9 +950,13 @@ function Invoke-DetectionForMajor {
     #>
     param([Parameter(Mandatory)][int]$Major)
 
-    $mainBranchForMajor = Get-MainBranchForVersion -Major $Major -Repo $Repo
+    $roles = Resolve-ReadinessBranchRoles -Major $Major -RepositoryPath $Repo
+    $mainBranchForMajor = $roles.sourceBranch
+    if ($roles.configured) {
+        return Get-ConfiguredServicingProgress -Roles $roles -Major $Major
+    }
 
-    # ── Step 1: Inventory all shipped stable + preview tags for this major.
+    # ── Step 1: Inventory all shipped stable + prerelease tags for this major.
     # All helpers below use unary-comma return + plain assignment here. DON'T
     # wrap in @(...) — that combination doubles up (returns a 1-elem array
     # whose only entry is the inner array). PS unrolling is the gotcha.
@@ -731,6 +964,8 @@ function Invoke-DetectionForMajor {
     $shippedPatches  = Get-ShippedPatchSet      -StableTags  $stableTags
     $previewTags     = Get-PreviewTagsForMajor  -Major $Major
     $shippedPreviews = Get-ShippedPreviewSet    -PreviewTags $previewTags
+    $rcTags          = Get-RcTagsForMajor       -Major $Major
+    $shippedRcs      = Get-ShippedRcSet          -RcTags $rcTags
 
     $highestShippedPatch = 0
     $highestShippedTag   = $null
@@ -752,6 +987,7 @@ function Invoke-DetectionForMajor {
     Write-Host "[major $Major] Shipped previews: $(if ($shippedPreviews.Count -gt 0) { ($shippedPreviews | Sort-Object) -join ', ' } else { '(none)' })" -ForegroundColor Cyan
     Write-Host "[major $Major] Highest stable tag:  $(if ($highestShippedTag) { $highestShippedTag } else { '(none)' })" -ForegroundColor Cyan
     Write-Host "[major $Major] Highest preview tag: $(if ($highestShippedPreviewTag) { $highestShippedPreviewTag } else { '(none)' })" -ForegroundColor Cyan
+    Write-Host "[major $Major] Shipped RCs:      $(if ($shippedRcs.Count -gt 0) { ($shippedRcs | Sort-Object) -join ', ' } else { '(none)' })" -ForegroundColor Cyan
 
     $trackers = New-Object System.Collections.Generic.List[object]
 
@@ -769,17 +1005,29 @@ function Invoke-DetectionForMajor {
         Write-Verbose "Inspecting branch $branch (sr$sr)..."
         $versionInfo = Get-VersionFromGitRef -GitRef "origin/$branch" -Repo $Repo
         if (-not $versionInfo) {
+            if ($roles.configured -and $branch -eq $roles.releaseBranch) {
+                throw "Cannot read configured release '$branch' metadata; no readiness tracker can be omitted as clean."
+            }
             Write-Warning "[major $Major] Could not read Versions.props from origin/$branch — skipping (fail-soft for this branch)"
             continue
         }
         if ($versionInfo.Tag -notmatch '^(\d+)\.0\.(\d+)$') {
+            if ($roles.configured -and $branch -eq $roles.releaseBranch) {
+                throw "Configured release '$branch' has invalid version metadata."
+            }
             Write-Warning "[major $Major] Versions.props on $branch produced unexpected tag '$($versionInfo.Tag)' — skipping"
             continue
         }
         $branchPatch = [int]$Matches[2]
         $branchMajor = [int]$Matches[1]
+        if ($branchMajor -ne $Major) {
+            throw "Release '$branch' declares major $branchMajor, not $Major; refusing to misclassify its train."
+        }
         $expectedTag = $versionInfo.Tag
         if (-not (Test-IsPatchInSrCycle -SrNumber $sr -Patch $branchPatch)) {
+            if ($roles.configured -and $branch -eq $roles.releaseBranch) {
+                throw "Configured release '$branch' declares patch $branchPatch outside SR$sr's [$($sr * 10)..$(($sr * 10) + 9)] range."
+            }
             $expectedPatchFloor = $sr * 10
             $isCutBeforeBump = Test-IsSrCutBeforeBump -SrNumber $sr `
                 -BranchPatch $branchPatch -HighestShippedPatch $highestShippedPatch
@@ -868,7 +1116,42 @@ function Invoke-DetectionForMajor {
     # majors: if `<major>.0.0` hasn't shipped, this major is still in preview
     # phase and there is no SR cycle yet.
     $isPreGa = -not $shippedPatches.Contains(0)
-    if ($isPreGa) {
+    if ($roles.configured) {
+        # State selects this cycle; neither feature-main's version nor the largest
+        # retained inflight/candidate branch is evidence of the current candidate.
+        $selectedSr = [int]$roles.currentSr
+        $selectedReleaseExists = @($validSrBranches | Where-Object { $_.branch -eq $roles.releaseBranch }).Count -gt 0
+        $selectedShipped = @($stableTags | Where-Object {
+            $_ -match '^\d+\.0\.(\d+)$' -and [int][math]::Floor([int]$Matches[1] / 10) -eq $selectedSr
+        }).Count -gt 0
+        if (-not $selectedReleaseExists -and -not $selectedShipped) {
+            $candidateHeads = @(Invoke-GitOrFail @('ls-remote', '--heads', 'origin', "refs/heads/$($roles.candidateBranch)") `
+                "Could not inspect configured candidate")
+            if ($candidateHeads.Count -ne 1) {
+                throw "Configured candidate '$($roles.candidateBranch)' is missing; refusing to substitute '$mainBranchForMajor' or feature main."
+            }
+            $candidateVersion = Get-VersionFromGitRef -GitRef "origin/$($roles.candidateBranch)" -Repo $Repo
+            if (-not $candidateVersion -or $candidateVersion.Tag -notmatch "^$Major\.0\.\d+$") {
+                throw "Configured candidate '$($roles.candidateBranch)' has missing/mismatched version metadata."
+            }
+            $baselineTag = @($stableTags | Where-Object {
+                $_ -match '^\d+\.0\.(\d+)$' -and [int]$Matches[1] -lt ($selectedSr * 10)
+            } | Select-Object -Last 1)
+            $priorBranch = if ($selectedSr -gt 1) {
+                "release/$($roles.releaseBand)-sr$($selectedSr - 1)"
+            } else { $null }
+            $recent = Get-RecentCommitCount -Ref $roles.candidateBranch -Days $ActivityWindowDays
+            $tracker = New-Tracker -Major $Major -SrNumber $selectedSr -Mode 'candidate' `
+                -BranchName $roles.releaseBranch -SurveyRef $roles.candidateBranch -PriorSrBranch $priorBranch `
+                -PriorShippedPatch $highestShippedPatch -PriorShippedTag $highestShippedTag `
+                -ExpectedPatch ($selectedSr * 10) -ExpectedTag "$Major.0.$($selectedSr * 10)" `
+                -HasRecentActivityCount $recent
+            $tracker | Add-Member -NotePropertyName candidateTargetBranch -NotePropertyValue $roles.releaseBranch
+            $tracker.branchExists = $false
+            $tracker | Add-Member -NotePropertyName candidateBaselineRef -NotePropertyValue $(if ($baselineTag.Count) { $baselineTag[0] } else { $null })
+            $trackers.Add($tracker)
+        }
+    } elseif ($isPreGa) {
         Write-Host "[major $Major] Pre-GA (no tag $Major.0.0) — skipping Lane 2 (no SR candidate proposed)" -ForegroundColor DarkGray
     } else {
         $highestShippedSr = [int]([math]::Floor($highestShippedPatch / 10))
@@ -924,6 +1207,7 @@ function Invoke-DetectionForMajor {
 
     # ── Lane 3: in-flight preview branches.
     $previewBranches = Get-RemotePreviewBranchesForMajor -Major $Major
+    $rcBranches = Get-RemoteRcBranchesForMajor -Major $Major
     Write-Host "[major $Major] Found $($previewBranches.Count) strict release/$Major.0.*xx-preview* branches on origin" -ForegroundColor Cyan
     $highestBranchPreview = 0
     $inflightPreviewsByNum = @{}
@@ -941,7 +1225,7 @@ function Invoke-DetectionForMajor {
             $inflightPreviewsByNum[$previewN] = $branch
             Write-Host "  -> in-flight preview tracker: preview$previewN (no $Major.0.0-preview.$previewN.* tag yet, recent=$recent)" -ForegroundColor Green
         } else {
-            Write-Host "  -> preview$previewN branch '$branch' already shipped (tag $Major.0.0-preview.$previewN.* exists)" -ForegroundColor DarkGray
+            Write-Host "  -> preview$previewN branch '$branch' already shipped (verified tag for .NET $Major preview$previewN exists)" -ForegroundColor DarkGray
         }
     }
 
@@ -960,7 +1244,7 @@ function Invoke-DetectionForMajor {
     #     major is in SR phase.
     $previewCandidateRef = $null
     $candidatePreviewVersionInfo = $null
-    $netMajorBranch = "net$Major.0"
+    $netMajorBranch = $mainBranchForMajor
     $netMajorExists = $false
     try {
         $netMajorCheck = Invoke-GitOrFail @('ls-remote', '--heads', 'origin', $netMajorBranch) `
@@ -1001,11 +1285,22 @@ function Invoke-DetectionForMajor {
                     $trackers.Add($tracker)
                     Write-Host "  -> cut-before-bump candidate preview tracker: preview$nextPreviewN (surveyRef=$previewCandidateRef still advertises preview$candidatePreviewN, recent=$recent)" -ForegroundColor Yellow
                 }
-            } else {
-                # Preview 7 is the final preview; its next cycle is rc1, not
-                # preview8. Keep the current Preview 7 tracker scoped to its branch
-                # and warn until the dedicated RC lane exists.
-                Write-Warning "[major $Major] preview$candidatePreviewN is cut while $previewCandidateRef still advertises preview$candidatePreviewN. The next cycle is rc1, but RC tracking is not yet implemented; no preview8 tracker will be invented."
+            } elseif ($candidatePreviewN -eq $Script:FinalPreviewNumber) {
+                # The cycle after the final Preview is RC1. Cover the source
+                # branch immediately after Preview 7 is cut/tagged, even before
+                # Versions.props is bumped from preview/7 to rc/1.
+                $rc1AlreadyShipped = $shippedRcs.Contains(1)
+                $rc1BranchExists = $rcBranches | Where-Object { [int]$_.rcNumber -eq 1 }
+                $nextRcN = if ($rc1AlreadyShipped -or $rc1BranchExists) { 2 } else { 1 }
+                $nextRcAlreadyShipped = $shippedRcs.Contains($nextRcN)
+                $nextRcBranchExists = $rcBranches | Where-Object { [int]$_.rcNumber -eq $nextRcN }
+                if ($nextRcN -le $Script:FinalRcNumber -and
+                    -not $nextRcAlreadyShipped -and -not $nextRcBranchExists) {
+                    $recent = Get-RecentCommitCount -Ref $previewCandidateRef -Days $ActivityWindowDays
+                    $trackers.Add((New-RcTracker -Major $Major -RcNumber $nextRcN -Mode 'candidate' `
+                        -BranchName $null -SurveyRef $previewCandidateRef -HasRecentActivityCount $recent))
+                    Write-Host "  -> cut-before-bump candidate RC tracker: rc$nextRcN (surveyRef=$previewCandidateRef still advertises preview$candidatePreviewN, recent=$recent)" -ForegroundColor Yellow
+                }
             }
             if ($previewAlreadyShipped) {
                 Write-Host "[major $Major] preview$candidatePreviewN (from $previewCandidateRef) already shipped; next-cycle transition handled separately" -ForegroundColor DarkGray
@@ -1018,40 +1313,6 @@ function Invoke-DetectionForMajor {
             $trackers.Add($tracker)
             Write-Host "  -> candidate preview tracker: preview$candidatePreviewN (surveyRef=$previewCandidateRef, recent=$recent)" -ForegroundColor Green
         }
-    } elseif ($candidatePreviewVersionInfo -and $candidatePreviewVersionInfo.PreLabel -eq 'rc') {
-        # The pre-release train does NOT end at the last preview: .NET ships
-        # preview1..preview7, then rc1, rc2, then GA (the same discontinuity
-        # Get-ReleaseReadiness.ps1's Get-PreviewTrainMilestoneTitle exists to
-        # handle). Once the survey ref is bumped past the final preview it flips
-        # to label=rc/iteration=1 rather than preview8 — verified against this
-        # repo: release/10.0.1xx-rc1's Versions.props carries rc/1, and the rc
-        # branches and tags use naming exactly parallel to previews
-        # (release/<major>.0.1xx-rc<N>, <major>.0.0-rc.<N>.<build>).
-        #
-        # The `PreLabel -eq 'preview'` guard above therefore stops matching for
-        # the whole rc window, and this lane produces no tracker for rc1 or rc2.
-        # Emitting one here is NOT the fix: the rest of the preview lane is still
-        # preview-only, so an rc tracker would break downstream rather than help.
-        # Closing the gap requires, together:
-        #   1. Get-PreviewReadiness.ps1 — its branch parser hard-`throw`s on any
-        #      ref that isn't `release/<major>.0.1xx-preview<N>`, so an rc tracker
-        #      would fail the workflow's report job outright.
-        #   2. Lane 3 + Get-RemotePreviewBranchesForMajor / Get-PreviewTagsForMajor
-        #      — rc branches and tags don't match the strict preview regexes, so
-        #      in-flight detection and the "already shipped / already has a branch"
-        #      dedup would never fire and this lane would re-propose the same rc
-        #      candidate forever, even after it was cut and shipped.
-        #   3. New-PreviewTracker / New-PreviewRegressionLabelList — canonicalKey,
-        #      milestoneName, expectedTagPrefix and labels are all preview-shaped.
-        #
-        # Until that lands, WARN loudly. The bug that matters most here is not the
-        # missing tracker but the silence: this case previously fell into the
-        # generic DarkGray "No active preview cycle" line below, which is also what
-        # a major legitimately in SR phase prints. A release captain had no way to
-        # tell "nothing to do" apart from "rc1 needs a tracker and you won't get one".
-        $rcIter = $candidatePreviewVersionInfo.PreIter
-        Write-Warning ("[major $Major] $previewCandidateRef is in the rc phase (label=rc, iteration=$rcIter) but this lane only emits preview trackers, " +
-                       "so no rc$rcIter tracker will be created. Track rc$rcIter manually until rc support is added to the preview lane.")
     } else {
         $labelDisplay = if ($candidatePreviewVersionInfo) { ($candidatePreviewVersionInfo.PreLabel) } else { '<n/a>' }
         $iterDisplay  = if ($candidatePreviewVersionInfo) { ($candidatePreviewVersionInfo.PreIter)  } else { '<n/a>' }
@@ -1059,7 +1320,52 @@ function Invoke-DetectionForMajor {
         Write-Host "[major $Major] No active preview cycle (surveyRef=$refDisplay, label=$labelDisplay, iter=$iterDisplay)" -ForegroundColor DarkGray
     }
 
-    return [pscustomobject]@{
+    # ── Lane 5: RC branches and candidates.
+    Write-Host "[major $Major] Found $($rcBranches.Count) strict release/$Major.0.*xx-rc* branches on origin" -ForegroundColor Cyan
+    foreach ($entry in $rcBranches) {
+        $rcN = [int]$entry.rcNumber
+        if ($shippedRcs.Contains($rcN)) {
+            Write-Host "  -> rc$rcN branch '$($entry.branch)' already shipped (verified tag for .NET $Major rc$rcN exists)" -ForegroundColor DarkGray
+            continue
+        }
+
+        $recent = Get-RecentCommitCount -Ref $entry.branch -Days $ActivityWindowDays
+        $trackers.Add((New-RcTracker -Major $Major -RcNumber $rcN -Mode 'in-flight' `
+            -BranchName $entry.branch -SurveyRef $entry.branch -HasRecentActivityCount $recent))
+        Write-Host "  -> in-flight RC tracker: rc$rcN (no $Major.0.0-rc.$rcN.* tag yet, recent=$recent)" -ForegroundColor Green
+    }
+
+    if ($candidatePreviewVersionInfo -and $candidatePreviewVersionInfo.PreLabel -eq 'rc' -and $candidatePreviewVersionInfo.PreIter -gt 0) {
+        $candidateRcN = [int]$candidatePreviewVersionInfo.PreIter
+        $rcBranchAlreadyExists = $rcBranches | Where-Object { [int]$_.rcNumber -eq $candidateRcN }
+        $rcAlreadyShipped = $shippedRcs.Contains($candidateRcN)
+        if (-not $rcBranchAlreadyExists -and -not $rcAlreadyShipped) {
+            $recent = Get-RecentCommitCount -Ref $previewCandidateRef -Days $ActivityWindowDays
+            $trackers.Add((New-RcTracker -Major $Major -RcNumber $candidateRcN -Mode 'candidate' `
+                -BranchName $null -SurveyRef $previewCandidateRef -HasRecentActivityCount $recent))
+            Write-Host "  -> candidate RC tracker: rc$candidateRcN (surveyRef=$previewCandidateRef, recent=$recent)" -ForegroundColor Green
+        } elseif ($candidateRcN -lt $Script:FinalRcNumber) {
+            # Keep source-branch work visible after RC N is cut/tagged but before
+            # the source advances to RC N+1 metadata.
+            $nextRcN = $candidateRcN + 1
+            $nextRcAlreadyShipped = $shippedRcs.Contains($nextRcN)
+            $nextRcBranchExists = $rcBranches | Where-Object { [int]$_.rcNumber -eq $nextRcN }
+            if (-not $nextRcAlreadyShipped -and -not $nextRcBranchExists) {
+                $recent = Get-RecentCommitCount -Ref $previewCandidateRef -Days $ActivityWindowDays
+                $trackers.Add((New-RcTracker -Major $Major -RcNumber $nextRcN -Mode 'candidate' `
+                    -BranchName $null -SurveyRef $previewCandidateRef -HasRecentActivityCount $recent))
+                Write-Host "  -> cut-before-bump candidate RC tracker: rc$nextRcN (surveyRef=$previewCandidateRef still advertises rc$candidateRcN, recent=$recent)" -ForegroundColor Yellow
+            }
+        }
+    }
+
+    foreach ($tracker in $trackers) {
+        $tracker | Add-Member -NotePropertyName sourceBranch -NotePropertyValue $roles.sourceBranch
+        $tracker | Add-Member -NotePropertyName featureBranch -NotePropertyValue $roles.featureBranch
+        $tracker | Add-Member -NotePropertyName nightlyBranch -NotePropertyValue $roles.nightlyBranch
+    }
+
+    return [PSCustomObject]@{
         majorVersion             = $Major
         mainBranch               = $mainBranchForMajor
         highestShippedPatch      = $highestShippedPatch
@@ -1084,8 +1390,8 @@ if (-not (Test-Path (Join-Path $Repo '.git'))) {
 }
 
 if (-not $NoFetch) {
-    Write-Host "Fetching origin (branches + tags)..." -ForegroundColor Cyan
-    Invoke-GitOrFail @('fetch', 'origin', '--tags', '--prune', '--quiet') `
+    Write-Host "Fetching origin branch snapshots..." -ForegroundColor Cyan
+    Invoke-GitOrFail @('fetch', 'origin', '--no-tags', '--prune', '--quiet') `
         "git fetch failed (fail-closed; cannot guess in-flight SRs from stale refs)" | Out-Null
 }
 
@@ -1105,8 +1411,11 @@ if ($AllActiveMajors) {
 } else {
     # Single-major mode (back-compat with prior callers and the test E2E).
     if ($MajorVersion -le 0) {
-        $MajorVersion = Get-CurrentMajorVersion -Repo $Repo
-        Write-Host "Detected MajorVersion=$MajorVersion from origin/main:eng/Versions.props" -ForegroundColor Cyan
+        $state = Get-ReadinessReleaseState -RepositoryPath $Repo
+        $MajorVersion = if ($state -and $state.releaseBand -match '^(\d+)\.') {
+            [int]$Matches[1]
+        } else { Get-CurrentMajorVersion -Repo $Repo }
+        Write-Host "Detected active MajorVersion=$MajorVersion (release state, otherwise origin/main)" -ForegroundColor Cyan
     }
     $single = Invoke-DetectionForMajor -Major $MajorVersion
     $result = [pscustomobject]@{

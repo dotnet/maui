@@ -11,11 +11,17 @@ namespace Microsoft.Maui.Controls
 	internal class IndicatorStackLayout : StackLayout
 	{
 		readonly IndicatorView _indicatorView;
+		readonly WeakNotifyPropertyChangedProxy _propertyChangedProxy = new WeakNotifyPropertyChangedProxy();
+
+		PropertyChangedEventHandler _propertyChangedEventHandler;
+
 		public IndicatorStackLayout(IndicatorView indicatorView)
 		{
 			_indicatorView = indicatorView;
+			_propertyChangedEventHandler ??= IndicatorViewPropertyChanged;
+			TrackWeakEventProxy(_propertyChangedProxy);
+			_propertyChangedProxy.Subscribe(_indicatorView, _propertyChangedEventHandler);
 			Orientation = StackOrientation.Horizontal;
-			_indicatorView.PropertyChanged += IndicatorViewPropertyChanged;
 		}
 
 		protected override void OnChildAdded(Element child)
@@ -134,8 +140,8 @@ namespace Microsoft.Maui.Controls
 					? GetColorOrDefault(_indicatorView.SelectedIndicatorColor, Colors.Gray)
 					: GetColorOrDefault(_indicatorView.IndicatorColor, Colors.Silver);
 
-
 				visualElement.IsItemSelected = isSelected;
+
 
 			}
 
@@ -203,7 +209,7 @@ namespace Microsoft.Maui.Controls
 
 		public void Remove()
 		{
-			_indicatorView.PropertyChanged -= IndicatorViewPropertyChanged;
+			_propertyChangedProxy.Unsubscribe();
 		}
 	}
 }

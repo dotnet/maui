@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -50,17 +51,23 @@ namespace Microsoft.Maui.Controls
 	{
 		internal static readonly ReadOnlyCollection<Element> EmptyChildren = new ReadOnlyCollection<Element>(Array.Empty<Element>());
 
+		static readonly object s_resourceNotFoundSentinel = new();
+
 		/// <summary>Bindable property for <see cref="AutomationId"/>.</summary>
-		public static readonly BindableProperty AutomationIdProperty = BindableProperty.Create(nameof(AutomationId), typeof(string), typeof(Element), null);
+		public static readonly BindableProperty AutomationIdProperty = BindableProperty<string>.CreateCompatible(nameof(AutomationId), typeof(Element), null);
 
 		/// <summary>Bindable property for <see cref="ClassId"/>.</summary>
-		public static readonly BindableProperty ClassIdProperty = BindableProperty.Create(nameof(ClassId), typeof(string), typeof(Element), null);
+		public static readonly BindableProperty ClassIdProperty = BindableProperty<string>.CreateCompatible(nameof(ClassId), typeof(Element), null);
 
 		IList<BindableObject> _bindableResources;
 
-		List<Action<object, ResourcesChangedEventArgs>> _changeHandlers;
+		// Store child elements directly alongside callbacks, without a delegate per child.
+		List<(object Listener, bool IncludeRemovals)> _changeHandlers;
 
-		Dictionary<BindableProperty, (string, SetterSpecificity)> _dynamicResources;
+		/// <summary>Style setters on this element that follow the app theme with constant values.</summary>
+		internal AppThemeSetterValues AppThemeSetterValues { get; set; }
+
+		DynamicResourceRegistrations _dynamicResources;
 
 		IEffectControlProvider _effectControlProvider;
 
@@ -69,6 +76,17 @@ namespace Microsoft.Maui.Controls
 		Guid? _id;
 
 		WeakReference<Element> _parentOverride;
+
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
+
+		/// <summary>Unsubscribes <paramref name="proxy"/> from its source once this element has been collected.</summary>
+		/// <remarks>Call before subscribing the proxy. Tracking the same proxy again has no effect.</remarks>
+		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
+
+		/// <summary>Stops tracking a proxy that this element discarded.</summary>
+		private protected void UntrackWeakEventProxy(IWeakEventProxy proxy)
+			=> WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, proxy);
 
 		string _styleId;
 
@@ -81,13 +99,13 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>This value may only be set once on an element.</remarks>
 		public string AutomationId
 		{
-			get { return (string)GetValue(AutomationIdProperty); }
+			get { return GetValue((BindableProperty<string>)AutomationIdProperty); }
 			set
 			{
 				if (AutomationId != null)
 					throw new InvalidOperationException($"{nameof(AutomationId)} may only be set one time.");
 
-				SetValue(AutomationIdProperty, value);
+				SetValue((BindableProperty<string>)AutomationIdProperty, value);
 			}
 		}
 
@@ -96,8 +114,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Use the class id property to collect together elements into semantically similar groups for identification in UI testing and in theme engines.</remarks>
 		public string ClassId
 		{
-			get => (string)GetValue(ClassIdProperty);
-			set => SetValue(ClassIdProperty, value);
+			get => GetValue((BindableProperty<string>)ClassIdProperty);
+			set => SetValue((BindableProperty<string>)ClassIdProperty, value);
 		}
 
 		/// <summary>Gets or sets the styles and properties that will be applied to the element during runtime.</summary>
@@ -153,7 +171,7 @@ namespace Microsoft.Maui.Controls
 		// if available.
 		//
 		// Ultimately I don't think we'll need these to be virtual but some controls (layout)
-		// are going to take a more focused effort so I'd rather just do that in a 
+		// are going to take a more focused effort so I'd rather just do that in a
 		// separate PR. I don't think there's ever a scenario where a subclass needs
 		// to replace the backing store.
 		// If everyone just uses AddLogicalChildren and RemoveLogicalChildren
@@ -163,32 +181,49 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				SetupChildren();
+				if (_logicalChildrenReadonly is null)
+				{
+					// Leaf elements never get a children list; don't allocate one just to read it.
+					var store = LogicalChildrenInternalBackingStore;
+					if (store is null)
+						return EmptyChildren;
+
+					_logicalChildrenReadonly = new ReadOnlyCollection<Element>(store);
+				}
+
 				return _logicalChildrenReadonly;
 			}
 		}
 
-		private protected virtual IList<Element> LogicalChildrenInternalBackingStore
+		/// <summary>
+		/// The mutable logical children store. The base implementation returns <see langword="null"/>
+		/// until the first child is added; overrides may return a store that always exists.
+		/// </summary>
+		private protected virtual IList<Element> LogicalChildrenInternalBackingStore => _internalChildren;
+
+		/// <summary>
+		/// Like <see cref="LogicalChildrenInternal"/>, but always returns a live view that reflects later
+		/// additions. Use it for collections handed out to callers that may hold on to them.
+		/// </summary>
+		internal IReadOnlyList<Element> LiveLogicalChildrenInternal
 		{
 			get
 			{
-				_internalChildren ??= new List<Element>();
-				return _internalChildren;
+				GetOrCreateLogicalChildrenBackingStore();
+				return LogicalChildrenInternal;
 			}
 		}
+
+		IList<Element> GetOrCreateLogicalChildrenBackingStore()
+			=> LogicalChildrenInternalBackingStore ?? (_internalChildren = new List<Element>());
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		[Obsolete("Do not use! This is to be removed! Just used by Hot Reload! To be replaced with IVisualTreeElement!")]
 		public ReadOnlyCollection<Element> LogicalChildren =>
-			new ReadOnlyCollection<Element>(new TemporaryWrapper(LogicalChildrenInternal));
+			new ReadOnlyCollection<Element>(new TemporaryWrapper(LiveLogicalChildrenInternal));
 
 		/// <inheritdoc/>
-		IReadOnlyList<Element> IElementController.LogicalChildren => LogicalChildrenInternal;
-
-		void SetupChildren()
-		{
-			_logicalChildrenReadonly ??= new ReadOnlyCollection<Element>(LogicalChildrenInternalBackingStore);
-		}
+		IReadOnlyList<Element> IElementController.LogicalChildren => LiveLogicalChildrenInternal;
 
 		/// <summary>
 		/// Inserts an <see cref="Element"/> to the logical children at the specified index.
@@ -202,9 +237,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			SetupChildren();
-
-			LogicalChildrenInternalBackingStore.Insert(index, element);
+			GetOrCreateLogicalChildrenBackingStore().Insert(index, element);
 			OnChildAdded(element);
 		}
 
@@ -219,9 +252,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			SetupChildren();
-
-			LogicalChildrenInternalBackingStore.Add(element);
+			GetOrCreateLogicalChildrenBackingStore().Add(element);
 			OnChildAdded(element);
 		}
 
@@ -294,10 +325,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					Application.Current?
-						.FindMauiContext()?
-						.CreateLogger<Element>()?
-						.LogWarning($"The ParentOverride on {this} has been Garbage Collected. This should never happen. Please log a bug: https://github.com/dotnet/maui");
+					MauiLogger<Element>.Log(LogLevel.Warning, $"The ParentOverride on {this} has been Garbage Collected. This should never happen. Please log a bug: https://github.com/dotnet/maui");
 				}
 
 				return null;
@@ -351,10 +379,7 @@ namespace Microsoft.Maui.Controls
 				_realParent = null;
 				if (logWarningIfParentHasBeenCollected)
 				{
-					Application.Current?
-										.FindMauiContext()?
-										.CreateLogger<Element>()?
-										.LogWarning($"The RealParent on {this} has been Garbage Collected. This should never happen. Please log a bug: https://github.com/dotnet/maui");
+					MauiLogger<Element>.Log(LogLevel.Warning, $"The RealParent on {this} has been Garbage Collected. This should never happen. Please log a bug: https://github.com/dotnet/maui");
 				}
 			}
 
@@ -375,13 +400,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		Dictionary<BindableProperty, (string, SetterSpecificity)> DynamicResources => _dynamicResources ?? (_dynamicResources = new Dictionary<BindableProperty, (string, SetterSpecificity)>());
-
 		/// <inheritdoc/>
-		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged)
+		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged, bool includeRemovals)
 		{
-			_changeHandlers ??= new List<Action<object, ResourcesChangedEventArgs>>(2);
-			_changeHandlers.Add(onchanged);
+			_changeHandlers ??= new List<(object, bool)>(2);
+			_changeHandlers.Add((onchanged, includeRemovals));
 		}
 
 		/// <summary>Gets or sets the parent <see cref="Element"/> of this element.</summary>
@@ -409,23 +432,23 @@ namespace Microsoft.Maui.Controls
 				OnParentChangingCore(Parent, value);
 			}
 
-			if (realParent is IElementDefinition element)
+			if (realParent is Element element)
 			{
-				element.RemoveResourcesChangedListener(OnParentResourcesChanged);
+				element.RemoveResourcesChangedListener(this);
 
 				if (value != null && (element is Layout || element is IControlTemplated))
 				{
-					Application.Current?.FindMauiContext()?.CreateLogger<Element>()?.LogWarning($"{this} is already a child of {element}. Remove {this} from {element} before adding to {value}.");
+					MauiLogger<Element>.Log(LogLevel.Warning, $"{this} is already a child of {element}. Remove {this} from {element} before adding to {value}.");
 				}
 			}
 
 			RealParent = value;
 			if (RealParent != null)
 			{
-				var resources = GetParentResourcesForParentSet();
-				if (resources != null)
-					OnParentResourcesChanged(resources);
-				((IElementDefinition)RealParent).AddResourcesChangedListener(OnParentResourcesChanged);
+				if (RealParent.HasResourceScope())
+					OnParentResourceScopeChanged(ResourceScopeChangedEventArgs.Create(RealParent, _resourceKeyResolver ??= ResolveResourceKey));
+				RealParent._changeHandlers ??= new List<(object, bool)>(2);
+				RealParent._changeHandlers.Add((this, true));
 			}
 
 			object context = value?.BindingContext;
@@ -455,13 +478,13 @@ namespace Microsoft.Maui.Controls
 			if (_changeHandlers?.Count > 0)
 				return RealParent.GetMergedResources();
 
-			if (_dynamicResources == null || _dynamicResources.Count == 0)
+			if (_dynamicResources.IsEmpty)
 				return null;
 
 			HashSet<string> dynamicResourceKeys = null;
-			foreach (var dynamicResource in _dynamicResources)
+			foreach (var registration in _dynamicResources)
 			{
-				var dynamicResourceKey = dynamicResource.Value.Item1;
+				var dynamicResourceKey = registration.Key;
 				if (!string.IsNullOrEmpty(dynamicResourceKey))
 					(dynamicResourceKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(dynamicResourceKey);
 			}
@@ -473,10 +496,21 @@ namespace Microsoft.Maui.Controls
 
 		/// <inheritdoc/>
 		void IElementDefinition.RemoveResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged)
+			=> RemoveResourcesChangedListener(onchanged);
+
+		void RemoveResourcesChangedListener(object listener)
 		{
 			if (_changeHandlers == null)
 				return;
-			_changeHandlers.Remove(onchanged);
+			for (var i = 0; i < _changeHandlers.Count; i++)
+			{
+				if (listener is Element
+					? !ReferenceEquals(_changeHandlers[i].Listener, listener)
+					: !Equals(_changeHandlers[i].Listener, listener))
+					continue;
+				_changeHandlers.RemoveAt(i);
+				break;
+			}
 		}
 
 		/// <summary>For internal use by .NET MAUI.</summary>
@@ -634,7 +668,21 @@ namespace Microsoft.Maui.Controls
 			var logicalChildren = LogicalChildrenInternal;
 			if (logicalChildren.Count > 0)
 			{
-				this.PropagateBindingContext(LogicalChildrenInternal, SetLogicalChildBindingContext);
+				if (LogicalChildrenInternalBackingStore is List<Element> children)
+				{
+					// Same fail-fast List enumeration as PropagateBindingContext, without boxing the
+					// enumerator or allocating a method-group delegate.
+					var bc = BindingContext;
+					foreach (var child in children)
+					{
+						if (child is not null)
+							SetLogicalChildBindingContext(child, bc);
+					}
+				}
+				else
+				{
+					this.PropagateBindingContext(LogicalChildrenInternal, SetLogicalChildBindingContext);
+				}
 			}
 
 			if (_bindableResources is not null)
@@ -665,8 +713,7 @@ namespace Microsoft.Maui.Controls
 			VisualDiagnostics.OnChildAdded(this, child);
 
 			OnDescendantAdded(child);
-			foreach (Element element in child.Descendants())
-				OnDescendantAdded(element);
+			RaiseForDescendants(child, added: true);
 		}
 
 		/// <summary> Raises the <see cref="ChildRemoved"/> event. Implement this method to add class handling for this event </summary>
@@ -685,39 +732,27 @@ namespace Microsoft.Maui.Controls
 			VisualDiagnostics.OnChildRemoved(this, child, oldLogicalIndex);
 
 			OnDescendantRemoved(child);
-			foreach (Element element in child.Descendants())
-				OnDescendantRemoved(element);
+			RaiseForDescendants(child, added: false);
 		}
 
 		/// <summary>Raises the (internal) <c>ParentSet</c> event. Implement this method in order to add behavior when the element is added to a parent.</summary>
 		/// <remarks>Implementors must call the base method.</remarks>
 		protected virtual void OnParentSet()
 		{
-			ParentSet?.Invoke(this, EventArgs.Empty);
+			_parentSet.Invoke(this, EventArgs.Empty);
 			ApplyStyleSheets();
 			(this as IPropertyPropagationController)?.PropagatePropertyChanged(null);
 		}
 
-		HashSet<string> _pendingHandlerUpdatesFromBPSet = new HashSet<string>();
-		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
-		{
-			if (willFirePropertyChanged)
-			{
-				_pendingHandlerUpdatesFromBPSet.Add(property.PropertyName);
-			}
-
-			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
-			_pendingHandlerUpdatesFromBPSet.Remove(property.PropertyName);
-			UpdateHandlerValue(property.PropertyName, changed);
-
-		}
+		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
+			=> UpdateHandlerValue(property.PropertyName, didChange);
 
 		/// <summary>Method that is called when a bound property is changed.</summary>
 		/// <param name="propertyName">The name of the bound property that changed.</param>
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			// If OnPropertyChanged is being called from a SetValue call on the BO we want the handler update to happen after
-			// the PropertyChanged Delegate on the BP and this OnPropertyChanged has fired. 
+			// the PropertyChanged Delegate on the BP and this OnPropertyChanged has fired.
 			// if you look at BO you'll see the order is this
 			//
 			// OnPropertyChanged(property.PropertyName);
@@ -725,15 +760,15 @@ namespace Microsoft.Maui.Controls
 			//
 			// It can cause somewhat confusing behavior if the handler update happens between these two calls
 			// And the user has placed reacting code inside the BP.PropertyChanged callback
-			// 
+			//
 			// If the OnPropertyChanged is being called from user code, we still want that to propagate to the mapper
-			bool waitForHandlerUpdateToFireFromBP = _pendingHandlerUpdatesFromBPSet.Contains(propertyName);
+			bool waitForHandlerUpdateToFireFromBP = IsRaisingPropertySetNotification(propertyName);
 
 			base.OnPropertyChanged(propertyName);
 
 			if (_effects?.Count > 0)
 			{
-				var args = new PropertyChangedEventArgs(propertyName);
+				var args = ChangedEventArgsFor(propertyName);
 				foreach (Effect effect in _effects)
 				{
 					effect?.SendOnElementPropertyChanged(args);
@@ -786,8 +821,30 @@ namespace Microsoft.Maui.Controls
 		{
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
+			else if (e is ResourceScopeChangedEventArgs scopeChanged)
+				OnParentResourceScopeChanged(scopeChanged);
+			else if (e.IsRemoval)
+				OnParentResourcesRemoved(e);
 			else
-				OnParentResourcesChanged(e.Values);
+				OnParentResourcesChangedKeys(e.Keys, e.Resolver);
+		}
+
+		void OnParentResourcesRemoved(ResourcesChangedEventArgs e)
+		{
+			IEnumerable<string> keys = e.Keys;
+			if (this is IResourcesProvider provider && provider.IsResourcesCreated)
+			{
+				var localKeys = new HashSet<string>(provider.Resources.MergedResourcesKeys, StringComparer.Ordinal);
+				if (localKeys.Count > 0)
+				{
+					var filteredKeys = keys.Where(key => !localKeys.Contains(key)).ToArray();
+					if (filteredKeys.Length == 0)
+						return;
+					keys = filteredKeys;
+				}
+			}
+
+			OnResourcesChangedKeys(keys, e.Resolver, isRemoval: true);
 		}
 
 		internal virtual void OnParentResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -795,13 +852,107 @@ namespace Microsoft.Maui.Controls
 			OnResourcesChanged(values);
 		}
 
-		internal override void OnRemoveDynamicResource(BindableProperty property)
+		/// <summary>
+		/// Called when the resources above this element were replaced by a new parent's. Only this element's own
+		/// DynamicResource keys are checked, instead of every key of the new ancestor chain.
+		/// </summary>
+		internal virtual void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
-			DynamicResources.Remove(property);
+			if (_changeHandlers?.Count > 0)
+				InvokeResourcesChangedHandlers(e);
 
-			if (DynamicResources.Count == 0)
-				_dynamicResources = null;
-			base.OnRemoveDynamicResource(property);
+			AppThemeSetterValues?.OnResourceScopeChanged(e);
+
+			if (_dynamicResources.IsEmpty)
+				return;
+
+			string[] keys = null;
+			int count = 0;
+			HashSet<string> visited = null;
+			try
+			{
+				while (!_dynamicResources.IsEmpty)
+				{
+					int capacity = count + _dynamicResources.Count;
+
+					if (keys is null || keys.Length < capacity)
+					{
+						var expanded = ArrayPool<string>.Shared.Rent(capacity);
+						if (keys is not null)
+						{
+							Array.Copy(keys, expanded, count);
+							ArrayPool<string>.Shared.Return(keys, clearArray: true);
+						}
+						keys = expanded;
+					}
+
+					int pendingCount = count;
+					foreach (var registration in _dynamicResources)
+					{
+						var key = registration.Key;
+						if (key is not null && visited?.Contains(key) != true &&
+							Array.IndexOf(keys, key, 0, count) < 0 && e.Reaches(key))
+							keys[count++] = key;
+					}
+
+					if (count != pendingCount)
+						e.SortInMergedResourceKeyOrder(keys, count, pendingCount);
+
+					var version = _dynamicResourceRegistrationVersion;
+					var iKey = 0;
+					for (; iKey < count && !_dynamicResources.IsEmpty; iKey++)
+					{
+						OnResourceKeyChanged(keys[iKey], e.Keys, e.Resolver);
+						if (version != _dynamicResourceRegistrationVersion)
+							break;
+					}
+
+					if (iKey == count || _dynamicResources.IsEmpty)
+						break;
+
+					// Keep pending keys even if they no longer resolve, so their removals
+					// are observed. Only rebuild the unvisited portion of the work.
+					visited ??= new HashSet<string>(StringComparer.Ordinal);
+					for (var j = 0; j <= iKey; j++)
+						visited.Add(keys[j]);
+					count -= iKey + 1;
+					Array.Copy(keys, iKey + 1, keys, 0, count);
+				}
+			}
+			finally
+			{
+				if (keys is not null)
+					ArrayPool<string>.Shared.Return(keys, clearArray: true);
+			}
+		}
+
+		/// <summary>
+		/// Called when parent resources change, using keys and a resolver to avoid resolving lazy resources.
+		/// </summary>
+		internal virtual void OnParentResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver)
+		{
+			OnResourcesChangedKeys(keys, resolver);
+		}
+
+		internal override bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
+		{
+			if (!_dynamicResources.Contains(property))
+				return base.OnRemoveDynamicResource(property, specificity);
+
+			_dynamicResources.Remove(property, specificity);
+
+			// A lower-specificity registration is still live -- a style's, under the visual
+			// state's that is going away. Republish it so the property keeps tracking.
+			if (_dynamicResources.TryGetHighest(property, out var restoredSpecificity, out var restoredKey))
+			{
+				if (this.TryGetResource(restoredKey, out var value))
+					OnResourceChanged(property, value, restoredSpecificity);
+
+				base.OnRemoveDynamicResource(property, specificity);
+				return false;
+			}
+
+			return base.OnRemoveDynamicResource(property, specificity);
 		}
 
 		internal virtual void OnResourcesChanged(object sender, ResourcesChangedEventArgs e)
@@ -809,7 +960,7 @@ namespace Microsoft.Maui.Controls
 			if (e == ResourcesChangedEventArgs.StyleSheets)
 				ApplyStyleSheets();
 			else
-				OnResourcesChanged(e.Values);
+				OnResourcesChangedKeys(e.Keys, e.Resolver, e.IsRemoval);
 		}
 
 		internal void OnResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -817,51 +968,365 @@ namespace Microsoft.Maui.Controls
 			if (values == null)
 				return;
 			if (_changeHandlers != null)
-				foreach (Action<object, ResourcesChangedEventArgs> handler in _changeHandlers.ToList())
-					handler(this, new ResourcesChangedEventArgs(values));
-			if (_dynamicResources == null)
+			{
+#pragma warning disable CS0618 // Legacy code path for backward compatibility
+				var e = new ResourcesChangedEventArgs(values);
+#pragma warning restore CS0618
+				foreach (var (handler, _) in _changeHandlers.ToList())
+					InvokeResourcesChangedListener(handler, e);
+			}
+			AppThemeSetterValues?.OnResourcesChanged(values);
+			if (_dynamicResources.IsEmpty)
 				return;
-			if (_bindableResources == null)
-				_bindableResources = new List<BindableObject>();
 			foreach (KeyValuePair<string, object> value in values)
 			{
 				List<(BindableProperty, SetterSpecificity)> changedResources = null;
-				foreach (KeyValuePair<BindableProperty, (string, SetterSpecificity)> dynR in DynamicResources)
+				foreach (var registration in _dynamicResources)
 				{
 					// when the DynamicResource bound to a BindableProperty is
 					// changing then the BindableProperty needs to be refreshed;
-					// The .Value.Item1 is the name of DynamicResouce to which the BindableProperty is bound.
-					// The .Key is the name of the DynamicResource whose value is changing.
-					if (dynR.Value.Item1 != value.Key)
+					// A property can carry one registration per specificity (a style's and a
+					// visual state's, say); each is refreshed at its own specificity.
+					if (registration.Key != value.Key)
 						continue;
 					changedResources = changedResources ?? new List<(BindableProperty, SetterSpecificity)>();
-					changedResources.Add((dynR.Key, dynR.Value.Item2));
+					changedResources.Add((registration.Property, registration.Specificity));
 				}
 				if (changedResources == null)
 					continue;
 				foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
 					OnResourceChanged(changedResource.Item1, value.Value, changedResource.Item2);
 
-				var bindableObject = value.Value as BindableObject;
-				if (bindableObject != null && (bindableObject as Element)?.Parent == null)
+				TrackBindableResource(value.Value);
+			}
+		}
+
+		internal void OnResourcesReplaced(ResourceDictionary oldResources, ResourceDictionary newResources)
+		{
+			object ResolveValue(string key) =>
+				newResources is not null && newResources.TryGetValue(key, out var resource) ? resource : null;
+
+			var oldKeys = oldResources?.MergedResourcesKeys.ToArray();
+			if (oldKeys?.Length > 0)
+			{
+				var changedKeys = newResources is null
+					? oldKeys
+					: oldKeys.Concat(newResources.MergedResourcesKeys).Distinct(StringComparer.Ordinal).ToArray();
+				OnResourcesChangedKeys(changedKeys, ResolveValue, isRemoval: true);
+			}
+
+			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
+		}
+
+		Func<string, object> _resourceKeyResolver;
+
+		object ResolveResourceKey(string key)
+		{
+			// Style class keys need to be merged across the entire parent chain,
+			// not just return the first match from TryGetResource.
+			if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+				return this.GetMergedStyleClassResource(key);
+			return this.TryGetResource(key, out var v) ? v : null;
+		}
+
+		/// <summary>
+		/// Called when resources change, using keys and a resolver to avoid resolving lazy resources.
+		/// Values are looked up on-demand only for resources that are actually bound via DynamicResource.
+		/// </summary>
+		internal void OnResourcesChangedKeys(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval = false)
+		{
+			if (keys == null)
+				return;
+
+			// Notify change handlers with keys + resolver (they can resolve on-demand)
+			if (_changeHandlers?.Count > 0)
+				InvokeResourcesChangedHandlers(new ResourcesChangedEventArgs(keys, resolver, isRemoval));
+
+			AppThemeSetterValues?.OnResourcesChanged(keys, resolver, isRemoval);
+
+			if (_dynamicResources.IsEmpty)
+				return;
+
+			if (isRemoval)
+			{
+				if (OnImplicitStyleResourcesRemoved(keys))
+					NotifyVisualStateChangedListeners(keys, resolver, isRemoval: true);
+				return;
+			}
+
+			var dynamicResourceKeys = GetDynamicResourceKeyFilter();
+			if (keys is HashSet<string> keySet)
+			{
+				foreach (string key in keySet)
 				{
-					if (!_bindableResources.Contains(bindableObject))
-						_bindableResources.Add(bindableObject);
-					SetInheritedBindingContext(bindableObject, BindingContext);
+					if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+						OnResourceKeyChanged(key, keys, resolver);
+				}
+			}
+			else if (keys is List<string> keyList)
+			{
+				foreach (string key in keyList)
+				{
+					if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+						OnResourceKeyChanged(key, keys, resolver);
+				}
+			}
+			else
+			{
+				foreach (string key in keys)
+				{
+					if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+						OnResourceKeyChanged(key, keys, resolver);
 				}
 			}
 		}
 
+		// Below this many dynamic-resource properties, scanning them per changed key is cheaper than a set lookup.
+		const int DynamicResourceKeyFilterThreshold = 8;
+
+		// A superset of the keys referenced by DynamicResources, so a changed key outside it can skip the
+		// O(DynamicResources) scan in OnResourceKeyChanged. Registrations add their key; removals leave it
+		// (a stale key only costs a scan). The set is never dropped, so a snapshot held by an in-progress
+		// notification still sees registrations added by OnResourceChanged callbacks.
+		HashSet<string> _dynamicResourceKeys;
+
+		HashSet<string> GetDynamicResourceKeyFilter()
+		{
+			if (_dynamicResourceKeys is not null || _dynamicResources.Count < DynamicResourceKeyFilterThreshold)
+				return _dynamicResourceKeys;
+
+			var keys = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var registration in _dynamicResources)
+				keys.Add(registration.Key);
+
+			return _dynamicResourceKeys = keys;
+		}
+
+		// Handlers may add or remove listeners while being notified, so invoke a snapshot.
+		void InvokeResourcesChangedHandlers(ResourcesChangedEventArgs e)
+		{
+			int count = _changeHandlers.Count;
+			if (count == 1)
+			{
+				var (handler, includeRemovals) = _changeHandlers[0];
+				if (!e.IsRemoval || includeRemovals)
+					InvokeResourcesChangedListener(handler, e);
+				return;
+			}
+
+			var handlers = ArrayPool<(object Listener, bool IncludeRemovals)>.Shared.Rent(count);
+			try
+			{
+				_changeHandlers.CopyTo(handlers);
+				for (var i = 0; i < count; i++)
+				{
+					var (handler, includeRemovals) = handlers[i];
+					if (!e.IsRemoval || includeRemovals)
+						InvokeResourcesChangedListener(handler, e);
+				}
+			}
+			finally
+			{
+				ArrayPool<(object Listener, bool IncludeRemovals)>.Shared.Return(handlers, clearArray: true);
+			}
+		}
+
+		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e)
+		{
+			if (listener is Element child)
+				child.OnParentResourcesChanged(this, e);
+			else
+				((Action<object, ResourcesChangedEventArgs>)listener)(this, e);
+		}
+
+		void OnResourceKeyChanged(string key, IEnumerable<string> keys, Func<string, object> resolver)
+		{
+			// Matches are collected before refreshing because OnResourceChanged can mutate DynamicResources.
+			// The first match is kept in locals so the common single-match case does not allocate a list.
+			BindableProperty firstProperty = null;
+			SetterSpecificity firstSpecificity = default;
+			List<(BindableProperty, SetterSpecificity)> otherChangedResources = null;
+			foreach (var registration in _dynamicResources)
+			{
+				// when the DynamicResource bound to a BindableProperty is
+				// changing then the BindableProperty needs to be refreshed;
+				// A property can carry one registration per specificity.
+				if (registration.Key != key)
+					continue;
+				if (firstProperty is null)
+				{
+					firstProperty = registration.Property;
+					firstSpecificity = registration.Specificity;
+					continue;
+				}
+				otherChangedResources ??= new List<(BindableProperty, SetterSpecificity)>();
+				otherChangedResources.Add((registration.Property, registration.Specificity));
+			}
+			if (firstProperty is null)
+				return;
+
+			// Only now do we look up the value - on demand
+			object value = key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal)
+				? MergeNotifiedStyleClasses(this.GetMergedStyleClassResource(key), resolver(key))
+				: resolver(key);
+			if (value == null)
+			{
+				// Only style bases opt in: existing dynamic resources continue to keep their
+				// value when a key stops resolving.
+				if ((firstProperty.AcceptsNullResourceUpdates ||
+					otherChangedResources?.Exists(static resource => resource.Item1.AcceptsNullResourceUpdates) == true) &&
+					this.TryGetResource(key, out var resolved) && resolved is null)
+				{
+					if (firstProperty.AcceptsNullResourceUpdates)
+						OnResourceChanged(firstProperty, null, firstSpecificity);
+					if (otherChangedResources is not null)
+					{
+						foreach (var (property, specificity) in otherChangedResources)
+							if (property.AcceptsNullResourceUpdates)
+								OnResourceChanged(property, null, specificity);
+					}
+				}
+
+				if ((firstProperty.ImplicitStyleRemovalOrder > 0 ||
+					otherChangedResources?.Exists(static resource => resource.Item1.ImplicitStyleRemovalOrder > 0) == true) &&
+					OnImplicitStyleResourcesRemoved(new[] { key }))
+					NotifyVisualStateChangedListeners(keys, resolver, isRemoval: false);
+				return;
+			}
+
+			OnResourceChanged(firstProperty, value, firstSpecificity);
+			if (otherChangedResources != null)
+			{
+				foreach ((BindableProperty, SetterSpecificity) changedResource in otherChangedResources)
+					OnResourceChanged(changedResource.Item1, value, changedResource.Item2);
+			}
+
+			TrackBindableResource(value);
+		}
+
+		void TrackBindableResource(object value)
+		{
+			if (value is not BindableObject bindableObject || (bindableObject as Element)?.Parent is not null)
+				return;
+
+			_bindableResources ??= new List<BindableObject>();
+			if (!_bindableResources.Contains(bindableObject))
+				_bindableResources.Add(bindableObject);
+			SetInheritedBindingContext(bindableObject, BindingContext);
+		}
+
+		static object MergeNotifiedStyleClasses(object merged, object notified)
+		{
+			// MainPage can receive application resource notifications before it has an application parent.
+			if (merged is IList<Style> localStyles && notified is IList<Style> notifiedStyles)
+			{
+				List<Style> combined = null;
+				foreach (var style in notifiedStyles)
+				{
+					if (!(combined ?? localStyles).Contains(style))
+					{
+						combined ??= new List<Style>(localStyles);
+						combined.Add(style);
+					}
+				}
+
+				return combined ?? localStyles;
+			}
+
+			return merged ?? notified;
+		}
+
+		void NotifyVisualStateChangedListeners(IEnumerable<string> keys, Func<string, object> resolver, bool isRemoval)
+		{
+			if (_changeHandlers == null)
+				return;
+
+			// State controllers must see the new implicit style before they reapply their state.
+			var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
+			foreach (var (handler, includeRemovals) in _changeHandlers.ToList())
+				if (!includeRemovals)
+					InvokeResourcesChangedListener(handler, e);
+		}
+
+		bool OnImplicitStyleResourcesRemoved(IEnumerable<string> keys)
+		{
+			var removedKeys = keys as ICollection<string> ?? keys.ToArray();
+			List<(BindableProperty Property, SetterSpecificity Specificity, string Key)> changedResources = null;
+			foreach (var registration in _dynamicResources)
+			{
+				if (registration.Property.ImplicitStyleRemovalOrder == 0 || !removedKeys.Contains(registration.Key))
+					continue;
+
+				changedResources ??= new List<(BindableProperty, SetterSpecificity, string)>();
+				changedResources.Add((registration.Property, registration.Specificity, registration.Key));
+			}
+
+			if (changedResources == null)
+				return false;
+
+			// Update less-specific styles first so a removed fallback is never applied temporarily.
+			changedResources.Sort(static (left, right) => right.Property.ImplicitStyleRemovalOrder.CompareTo(left.Property.ImplicitStyleRemovalOrder));
+			var resolvedResources = new Dictionary<string, object>(StringComparer.Ordinal);
+			var oldGroups = this is VisualElement
+				? GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value
+				: null;
+			foreach (var resource in changedResources)
+			{
+				if (_dynamicResources.GetKey(resource.Property, resource.Specificity) != resource.Key)
+					continue;
+
+				if (!resolvedResources.TryGetValue(resource.Key, out var resolved))
+				{
+					resolved = this.TryGetResource(resource.Key, out var value) ? value : s_resourceNotFoundSentinel;
+					resolvedResources.Add(resource.Key, resolved);
+				}
+
+				if (!ReferenceEquals(resolved, s_resourceNotFoundSentinel))
+					OnResourceChanged(resource.Property, resolved, resource.Specificity);
+				else
+					ClearValue(resource.Property, resource.Specificity);
+			}
+
+			return this is VisualElement &&
+				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
+		}
+
+		internal void EnsureDynamicResourceCapacity(int capacity) => _dynamicResources.EnsureCapacity(capacity);
+
+		uint _dynamicResourceRegistrationVersion;
+
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
 			base.OnSetDynamicResource(property, key, specificity);
-			if (!DynamicResources.TryGetValue(property, out var existing) || existing.Item2 <= specificity)
-				DynamicResources[property] = (key, specificity);
-			if (this.TryGetResource(key, out var value))
-				OnResourceChanged(property, value, specificity);
+			_dynamicResources.Set(property, specificity, key);
+			_dynamicResourceRegistrationVersion++;
+			_dynamicResourceKeys?.Add(key);
+
+			object value;
+			if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+			{
+				value = this.GetMergedStyleClassResource(key);
+				if (value is null && !this.TryGetResource(key, out value))
+				{
+					return;
+				}
+			}
+			else if (!this.TryGetResource(key, out value))
+			{
+				return;
+			}
+
+			OnResourceChanged(property, value, specificity);
 		}
 
-		internal event EventHandler ParentSet;
+		internal event EventHandler ParentSet
+		{
+			add => _parentSet.Add(value);
+			remove => _parentSet.Remove(value);
+		}
+
+		// Every RelativeSource ancestor binding in an items layout subscribes to its shared ancestors.
+		ScalableEventHandler<EventHandler> _parentSet;
 
 		internal virtual void SetChildInheritedBindingContext(Element child, object context)
 		{
@@ -975,16 +1440,77 @@ namespace Microsoft.Maui.Controls
 			return null;
 		}
 
+		// Same breadth-first order and lazy child reads as Descendants(), but uses a cleared pooled
+		// buffer instead of allocating an iterator and queue on every child add/remove.
+		void RaiseForDescendants(Element root, bool added)
+		{
+			var queue = ArrayPool<Element>.Shared.Rent(16);
+			int head = 0, tail = 0;
+			try
+			{
+				queue[tail++] = root;
+				while (head < tail)
+				{
+					IReadOnlyList<Element> children = queue[head++].LogicalChildrenInternal;
+					for (var i = 0; i < children.Count; i++)
+					{
+						Element child = children[i];
+						if (child is null)
+							continue;
+
+						if (added)
+							OnDescendantAdded(child);
+						else
+							OnDescendantRemoved(child);
+
+						if (tail == queue.Length)
+						{
+							var larger = ArrayPool<Element>.Shared.Rent(queue.Length * 2);
+							Array.Copy(queue, head, larger, 0, tail - head);
+							ArrayPool<Element>.Shared.Return(queue, clearArray: true);
+							queue = larger;
+							tail -= head;
+							head = 0;
+						}
+
+						queue[tail++] = child;
+					}
+				}
+			}
+			finally
+			{
+				ArrayPool<Element>.Shared.Return(queue, clearArray: true);
+			}
+		}
+
 		void OnDescendantAdded(Element child)
 		{
-			DescendantAdded?.Invoke(this, new ElementEventArgs(child));
-			RealParent?.OnDescendantAdded(child);
+			OnDescendantAddedCore(child, null);
+		}
+
+		void OnDescendantAddedCore(Element child, ElementEventArgs args)
+		{
+			if (DescendantAdded is not null)
+			{
+				args ??= new ElementEventArgs(child);
+				DescendantAdded.Invoke(this, args);
+			}
+			RealParent?.OnDescendantAddedCore(child, args);
 		}
 
 		void OnDescendantRemoved(Element child)
 		{
-			DescendantRemoved?.Invoke(this, new ElementEventArgs(child));
-			RealParent?.OnDescendantRemoved(child);
+			OnDescendantRemovedCore(child, null);
+		}
+
+		void OnDescendantRemovedCore(Element child, ElementEventArgs args)
+		{
+			if (DescendantRemoved is not null)
+			{
+				args ??= new ElementEventArgs(child);
+				DescendantRemoved.Invoke(this, args);
+			}
+			RealParent?.OnDescendantRemovedCore(child, args);
 		}
 
 		void OnResourceChanged(BindableProperty property, object value, SetterSpecificity specificity)
@@ -1016,10 +1542,18 @@ namespace Microsoft.Maui.Controls
 			if (oldParent == newParent)
 				return;
 
+			var parentChanging = ParentChanging;
+			if (parentChanging is null && !MayOverrideOnParentChanging())
+				return;
+
 			var args = new ParentChangingEventArgs(oldParent, newParent);
-			ParentChanging?.Invoke(this, args);
+			parentChanging?.Invoke(this, args);
 			OnParentChanging(args);
 		}
+
+		// No type in this assembly overrides OnParentChanging (ParentLifeCycleTests guards this), so its
+		// event args are only needed for subscribers or for types declared elsewhere.
+		bool MayOverrideOnParentChanging() => GetType().Assembly != typeof(Element).Assembly;
 
 		IElementHandler _handler;
 		EffectsFactory _effectsFactory;
@@ -1086,15 +1620,19 @@ namespace Microsoft.Maui.Controls
 				OnHandlerChangingCore(new HandlerChangingEventArgs(_previousHandler, newHandler));
 
 				_handler = newHandler;
+				if (_handler is not null)
+					RemapForControls();
 
 				// Only call disconnect if the previous handler is still connected to this virtual view.
 				// If a handler is being reused for a different VirtualView then the virtual
-				// view would have already rolled 
+				// view would have already rolled
 				if (_previousHandler?.VirtualView == this)
 					_previousHandler?.DisconnectHandler();
 
 				if (_handler?.VirtualView != this)
+				{
 					_handler?.SetVirtualView(this);
+				}
 
 				OnHandlerChangedCore();
 			}
@@ -1142,46 +1680,7 @@ namespace Microsoft.Maui.Controls
 			set => HandlerProperties.SetDisconnectPolicy(this, value);
 		}
 
-		internal virtual bool TrySetValue(string text)
-		{
-			if (this is Label label)
-			{
-				label.Text = text;
-				return true;
-			}
-			else if (this is Entry entry)
-			{
-				entry.Text = text;
-				return true;
-			}
-			else if (this is Editor editor)
-			{
-				editor.Text = text;
-				return true;
-			}
-			else if (this is Switch sw && bool.TryParse(text, out bool swResult))
-			{
-				sw.IsToggled = swResult;
-				return true;
-			}
-			else if (this is RadioButton rb && bool.TryParse(text, out bool rbResult))
-			{
-				rb.IsChecked = rbResult;
-				return true;
-			}
-			else if (this is TimePicker tp && TimeSpan.TryParse(text, out TimeSpan tpResult))
-			{
-				tp.Time = tpResult;
-				return true;
-			}
-			else if (this is DatePicker dp && DateTime.TryParse(text, out DateTime dpResult))
-			{
-				dp.Date = dpResult;
-				return true;
-			}
-
-			return false;
-		}
+		internal virtual bool TrySetValue(string text) => false;
 
 		class TemporaryWrapper : IList<Element>
 		{

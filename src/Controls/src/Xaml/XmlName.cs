@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.Xaml;
 internal readonly struct XmlName(string namespaceUri, string localName)
 {
 	public static readonly XmlName _CreateContent = new("_", "CreateContent");
+	public static readonly XmlName _StyleContent = new("_", "StyleContent");
 	public static readonly XmlName xArguments = new("x", "Arguments");
 	public static readonly XmlName xClass = new("x", "Class");
 	public static readonly XmlName xClassModifier = new("x", "ClassModifier");
@@ -16,6 +17,8 @@ internal readonly struct XmlName(string namespaceUri, string localName)
 	public static readonly XmlName xFieldModifier = new("x", "FieldModifier");
 	public static readonly XmlName xKey = new("x", "Key");
 	public static readonly XmlName xName = new("x", "Name");
+	public static readonly XmlName xCode = new("x", "Code");
+	public static readonly XmlName xShared = new("x", "Shared");
 	public static readonly XmlName xTypeArguments = new("x", "TypeArguments");
 	public static readonly XmlName mcIgnorable = new(XamlParser.McUri, "Ignorable");
 	public static readonly XmlName Empty = new();

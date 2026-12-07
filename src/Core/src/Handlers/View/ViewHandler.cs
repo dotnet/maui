@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Maui.Graphics;
 using System.Diagnostics;
 #if __IOS__ || MACCATALYST
@@ -6,9 +7,7 @@ using PlatformView = UIKit.UIView;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
-#elif TIZEN
-using PlatformView = Tizen.NUI.BaseComponents.View;
-#elif (NETSTANDARD || !PLATFORM)
+#elif !PLATFORM
 using PlatformView = System.Object;
 #endif
 
@@ -22,6 +21,8 @@ namespace Microsoft.Maui.Handlers
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	public abstract partial class ViewHandler : ElementHandler, IViewHandler
 	{
+		internal const string ShowContextFlyoutCommandKey = "ShowContextFlyout";
+
 		/// <summary>
 		/// A dictionary that maps the virtual view properties to their platform view counterparts.
 		/// </summary>
@@ -69,33 +70,60 @@ namespace Microsoft.Maui.Handlers
 #pragma warning disable CS0618 // Type or member is obsolete
 				[nameof(IBorder.Border)] = MapBorderView,
 #pragma warning restore CS0618 // Type or member is obsolete
-#if ANDROID || WINDOWS || TIZEN
+#if ANDROID || WINDOWS
 				[nameof(IToolbarElement.Toolbar)] = MapToolbar,
 #endif
 				[nameof(IView.InputTransparent)] = MapInputTransparent,
 				[nameof(IToolTipElement.ToolTip)] = MapToolTip,
-#if WINDOWS || MACCATALYST
 				[nameof(IContextFlyoutElement.ContextFlyout)] = MapContextFlyout,
-#endif
 
-#if ANDROID || IOS
+#if ANDROID || IOS || MACCATALYST
 				[nameof(ISafeAreaElement.SafeAreaEdges)] = MapSafeAreaEdges
 #endif
-			};
+			}.WithFrameworkMappingsSealed();
+
+		// MAUI's own transform mappings, captured right after ViewMapper is built and before app code can append to or
+		// replace them (ViewMapper is mutable). The animation engine coalesces one frame's transform updates into one
+		// platform rebuild only for properties still mapped to these; a customized mapping runs as usual.
+		// Declared before BuiltInTransformMappings: static initializers run in textual order.
+		internal static readonly string[] TransformMappingKeys =
+		{
+			nameof(IView.TranslationX), nameof(IView.TranslationY), nameof(IView.Scale), nameof(IView.ScaleX), nameof(IView.ScaleY),
+			nameof(IView.Rotation), nameof(IView.RotationX), nameof(IView.RotationY), nameof(IView.AnchorX), nameof(IView.AnchorY),
+		};
+
+		internal static readonly System.Action<IElementHandler, IElement>?[] BuiltInTransformMappings = CaptureTransformMappings();
+
+		static System.Action<IElementHandler, IElement>?[] CaptureTransformMappings()
+		{
+			var mappings = new System.Action<IElementHandler, IElement>?[TransformMappingKeys.Length];
+			for (var i = 0; i < mappings.Length; i++)
+				mappings[i] = ViewMapper.GetProperty(TransformMappingKeys[i]);
+			return mappings;
+		}
 
 		/// <summary>
 		/// A dictionary that maps the virtual view commands to their platform view counterparts.
 		/// </summary>
 		/// <remarks>The concept or a command mapper is very similar to the property mapper with
 		/// the addition that you can provide extra data in the form of arguments with the command mapper.</remarks>
-		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new()
+		public static CommandMapper<IView, IViewHandler> ViewCommandMapper = new CommandMapper<IView, IViewHandler>()
 		{
 			[nameof(IView.InvalidateMeasure)] = MapInvalidateMeasure,
 			[nameof(IView.Frame)] = MapFrame,
 			[nameof(IView.ZIndex)] = MapZIndex,
 			[nameof(IView.Focus)] = MapFocus,
 			[nameof(IView.Unfocus)] = MapUnfocus,
-		};
+			[ShowContextFlyoutCommandKey] = MapShowContextFlyout,
+		}.WithFrameworkMappingsSealed();
+
+		// The built-in Frame command, captured right after ViewCommandMapper is built and before app code can replace the
+		// mapper. MapFrame ignores its args, so the arrange pass boxes the frame only for a command that might read it.
+		internal static readonly CommandMapper.FrameworkCell? BuiltInFrameCommand = ViewCommandMapper.GetFrameworkCell(nameof(IView.Frame));
+
+		// Handler types declared outside this assembly might override Invoke and read the args of any command. No handler
+		// type declared here overrides it (CoreHandlersDoNotOverrideInvoke checks that).
+		readonly bool _mayOverrideInvoke;
 
 		bool _hasContainer;
 
@@ -109,6 +137,24 @@ namespace Microsoft.Maui.Handlers
 		protected ViewHandler(IPropertyMapper mapper, CommandMapper? commandMapper = null)
 			: base(mapper, commandMapper ?? ViewCommandMapper)
 		{
+			_mayOverrideInvoke = GetType().Assembly != typeof(ViewHandler).Assembly;
+		}
+
+		/// <summary>
+		/// Invokes the <see cref="IView.Frame"/> command of <paramref name="viewHandler"/>, whose platform view has been
+		/// arranged to <paramref name="frame"/>. The frame is boxed for the command only if something might read it.
+		/// </summary>
+		internal static void InvokeFrame(IViewHandler viewHandler, Rect frame)
+		{
+			if (viewHandler is not ViewHandler { _mayOverrideInvoke: false } handler)
+			{
+				viewHandler.Invoke(nameof(IView.Frame), frame);
+				return;
+			}
+
+			// What ElementHandler.Invoke does, which this handler doesn't override.
+			if (handler.VirtualView is IElement virtualView)
+				handler._commandMapper?.InvokeBoxingArgsIfRead(handler, virtualView, nameof(IView.Frame), frame, BuiltInFrameCommand);
 		}
 
 		/// <summary>
@@ -144,13 +190,18 @@ namespace Microsoft.Maui.Handlers
 		/// <summary>
 		/// Constructs the <see cref="ContainerView"/> and adds <see cref="PlatformView"/> to a container.
 		/// </summary>
-		/// <remarks>This method is called when <see cref="HasContainer"/> is set to <see langword="true"/>.</remarks>
+		/// <remarks>This method is called when <see cref="HasContainer"/> is set to <see langword="true"/>.
+		/// An override that cannot reach the <see cref="ContainerView"/> setter - that is, one declared outside of this
+		/// assembly - should publish the container it created by calling <see cref="SetContainerView(PlatformView?)"/>.</remarks>
 		protected abstract void SetupContainer();
 
 		/// <summary>
 		/// Deconstructs the <see cref="ContainerView"/> and removes <see cref="PlatformView"/> from its container. 
 		/// </summary>
-		/// <remarks>This method is called when <see cref="HasContainer"/> is set to <see langword="false"/>.</remarks>
+		/// <remarks>This method is called when <see cref="HasContainer"/> is set to <see langword="false"/>.
+		/// An override that cannot reach the <see cref="ContainerView"/> setter - that is, one declared outside of this
+		/// assembly - should clear the container it removed by calling <see cref="SetContainerView(PlatformView?)"/> with
+		/// <see langword="null"/>.</remarks>
 		protected abstract void RemoveContainer();
 
 		/// <summary>
@@ -158,6 +209,143 @@ namespace Microsoft.Maui.Handlers
 		/// </summary>
 		/// <remarks>Note that this can be <see langword="null"/>. Especially when <see cref="HasContainer"/> is set to <see langword="false"/> this value might not be set.</remarks>
 		public PlatformView? ContainerView { get; private protected set; }
+
+		/// <summary>
+		/// Sets or clears the view returned by <see cref="ContainerView"/>.
+		/// </summary>
+		/// <param name="containerView">The platform view that wraps <see cref="PlatformView"/>, or <see langword="null"/> to clear the current container view.</param>
+		/// <remarks>
+		/// <para>This is the supported way for a handler that lives in another assembly - for example a platform backend that
+		/// ships outside of .NET MAUI - to participate in the container view lifecycle. Call it from
+		/// <see cref="SetupContainer"/> after the container has been created and the <see cref="PlatformView"/> has been
+		/// re-parented into it, and call it with <see langword="null"/> from <see cref="RemoveContainer"/> after the
+		/// <see cref="PlatformView"/> has been moved back to the original parent.</para>
+		/// <para>This method only records the container view; it never re-parents views, and it does not change
+		/// <see cref="HasContainer"/>. Attaching and detaching the platform views remains the responsibility of the
+		/// <see cref="SetupContainer"/> and <see cref="RemoveContainer"/> overrides, which .NET MAUI invokes when
+		/// <see cref="HasContainer"/> changes.</para>
+		/// <example>
+		/// A handler in an external backend assembly:
+		/// <code language="csharp">
+		/// public class MyBackendViewHandler&lt;TVirtualView, TPlatformView&gt; : ViewHandler&lt;TVirtualView, TPlatformView&gt;
+		///     where TVirtualView : class, IView
+		///     where TPlatformView : MyPlatformView
+		/// {
+		///     public override bool NeedsContainer =>
+		///         VirtualView?.Background is not null ||
+		///         VirtualView?.Clip is not null ||
+		///         VirtualView?.Shadow is not null ||
+		///         base.NeedsContainer;
+		///
+		///     protected override void SetupContainer()
+		///     {
+		///         if (PlatformView is null || ContainerView is not null)
+		///             return;
+		///
+		///         var wrapper = new MyWrapperView();
+		///         var parent = PlatformView.Parent;
+		///         parent?.Remove(PlatformView);
+		///         wrapper.Content = PlatformView;
+		///         parent?.Add(wrapper);
+		///
+		///         SetContainerView(wrapper);
+		///     }
+		///
+		///     protected override void RemoveContainer()
+		///     {
+		///         if (ContainerView is not MyWrapperView wrapper)
+		///         {
+		///             SetContainerView(null);
+		///             return;
+		///         }
+		///
+		///         var parent = wrapper.Parent;
+		///         parent?.Remove(wrapper);
+		///         wrapper.Content = null;
+		///         parent?.Add(PlatformView);
+		///
+		///         SetContainerView(null);
+		///     }
+		/// }
+		/// </code>
+		/// </example>
+		/// </remarks>
+		/// <exception cref="System.ArgumentException">Thrown when <paramref name="containerView"/> is not a container type that this handler supports.</exception>
+		protected void SetContainerView(PlatformView? containerView)
+		{
+			if (containerView is not null)
+			{
+				ValidateContainerView(containerView);
+			}
+
+			ContainerView = containerView;
+		}
+
+		/// <summary>
+		/// Validates that <paramref name="containerView"/> is a container type this handler supports, throwing if it is not.
+		/// </summary>
+		/// <param name="containerView">The candidate container view. This is never <see langword="null"/>.</param>
+		/// <remarks>
+		/// <para>Called by <see cref="SetContainerView(PlatformView?)"/> before the value is stored. Override this when a derived
+		/// handler shadows <see cref="ContainerView"/> with a more specific type, so that an unsupported container is rejected
+		/// where the mistake is made instead of surfacing later as an <see cref="System.InvalidCastException"/> from the
+		/// shadowing getter.</para>
+		/// <para>The .NET MAUI iOS and Mac Catalyst handlers use this to require a
+		/// <see cref="Platform.WrapperView"/>. An external backend that shadows <see cref="ContainerView"/> with its own
+		/// wrapper type should do the same.</para>
+		/// <para>Note that <paramref name="containerView"/> is typed as the platform view type of the target framework,
+		/// which is <see cref="object"/> on the non-platform (neutral) build. An override must therefore match that type
+		/// rather than the backend's own platform type, and test the concrete wrapper type with a pattern match.</para>
+		/// <example>
+		/// <code language="csharp">
+		/// public new MyWrapperView? ContainerView => (MyWrapperView?)base.ContainerView;
+		///
+		/// // The parameter type is the target framework's platform view type - 'object' on the neutral build.
+		/// protected override void ValidateContainerView(object containerView)
+		/// {
+		///     if (containerView is not MyWrapperView)
+		///     {
+		///         throw new ArgumentException(
+		///             $"The container view must be a {nameof(MyWrapperView)}.",
+		///             nameof(containerView));
+		///     }
+		///
+		///     base.ValidateContainerView(containerView);
+		/// }
+		/// </code>
+		/// </example>
+		/// </remarks>
+		/// <exception cref="System.ArgumentException">Thrown by overrides when <paramref name="containerView"/> is not supported.</exception>
+		protected virtual void ValidateContainerView(PlatformView containerView)
+		{
+		}
+
+		private protected override void OnDisconnecting()
+		{
+#if WINDOWS
+			// Preserve the Windows wrapper and its visual-tree position across handler reconnects.
+			// ReconnectContainer attaches the newly created platform view to this same wrapper.
+			// Removing it here would force SetupContainer to create a replacement wrapper.
+			if (ContainerView is Platform.WrapperView)
+			{
+				base.OnDisconnecting();
+				return;
+			}
+#endif
+
+			// The platform view is still reachable here, which is the same precondition RemoveContainer()
+			// runs under during normal operation, so existing overrides stay on their supported path.
+			// Without this, ContainerView and HasContainer would survive the disconnect and a later
+			// reconnect would skip SetupContainer() and keep pointing at the stale container.
+			if (HasContainer)
+			{
+				HasContainer = false;
+			}
+
+			ContainerView = null;
+
+			base.OnDisconnecting();
+		}
 
 		object? IViewHandler.ContainerView => ContainerView;
 
@@ -206,15 +394,17 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 
-#if !(NETSTANDARD || !PLATFORM)
+#if PLATFORM
 		private protected abstract void OnConnectHandler(PlatformView platformView);
 
 		partial void ConnectingHandler(PlatformView? platformView);
+		partial void ConnectedHandler(PlatformView platformView);
 
 		private protected sealed override void OnConnectHandler(object platformView)
 		{
 			ConnectingHandler((PlatformView)platformView);
 			OnConnectHandler((PlatformView)platformView);
+			ConnectedHandler((PlatformView)platformView);
 		}
 
 		private protected abstract void OnDisconnectHandler(PlatformView platformView);
@@ -530,11 +720,19 @@ namespace Microsoft.Maui.Handlers
 			bool hasContainerOldValue = handler.HasContainer;
 
 			if (handler is ViewHandler viewHandler)
+			{
+#if WINDOWS
+				// Reusing a disconnected handler creates a new platform view; preserve the wrapper's visual-tree slot.
+				if (hasContainerOldValue)
+					viewHandler.ReconnectContainer();
+#endif
+
 				handler.HasContainer = viewHandler.NeedsContainer;
+			}
 			else
 				handler.HasContainer = view.NeedsContainer();
 
-#if IOS || MACCATALYST
+#if IOS || MACCATALYST || WINDOWS
 			MapInputTransparentToContainer(handler, view);
 #endif
 
@@ -600,6 +798,9 @@ namespace Microsoft.Maui.Handlers
 			if (args is not FocusRequest request)
 				return;
 
+#if ANDROID
+			RememberForFocusTracking(handler);
+#endif
 			((PlatformView?)handler.PlatformView)?.Focus(request);
 		}
 
@@ -617,8 +818,8 @@ namespace Microsoft.Maui.Handlers
 				wrapper.InputTransparent = view.InputTransparent;
 #else
 
-#if IOS || MACCATALYST
-			// Containers on iOS/Mac Catalyst may be hit testable, so we need to
+#if IOS || MACCATALYST || WINDOWS
+			// Containers may be hit testable, so we need to
 			// propagate the view's values to its container view.
 			MapInputTransparentToContainer(handler, view);
 #endif
@@ -627,9 +828,17 @@ namespace Microsoft.Maui.Handlers
 #endif
 		}
 
-#if IOS || MACCATALYST
+#if IOS || MACCATALYST || WINDOWS
 		static void MapInputTransparentToContainer(IViewHandler handler, IView view)
 		{
+#if WINDOWS
+			// LayoutPanel has a specialized mapper that makes the panel transparent to input without
+			// disabling its child tree. Other handlers disable their platform view and its subtree, so
+			// propagating the same value to their wrapper preserves their existing behavior.
+			if (handler is ILayoutHandler)
+				return;
+#endif
+
 			if (handler.ContainerView is WrapperView wrapper)
 				wrapper.UpdateInputTransparent(handler, view);
 		}
@@ -643,7 +852,35 @@ namespace Microsoft.Maui.Handlers
 		/// <param name="args">The arguments passed associated to this event.</param>
 		public static void MapUnfocus(IViewHandler handler, IView view, object? args)
 		{
+#if ANDROID
+			RememberForFocusTracking(handler);
+#endif
 			((PlatformView?)handler.PlatformView)?.Unfocus(view);
+		}
+
+		/// <summary>Maps a context-flyout presentation request to the platform implementation.</summary>
+		/// <param name="handler">The target view's handler.</param>
+		/// <param name="view">The target view.</param>
+		/// <param name="args">The command arguments.</param>
+		/// <exception cref="PlatformNotSupportedException">The platform or OS version is not supported.</exception>
+		/// <exception cref="InvalidOperationException">The target or its attached menu is not ready for presentation.</exception>
+		public static void MapShowContextFlyout(IViewHandler handler, IView view, object? args)
+		{
+#if ANDROID
+			MauiContextMenu.Show(handler, view);
+#elif WINDOWS
+			ShowContextFlyoutWindows(handler, view);
+#else
+#if IOS || MACCATALYST
+			if (OperatingSystem.IsIOSVersionAtLeast(15) ||
+				OperatingSystem.IsMacCatalystVersionAtLeast(15))
+			{
+				MauiContextFlyoutPopover.Show(handler, view);
+				return;
+			}
+#endif
+			throw new PlatformNotSupportedException("Programmatic context flyouts require Android, Windows, iOS 15 or later, or Mac Catalyst 15 or later.");
+#endif
 		}
 
 		/// <summary>
@@ -655,7 +892,14 @@ namespace Microsoft.Maui.Handlers
 		{
 #if PLATFORM
 			if (view is IToolTipElement tooltipContainer)
+			{
+				if (handler.IsConnectingHandler() && tooltipContainer.ToolTip is null)
+				{
+					return;
+				}
+
 				handler.ToPlatform().UpdateToolTip(tooltipContainer.ToolTip);
+			}
 #endif
 		}
 

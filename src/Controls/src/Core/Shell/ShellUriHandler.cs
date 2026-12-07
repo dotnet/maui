@@ -18,9 +18,10 @@ namespace Microsoft.Maui.Controls
 		{
 			if (path.OriginalString.StartsWith("..", StringComparison.Ordinal) && shell?.CurrentState != null)
 			{
-				var pathAndQueryString = path.OriginalString.Split(new[] { '?' }, 2);
-				string pathPart = pathAndQueryString[0];
-				string queryString = (pathAndQueryString.Length > 1) ? $"?{pathAndQueryString[1]}" : String.Empty;
+				string originalString = path.OriginalString;
+				int queryIndex = originalString.IndexOf('?', StringComparison.Ordinal);
+				string pathPart = queryIndex < 0 ? originalString : originalString.Substring(0, queryIndex);
+				string queryString = queryIndex < 0 ? String.Empty : originalString.Substring(queryIndex);
 
 				var pages = ShellNavigationManager.BuildFlattenedNavigationStack(shell);
 
@@ -48,7 +49,7 @@ namespace Microsoft.Maui.Controls
 						if (page == null)
 							continue;
 
-						var route = Routing.GetRoute(page);
+						var route = Routing.GetResolvedRoute(page) ?? Routing.GetRoute(page);
 						buildUpPages.AddRange(CollapsePath(route, buildUpPages, false));
 					}
 
@@ -85,6 +86,30 @@ namespace Microsoft.Maui.Controls
 			return path.Replace(_pathSeparators[1], _pathSeparator[0]);
 		}
 
+		// When an absolute route is prefixed with ".." segments ("//../../Page2"), Uri
+		// normalization inside ConvertToStandardFormat silently discards those segments,
+		// so the number of pages each ".." should pop has to be captured up front
+		internal static int CountLeadingDotDotSegments(Uri request)
+		{
+			if (request == null || request.IsAbsoluteUri)
+				return 0;
+
+			var path = FormatUri(request.OriginalString);
+			if (!path.StartsWith("//", StringComparison.Ordinal))
+				return 0;
+
+			int count = 0;
+			foreach (var segment in RetrievePaths(StripQuery(path)))
+			{
+				if (segment != "..")
+					break;
+
+				count++;
+			}
+
+			return count;
+		}
+
 		internal static Uri CreateUri(string path)
 		{
 			path = FormatUri(path);
@@ -112,7 +137,9 @@ namespace Microsoft.Maui.Controls
 			// we need to know this so we don't clear the query parameters off
 			// the destination location
 
-			var dest = request.TargetState?.Location?.OriginalString;
+			// Strip the query string the same way FormatUri does when it resolves "..",
+			// so "..?x=1" is classified as a relative pop too
+			var dest = StripQuery(request.TargetState.Location.OriginalString);
 
 			foreach (var path in RetrievePaths(dest))
 			{
@@ -136,17 +163,20 @@ namespace Microsoft.Maui.Controls
 
 		public static Uri ConvertToStandardFormat(string routeScheme, string routeHost, string route, Uri request)
 		{
-			string[] pathAndQuery;
-			if (request.IsAbsoluteUri)
-				pathAndQuery = $"{request.Host}/{request.PathAndQuery}".Split('?');
-			else
-				pathAndQuery = request.OriginalString.Split('?');
+			string pathAndQuery = request.IsAbsoluteUri
+				? $"{request.Host}/{request.PathAndQuery}"
+				: request.OriginalString;
 
 			string query = null;
-			if (pathAndQuery.Length > 1)
-				query = $"?{pathAndQuery[1]}";
+			int queryIndex = pathAndQuery.IndexOf('?', StringComparison.Ordinal);
+			if (queryIndex >= 0)
+			{
+				// Only the text up to a second '?' (if any) is kept as the query
+				int queryLength = pathAndQuery.AsSpan(queryIndex + 1).IndexOf('?');
+				query = queryLength < 0 ? pathAndQuery.Substring(queryIndex) : pathAndQuery.Substring(queryIndex, queryLength + 1);
+			}
 
-			var segments = new List<string>(RetrievePaths(pathAndQuery[0]));
+			var segments = new List<string>(RetrievePaths(queryIndex < 0 ? pathAndQuery : pathAndQuery.Substring(0, queryIndex)));
 
 			if (segments[0] != routeHost)
 				segments.Insert(0, routeHost);
@@ -158,6 +188,12 @@ namespace Microsoft.Maui.Controls
 			string uri = $"{routeScheme}://{path}{query}";
 
 			return new Uri(uri);
+		}
+
+		static string StripQuery(string uri)
+		{
+			int queryIndex = uri.IndexOf('?', StringComparison.Ordinal);
+			return queryIndex < 0 ? uri : uri.Substring(0, queryIndex);
 		}
 
 		static internal string[] RetrievePaths(string uri) => uri.Split(_pathSeparators, StringSplitOptions.RemoveEmptyEntries);
@@ -296,6 +332,7 @@ namespace Microsoft.Maui.Controls
 					continue;
 
 				var globalRouteMatch = globalRouteMatches[0];
+				bool pathParamsForwarded = false;
 
 				while (possibleRoutePath.NextSegment != null)
 				{
@@ -306,6 +343,13 @@ namespace Microsoft.Maui.Controls
 					possibleRoutePath.AddGlobalRoute(
 						globalRouteMatch.GlobalRouteMatches[matchIndex],
 						globalRouteMatch.SegmentsMatched[matchIndex]);
+
+					// Forward captured path parameters once
+					if (!pathParamsForwarded)
+					{
+						possibleRoutePath.MergePathParameters(globalRouteMatch.PathParameters);
+						pathParamsForwarded = true;
+					}
 				}
 			}
 
@@ -329,11 +373,7 @@ namespace Microsoft.Maui.Controls
 						var uri = ConvertToStandardFormat(shell, CreateUri(route));
 						if (uri.Equals(request))
 						{
-#if NETSTANDARD2_0
-							var replaced = originalRequest.OriginalString.Replace("//", "");
-#else
 							var replaced = originalRequest.OriginalString.Replace("//", "", StringComparison.Ordinal);
-#endif
 							throw new Exception($"Global routes currently cannot be the only page on the stack, so absolute routing to global routes is not supported. For now, just navigate to: {replaced}");
 						}
 					}
@@ -464,6 +504,10 @@ namespace Microsoft.Maui.Controls
 				for (int i = existingGlobalRoutes.Count; i < additionalRouteMatches.Count; i++)
 					requestBuilderWithNewSegments.AddGlobalRoute(additionalRouteMatches[i], segments[i - existingGlobalRoutes.Count]);
 
+				// Transfer path parameters captured during ExpandOutGlobalRoutes
+				// so template routes still deliver values through this code path.
+				requestBuilderWithNewSegments.MergePathParameters(routeRequestBuilder.PathParameters);
+
 				pureGlobalRoutesMatch.Add(requestBuilderWithNewSegments);
 			}
 
@@ -512,7 +556,8 @@ namespace Microsoft.Maui.Controls
 				if (localRouteStack.Count <= walkBackCurrentStackIndex)
 					break;
 
-				if (paths[0] == localRouteStack[walkBackCurrentStackIndex])
+				if (paths[0] == localRouteStack[walkBackCurrentStackIndex]
+				|| RouteTemplate.IsTemplateSegment(paths[0]))
 				{
 					paths.RemoveAt(0);
 				}
@@ -529,68 +574,131 @@ namespace Microsoft.Maui.Controls
 
 		static bool FindAndAddSegmentMatch(RouteRequestBuilder possibleRoutePath, HashSet<string> routeKeys)
 		{
-			// First search by collapsing global routes if user is registering routes like "route1/route2/route3"
-			foreach (var routeKey in routeKeys)
+			// Two-pass match enforces literal-route precedence over templated
+			// routes (the same priority ASP.NET Core / Blazor use). Pass 0
+			// considers only purely-literal route keys; pass 1 considers
+			// routes that contain "{param}" segments. Without this, a
+			// templated registration could win over an exact literal
+			// registration depending on HashSet iteration order.
+			for (int pass = 0; pass < 2; pass++)
 			{
-				var collapsedRoutes = CollapsePath(routeKey, possibleRoutePath.SegmentsMatched, true);
-				var collapsedRoute = String.Join(_pathSeparator, collapsedRoutes);
+				bool acceptingTemplates = pass == 1;
 
-				if (routeKey.StartsWith("//", StringComparison.Ordinal))
+				// Among matching literal keys the fewest segments wins, so a parent ("home/savings")
+				// beats a child registered first; templated keys keep first-match order.
+				string bestRouteKey = null;
+				string bestMatch = null;
+				int bestSegmentCount = int.MaxValue;
+
+				// First search by collapsing global routes if user is registering routes like "route1/route2/route3"
+				foreach (var routeKey in routeKeys)
 				{
-					var routeKeyPaths =
-						routeKey.Split(_pathSeparators, StringSplitOptions.RemoveEmptyEntries);
+					bool isTemplate = Routing.IsTemplateRoute(routeKey);
+					if (isTemplate != acceptingTemplates)
+						continue;
 
-					if (routeKeyPaths[0] == collapsedRoutes[0])
-						collapsedRoute = "//" + collapsedRoute;
-				}
+					var collapsedRoutes = CollapsePath(routeKey, possibleRoutePath.SegmentsMatched, true);
+					var collapsedRoute = String.Join(_pathSeparator, collapsedRoutes);
 
-				string collapsedMatch = possibleRoutePath.GetNextSegmentMatch(collapsedRoute);
-				if (!String.IsNullOrWhiteSpace(collapsedMatch))
-				{
-					possibleRoutePath.AddGlobalRoute(routeKey, collapsedMatch);
-					return true;
-				}
-
-				// If the registered route is a combination of shell items and global routes then we might end up here
-				// without the previous tree search finding the correct path
-				if ((possibleRoutePath.Shell != null) &&
-					(possibleRoutePath.Item == null || possibleRoutePath.Section == null || possibleRoutePath.Content == null))
-				{
-					var nextNode = possibleRoutePath.GetNodeLocation().WalkToNextNode();
-
-					while (nextNode != null)
+					if (routeKey.StartsWith("//", StringComparison.Ordinal))
 					{
-						// This means we've jumped to a branch that no longer corresponds with the route path we are searching
-						if ((possibleRoutePath.Item != null && nextNode.Item != possibleRoutePath.Item) ||
-							(possibleRoutePath.Section != null && nextNode.Section != possibleRoutePath.Section) ||
-							(possibleRoutePath.Content != null && nextNode.Content != possibleRoutePath.Content))
+						var routeKeyPaths =
+							routeKey.Split(_pathSeparators, StringSplitOptions.RemoveEmptyEntries);
+
+						if (routeKeyPaths[0] == collapsedRoutes[0])
+							collapsedRoute = "//" + collapsedRoute;
+					}
+
+					Dictionary<string, string> capturedParameters = isTemplate
+						? new Dictionary<string, string>(StringComparer.Ordinal)
+						: null;
+
+					// Look up template by original routeKey (not collapsed route)
+					// so constraints/defaults/catch-all are still applied after
+					// CollapsePath strips prefix segments.
+					RouteTemplate routeTemplate = null;
+					if (isTemplate)
+						Routing.TryGetRouteTemplate(routeKey, out routeTemplate);
+
+					string collapsedMatch = possibleRoutePath.GetNextSegmentMatch(collapsedRoute, capturedParameters, routeTemplate);
+					if (!String.IsNullOrWhiteSpace(collapsedMatch))
+					{
+						if (acceptingTemplates)
 						{
-							nextNode = nextNode.WalkToNextNode();
-							continue;
-						}
-
-						var leafSearch = new RouteRequestBuilder(possibleRoutePath);
-						if (!leafSearch.AddMatch(nextNode))
-						{
-							nextNode = nextNode.WalkToNextNode();
-							continue;
-						}
-
-						var collapsedLeafRoute = String.Join(_pathSeparator, CollapsePath(routeKey, leafSearch.SegmentsMatched, true));
-
-						if (routeKey.StartsWith("//", StringComparison.Ordinal))
-							collapsedLeafRoute = "//" + collapsedLeafRoute;
-
-						string segmentMatch = leafSearch.GetNextSegmentMatch(collapsedLeafRoute);
-						if (!String.IsNullOrWhiteSpace(segmentMatch))
-						{
-							possibleRoutePath.AddMatch(nextNode);
-							possibleRoutePath.AddGlobalRoute(routeKey, segmentMatch);
+							possibleRoutePath.AddGlobalRoute(routeKey, collapsedMatch, capturedParameters);
 							return true;
 						}
 
-						nextNode = nextNode.WalkToNextNode();
+						int segmentCount = RetrievePaths(collapsedMatch).Length;
+						if (segmentCount < bestSegmentCount)
+						{
+							bestRouteKey = routeKey;
+							bestMatch = collapsedMatch;
+							bestSegmentCount = segmentCount;
+						}
+
+						continue;
 					}
+
+					// If the registered route is a combination of shell items and global routes then we might end up here
+					// without the previous tree search finding the correct path.
+					// This runs even when a collapsed match was already found:
+					// resolving the remaining segments through shell NODES wins
+					// over treating them as global pushes, and the completed
+					// builder then deduplicates against the sibling match from
+					// SearchPath. Gating this on "no best match yet" kept two
+					// full matches with the same path alive ("Ambiguous routes
+					// matched") whenever a global key shared a content's route
+					// name and happened to be probed first.
+					if ((possibleRoutePath.Shell != null) &&
+						(possibleRoutePath.Item == null || possibleRoutePath.Section == null || possibleRoutePath.Content == null))
+					{
+						var nextNode = possibleRoutePath.GetNodeLocation().WalkToNextNode();
+
+						while (nextNode != null)
+						{
+							// This means we've jumped to a branch that no longer corresponds with the route path we are searching
+							if ((possibleRoutePath.Item != null && nextNode.Item != possibleRoutePath.Item) ||
+								(possibleRoutePath.Section != null && nextNode.Section != possibleRoutePath.Section) ||
+								(possibleRoutePath.Content != null && nextNode.Content != possibleRoutePath.Content))
+							{
+								nextNode = nextNode.WalkToNextNode();
+								continue;
+							}
+
+							var leafSearch = new RouteRequestBuilder(possibleRoutePath);
+							if (!leafSearch.AddMatch(nextNode))
+							{
+								nextNode = nextNode.WalkToNextNode();
+								continue;
+							}
+
+							var collapsedLeafRoute = String.Join(_pathSeparator, CollapsePath(routeKey, leafSearch.SegmentsMatched, true));
+
+							if (routeKey.StartsWith("//", StringComparison.Ordinal))
+								collapsedLeafRoute = "//" + collapsedLeafRoute;
+
+							Dictionary<string, string> leafCaptured = isTemplate
+								? new Dictionary<string, string>(StringComparer.Ordinal)
+								: null;
+
+							string segmentMatch = leafSearch.GetNextSegmentMatch(collapsedLeafRoute, leafCaptured, routeTemplate);
+							if (!String.IsNullOrWhiteSpace(segmentMatch))
+							{
+								possibleRoutePath.AddMatch(nextNode);
+								possibleRoutePath.AddGlobalRoute(routeKey, segmentMatch, leafCaptured);
+								return true;
+							}
+
+							nextNode = nextNode.WalkToNextNode();
+						}
+					}
+				}
+
+				if (bestRouteKey != null)
+				{
+					possibleRoutePath.AddGlobalRoute(bestRouteKey, bestMatch);
+					return true;
 				}
 			}
 
@@ -631,8 +739,17 @@ namespace Microsoft.Maui.Controls
 					for (var i = 0; i < pureGlobalRoutesMatch[0].GlobalRouteMatches.Count; i++)
 					{
 						var match = pureGlobalRoutesMatch[0];
-						possibleRoutePath.AddGlobalRoute(match.GlobalRouteMatches[i], match.SegmentsMatched[i]);
+						// Forward any path parameters captured during the
+						// secondary search so templated routes still deliver
+						// their values to ApplyQueryAttributes. Only forward
+						// once (on the first iteration); subsequent
+						possibleRoutePath.AddGlobalRoute(
+							match.GlobalRouteMatches[i],
+							match.SegmentsMatched[i]);
 					}
+
+					// Merge path parameters from the secondary search
+					possibleRoutePath.MergePathParameters(pureGlobalRoutesMatch[0].PathParameters);
 				}
 			}
 		}

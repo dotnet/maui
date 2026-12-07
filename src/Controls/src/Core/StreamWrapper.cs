@@ -147,8 +147,7 @@ namespace Microsoft.Maui.Controls
 				response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 				if (!response.IsSuccessStatusCode)
 				{
-					Application.Current?.FindMauiContext()?.CreateLogger<StreamWrapper>()?
-							.LogWarning("Could not retrieve {Uri}, status code {StatusCode}", uri, response.StatusCode);
+					MauiLogger<StreamWrapper>.Log(LogLevel.Warning, $"Could not retrieve {uri}, status code {response.StatusCode}");
 
 					response.Dispose();
 					response = null;

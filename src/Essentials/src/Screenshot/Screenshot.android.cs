@@ -2,20 +2,23 @@
 
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using Android.Graphics;
 using Android.OS;
 using Android.Views;
-using Java.Nio;
 using Microsoft.Maui.ApplicationModel;
 
 namespace Microsoft.Maui.Media
 {
-	partial class ScreenshotImplementation : IPlatformScreenshot, IScreenshot
+	partial class ScreenshotImplementation : IPlatformScreenshot, IScreenshot, IViewScreenshot
 	{
+		static readonly Lazy<Handler> PixelCopyCallbackHandler =
+			new(CreatePixelCopyCallbackHandler, LazyThreadSafetyMode.ExecutionAndPublication);
+
 		static IWindowManager? WindowManager =>
 			Application.Context.GetSystemService(Context.WindowService) as IWindowManager;
 
@@ -45,7 +48,20 @@ namespace Microsoft.Maui.Media
 
 		public async Task<IScreenshotResult?> CaptureAsync(View view)
 		{
-			return await CaptureAsync(view, GetActivity(view.Context)?.Window).ConfigureAwait(false);
+			_ = view ?? throw new ArgumentNullException(nameof(view));
+
+			// PixelCopy copies whatever the window shows inside the view's on-screen bounds,
+			// so for an individual view it would also capture overlapping siblings and miss
+			// parts that are scrolled or clipped out of sight. Only use it when the view is the
+			// whole window; otherwise render the view itself. A window's root view has a context
+			// that does not lead back to the activity, so look the activity up for root views.
+			var activity = GetActivity(view.Context)
+				?? (view.RootView == view ? ActivityStateManager.Default.GetCurrentActivity() : null);
+			var window = activity?.Window;
+			if (window?.DecorView?.RootView != view)
+				window = null;
+
+			return await CaptureAsync(view, window).ConfigureAwait(false);
 		}
 
 		async Task<IScreenshotResult?> CaptureAsync(View view, Window? window)
@@ -56,18 +72,26 @@ namespace Microsoft.Maui.Media
 			return bitmap is null ? null : new ScreenshotResult(bitmap);
 		}
 
+		public Task<IScreenshotResult?> CaptureViewAsync(object platformView) =>
+			platformView is View view ? CaptureAsync(view)! : Task.FromResult<IScreenshotResult?>(null);
+
 		static async Task<Bitmap?> RenderAsync(View view, Window? window)
 		{
-			if (OperatingSystem.IsAndroidVersionAtLeast(26))
+			if (window is not null && OperatingSystem.IsAndroidVersionAtLeast(26))
 			{
-				var bitmap = await RenderUsingPixelCopyAsync(view, window);
+				var bitmap = await RenderUsingPixelCopyAsync(view, window).ConfigureAwait(false);
 				if (bitmap is not null)
 					return bitmap;
+
+				// PixelCopy may complete off the UI thread, where view-based fallbacks are unsafe.
+				if (!MainThread.IsMainThread)
+					return null;
 			}
 
 			return RenderUsingCanvasDrawing(view) ?? RenderUsingDrawingCache(view);
 		}
 
+		[SupportedOSPlatform("android26.0")]
 		static async Task<Bitmap?> RenderUsingPixelCopyAsync(View view, Window? window)
 		{
 			if (view.Width <= 0 || view.Height <= 0 || !view.IsAttachedToWindow)
@@ -93,13 +117,11 @@ namespace Microsoft.Maui.Media
 			try
 			{
 				var listener = new PixelCopyFinishedListener(tcs, bitmap);
-				PixelCopy.Request(window, rect, bitmap,
-					listener,
-					new Handler(Looper.MainLooper!));
+				PixelCopy.Request(window, rect, bitmap, listener, PixelCopyCallbackHandler.Value);
 
 				try
 				{
-					return await tcs.Task.ConfigureAwait(true);
+					return await tcs.Task.ConfigureAwait(false);
 				}
 				finally
 				{
@@ -111,6 +133,17 @@ namespace Microsoft.Maui.Media
 				bitmap.Dispose();
 				return null;
 			}
+		}
+
+		static Handler CreatePixelCopyCallbackHandler()
+		{
+			var thread = new HandlerThread("Microsoft.Maui.Screenshot.PixelCopy");
+			thread.Start();
+
+			var looper = thread.Looper
+				?? throw new InvalidOperationException("Unable to create the PixelCopy callback looper.");
+
+			return new Handler(looper);
 		}
 
 		static Activity? GetActivity(Context? context)
@@ -227,15 +260,6 @@ namespace Microsoft.Maui.Media
 			var f = ToCompressFormat(format);
 			bmp.Compress(f, quality, destination);
 			return Task.CompletedTask;
-		}
-
-		Task<byte[]> PlatformToPixelBufferAsync()
-		{
-			var byteBuffer = ByteBuffer.AllocateDirect(bmp.ByteCount);
-			bmp.CopyPixelsToBuffer(byteBuffer);
-			byte[] byt = new byte[bmp.ByteCount];
-			Marshal.Copy(byteBuffer.GetDirectBufferAddress(), byt, 0, bmp.ByteCount);
-			return Task.FromResult(byt);
 		}
 
 		static Bitmap.CompressFormat ToCompressFormat(ScreenshotFormat format) =>

@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
-using System.Xml;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Devices;
 
@@ -15,7 +14,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	[RequireService(
 		[typeof(IProvideValueTarget),
 		 typeof(IValueConverterProvider),
-		 typeof(IXmlLineInfoProvider),
+		 typeof(XamlLineInfo),
 		 typeof(IConverterOptions)])]
 	[RequiresUnreferencedCode("The OnIdiomExtension is not trim safe. Use OnIdiom<T> instead.")]
 	public class OnIdiomExtension : IMarkupExtension
@@ -120,6 +119,11 @@ namespace Microsoft.Maui.Controls.Xaml
 			if (Converter != null)
 				return Converter.Convert(value, propertyType, ConverterParameter, CultureInfo.CurrentUICulture);
 
+			return ConvertValue(value, propertyType, bp, pi, serviceProvider);
+		}
+
+		static object ConvertValue(object value, Type propertyType, BindableProperty bp, PropertyInfo pi, IServiceProvider serviceProvider)
+		{
 			var converterProvider = serviceProvider?.GetService<IValueConverterProvider>();
 			if (converterProvider != null)
 			{

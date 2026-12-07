@@ -7,6 +7,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -25,8 +27,31 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Items))]
 	[DebuggerTypeProxy(typeof(ShellDebugView))]
+#if IOS || MACCATALYST
+	[ShellHandler]
+#elif ANDROID || WINDOWS || TIZEN
+	[ElementHandler(typeof(Handlers.ShellHandler))]
+#endif
 	public partial class Shell : Page, IShellController, IPropertyPropagationController, IPageContainer<Page>, IFlyoutView
 	{
+#if IOS || MACCATALYST
+		/// <summary>
+		/// Selects the Shell handler on Apple platforms. Only the handler selected by the
+		/// <c>UseiOSShellHandler</c> feature switch is preserved by the trimmer.
+		/// </summary>
+		internal sealed class ShellHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsiOSShellHandlerEnabled)
+					return typeof(Handlers.ShellHandler);
+
+				return typeof(Handlers.Compatibility.ShellRenderer);
+			}
+		}
+#endif
+
 		/// <summary>
 		/// The currently presented page.
 		/// </summary>
@@ -36,7 +61,7 @@ namespace Microsoft.Maui.Controls
 		/// Controls the behavior of the page's back button.
 		/// </summary>
 		public static readonly BindableProperty BackButtonBehaviorProperty =
-			BindableProperty.CreateAttached("BackButtonBehavior", typeof(BackButtonBehavior), typeof(Shell), null, BindingMode.OneTime,
+			BindableProperty<BackButtonBehavior>.CreateCompatible("BackButtonBehavior", typeof(Shell), null, BindingMode.OneTime,
 				propertyChanged: OnBackButonBehaviorPropertyChanged);
 
 		static void OnBackButonBehaviorPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -51,7 +76,7 @@ namespace Microsoft.Maui.Controls
 		/// Defines the navigation animation that occurs when a page is navigated to with the <see cref="GoToAsync(ShellNavigationState, bool)"/> method.
 		/// Also controls if the content is presented in a modal way or not.
 		/// </summary>
-		public static readonly BindableProperty PresentationModeProperty = BindableProperty.CreateAttached("PresentationMode", typeof(PresentationMode), typeof(Shell), PresentationMode.Animated);
+		public static readonly BindableProperty PresentationModeProperty = BindableProperty<PresentationMode>.CreateCompatible("PresentationMode", typeof(Shell), PresentationMode.Animated);
 
 		/// <summary>
 		/// Manages the behavior used to open the flyout.
@@ -61,22 +86,22 @@ namespace Microsoft.Maui.Controls
 		/// This behavior can be changed by setting the <see cref = "FlyoutBehavior" /> property.
 		/// </remarks>
 		public static readonly BindableProperty FlyoutBehaviorProperty =
-			BindableProperty.CreateAttached(nameof(FlyoutBehavior), typeof(FlyoutBehavior), typeof(Shell), FlyoutBehavior.Flyout,
+			BindableProperty<FlyoutBehavior>.CreateCompatible(nameof(FlyoutBehavior), typeof(Shell), FlyoutBehavior.Flyout,
 				propertyChanged: OnFlyoutBehaviorChanged);
 
 		/// <summary>
 		/// Manages if the navigation bar is visible when a page is presented. 
 		/// </summary>
 		public static readonly BindableProperty NavBarIsVisibleProperty =
-			BindableProperty.CreateAttached("NavBarIsVisible", typeof(bool), typeof(Shell), BooleanBoxes.TrueBox, propertyChanged: OnNavBarIsVisibleChanged);
+			BindableProperty<bool>.CreateCompatible("NavBarIsVisible", typeof(Shell), true, propertyChanged: OnNavBarIsVisibleChanged);
 
 		/// <summary>
 		/// Determines if the navigation bar visibility change should be animated.
 		/// </summary>
 		public static readonly BindableProperty NavBarVisibilityAnimationEnabledProperty =
-			BindableProperty.CreateAttached("NavBarVisibilityAnimationEnabled", typeof(bool), typeof(Shell), BooleanBoxes.TrueBox);
+			BindableProperty<bool>.CreateCompatible("NavBarVisibilityAnimationEnabled", typeof(Shell), true);
 
-		private static void OnNavBarIsVisibleChanged(BindableObject bindable, object oldValue, object newValue)
+		private static void OnNavBarIsVisibleChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
 			// Nav bar visibility change is only interesting from the Shell down to the current Page.
 			// Make sure the ShellToolbar knows about any possible change.
@@ -90,14 +115,20 @@ namespace Microsoft.Maui.Controls
 		/// Controls whether the navigation bar has a shadow.
 		/// </summary>
 		public static readonly BindableProperty NavBarHasShadowProperty =
-			BindableProperty.CreateAttached("NavBarHasShadow", typeof(bool), typeof(Shell), BooleanBoxes.FalseBox,
+			BindableProperty<bool>.CreateCompatible("NavBarHasShadow", typeof(Shell), false,
 				defaultValueCreator: (b) => DeviceInfo.Platform == DevicePlatform.Android);
 
 		/// <summary>
 		/// Controls the <see cref = "Shell" /> search functionality.
 		/// </summary>
+		/// <remarks>
+		/// The property's <see cref="BindableProperty.ReturnType"/> is <see cref="ISearchHandlerController"/> so that
+		/// platform search views can be trimmed from apps that never create a <see cref="SearchHandler"/>.
+		/// Values must still be <see cref="SearchHandler"/> instances or <see langword="null"/>.
+		/// </remarks>
 		public static readonly BindableProperty SearchHandlerProperty =
-			BindableProperty.CreateAttached("SearchHandler", typeof(SearchHandler), typeof(Shell), null, BindingMode.OneTime,
+			BindableProperty<ISearchHandlerController>.CreateCompatible("SearchHandler", typeof(Shell), null, BindingMode.OneTime,
+				validateValue: static (bindable, value) => value is null or SearchHandler,
 				propertyChanged: OnSearchHandlerPropertyChanged);
 
 		static void OnSearchHandlerPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -113,8 +144,8 @@ namespace Microsoft.Maui.Controls
 		/// Flyout items are visible in the flyout by default.
 		/// </summary>
 		public static readonly BindableProperty FlyoutItemIsVisibleProperty =
-			BindableProperty.CreateAttached("FlyoutItemIsVisible", typeof(bool), typeof(Shell), BooleanBoxes.TrueBox, propertyChanged: OnFlyoutItemIsVisibleChanged);
-		public static bool GetFlyoutItemIsVisible(BindableObject obj) => (bool)obj.GetValue(FlyoutItemIsVisibleProperty);
+			BindableProperty<bool>.CreateCompatible("FlyoutItemIsVisible", typeof(Shell), true, propertyChanged: OnFlyoutItemIsVisibleChanged);
+		public static bool GetFlyoutItemIsVisible(BindableObject obj) => obj.GetValue((BindableProperty<bool>)FlyoutItemIsVisibleProperty);
 
 		/// <summary>
 		/// Sets a value that determines if an object has a visible <see cref = "FlyoutItem" /> in the flyout menu.
@@ -122,17 +153,17 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object that sets the visibility of flyout items.</param>
 		/// <param name="isVisible"><see langword="true"/> to set the flyout item as visible; otherwise, <see langword="false"/>.</param>
-		public static void SetFlyoutItemIsVisible(BindableObject obj, bool isVisible) => obj.SetValue(FlyoutItemIsVisibleProperty, BooleanBoxes.Box(isVisible));
+		public static void SetFlyoutItemIsVisible(BindableObject obj, bool isVisible) => obj.SetValue((BindableProperty<bool>)FlyoutItemIsVisibleProperty, isVisible);
 
-		static void OnFlyoutItemIsVisibleChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnFlyoutItemIsVisibleChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
 			if (bindable is Element element)
 				element
 					.FindParentOfType<Shell>()
 					?.SendFlyoutItemsChanged();
 
-			if (bindable is BaseShellItem baseShellItem && baseShellItem.FlyoutItemIsVisible != (bool)newValue)
-				baseShellItem.FlyoutItemIsVisible = (bool)newValue;
+			if (bindable is BaseShellItem baseShellItem && baseShellItem.FlyoutItemIsVisible != newValue)
+				baseShellItem.FlyoutItemIsVisible = newValue;
 		}
 
 		/// <summary>
@@ -142,26 +173,26 @@ namespace Microsoft.Maui.Controls
 		/// The tab bar and tabs are visible in <see cref = "Shell" /> applications by default. 
 		/// </remarks>
 		public static readonly BindableProperty TabBarIsVisibleProperty =
-			BindableProperty.CreateAttached("TabBarIsVisible", typeof(bool), typeof(Shell), BooleanBoxes.TrueBox);
+			BindableProperty<bool>.CreateCompatible("TabBarIsVisible", typeof(Shell), true);
 
 		/// <summary>
 		/// Enables any <see cref = "View" /> to be displayed in the navigation bar.
 		/// </summary>
 		public static readonly BindableProperty TitleViewProperty =
-			BindableProperty.CreateAttached("TitleView", typeof(View), typeof(Shell), null, propertyChanged: OnTitleViewChanged);
+			BindableProperty<View>.CreateCompatible("TitleView", typeof(Shell), null, propertyChanged: OnTitleViewChanged);
 
 		/// <summary>
 		/// Customizes the appearance of each <see cref = "MenuItem" />.
 		/// </summary>
 		public static readonly BindableProperty MenuItemTemplateProperty =
-			BindableProperty.CreateAttached(nameof(MenuItemTemplate), typeof(DataTemplate), typeof(Shell), null, BindingMode.OneTime);
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(MenuItemTemplate), typeof(Shell), null, BindingMode.OneTime);
 
 		/// <summary>
 		/// Gets the <see cref = "DataTemplate" /> applied to <see cref = "MenuItem" /> objects in the MenuItems collection.
 		/// </summary>
 		/// <param name="obj">The object to get the <see cref="DataTemplate"/> from.</param>
 		/// <returns>The <see cref = "DataTemplate" /> applied to <paramref name="obj"/>.</returns>
-		public static DataTemplate GetMenuItemTemplate(BindableObject obj) => (DataTemplate)obj.GetValue(MenuItemTemplateProperty);
+		public static DataTemplate GetMenuItemTemplate(BindableObject obj) => obj.GetValue((BindableProperty<DataTemplate>)MenuItemTemplateProperty);
 
 		/// <summary>
 		/// Sets the <see cref = "DataTemplate" /> applied to <see cref = "MenuItem" /> objects in the MenuItems collection.
@@ -172,34 +203,34 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		/// <param name="obj">The object that sets the <see cref = "DataTemplate" /> applied to <see cref = "MenuItem" /> objects.</param>
 		/// <param name="menuItemTemplate">The <see cref = "DataTemplate" /> applied to <see cref = "MenuItem" /> objects.</param>
-		public static void SetMenuItemTemplate(BindableObject obj, DataTemplate menuItemTemplate) => obj.SetValue(MenuItemTemplateProperty, menuItemTemplate);
+		public static void SetMenuItemTemplate(BindableObject obj, DataTemplate menuItemTemplate) => obj.SetValue((BindableProperty<DataTemplate>)MenuItemTemplateProperty, menuItemTemplate);
 
 		/// <summary>
 		///  The <see cref = "DataTemplate" /> applied to each <see cref = "FlyoutItem" /> object managed by Shell.
 		/// </summary>
 		public static readonly BindableProperty ItemTemplateProperty =
-			BindableProperty.CreateAttached(nameof(ItemTemplate), typeof(DataTemplate), typeof(Shell), null, BindingMode.OneTime);
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(Shell), null, BindingMode.OneTime);
 
 		/// <summary>
 		/// Gets the <see cref = "DataTemplate" /> applied to each <see cref = "FlyoutItem" /> object managed by Shell.
 		/// </summary>
 		/// <param name="obj">The object that sets the <see cref = "DataTemplate" /> applied to Item objects.</param>
 		/// <returns>The <see cref = "DataTemplate" /> applied to Item objects.</returns>
-		public static DataTemplate GetItemTemplate(BindableObject obj) => (DataTemplate)obj.GetValue(ItemTemplateProperty);
+		public static DataTemplate GetItemTemplate(BindableObject obj) => obj.GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty);
 
 		/// <summary>
 		/// Sets the <see cref = "DataTemplate" /> applied to each <see cref = "FlyoutItem" /> object managed by Shell.
 		/// </summary>
 		/// <param name="obj">The object that sets the <see cref = "DataTemplate" /> applied to Item objects.</param>
 		/// <param name="itemTemplate">The <see cref = "DataTemplate" /> applied to Item objects.</param>
-		public static void SetItemTemplate(BindableObject obj, DataTemplate itemTemplate) => obj.SetValue(ItemTemplateProperty, itemTemplate);
+		public static void SetItemTemplate(BindableObject obj, DataTemplate itemTemplate) => obj.SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, itemTemplate);
 
 		/// <summary>
 		/// Gets the <see cref="BackButtonBehavior"/> for the specified <paramref name="obj"/>.
 		/// </summary>
 		/// <param name="obj">The object from which to get the back button behavior.</param>
 		/// <returns>The back button behavior for the object.</returns>
-		public static BackButtonBehavior GetBackButtonBehavior(BindableObject obj) => (BackButtonBehavior)obj.GetValue(BackButtonBehaviorProperty);
+		public static BackButtonBehavior GetBackButtonBehavior(BindableObject obj) => obj.GetValue((BindableProperty<BackButtonBehavior>)BackButtonBehaviorProperty);
 
 		/// <summary>
 		/// Gets the BackButtonBehavior for the given page, with fallback to Shell if not set on the page.
@@ -237,28 +268,28 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		/// <param name="obj">The page that dictates the Shell's back button behavior when active.</param>
 		/// <param name="behavior">The back button behavior.</param>
-		public static void SetBackButtonBehavior(BindableObject obj, BackButtonBehavior behavior) => obj.SetValue(BackButtonBehaviorProperty, behavior);
+		public static void SetBackButtonBehavior(BindableObject obj, BackButtonBehavior behavior) => obj.SetValue((BindableProperty<BackButtonBehavior>)BackButtonBehaviorProperty, behavior);
 
 		/// <summary>
 		/// Gets the navigation animation that occurs when a page is navigated to with the <see cref = "GoToAsync(ShellNavigationState, bool)" /> method.
 		/// </summary>
 		/// <param name="obj">The object that modifies the tabs visibility.</param>
 		/// <returns>The navigation animation that occurs when a page is navigated to.</returns>
-		public static PresentationMode GetPresentationMode(BindableObject obj) => (PresentationMode)obj.GetValue(PresentationModeProperty);
+		public static PresentationMode GetPresentationMode(BindableObject obj) => obj.GetValue((BindableProperty<PresentationMode>)PresentationModeProperty);
 
 		/// <summary>
 		/// Sets the navigation animation that plays when a <see cref="Page"/> is navigated to with the <see cref = "GoToAsync(ShellNavigationState, bool)" /> method.
 		/// </summary>
 		/// <param name="obj">The object that modifies the tabs visibility.</param>
 		/// <param name="presentationMode">Defines the navigation animation that occurs when a page is navigated.</param>
-		public static void SetPresentationMode(BindableObject obj, PresentationMode presentationMode) => obj.SetValue(PresentationModeProperty, presentationMode);
+		public static void SetPresentationMode(BindableObject obj, PresentationMode presentationMode) => obj.SetValue((BindableProperty<PresentationMode>)PresentationModeProperty, presentationMode);
 
 		/// <summary>
 		/// Gets the behavior used to open the flyout when the given <paramref name="obj"/> is presented.
 		/// </summary>
 		/// <param name="obj">The object that modifies the Shell behavior used to open the flyout.</param>
 		/// <returns>The behavior used to open the flyout.</returns>
-		public static FlyoutBehavior GetFlyoutBehavior(BindableObject obj) => (FlyoutBehavior)obj.GetValue(FlyoutBehaviorProperty);
+		public static FlyoutBehavior GetFlyoutBehavior(BindableObject obj) => obj.GetValue((BindableProperty<FlyoutBehavior>)FlyoutBehaviorProperty);
 
 		/// <summary>
 		/// Sets the behavior used to open the flyout when the given <paramref name="obj"/> is presented.
@@ -269,14 +300,14 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		/// <param name="obj">The object that modifies the Shell behavior used to open the flyout.</param>
 		/// <param name="value">The behavior used to open the flyout.</param>
-		public static void SetFlyoutBehavior(BindableObject obj, FlyoutBehavior value) => obj.SetValue(FlyoutBehaviorProperty, value);
+		public static void SetFlyoutBehavior(BindableObject obj, FlyoutBehavior value) => obj.SetValue((BindableProperty<FlyoutBehavior>)FlyoutBehaviorProperty, value);
 
 		/// <summary>
 		/// Gets the width of the flyout.
 		/// </summary>
 		/// <param name="obj">The object that modifies the width of the flyout.</param>
 		/// <returns>The width of the flyout.</returns>
-		public static double GetFlyoutWidth(BindableObject obj) => (double)obj.GetValue(FlyoutWidthProperty);
+		public static double GetFlyoutWidth(BindableObject obj) => obj.GetValue((BindableProperty<double>)FlyoutWidthProperty);
 
 		/// <summary>
 		/// Sets the width of the flyout when the given <paramref name="obj"/> is active.
@@ -284,14 +315,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object that modifies the width of the flyout.</param>
 		/// <param name="value">Defines the width of the flyout.</param>
-		public static void SetFlyoutWidth(BindableObject obj, double value) => obj.SetValue(FlyoutWidthProperty, value);
+		public static void SetFlyoutWidth(BindableObject obj, double value) => obj.SetValue((BindableProperty<double>)FlyoutWidthProperty, value);
 
 		/// <summary>
 		/// Gets the height of the flyout when the given <paramref name="obj"/> is active.
 		/// </summary>
 		/// <param name="obj">The object that modifies the height of the flyout.</param>
 		/// <returns>The height of the flyout.</returns>
-		public static double GetFlyoutHeight(BindableObject obj) => (double)obj.GetValue(FlyoutHeightProperty);
+		public static double GetFlyoutHeight(BindableObject obj) => obj.GetValue((BindableProperty<double>)FlyoutHeightProperty);
 
 		/// <summary>
 		/// Sets the height of the flyout.
@@ -302,14 +333,14 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		/// <param name="obj">The object that modifies the height of the flyout.</param>
 		/// <param name="value">Defines the height of the flyout.</param>
-		public static void SetFlyoutHeight(BindableObject obj, double value) => obj.SetValue(FlyoutHeightProperty, value);
+		public static void SetFlyoutHeight(BindableObject obj, double value) => obj.SetValue((BindableProperty<double>)FlyoutHeightProperty, value);
 
 		/// <summary>
 		/// Gets a value indicating if the navigation bar is visible when when the given <paramref name="obj"/> is active. 
 		/// </summary>
 		/// <param name="obj">The object that that gets the navigation bar visibility.</param>
 		/// <returns><see langword="true"/> if the navigation bar is visible; otherwise, <see langword="false"/>.</returns>
-		public static bool GetNavBarIsVisible(BindableObject obj) => (bool)obj.GetValue(NavBarIsVisibleProperty);
+		public static bool GetNavBarIsVisible(BindableObject obj) => obj.GetValue((BindableProperty<bool>)NavBarIsVisibleProperty);
 
 		/// <summary>
 		/// Controls if the navigation bar is visible when the given <paramref name="obj"/> is presented. 
@@ -317,14 +348,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object that modifies the navigation bar visibility.</param>
 		/// <param name="value"><see langword="true"/> to set the navigation bar as visible; otherwise, <see langword="false"/>.</param>
-		public static void SetNavBarIsVisible(BindableObject obj, bool value) => obj.SetValue(NavBarIsVisibleProperty, BooleanBoxes.Box(value));
+		public static void SetNavBarIsVisible(BindableObject obj, bool value) => obj.SetValue((BindableProperty<bool>)NavBarIsVisibleProperty, value);
 
 		/// <summary>
 		/// Gets a value indicating whether the navigation bar visibility change is animated for the given <paramref name="obj"/>.
 		/// </summary>
 		/// <param name="obj">The object that retrieves the animation setting.</param>
 		/// <returns><see langword="true"/> if the animation is enabled; otherwise, <see langword="false"/>.</returns>
-		public static bool GetNavBarVisibilityAnimationEnabled(BindableObject obj) => (bool)obj.GetValue(NavBarVisibilityAnimationEnabledProperty);
+		public static bool GetNavBarVisibilityAnimationEnabled(BindableObject obj) => obj.GetValue((BindableProperty<bool>)NavBarVisibilityAnimationEnabledProperty);
 
 		/// <summary>
 		/// Sets whether the navigation bar visibility change should be animated for the given <paramref name="obj"/>.
@@ -332,7 +363,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object that modifies the animation setting.</param>
 		/// <param name="value"><see langword="true"/> to enable animation; otherwise, <see langword="false"/>.</param>
-		public static void SetNavBarVisibilityAnimationEnabled(BindableObject obj, bool value) => obj.SetValue(NavBarVisibilityAnimationEnabledProperty, BooleanBoxes.Box(value));
+		public static void SetNavBarVisibilityAnimationEnabled(BindableObject obj, bool value) => obj.SetValue((BindableProperty<bool>)NavBarVisibilityAnimationEnabledProperty, value);
 
 
 		/// <summary>
@@ -340,7 +371,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object that modifies if the navigation bar has a shadow.</param>
 		/// <returns><see langword="true"/> if the navigation bar has a shadow when <paramref name="obj"/> is presented, otherwise, <see langword="false"/>.</returns>
-		public static bool GetNavBarHasShadow(BindableObject obj) => (bool)obj.GetValue(NavBarHasShadowProperty);
+		public static bool GetNavBarHasShadow(BindableObject obj) => obj.GetValue((BindableProperty<bool>)NavBarHasShadowProperty);
 
 		/// <summary>
 		/// Controls whether the navigation bar has a shadow when the given <paramref name="obj"/> is active. 
@@ -348,14 +379,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object that modifies if the navigation bar has a shadow.</param>
 		/// <param name="value">Manages if the navigation bar has a shadow.</param>
-		public static void SetNavBarHasShadow(BindableObject obj, bool value) => obj.SetValue(NavBarHasShadowProperty, BooleanBoxes.Box(value));
+		public static void SetNavBarHasShadow(BindableObject obj, bool value) => obj.SetValue((BindableProperty<bool>)NavBarHasShadowProperty, value);
 
 		/// <summary>
 		/// Gets the integrated search functionality.
 		/// </summary>
 		/// <param name="obj">The object that modifies the Shell search functionality.</param>
 		/// <returns>The integrated search functionality.</returns>
-		public static SearchHandler GetSearchHandler(BindableObject obj) => (SearchHandler)obj.GetValue(SearchHandlerProperty);
+		public static SearchHandler GetSearchHandler(BindableObject obj) => (SearchHandler)obj.GetValue((BindableProperty<ISearchHandlerController>)SearchHandlerProperty);
 
 		/// <summary>
 		/// Sets the handler responsible for implementing the integrated search functionality for when the given <paramref name="obj"/> is active.
@@ -363,14 +394,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object that modifies the Shell search functionality.</param>
 		/// <param name="handler">Defines the integrated search functionality.</param>
-		public static void SetSearchHandler(BindableObject obj, SearchHandler handler) => obj.SetValue(SearchHandlerProperty, handler);
+		public static void SetSearchHandler(BindableObject obj, SearchHandler handler) => obj.SetValue((BindableProperty<ISearchHandlerController>)SearchHandlerProperty, handler);
 
 		/// <summary>
 		/// Gets the tabs visibility when the given <paramref name="obj"/> is active.
 		/// </summary>
 		/// <param name="obj">The object that modifies the tabs visibility.</param>
 		/// <returns><see langword="true"/> if the tab bar is visible; otherwise, <see langword="false"/>.</returns>
-		public static bool GetTabBarIsVisible(BindableObject obj) => (bool)obj.GetValue(TabBarIsVisibleProperty);
+		public static bool GetTabBarIsVisible(BindableObject obj) => obj.GetValue((BindableProperty<bool>)TabBarIsVisibleProperty);
 
 		/// <summary>
 		/// Sets the tabs visibility when the given <paramref name="obj"/> is active.
@@ -381,21 +412,21 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		/// <param name="obj">The object that modifies the tabs visibility.</param>
 		/// <param name="value"><see langword="true"/> to set the tab bar as visible; otherwise, <see langword="false"/>.</param>
-		public static void SetTabBarIsVisible(BindableObject obj, bool value) => obj.SetValue(TabBarIsVisibleProperty, BooleanBoxes.Box(value));
+		public static void SetTabBarIsVisible(BindableObject obj, bool value) => obj.SetValue((BindableProperty<bool>)TabBarIsVisibleProperty, value);
 
 		/// <summary>
 		/// Gets any <see cref = "View" /> to be displayed in the navigation bar when the given <paramref name="obj"/> is active.
 		/// </summary>
 		/// <param name="obj">The object to which the TitleView is set.</param>
 		/// <returns>The View to be displayed in the navigation bar.</returns>
-		public static View GetTitleView(BindableObject obj) => (View)obj.GetValue(TitleViewProperty);
+		public static View GetTitleView(BindableObject obj) => obj.GetValue((BindableProperty<View>)TitleViewProperty);
 
 		/// <summary>
 		/// Sets any <see cref = "View" /> to be displayed in the navigation bar when the given <paramref name="obj"/> is active.
 		/// </summary>
 		/// <param name="obj">The object to which the TitleView is set.</param>
 		/// <param name="value">The View to be displayed in the navigation bar.</param>
-		public static void SetTitleView(BindableObject obj, View value) => obj.SetValue(TitleViewProperty, value);
+		public static void SetTitleView(BindableObject obj, View value) => obj.SetValue((BindableProperty<View>)TitleViewProperty, value);
 
 		// Determines whether the Shell's Title was set by the user (explicit code, style, or a binding)
 		// as opposed to being mirrored from the current page by the renderer (FromHandler) or never set
@@ -418,7 +449,7 @@ namespace Microsoft.Maui.Controls
 		// fallback so that a renderer-mirrored page title never leaks into the platform chrome.
 		internal string GetUserSetTitle() => IsTitleSetByUser() ? Title : null;
 
-		static void OnFlyoutBehaviorChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnFlyoutBehaviorChanged(BindableObject bindable, FlyoutBehavior oldValue, FlyoutBehavior newValue)
 		{
 			var element = (Element)bindable;
 
@@ -435,75 +466,82 @@ namespace Microsoft.Maui.Controls
 		/// The color won't fill in behind the Shell content.
 		/// </summary>
 		public static readonly new BindableProperty BackgroundColorProperty =
-			BindableProperty.CreateAttached("BackgroundColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("BackgroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the color to shade text and icons that are disabled.
 		/// </summary>
 		public static readonly BindableProperty DisabledColorProperty =
-			BindableProperty.CreateAttached("DisabledColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("DisabledColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the color to shade text and icons.
 		/// </summary>
 		public static readonly BindableProperty ForegroundColorProperty =
-			BindableProperty.CreateAttached("ForegroundColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("ForegroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the background color for the tab bar. If the property is unset, the <see cref = "BackgroundColorProperty" /> value is used.
 		/// </summary>
 		public static readonly BindableProperty TabBarBackgroundColorProperty =
-			BindableProperty.CreateAttached("TabBarBackgroundColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("TabBarBackgroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the disabled color for the tab bar. If the property is unset, the <see cref = "DisabledColorProperty" /> value is used.
 		/// </summary>
 		public static readonly BindableProperty TabBarDisabledColorProperty =
-			BindableProperty.CreateAttached("TabBarDisabledColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("TabBarDisabledColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>Bindable property for attached property <c>TabBarForegroundColor</c>.</summary>
 		public static readonly BindableProperty TabBarForegroundColorProperty =
-			BindableProperty.CreateAttached("TabBarForegroundColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("TabBarForegroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the title color for the tab bar. If the property is unset, the <see cref = "TitleColorProperty" /> value will be used.
 		/// </summary>
 		public static readonly BindableProperty TabBarTitleColorProperty =
-			BindableProperty.CreateAttached("TabBarTitleColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("TabBarTitleColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the unselected color for the tab bar. If the property is unset, the <see cref = "UnselectedColorProperty" /> value is used.
 		/// </summary>
 		public static readonly BindableProperty TabBarUnselectedColorProperty =
-			BindableProperty.CreateAttached("TabBarUnselectedColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("TabBarUnselectedColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the title color for the tab bar. If the property is unset, the <see cref = "TitleColorProperty" /> value will be used.
 		/// </summary>
 		public static readonly BindableProperty TitleColorProperty =
-			BindableProperty.CreateAttached("TitleColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("TitleColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// Defines the unselected color for the tab bar. If the property is unset, the <see cref = "UnselectedColorProperty" /> value is used.
 		/// </summary>
 		public static readonly BindableProperty UnselectedColorProperty =
-			BindableProperty.CreateAttached("UnselectedColor", typeof(Color), typeof(Shell), null,
+			BindableProperty<Color>.CreateCompatible("UnselectedColor", typeof(Shell), null,
+				propertyChanged: OnShellAppearanceValueChanged);
+
+		/// <summary>
+		/// Defines the background brush for the Shell toolbar. Supports gradient brushes.
+		/// </summary>
+		public static readonly new BindableProperty BackgroundProperty =
+			BindableProperty<Brush>.CreateCompatible("Background", typeof(Shell), Brush.Default,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
 		/// The backdrop of the flyout, which is the appearance of the flyout overlay.
 		/// </summary>
 		public static readonly BindableProperty FlyoutBackdropProperty =
-			BindableProperty.CreateAttached(nameof(FlyoutBackdrop), typeof(Brush), typeof(Shell), Brush.Default,
+			BindableProperty<Brush>.CreateCompatible(nameof(FlyoutBackdrop), typeof(Shell), Brush.Default,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>
@@ -511,23 +549,23 @@ namespace Microsoft.Maui.Controls
 		/// This enables scenarios such as expanding the flyout across the entire screen.
 		/// </summary>
 		public static readonly BindableProperty FlyoutWidthProperty =
-			BindableProperty.CreateAttached(nameof(FlyoutWidth), typeof(double), typeof(Shell), -1d,
-				propertyChanged: OnShellAppearanceValueChanged);
+			BindableProperty<double>.CreateCompatible(nameof(FlyoutWidth), typeof(Shell), -1d,
+				propertyChanged: (b, o, n) => OnShellAppearanceValueChanged(b, o, n));
 
 		/// <summary>
 		/// The height of the flyout.
 		/// This enables scenarios such as reducing the height of the flyout so that it doesn't obscure the tab bar.
 		/// </summary>
 		public static readonly BindableProperty FlyoutHeightProperty =
-			BindableProperty.CreateAttached(nameof(FlyoutHeight), typeof(double), typeof(Shell), -1d,
-				propertyChanged: OnShellAppearanceValueChanged);
+			BindableProperty<double>.CreateCompatible(nameof(FlyoutHeight), typeof(Shell), -1d,
+				propertyChanged: (b, o, n) => OnShellAppearanceValueChanged(b, o, n));
 
 		/// <summary>
 		/// Gets the background color in the Shell chrome. 
 		/// </summary>
 		/// <param name="obj">The object to which the background color is set.</param>
 		/// <returns>The background color from the Shell chrome.</returns>
-		public static Color GetBackgroundColor(BindableObject obj) => (Color)obj.GetValue(BackgroundColorProperty);
+		public static Color GetBackgroundColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)BackgroundColorProperty);
 
 		/// <summary>
 		/// Sets the background color in the Shell chrome. 
@@ -535,28 +573,28 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object to which the background color is set.</param>
 		/// <param name="value">The background color for the Shell chrome.</param>
-		public static void SetBackgroundColor(BindableObject obj, Color value) => obj.SetValue(BackgroundColorProperty, value);
+		public static void SetBackgroundColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)BackgroundColorProperty, value);
 
 		/// <summary>
 		/// Gets the color to shade text and icons that are disabled.
 		/// </summary>
 		/// <param name="obj">The object to which the disabled color is set.</param>
 		/// <returns>The disabled color for the tab bar.</returns>
-		public static Color GetDisabledColor(BindableObject obj) => (Color)obj.GetValue(DisabledColorProperty);
+		public static Color GetDisabledColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)DisabledColorProperty);
 
 		/// <summary>
 		/// Sets the color to shade text and icons that are disabled.
 		/// </summary>
 		/// <param name="obj">The object to which the disabled color is set.</param>
 		/// <param name="value">The disabled color for the tab bar.</param>
-		public static void SetDisabledColor(BindableObject obj, Color value) => obj.SetValue(DisabledColorProperty, value);
+		public static void SetDisabledColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)DisabledColorProperty, value);
 
 		/// <summary>
 		/// Gets the foreground color for the tab bar. 
 		/// </summary>
 		/// <param name="obj">The object to which the foreground color is set.</param>
 		/// <returns>The foreground color for the tab bar.</returns>
-		public static Color GetForegroundColor(BindableObject obj) => (Color)obj.GetValue(ForegroundColorProperty);
+		public static Color GetForegroundColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)ForegroundColorProperty);
 
 		/// <summary>
 		/// Defines the foreground color for the tab bar. 
@@ -564,14 +602,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object to which the foreground color is set.</param>
 		/// <param name="value">The foreground color for the tab bar.</param>
-		public static void SetForegroundColor(BindableObject obj, Color value) => obj.SetValue(ForegroundColorProperty, value);
+		public static void SetForegroundColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)ForegroundColorProperty, value);
 
 		/// <summary>
 		/// Gets the background color for the tab bar.
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <returns>The background color for the tab bar.</returns>
-		public static Color GetTabBarBackgroundColor(BindableObject obj) => (Color)obj.GetValue(TabBarBackgroundColorProperty);
+		public static Color GetTabBarBackgroundColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)TabBarBackgroundColorProperty);
 
 		/// <summary>
 		/// Sets the background color for the tab bar. 
@@ -579,14 +617,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <param name="value">The background color for the tab bar.</param>
-		public static void SetTabBarBackgroundColor(BindableObject obj, Color value) => obj.SetValue(TabBarBackgroundColorProperty, value);
+		public static void SetTabBarBackgroundColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)TabBarBackgroundColorProperty, value);
 
 		/// <summary>
 		/// Gets the color of the tab bar when it's disabled. 
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <returns>The disabled color for the tab bar.</returns>
-		public static Color GetTabBarDisabledColor(BindableObject obj) => (Color)obj.GetValue(TabBarDisabledColorProperty);
+		public static Color GetTabBarDisabledColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)TabBarDisabledColorProperty);
 
 		/// <summary>
 		/// Sets the disabled color for the tab bar. 
@@ -594,14 +632,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <param name="value">The color to set for the tab bar is disabled.</param>
-		public static void SetTabBarDisabledColor(BindableObject obj, Color value) => obj.SetValue(TabBarDisabledColorProperty, value);
+		public static void SetTabBarDisabledColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)TabBarDisabledColorProperty, value);
 
 		/// <summary>
 		/// Gets the foreground color for the tab bar. 
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <returns>The foreground color for the tab bar.</returns>
-		public static Color GetTabBarForegroundColor(BindableObject obj) => (Color)obj.GetValue(TabBarForegroundColorProperty);
+		public static Color GetTabBarForegroundColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)TabBarForegroundColorProperty);
 
 		/// <summary>
 		/// Sets the foreground color for the tab bar. 
@@ -609,14 +647,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <param name="value">The foreground color for the tab bar.</param>
-		public static void SetTabBarForegroundColor(BindableObject obj, Color value) => obj.SetValue(TabBarForegroundColorProperty, value);
+		public static void SetTabBarForegroundColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)TabBarForegroundColorProperty, value);
 
 		/// <summary>
 		/// Gets the title color for the tab bar. 
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <returns>The title color for the tab bar.</returns>
-		public static Color GetTabBarTitleColor(BindableObject obj) => (Color)obj.GetValue(TabBarTitleColorProperty);
+		public static Color GetTabBarTitleColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)TabBarTitleColorProperty);
 
 		/// <summary>
 		/// Sets the title color for the tab bar. 
@@ -624,14 +662,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <param name="value">The title color for the tab bar.</param>
-		public static void SetTabBarTitleColor(BindableObject obj, Color value) => obj.SetValue(TabBarTitleColorProperty, value);
+		public static void SetTabBarTitleColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)TabBarTitleColorProperty, value);
 
 		/// <summary>
 		/// Gets the unselected color for the tab bar. 
 		/// If the property is unset, the UnselectedColor property value is used.
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
-		public static Color GetTabBarUnselectedColor(BindableObject obj) => (Color)obj.GetValue(TabBarUnselectedColorProperty);
+		public static Color GetTabBarUnselectedColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)TabBarUnselectedColorProperty);
 
 		/// <summary>
 		/// Sets the unselected color for the tab bar. 
@@ -639,49 +677,63 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <param name="value">The unselected color for the tab bar.</param>
-		public static void SetTabBarUnselectedColor(BindableObject obj, Color value) => obj.SetValue(TabBarUnselectedColorProperty, value);
+		public static void SetTabBarUnselectedColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)TabBarUnselectedColorProperty, value);
 
 		/// <summary>
 		/// Gets the color used for the title of the current page.
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <returns>The unselected color for the tab bar.</returns>
-		public static Color GetTitleColor(BindableObject obj) => (Color)obj.GetValue(TitleColorProperty);
+		public static Color GetTitleColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)TitleColorProperty);
 
 		/// <summary>
 		/// Sets the color used for the title of the current page.
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <param name="value">The color used for the title of the current page.</param>
-		public static void SetTitleColor(BindableObject obj, Color value) => obj.SetValue(TitleColorProperty, value);
+		public static void SetTitleColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)TitleColorProperty, value);
 
 		/// <summary>
 		/// Gets the color for unselected text and icons in the Shell chrome.
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <returns>The color for unselected text and icons in the Shell chrome.</returns>
-		public static Color GetUnselectedColor(BindableObject obj) => (Color)obj.GetValue(UnselectedColorProperty);
+		public static Color GetUnselectedColor(BindableObject obj) => obj.GetValue((BindableProperty<Color>)UnselectedColorProperty);
 
 		/// <summary>
 		/// Sets the color for unselected text and icons in the Shell chrome.
 		/// </summary>
 		/// <param name="obj">The object to which the color is set.</param>
 		/// <param name="value">The color for unselected text and icons in the Shell chrome.</param>
-		public static void SetUnselectedColor(BindableObject obj, Color value) => obj.SetValue(UnselectedColorProperty, value);
+		public static void SetUnselectedColor(BindableObject obj, Color value) => obj.SetValue((BindableProperty<Color>)UnselectedColorProperty, value);
 
 		/// <summary>
 		/// Gets the backdrop of the flyout, which is the appearance of the flyout overlay.
 		/// </summary>
 		/// <param name="obj">The object to which the backdrop brush is set.</param>
 		/// <returns>The brush for the backdrop of the flyout, which is the appearance of the flyout overlay.</returns>
-		public static Brush GetFlyoutBackdrop(BindableObject obj) => (Brush)obj.GetValue(FlyoutBackdropProperty);
+		public static Brush GetFlyoutBackdrop(BindableObject obj) => obj.GetValue((BindableProperty<Brush>)FlyoutBackdropProperty);
 
 		/// <summary>
 		/// Sets the backdrop of the flyout, which is the appearance of the flyout overlay.
 		/// </summary>
 		/// <param name="obj">The object that sets the backdrop brush.</param>
 		/// <param name="value">The brushed used in the backdrop of the flyout.</param>
-		public static void SetFlyoutBackdrop(BindableObject obj, Brush value) => obj.SetValue(FlyoutBackdropProperty, value);
+		public static void SetFlyoutBackdrop(BindableObject obj, Brush value) => obj.SetValue((BindableProperty<Brush>)FlyoutBackdropProperty, value);
+
+		/// <summary>
+		/// Gets the background brush for the Shell toolbar.
+		/// </summary>
+		/// <param name="obj">The object from which to get the background brush.</param>
+		/// <returns>The background brush for the Shell toolbar.</returns>
+		public static Brush GetBackground(BindableObject obj) => obj.GetValue((BindableProperty<Brush>)BackgroundProperty);
+
+		/// <summary>
+		/// Sets the background brush for the Shell toolbar.
+		/// </summary>
+		/// <param name="obj">The object on which to set the background brush.</param>
+		/// <param name="value">The brush to use as the Shell toolbar background.</param>
+		public static void SetBackground(BindableObject obj, Brush value) => obj.SetValue((BindableProperty<Brush>)BackgroundProperty, value);
 
 		static void OnShellAppearanceValueChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -700,15 +752,103 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static readonly BindablePropertyKey CurrentStatePropertyKey =
-			BindableProperty.CreateReadOnly(nameof(CurrentState), typeof(ShellNavigationState), typeof(Shell), null);
+			BindableProperty<ShellNavigationState>.CreateReadOnlyCompatible(nameof(CurrentState), typeof(Shell), null);
 
-		static readonly BindablePropertyKey ItemsPropertyKey = BindableProperty.CreateReadOnly(nameof(Items), typeof(ShellItemCollection), typeof(Shell), null,
+		static readonly BindablePropertyKey ItemsPropertyKey = BindableProperty<ShellItemCollection>.CreateReadOnlyCompatible(nameof(Items), typeof(Shell), null,
 				defaultValueCreator: bo => new ShellItemCollection { Inner = new ElementCollection<ShellItem>(((Shell)bo).InternalChildren) });
 
-		List<(IAppearanceObserver Observer, Element Pivot)> _appearanceObservers = new List<(IAppearanceObserver Observer, Element Pivot)>();
+		List<AppearanceObserverRegistration> _appearanceObservers = new List<AppearanceObserverRegistration>();
 		List<IFlyoutBehaviorObserver> _flyoutBehaviorObservers = new List<IFlyoutBehaviorObserver>();
 
+		sealed class AppearanceObserverRegistration
+		{
+			public readonly IAppearanceObserver Observer;
+			public readonly Element Pivot;
+			public List<WeakBrushChangedProxy> BrushProxies;
+			// Keep the callback alive while its brush proxies hold only weak references to it.
+			public EventHandler BrushChanged;
 
+			public AppearanceObserverRegistration(IAppearanceObserver observer, Element pivot)
+			{
+				Observer = observer;
+				Pivot = pivot;
+			}
+		}
+
+
+#nullable enable
+		/// <summary>
+		/// Resolves the application-defined flyout <see cref="DataTemplate"/> for a flyout item.
+		/// </summary>
+		/// <param name="shell">
+		/// The <see cref="Shell"/> that owns <paramref name="flyoutItem"/>. When <see langword="null"/>, the owning Shell is
+		/// resolved from <paramref name="flyoutItem"/>; if it cannot be resolved, only templates set on the item itself are considered.
+		/// </param>
+		/// <param name="flyoutItem">A flyout item produced by <see cref="IShellController.GenerateFlyoutGrouping"/>.</param>
+		/// <returns>
+		/// The application-defined <see cref="DataTemplate"/> for <paramref name="flyoutItem"/>, or <see langword="null"/> when the
+		/// application has not supplied one and the caller should use its own platform-native default flyout item presentation.
+		/// </returns>
+		/// <exception cref="ArgumentNullException"><paramref name="flyoutItem"/> is <see langword="null"/>.</exception>
+		/// <remarks>
+		/// <para>
+		/// This is the supported entry point for custom Shell backends. It applies the same precedence the built-in backends use:
+		/// a template set on the item wins over a template set on the Shell, <see cref="MenuItemTemplateProperty"/> is used for menu
+		/// items and <see cref="ItemTemplateProperty"/> for everything else, and the pair of objects that backs a menu item is
+		/// resolved internally so a template set on either one is found.
+		/// </para>
+		/// <para>
+		/// The returned value may be a <see cref="DataTemplateSelector"/>. Call
+		/// <see cref="Internals.DataTemplateExtensions.SelectDataTemplate(DataTemplate, object, BindableObject)"/> before creating
+		/// content. Bind the created content to <paramref name="flyoutItem"/>, which is what the built-in Android, iOS, and Windows
+		/// backends do.
+		/// </para>
+		/// </remarks>
+		/// <example>
+		/// <code><![CDATA[
+		/// View CreateFlyoutItemView(Shell shell, BindableObject flyoutItem)
+		/// {
+		///     var template = Shell.ResolveFlyoutItemTemplate(shell, flyoutItem);
+		///
+		///     if (template is null)
+		///         return CreatePlatformDefaultFlyoutItemView(flyoutItem);
+		///
+		///     var view = (View)template.SelectDataTemplate(flyoutItem, shell).CreateContent();
+		///     view.BindingContext = flyoutItem;
+		///     return view;
+		/// }
+		/// ]]></code>
+		/// </example>
+		public static DataTemplate? ResolveFlyoutItemTemplate(Shell? shell, BindableObject flyoutItem)
+		{
+			if (flyoutItem is null)
+				throw new ArgumentNullException(nameof(flyoutItem));
+
+			shell ??= (flyoutItem as Element)?.FindParentOfType<Shell>();
+
+			BindableProperty bp = flyoutItem is IMenuItemController ? MenuItemTemplateProperty : ItemTemplateProperty;
+
+			// An explicitly set template wins even when its value is null, which lets an application opt a single item
+			// out of a Shell level template. A null value is reported as "no template" so callers fall back safely.
+			BindableObject templateSource = GetBindableObjectWithFlyoutItemTemplate(flyoutItem);
+
+			if (templateSource.IsSet(bp))
+				return templateSource.GetValue(bp) as DataTemplate;
+
+			if (shell is not null && shell.IsSet(bp))
+				return shell.GetValue(bp) as DataTemplate;
+
+			return null;
+		}
+
+		/// <summary>
+		/// Gets the object that carries the flyout template for <paramref name="bo"/>.
+		/// </summary>
+		/// <remarks>
+		/// A menu item in the flyout is backed by a pair of objects: the public <see cref="MenuItem"/> and the internal
+		/// <c>MenuShellItem</c> wrapper (or the item's parent for <c>ShellContent.MenuItems</c>). The template may be set on
+		/// either one, so this resolves whichever object actually holds it.
+		/// </remarks>
 		internal static BindableObject GetBindableObjectWithFlyoutItemTemplate(BindableObject bo)
 		{
 			if (bo is IMenuItemController)
@@ -721,24 +861,10 @@ namespace Microsoft.Maui.Controls
 
 			return bo;
 		}
+#nullable disable
 
 		DataTemplate IShellController.GetFlyoutItemDataTemplate(BindableObject bo)
-		{
-			BindableProperty bp = bo is IMenuItemController ? MenuItemTemplateProperty : ItemTemplateProperty;
-			var bindableObjectWithTemplate = GetBindableObjectWithFlyoutItemTemplate(bo);
-
-			if (bindableObjectWithTemplate.IsSet(bp))
-			{
-				return (DataTemplate)bindableObjectWithTemplate.GetValue(bp);
-			}
-
-			if (IsSet(bp))
-			{
-				return (DataTemplate)GetValue(bp);
-			}
-
-			return BaseShellItem.CreateDefaultFlyoutItemCell(bo);
-		}
+			=> ResolveFlyoutItemTemplate(this, bo) ?? BaseShellItem.CreateDefaultFlyoutItemCell(bo);
 
 		event EventHandler IShellController.StructureChanged
 		{
@@ -762,10 +888,58 @@ namespace Microsoft.Maui.Controls
 
 		void IShellController.AddAppearanceObserver(IAppearanceObserver observer, Element pivot)
 		{
-			_appearanceObservers.Add((observer, pivot));
-			var appearance = GetAppearanceForPivot(pivot);
-			UpdateToolbarAppearanceFeatures(pivot, appearance);
-			observer.OnAppearanceChanged(appearance);
+			var registration = new AppearanceObserverRegistration(observer, pivot);
+			_appearanceObservers.Add(registration);
+			UpdateAppearanceObserver(registration);
+		}
+
+		void UpdateAppearanceObserver(AppearanceObserverRegistration registration)
+		{
+			var appearance = GetAppearanceForPivot(registration.Pivot);
+			UpdateAppearanceObserverBrush(registration, appearance);
+			UpdateToolbarAppearanceFeatures(registration.Pivot, appearance);
+			registration.Observer.OnAppearanceChanged(appearance);
+		}
+
+		void UpdateAppearanceObserverBrush(AppearanceObserverRegistration registration, ShellAppearance appearance)
+		{
+			var brushes = appearance?.BackgroundBrushes;
+			var proxies = registration.BrushProxies;
+			bool sameBrushes = (proxies?.Count ?? 0) == (brushes?.Count ?? 0);
+			for (int i = 0; sameBrushes && i < (proxies?.Count ?? 0); i++)
+			{
+				sameBrushes = proxies[i].TryGetSource(out var currentBrush) &&
+					ReferenceEquals(currentBrush, brushes[i]);
+			}
+
+			if (sameBrushes)
+				return;
+
+			RemoveAppearanceObserverBrush(registration);
+
+			if (brushes is { Count: > 0 })
+			{
+				registration.BrushChanged = (_, _) => UpdateAppearanceObserver(registration);
+				proxies = new List<WeakBrushChangedProxy>(brushes.Count);
+				for (int i = 0; i < brushes.Count; i++)
+				{
+					var proxy = new WeakBrushChangedProxy();
+					proxy.Subscribe(brushes[i], registration.BrushChanged);
+					proxies.Add(proxy);
+				}
+				registration.BrushProxies = proxies;
+			}
+		}
+
+		static void RemoveAppearanceObserverBrush(AppearanceObserverRegistration registration)
+		{
+			if (registration.BrushProxies is { } proxies)
+			{
+				for (int i = 0; i < proxies.Count; i++)
+					proxies[i].Unsubscribe();
+				registration.BrushProxies = null;
+				registration.BrushChanged = null;
+			}
 		}
 
 		void IShellController.AddFlyoutBehaviorObserver(IFlyoutBehaviorObserver observer)
@@ -785,8 +959,16 @@ namespace Microsoft.Maui.Controls
 			if (pivot is ShellContent || pivot is ShellSection || pivot is ContentPage)
 			{
 				appearance = appearance ?? GetAppearanceForPivot(pivot);
+
 				Toolbar.BarTextColor = appearance?.TitleColor ?? DefaultTitleColor;
-				Toolbar.BarBackground = appearance?.BackgroundColor ?? DefaultBackgroundColor;
+				if (!Brush.IsNullOrEmpty(appearance?.Background))
+				{
+					Toolbar.BarBackground = appearance.Background;
+				}
+				else
+				{
+					Toolbar.BarBackground = appearance?.BackgroundColor ?? DefaultBackgroundColor;
+				}
 				Toolbar.IconColor = appearance?.ForegroundColor ?? DefaultForegroundColor;
 			}
 		}
@@ -796,7 +978,7 @@ namespace Microsoft.Maui.Controls
 			RuntimeFeature.IsMaterial3Enabled ? Color.FromArgb("#FEF7FF") : Color.FromArgb("#2c3e50"),
 			RuntimeFeature.IsMaterial3Enabled ? Color.FromArgb("#141218") : Color.FromArgb("#1B3147"));
 		static Color DefaultForegroundColor => ResolveThemeColor(
-			RuntimeFeature.IsMaterial3Enabled ? Color.FromArgb("#1D1B20") : Colors.White,
+			RuntimeFeature.IsMaterial3Enabled ? Color.FromArgb("#1D1B20") : Colors.Black,
 			RuntimeFeature.IsMaterial3Enabled ? Color.FromArgb("#E6E0E9") : Colors.White);
 		static Color DefaultTitleColor => ResolveThemeColor(
 			RuntimeFeature.IsMaterial3Enabled ? Color.FromArgb("#1D1B20") : Colors.White,
@@ -839,10 +1021,9 @@ namespace Microsoft.Maui.Controls
 			// need walk up from the source to look for the pivot as items below the change
 			// can't be affected by it
 
-			foreach (var (Observer, Pivot) in _appearanceObservers)
+			foreach (var registration in _appearanceObservers)
 			{
-				var observer = Observer;
-				var pivot = Pivot;
+				var pivot = registration.Pivot;
 
 				Element target;
 				Element leaf;
@@ -861,9 +1042,7 @@ namespace Microsoft.Maui.Controls
 				{
 					if (leaf == target)
 					{
-						var appearance = GetAppearanceForPivot(pivot);
-						UpdateToolbarAppearanceFeatures(pivot, appearance);
-						observer.OnAppearanceChanged(appearance);
+						UpdateAppearanceObserver(registration);
 						break;
 					}
 
@@ -996,6 +1175,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (_appearanceObservers[i].Observer == observer)
 				{
+					RemoveAppearanceObserverBrush(_appearanceObservers[i]);
 					_appearanceObservers.RemoveAt(i);
 					return true;
 				}
@@ -1186,7 +1366,7 @@ namespace Microsoft.Maui.Controls
 		/// The currently selected ShellItem.
 		/// </summary>
 		public static readonly BindableProperty CurrentItemProperty =
-			BindableProperty.Create(nameof(CurrentItem), typeof(ShellItem), typeof(Shell), null, BindingMode.TwoWay,
+			BindableProperty<ShellItem>.CreateCompatible(nameof(CurrentItem), typeof(Shell), null, BindingMode.TwoWay,
 				propertyChanging: OnCurrentItemChanging,
 				propertyChanged: OnCurrentItemChanged);
 
@@ -1200,27 +1380,27 @@ namespace Microsoft.Maui.Controls
 		/// The flyout background image appears beneath the flyout header and behind any flyout items, menu items, and the flyout footer. 
 		/// </remarks>
 		public static readonly BindableProperty FlyoutBackgroundImageProperty =
-			BindableProperty.Create(nameof(FlyoutBackgroundImage), typeof(ImageSource), typeof(Shell), default(ImageSource), BindingMode.OneTime);
+			BindableProperty<ImageSource>.CreateCompatible(nameof(FlyoutBackgroundImage), typeof(Shell), default(ImageSource), BindingMode.OneTime);
 
 		/// <summary>
 		/// The aspect ratio of the background image.
 		/// </summary>
 		public static readonly BindableProperty FlyoutBackgroundImageAspectProperty =
-			BindableProperty.Create(nameof(FlyoutBackgroundImageAspect), typeof(Aspect), typeof(Shell), default(Aspect), BindingMode.OneTime);
+			BindableProperty<Aspect>.CreateCompatible(nameof(FlyoutBackgroundImageAspect), typeof(Shell), default(Aspect), BindingMode.OneTime);
 
 		/// <summary>
 		/// The background color of the Shell Flyout.
 		/// </summary>
 		public static readonly BindableProperty FlyoutBackgroundColorProperty =
-			BindableProperty.Create(nameof(FlyoutBackgroundColor), typeof(Color), typeof(Shell), null, BindingMode.OneTime);
+			BindableProperty<Color>.CreateCompatible(nameof(FlyoutBackgroundColor), typeof(Shell), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="FlyoutBackground"/>.</summary>
 		public static readonly BindableProperty FlyoutBackgroundProperty =
-			BindableProperty.Create(nameof(FlyoutBackground), typeof(Brush), typeof(Shell), SolidColorBrush.Default, BindingMode.OneTime);
+			BindableProperty<Brush>.CreateCompatible(nameof(FlyoutBackground), typeof(Shell), SolidColorBrush.Default, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="FlyoutHeaderBehavior"/>.</summary>
 		public static readonly BindableProperty FlyoutHeaderBehaviorProperty =
-			BindableProperty.Create(nameof(FlyoutHeaderBehavior), typeof(FlyoutHeaderBehavior), typeof(Shell), FlyoutHeaderBehavior.Default, BindingMode.OneTime);
+			BindableProperty<FlyoutHeaderBehavior>.CreateCompatible(nameof(FlyoutHeaderBehavior), typeof(Shell), FlyoutHeaderBehavior.Default, BindingMode.OneTime);
 
 		/// <summary>
 		/// The flyout header appearance.
@@ -1242,21 +1422,21 @@ namespace Microsoft.Maui.Controls
 		/// The flyout header appearance can be defined by setting a <see cref = "DataTemplate" />.
 		/// </summary>
 		public static readonly BindableProperty FlyoutHeaderTemplateProperty =
-			BindableProperty.Create(nameof(FlyoutHeaderTemplate), typeof(DataTemplate), typeof(Shell), null, BindingMode.OneTime,
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(FlyoutHeaderTemplate), typeof(Shell), null, BindingMode.OneTime,
 				propertyChanging: OnFlyoutHeaderTemplateChanging);
 
 		/// <summary>
 		/// The flyout footer appearance can be defined by setting a <see cref = "DataTemplate" />.
 		/// </summary>
 		public static readonly BindableProperty FlyoutFooterTemplateProperty =
-			BindableProperty.Create(nameof(FlyoutFooterTemplate), typeof(DataTemplate), typeof(Shell), null, BindingMode.OneTime,
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(FlyoutFooterTemplate), typeof(Shell), null, BindingMode.OneTime,
 				propertyChanging: OnFlyoutFooterTemplateChanging);
 
 		/// <summary>
 		/// The flyout can be programmatically opened and closed by setting the FlyoutIsPresented property to a boolean value that indicates whether the flyout is currently open.
 		/// </summary>
 		public static readonly BindableProperty FlyoutIsPresentedProperty =
-			BindableProperty.Create(nameof(FlyoutIsPresented), typeof(bool), typeof(Shell), BooleanBoxes.FalseBox, BindingMode.TwoWay);
+			BindableProperty<bool>.CreateCompatible(nameof(FlyoutIsPresented), typeof(Shell), false, BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
 		public static readonly BindableProperty ItemsProperty = ItemsPropertyKey.BindableProperty;
@@ -1266,14 +1446,14 @@ namespace Microsoft.Maui.Controls
 		/// This icon can be changed by setting the FlyoutIcon property.
 		/// </summary>
 		public static readonly BindableProperty FlyoutIconProperty =
-			BindableProperty.Create(nameof(FlyoutIcon), typeof(ImageSource), typeof(Shell), null);
+			BindableProperty<ImageSource>.CreateCompatible(nameof(FlyoutIcon), typeof(Shell), null);
 
 		/// <summary>
 		/// Modifies the behavior of the flyout scroll.
 		/// By default, a flyout can be scrolled vertically when the flyout items don't fit in the flyout. 
 		/// </summary>
 		public static readonly BindableProperty FlyoutVerticalScrollModeProperty =
-			BindableProperty.Create(nameof(FlyoutVerticalScrollMode), typeof(ScrollMode), typeof(Shell), ScrollMode.Auto);
+			BindableProperty<ScrollMode>.CreateCompatible(nameof(FlyoutVerticalScrollMode), typeof(Shell), ScrollMode.Auto);
 
 		View _flyoutHeaderView;
 		View _flyoutFooterView;
@@ -1285,6 +1465,8 @@ namespace Microsoft.Maui.Controls
 		NavigationType _pendingNavigationType;
 
 		/// <summary>Initializes a new instance of the <see cref="Shell"/> class.</summary>
+		// Preserve MenuShellItem's public properties for string-based bindings in flyout item templates.
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MenuShellItem))]
 		public Shell()
 		{
 			Toolbar = new ShellToolbar(this);
@@ -1298,29 +1480,18 @@ namespace Microsoft.Maui.Controls
 			Route = Routing.GenerateImplicitRoute("shell");
 			Initialize();
 
-			if (Application.Current is not null)
+			if (Application.Current is not null &&
+				(DeviceInfo.Platform != DevicePlatform.Android || !RuntimeFeature.IsMaterial3Enabled))
 			{
-				Color light;
-				Color dark;
-
-				if (DeviceInfo.Platform == DevicePlatform.Android && RuntimeFeature.IsMaterial3Enabled)
-				{
-					light = Color.FromArgb("#FEF7FF");
-					dark = Color.FromArgb("#141218");
-				}
-				else
-				{
-					light = Colors.White;
-					dark = Colors.Black;
-				}
-
+				// This is only the default, so it must not win over a Style setter like a regular binding would
 				this.SetBinding(Shell.FlyoutBackgroundColorProperty,
 					new AppThemeBinding
 					{
-						Light = light,
-						Dark = dark,
+						Light = Colors.White,
+						Dark = Colors.Black,
 						Mode = BindingMode.OneWay
-					});
+					},
+					new SetterSpecificity());
 			}
 
 			ShellController.FlyoutItemsChanged += (_, __) => Handler?.UpdateValue(nameof(FlyoutItems));
@@ -1345,7 +1516,7 @@ namespace Microsoft.Maui.Controls
 
 		private void OnRequestedThemeChanged(object sender, AppThemeChangedEventArgs e)
 		{
-			ShellController.AppearanceChanged(CurrentPage, false);
+			ShellController.AppearanceChanged(GetCurrentShellPage(), false);
 		}
 
 		void Initialize()
@@ -1406,7 +1577,7 @@ namespace Microsoft.Maui.Controls
 					}
 					catch (Exception exc)
 					{
-						Application.Current?.FindMauiContext()?.CreateLogger<Shell>()?.LogWarning(exc, "If you're using hot reload add a route to everything in your shell file");
+						MauiLogger<Shell>.Log(LogLevel.Warning, exc, "If you're using hot reload add a route to everything in your shell file");
 					}
 				}
 
@@ -1432,8 +1603,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ScrollMode FlyoutVerticalScrollMode
 		{
-			get => (ScrollMode)GetValue(FlyoutVerticalScrollModeProperty);
-			set => SetValue(FlyoutVerticalScrollModeProperty, value);
+			get => GetValue((BindableProperty<ScrollMode>)FlyoutVerticalScrollModeProperty);
+			set => SetValue((BindableProperty<ScrollMode>)FlyoutVerticalScrollModeProperty, value);
 		}
 
 		public event EventHandler<ShellNavigatedEventArgs> Navigated;
@@ -1445,8 +1616,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource FlyoutIcon
 		{
-			get => (ImageSource)GetValue(FlyoutIconProperty);
-			set => SetValue(FlyoutIconProperty, value);
+			get => GetValue((BindableProperty<ImageSource>)FlyoutIconProperty);
+			set => SetValue((BindableProperty<ImageSource>)FlyoutIconProperty, value);
 		}
 
 		/// <summary>
@@ -1454,15 +1625,15 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ShellItem CurrentItem
 		{
-			get => (ShellItem)GetValue(CurrentItemProperty);
-			set => SetValue(CurrentItemProperty, value);
+			get => GetValue((BindableProperty<ShellItem>)CurrentItemProperty);
+			set => SetValue((BindableProperty<ShellItem>)CurrentItemProperty, value);
 		}
 
 		internal ShellContent CurrentContent => CurrentItem?.CurrentItem?.CurrentItem;
 		internal ShellSection CurrentSection => CurrentItem?.CurrentItem;
 
 		/// <summary>Gets the current navigation state of the Shell. This is a bindable property.</summary>
-		public ShellNavigationState CurrentState => (ShellNavigationState)GetValue(CurrentStateProperty);
+		public ShellNavigationState CurrentState => GetValue((BindableProperty<ShellNavigationState>)CurrentStateProperty);
 
 		/// <summary>
 		/// Gets or sets the flyout background image. Of type ImageSource, could be a file, embedded resource, URI, or stream.
@@ -1470,8 +1641,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource FlyoutBackgroundImage
 		{
-			get => (ImageSource)GetValue(FlyoutBackgroundImageProperty);
-			set => SetValue(FlyoutBackgroundImageProperty, value);
+			get => GetValue((BindableProperty<ImageSource>)FlyoutBackgroundImageProperty);
+			set => SetValue((BindableProperty<ImageSource>)FlyoutBackgroundImageProperty, value);
 		}
 
 		/// <summary>
@@ -1479,8 +1650,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Aspect FlyoutBackgroundImageAspect
 		{
-			get => (Aspect)GetValue(FlyoutBackgroundImageAspectProperty);
-			set => SetValue(FlyoutBackgroundImageAspectProperty, value);
+			get => GetValue((BindableProperty<Aspect>)FlyoutBackgroundImageAspectProperty);
+			set => SetValue((BindableProperty<Aspect>)FlyoutBackgroundImageAspectProperty, value);
 		}
 
 		/// <summary>
@@ -1488,8 +1659,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Color FlyoutBackgroundColor
 		{
-			get => (Color)GetValue(FlyoutBackgroundColorProperty);
-			set => SetValue(FlyoutBackgroundColorProperty, value);
+			get => GetValue((BindableProperty<Color>)FlyoutBackgroundColorProperty);
+			set => SetValue((BindableProperty<Color>)FlyoutBackgroundColorProperty, value);
 		}
 
 		/// <summary>
@@ -1497,8 +1668,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Brush FlyoutBackground
 		{
-			get => (Brush)GetValue(FlyoutBackgroundProperty);
-			set => SetValue(FlyoutBackgroundProperty, value);
+			get => GetValue((BindableProperty<Brush>)FlyoutBackgroundProperty);
+			set => SetValue((BindableProperty<Brush>)FlyoutBackgroundProperty, value);
 		}
 
 		/// <summary>
@@ -1506,8 +1677,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Brush FlyoutBackdrop
 		{
-			get => (Brush)GetValue(FlyoutBackdropProperty);
-			set => SetValue(FlyoutBackdropProperty, value);
+			get => GetValue((BindableProperty<Brush>)FlyoutBackdropProperty);
+			set => SetValue((BindableProperty<Brush>)FlyoutBackdropProperty, value);
 		}
 
 		/// <summary>
@@ -1515,8 +1686,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public double FlyoutWidth
 		{
-			get => (double)GetValue(FlyoutWidthProperty);
-			set => SetValue(FlyoutWidthProperty, value);
+			get => GetValue((BindableProperty<double>)FlyoutWidthProperty);
+			set => SetValue((BindableProperty<double>)FlyoutWidthProperty, value);
 		}
 
 		/// <summary>
@@ -1524,8 +1695,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public double FlyoutHeight
 		{
-			get => (double)GetValue(FlyoutHeightProperty);
-			set => SetValue(FlyoutHeightProperty, value);
+			get => GetValue((BindableProperty<double>)FlyoutHeightProperty);
+			set => SetValue((BindableProperty<double>)FlyoutHeightProperty, value);
 		}
 
 		/// <summary>
@@ -1533,8 +1704,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public FlyoutBehavior FlyoutBehavior
 		{
-			get => (FlyoutBehavior)GetValue(FlyoutBehaviorProperty);
-			set => SetValue(FlyoutBehaviorProperty, value);
+			get => GetValue((BindableProperty<FlyoutBehavior>)FlyoutBehaviorProperty);
+			set => SetValue((BindableProperty<FlyoutBehavior>)FlyoutBehaviorProperty, value);
 		}
 
 		/// <summary>
@@ -1562,8 +1733,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public FlyoutHeaderBehavior FlyoutHeaderBehavior
 		{
-			get => (FlyoutHeaderBehavior)GetValue(FlyoutHeaderBehaviorProperty);
-			set => SetValue(FlyoutHeaderBehaviorProperty, value);
+			get => GetValue((BindableProperty<FlyoutHeaderBehavior>)FlyoutHeaderBehaviorProperty);
+			set => SetValue((BindableProperty<FlyoutHeaderBehavior>)FlyoutHeaderBehaviorProperty, value);
 		}
 
 		/// <summary>
@@ -1571,8 +1742,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public DataTemplate FlyoutHeaderTemplate
 		{
-			get => (DataTemplate)GetValue(FlyoutHeaderTemplateProperty);
-			set => SetValue(FlyoutHeaderTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)FlyoutHeaderTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)FlyoutHeaderTemplateProperty, value);
 		}
 
 		/// <summary>
@@ -1580,8 +1751,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public DataTemplate FlyoutFooterTemplate
 		{
-			get => (DataTemplate)GetValue(FlyoutFooterTemplateProperty);
-			set => SetValue(FlyoutFooterTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)FlyoutFooterTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)FlyoutFooterTemplateProperty, value);
 		}
 
 
@@ -1590,8 +1761,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool FlyoutIsPresented
 		{
-			get => (bool)GetValue(FlyoutIsPresentedProperty);
-			set => SetValue(FlyoutIsPresentedProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)FlyoutIsPresentedProperty);
+			set => SetValue((BindableProperty<bool>)FlyoutIsPresentedProperty, value);
 		}
 
 		/// <summary>Gets the collection of <see cref="ShellItem"/> objects in the Shell. This is a bindable property.</summary>
@@ -1663,6 +1834,21 @@ namespace Microsoft.Maui.Controls
 			_structureChanged?.Invoke(this, EventArgs.Empty);
 		}
 
+		bool _backButtonPressedFromGesture;
+
+		internal bool SendBackButtonPressedFromGesture()
+		{
+			_backButtonPressedFromGesture = true;
+			try
+			{
+				return SendBackButtonPressed();
+			}
+			finally
+			{
+				_backButtonPressedFromGesture = false;
+			}
+		}
+
 		protected override bool OnBackButtonPressed()
 		{
 #if WINDOWS || !PLATFORM
@@ -1683,6 +1869,11 @@ namespace Microsoft.Maui.Controls
 			if (GetVisiblePage() is Page page && page.SendBackButtonPressed())
 				return true;
 
+			if (_backButtonPressedFromGesture)
+			{
+				return false;
+			}
+
 			var currentContent = CurrentItem?.CurrentItem;
 			if (currentContent != null && currentContent.Stack.Count > 1)
 			{
@@ -1702,7 +1893,7 @@ namespace Microsoft.Maui.Controls
 				}
 				catch (Exception exc)
 				{
-					Application.Current?.FindMauiContext()?.CreateLogger<Shell>()?.LogWarning(exc, "Failed to Navigate Back");
+					MauiLogger<Shell>.Log(LogLevel.Warning, exc, "Failed to Navigate Back");
 				}
 			}
 		}
@@ -1711,11 +1902,15 @@ namespace Microsoft.Maui.Controls
 
 		void SendNavigated(ShellNavigatedEventArgs args)
 		{
+			// Take the previous page before raising Navigated: a navigation started from a
+			// Navigated handler replaces _previousPage before NavigatedFrom is sent below.
+			var previousPage = _previousPage;
+			_previousPage = null;
+
 			Navigated?.Invoke(this, args);
 			OnNavigated(args);
 
-			if (_previousPage != null)
-				_previousPage.PropertyChanged -= OnCurrentPagePropertyChanged;
+			previousPage?.PropertyChanged -= OnCurrentPagePropertyChanged;
 
 			_navigationType = NavigationType.Replace;
 
@@ -1744,12 +1939,10 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			_previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, _navigationType));
-			PropagateSendNavigatedTo();
-			_previousPage = null;
+			previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, _navigationType));
+			PropagateSendNavigatedTo(previousPage);
 
-			if (CurrentPage != null)
-				CurrentPage.PropertyChanged += OnCurrentPagePropertyChanged;
+			CurrentPage?.PropertyChanged += OnCurrentPagePropertyChanged;
 
 			CurrentItem?.Handler?.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
 			(this.Window as Window)?.NotifyNavigationStateChanged();
@@ -1771,7 +1964,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void PropagateSendNavigatedTo()
+		void PropagateSendNavigatedTo(Page previousPage)
 		{
 			if (CurrentPage is null)
 			{
@@ -1783,13 +1976,13 @@ namespace Microsoft.Maui.Controls
 			// On Windows, the Loaded event fires synchronously so IsLoadedFired is already true here.
 			if (CurrentPage.IsLoadedFired)
 			{
-				CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(_previousPage, _navigationType));
+				CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(previousPage, _navigationType));
 			}
 			else
 			{
-				// Capture before _previousPage is nulled in SendNavigated() so OnCurrentPageLoaded
-				// receives the correct PreviousPage in NavigatedToEventArgs when it fires asynchronously.
-				_pendingPreviousPage = _previousPage;
+				// Keep it so OnCurrentPageLoaded receives the correct PreviousPage
+				// in NavigatedToEventArgs when it fires asynchronously.
+				_pendingPreviousPage = previousPage;
 				_pendingNavigationType = _navigationType;
 				CurrentPage.Loaded += OnCurrentPageLoaded;
 			}
@@ -1869,8 +2062,9 @@ namespace Microsoft.Maui.Controls
 			if (isNewValueDifferent && isRelevantShellItem)
 			{
 				ShellContent currentShellContent = shell.CurrentItem.CurrentItem?.CurrentItem;
-				currentShellContent?.SetValue(ShellContent.QueryAttributesProperty, new ShellRouteParameters());
+				currentShellContent?.SetValue((BindableProperty<ShellRouteParameters>)ShellContent.QueryAttributesProperty, new ShellRouteParameters());
 			}
+			shell.CurrentContent?.ApplyQueryAttributesFromSelection();
 
 			if (shell.CurrentItem?.CurrentItem != null)
 				shell.ShellController.AppearanceChanged(shell.CurrentItem.CurrentItem, false);
@@ -1896,7 +2090,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!isChecked && !baseItem.IsChecked)
 					return;
-				baseItem.SetValue(BaseShellItem.IsCheckedPropertyKey, isChecked);
+				baseItem.SetValueTyped<bool>(BaseShellItem.IsCheckedPropertyKey, isChecked);
 			}
 
 			if (root is Shell shell)
@@ -2027,7 +2221,7 @@ namespace Microsoft.Maui.Controls
 			return defaultValue();
 		}
 
-		ShellAppearance GetAppearanceForPivot(Element pivot)
+		internal ShellAppearance GetAppearanceForPivot(Element pivot)
 		{
 			// this algorithm is pretty simple
 			// 1) Get the "CurrentPage" by walking down from the pivot
@@ -2168,10 +2362,11 @@ namespace Microsoft.Maui.Controls
 					element = shellItem.CurrentItem;
 					break;
 				case ShellSection shellSection:
-					var controller = (IShellSectionController)element;
-					// this is the same as .Last but easier and will add in the root if not null
-					// it generally wont be null but this is just in case
-					element = controller.PresentedPage ?? element;
+					// IShellSectionController.PresentedPage would return the top modal page when a modal
+					// is open, but modal pages are parented to the Window, so walking up from one never
+					// reaches the Shell. Use the top page of the section's own stack instead.
+					var stack = shellSection.Stack;
+					element = (stack.Count > 1 ? stack[stack.Count - 1] : ((IShellContentController)shellSection.CurrentItem)?.Page) ?? element;
 					break;
 			}
 
@@ -2233,7 +2428,7 @@ namespace Microsoft.Maui.Controls
 		/// A flyout header can optionally be displayed above your flyout content, and a flyout footer can optionally be displayed below your flyout content.
 		/// </summary>
 		public static readonly BindableProperty FlyoutContentTemplateProperty =
-			BindableProperty.Create(nameof(FlyoutContentTemplate), typeof(DataTemplate), typeof(Shell), null, BindingMode.OneTime, propertyChanging: OnFlyoutContentTemplateChanging);
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(FlyoutContentTemplate), typeof(Shell), null, BindingMode.OneTime, propertyChanging: OnFlyoutContentTemplateChanging);
 
 		View _flyoutContentView;
 
@@ -2245,8 +2440,8 @@ namespace Microsoft.Maui.Controls
 
 		public DataTemplate FlyoutContentTemplate
 		{
-			get => (DataTemplate)GetValue(FlyoutContentTemplateProperty);
-			set => SetValue(FlyoutContentTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)FlyoutContentTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)FlyoutContentTemplateProperty, value);
 		}
 
 		View FlyoutContentView

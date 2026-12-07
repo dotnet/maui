@@ -1,4 +1,6 @@
-﻿using System.IO;
+﻿using System.Collections.Generic;
+using System.IO;
+using Microsoft.Build.Framework;
 using SkiaSharp;
 
 namespace Microsoft.Maui.Resizetizer
@@ -6,6 +8,8 @@ namespace Microsoft.Maui.Resizetizer
 	internal class Resizer
 	{
 		public const string RasterFileExtension = ".png";
+
+		public const string LosslessWebPFileExtension = ".webp";
 
 		SkiaSharpTools tools;
 
@@ -22,10 +26,24 @@ namespace Microsoft.Maui.Resizetizer
 
 		public ResizeImageInfo Info { get; private set; }
 
+		public FileRetryPolicy RetryPolicy { get; set; } = FileRetryPolicy.Default;
+
+		/// <summary>
+		/// Gets or sets whether images that would be rasterized to PNG are written as lossless WebP instead.
+		/// </summary>
+		public bool UseLosslessWebP { get; set; }
+
 		public SKSize? BaseSize => Info.BaseSize;
 
 		protected SkiaSharpTools Tools =>
-			tools ??= SkiaSharpTools.Create(Info.IsVector, Info.Filename, Info.BaseSize, Info.Color, Info.TintColor, Logger);
+			tools ??= CreateTools();
+
+		SkiaSharpTools CreateTools()
+		{
+			var created = SkiaSharpTools.Create(Info.IsVector, Info.Filename, Info.BaseSize, Info.Color, Info.TintColor, Info.Quality, Logger);
+			created.RetryPolicy = RetryPolicy;
+			return created;
+		}
 
 		public string GetRasterFileDestination(DpiPath dpi, bool includeIntermediate = true, bool includeScale = true)
 			=> GetRasterFileDestination(Info, dpi, includeIntermediate ? IntermediateOutputPath : null, includeScale);
@@ -47,13 +65,14 @@ namespace Microsoft.Maui.Resizetizer
 		{
 			var destination = Path.Combine(dpi.Path, info.OutputName + (includeScale ? dpi.FileSuffix : dpi.NameSuffix) + info.OutputExtension);
 
-			if (!string.IsNullOrEmpty(intermediateOutputPath))
-			{
-				var fullIntermediateOutputPath = new DirectoryInfo(intermediateOutputPath);
-				destination = Path.Combine(fullIntermediateOutputPath.FullName, destination);
-			}
+			// Without an intermediate output path, callers only want the relative destination name.
+			if (string.IsNullOrEmpty(intermediateOutputPath))
+				return destination;
 
-			var fileInfo = new FileInfo(destination);
+			var fullIntermediateOutputPath = new DirectoryInfo(new AbsolutePath(intermediateOutputPath));
+			destination = Path.Combine(fullIntermediateOutputPath.FullName, destination);
+
+			var fileInfo = new FileInfo(new AbsolutePath(destination));
 			if (!fileInfo.Directory.Exists)
 				fileInfo.Directory.Create();
 
@@ -64,32 +83,56 @@ namespace Microsoft.Maui.Resizetizer
 		{
 			var destination = GetRasterFileDestination(dpi);
 
+			if (Info.IsVector)
+				destination = GetRasterizedDestination(destination);
+
 			if (IsUpToDate(Info.Filename, destination, inputsFile, Logger))
-				return new ResizedImageInfo { Filename = destination, Dpi = dpi };
+				return new ResizedImageInfo { Filename = destination, Dpi = dpi, WasUpToDate = true };
 
 			if (Info.IsVector)
 				Rasterize(dpi, destination);
 			else
-				File.Copy(Info.Filename, destination, true);
+				File.Copy(new AbsolutePath(Info.Filename), new AbsolutePath(destination), true);
 
 			return new ResizedImageInfo { Filename = destination, Dpi = dpi };
 		}
 
-		static bool IsUpToDate(string inputFile, string outputFile, string inputsFile, ILogger logger)
+		internal static bool IsUpToDate(string inputFile, string outputFile, string inputsFile, ILogger logger)
 		{
-			var fileIn = new FileInfo(inputFile);
-			var fileOut = new FileInfo(outputFile);
-			var fileInputs = inputsFile is null ? null : new FileInfo(inputsFile);
+			return IsUpToDate(new[] { inputFile }, outputFile, inputsFile, logger, inputFile);
+		}
 
-			if (fileIn.Exists && fileOut.Exists && fileInputs?.Exists == true
-				&& fileIn.LastWriteTimeUtc <= fileOut.LastWriteTimeUtc
-				&& fileInputs.LastWriteTimeUtc <= fileOut.LastWriteTimeUtc)
+		internal static bool IsUpToDate(IEnumerable<string> inputFiles, string outputFile, string inputsFile, ILogger logger, string inputDescription = null)
+		{
+			var fileInputs = string.IsNullOrEmpty(inputsFile) ? null : new FileInfo(new AbsolutePath(inputsFile));
+			if (fileInputs?.Exists != true)
+				return false;
+
+			var fileOut = new FileInfo(new AbsolutePath(outputFile));
+			if (!fileOut.Exists)
+				return false;
+
+			var newestInput = fileInputs.LastWriteTimeUtc;
+
+			foreach (var inputFile in inputFiles)
 			{
-				logger.Log($"Skipping '{inputFile}' as output '{outputFile}' is already up to date.");
-				return true;
+				if (string.IsNullOrEmpty(inputFile))
+					continue;
+
+				var fileIn = new FileInfo(new AbsolutePath(inputFile));
+				if (!fileIn.Exists)
+					return false;
+
+				if (fileIn.LastWriteTimeUtc > newestInput)
+					newestInput = fileIn.LastWriteTimeUtc;
 			}
 
-			return false;
+			if (newestInput > fileOut.LastWriteTimeUtc)
+				return false;
+
+			var description = string.IsNullOrEmpty(inputDescription) ? "inputs" : inputDescription;
+			logger.Log($"Skipping '{description}' as output '{outputFile}' is already up to date.");
+			return true;
 		}
 
 		public ResizedImageInfo Resize(DpiPath dpi, string inputsFile)
@@ -99,8 +142,10 @@ namespace Microsoft.Maui.Resizetizer
 			if (Info.IsVector)
 				destination = Path.ChangeExtension(destination, RasterFileExtension);
 
+			destination = GetRasterizedDestination(destination);
+
 			if (IsUpToDate(Info.Filename, destination, inputsFile, Logger))
-				return new ResizedImageInfo { Filename = destination, Dpi = dpi };
+				return new ResizedImageInfo { Filename = destination, Dpi = dpi, WasUpToDate = true };
 
 			Rasterize(dpi, destination);
 
@@ -110,7 +155,12 @@ namespace Microsoft.Maui.Resizetizer
 		public SKSize GetOriginalSize() =>
 			Tools.GetOriginalSize();
 
+		string GetRasterizedDestination(string destination) =>
+			UseLosslessWebP && string.Equals(Path.GetExtension(destination), RasterFileExtension, System.StringComparison.OrdinalIgnoreCase)
+				? Path.ChangeExtension(destination, LosslessWebPFileExtension)
+				: destination;
+
 		void Rasterize(DpiPath dpi, string destination) =>
-			Tools.Resize(dpi, destination);
+			Tools.Resize(dpi, destination, losslessWebP: string.Equals(Path.GetExtension(destination), LosslessWebPFileExtension, System.StringComparison.OrdinalIgnoreCase) && UseLosslessWebP);
 	}
 }

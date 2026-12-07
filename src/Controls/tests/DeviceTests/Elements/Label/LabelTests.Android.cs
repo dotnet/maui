@@ -8,6 +8,8 @@ using Android.Text;
 using Android.Views;
 using Android.Widget;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
@@ -17,6 +19,175 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class LabelTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WrappingTextChangeInvalidatesLegacyLayoutMeasure(bool subscribe)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new Label
+				{
+					Text = "Short",
+					WidthRequest = 100,
+					LineBreakMode = LineBreakMode.WordWrap
+				};
+				var layout = new LegacyLabelLayout();
+				layout.Children.Add(label);
+				var handler = CreateHandler<LabelHandler>(label);
+				Assert.IsType<MauiTextView>(handler.PlatformView);
+				Assert.NotEqual(0, (int)(label.Constraint & LayoutConstraint.HorizontallyFixed));
+
+#pragma warning disable CS0618 // Exercise the measure cache used by compatibility layouts.
+				var before = layout.Measure(100, double.PositiveInfinity, MeasureFlags.None);
+				Assert.True(before.Request.Height > 0);
+				Assert.Equal(before, layout.Measure(100, double.PositiveInfinity, MeasureFlags.None));
+				Assert.Equal(1, layout.MeasureCount);
+
+				var invalidated = false;
+				if (subscribe)
+				{
+					label.MeasureInvalidated += OnMeasureInvalidated;
+				}
+				try
+				{
+					label.Text = string.Join(" ", Enumerable.Repeat("Long wrapping text", 20));
+					var after = layout.Measure(100, double.PositiveInfinity, MeasureFlags.None);
+
+					if (subscribe)
+					{
+						Assert.True(invalidated, "Text growth must raise managed measure invalidation.");
+					}
+					Assert.Equal(2, layout.MeasureCount);
+					Assert.True(after.Request.Height > before.Request.Height);
+				}
+				finally
+				{
+					label.MeasureInvalidated -= OnMeasureInvalidated;
+				}
+#pragma warning restore CS0618
+
+				void OnMeasureInvalidated(object sender, EventArgs args) => invalidated = true;
+			});
+		}
+
+		[Fact]
+		public async Task NativeLayoutTextGuardPreservesExternalMeasureSubscribers()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new MeasureTrackingLabel { WidthRequest = 100, Text = "Short" };
+				var layout = new VerticalStackLayout { Children = { label } };
+				CreateHandler<LabelHandler>(label);
+
+				label.MeasureInvalidationCount = 0;
+				label.Text = "Longer text";
+				Assert.Equal(0, label.MeasureInvalidationCount);
+
+				var invalidated = false;
+				label.MeasureInvalidated += OnMeasureInvalidated;
+				try
+				{
+					label.Text = "Even longer wrapping text";
+					Assert.True(invalidated);
+					Assert.True(label.MeasureInvalidationCount > 0);
+				}
+				finally
+				{
+					label.MeasureInvalidated -= OnMeasureInvalidated;
+				}
+
+				label.MeasureInvalidationCount = 0;
+				label.Text = "Short again";
+				Assert.Equal(0, label.MeasureInvalidationCount);
+
+				void OnMeasureInvalidated(object sender, EventArgs args) => invalidated = true;
+			});
+		}
+
+		[Fact]
+		public async Task CollectionViewLabelTextGuardSurvivesRecycling()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var itemsView = new CollectionView { WidthRequest = 100 };
+				var handler = CreateHandler<CollectionViewHandler>(itemsView);
+				using var content = new ItemContentView(handler.PlatformView.Context);
+				using var holder = new TemplatedItemViewHolder(content,
+					new DataTemplate(() => new MeasureTrackingLabel { Text = "Short" }));
+				holder.Bind("First", itemsView);
+				var label = Assert.IsType<MeasureTrackingLabel>(holder.View);
+				try
+				{
+					Assert.True(content.CanSkipMeasureInvalidation(label));
+					Assert.NotEqual(0, (int)(label.Constraint & LayoutConstraint.HorizontallyFixed));
+					label.MeasureInvalidationCount = 0;
+					label.Text = "Longer text";
+					Assert.Equal(0, label.MeasureInvalidationCount);
+
+					var invalidated = false;
+					label.MeasureInvalidated += OnMeasureInvalidated;
+					try
+					{
+						Assert.False(content.CanSkipMeasureInvalidation(label));
+						label.Text = "Even longer text";
+						Assert.True(invalidated);
+					}
+					finally
+					{
+						label.MeasureInvalidated -= OnMeasureInvalidated;
+					}
+
+					holder.Recycle(itemsView);
+					Assert.False(label.IsSet(StructuredItemsView.IsItemTemplateRootProperty));
+					Assert.Equal(LayoutConstraint.None, label.ComputedConstraint);
+					holder.Bind("Second", itemsView);
+					Assert.Same(label, holder.View);
+					Assert.True(label.GetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty));
+					Assert.NotEqual(0, (int)(label.Constraint & LayoutConstraint.HorizontallyFixed));
+					label.MeasureInvalidationCount = 0;
+					label.Text = "Short again";
+					Assert.Equal(0, label.MeasureInvalidationCount);
+
+					void OnMeasureInvalidated(object sender, EventArgs args) => invalidated = true;
+				}
+				finally
+				{
+					holder.Recycle(itemsView);
+					content.Recycle();
+				}
+			});
+		}
+
+		class MeasureTrackingLabel : Label
+		{
+			public int MeasureInvalidationCount { get; set; }
+
+			internal override void InvalidateMeasureInternal(InvalidationTrigger trigger)
+			{
+				MeasureInvalidationCount++;
+				base.InvalidateMeasureInternal(trigger);
+			}
+		}
+
+#pragma warning disable CS0618, CS0672 // Deliberately exercise the legacy layout measure contract.
+		class LegacyLabelLayout : Controls.Compatibility.Layout<Controls.View>
+		{
+			public int MeasureCount { get; private set; }
+
+			protected override SizeRequest OnMeasure(double widthConstraint, double heightConstraint)
+			{
+				MeasureCount++;
+				return Children[0].Measure(widthConstraint, heightConstraint, MeasureFlags.None);
+			}
+
+			protected override void LayoutChildren(double x, double y, double width, double height)
+			{
+			}
+		}
+#pragma warning restore CS0618, CS0672
+
 		[Fact(DisplayName = "Html Text Initializes Correctly")]
 		public async Task HtmlTextInitializesCorrectly()
 		{
@@ -200,6 +371,69 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				AssertTranslationMatches(nativeView, label.TranslationX, label.TranslationY);
 			});
+		}
+
+		[Fact(DisplayName = "LineHeight Is Not Applied To Formatted Text That Replaced Plain Text")]
+		public async Task LineHeightIsNotAppliedToFormattedTextThatReplacedPlainText()
+		{
+			var label = new Label()
+			{
+				Text = "First\nSecond\nThird",
+				LineHeight = 1
+			};
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			var (isPlainText, extra, multiplier) = await InvokeOnMainThreadAsync(() =>
+			{
+				var formattedText = new FormattedString();
+				formattedText.Spans.Add(new Span { Text = "First\nSecond\nThird", LineHeight = 2 });
+				label.FormattedText = formattedText;
+
+				// Label.LineHeight doesn't apply to formatted text, so the spans keep their own line height
+				label.LineHeight = 3;
+				handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
+
+				var textView = GetPlatformLabel(handler);
+				return (textView.TextFormatted is Java.Lang.String, textView.LineSpacingExtra, textView.LineSpacingMultiplier);
+			});
+
+			Assert.False(isPlainText);
+			Assert.Equal(0, extra);
+			Assert.Equal(1, multiplier);
+		}
+
+		[Fact(DisplayName = "LineHeight Is Applied To Plain Text That Replaced Formatted Text")]
+		public async Task LineHeightIsAppliedToPlainTextThatReplacedFormattedText()
+		{
+			var label = new Label()
+			{
+				Text = "First\nSecond\nThird",
+				LineHeight = 1
+			};
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			var (fontHeight, extra, multiplier) = await InvokeOnMainThreadAsync(() =>
+			{
+				var formattedText = new FormattedString();
+				formattedText.Spans.Add(new Span { Text = "First\nSecond\nThird" });
+				label.FormattedText = formattedText;
+				label.LineHeight = 3;
+				handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
+
+				// Back to plain text, which LineHeight applies to again
+				label.FormattedText = null;
+				label.Text = "First\nSecond\nThird";
+				handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
+
+				var textView = GetPlatformLabel(handler);
+				var fontMetrics = textView.Paint.GetFontMetricsInt();
+				return (fontMetrics.Descent - fontMetrics.Ascent, textView.LineSpacingExtra, textView.LineSpacingMultiplier);
+			});
+
+			Assert.Equal(fontHeight * 2, extra);
+			Assert.Equal(1, multiplier);
 		}
 
 		TextView GetPlatformLabel(LabelHandler labelHandler) =>

@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
@@ -13,7 +12,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Media
 {
-	partial class ScreenshotImplementation : IPlatformScreenshot, IScreenshot
+	partial class ScreenshotImplementation : IPlatformScreenshot, IScreenshot, IViewScreenshot
 	{
 		public bool IsCaptureSupported =>
 			true;
@@ -113,6 +112,9 @@ namespace Microsoft.Maui.Media
 
 			return Task.FromResult<IScreenshotResult?>(result);
 		}
+
+		public Task<IScreenshotResult?> CaptureViewAsync(object platformView) =>
+			platformView is UIView view ? CaptureAsync(view) : Task.FromResult<IScreenshotResult?>(null);
 
 		static bool TryRender(UIView view, out Exception? error)
 		{
@@ -226,29 +228,6 @@ namespace Microsoft.Maui.Media
 			result.CopyTo(destination);
 
 			return Task.CompletedTask;
-		}
-
-		Task<byte[]> PlatformToPixelBufferAsync()
-		{
-			var cgimage = bmp.CGImage!;
-			var width = cgimage.Width;
-			var height = cgimage.Height;
-
-			var pixelData = new byte[height * width * 4];
-			var gchandle = GCHandle.Alloc(pixelData, GCHandleType.Pinned);
-			var data = gchandle.AddrOfPinnedObject();
-			try
-			{
-				var colorSpace = CGColorSpace.CreateDeviceRGB();
-				var context = new CGBitmapContext(data, width, height, 8, 4 * width, colorSpace, CGImageAlphaInfo.PremultipliedLast);
-				context.DrawImage(new CGRect(0, 0, width, height), cgimage);
-			}
-			finally
-			{
-				gchandle.Free();
-			}
-
-			return Task.FromResult(pixelData);
 		}
 	}
 }

@@ -1,21 +1,23 @@
 using System;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace Microsoft.Maui.Controls.Xaml
 {
-#if !_MAUIXAML_SOURCEGEN_BACKCOMPAT
-	[Obsolete("Specify xaml inflator and other options using msbuild metadata on MauiXaml items in your .csproj: <MauiXaml Update=\"YourFile.xaml\" Inflator=\"XamlC\" />", error: true)]
+#if NET12_0_OR_GREATER
+	[Obsolete("XamlCompilationOptions is no longer used. Use the default SourceGen inflator, or specify Inflator=\"Runtime\" on MauiXaml items in your .csproj.", error: true)]
+#else
+	[Obsolete("XamlCompilationOptions is deprecated and no longer used. Use the default SourceGen inflator, or specify Inflator=\"Runtime\" on MauiXaml items in your .csproj.")]
 #endif
 	[Flags]
 	public enum XamlCompilationOptions
 	{
 		Skip = XamlInflator.Runtime,
-		Compile = XamlInflator.XamlC,
+		Compile = 1 << 1,
 	}
 
-#if !_MAUIXAML_SOURCEGEN_BACKCOMPAT
-	[Obsolete("Specify xaml inflator and other options using msbuild metadata on MauiXaml items in your .csproj: <MauiXaml Update=\"YourFile.xaml\" Inflator=\"XamlC\" />", error: true)]
+#if NET12_0_OR_GREATER
+	[Obsolete("XamlCompilationAttribute is no longer used. Use the default SourceGen inflator, or specify Inflator=\"Runtime\" on MauiXaml items in your .csproj.", error: true)]
+#else
+	[Obsolete("XamlCompilationAttribute is deprecated and no longer used. Use the default SourceGen inflator, or specify Inflator=\"Runtime\" on MauiXaml items in your .csproj.")]
 #endif
 	[AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Module | AttributeTargets.Class, Inherited = false)]
 	public sealed class XamlCompilationAttribute : Attribute
@@ -27,24 +29,4 @@ namespace Microsoft.Maui.Controls.Xaml
 
 		public XamlCompilationOptions XamlCompilationOptions { get; set; }
 	}
-
-#if _MAUIXAML_SOURCEGEN_BACKCOMPAT
-	static class XamlCExtensions
-	{
-		public static bool IsCompiled(this Type type)
-		{
-			var attr = type.GetCustomAttribute<XamlCompilationAttribute>();
-			if (attr != null)
-				return attr.XamlCompilationOptions == XamlCompilationOptions.Compile;
-			attr = type.Module.GetCustomAttribute<XamlCompilationAttribute>();
-			if (attr != null)
-				return attr.XamlCompilationOptions == XamlCompilationOptions.Compile;
-			attr = type.Assembly.GetCustomAttribute<XamlCompilationAttribute>();
-			if (attr != null)
-				return attr.XamlCompilationOptions == XamlCompilationOptions.Compile;
-
-			return false;
-		}
-	}
-#endif
 }

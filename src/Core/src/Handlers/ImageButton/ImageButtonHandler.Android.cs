@@ -9,14 +9,12 @@ namespace Microsoft.Maui.Handlers
 	{
 		protected override ShapeableImageView CreatePlatformView()
 		{
-			// TODO: net11 - Remove MaterialShapeableImageView and always use MauiShapeableImageView
-			// once MauiShapeableImageView has public API changes that support Material3.
-			ShapeableImageView platformView = RuntimeFeature.IsMaterial3Enabled
-				? new MaterialShapeableImageView(Context)
-				: new MauiShapeableImageView(Context);
+			var platformView = new MauiShapeableImageView(Context, RuntimeFeature.IsMaterial3Enabled);
 
 			// These set the defaults so visually it matches up with other platforms
 			platformView.SetPadding(0, 0, 0, 0);
+			// Keep scaled images inside the content padding so they cannot cover the background stroke.
+			platformView.CropToPadding = true;
 			platformView.SoundEffectsEnabled = false;
 
 			return platformView;
@@ -24,7 +22,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(ShapeableImageView platformView)
 		{
-			platformView.FocusChange -= OnFocusChange;
 			platformView.Click -= OnClick;
 			platformView.Touch -= OnTouch;
 			platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
@@ -32,12 +29,14 @@ namespace Microsoft.Maui.Handlers
 
 			base.DisconnectHandler(platformView);
 
+			// A load into the view that has not finished (or has not started yet) must not show its image anymore.
+			if (platformView.IsAlive())
+				PlatformInterop.StopUnfinishedImageViewLoad(platformView);
 			SourceLoader.Reset();
 		}
 
 		protected override void ConnectHandler(ShapeableImageView platformView)
 		{
-			platformView.FocusChange += OnFocusChange;
 			platformView.Click += OnClick;
 			platformView.Touch += OnTouch;
 			platformView.ViewAttachedToWindow += OnPlatformViewAttachedToWindow;
@@ -78,16 +77,17 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdatePadding(imageButton);
 		}
 
-		void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
-		{
-			if (VirtualView != null)
-				VirtualView.IsFocused = e.HasFocus;
-		}
-
 		void OnPlatformViewLayoutChange(object? sender, View.LayoutChangeEventArgs e)
 		{
 			if (sender is ShapeableImageView platformView && VirtualView is not null)
+			{
 				platformView.UpdateBackground(VirtualView);
+
+				if (e.Right - e.Left != e.OldRight - e.OldLeft || e.Bottom - e.Top != e.OldBottom - e.OldTop)
+				{
+					UpdateValue(nameof(IImageButton.CornerRadius));
+				}
+			}
 		}
 
 		void OnTouch(object? sender, View.TouchEventArgs e)

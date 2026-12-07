@@ -12,10 +12,6 @@ variables:
   value: $(Build.SourcesDirectory)\build.cmd -ci
 - name: _buildScriptMacOS
   value: $(Build.SourcesDirectory)/build.sh -ci -warnAsError false
-- name: _helixScriptMacOS
-  value: $(Build.SourcesDirectory)/helix.sh
-- name: _helixScript
-  value: $(Build.SourcesDirectory)\helix.cmd
 - name: _msbuildCommand
   value: powershell -ExecutionPolicy ByPass -NoProfile $(Build.SourcesDirectory)\eng\common\msbuild.ps1 -ci
 - name: _msbuildMacOsCommand
@@ -46,6 +42,10 @@ variables:
     value: '/p:DotNetSignType=$(_SignType) /p:TeamName=$(TeamName)'
 # PR builds get a distinct version label
 - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+  # Count PR builds per PR so they don't use up the shared daily counter. Arcade rejects
+  # OfficialBuildId revisions above 199, which breaks every later build of the day, including main.
+  - name: _BuildOfficialId
+    value: $[ format('{0}.{1}', format('{0:yyyyMMdd}', pipeline.startTime), counter(format('{0:yyyyMMdd}-pr{1}', pipeline.startTime, variables['System.PullRequest.PullRequestNumber']), 1) )]
   - name: _OfficialBuildIdArgs
     value: /p:OfficialBuildId=$(_BuildOfficialId) /p:_SkipUpdateBuildNumber=true /p:PreReleaseVersionLabel=ci.pr$(System.PullRequest.PullRequestNumber)
 # Set up non-PR build from internal project

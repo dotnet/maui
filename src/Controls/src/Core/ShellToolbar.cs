@@ -92,13 +92,22 @@ namespace Microsoft.Maui.Controls
 
 			var flyoutBehavior = (_shell as IFlyoutView).FlyoutBehavior;
 #if WINDOWS
-			_drawerToggleVisible = flyoutBehavior is FlyoutBehavior.Flyout;
+			var drawerToggleVisible = flyoutBehavior is FlyoutBehavior.Flyout;
 #else
-			_drawerToggleVisible = stack.Count <= 1 && flyoutBehavior is FlyoutBehavior.Flyout;
+			var drawerToggleVisible = flyoutBehavior is FlyoutBehavior.Flyout && (stack.Count <= 1 || !backButtonVisible);
 #endif
+			var drawerToggleVisibleChanged = _drawerToggleVisible != drawerToggleVisible;
+			_drawerToggleVisible = drawerToggleVisible;
+
 			BackButtonVisible = backButtonVisible && stack.Count > 1;
 			BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
+			BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
 			ToolbarItems = _toolbarTracker.ToolbarItems;
+
+			// Notified after BackButtonVisible (which takes precedence in the navigation slot) so that
+			// platform backends observe a fully consistent toolbar state.
+			if (drawerToggleVisibleChanged)
+				NotifyPropertyChanged(nameof(DrawerToggleVisible));
 
 			UpdateTitle();
 
@@ -106,7 +115,7 @@ namespace Microsoft.Maui.Controls
 			{
 				// Shell.GetEffectiveValue doesn't check the Shell itself, so check it here
 				if (_shell.IsSet(Shell.NavBarIsVisibleProperty))
-					return (bool)_shell.GetValue(Shell.NavBarIsVisibleProperty);
+					return _shell.GetValue((BindableProperty<bool>)Shell.NavBarIsVisibleProperty);
 
 #if WINDOWS
 				return (!String.IsNullOrEmpty(Title) ||

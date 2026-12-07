@@ -103,6 +103,12 @@ diff until anonymous retrieval and local checkout routes have both failed.
 3. **Check callers and consumers** of changed methods/properties:
    - Use LSP `findReferences` and `incomingCalls` for modified symbols
    - Understand how the changed code is used
+   - Scope text searches to the directories of the changed files first, and widen
+     one level at a time (for example `src/Controls/src/Core/`, then `src/`).
+     A whole-repository `grep`, `rg` or `glob` often hits the 20-second tool
+     limit even with a file glob, especially when several reviews run at once.
+   - After a timeout, rerun on a narrower directory. Do not treat the partial
+     results of a timed-out search as complete.
 
 4. **Review git history** of changed files:
    ```bash
@@ -175,9 +181,12 @@ must read every supporting file and apply the applicable
 Step 3 after those checks.
 
 For a live `pr_number`, delegate to the `maui-expert-reviewer` agent
-(`.github/agents/maui-expert-reviewer.md`) which runs per-dimension sub-agent
-evaluation. The agent's sole output is `inline-findings.json` — file:line
-comments in GitHub Review API format.
+(`.github/agents/maui-expert-reviewer.md`) with model `gpt-5.3-codex`, which
+runs per-dimension sub-agent evaluation. Keeping the expert reviewer on a
+different GPT optimization profile from the GPT-5.6 Sol orchestrator reduces
+correlated review misses without crossing provider families. The agent's sole
+output is `inline-findings.json` — file:line comments in GitHub Review API
+format.
 
 **After the agent finishes:**
 

@@ -1,4 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -64,6 +68,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			//Assert
 			Assert.Null(indicatorView.IndicatorLayout);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task IndicatorViewItemsSourceDoesNotLeak()
+		{
+			// A long-lived collection - e.g. a ViewModel's items that is also bound to a
+			// CarouselView - must not keep every IndicatorView it was assigned to alive.
+			var sharedItemsSource = new ObservableCollection<string> { "a", "b", "c" };
+
+			var weakIndicatorView = CreateIndicatorView(sharedItemsSource);
+
+			Assert.False(await weakIndicatorView.WaitForCollect(), "IndicatorView should not be alive!");
+			GC.KeepAlive(sharedItemsSource);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateIndicatorView(ObservableCollection<string> itemsSource)
+		{
+			var indicatorView = new IndicatorView();
+			indicatorView.ItemsSource = itemsSource;
+			return new WeakReference(indicatorView);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task ReplacingIndicatorTemplateDoesNotLeakPreviousLayout()
+		{
+			var indicatorView = new IndicatorView();
+			var weakLayout = ReplaceIndicatorTemplate(indicatorView);
+
+			Assert.False(await weakLayout.WaitForCollect(), "The previous IndicatorStackLayout should not be alive!");
+			GC.KeepAlive(indicatorView);
+		}
+
+		static WeakReference ReplaceIndicatorTemplate(IndicatorView indicatorView)
+		{
+			indicatorView.IndicatorTemplate = new DataTemplate();
+			var oldLayout = Assert.IsType<IndicatorStackLayout>(indicatorView.IndicatorLayout);
+			var weakLayout = new WeakReference(oldLayout);
+
+			indicatorView.IndicatorTemplate = new DataTemplate();
+
+			return weakLayout;
 		}
 	}
 }

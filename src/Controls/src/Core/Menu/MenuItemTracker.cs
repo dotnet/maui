@@ -70,7 +70,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		public IList<TMenuItem> ToolbarItems
+		public virtual IList<TMenuItem> ToolbarItems
 		{
 			get
 			{

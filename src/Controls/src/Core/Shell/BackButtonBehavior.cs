@@ -8,41 +8,45 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Customizes the appearance and behavior of the back button in a <see cref="Shell"/> application.
 	/// </summary>
-	public class BackButtonBehavior : BindableObject
+	public class BackButtonBehavior : BindableObject, ICommandElement
 	{
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
 		public static readonly BindableProperty CommandParameterProperty =
 			BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(BackButtonBehavior), null, BindingMode.OneTime,
-				propertyChanged: OnCommandParameterChanged);
+				propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
 		public static readonly BindableProperty CommandProperty =
-			BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(BackButtonBehavior), null, BindingMode.OneTime,
-				propertyChanged: OnCommandChanged);
+			BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(BackButtonBehavior), null, BindingMode.OneTime,
+				propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="IconOverride"/>.</summary>
 		public static readonly BindableProperty IconOverrideProperty =
-			BindableProperty.Create(nameof(IconOverride), typeof(ImageSource), typeof(BackButtonBehavior), null, BindingMode.OneTime);
+			BindableProperty<ImageSource>.CreateCompatible(nameof(IconOverride), typeof(BackButtonBehavior), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
 		public static readonly BindableProperty IsEnabledProperty =
-			BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(BackButtonBehavior), BooleanBoxes.TrueBox, BindingMode.OneWay);
+			BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(BackButtonBehavior), true, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
 		public static readonly BindableProperty IsVisibleProperty =
-			BindableProperty.Create(nameof(IsVisible), typeof(bool), typeof(BackButtonBehavior), BooleanBoxes.TrueBox, BindingMode.OneWay);
+			BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(BackButtonBehavior), true, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="TextOverride"/>.</summary>
 		public static readonly BindableProperty TextOverrideProperty =
-			BindableProperty.Create(nameof(TextOverride), typeof(string), typeof(BackButtonBehavior), null, BindingMode.OneTime);
+			BindableProperty<string>.CreateCompatible(nameof(TextOverride), typeof(BackButtonBehavior), null, BindingMode.OneTime);
+
+		/// <summary>Bindable property for <see cref="AccessibilityLabel"/>.</summary>
+		public static readonly BindableProperty AccessibilityLabelProperty =
+			BindableProperty<string>.CreateCompatible(nameof(AccessibilityLabel), typeof(BackButtonBehavior), null, BindingMode.OneWay);
 
 		/// <summary>
 		/// Gets or sets the command to execute when the back button is pressed. This is a bindable property.
 		/// </summary>
 		public ICommand Command
 		{
-			get { return (ICommand)GetValue(CommandProperty); }
-			set { SetValue(CommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)CommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)CommandProperty, value); }
 		}
 
 		/// <summary>
@@ -59,8 +63,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ImageSource IconOverride
 		{
-			get { return (ImageSource)GetValue(IconOverrideProperty); }
-			set { SetValue(IconOverrideProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)IconOverrideProperty); }
+			set { SetValue((BindableProperty<ImageSource>)IconOverrideProperty, value); }
 		}
 
 		// Tracks the value explicitly set by the user (default matches IsEnabledProperty default of true).
@@ -73,11 +77,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
 			set
 			{
 				_userDefinedIsEnabled = value;
-				SetValue(IsEnabledProperty, _userDefinedIsEnabled && _commandEnabled);
+				SetValue((BindableProperty<bool>)IsEnabledProperty, _userDefinedIsEnabled && _commandEnabled);
 			}
 		}
 
@@ -86,8 +90,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsVisible
 		{
-			get { return (bool)GetValue(IsVisibleProperty); }
-			set { SetValue(IsVisibleProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsVisibleProperty); }
+			set { SetValue((BindableProperty<bool>)IsVisibleProperty, value); }
 		}
 
 		/// <summary>
@@ -95,8 +99,18 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string TextOverride
 		{
-			get { return (string)GetValue(TextOverrideProperty); }
-			set { SetValue(TextOverrideProperty, value); }
+			get { return GetValue((BindableProperty<string>)TextOverrideProperty); }
+			set { SetValue((BindableProperty<string>)TextOverrideProperty, value); }
+		}
+
+		/// <summary>
+		/// Gets or sets the accessibility label announced by the screen reader for the back button,
+		/// independent of the visible text (<see cref="TextOverride"/>). This is a bindable property.
+		/// </summary>
+		public string AccessibilityLabel
+		{
+			get { return GetValue((BindableProperty<string>)AccessibilityLabelProperty); }
+			set { SetValue((BindableProperty<string>)AccessibilityLabelProperty, value); }
 		}
 
 		bool IsEnabledCore
@@ -104,50 +118,15 @@ namespace Microsoft.Maui.Controls
 			set
 			{
 				_commandEnabled = value;
-				SetValue(IsEnabledProperty, _userDefinedIsEnabled && value);
+				SetValue((BindableProperty<bool>)IsEnabledProperty, _userDefinedIsEnabled && value);
 			}
 		}
 
-		static void OnCommandChanged(BindableObject bindable, object oldValue, object newValue)
+		void ICommandElement.CanExecuteChanged(object sender, EventArgs e)
 		{
-			var self = (BackButtonBehavior)bindable;
-			var oldCommand = (ICommand)oldValue;
-			var newCommand = (ICommand)newValue;
-			self.OnCommandChanged(oldCommand, newCommand);
+			IsEnabledCore = CommandElement.GetCanExecute(this);
 		}
 
-		static void OnCommandParameterChanged(BindableObject bindable, object oldValue, object newValue)
-		{
-			((BackButtonBehavior)bindable).OnCommandParameterChanged();
-		}
-
-		void CanExecuteChanged(object sender, EventArgs e)
-		{
-			IsEnabledCore = Command.CanExecute(CommandParameter);
-		}
-
-		void OnCommandChanged(ICommand oldCommand, ICommand newCommand)
-		{
-			if (oldCommand != null)
-			{
-				oldCommand.CanExecuteChanged -= CanExecuteChanged;
-			}
-
-			if (newCommand != null)
-			{
-				newCommand.CanExecuteChanged += CanExecuteChanged;
-				IsEnabledCore = Command.CanExecute(CommandParameter);
-			}
-			else
-			{
-				IsEnabledCore = true;
-			}
-		}
-
-		void OnCommandParameterChanged()
-		{
-			if (Command != null)
-				IsEnabledCore = Command.CanExecute(CommandParameter);
-		}
+		WeakCommandSubscription ICommandElement.CleanupTracker { get; set; }
 	}
 }

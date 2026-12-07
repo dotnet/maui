@@ -5,7 +5,6 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls
 {
-	[ProvideCompiled("Microsoft.Maui.Controls.XamlC.GridLengthTypeConverter")]
 	[Obsolete("Microsoft.Maui.Controls.GridLengthTypeConverter is obsolete. Use Microsoft.Maui.Converters.GridLengthConverter instead.")]
 	public class GridLengthTypeConverter : TypeConverter
 	{
@@ -25,11 +24,7 @@ namespace Microsoft.Maui.Controls
 			return ParseStringToGridLength(strValue);
 		}
 
-#if NET6_0_OR_GREATER
 		internal static GridLength ParseStringToGridLength(ReadOnlySpan<char> value)
-#else
-		internal static GridLength ParseStringToGridLength(string value)
-#endif
 		{
 			value = value.Trim();
 
@@ -41,18 +36,10 @@ namespace Microsoft.Maui.Controls
 				if (value.Length == 1 && value[0] == '*')
 					return GridLength.Star;
 
-#if NET6_0_OR_GREATER
 				var lastChar = value[^1];
-#else
-				var lastChar = value[value.Length - 1];
-#endif
 				if (lastChar == '*')
 				{
-#if NET6_0_OR_GREATER
 					var prefix = value[..^1];
-#else
-					var prefix = value.Substring(0, value.Length - 1);
-#endif
 
 					if (double.TryParse(prefix, NumberStyles.Number, CultureInfo.InvariantCulture, out var starLength))
 						return new GridLength(starLength, GridUnitType.Star);

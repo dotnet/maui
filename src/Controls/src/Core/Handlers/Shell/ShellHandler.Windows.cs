@@ -14,11 +14,13 @@ namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class ShellHandler : ViewHandler<Shell, ShellView>
 	{
+		// SAFETY: HWND is an opaque handle; this API returns a window property without exposing or dereferencing managed memory.
 		[DllImport("user32.dll", SetLastError = true)]
-		static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+		static unsafe extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
+		// SAFETY: HWND is an opaque handle; this API receives a scalar window style, not a pointer or managed buffer.
 		[DllImport("user32.dll", SetLastError = true)]
-		static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+		static unsafe extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
 		const int GWL_EXSTYLE = -20;
 		const int WS_EX_LAYOUTRTL = 0x00400000;
@@ -68,6 +70,8 @@ namespace Microsoft.Maui.Controls.Handlers
 			platformView.PaneOpening -= OnPaneOpening;
 			platformView.PaneClosing -= OnPaneClosing;
 			platformView.ItemInvoked -= OnMenuItemInvoked;
+
+			platformView.Disconnect();
 		}
 
 		void OnMenuItemInvoked(Microsoft.UI.Xaml.Controls.NavigationView sender, Microsoft.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs args)
@@ -140,14 +144,16 @@ namespace Microsoft.Maui.Controls.Handlers
 					view.FlyoutBackgroundColor?.AsPaint());
 		}
 
-		//TODO: Make it public in .NET 10.
-		internal static void MapFlyoutBackgroundImage(ShellHandler handler, Shell view)
+		public static void MapFlyoutBackgroundImage(ShellHandler handler, Shell view)
 		{
+			if (handler.PlatformView is null)
+				return;
+
+			if (view.FlyoutBackgroundImage is null)
+				handler.UpdateValue(nameof(Shell.FlyoutBackground));
+
 			var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-			if (handler?.PlatformView is not null && provider is not null)
-			{
-				handler.PlatformView.UpdateBackgroundImageSourceAsync(view.FlyoutBackgroundImage, provider, view.FlyoutBackgroundImageAspect).FireAndForget();
-			}
+			handler.PlatformView.UpdateBackgroundImageSourceAsync(view.FlyoutBackgroundImage, provider, view.FlyoutBackgroundImageAspect).FireAndForget(handler);
 		}
 
 		public static void MapFlyoutIcon(ShellHandler handler, Shell view)
@@ -183,12 +189,23 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
 			var isRtl = view.FlowDirection == FlowDirection.RightToLeft;
-			var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+			int exStyle;
+			// SAFETY: hwnd is the live window handle returned by WinRT interop; no managed memory is exposed.
+			unsafe
+			{
+				exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+			}
 
 			// Apply or remove WS_EX_LAYOUTRTL to mirror the window including title bar buttons
 			var newExStyle = isRtl ? (exStyle | WS_EX_LAYOUTRTL) : (exStyle & ~WS_EX_LAYOUTRTL);
 			if (exStyle != newExStyle)
-				SetWindowLong(hwnd, GWL_EXSTYLE, newExStyle);
+			{
+				// SAFETY: hwnd is the live window handle returned by WinRT interop; the style is a scalar value.
+				unsafe
+				{
+					SetWindowLong(hwnd, GWL_EXSTYLE, newExStyle);
+				}
+			}
 
 			if (windowRootView != null)
 				windowRootView.FlowDirection = isRtl ? Microsoft.UI.Xaml.FlowDirection.RightToLeft : Microsoft.UI.Xaml.FlowDirection.LeftToRight;

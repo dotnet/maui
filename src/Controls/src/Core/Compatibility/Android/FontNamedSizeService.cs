@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.Android
 							return _buttonDefaultSize;
 						if (typeof(Label).IsAssignableFrom(targetElementType))
 							return _labelDefaultSize;
-						if (typeof(Editor).IsAssignableFrom(targetElementType) || typeof(Entry).IsAssignableFrom(targetElementType) || typeof(SearchBar).IsAssignableFrom(targetElementType))
+						if (typeof(IEditor).IsAssignableFrom(targetElementType) || typeof(IEntry).IsAssignableFrom(targetElementType) || typeof(ISearchBar).IsAssignableFrom(targetElementType))
 							return _editTextDefaultSize;
 						return 14;
 					case NamedSize.Micro:
@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.Android
 						return _buttonDefaultSize;
 					if (typeof(Label).IsAssignableFrom(targetElementType))
 						return _labelDefaultSize;
-					if (typeof(Editor).IsAssignableFrom(targetElementType) || typeof(Entry).IsAssignableFrom(targetElementType))
+					if (typeof(IEditor).IsAssignableFrom(targetElementType) || typeof(IEntry).IsAssignableFrom(targetElementType))
 						return _editTextDefaultSize;
 					return _mediumSize;
 				case NamedSize.Micro:
@@ -139,8 +139,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.Android
 			}
 			catch (Exception ex)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<FontNamedSizeService>()?
-					.LogWarning(ex, "Error retrieving text appearance");
+				MauiLogger<FontNamedSizeService>.Log(LogLevel.Warning, ex, "Error retrieving text appearance");
 			}
 			return false;
 		}

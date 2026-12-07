@@ -88,7 +88,13 @@ namespace Microsoft.Maui.Controls
 			_pauseCollectionChanged = false;
 
 			// process the added items first and then remove
-			var pendingEvents = _notifyCollectionChangedEventArgs.OrderBy(x => x.NewItems != null ? 0 : 1).ToList();
+			var pendingEvents = new List<NotifyCollectionChangedEventArgs>(_notifyCollectionChangedEventArgs.Count);
+			foreach (var args in _notifyCollectionChangedEventArgs)
+				if (args.NewItems != null)
+					pendingEvents.Add(args);
+			foreach (var args in _notifyCollectionChangedEventArgs)
+				if (args.NewItems == null)
+					pendingEvents.Add(args);
 			_notifyCollectionChangedEventArgs.Clear();
 
 			foreach (var args in pendingEvents)
@@ -124,6 +130,25 @@ namespace Microsoft.Maui.Controls
 			CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, list));
 		}
 
+		protected void RestoreDeclarationOrder(BaseShellItem item)
+		{
+			if (!Inner.Contains(item))
+			{
+				return;
+			}
+
+			PauseCollectionChanged();
+
+			try
+			{
+				Inner.Remove(item);
+				Inner.Add(item);
+			}
+			finally
+			{
+				ResumeCollectionChanged();
+			}
+		}
 		public virtual void Add(BaseShellItem item) => Inner.Add(item);
 
 		public virtual bool Contains(BaseShellItem item) => Inner.Contains(item);
@@ -276,8 +301,8 @@ namespace Microsoft.Maui.Controls
 						// Check whether the displayed page is in the current ShellContent
 						if (displayedPage is not null && shellContent is IShellContentController contentController && contentController.Page == displayedPage)
 						{
-							var shellContentValue = (bool)shellContent.GetValue(Shell.TabBarIsVisibleProperty);
-							var pageValue = (bool)displayedPage.GetValue(Shell.TabBarIsVisibleProperty);
+							var shellContentValue = shellContent.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);
+							var pageValue = displayedPage.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);
 
 							if (shellContentValue != pageValue)
 							{

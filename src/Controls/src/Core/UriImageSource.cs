@@ -4,27 +4,36 @@ using System.IO;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>An <see cref="ImageSource"/> that loads an image from a URI, with caching support.</summary>
-	public sealed partial class UriImageSource : ImageSource, IStreamImageSource
+	/// <remarks>
+	/// Images are downloaded with a shared <see cref="System.Net.Http.HttpClient"/> and cached in memory and on disk for <see cref="CacheValidity"/>.
+	/// Expired images are revalidated with the server and are still shown when the server cannot be reached.
+	/// Configure downloading and caching with <c>MauiAppBuilder.ConfigureImageLoading</c>, and clear the cache with <see cref="IImageCache"/>.
+	/// </remarks>
+	public sealed partial class UriImageSource : ImageSource, IStreamImageSource, ILoaderUriImageSource
 	{
+		internal const int DefaultMaxResponseContentBufferSize = UriImageLoader.DefaultMaxDownloadSize;
+		internal const string MaxResponseContentBufferSizeAppContextKey = UriImageLoader.MaxDownloadSizeAppContextKey;
+
 		/// <summary>Bindable property for <see cref="Uri"/>.</summary>
-		public static readonly BindableProperty UriProperty = BindableProperty.Create(
-			nameof(Uri), typeof(Uri), typeof(UriImageSource), default(Uri),
+		public static readonly BindableProperty UriProperty = BindableProperty<Uri>.CreateCompatible(
+			nameof(Uri), typeof(UriImageSource), default(Uri),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UriImageSource)bindable).OnUriChanged(),
-			validateValue: (bindable, value) => value == null || ((Uri)value).IsAbsoluteUri);
+			validateValue: (bindable, value) => value == null || value.IsAbsoluteUri);
 
 		/// <summary>Bindable property for <see cref="CacheValidity"/>.</summary>
-		public static readonly BindableProperty CacheValidityProperty = BindableProperty.Create(
-			nameof(CacheValidity), typeof(TimeSpan), typeof(UriImageSource), TimeSpan.FromDays(1));
+		public static readonly BindableProperty CacheValidityProperty = BindableProperty<TimeSpan>.CreateCompatible(
+			nameof(CacheValidity), typeof(UriImageSource), TimeSpan.FromDays(1));
 
 		/// <summary>Bindable property for <see cref="CachingEnabled"/>.</summary>
-		public static readonly BindableProperty CachingEnabledProperty = BindableProperty.Create(
-			nameof(CachingEnabled), typeof(bool), typeof(UriImageSource), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty CachingEnabledProperty = BindableProperty<bool>.CreateCompatible(
+			nameof(CachingEnabled), typeof(UriImageSource), true);
 
 		/// <summary>Gets a value indicating whether this image source is empty.</summary>
 		public override bool IsEmpty => Uri == null;
@@ -32,23 +41,23 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets how long the cached image remains valid. This is a bindable property.</summary>
 		public TimeSpan CacheValidity
 		{
-			get => (TimeSpan)GetValue(CacheValidityProperty);
-			set => SetValue(CacheValidityProperty, value);
+			get => GetValue((BindableProperty<TimeSpan>)CacheValidityProperty);
+			set => SetValue((BindableProperty<TimeSpan>)CacheValidityProperty, value);
 		}
 
 		/// <summary>Gets or sets whether caching is enabled. This is a bindable property.</summary>
 		public bool CachingEnabled
 		{
-			get => (bool)GetValue(CachingEnabledProperty);
-			set => SetValue(CachingEnabledProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)CachingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)CachingEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets the URI of the image to load. This is a bindable property.</summary>
 		[System.ComponentModel.TypeConverter(typeof(UriTypeConverter))]
 		public Uri Uri
 		{
-			get => (Uri)GetValue(UriProperty);
-			set => SetValue(UriProperty, value);
+			get => GetValue((BindableProperty<Uri>)UriProperty);
+			set => SetValue((BindableProperty<Uri>)UriProperty, value);
 		}
 
 		async Task<Stream> IStreamImageSource.GetStreamAsync(CancellationToken userToken)
@@ -56,24 +65,28 @@ namespace Microsoft.Maui.Controls
 			if (IsEmpty)
 				return null;
 
-			await OnLoadingStarted();
-			userToken.Register(CancellationTokenSource.Cancel);
+			var load = await OnLoadingStarted();
+			using var registration = userToken.Register(load.Cancel);
 			Stream stream;
+			bool cancelled = false;
 
 			try
 			{
-				stream = await GetStreamAsync(Uri, CancellationTokenSource.Token, userToken);
-				await OnLoadingCompleted(false);
+				stream = await GetStreamAsync(Uri, load.Token, userToken);
 			}
 			catch (OperationCanceledException)
 			{
-				await OnLoadingCompleted(true);
+				cancelled = true;
 				throw;
 			}
 			catch (Exception ex)
 			{
-				Application.Current?.FindMauiContext()?.CreateLogger<UriImageSource>()?.LogWarning(ex, "Error getting stream for {Uri}", Uri);
+				MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {Uri}");
 				throw;
+			}
+			finally
+			{
+				await OnLoadingCompleted(load, cancelled);
 			}
 
 			return stream;
@@ -92,13 +105,28 @@ namespace Microsoft.Maui.Controls
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
+			// In an app, streams and platform image services must share the configured loader and cache.
+			if (IPlatformApplication.Current?.Services?.GetService<UriImageLoader>() is { } loader)
+			{
+				try
+				{
+					var data = await loader.LoadAsync(uri, CachingEnabled, CacheValidity, cancellationToken).ConfigureAwait(false);
+					return new MemoryStream(data, writable: false);
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {uri}");
+					return null;
+				}
+			}
+
 			if (CachingEnabled)
 			{
 				return await UriImageSourceCache.GetStreamAsync(
 					uri,
 					CacheValidity,
 					token => DownloadStreamAsync(uri, token, responseCancellationToken),
-					ex => Application.Current?.FindMauiContext()?.CreateLogger<UriImageSource>()?.LogWarning(ex, "Unable to cache image URI '{Uri}'.", uri),
+					ex => MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Unable to cache image URI '{uri}'."),
 					cancellationToken).ConfigureAwait(false);
 			}
 
@@ -124,15 +152,96 @@ namespace Microsoft.Maui.Controls
 			}
 			catch (Exception ex)
 			{
-
-				Application.Current?.FindMauiContext()?.CreateLogger<UriImageSource>()?.LogWarning(ex, "Error getting stream for {Uri}", Uri);
+				MauiLogger<UriImageSource>.Log(LogLevel.Warning, ex, $"Error getting stream for {uri}");
 				return null;
 			}
 		}
 
+		// The loads of this image source that are in progress, which Cancel cancels.
+		readonly object _loadsLock = new();
+		PendingLoads _pendingLoads;
+
+		sealed class PendingLoads
+		{
+			public readonly CancellationTokenSource Cancellation = new();
+			public int Count;
+		}
+
+		async Task<T> ILoaderUriImageSource.RunLoadAsync<T>(Func<CancellationToken, Task<T>> load, CancellationToken cancellationToken)
+		{
+			PendingLoads pending;
+			lock (_loadsLock)
+			{
+				pending = _pendingLoads ??= new PendingLoads();
+				pending.Count++;
+			}
+
+			T result = default;
+			System.Runtime.ExceptionServices.ExceptionDispatchInfo failure = null;
+			var cancelled = false;
+			try
+			{
+				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, pending.Cancellation.Token);
+				// Resumes on the caller's context, like awaiting the load directly.
+				result = await load(linked.Token);
+			}
+			catch (Exception ex)
+			{
+				failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+			}
+			finally
+			{
+				lock (_loadsLock)
+				{
+					// Decided together with leaving the pending loads, so that Cancel() returns true only for loads it stopped
+					// (including one that finished, but whose result was not used yet).
+					cancelled = pending.Cancellation.IsCancellationRequested;
+
+					if (--pending.Count == 0)
+					{
+						if (_pendingLoads == pending)
+							_pendingLoads = null;
+						pending.Cancellation.Dispose();
+					}
+				}
+			}
+
+			// A load that Cancel() stopped is cancelled, even if it finished or failed meanwhile.
+			if (cancelled)
+				throw new OperationCanceledException();
+			failure?.Throw();
+			cancellationToken.ThrowIfCancellationRequested();
+			return result;
+		}
+
+		/// <summary>Cancels the loads of this image source that are in progress, if any.</summary>
+		/// <returns>A task that returns <see langword="true"/> if a load was cancelled.</returns>
+		/// <remarks>Other image sources that load the same URI are not affected.</remarks>
+		public override Task<bool> Cancel()
+		{
+			PendingLoads pending;
+			lock (_loadsLock)
+			{
+				pending = _pendingLoads;
+				_pendingLoads = null;
+
+				// Cancelled while holding the lock, so that the last of these loads cannot dispose it meanwhile.
+				pending?.Cancellation.Cancel();
+			}
+
+			if (pending is null)
+				return base.Cancel();
+
+			base.Cancel();
+			return Task.FromResult(true);
+		}
+
+		internal static int GetMaxResponseContentBufferSize() =>
+			UriImageLoader.GetDefaultMaxDownloadSize();
+
 		void OnUriChanged()
 		{
-			CancellationTokenSource?.Cancel();
+			CancelLoading();
 
 			OnSourceChanged();
 		}

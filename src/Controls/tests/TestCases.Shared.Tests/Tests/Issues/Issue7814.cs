@@ -64,7 +64,7 @@ public class Issue7814 : _IssuesUITest
 	}
 
 	[Test]
-	[Category(UITestCategories.CollectionView)]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 3)]
 	public void TouchClaimingRowInsideVerticalCollectionViewNestedInHorizontalParentKeepsHorizontalGesture()
 	{
 		if (App is not AppiumAndroidApp)
@@ -98,7 +98,7 @@ public class Issue7814 : _IssuesUITest
 	}
 
 	[Test]
-	[Category(UITestCategories.CollectionView)]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 	public void TouchReleasingRowInsideVerticalCollectionViewNestedInHorizontalParentHandsHorizontalGestureToParent()
 	{
 		if (App is not AppiumAndroidApp)
@@ -208,7 +208,7 @@ public class Issue7814 : _IssuesUITest
 	int GetOffset(string automationId)
 	{
 		var text = App.FindElement(automationId).GetText();
-		var separatorIndex = text?.LastIndexOf(':') ?? -1;
+		var separatorIndex = text?.LastIndexOf(':', StringComparison.Ordinal) ?? -1;
 
 		Assert.That(separatorIndex, Is.GreaterThanOrEqualTo(0), $"Offset label {automationId} should contain a ':' separator.");
 

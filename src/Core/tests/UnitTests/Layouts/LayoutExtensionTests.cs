@@ -35,6 +35,35 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		}
 
 		[Theory]
+		[InlineData(LayoutAlignment.Start, LayoutAlignment.Fill, false, false)]
+		[InlineData(LayoutAlignment.Fill, LayoutAlignment.End, false, false)]
+		[InlineData(LayoutAlignment.Center, LayoutAlignment.Start, false, false)]
+		[InlineData(LayoutAlignment.End, LayoutAlignment.Center, false, false)]
+		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, true, true)]
+		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, true, false)]
+		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, false, true)]
+		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, false, false)]
+		public void ComputeFrameOnlyReadsRequiredDimensions(
+			LayoutAlignment horizontal, LayoutAlignment vertical, bool widthSet, bool heightSet)
+		{
+			var element = Substitute.For<IView>();
+			element.HorizontalLayoutAlignment.Returns(horizontal);
+			element.VerticalLayoutAlignment.Returns(vertical);
+			element.Width.Returns(widthSet ? 20 : Dimension.Unset);
+			element.Height.Returns(heightSet ? 30 : Dimension.Unset);
+			element.MaximumWidth.Returns(80);
+			element.MaximumHeight.Returns(70);
+			element.ClearReceivedCalls();
+
+			element.ComputeFrame(new Rect(0, 0, 100, 100));
+
+			_ = element.Received(horizontal == LayoutAlignment.Fill ? 1 : 0).Width;
+			_ = element.Received(vertical == LayoutAlignment.Fill ? 1 : 0).Height;
+			_ = element.Received(horizontal == LayoutAlignment.Fill && !widthSet ? 1 : 0).MaximumWidth;
+			_ = element.Received(vertical == LayoutAlignment.Fill && !heightSet ? 1 : 0).MaximumHeight;
+		}
+
+		[Theory]
 		[InlineData(LayoutAlignment.Fill)]
 		[InlineData(LayoutAlignment.Start)]
 		[InlineData(LayoutAlignment.Center)]
@@ -55,6 +84,94 @@ namespace Microsoft.Maui.UnitTests.Layouts
 
 			Assert.Equal(0, frame.Height);
 			Assert.Equal(0, frame.Width);
+		}
+
+		[Theory]
+		[InlineData(LayoutAlignment.Center)]
+		[InlineData(LayoutAlignment.End)]
+		public void VerticalAlignmentDoesNotReverseWhenMarginExceedsBounds(LayoutAlignment layoutAlignment)
+		{
+			var element = Substitute.For<IView>();
+			element.Margin.Returns(new Thickness(0, 40, 0, 0));
+			element.DesiredSize.Returns(new Size(20, 60));
+			element.VerticalLayoutAlignment.Returns(layoutAlignment);
+
+			var frame = element.ComputeFrame(new Rect(0, 0, 40, 40));
+
+			Assert.Equal(40, frame.Top);
+		}
+
+		[Theory]
+		[InlineData(LayoutAlignment.Center)]
+		[InlineData(LayoutAlignment.End)]
+		public void HorizontalAlignmentDoesNotReverseWhenMarginExceedsBounds(LayoutAlignment layoutAlignment)
+		{
+			var element = Substitute.For<IView>();
+			element.Margin.Returns(new Thickness(40, 0, 0, 0));
+			element.DesiredSize.Returns(new Size(60, 20));
+			element.HorizontalLayoutAlignment.Returns(layoutAlignment);
+
+			var frame = element.ComputeFrame(new Rect(0, 0, 40, 40));
+
+			Assert.Equal(40, frame.Left);
+		}
+
+		[Theory]
+		[InlineData(LayoutAlignment.Center, 15)]
+		[InlineData(LayoutAlignment.End, 10)]
+		[InlineData(LayoutAlignment.Fill, 15)]
+		public void HorizontalAlignmentPreservedWhenContentAndMarginsExceedBounds(LayoutAlignment alignment, double expectedX)
+		{
+			var element = Substitute.For<IView>();
+			element.Margin.Returns(new Thickness(20, 0, 20, 0));
+			element.DesiredSize.Returns(new Size(410, 100));
+			element.Width.Returns(370);
+			element.HorizontalLayoutAlignment.Returns(alignment);
+
+			var frame = element.ComputeFrame(new Rect(0, 0, 400, 100));
+
+			Assert.Equal(expectedX, frame.X);
+			Assert.Equal(370, frame.Width);
+		}
+
+		[Theory]
+		[InlineData(LayoutAlignment.Center, 15)]
+		[InlineData(LayoutAlignment.End, 10)]
+		[InlineData(LayoutAlignment.Fill, 15)]
+		public void VerticalAlignmentPreservedWhenContentAndMarginsExceedBounds(LayoutAlignment alignment, double expectedY)
+		{
+			var element = Substitute.For<IView>();
+			element.Margin.Returns(new Thickness(0, 20, 0, 20));
+			element.DesiredSize.Returns(new Size(100, 410));
+			element.Height.Returns(370);
+			element.VerticalLayoutAlignment.Returns(alignment);
+
+			var frame = element.ComputeFrame(new Rect(0, 0, 100, 400));
+
+			Assert.Equal(expectedY, frame.Y);
+			Assert.Equal(370, frame.Height);
+		}
+
+		[Theory]
+		[InlineData(LayoutAlignment.Center, false, 20)]
+		[InlineData(LayoutAlignment.End, false, 20)]
+		[InlineData(LayoutAlignment.Center, true, 10)]
+		[InlineData(LayoutAlignment.End, true, 0)]
+		public void MarginOverflowClampingPreservesFlexLayoutAlignment(LayoutAlignment alignment, bool flexLayout, double expectedPosition)
+		{
+			var element = Substitute.For<IView>();
+			element.Margin.Returns(new Thickness(20));
+			element.DesiredSize.Returns(new Size(60, 60));
+			element.HorizontalLayoutAlignment.Returns(alignment);
+			element.VerticalLayoutAlignment.Returns(alignment);
+			if (flexLayout)
+			{
+				element.Parent.Returns(Substitute.For<IFlexLayout>());
+			}
+
+			var frame = element.ComputeFrame(new Rect(0, 0, 40, 40));
+
+			Assert.Equal(new Rect(expectedPosition, expectedPosition, 20, 20), frame);
 		}
 
 		[Fact]

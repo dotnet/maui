@@ -8,9 +8,7 @@ using Microsoft.Maui.Controls.Xaml.Internals;
 namespace Microsoft.Maui.Controls.Xaml
 {
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
-#endif
 	class FillResourceDictionariesVisitor : IXamlNodeVisitor
 	{
 		public FillResourceDictionariesVisitor(HydrationContext context) => Context = context;
@@ -22,8 +20,10 @@ namespace Microsoft.Maui.Controls.Xaml
 		public bool StopOnDataTemplate => true;
 		public bool StopOnResourceDictionary => false;
 		public bool VisitNodeOnDataTemplate => false;
+		public bool StopOnStyle => false;
 
 		public bool IsResourceDictionary(ElementNode node) => typeof(ResourceDictionary).IsAssignableFrom(Context.Types[node]);
+		public bool IsStyle(ElementNode node) => false;
 
 		public void Visit(ValueNode node, INode parentNode)
 		{
@@ -39,7 +39,8 @@ namespace Microsoft.Maui.Controls.Xaml
 
 		public void Visit(ElementNode node, INode parentNode)
 		{
-			if (!Values.TryGetValue(node, out var value) && Context.ExceptionHandler != null)
+			if (!Values.TryGetValue(node, out var value) && Context.ExceptionHandler != null
+				&& !(Context.Types.TryGetValue(node, out var nodeType) && CreateValuesVisitor.IsDeferredMergedDictionary(node, parentNode, nodeType, out _)))
 				return;
 
 			//Set RD to VE

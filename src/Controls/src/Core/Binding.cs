@@ -3,6 +3,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
@@ -16,6 +17,7 @@ namespace Microsoft.Maui.Controls
 		public const string SelfPath = ".";
 		IValueConverter _converter;
 		object _converterParameter;
+		CultureInfo _converterCulture;
 
 		BindingExpression _expression;
 		string _path;
@@ -78,6 +80,21 @@ namespace Microsoft.Maui.Controls
 				ThrowIfApplied();
 
 				_converterParameter = value;
+			}
+		}
+
+		/// <summary>
+		/// Gets or sets the culture information used by the converter.
+		/// </summary>
+		[TypeConverter(typeof(CultureInfoConverter))]
+		public CultureInfo ConverterCulture
+		{
+			get { return _converterCulture ?? CultureInfo.CurrentUICulture; }
+			set
+			{
+				ThrowIfApplied();
+
+				_converterCulture = value;
 			}
 		}
 
@@ -156,10 +173,24 @@ namespace Microsoft.Maui.Controls
 			if (Source is RelativeBindingSource relativeBindingSource)
 			{
 				var relativeSourceTarget = RelativeSourceTargetOverride ?? bindObj as Element;
+				if (relativeSourceTarget is null && bindObj is Behavior behavior)
+				{
+					// A behavior is not in the element tree: Self is the behavior, and the other modes resolve from
+					// the element it is attached to, or to null until it is attached to exactly one element.
+					relativeSourceTarget = behavior.AssociatedElement;
+					if (relativeBindingSource.Mode == RelativeBindingSourceMode.Self || relativeSourceTarget is null)
+					{
+						if (_expression == null)
+							_expression = new BindingExpression(this, SelfPath);
+						_expression.Apply(relativeBindingSource.Mode == RelativeBindingSourceMode.Self ? behavior : null, bindObj, targetProperty, specificity);
+						return;
+					}
+				}
+
 				if (relativeSourceTarget is not Element)
 				{
 					var message = bindObj is not null
-						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is not a superclass of Element."
+						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is neither an Element nor a Behavior. Use Source={{x:Reference}} or set its BindingContext explicitly."
 						: "Cannot apply relative binding when the target object is null.";
 
 					throw new InvalidOperationException(message);
@@ -175,17 +206,42 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity, bool ancestryAlreadyUpdated = false)
+		{
+			Task pending;
+			try
+			{
+				if (ancestryAlreadyUpdated)
+				{
+					_expression.Apply(null, targetObject, targetProperty, specificity);
+					return;
+				}
+
+				pending = relativeSource.Apply(_expression, relativeSourceTarget, targetObject, targetProperty, specificity);
+			}
+			catch (Exception ex)
+			{
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				return;
+			}
+
+			if (pending is not null)
+				AwaitRelativeSourceBinding(pending, relativeSource, targetObject, targetProperty);
+		}
+
 #pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
-		async void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
+		async void AwaitRelativeSourceBinding(Task pending, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
 #pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
 		{
 			try
 			{
-				await relativeSource.Apply(_expression, relativeSourceTarget, targetObject, targetProperty, specificity);
+				await pending;
 			}
 			catch (Exception ex)
 			{
-				BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
 			}
 		}
 
@@ -195,6 +251,7 @@ namespace Microsoft.Maui.Controls
 			{
 				Converter = Converter,
 				ConverterParameter = ConverterParameter,
+				ConverterCulture = _converterCulture,
 				StringFormat = StringFormat,
 				Source = Source,
 				UpdateSourceEventName = UpdateSourceEventName,
@@ -211,7 +268,7 @@ namespace Microsoft.Maui.Controls
 		internal override object GetSourceValue(object value, Type targetPropertyType)
 		{
 			if (Converter != null)
-				value = Converter.Convert(value, targetPropertyType, ConverterParameter, CultureInfo.CurrentUICulture);
+				value = Converter.Convert(value, targetPropertyType, ConverterParameter, ConverterCulture);
 
 			return base.GetSourceValue(value, targetPropertyType);
 		}
@@ -219,7 +276,7 @@ namespace Microsoft.Maui.Controls
 		internal override object GetTargetValue(object value, Type sourcePropertyType)
 		{
 			if (Converter != null)
-				value = Converter.ConvertBack(value, sourcePropertyType, ConverterParameter, CultureInfo.CurrentUICulture);
+				value = Converter.ConvertBack(value, sourcePropertyType, ConverterParameter, ConverterCulture);
 
 			return base.GetTargetValue(value, sourcePropertyType);
 		}

@@ -510,6 +510,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task CancelCancelsTheLoadsOfTheImageSource()
+		{
+			var source = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+			var other = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+			var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task<int> Load(CancellationToken token) => release.Task.WaitAsync(token);
+
+			var load = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			var otherLoad = ((ILoaderUriImageSource)other).RunLoadAsync(Load, CancellationToken.None);
+
+			Assert.True(await source.Cancel());
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+
+			// Other image sources, and later loads of this one, are not affected.
+			var laterLoad = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			release.SetResult(1);
+			Assert.Equal(1, await otherLoad);
+			Assert.Equal(1, await laterLoad);
+			Assert.False(await source.Cancel());
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CancelReturnsTrueOnlyForLoadsWhoseResultIsNotUsed(bool fails)
+		{
+			for (var i = 0; i < 500; i++)
+			{
+				var source = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+				var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var load = ((ILoaderUriImageSource)source).RunLoadAsync(token => release.Task.WaitAsync(token), CancellationToken.None);
+
+				// The load finishes (or fails) while it is cancelled.
+				if (fails)
+					release.SetException(new InvalidOperationException());
+				else
+					release.SetResult(1);
+				var cancelled = await source.Cancel();
+
+				if (cancelled)
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => load);
+				else if (fails)
+					await Assert.ThrowsAsync<InvalidOperationException>(() => load);
+				else
+					Assert.Equal(1, await load);
+			}
+		}
+
+		[Fact]
+		public async Task LoadsOfTheSameImageSourceDoNotCancelEachOther()
+		{
+			var source = new UriImageSource { Uri = new Uri("https://example.com/image.png") };
+			var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task<int> Load(CancellationToken token) => release.Task.WaitAsync(token);
+
+			var first = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			var second = ((ILoaderUriImageSource)source).RunLoadAsync(Load, CancellationToken.None);
+			release.SetResult(1);
+
+			Assert.Equal(1, await first);
+			Assert.Equal(1, await second);
+		}
+
+		[Fact]
 		public void NullUriDoesNotCrash()
 		{
 			var loader = new UriImageSource();
@@ -517,21 +581,83 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void MaxResponseContentBufferSizeDefaultsTo50MiB()
+		{
+			var originalValue = AppContext.GetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey);
+
+			try
+			{
+				AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, null);
+
+				Assert.Equal(50 * 1024 * 1024, UriImageSource.GetMaxResponseContentBufferSize());
+			}
+			finally
+			{
+				AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, originalValue);
+			}
+		}
+
+		[Fact]
+		public void MaxResponseContentBufferSizeCanBeConfigured()
+		{
+			var originalValue = AppContext.GetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey);
+
+			try
+			{
+				foreach (var configuredValue in new object[] { 1024, 2048L, "4096" })
+				{
+					AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, configuredValue);
+
+					Assert.Equal(Convert.ToInt32(configuredValue), UriImageSource.GetMaxResponseContentBufferSize());
+				}
+			}
+			finally
+			{
+				AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, originalValue);
+			}
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(-1)]
+		[InlineData(2147483648L)]
+		[InlineData("invalid")]
+		public void MaxResponseContentBufferSizeRejectsInvalidValues(object configuredValue)
+		{
+			var originalValue = AppContext.GetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey);
+
+			try
+			{
+				AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, configuredValue);
+
+				Assert.Throws<InvalidOperationException>(() => UriImageSource.GetMaxResponseContentBufferSize());
+			}
+			finally
+			{
+				AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, originalValue);
+			}
+		}
+
+		[Fact]
 		public void SameUriHasSameCachePath()
 		{
-			var uri = new Uri("https://example.com/image.png?version=1");
+			var url = $"https://example.com/image.png?version={new string('a', 300)}";
 
 			Assert.Equal(
-				UriImageSourceCache.GetCachePath(uri, "cache"),
-				UriImageSourceCache.GetCachePath(uri, "cache"));
+				UriImageSourceCache.GetCachePath(new Uri(url), "cache"),
+				UriImageSourceCache.GetCachePath(new Uri(url), "cache"));
+			Assert.Equal(UriImageDiskCache.GetFileName(new Uri(url)), UriImageDiskCache.GetFileName(new Uri(url)));
 		}
 
 		[Fact]
 		public void DifferentUrisHaveDifferentCachePaths()
 		{
+			var url = $"https://example.com/image.png?version={new string('a', 300)}";
+
 			Assert.NotEqual(
-				UriImageSourceCache.GetCachePath(new Uri("https://example.com/image.png?version=1"), "cache"),
-				UriImageSourceCache.GetCachePath(new Uri("https://example.com/image.png?version=2"), "cache"));
+				UriImageSourceCache.GetCachePath(new Uri(url + "1"), "cache"),
+				UriImageSourceCache.GetCachePath(new Uri(url + "2"), "cache"));
+			Assert.NotEqual(UriImageDiskCache.GetFileName(new Uri(url + "1")), UriImageDiskCache.GetFileName(new Uri(url + "2")));
 		}
 
 		static async Task<byte[]> ReadAllBytesAsync(Stream stream)

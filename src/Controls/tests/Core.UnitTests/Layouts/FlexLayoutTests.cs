@@ -399,5 +399,439 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(125, frame1.Width);
 			Assert.Equal(175, frame2.Width);
 		}
+
+		// Records the constraints passed to MeasureOverride so tests can compare them
+		// with the size the view is ultimately arranged at.
+		class ConstraintRecordingView : View
+		{
+			public double MeasuredWidthConstraint { get; private set; } = double.NaN;
+			public double MeasuredHeightConstraint { get; private set; } = double.NaN;
+
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+			{
+				MeasuredWidthConstraint = widthConstraint;
+				MeasuredHeightConstraint = heightConstraint;
+				return new Size(Math.Min(100, widthConstraint), Math.Min(50, heightConstraint));
+			}
+		}
+
+		// Regression test for https://github.com/dotnet/maui/issues/27520
+		// A stretched item with a margin must be measured at the width it will be arranged at
+		// (the container width minus its margins), not at the full container width. Otherwise
+		// wrapping content (e.g. Label text) wraps against a width the item never receives,
+		// and the overflow is cut off at arrange time.
+		[Fact]
+		public void StretchedItemWithMarginIsMeasuredAtArrangedWidth_Issue27520()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			var view = new ConstraintRecordingView { Margin = new Thickness(10) };
+
+			root.Add(controlsFlexLayout);
+			flexLayout.Add(view as IView);
+
+			_ = flexLayout.CrossPlatformMeasure(400, 600);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 400, 600));
+
+			// The bounds the child is arranged at (its flex frame) must be the same width
+			// the child was measured with; otherwise wrapping content gets cut off.
+			// Before the fix the child was measured at the full container width (400),
+			// ignoring its own margins, but arranged 20 narrower.
+			var flexFrame = flexLayout.GetFlexFrame(view as IView);
+			Assert.Equal(380, view.MeasuredWidthConstraint);
+			Assert.Equal(flexFrame.Width, view.MeasuredWidthConstraint);
+		}
+
+		// Regression test for https://github.com/dotnet/maui/issues/27520 (Row direction:
+		// the cross axis is vertical, so the height constraint is the one at risk).
+		[Fact]
+		public void StretchedItemWithMarginIsMeasuredAtArrangedHeight_Issue27520()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			var view = new ConstraintRecordingView { Margin = new Thickness(10) };
+
+			root.Add(controlsFlexLayout);
+			flexLayout.Add(view as IView);
+
+			_ = flexLayout.CrossPlatformMeasure(600, 400);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 600, 400));
+
+			// The bounds the child is arranged at (its flex frame) must be the same height
+			// the child was measured with; otherwise wrapping content gets cut off.
+			// Before the fix the child was measured at the full container height (400),
+			// ignoring its own margins, but arranged 20 shorter.
+			var flexFrame = flexLayout.GetFlexFrame(view as IView);
+			Assert.Equal(380, view.MeasuredHeightConstraint);
+			Assert.Equal(flexFrame.Height, view.MeasuredHeightConstraint);
+		}
+
+		// Companion to the #27520 fix: the main-axis value passed to the measure callback
+		// is the pre-flex basis (explicit size or 0), and grow/shrink can still change it
+		// before the item is arranged. It must NOT be used to clamp the measure constraint;
+		// a growing item would otherwise be measured at its basis (100) even though it is
+		// arranged at the grown size (300).
+		[Fact]
+		public void GrowingItemMainAxisMeasureConstraintIsNotClampedToBasis_Issue27520()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			var view = new ConstraintRecordingView { WidthRequest = 100 };
+
+			FlexLayout.SetGrow(view, 1);
+
+			root.Add(controlsFlexLayout);
+			flexLayout.Add(view as IView);
+
+			_ = flexLayout.CrossPlatformMeasure(300, 200);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 300, 200));
+
+			// The item grows to fill the 300px main axis...
+			var flexFrame = flexLayout.GetFlexFrame(view as IView);
+			Assert.Equal(300, flexFrame.Width);
+
+			// ...so its measure constraint must not have been clamped to the 100px basis.
+			Assert.Equal(300, view.MeasuredWidthConstraint);
+		}
+
+		// Simulates content that greedily fills whatever width it is given (like wrapping text).
+		class GreedyWidthConstraintRecordingView : View
+		{
+			public double MeasuredWidthConstraint { get; private set; } = double.NaN;
+
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+			{
+				MeasuredWidthConstraint = widthConstraint;
+				return new Size(double.IsPositiveInfinity(widthConstraint) ? 1000 : widthConstraint, Math.Min(50, heightConstraint));
+			}
+		}
+
+		// Regression test for https://github.com/dotnet/maui/issues/27520 (Row main axis:
+		// an item with horizontal margins must not be measured at the full container width
+		// and then shrunk below it at arrange time; its margins bound the space it can get).
+		[Fact]
+		public void ShrunkRowItemWithMarginIsMeasuredAtArrangedWidth_Issue27520()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			var view = new GreedyWidthConstraintRecordingView { Margin = new Thickness(10, 0, 10, 0) };
+
+			root.Add(controlsFlexLayout);
+			flexLayout.Add(view as IView);
+
+			_ = flexLayout.CrossPlatformMeasure(400, 200);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 400, 200));
+
+			var flexFrame = flexLayout.GetFlexFrame(view as IView);
+
+			Assert.Equal(380, flexFrame.Width);
+			Assert.Equal(flexFrame.Width, view.MeasuredWidthConstraint);
+		}
+
+		// Regression test for https://github.com/dotnet/maui/issues/27520, exercising the
+		// real production measure path: a plain View with a (mocked) handler goes through
+		// VisualElement.MeasureOverride -> LayoutExtensions.ComputeDesiredSize, which
+		// subtracts the margin from the constraint before the handler measures — and
+		// ComputeFrame subtracts the margin from the arrange bounds symmetrically. The
+		// width the platform (handler) measures at must equal the width of the frame the
+		// view ends up arranged into, or wrapping platform content gets cut off.
+		[Theory]
+		[InlineData(FlexDirection.Column)] // width is the cross axis (stretch path)
+		[InlineData(FlexDirection.Row)] // width is the main axis (margin/shrink path)
+		public void HandlerBackedItemWithMarginIsMeasuredAtArrangedWidth_Issue27520(FlexDirection direction)
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = direction };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+
+			double handlerMeasuredWidth = double.NaN;
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					// Greedy, like wrapping text: consume whatever width is offered
+					handlerMeasuredWidth = args.ArgAt<double>(0);
+					return new Size(handlerMeasuredWidth, 50);
+				});
+
+			var view = new View { Margin = new Thickness(10), Handler = handler };
+
+			root.Add(controlsFlexLayout);
+			flexLayout.Add(view as IView);
+
+			_ = flexLayout.CrossPlatformMeasure(400, 600);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 400, 600));
+
+			// The width the platform control is measured at must equal the width of the
+			// content frame it is arranged into. Both subtractions happen on both paths:
+			// measure = 400 - flex item margin (20) - ComputeDesiredSize margin (20) = 360;
+			// arrange = engine frame (380) - ComputeFrame margin (20) = 360.
+			Assert.Equal(view.Frame.Width, handlerMeasuredWidth);
+			Assert.Equal(360, handlerMeasuredWidth);
+		}
+
+		static IFlexLayout SetUpOrderTest(out FixedSizeLabel[] labels, int count = 4)
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			root.Add(controlsFlexLayout);
+
+			labels = new FixedSizeLabel[count];
+			for (int i = 0; i < count; i++)
+			{
+				labels[i] = new FixedSizeLabel(10, 10);
+				(controlsFlexLayout as IFlexLayout).Add(labels[i] as IView);
+			}
+
+			return controlsFlexLayout;
+		}
+
+		static void AssertColumnOrder(IFlexLayout flexLayout, params IView[] expectedOrder)
+		{
+			_ = flexLayout.CrossPlatformMeasure(100, 1000);
+			for (int i = 0; i < expectedOrder.Length; i++)
+			{
+				Assert.Equal(i * 10, flexLayout.GetFlexFrame(expectedOrder[i]).Y);
+			}
+		}
+
+		[Fact]
+		public void OrderChangesAfterLayoutAreAppliedAndRevertWhenReset()
+		{
+			var flexLayout = SetUpOrderTest(out var l);
+			AssertColumnOrder(flexLayout, l[0], l[1], l[2], l[3]);
+
+			FlexLayout.SetOrder(l[0], 1);
+			AssertColumnOrder(flexLayout, l[1], l[2], l[3], l[0]);
+
+			FlexLayout.SetOrder(l[3], -1);
+			AssertColumnOrder(flexLayout, l[3], l[1], l[2], l[0]);
+
+			FlexLayout.SetOrder(l[0], 0);
+			FlexLayout.SetOrder(l[3], 0);
+			AssertColumnOrder(flexLayout, l[0], l[1], l[2], l[3]);
+		}
+
+		[Fact]
+		public void EqualOrderValuesKeepInsertionOrder()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 6);
+			FlexLayout.SetOrder(l[0], 2);
+			FlexLayout.SetOrder(l[1], 1);
+			FlexLayout.SetOrder(l[2], 2);
+			FlexLayout.SetOrder(l[3], 1);
+			FlexLayout.SetOrder(l[4], int.MinValue);
+			FlexLayout.SetOrder(l[5], int.MaxValue);
+
+			AssertColumnOrder(flexLayout, l[4], l[1], l[3], l[0], l[2], l[5]);
+		}
+
+		[Fact]
+		public void FlexPropertyChangesAfterLayoutAreApplied()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 2);
+			((FlexLayout)flexLayout).Direction = FlexDirection.Row;
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(10, flexLayout.GetFlexFrame(l[0]).Width);
+
+			FlexLayout.SetGrow(l[0], 1);
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(90, flexLayout.GetFlexFrame(l[0]).Width);
+
+			FlexLayout.SetBasis(l[1], new FlexBasis(30));
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(70, flexLayout.GetFlexFrame(l[0]).Width);
+			Assert.Equal(30, flexLayout.GetFlexFrame(l[1]).Width);
+
+			FlexLayout.SetAlignSelf(l[1], FlexAlignSelf.Start);
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(10, flexLayout.GetFlexFrame(l[1]).Height);
+			Assert.Equal(100, flexLayout.GetFlexFrame(l[0]).Height);
+		}
+
+		[Fact]
+		public void OrderClearedFromPropertyChangedHandlerIsApplied()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 2);
+			AssertColumnOrder(flexLayout, l[0], l[1]);
+
+			l[0].PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == FlexLayout.OrderProperty.PropertyName && l[0].IsSet(FlexLayout.OrderProperty))
+					l[0].ClearValue(FlexLayout.OrderProperty);
+			};
+
+			FlexLayout.SetOrder(l[0], 1);
+
+			Assert.False(l[0].IsSet(FlexLayout.OrderProperty));
+			AssertColumnOrder(flexLayout, l[0], l[1]);
+		}
+
+		[Fact]
+		public void FlexPropertiesClearedFromPropertyChangedHandlerAreApplied()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 2);
+			((FlexLayout)flexLayout).Direction = FlexDirection.Row;
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+
+			l[0].PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == FlexLayout.GrowProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.GrowProperty);
+				else if (e.PropertyName == FlexLayout.ShrinkProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.ShrinkProperty);
+				else if (e.PropertyName == FlexLayout.BasisProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.BasisProperty);
+				else if (e.PropertyName == FlexLayout.AlignSelfProperty.PropertyName)
+					l[0].ClearValue(FlexLayout.AlignSelfProperty);
+			};
+
+			FlexLayout.SetGrow(l[0], 1);
+			FlexLayout.SetShrink(l[0], 0);
+			FlexLayout.SetBasis(l[0], new FlexBasis(30));
+			FlexLayout.SetAlignSelf(l[0], FlexAlignSelf.Start);
+			FlexLayout.SetBasis(l[1], new FlexBasis(95));
+
+			var expectedLayout = SetUpOrderTest(out var expected, 2);
+			((FlexLayout)expectedLayout).Direction = FlexDirection.Row;
+			FlexLayout.SetBasis(expected[1], new FlexBasis(95));
+
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			_ = expectedLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(expectedLayout.GetFlexFrame(expected[0]), flexLayout.GetFlexFrame(l[0]));
+			Assert.Equal(expectedLayout.GetFlexFrame(expected[1]), flexLayout.GetFlexFrame(l[1]));
+		}
+
+		[Fact]
+		public void FlexPropertyChangesInNestedFlexLayoutAreApplied()
+		{
+			var root = new Grid();
+			var outer = new FlexLayout { Direction = FlexDirection.Column };
+			root.Add(outer);
+			var inner = new FlexLayout { Direction = FlexDirection.Row };
+			(outer as IFlexLayout).Add(inner);
+			var item0 = new FixedSizeLabel(10, 10);
+			var item1 = new FixedSizeLabel(10, 10);
+			(inner as IFlexLayout).Add(item0);
+			(inner as IFlexLayout).Add(item1);
+
+			_ = (outer as IFlexLayout).CrossPlatformMeasure(100, 100);
+			Assert.Equal(10, inner.GetFlexFrame(item0).Width);
+
+			FlexLayout.SetGrow(item0, 1);
+			FlexLayout.SetOrder(item0, 1);
+			_ = (outer as IFlexLayout).CrossPlatformMeasure(100, 100);
+
+			Assert.Equal(90, inner.GetFlexFrame(item0).Width);
+			Assert.Equal(10, inner.GetFlexFrame(item0).X);
+		}
+
+		[Fact]
+		public void MeasureFromPropertyChangedHandlerSeesNewOrder()
+		{
+			var flexLayout = SetUpOrderTest(out var l, 2);
+			AssertColumnOrder(flexLayout, l[0], l[1]);
+
+			double? yDuringNotification = null;
+			l[0].PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == FlexLayout.OrderProperty.PropertyName)
+				{
+					_ = flexLayout.CrossPlatformMeasure(100, 1000);
+					yDuringNotification = flexLayout.GetFlexFrame(l[0]).Y;
+				}
+			};
+
+			FlexLayout.SetOrder(l[0], 1);
+
+			Assert.Equal(10, yDuringNotification);
+		}
+
+		[Fact]
+		public void CoreViewFlexPropertyChangesAfterLayoutAreApplied()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			var view0 = Substitute.For<IView>();
+			view0.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(10, 10));
+			var view1 = Substitute.For<IView>();
+			view1.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(10, 10));
+			flexLayout.Add(view0);
+			flexLayout.Add(view1);
+
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(0, flexLayout.GetFlexFrame(view0).X);
+
+			controlsFlexLayout.SetOrder(view0, 1);
+			controlsFlexLayout.SetGrow(view1, 1);
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(0, flexLayout.GetFlexFrame(view1).X);
+			Assert.Equal(90, flexLayout.GetFlexFrame(view1).Width);
+			Assert.Equal(90, flexLayout.GetFlexFrame(view0).X);
+
+			controlsFlexLayout.SetOrder(view0, 0);
+			_ = flexLayout.CrossPlatformMeasure(100, 100);
+			Assert.Equal(0, flexLayout.GetFlexFrame(view0).X);
+		}
+
+		class ReentrantMeasureLabel : Label
+		{
+			public Action OnFirstMeasure { get; set; }
+
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+			{
+				var onFirstMeasure = OnFirstMeasure;
+				OnFirstMeasure = null;
+				onFirstMeasure?.Invoke();
+				return new Size(10, 10);
+			}
+		}
+
+		// A child's measure may change sibling Order values and re-measure the same layout.
+		// The outer pass must keep the child order it started with rather than picking up
+		// the order computed by the nested pass.
+		[Fact]
+		public void ReentrantLayoutWithOrderChangesDoesNotCorruptOuterPassOrder()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			var flexLayout = controlsFlexLayout as IFlexLayout;
+			root.Add(controlsFlexLayout);
+
+			var l0 = new FixedSizeLabel(10, 10);
+			var l1 = new ReentrantMeasureLabel();
+			var l2 = new FixedSizeLabel(10, 10);
+			var l3 = new FixedSizeLabel(10, 10);
+			flexLayout.Add(l0 as IView);
+			flexLayout.Add(l1 as IView);
+			flexLayout.Add(l2 as IView);
+			flexLayout.Add(l3 as IView);
+			FlexLayout.SetOrder(l0, 1);
+
+			// Lay out once so any per-item ordering state from a previous pass already exists.
+			_ = flexLayout.CrossPlatformMeasure(100, 1000);
+
+			l1.OnFirstMeasure = () =>
+			{
+				FlexLayout.SetOrder(l0, 0);
+				FlexLayout.SetOrder(l3, -1);
+				_ = flexLayout.CrossPlatformMeasure(100, 1000);
+			};
+
+			_ = flexLayout.CrossPlatformMeasure(100, 1000);
+
+			Assert.Null(l1.OnFirstMeasure);
+			Assert.Equal(0, flexLayout.GetFlexFrame(l1).Y);
+			Assert.Equal(10, flexLayout.GetFlexFrame(l2).Y);
+			Assert.Equal(20, flexLayout.GetFlexFrame(l3).Y);
+			Assert.Equal(30, flexLayout.GetFlexFrame(l0).Y);
+		}
 	}
 }

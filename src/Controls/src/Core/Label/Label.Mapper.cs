@@ -1,6 +1,5 @@
 #nullable disable
 using System;
-using System.Collections.Generic;
 using Microsoft.Maui.Controls.Compatibility;
 using Microsoft.Maui.Handlers;
 
@@ -9,41 +8,66 @@ namespace Microsoft.Maui.Controls
 	/// <summary>A <see cref="Microsoft.Maui.Controls.View"/> that displays text.</summary>
 	public partial class Label
 	{
-		static Label() => RemapForControls();
+#if ANDROID || IOS || MACCATALYST
+		static Label() => AppendControlsMappings();
 
-		private new static void RemapForControls()
+		// These are public appends, recorded as application customizations. They are registered when the
+		// Label type is initialized, as they were before Controls remapped lazily, so an app customization
+		// added after the first Label is created keeps running after them.
+		static void AppendControlsMappings()
 		{
-			VisualElement.RemapIfNeeded();
+#if ANDROID
+			// Turning selection off resets focusability, which the gesture manager relies on for key activation.
+			LabelHandler.Mapper.AppendToMapping<Label, ILabelHandler>(nameof(IsTextSelectable), MapIsTextSelectableFocusable);
+#else
+			// On iOS/MacCatalyst the effective flow direction is baked into the attributed
+			// string's paragraph style (BaseWritingDirection / Start-End alignment). The core
+			// FlowDirection mapper only updates the native semantic direction and
+			// HorizontalTextAlignment, so a later FlowDirection change would leave a formatted
+			// label carrying its stale paragraph style. Rebuild FormattedText for spanned labels.
+			LabelHandler.Mapper.AppendToMapping<Label, ILabelHandler>(nameof(IView.FlowDirection), MapFlowDirection);
+#endif
+		}
+#endif
 
+		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
+		internal override void RemapForControls()
+		{
+			base.RemapForControls();
+			s_remappedForControls.InvokeOnce();
+		}
+
+		static void RemapForControlsOnce()
+		{
 			// Adjust the mappings to preserve Controls.Label legacy behaviors
 			// ILabel does not include the TextType property, so we map it here to handle HTML text
 			// And we map some of the other property handlers to Controls-specific versions that avoid stepping on HTML text settings
 
 			// these just refresh Text / FormattedText
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(TextType), MapTextType);
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(TextTransform), MapTextTransform);
+			LabelHandler.Mapper.ReplaceMappingForControls<Label, ILabelHandler>(nameof(TextType), MapTextType);
+			LabelHandler.Mapper.ReplaceMappingForControls<Label, ILabelHandler>(nameof(TextTransform), MapTextTransform);
 
 			// these are really a single property
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(Text), MapText);
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(FormattedText), MapFormattedText);
+			LabelHandler.Mapper.ReplaceMappingForControls<Label, ILabelHandler>(nameof(Text), MapText);
+			LabelHandler.Mapper.ReplaceMappingForControls<Label, ILabelHandler>(nameof(FormattedText), MapFormattedText);
 
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(LineBreakMode), MapLineBreakMode);
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(MaxLines), MapMaxLines);
+			LabelHandler.Mapper.ReplaceMappingForControls<Label, ILabelHandler>(nameof(LineBreakMode), MapLineBreakMode);
+			LabelHandler.Mapper.ReplaceMappingForControls<Label, ILabelHandler>(nameof(MaxLines), MapMaxLines);
 
 #if ANDROID || IOS
 			// these are for platforms that do no support view properties reaching spans
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(ILabel.Font), MapFont);
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(TextColor), MapTextColor);
+			LabelHandler.Mapper.ModifyMappingForControls<Label, ILabelHandler>(nameof(ILabel.Font), MapFont);
+			LabelHandler.Mapper.ModifyMappingForControls<Label, ILabelHandler>(nameof(TextColor), MapTextColor);
 
 			// these are for properties that should only apply to plain text (not spans nor html)
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(TextDecorations), MapTextDecorations);
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(CharacterSpacing), MapCharacterSpacing);
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(LineHeight), MapLineHeight);
+			LabelHandler.Mapper.ModifyMappingForControls<Label, ILabelHandler>(nameof(TextDecorations), MapTextDecorations);
+			LabelHandler.Mapper.ModifyMappingForControls<Label, ILabelHandler>(nameof(CharacterSpacing), MapCharacterSpacing);
+			LabelHandler.Mapper.ModifyMappingForControls<Label, ILabelHandler>(nameof(LineHeight), MapLineHeight);
 #endif
 
 			// platform-specifics
 #if WINDOWS
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(PlatformConfiguration.WindowsSpecific.InputView.DetectReadingOrderFromContentProperty.PropertyName, MapDetectReadingOrderFromContent);
+			LabelHandler.Mapper.ReplaceMappingForControls<Label, ILabelHandler>(PlatformConfiguration.WindowsSpecific.InputView.DetectReadingOrderFromContentProperty.PropertyName, MapDetectReadingOrderFromContent);
 #endif
 		}
 
@@ -177,6 +201,25 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+#endif
+
+#if IOS || MACCATALYST
+		// The effective flow direction is baked into the attributed string's paragraph style
+		// (BaseWritingDirection / Start-End alignment) when there are spans. The core FlowDirection
+		// mapper only updates the native semantic direction and HorizontalTextAlignment, so we need
+		// to rebuild the formatted text here to refresh the stale paragraph style.
+		static void MapFlowDirection(ILabelHandler handler, Label label)
+		{
+			if (label.IsConnectingHandler())
+			{
+				return;
+			}
+
+			if (label.HasFormattedTextSpans)
+			{
+				handler.UpdateValue(nameof(FormattedText));
+			}
+		}
 #endif
 
 		static bool IsPlainText(Label label)

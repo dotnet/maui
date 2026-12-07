@@ -80,8 +80,8 @@ Sessions are ranked worst-first by a documented composite in the core's
 `$Weights`:
 
 ```
-score = 2.0·tool_failures + 1.5·retries + 5.0·(errors+aborts)
-      + 3.0·truncations  + 4.0·subagent_failures
+score = 2.0·tool_failures + 0.5·command_failures + 1.5·retries
+      + 5.0·(errors+aborts) + 3.0·truncations + 4.0·subagent_failures
       + output_tokens/50000 + tool_calls/50 + min(duration,7200)/600
 ```
 
@@ -89,6 +89,11 @@ Design choices:
 
 - **Failures, aborts, and subagent failures dominate** — they are the clearest
   evidence of wasted effort.
+- **Command failures are counted separately and weighted low.** A shell tool
+  reports `success: true` even when its command exits nonzero, so these failures
+  are read from `shellExecution.exitCode` and background `shell_completed`
+  notifications. Many nonzero exits are expected, so the judge decides which
+  ones are waste.
 - **Truncations/compactions** are weighted because context thrash is a recurring,
   fixable MAUI failure mode.
 - **Wall-clock is capped at 7200 s for scoring.** Resumed sessions report a
@@ -162,7 +167,7 @@ generic `.github/evals/` paths are not valid targets. A different skill's
 Each eval pairs a refutation-proof **structural floor** (`output-matches` on a
 forced token line) with **one LLM judge** (`scale_1_5`, `threshold: 0.6`) so the
 judge carries ~half the weight. Each emitted file must pass
-`npx -y @microsoft/vally-cli@0.12.0 lint --eval-spec <f> --strict`. This is the
+`npx -y @microsoft/vally-cli@0.14.0 lint --eval-spec <f> --strict`. This is the
 mechanism that makes the analysis *iterative*: a failure found today becomes a
 regression test that fails if we regress tomorrow.
 

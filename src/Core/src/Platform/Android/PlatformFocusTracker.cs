@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Android.Views;
+using AView = Android.Views.View;
+
+namespace Microsoft.Maui.Platform
+{
+	/// <summary>
+	/// Keeps <see cref="IView.IsFocused"/> in sync with the platform focus using one global focus listener per window,
+	/// instead of an <see cref="AView.IOnFocusChangeListener"/> (a Java object with a peer and a GC handle) per view.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The handler of a focused platform view is resolved when the focus changes, by walking up the platform hierarchy to
+	/// the nearest MAUI layout and back down the visual tree (see <see cref="VisualTreeElementExtensions.GetVisualTreeElement(AView, bool)"/>).
+	/// Focusable views are remembered after initial property mapping, and views that are focused programmatically are
+	/// remembered as well. This avoids a dependent GC handle for every connected view.
+	/// </para>
+	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
+	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
+	/// after the view's own listener when the focus is lost, so platform views that MAUI owns call
+	/// <see cref="OnFocusChanged"/> to update <see cref="IView.IsFocused"/> before their listeners run.
+	/// </remarks>
+	internal static class PlatformFocusTracker
+	{
+		// Focusable views and views focused programmatically that can't be found through a MAUI layout
+		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
+		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
+
+		[ThreadStatic]
+		static List<IViewHandler>? s_connecting;
+
+		internal readonly ref struct ConnectingHandlerScope
+		{
+			readonly List<IViewHandler>? _connecting;
+
+			internal ConnectingHandlerScope(IViewHandler handler)
+			{
+				_connecting = s_connecting ??= new();
+				_connecting.Add(handler);
+			}
+
+			public void Dispose()
+			{
+				if (_connecting is not null)
+					_connecting.RemoveAt(_connecting.Count - 1);
+			}
+		}
+
+		/// <summary>
+		/// Remembers a platform view's handler when it may not be found through the MAUI visual tree.
+		/// </summary>
+		internal static void Remember(AView platformView, IViewHandler handler) =>
+			s_remembered.AddOrUpdate(platformView, handler);
+
+		internal static bool IsRemembered(AView platformView) => s_remembered.TryGetValue(platformView, out _);
+
+		internal static void Forget(AView platformView, IViewHandler handler)
+		{
+			if (s_remembered.TryGetValue(platformView, out var remembered) && ReferenceEquals(remembered, handler))
+				s_remembered.Remove(platformView);
+		}
+
+		/// <summary>
+		/// Starts following the focus in the window the given view is attached to. Does nothing for detached views.
+		/// </summary>
+		internal static void Observe(AView view)
+		{
+			// A detached view returns a temporary observer that is merged into the window's one when it is attached
+			if (!view.IsAttachedToWindow || view.ViewTreeObserver is not ViewTreeObserver observer ||
+				view.RootView is not AView root || s_windows.TryGetValue(observer, out _))
+				return;
+
+			var state = new WindowState(observer, root);
+			s_windows.Add(observer, state);
+			observer.GlobalFocusChange += state.OnGlobalFocusChange;
+			root.ViewDetachedFromWindow += state.OnRootDetached;
+		}
+
+		/// <summary>
+		/// Updates <see cref="IView.IsFocused"/> from a platform view's own focus change, before its listeners are notified.
+		/// </summary>
+		internal static void OnFocusChanged(AView view, bool hasFocus)
+		{
+			if (GetHandler(view) is IViewHandler handler)
+				SetIsFocused(handler, hasFocus);
+		}
+
+		internal static bool IsObserving(ViewTreeObserver observer) => s_windows.TryGetValue(observer, out _);
+
+		static IViewHandler? GetHandler(AView? view)
+		{
+			if (view is null)
+				return null;
+
+			// Custom connection code or initial mappings can attach and focus the view synchronously.
+			if (s_connecting is { } connecting)
+			{
+				for (var i = connecting.Count - 1; i >= 0; i--)
+				{
+					if (IsHandlerOf(connecting[i], view))
+						return connecting[i];
+				}
+			}
+
+			// A compatibility renderer can report its child's native view as its own platform view.
+			if (s_remembered.TryGetValue(view, out var remembered) && IsHandlerOf(remembered, view))
+				return remembered;
+
+			if (view is IVisualTreeElementProvidable provider &&
+				provider.GetElement() is IElement { Handler: IViewHandler ownHandler } && IsHandlerOf(ownHandler, view))
+				return ownHandler;
+
+			var element = view.GetVisualTreeElement(searchAncestors: false);
+			if (element is not IElement { Handler: IViewHandler handler } || !IsHandlerOf(handler, view))
+				return null;
+
+			return GetNativeOwner(element, handler, view);
+		}
+
+		static IViewHandler GetNativeOwner(IVisualTreeElement element, IViewHandler handler, AView view)
+		{
+			if (handler is Handlers.ViewHandler)
+				return handler;
+
+			// Compatibility renderers can expose their content's platform view instead of their own.
+			var children = element.GetVisualChildren();
+			for (var i = 0; i < children.Count; i++)
+			{
+				if (children[i] is IElement { Handler: IViewHandler childHandler } && IsHandlerOf(childHandler, view))
+					return GetNativeOwner(children[i], childHandler, view);
+			}
+
+			return handler;
+		}
+
+		static bool IsHandlerOf(IViewHandler handler, AView view) =>
+			ReferenceEquals(handler.PlatformView, view) && handler.VirtualView is not null;
+
+		static void SetIsFocused(IViewHandler handler, bool isFocused)
+		{
+			if (handler.VirtualView is IView view)
+				view.IsFocused = isFocused;
+		}
+
+		sealed class WindowState
+		{
+			// Kept alive while the window is attached, so that looking the observer up again returns the same peer
+			readonly ViewTreeObserver _observer;
+			readonly AView _root;
+			// Reused across focus changes to avoid allocating a weak GC handle per move
+			readonly WeakReference<IViewHandler?> _focused = new(null);
+
+			public WindowState(ViewTreeObserver observer, AView root)
+			{
+				_observer = observer;
+				_root = root;
+			}
+
+			// The window was closed: its observer is discarded, so stop listening and release it
+			public void OnRootDetached(object? sender, AView.ViewDetachedFromWindowEventArgs e)
+			{
+				_root.ViewDetachedFromWindow -= OnRootDetached;
+				if (_observer.IsAlive)
+					_observer.GlobalFocusChange -= OnGlobalFocusChange;
+				s_windows.Remove(_observer);
+				_focused.SetTarget(null);
+			}
+
+			public void OnGlobalFocusChange(object? sender, ViewTreeObserver.GlobalFocusChangeEventArgs e)
+			{
+				var newHandler = GetHandler(e.NewFocus);
+
+				// Android doesn't always report the view that lost focus: when a cleared focus moves to another view the
+				// old focus is null, and when a focused view is removed it's its parent. The last focused view is tracked
+				// for these cases.
+				var hasFocused = _focused.TryGetTarget(out var focused) && focused is not null;
+				if (hasFocused && !ReferenceEquals(focused, newHandler))
+					SetIsFocused(focused!, false);
+
+				// The old focus usually is the last focused view, which doesn't need to be looked up again
+				if ((!hasFocused || !ReferenceEquals(focused!.PlatformView, e.OldFocus)) &&
+					GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
+					SetIsFocused(oldHandler, false);
+
+				_focused.SetTarget(newHandler);
+
+				if (newHandler is not null)
+					SetIsFocused(newHandler, true);
+			}
+		}
+	}
+}

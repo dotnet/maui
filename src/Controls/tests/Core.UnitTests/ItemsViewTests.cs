@@ -57,5 +57,80 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			itemsView.BindingContext = bindingContext;
 			Assert.Equal(itemsView.BindingContext, linearItemsLayout.BindingContext);
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void HandlersOfScrolledObserveScrolled(bool carousel)
+		{
+			ItemsView collectionView = carousel ? new CarouselView() : new CollectionView();
+			Assert.False(collectionView.HasScrolledObservers);
+
+			EventHandler<ItemsViewScrolledEventArgs> handler = (_, _) => { };
+			collectionView.Scrolled += handler;
+			Assert.True(collectionView.HasScrolledObservers);
+
+			collectionView.Scrolled -= handler;
+			Assert.False(collectionView.HasScrolledObservers);
+		}
+
+		[Fact]
+		public void CustomViewsAlwaysObserveScrolled()
+		{
+			Assert.True(new CollectionViewOverridingOnScrolled().HasScrolledObservers);
+			Assert.True(new CollectionViewNotOverridingOnScrolled().HasScrolledObservers);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void CustomOnScrolledRunsOnEveryNotification(bool inherited, bool callBase)
+		{
+			CountingScrolledCollectionView collectionView = inherited
+				? new InheritedScrolledCollectionView(callBase)
+				: new CountingScrolledCollectionView(callBase);
+
+			for (int i = 1; i <= 3; i++)
+			{
+				Assert.True(collectionView.HasScrolledObservers);
+				collectionView.SendScrolled(new ItemsViewScrolledEventArgs());
+				Assert.Equal(i, collectionView.ScrolledCount);
+			}
+		}
+
+		class CollectionViewOverridingOnScrolled : CollectionView
+		{
+			protected override void OnScrolled(ItemsViewScrolledEventArgs e) => base.OnScrolled(e);
+		}
+
+		class CollectionViewNotOverridingOnScrolled : CollectionView
+		{
+			protected override void OnRemainingItemsThresholdReached() { }
+		}
+
+		class CountingScrolledCollectionView : CollectionView
+		{
+			readonly bool _callBase;
+
+			public CountingScrolledCollectionView(bool callBase) => _callBase = callBase;
+
+			public int ScrolledCount { get; private set; }
+
+			protected override void OnScrolled(ItemsViewScrolledEventArgs e)
+			{
+				ScrolledCount++;
+				if (_callBase)
+					base.OnScrolled(e);
+			}
+		}
+
+		class InheritedScrolledCollectionView : CountingScrolledCollectionView
+		{
+			public InheritedScrolledCollectionView(bool callBase) : base(callBase)
+			{
+			}
+		}
 	}
 }

@@ -200,9 +200,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			var position = Control.GetPositionForView(viewCell);
 			var id = Control.GetItemIdAtPosition(position);
 
-#pragma warning disable CA1416 // Introduced in API 23: https://developer.android.com/reference/android/view/HapticFeedbackConstants#CONTEXT_CLICK
 			viewCell.PerformHapticFeedback(FeedbackConstants.ContextClick);
-#pragma warning restore CA1416
 			_adapter.OnItemClick(Control, viewCell, position, id);
 		}
 
@@ -216,9 +214,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			var position = Control.GetPositionForView(viewCell);
 			var id = Control.GetItemIdAtPosition(position);
 
-#pragma warning disable CA1416 // Introduced in API 23: https://developer.android.com/reference/android/view/HapticFeedbackConstants#CONTEXT_CLICK
 			viewCell.PerformHapticFeedback(FeedbackConstants.ContextClick);
-#pragma warning restore CA1416
 			_adapter.OnItemLongClick(Control, viewCell, position, id);
 		}
 
@@ -442,7 +438,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_footerRenderer.SetVirtualView(footer);
 			else
 			{
-				_ = footer.ToPlatform(Element.FindMauiContext());
+				_ = footer.ToPlatformForHandler(Element.FindMauiContext());
 				if (_footerView != null)
 					_footerView.Child = (IPlatformViewHandler)footer.Handler;
 			}
@@ -471,7 +467,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_headerRenderer.SetVirtualView(header);
 			else
 			{
-				_ = header.ToPlatform(Element.FindMauiContext());
+				_ = header.ToPlatformForHandler(Element.FindMauiContext());
 				if (_headerView != null)
 					_headerView.Child = (IPlatformViewHandler)header.Handler;
 			}
@@ -579,11 +575,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			Control.VerticalScrollBarEnabled = newVerticalScrollVisibility == ScrollBarVisibility.Always;
 		}
 
-		internal sealed class Container : ViewGroup
+		internal sealed class Container : ViewGroup, IVisualTreeElementProvidable
 		{
 			IPlatformViewHandler _child;
 
 			AView _platformView => _child?.ToPlatform() ?? _child?.PlatformView;
+
+			IVisualTreeElement IVisualTreeElementProvidable.GetElement() => _child?.VirtualView as IVisualTreeElement;
 
 			public Container(Context context) : base(context)
 			{

@@ -3,6 +3,7 @@ using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
+using ObjCRuntime;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
@@ -22,6 +23,11 @@ namespace Microsoft.Maui.Platform
 				Layer.CornerCurve = CACornerCurve.Continuous; // Available from iOS 13. More info: https://developer.apple.com/documentation/quartzcore/calayercornercurve/3152600-continuous
 		}
 
+		private protected ContentView(NativeHandle handle)
+			: base(handle)
+		{
+		}
+
 		public override void LayoutSubviews()
 		{
 			base.LayoutSubviews();
@@ -34,7 +40,7 @@ namespace Microsoft.Maui.Platform
 			get => _clip is not null && _clip.TryGetTarget(out var clip) ? clip : null;
 			set
 			{
-				_clip = value is null ? null : new(value);
+				WeakReferenceExtensions.SetWeakTarget(ref _clip, value);
 
 				if (value is not null)
 				{
@@ -124,9 +130,11 @@ namespace Microsoft.Maui.Platform
 			PathF? path;
 
 			if (clipShape is IRoundRectangle roundRectangle)
-				path = roundRectangle.InnerPathForBounds(bounds, strokeThickness);
+				path = roundRectangle.InnerPathForBounds(bounds, strokeThickness, includeShapeStroke: true);
 			else
-				path = clipShape?.PathForBounds(bounds);
+				path = clipShape is IShapeWithStroke shapeWithStroke
+					? shapeWithStroke.PathForBounds(bounds, includeStroke: true)
+					: clipShape?.PathForBounds(bounds);
 
 			return path?.AsCGPath();
 		}

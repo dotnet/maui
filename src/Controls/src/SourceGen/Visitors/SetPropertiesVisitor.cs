@@ -1,3 +1,4 @@
+using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,7 +10,12 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 using static LocationHelpers;
 
-class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictionary = false) : IXamlNodeVisitor
+// valuePrecomputePass: set by CreateValuesVisitor when this visitor is run only to precompute a
+// value (e.g. a `required` property's value for the object initializer, or an x:Array element)
+// before namescopes are registered. In that pass, DataTemplate LoadTemplate emission under
+// Incremental Hot Reload is deferred to the main pass so x:Reference/bindings resolve against the
+// outer scope at compile time rather than falling back to runtime resolution. See dotnet/maui#36683.
+class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictionary = false, bool valuePrecomputePass = false) : IXamlNodeVisitor
 {
 	SourceGenContext Context => context;
 	IndentedTextWriter Writer => Context.Writer;
@@ -23,20 +29,84 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 		XmlName.xFieldModifier,
 		XmlName.xKey,
 		XmlName.xName,
+		XmlName.xShared,
 		XmlName.xTypeArguments,
 	];
 	public bool StopOnResourceDictionary => stopOnResourceDictionary;
 	public TreeVisitingMode VisitingMode => TreeVisitingMode.BottomUp;
 	public bool StopOnDataTemplate => true;
 	public bool VisitNodeOnDataTemplate => true;
-	public bool SkipChildren(INode node, INode parentNode) => false;
+	// Skip children of lazy resources (they'll be created inside lambda), but the lazy resource node itself
+	// gets visited (to emit AddFactory). VisitChildrenOfLazyResource handles this distinction.
+	public bool SkipChildren(INode node, INode parentNode) => node is ElementNode en && en.IsLazyResource(parentNode, Context);
+	public bool StopOnStyle => true;
 	public bool IsResourceDictionary(ElementNode node) => node.IsResourceDictionary(Context);
+	public bool IsStyle(ElementNode node) => node.IsStyle(Context);
+
+	// Track properties that have been set to detect duplicates
+	readonly Dictionary<ElementNode, HashSet<XmlName>> setProperties = new Dictionary<ElementNode, HashSet<XmlName>>();
+
+	// Stable, unique name for a DataTemplate's generated LoadTemplate method. Derived from the
+	// template content root's source position so it stays constant across successive property-value
+	// edits (keeping the Edit-and-Continue identity stable); distinct templates have distinct
+	// positions. See dotnet/maui#36482.
+	static string TemplateLoadMethodName(INode node)
+	{
+		var line = node is IXmlLineInfo li && li.HasLineInfo() ? li.LineNumber : 0;
+		var pos = node is IXmlLineInfo li2 && li2.HasLineInfo() ? li2.LinePosition : 0;
+		return $"LoadTemplate_{line}_{pos}";
+	}
+
+	void CheckForDuplicateProperty(ElementNode parentNode, XmlName propertyName, IXmlLineInfo lineInfo)
+	{
+		if (!setProperties.TryGetValue(parentNode, out var props))
+		{
+			props = new HashSet<XmlName>();
+			setProperties[parentNode] = props;
+		}
+
+		if (!props.Add(propertyName))
+		{
+			var propertyDisplayName = $"{parentNode.XmlType.Name}.{propertyName.LocalName}";
+			var location = LocationCreate(Context.ProjectItem.RelativePath!, lineInfo, propertyDisplayName);
+			Context.ReportDiagnostic(Diagnostic.Create(Descriptors.DuplicatePropertyAssignment, location, propertyDisplayName));
+		}
+	}
+
+	/// <summary>
+	/// Resolves the type of an implicit content property and, when the property is a non-collection
+	/// non-Object type, calls <see cref="CheckForDuplicateProperty"/> to emit a diagnostic if it has
+	/// already been assigned.
+	/// </summary>
+	/// <param name="lookupName">XmlName used for the <c>GetBindableProperty</c> lookup (namespace may differ from <paramref name="trackingName"/>).</param>
+	/// <param name="trackingName">XmlName used as the deduplication key (always uses the parent element's namespace).</param>
+	void CheckImplicitContentForDuplicate(
+		ILocalValue parentVar,
+		ElementNode parentNode,
+		XmlName lookupName,
+		XmlName trackingName,
+		IXmlLineInfo lineInfo)
+	{
+		bool attached = false;
+		var localName = lookupName.LocalName;
+		var bpFieldSymbol = parentVar.Type.GetBindableProperty(lookupName.NamespaceURI, ref localName, out attached, Context, lineInfo);
+		ITypeSymbol? propertyType = null;
+
+		bool hasProperty = (bpFieldSymbol != null && SetPropertyHelpers.CanGetValue(parentVar, bpFieldSymbol, attached, Context, out propertyType))
+			|| SetPropertyHelpers.CanGet(parentVar, localName, Context, out propertyType, out _);
+
+		bool isObject = propertyType != null && propertyType.SpecialType == SpecialType.System_Object;
+		if (hasProperty && propertyType != null && !isObject && !propertyType.CanAdd(Context))
+			CheckForDuplicateProperty(parentNode, trackingName, lineInfo);
+	}
 
 	public void Visit(ValueNode node, INode parentNode)
 	{
 		//TODO support Label text as element
 
 		// if it's implicit content property, get the content property name
+		bool isImplicitContentProperty = false;
+		ILocalValue? parentVar = null;
 		if (!node.TryGetPropertyName(parentNode, out XmlName propertyName))
 		{
 			if (!parentNode.IsCollectionItem(node))
@@ -44,22 +114,49 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 			string? contentProperty;
 			if (!Context.Variables.ContainsKey((ElementNode)parentNode))
 				return;
-			var parentVar = Context.Variables[(ElementNode)parentNode];
-			if ((contentProperty = parentVar.Type.GetContentPropertyName(context)) != null)
+			parentVar = Context.Variables[(ElementNode)parentNode];
+			if ((contentProperty = parentVar.Type.GetContentPropertyName(Context)) != null)
+			{
 				propertyName = new XmlName(((ElementNode)parentNode).NamespaceURI, contentProperty);
+				isImplicitContentProperty = true;
+			}
 			else
 				return;
 		}
 
-		if (TrySetRuntimeName(propertyName, Context.Variables[(ElementNode)parentNode], node))
-			return;
-		if (skips.Contains(propertyName))
+		// Skip x: properties EXCEPT x:Name (which may need RuntimeName processing)
+		// and skip SkipProperties and mc:Ignorable
+		if (skips.Contains(propertyName) && propertyName != XmlName.xName)
 			return;
 		if (parentNode is ElementNode node1 && node1.SkipProperties.Contains(propertyName))
 			return;
 		if (propertyName.Equals(XmlName.mcIgnorable))
 			return;
-		SetPropertyHelpers.SetPropertyValue(Writer, Context.Variables[(ElementNode)parentNode], propertyName, node, Context);
+
+		parentVar ??= Context.Variables.TryGetValue((ElementNode)parentNode, out var pv) ? pv : null;
+		// Parent element not yet in Variables — can occur for markup extensions or nodes
+		// processed before their parent is fully initialized. Silently skip; the assignment
+		// will be handled through another visitor pass.
+		if (parentVar == null)
+			return;
+
+		// The value is read from the node when the AppThemeBinding is built; there's no extension to set.
+		if (parentVar is ElidedValue)
+			return;
+
+		// Try to set runtime name (for x:Name with RuntimeNameProperty attribute)
+		if (TrySetRuntimeName(propertyName, parentVar, node))
+			return;
+
+		// Skip x:Name after TrySetRuntimeName has had a chance to process it
+		if (propertyName == XmlName.xName)
+			return;
+
+		// Check for duplicate property assignment for implicit content properties
+		if (isImplicitContentProperty)
+			CheckImplicitContentForDuplicate(parentVar, (ElementNode)parentNode, propertyName, propertyName, node);
+
+		SetPropertyHelpers.SetPropertyValue(Writer, parentVar, propertyName, node, Context);
 	}
 
 	bool TrySetRuntimeName(XmlName propertyName, ILocalValue localVariable, ValueNode node)
@@ -82,8 +179,20 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 
 	public void Visit(ElementNode node, INode parentNode)
 	{
-		NodeSGExtensions.GetNodeValueDelegate getNodeValue = (node, type) => context.Variables[node];
+		NodeSGExtensions.GetNodeValueDelegate getNodeValue = (n, type) =>
+		{
+			if (!Context.Variables.TryGetValue(n, out var val))
+			{
+				var nodeName = n is ElementNode en ? en.XmlType.Name : n?.GetType().Name ?? "null";
+				var nodeKey = n is ElementNode en2 && en2.Properties.TryGetValue(XmlName.xKey, out var kn) && kn is ValueNode vn ? vn.Value?.ToString() : "(none)";
+				throw new System.InvalidOperationException($"getNodeValue delegate: Node '{nodeName}' x:Key='{nodeKey}' not in Variables");
+			}
+			return val;
+		};
 		XmlName propertyName = XmlName.Empty;
+
+		// Store original parentNode for lazy resource check
+		var originalParentNode = parentNode;
 
 		//Simplify ListNodes with single elements
 		//TODO: this should be done with a transform
@@ -97,15 +206,128 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 		&& skips.Contains(propertyName) || parentNode is ElementNode epn && epn.SkipProperties.Contains(propertyName))
 			return;
 
+		if (Context.Variables.TryGetValue(node, out var deferredVar)
+			&& node.IsDeferredMergedDictionary(originalParentNode, deferredVar.Type, Context, out var mergeTargetNode)
+			&& Context.Variables.TryGetValue(mergeTargetNode!, out var mergeTargetVar))
+		{
+			Writer.WriteLine($"{deferredVar.ValueAccessor} = global::Microsoft.Maui.Controls.ResourceDictionary.CreateMergedDictionary<{deferredVar.Type.ToFQDisplayString()}>({mergeTargetVar.ValueAccessor});");
+			node.RegisterSourceInfo(Context, Writer);
+		}
+
+		// Handle lazy RD resources - they weren't created in CreateValuesVisitor
+		if (node.IsLazyResource(originalParentNode, Context))
+		{
+			// Find the ResourceDictionary parent
+			ILocalValue? rdVar = null;
+
+			if (parentNode is ElementNode parentElement && Context.Variables.TryGetValue(parentElement, out var pVar))
+			{
+				var rdType = Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary")!;
+				if (pVar.Type.InheritsFrom(rdType, Context))
+				{
+					rdVar = pVar;
+				}
+				else
+				{
+					// Check if it's a .Resources property
+					var resourcesProperty = pVar.Type.GetAllProperties("Resources", Context).FirstOrDefault();
+					if (resourcesProperty != null && resourcesProperty.Type.InheritsFrom(rdType, Context))
+					{
+						rdVar = new DirectValue(resourcesProperty.Type, $"{pVar.ValueAccessor}.Resources");
+					}
+				}
+			}
+			else if (parentNode is ListNode listNode && listNode.Parent is ElementNode grandParentElement && Context.Variables.TryGetValue(grandParentElement, out var gpVar))
+			{
+				// parentNode is a ListNode (e.g., implicit Resources collection)
+				// The grandparent should have a Resources property
+				var rdType = Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary")!;
+				var resourcesProperty = gpVar.Type.GetAllProperties("Resources", Context).FirstOrDefault();
+				if (resourcesProperty != null && resourcesProperty.Type.InheritsFrom(rdType, Context))
+				{
+					rdVar = new DirectValue(resourcesProperty.Type, $"{gpVar.ValueAccessor}.Resources");
+				}
+			}
+
+			if (rdVar != null)
+			{
+				SetPropertyHelpers.AddLazyResourceToResourceDictionary(Writer, rdVar, node, Context);
+				return;
+			}
+		}
+
 		if (propertyName == XmlName._CreateContent)
 		{
+			// Under Incremental Hot Reload, defer DataTemplate LoadTemplate emission from a
+			// value-precompute prepass (required-property/x:Array) to the main SetPropertiesVisitor
+			// pass. The main pass runs after namescope registration, so it resolves x:Reference and
+			// bindings against the outer scope at compile time; the prepass runs earlier and would
+			// emit a slower runtime-resolved body that first-wins dedup would then keep
+			// (dotnet/maui#36683). Non-HR builds keep their existing prepass behavior.
+			if (valuePrecomputePass && Context.ProjectItem.EnableIncrementalHotReload)
+				return;
+
 			var variable = Context.Variables[parentNode];
+
+			// Under XAML Incremental Hot Reload, emit the template content as a stably-named local
+			// function rather than an anonymous lambda. On each edit the source generator regenerates
+			// InitializeComponent; an anonymous `LoadTemplate = () => { ... }` lambda has an unstable
+			// synthesized-closure identity across regenerations, so successive edits to a control
+			// inside a DataTemplate produce invalid Edit-and-Continue deltas (deleted/renamed
+			// synthesized closure methods) that crash the app, poison Hot Reload, or kill the
+			// watcher (dotnet/maui#36482). A named local function gives EnC a stable name anchor.
+			//
+			// The function is emitted INLINE at the point of use (not hoisted to the top of the
+			// method) so its body keeps the exact lexical scope the lambda had — references to
+			// enclosing locals (the DataTemplate variable, name scopes, resources) resolve the same
+			// way. It is emitted at most once per template: a template value can be set more than
+			// once in the same scope (e.g. a `required` property set both in the object initializer
+			// and as an assignment), and redeclaring the local function would not compile
+			// (dotnet/maui#36682). Non-HR builds keep the anonymous lambda.
+			if (Context.ProjectItem.EnableIncrementalHotReload)
+			{
+				var methodName = TemplateLoadMethodName(node);
+				if (Context.TryReserveTemplateMethod(methodName))
+				{
+					Writer.WriteLine($"object {methodName}()");
+					using (PrePost.NewBlock(Writer, begin: "{", end: "}"))
+					{
+						var templateContext = new SourceGenContext(Writer, context.Compilation, context.SourceProductionContext, context.XmlnsCache, context.TypeCache, context.RootType!, null, context.ProjectItem, context.ReportDiagnostic)
+						{
+							ParentContext = context,
+						};
+
+						node.Accept(new CreateValuesVisitor(templateContext), null);
+						node.Accept(new SetNamescopesAndRegisterNamesVisitor(templateContext), null);
+						node.Accept(new SetResourcesVisitor(templateContext), null);
+						node.Accept(new SetPropertiesVisitor(templateContext, stopOnResourceDictionary: true), null);
+						var templateRegistrations = new List<(string NodeId, ILocalValue Value)>();
+						foreach (var entry in templateContext.Variables)
+						{
+							if (entry.Key is ElementNode element
+								&& Context.TryGetNodeId(element, out var nodeId)
+								&& !string.IsNullOrEmpty(nodeId))
+							{
+								templateRegistrations.Add((nodeId, entry.Value));
+							}
+						}
+						templateRegistrations.Sort((left, right) => StringComparer.Ordinal.Compare(left.NodeId, right.NodeId));
+						foreach (var registration in templateRegistrations)
+							Writer.WriteLine($"global::Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.RegisterTemplateComponent(this, \"{registration.NodeId}\", {registration.Value.ValueAccessor});");
+						Writer.WriteLine($"return {templateContext.Variables[node].ValueAccessor};");
+					}
+				}
+
+				Writer.WriteLine($"{variable.ValueAccessor}.LoadTemplate = {methodName};");
+				return;
+			}
+
 			Writer.WriteLine($"{variable.ValueAccessor}.LoadTemplate = () =>");
 			using (PrePost.NewBlock(Writer, begin: "{", end: "};"))
 			{
-				var templateContext = new SourceGenContext(Writer, context.Compilation, context.SourceProductionContext, context.XmlnsCache, context.TypeCache, context.RootType!, null, context.ProjectItem)
+				var templateContext = new SourceGenContext(Writer, Context.Compilation, Context.SourceProductionContext, Context.XmlnsCache, Context.TypeCache, Context.RootType!, null, Context.ProjectItem, Context.ReportDiagnostic)
 				{
-					ParentContext = context,
+					ParentContext = Context,
 				};
 
 				//inflate the template
@@ -120,7 +342,24 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 		}
 
 		//IMarkupExtension or IValueProvider => ProvideValue()
-		node.TryProvideValue(Writer, context, getNodeValue);
+		// For Setters, only inline-initialized instances should call TryProvideValue; otherwise
+		// the normal property assignments should remain intact.
+		var isInlineInitializedSetter = IsInlineInitializedSetter(node, out var isSetter);
+		if (!isSetter || isInlineInitializedSetter)
+			node.TryProvideValue(Writer, Context, getNodeValue);
+
+		// Handle Style content - generate the initializer lambda BEFORE setting the Style property
+		// This ensures the Initializer is set before the Style is applied to any element
+		if (node.IsStyle(Context) && node.Properties.ContainsKey(XmlName._StyleContent))
+		{
+			GenerateStyleInitializer(node);
+		}
+
+		// The value is read from the node when the AppThemeBinding is built; there's no extension to set.
+		if (parentNode is ElementNode elidedParent
+			&& Context.Variables.TryGetValue(elidedParent, out var elidedParentVar)
+			&& elidedParentVar is ElidedValue)
+			return;
 
 		if (propertyName != XmlName.Empty)
 		{
@@ -128,25 +367,41 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 			//     return;
 			// if (parentNode is IElementNode && ((IElementNode)parentNode).SkipProperties.Contains(propertyName))
 			//     return;
-			SetPropertyHelpers.SetPropertyValue(Writer, Context.Variables[(ElementNode)parentNode], propertyName, node, Context);
+			if (!Context.Variables.TryGetValue((ElementNode)parentNode, out var pVar1))
+			{
+				var key1 = ((ElementNode)parentNode).Properties.TryGetValue(XmlName.xKey, out var kn1) && kn1 is ValueNode vn1 ? vn1.Value?.ToString() : "(none)";
+				throw new System.InvalidOperationException($"SetPropertiesVisitor.Visit(ElementNode) propertyName != Empty: Parent '{((ElementNode)parentNode).XmlType.Name}' x:Key='{key1}' not in Variables");
+			}
+
+			SetPropertyHelpers.SetPropertyValue(Writer, pVar1, propertyName, node, Context);
 		}
 		else if (parentNode.IsCollectionItem(node) && parentNode is ElementNode)
 		{
-			var parentVar = Context.Variables[(ElementNode)parentNode];
+			if (!Context.Variables.TryGetValue((ElementNode)parentNode, out var parentVar))
+			{
+				var key2 = ((ElementNode)parentNode).Properties.TryGetValue(XmlName.xKey, out var kn2) && kn2 is ValueNode vn2 ? vn2.Value?.ToString() : "(none)";
+				throw new System.InvalidOperationException($"SetPropertiesVisitor.Visit(ElementNode) IsCollectionItem(parentNode ElementNode): Parent '{((ElementNode)parentNode).XmlType.Name}' x:Key='{key2}' not in Variables");
+			}
 			string? contentProperty;
 
 			if (SetPropertyHelpers.CanAddToResourceDictionary(parentVar, parentVar.Type, node, Context, getNodeValue))
 				SetPropertyHelpers.AddToResourceDictionary(Writer, parentVar, node, Context, getNodeValue);
-			else if ((contentProperty = parentVar.Type.GetContentPropertyName(context)) != null)
+			else if ((contentProperty = parentVar.Type.GetContentPropertyName(Context)) != null)
 			{
 				var name = new XmlName(node.NamespaceURI, contentProperty);
 				if (skips.Contains(name))
 					return;
-				if (parentNode is ElementNode node1 && node1.SkipProperties.Contains(propertyName))
+				if (parentNode is ElementNode node1 && node1.SkipProperties.Contains(name))
 					return;
+
+				// Only check for duplicate property assignment if the property is not a collection
+				// Use parent namespace for duplicate tracking to match how explicit property assignments are keyed
+				var contentPropertyName = new XmlName(((ElementNode)parentNode).NamespaceURI, contentProperty);
+				CheckImplicitContentForDuplicate(parentVar, (ElementNode)parentNode, name, contentPropertyName, node);
+
 				SetPropertyHelpers.SetPropertyValue(Writer, parentVar, name, node, Context);
 			}
-			else if (parentVar.Type.CanAdd(context))
+			else if (parentVar.Type.CanAdd(Context))
 			{
 				// Skip if the node was removed from Variables (e.g., Setter with no value due to OnPlatform)
 				if (Context.Variables.TryGetValue(node, out var nodeVar))
@@ -155,7 +410,7 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 			else
 			{
 				var location = LocationCreate(Context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ((ElementNode)parentNode).XmlType.Name);
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, $"Cannot set the content of {((ElementNode)parentNode).XmlType.Name} as it doesn't have a ContentPropertyAttribute"));
+				Context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, location, $"Cannot set the content of {((ElementNode)parentNode).XmlType.Name} as it doesn't have a ContentPropertyAttribute"));
 			}
 		}
 		else if (parentNode.IsCollectionItem(node) && parentNode is ListNode parentList)
@@ -163,14 +418,19 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 			if (skips.Contains(parentList.XmlName))
 				return;
 
-			var parentVar = Context.Variables[(ElementNode)parentNode.Parent];
+			if (!Context.Variables.TryGetValue((ElementNode)parentNode.Parent, out var parentVar))
+			{
+				var grandParent = (ElementNode)parentNode.Parent;
+				var key3 = grandParent.Properties.TryGetValue(XmlName.xKey, out var kn3) && kn3 is ValueNode vn3 ? vn3.Value?.ToString() : "(none)";
+				throw new System.InvalidOperationException($"SetPropertiesVisitor.Visit(ElementNode) IsCollectionItem(parentNode ListNode): GrandParent '{grandParent.XmlType.Name}' x:Key='{key3}' not in Variables. parentList.XmlName='{parentList.XmlName}'");
+			}
 			if (parentNode is ElementNode node1 && node1.SkipProperties.Contains(propertyName))
 				return;
 			var elementType = parentVar.Type;
 			var localName = parentList.XmlName.LocalName;
-			var bpFieldSymbol = parentVar.Type.GetBindableProperty(parentList.XmlName.NamespaceURI, ref localName, out System.Boolean attached, context, node as IXmlLineInfo);
-			var propertySymbol = parentVar.Type.GetAllProperties(localName, context).FirstOrDefault();
-			var typeandconverter = bpFieldSymbol?.GetBPTypeAndConverter(context);
+			var bpFieldSymbol = parentVar.Type.GetBindableProperty(parentList.XmlName.NamespaceURI, ref localName, out System.Boolean attached, Context, node as IXmlLineInfo);
+			var propertySymbol = parentVar.Type.GetAllProperties(localName, Context).FirstOrDefault();
+			var typeandconverter = bpFieldSymbol?.GetBPTypeAndConverter(Context);
 
 			var propertyType = typeandconverter?.type ?? propertySymbol?.Type;
 			if (propertyType == null)
@@ -181,11 +441,11 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 				return;
 			}
 
-			if (!context.VariablesProperties.TryGetValue((parentVar, bpFieldSymbol, propertySymbol), out var variable))
+			if (!Context.VariablesProperties.TryGetValue((parentVar, bpFieldSymbol, propertySymbol), out var variable))
 			{
 				variable = new LocalVariable(propertyType, NamingHelpers.CreateUniqueVariableName(Context, propertyType));
 				Writer.WriteLine($"var {variable.ValueAccessor} = {SetPropertyHelpers.GetOrGetValue(parentVar, bpFieldSymbol, propertySymbol, node, Context)};");
-				context.VariablesProperties[(parentVar, bpFieldSymbol, propertySymbol)] = variable;
+				Context.VariablesProperties[(parentVar, bpFieldSymbol, propertySymbol)] = variable;
 			}
 			//TODO if we don't need the var, don't create it (this will likely be optimized by the compiler anyway, but...)
 
@@ -196,7 +456,7 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 				return;
 			}
 
-			if (propertyType.CanAdd(context))
+			if (propertyType.CanAdd(Context))
 			{
 				// Skip if the node was removed from Variables (e.g., Setter with no value due to OnPlatform)
 				if (Context.Variables.TryGetValue(node, out var nodeVar))
@@ -210,6 +470,98 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 				Context.ReportDiagnostic(Diagnostic.Create(Descriptors.MemberResolution, location, localName));
 			}
 		}
+	}
+
+	void GenerateStyleInitializer(ElementNode styleNode)
+	{
+		if (!Context.Variables.TryGetValue(styleNode, out var styleVariable))
+			return;
+
+		// Get the target type that was stored in CreateValuesVisitor
+		if (!Context.Types.TryGetValue(styleNode, out var targetType))
+			return;
+
+		// Only the deferred content is emitted here; the style's other properties were set in the enclosing scope.
+		styleNode.Properties.Remove(XmlName._StyleContent);
+		var contentNodes = new List<INode>();
+		foreach (var property in styleNode.Properties)
+		{
+			if (!MarkDeferredStyleContentVisitor.IsContentProperty(property.Key))
+				continue;
+			styleNode.SkipProperties.Remove(property.Key);
+			contentNodes.Add(property.Value);
+		}
+		contentNodes.AddRange(styleNode.CollectionItems);
+
+		var styleTypeName = styleVariable.Type.ToFQDisplayString();
+		var initializerName = NamingHelpers.CreateUniqueTypeName(Context, "lazyInitialization");
+		Writer.WriteLine($"bool {initializerName}({styleTypeName} __style, global::Microsoft.Maui.Controls.BindableObject __target)");
+		using (PrePost.NewBlock(Writer, begin: "{", end: "}"))
+		{
+			Writer.WriteLine($"if (__target is {targetType.ToFQDisplayString()} target)");
+			using (PrePost.NewBlock(Writer, begin: "{", end: "}"))
+			{
+				// After initialization the style is null and the initializer only checks the target type.
+				Writer.WriteLine("if (__style is null)");
+				using (PrePost.NewBlock(Writer, begin: "{", end: "}"))
+					Writer.WriteLine("return true;");
+
+				var styleContext = new SourceGenContext(Writer, Context.Compilation, Context.SourceProductionContext, Context.XmlnsCache, Context.TypeCache, Context.RootType!, null, Context.ProjectItem, Context.ReportDiagnostic)
+				{
+					ParentContext = Context,
+				};
+				styleContext.Variables[styleNode] = new LocalVariable(styleVariable.Type, "__style");
+				styleContext.Scopes[styleNode] = (SetNamescopesAndRegisterNamesVisitor.CreateNamescope(Writer, styleContext), new Dictionary<string, ILocalValue>());
+
+				// Run the same visitor sequence as _CreateContent over the deferred content only.
+				AcceptAll(contentNodes, new CreateValuesVisitor(styleContext), styleNode);
+				AcceptAll(contentNodes, new SetNamescopesAndRegisterNamesVisitor(styleContext), styleNode);
+				AcceptAll(contentNodes, new SetResourcesVisitor(styleContext), styleNode);
+				AcceptAll(contentNodes, new SetPropertiesVisitor(styleContext, stopOnResourceDictionary: true), styleNode);
+				Writer.WriteLine("return true;");
+			}
+			Writer.WriteLine("return false;");
+		}
+		// A local function with an explicit delegate, unlike a lambda, adds no cached-delegate field,
+		// which Hot Reload cannot add to a closure class created by an earlier metadata update.
+		Writer.WriteLine($"{styleVariable.ValueAccessor}.LazyInitialization = new global::System.Func<{styleTypeName}, global::Microsoft.Maui.Controls.BindableObject, bool>({initializerName});");
+
+		static void AcceptAll(List<INode> nodes, IXamlNodeVisitor visitor, ElementNode parentNode)
+		{
+			foreach (var node in nodes)
+				node.Accept(visitor, parentNode);
+		}
+	}
+
+	/// <summary>
+	/// Checks if a Setter node had its properties skipped for inline initialization.
+	/// This happens when CanProvideValue() returned true in CreateValuesVisitor.
+	/// For Setters, this only happens when Value is a simple ValueNode.
+	/// When Value is an ElementNode, CanProvideValue() returns false, so properties are NOT skipped.
+	/// </summary>
+	bool IsInlineInitializedSetter(ElementNode node, out bool isSetter)
+	{
+		// Check if this is a Setter
+		var setterType = Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Setter");
+		if (setterType == null || !Context.Variables.TryGetValue(node, out var variable))
+		{
+			isSetter = false;
+			return false;
+		}
+
+		if (!variable.Type.Equals(setterType, SymbolEqualityComparer.Default))
+		{
+			isSetter = false;
+			return false;
+		}
+
+		isSetter = true;
+
+		// Check if Property was skipped (marked for inline initialization)
+		// When CanProvideValue() returns true, both Property and Value are skipped
+		var propertyXmlName = new XmlName("", "Property");
+
+		return node.SkipProperties.Contains(propertyXmlName);
 	}
 
 	public void Visit(RootNode node, INode parentNode)

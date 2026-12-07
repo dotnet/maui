@@ -6,6 +6,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Handlers;
@@ -606,27 +607,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task DoesNotLeak()
 		{
-			WeakReference controllerRef, proxyRef;
 			var list = new ObservableCollection<string> { "Foo", "Bar", "Baz" };
-
-			// Scope for BindableLayout
-			{
-				var layout = new StackLayout { IsPlatformEnabled = true };
-				BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Label()));
-				BindableLayout.SetItemsSource(layout, list);
-
-				var controller = BindableLayout.GetBindableLayoutController(layout);
-				controllerRef = new WeakReference(controller);
-
-				// BindableLayoutController._collectionChangedProxy
-				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-				var proxy = controller.GetType().GetField("_collectionChangedProxy", flags).GetValue(controller);
-				Assert.NotNull(proxy);
-				proxyRef = new WeakReference(proxy);
-			}
+			var (controllerRef, proxyRef) = CreateBindableLayout(list);
 
 			Assert.False(await controllerRef.WaitForCollect(), "BindableLayoutController should not be alive!");
 			Assert.False(await proxyRef.WaitForCollect(), "WeakCollectionChangedProxy should not be alive!");
+			GC.KeepAlive(list);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference controllerRef, WeakReference proxyRef) CreateBindableLayout(ObservableCollection<string> list)
+		{
+			var layout = new StackLayout { IsPlatformEnabled = true };
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Label()));
+			BindableLayout.SetItemsSource(layout, list);
+
+			var controller = BindableLayout.GetBindableLayoutController(layout);
+
+			// BindableLayoutController._collectionChangedProxy
+			var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+			var proxy = controller.GetType().GetField("_collectionChangedProxy", flags).GetValue(controller);
+			Assert.NotNull(proxy);
+
+			return (new WeakReference(controller), new WeakReference(proxy));
 		}
 
 		[Fact("BindableLayout Still Updates after a GC")]
@@ -650,9 +653,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var mauiApp = MauiApp.CreateBuilder()
 				.UseMauiApp<ApplicationStub>()
-				.ConfigureMauiHandlers(handlers => handlers.AddHandler<ContentPage, HandlerStub>())
-				.ConfigureMauiHandlers(handlers => handlers.AddHandler<Button, HandlerStub>())
-				.ConfigureMauiHandlers(handlers => handlers.AddHandler<VerticalStackLayout, BindableLayoutHandlerStub>())
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<ContentPage>(static _ => new HandlerStub()))
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<Button>(static _ => new HandlerStub()))
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<VerticalStackLayout>(static _ => new BindableLayoutHandlerStub()))
 				.Build();
 
 			MauiContext mauiContext = new MauiContext(mauiApp.Services);

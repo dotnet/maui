@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -333,6 +334,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task PromptSelectionOverloadsPreserveExistingCallsAndBackendArguments()
+		{
+			var requests = new List<PromptArguments>();
+			Func<Page, PromptArguments, Task<string>> promptFunc = (_, args) =>
+			{
+				requests.Add(args);
+				return Task.FromResult("user input");
+			};
+			var window = CreateWindow(services =>
+				RegisterKeyedService(services, AlertManager.DisplayPromptServiceKey, promptFunc));
+			var page = new ContentPage { Handler = Substitute.For<IViewHandler>(), IsPlatformEnabled = true };
+			window.Page = page;
+
+			await page.DisplayPromptAsync("Title", "Message", null);
+			await page.DisplayPromptAsync("Title", "Message", default);
+			await page.DisplayPromptAsync("Title", "Message", null, default, null, default, default, default);
+			await page.DisplayPromptAsync("Title", "Message", "OK", "Cancel", null, -1, null, "Report.pdf", null);
+			await page.DisplayPromptAsync("Title", "Message", "OK", "Cancel", null, -1, null, "Report.pdf", PromptTextSelection.None);
+			var range = new PromptTextSelection(0, 6);
+			await page.DisplayPromptAsync("Title", "Message", "Save", "Back", "File", 20, Keyboard.Email, "Report.pdf", range);
+			await page.DisplayPromptAsync("Title", "Message", "OK", "Cancel", null, -1, null, "Report.pdf", PromptTextSelection.All);
+
+			Assert.Equal(7, requests.Count);
+			Assert.All(requests.Take(4), args => Assert.Null(args.InitialSelection));
+			Assert.Null(requests[0].Accept);
+			Assert.Null(requests[1].Accept);
+			Assert.NotNull(requests[4].InitialSelection);
+			Assert.True(requests[4].InitialSelection.IsNone);
+			Assert.Equal((10, 0), requests[4].InitialSelection.GetRange(requests[4].InitialValue.Length));
+			var rangeRequest = requests[5];
+			Assert.Same(range, rangeRequest.InitialSelection);
+			Assert.Equal("Save", rangeRequest.Accept);
+			Assert.Equal("Back", rangeRequest.Cancel);
+			Assert.Equal("File", rangeRequest.Placeholder);
+			Assert.Equal(20, rangeRequest.MaxLength);
+			Assert.Same(Keyboard.Email, rangeRequest.Keyboard);
+			Assert.Equal("Report.pdf", rangeRequest.InitialValue);
+			Assert.True(requests[6].InitialSelection.IsAll);
+		}
+
+		[Fact]
 		public async Task ExplicitSubscriptionWinsOverDelegateFuncs()
 		{
 			Func<Page, AlertArguments, Task<bool>> alertFunc = (page, args) => Task.FromResult(true);
@@ -531,6 +573,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, callOrder.Count);
 			Assert.Equal("Unsubscribe", callOrder[0]);
 			Assert.Equal("Subscribe", callOrder[1]);
+		}
+
+		[Theory]
+		[InlineData(typeof(AlertArguments))]
+		[InlineData(typeof(ActionSheetArguments))]
+		[InlineData(typeof(PromptArguments))]
+		public void AlertArgumentTypesArePartOfSupportedPublicContract(Type argumentType)
+		{
+			// These argument types flow through the public IAlertManager/IAlertManagerSubscription
+			// contract, so they must be public and discoverable (not hidden with EditorBrowsableState.Never).
+			Assert.True(argumentType.IsPublic, $"{argumentType.Name} must be public.");
+
+			var editorBrowsable = argumentType
+				.GetCustomAttributes(typeof(EditorBrowsableAttribute), inherit: false)
+				.Cast<EditorBrowsableAttribute>()
+				.FirstOrDefault();
+
+			Assert.True(
+				editorBrowsable is null || editorBrowsable.State != EditorBrowsableState.Never,
+				$"{argumentType.Name} must not be marked EditorBrowsableState.Never; it is part of the supported public contract.");
+		}
+
+		[Fact]
+		public void AlertManagerInterfacesArePublic()
+		{
+			// The real regression surface this PR restores — IAlertManager / IAlertManagerSubscription —
+			// guarded independently of the PublicAPI.Unshipped.txt baseline. A future servicing PR could
+			// re-hide these to `internal` (as #35024 did) AND drop the matching baseline lines in the same
+			// commit: the PublicAPI analyzer sees no discrepancy and the behavioral tests still compile
+			// (Substitute.For<T>() works identically for internal-via-InternalsVisibleTo or public), so
+			// only an explicit visibility assertion catches a silent re-hide.
+			Assert.True(typeof(IAlertManager).IsPublic, "IAlertManager must be public.");
+			Assert.True(typeof(IAlertManagerSubscription).IsPublic, "IAlertManagerSubscription must be public.");
 		}
 	}
 }
