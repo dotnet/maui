@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Devices.Sensors;
 using Microsoft.Maui.Maps;
@@ -59,6 +60,7 @@ namespace Microsoft.Maui.Controls.Maps
 			propertyChanged: (b, o, n) => ((Map)b).OnRegionPropertyChanged((MapSpan?)n));
 
 		readonly ObservableCollection<Pin> _pins = new();
+		readonly Dictionary<Pin, int> _trackedPins = new(PinReferenceComparer.Instance);
 		int _pinsBatchDepth;
 		readonly ObservableCollection<MapElement> _mapElements = new();
 		MapSpan? _visibleRegion;
@@ -457,6 +459,8 @@ namespace Microsoft.Maui.Controls.Maps
 			{
 				foreach (Pin pin in e.NewItems)
 				{
+					_trackedPins.TryGetValue(pin, out int count);
+					_trackedPins[pin] = count + 1;
 					pin.Parent = this;
 				}
 			}
@@ -465,7 +469,35 @@ namespace Microsoft.Maui.Controls.Maps
 			{
 				foreach (Pin pin in e.OldItems)
 				{
-					pin.Parent = null;
+					if (_trackedPins.TryGetValue(pin, out int count))
+					{
+						if (count == 1)
+						{
+							_trackedPins.Remove(pin);
+							if (ReferenceEquals(pin.Parent, this))
+							{
+								pin.Parent = null;
+							}
+						}
+						else
+						{
+							_trackedPins[pin] = count - 1;
+						}
+					}
+				}
+			}
+
+			if (e.Action == NotifyCollectionChangedAction.Reset)
+			{
+				var trackedPins = _trackedPins.Keys.ToArray();
+				_trackedPins.Clear();
+
+				foreach (Pin pin in trackedPins)
+				{
+					if (ReferenceEquals(pin.Parent, this))
+					{
+						pin.Parent = null;
+					}
 				}
 			}
 
@@ -473,6 +505,15 @@ namespace Microsoft.Maui.Controls.Maps
 			{
 				Handler?.UpdateValue(nameof(IMap.Pins));
 			}
+		}
+
+		sealed class PinReferenceComparer : IEqualityComparer<Pin>
+		{
+			public static readonly PinReferenceComparer Instance = new();
+
+			public bool Equals(Pin? x, Pin? y) => ReferenceEquals(x, y);
+
+			public int GetHashCode(Pin pin) => RuntimeHelpers.GetHashCode(pin);
 		}
 
 		// The pins mapper rebuilds every native marker, so a bulk change that updated it once per pin

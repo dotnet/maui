@@ -115,6 +115,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClearingMapPinsDoesNotDetachPinsOwnedByAnotherMap()
+		{
+			var firstMap = new Map();
+			var secondMap = new Map();
+			var pin = new Pin { Label = "Shared" };
+
+			firstMap.Pins.Add(pin);
+			secondMap.Pins.Add(pin);
+
+			firstMap.Pins.Clear();
+
+			Assert.Same(secondMap, pin.Parent);
+		}
+
+		[Fact]
+		public void ClearingMapPinsAllowsReentrantPinAddition()
+		{
+			var map = new Map { BindingContext = new object() };
+			var pin = new Pin { Label = "Original" };
+			var replacement = new Pin { Label = "Replacement" };
+			map.Pins.Add(pin);
+
+			bool addedReplacement = false;
+			pin.BindingContextChanged += (_, _) =>
+			{
+				if (!addedReplacement && pin.Parent is null)
+				{
+					addedReplacement = true;
+					map.Pins.Add(replacement);
+				}
+			};
+
+			map.Pins.Clear();
+
+			Assert.True(addedReplacement);
+			Assert.Same(replacement, Assert.Single(map.Pins));
+			Assert.Same(map, replacement.Parent);
+			Assert.Null(pin.Parent);
+		}
+
+		[Fact]
 		public void VisibleRegionDoubleSetShouldntTriggerChange()
 		{
 			var map = new Map();
