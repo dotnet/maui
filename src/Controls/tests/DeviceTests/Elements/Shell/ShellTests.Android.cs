@@ -25,6 +25,7 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AToolbar = AndroidX.AppCompat.Widget.Toolbar;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
@@ -34,6 +35,59 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTransitionTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task FlyoutIconPreservesCustomTrackerNavigationDescription()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler(typeof(Shell), typeof(AccessibilityDescriptionShellRenderer));
+			}));
+
+			var flyoutIcon = new FontImageSource { Glyph = "\u2630" };
+			var page = new ContentPage();
+			var shell = await InvokeOnMainThreadAsync(() =>
+			{
+				var value = new Shell { FlyoutIcon = flyoutIcon };
+				value.Items.Add(new FlyoutItem { Items = { page } });
+				return value;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var renderer = Assert.IsType<AccessibilityDescriptionShellRenderer>(shell.Handler);
+				await AssertEventually(() => renderer.Tracker?.Page == page &&
+					GetPlatformToolbar(renderer)?.NavigationIcon is not null);
+				var toolbar = GetPlatformToolbar(renderer);
+				renderer.Tracker.ApplyCustomDescription(toolbar, shell);
+				Assert.Equal("Account menu", toolbar.NavigationContentDescription);
+
+				SemanticProperties.SetDescription(flyoutIcon, "Opens the drawer");
+				Assert.Equal("Opens the drawer", toolbar.NavigationContentDescription);
+				flyoutIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal("Account menu", toolbar.NavigationContentDescription);
+			});
+		}
+
+		sealed class AccessibilityDescriptionShellRenderer : ShellRenderer
+		{
+			public AccessibilityDescriptionTracker Tracker { get; private set; }
+
+			protected override IShellToolbarTracker CreateTrackerForToolbar(AToolbar toolbar) =>
+				Tracker = new AccessibilityDescriptionTracker(this, toolbar, ((IShellContext)this).CurrentDrawerLayout);
+		}
+
+		sealed class AccessibilityDescriptionTracker(IShellContext shellContext, AToolbar toolbar, DrawerLayout drawer)
+			: ShellToolbarTracker(shellContext, toolbar, drawer)
+		{
+			public void ApplyCustomDescription(AToolbar toolbar, Shell shell)
+			{
+				toolbar.NavigationContentDescription = "Account menu";
+				base.UpdateToolbarIconAccessibilityText(toolbar, shell);
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

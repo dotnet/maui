@@ -81,6 +81,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		Toolbar _shellRootToolBar;
 		Shell _shell;
 		ImageSource _accessibilityIcon;
+		string _appliedNavigationDescription;
+		string _originalNavigationDescription;
 
 		public ShellToolbarTracker(IShellContext shellContext, AToolbar toolbar, DrawerLayout drawerLayout)
 		{
@@ -704,28 +706,29 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var automationId = image?.AutomationId ?? text;
 			var description = image is null ? null : AutomationPropertiesProvider.ConcatenateNameAndHelpText(image);
 
-			//if AutomationId was specified the user wants to use UITests and interact with FlyoutIcon
-			if (!string.IsNullOrEmpty(automationId))
+			// A custom back label takes priority, followed by the AutomationId used in UI tests.
+			var overrideDescription = !string.IsNullOrEmpty(accessibilityLabel) ? accessibilityLabel
+				: !string.IsNullOrEmpty(automationId) ? automationId
+				: !string.IsNullOrWhiteSpace(description) ? description : null;
+			var currentDescription = toolbar.NavigationContentDescription;
+			if (_appliedNavigationDescription is null || currentDescription != _appliedNavigationDescription)
+				_originalNavigationDescription = currentDescription;
+
+			if (overrideDescription is not null)
 			{
-				toolbar.NavigationContentDescription = automationId;
-			}
-			else if (!string.IsNullOrWhiteSpace(description))
-			{
-				toolbar.NavigationContentDescription = description;
-			}
-			else
-			{
-				if (CanNavigateBack)
-					toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_navigate_up_description);
-				else
-					toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_open_drawer_description);
+				_appliedNavigationDescription = overrideDescription;
+				toolbar.NavigationContentDescription = overrideDescription;
+				return;
 			}
 
-			// Custom accessibility label takes final priority over all other descriptions
-			if (!string.IsNullOrEmpty(accessibilityLabel))
-			{
-				toolbar.NavigationContentDescription = accessibilityLabel;
-			}
+			if (image is not null && _originalNavigationDescription is not null)
+				toolbar.NavigationContentDescription = _originalNavigationDescription;
+			else if (CanNavigateBack)
+				toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_navigate_up_description);
+			else
+				toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_open_drawer_description);
+
+			_appliedNavigationDescription = _originalNavigationDescription = null;
 		}
 
 		void TrackAccessibilityIcon(ImageSource image)
