@@ -949,6 +949,81 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task HorizontalEmptyViewRecoversCustomHeaderWidthAfterSameWidthRebind()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = new HeaderFooterWidth(45),
+				HeaderTemplate = CreateWidthRequestTemplate(nameof(HeaderFooterWidth.Width)),
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var originalAdapter = recyclerView.GetAdapter();
+				var originalAnimator = recyclerView.GetItemAnimator();
+				using var adapter = new ReusableCustomHeaderAdapter(collectionView)
+				{
+					Header = collectionView.Header,
+					HeaderTemplate = collectionView.HeaderTemplate,
+					EmptyView = collectionView.EmptyView
+				};
+				recyclerView.SetItemAnimator(null);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+					var header = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+					int headerWidth = (int)recyclerView.Context.ToPixels(45);
+					Assert.Equal(headerWidth, header.ItemView.Width);
+
+					var replacement = new HeaderFooterWidth(45);
+					adapter.Header = replacement;
+					adapter.NotifyItemChanged(0);
+					await AssertEventually(() => ReferenceEquals(header.View.BindingContext, replacement));
+					Assert.Same(header, recyclerView.FindViewHolderForAdapterPosition(0));
+					Assert.Equal(headerWidth, header.ItemView.Width);
+
+					collectionView.WidthRequest = 250;
+					await AssertEventually(() => Math.Abs(collectionView.Width - 250) <= 1);
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+				}
+				finally
+				{
+					recyclerView.SetAdapter(originalAdapter);
+					recyclerView.SetItemAnimator(originalAnimator);
+				}
+			});
+		}
+
+		sealed class ReusableCustomHeaderAdapter(CollectionView collectionView) : EmptyViewAdapter(collectionView)
+		{
+			const int HeaderViewType = -1000;
+
+			public override int GetItemViewType(int position) => position == 0 ? HeaderViewType : base.GetItemViewType(position);
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+				viewType == HeaderViewType
+					? new TemplatedItemViewHolder(new ItemContentView(parent.Context), HeaderTemplate, isSelectionEnabled: false)
+					: base.OnCreateViewHolder(parent, viewType);
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+				if (position == 0 && holder is TemplatedItemViewHolder templated)
+					BindTemplatedItemViewHolder(templated, Header);
+				else
+					base.OnBindViewHolder(holder, position);
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

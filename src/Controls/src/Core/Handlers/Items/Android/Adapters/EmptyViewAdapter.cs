@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		object _emptyView;
 		DataTemplate _emptyViewTemplate;
 		bool _emptyViewLayoutPending;
+		bool _customSideReportPending;
 
 		// The view types are negative and never reused, so they can't match the view types of the items adapter,
 		// whose view holders RecyclerView reuses from the same pool when it swaps between the two adapters
@@ -413,6 +414,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Leave room for the layout manager to realize an unmeasured side item, even if it comes after the EmptyView.
 			if ((IsHeader(0) && !_headerWidth.HasValue) || (IsFooter(ItemCount - 1) && !_footerWidth.HasValue))
 			{
+				if (!_customSideReportPending && GetType() != typeof(EmptyViewAdapter) && parent is RecyclerView recycler)
+					ScheduleCustomSideSizeReport(recycler);
+
 				return 0;
 			}
 
@@ -420,6 +424,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (parent is RecyclerView recyclerView)
 				consumed += GetTotalItemSpacing(recyclerView, holder);
 			return Math.Max(0, width - consumed);
+		}
+
+		void ScheduleCustomSideSizeReport(RecyclerView parent)
+		{
+			// A rebind can leave a custom holder's bounds unchanged. Look for it after the current layout pass.
+			_customSideReportPending = true;
+			parent.Post(() =>
+			{
+				_customSideReportPending = false;
+				for (int i = 0, count = parent.ChildCount; i < count; i++)
+				{
+					var view = parent.GetChildAt(i);
+					if (view is not (SideItemContentView or SideTextView) &&
+						parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == this)
+					{
+						ReportSideSize(parent, holder);
+					}
+				}
+			});
 		}
 
 		int GetTotalItemSpacing(RecyclerView parent, RecyclerView.ViewHolder holder)
