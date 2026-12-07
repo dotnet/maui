@@ -61,7 +61,8 @@ namespace Microsoft.Maui.Controls
 
 		IList<BindableObject> _bindableResources;
 
-		List<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)> _changeHandlers;
+		// Store child elements directly alongside callbacks, without a delegate per child.
+		List<(object Listener, bool IncludeRemovals)> _changeHandlers;
 
 		/// <summary>Style setters on this element that follow the app theme with constant values.</summary>
 		internal AppThemeSetterValues AppThemeSetterValues { get; set; }
@@ -402,7 +403,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		void IElementDefinition.AddResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged, bool includeRemovals)
 		{
-			_changeHandlers ??= new List<(Action<object, ResourcesChangedEventArgs>, bool)>(2);
+			_changeHandlers ??= new List<(object, bool)>(2);
 			_changeHandlers.Add((onchanged, includeRemovals));
 		}
 
@@ -414,11 +415,6 @@ namespace Microsoft.Maui.Controls
 			get { return ParentOverride ?? RealParent; }
 			set => SetParent(value);
 		}
-
-		Action<object, ResourcesChangedEventArgs> _parentResourcesChangedHandler;
-
-		// Reused across parent changes; listener removal relies on delegate equality, not identity.
-		Action<object, ResourcesChangedEventArgs> ParentResourcesChangedHandler => _parentResourcesChangedHandler ??= OnParentResourcesChanged;
 
 		void SetParent(Element value)
 		{
@@ -436,9 +432,9 @@ namespace Microsoft.Maui.Controls
 				OnParentChangingCore(Parent, value);
 			}
 
-			if (realParent is IElementDefinition element)
+			if (realParent is Element element)
 			{
-				element.RemoveResourcesChangedListener(ParentResourcesChangedHandler);
+				element.RemoveResourcesChangedListener(this);
 
 				if (value != null && (element is Layout || element is IControlTemplated))
 				{
@@ -451,7 +447,8 @@ namespace Microsoft.Maui.Controls
 			{
 				if (RealParent.HasResourceScope())
 					OnParentResourceScopeChanged(ResourceScopeChangedEventArgs.Create(RealParent, _resourceKeyResolver ??= ResolveResourceKey));
-				((IElementDefinition)RealParent).AddResourcesChangedListener(ParentResourcesChangedHandler, includeRemovals: true);
+				RealParent._changeHandlers ??= new List<(object, bool)>(2);
+				RealParent._changeHandlers.Add((this, true));
 			}
 
 			object context = value?.BindingContext;
@@ -499,12 +496,17 @@ namespace Microsoft.Maui.Controls
 
 		/// <inheritdoc/>
 		void IElementDefinition.RemoveResourcesChangedListener(Action<object, ResourcesChangedEventArgs> onchanged)
+			=> RemoveResourcesChangedListener(onchanged);
+
+		void RemoveResourcesChangedListener(object listener)
 		{
 			if (_changeHandlers == null)
 				return;
 			for (var i = 0; i < _changeHandlers.Count; i++)
 			{
-				if (_changeHandlers[i].Handler != onchanged)
+				if (listener is Element
+					? !ReferenceEquals(_changeHandlers[i].Listener, listener)
+					: !Equals(_changeHandlers[i].Listener, listener))
 					continue;
 				_changeHandlers.RemoveAt(i);
 				break;
@@ -971,7 +973,7 @@ namespace Microsoft.Maui.Controls
 				var e = new ResourcesChangedEventArgs(values);
 #pragma warning restore CS0618
 				foreach (var (handler, _) in _changeHandlers.ToList())
-					handler(this, e);
+					InvokeResourcesChangedListener(handler, e);
 			}
 			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources.IsEmpty)
@@ -1108,11 +1110,11 @@ namespace Microsoft.Maui.Controls
 			{
 				var (handler, includeRemovals) = _changeHandlers[0];
 				if (!e.IsRemoval || includeRemovals)
-					handler(this, e);
+					InvokeResourcesChangedListener(handler, e);
 				return;
 			}
 
-			var handlers = ArrayPool<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)>.Shared.Rent(count);
+			var handlers = ArrayPool<(object Listener, bool IncludeRemovals)>.Shared.Rent(count);
 			try
 			{
 				_changeHandlers.CopyTo(handlers);
@@ -1120,13 +1122,21 @@ namespace Microsoft.Maui.Controls
 				{
 					var (handler, includeRemovals) = handlers[i];
 					if (!e.IsRemoval || includeRemovals)
-						handler(this, e);
+						InvokeResourcesChangedListener(handler, e);
 				}
 			}
 			finally
 			{
-				ArrayPool<(Action<object, ResourcesChangedEventArgs> Handler, bool IncludeRemovals)>.Shared.Return(handlers, clearArray: true);
+				ArrayPool<(object Listener, bool IncludeRemovals)>.Shared.Return(handlers, clearArray: true);
 			}
+		}
+
+		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e)
+		{
+			if (listener is Element child)
+				child.OnParentResourcesChanged(this, e);
+			else
+				((Action<object, ResourcesChangedEventArgs>)listener)(this, e);
 		}
 
 		void OnResourceKeyChanged(string key, IEnumerable<string> keys, Func<string, object> resolver)
@@ -1235,7 +1245,7 @@ namespace Microsoft.Maui.Controls
 			var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
 			foreach (var (handler, includeRemovals) in _changeHandlers.ToList())
 				if (!includeRemovals)
-					handler(this, e);
+					InvokeResourcesChangedListener(handler, e);
 		}
 
 		bool OnImplicitStyleResourcesRemoved(IEnumerable<string> keys)
