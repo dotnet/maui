@@ -1438,6 +1438,102 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task MoreTabRouteQueryCanInvalidateRetainedPrefixBeforeSelection(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "more-tab-invalidated-detail";
+			const string subRoute = "more-tab-invalidating-sub";
+			const string detailPath = "//MoreTabs/Tab6/" + detailRoute;
+			var factory = new MoreTabQueryPageFactory();
+			Routing.RegisterRoute(detailRoute, typeof(ContentPage));
+			Routing.RegisterRoute(subRoute, factory);
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var destination = tabs.Items[5];
+					var previous = tabs.Items[6];
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+					await shell.GoToAsync(detailPath, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var oldDetail = shell.CurrentPage;
+					var oldController = ((IPlatformViewHandler)oldDetail.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == oldController && more.GetTransitionCoordinator() is null);
+					await shell.GoToAsync("//MoreTabs/Tab7", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var previousDetail = new ContentPage();
+					await shell.Navigation.PushAsync(previousDetail, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var previousController = ((IPlatformViewHandler)previousDetail.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == previousController && more.GetTransitionCoordinator() is null);
+
+					bool removed = false;
+					factory.OnQuery = () =>
+					{
+						if (removed)
+							return;
+
+						Assert.Same(previous, tabs.CurrentItem);
+						removed = true;
+						destination.Navigation.RemovePage(oldDetail);
+						Assert.Single(destination.Stack);
+						Assert.Same(previousController, more.TopViewController);
+					};
+					var stacksAtSelection = new List<Page[]>();
+					tabs.PropertyChanged += OnSelectionChanged;
+					try
+					{
+						await shell.GoToAsync($"{detailPath}/{subRoute}?id=new", false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.True(removed);
+						Assert.Single(Assert.Single(stacksAtSelection));
+						Assert.Equal(new[] { detailRoute, subRoute }, destination.Stack.Skip(1).Select(Routing.GetRoute));
+						Assert.NotSame(oldDetail, destination.Stack[1]);
+						Assert.Same(previousDetail, Assert.Single(previous.Stack.Skip(1)));
+						var controller = ((IPlatformViewHandler)shell.CurrentPage.Handler).ViewController;
+						await AssertEventually(() => more.TopViewController == controller && controller.View.Window is not null);
+						tabs.CurrentItem = previous;
+						await AssertEventually(() => more.TopViewController == previousController);
+					}
+					finally
+					{
+						tabs.PropertyChanged -= OnSelectionChanged;
+					}
+
+					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == destination)
+							stacksAtSelection.Add(destination.Stack.ToArray());
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(subRoute);
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
+		sealed class MoreTabQueryPageFactory : RouteFactory
+		{
+			public Action? OnQuery { get; set; }
+
+			public override Element GetOrCreate() => new MoreTabQueryPage { Queried = OnQuery };
+			public override Element GetOrCreate(IServiceProvider services) => GetOrCreate();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task MoreTabAbsoluteRouteQueriesAlignedPrefixAfterMiddleRemoval(bool useShellHandler)
 		{
 			if (useShellHandler)
