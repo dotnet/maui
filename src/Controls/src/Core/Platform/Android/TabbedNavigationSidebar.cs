@@ -42,6 +42,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	ColorStateList? _iconColors;
 	ColorStateList? _textColors;
 	ADrawable? _defaultBackground;
+	(AColor Background, AColor Foreground, string? DotDescription)? _badgeDefaults;
 
 	internal TabbedNavigationSidebar(IMauiContext context, Func<ITabbedViewSource?> getSource, Action<int> selected)
 	{
@@ -169,6 +170,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		_defaultTextColors = null;
 		_defaultIconColors = null;
 		_defaultBackground = null;
+		_badgeDefaults = null;
 		_textColors?.Dispose();
 		_textColors = null;
 		_iconColors?.Dispose();
@@ -293,32 +295,18 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		if (actionView is not null and not SidebarBadgeView)
 			return;
 
-		var context = _view!.Context ?? throw new InvalidOperationException("Android context is unavailable.");
-		using var nativeBadge = BadgeDrawable.Create(context);
+		var context = _view?.Context ?? throw new InvalidOperationException("Android context is unavailable.");
 		bool isDot = text.Length == 0;
-
-		var badge = actionView as SidebarBadgeView ?? new SidebarBadgeView(context)
+		if ((isDot || background is null || foreground is null) && _badgeDefaults is null)
 		{
-			Gravity = GravityFlags.Center,
-			TextSize = 12,
-			Ellipsize = global::Android.Text.TextUtils.TruncateAt.End,
-		};
-		badge.SetSingleLine();
-		badge.Text = text;
-		badge.ContentDescription = isDot ? nativeBadge.ContentDescription : text;
-		badge.SetTextColor(foreground?.ToPlatform() ?? new AColor(nativeBadge.BadgeTextColor));
-		int size = (int)context.ToPixels(isDot ? 8 : 16);
-		int padding = isDot ? 0 : (int)context.ToPixels(4);
-		badge.SetPadding(padding, 0, padding, 0);
-		badge.SetMinimumWidth(size);
-		badge.SetMinimumHeight(size);
-		badge.SetMaxWidth((int)context.ToPixels(80));
-		int extent = isDot ? size : ViewGroup.LayoutParams.WrapContent;
-		badge.LayoutParameters = new FrameLayout.LayoutParams(extent, extent);
-		using var shape = new GradientDrawable();
-		shape.SetCornerRadius(size / 2f);
-		shape.SetColor(background?.ToPlatform() ?? new AColor(nativeBadge.BackgroundColor));
-		badge.Background = shape;
+			using var nativeBadge = BadgeDrawable.Create(context);
+			_badgeDefaults = (new AColor(nativeBadge.BackgroundColor), new AColor(nativeBadge.BadgeTextColor), nativeBadge.ContentDescription);
+		}
+
+		var defaults = _badgeDefaults.GetValueOrDefault();
+		var badge = actionView as SidebarBadgeView ?? new SidebarBadgeView(context);
+		badge.Update(text, isDot ? defaults.DotDescription : text,
+			background?.ToPlatform() ?? defaults.Background, foreground?.ToPlatform() ?? defaults.Foreground);
 		if (actionView is null)
 			item.SetActionView(badge);
 	}
@@ -334,7 +322,67 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		badge.Dispose();
 	}
 
-	sealed class SidebarBadgeView(global::Android.Content.Context context) : TextView(context);
+	sealed class SidebarBadgeView : TextView
+	{
+		readonly GradientDrawable _shape = new();
+		string? _text;
+		AColor? _background;
+		AColor? _foreground;
+
+		internal SidebarBadgeView(global::Android.Content.Context context) : base(context)
+		{
+			Gravity = GravityFlags.Center;
+			TextSize = 12;
+			Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
+			SetSingleLine();
+			SetMaxWidth((int)context.ToPixels(80));
+			LayoutParameters = new FrameLayout.LayoutParams(0, 0);
+			Background = _shape;
+		}
+
+		internal void Update(string text, string? description, AColor background, AColor foreground)
+		{
+			bool isDot = text.Length == 0;
+			if (_text is null || isDot != (_text.Length == 0))
+			{
+				int size = (int)Context.ToPixels(isDot ? 8 : 16);
+				int padding = isDot ? 0 : (int)Context.ToPixels(4);
+				SetPadding(padding, 0, padding, 0);
+				SetMinimumWidth(size);
+				SetMinimumHeight(size);
+				int extent = isDot ? size : ViewGroup.LayoutParams.WrapContent;
+				var parameters = LayoutParameters ?? throw new InvalidOperationException("Sidebar badge layout parameters are unavailable.");
+				parameters.Width = extent;
+				parameters.Height = extent;
+				LayoutParameters = parameters;
+				_shape.SetCornerRadius(size / 2f);
+			}
+
+			if (_text != text)
+			{
+				_text = text;
+				Text = text;
+				ContentDescription = description;
+			}
+			if (_background != background)
+			{
+				_background = background;
+				_shape.SetColor(background);
+			}
+			if (_foreground != foreground)
+			{
+				_foreground = foreground;
+				SetTextColor(foreground);
+			}
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+				_shape.Dispose();
+			base.Dispose(disposing);
+		}
+	}
 
 	internal void SetSelectedTab(int index)
 	{

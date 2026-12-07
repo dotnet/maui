@@ -209,6 +209,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SidebarBadgeColorRefreshReusesNativePeers()
+		{
+			SetupBuilder();
+			var page = new ContentPage { Title = "Badge" };
+			TabbedPage.SetBadgeText(page, "7");
+			TabbedPage.SetBadgeColor(page, Colors.Blue);
+			TabbedPage.SetBadgeTextColor(page, Colors.Yellow);
+			var tabbedPage = CreateBasicTabbedPage(pages: new[] { page });
+			tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var layout = handler.PlatformView.FindParent(view => view is CoordinatorLayout) as CoordinatorLayout;
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var item = layout.GetFirstChildOfType<NavigationView>().Menu.FindItem(1);
+				var badge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(item.ActionView);
+				var parameters = badge.LayoutParameters;
+				var background = Assert.IsType<global::Android.Graphics.Drawables.GradientDrawable>(badge.Background);
+
+				TabbedPage.SetBadgeColor(page, Colors.Purple);
+
+				Assert.Same(badge, item.ActionView);
+				Assert.Same(parameters, badge.LayoutParameters);
+				Assert.Same(background, badge.Background);
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), background.Color?.DefaultColor);
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToSidebarTabbedPageReappliesDisplayModeMapping()
 		{
 			const string description = "Custom tab navigation";
