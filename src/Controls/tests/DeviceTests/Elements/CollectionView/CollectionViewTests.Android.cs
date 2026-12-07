@@ -745,6 +745,111 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Grouped source positions track group, item and reorder changes")]
+		public async Task GroupedSourcePositionsTrackGroupItemAndReorderChanges()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<ObservableCollection<string>>
+				{
+					new() { "a", "b" },
+					new(),
+					new() { "c" },
+				};
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				};
+
+				using var source = new ObservableGroupedSource(collectionView, new MockCollectionChangedNotifier())
+				{
+					HasHeader = true,
+					HasFooter = true,
+				};
+
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[0].Add("d");
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[1].Insert(0, "e");
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[2].RemoveAt(0);
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Add(new() { "f", "g", "h" });
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Insert(0, new() { "i" });
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Move(0, 3);
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.RemoveAt(1);
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[0] = new() { "j", "k", "l", "m" };
+				AssertPositionsMatchGroups(source, groups);
+
+				// Reordering moves an item between groups with change observation disabled, then invalidates
+				// the grouped source explicitly (as ReorderableItemsViewAdapter.OnItemMove does).
+				var fromSource = (IObservableItemsViewSource)source.GetGroupItemsViewSource(0);
+				var toSource = (IObservableItemsViewSource)source.GetGroupItemsViewSource(2);
+				// Populate the cached offsets so the reorder has to invalidate them.
+				Assert.Equal((3, groups[3].Count + 1), source.GetGroupAndIndex(source.Count - 2));
+				fromSource.ObserveChanges = false;
+				toSource.ObserveChanges = false;
+				var item = groups[0][0];
+				groups[0].RemoveAt(0);
+				groups[2].Insert(0, item);
+				source.InvalidateGroupOffsets();
+				fromSource.ObserveChanges = true;
+				toSource.ObserveChanges = true;
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Clear();
+				AssertPositionsMatchGroups(source, groups);
+			});
+
+			static void AssertPositionsMatchGroups(ObservableGroupedSource source, IList<ObservableCollection<string>> groups)
+			{
+				// Each group contributes its header, its items and its footer; the source adds its own header and footer.
+				var expectedCount = 2;
+
+				foreach (var group in groups)
+				{
+					expectedCount += group.Count + 2;
+				}
+
+				Assert.Equal(expectedCount, source.Count);
+				Assert.Equal(groups.Count, source.GroupCount);
+
+				var position = 1;
+
+				for (int g = 0; g < groups.Count; g++)
+				{
+					for (int index = 0; index < groups[g].Count + 2; index++, position++)
+					{
+						Assert.Equal((g, index), source.GetGroupAndIndex(position));
+						Assert.Equal(index == 0, source.IsGroupHeader(position));
+						Assert.Equal(index == groups[g].Count + 1, source.IsGroupFooter(position));
+
+						var expectedItem = index == 0 || index == groups[g].Count + 1 ? (object)groups[g] : groups[g][index - 1];
+						Assert.Same(expectedItem, source.GetItem(position));
+					}
+				}
+
+				Assert.True(source.IsFooter(position));
+			}
+		}
+
 		//src/Compatibility/Core/tests/Android/RendererTests.cs
 		[Fact(DisplayName = "EmptySource should have a count of zero")]
 		[Trait("Category", "CollectionView")]
