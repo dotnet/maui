@@ -50,7 +50,7 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 	{
 		// Validate before the bottom-up traversal can remove a nested value.
 		if (Target is not null && node is ElementNode element &&
-			element.XmlType is { Name: "OnPlatformExtension", NamespaceUri: XamlParser.MauiUri or XamlParser.MauiGlobalUri })
+			element.XmlType.Name is "OnPlatform" or "OnPlatformExtension" && _isOnPlatformExtension(element.XmlType))
 		{
 			foreach (var property in element.Properties)
 			{
