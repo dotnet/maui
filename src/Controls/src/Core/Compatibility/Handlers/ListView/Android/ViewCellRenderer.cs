@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (cell.View == null)
 				throw new InvalidOperationException($"ViewCell must have a {nameof(cell.View)}");
 
-			var view = (IPlatformViewHandler)cell.View.ToHandler(cell.FindMauiContext());
+			var view = (IPlatformViewHandler)cell.View.ToHandlerForFramework(cell.FindMauiContext());
 			cell.View.IsPlatformEnabled = true;
 
 			// If the convertView is null we don't want to return the same view, we need to return a new one.

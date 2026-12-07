@@ -30,6 +30,18 @@ namespace Microsoft.Maui.Platform
 	{
 		public static IElementHandler ToHandler(this IElement view, IMauiContext context)
 		{
+			var handler = view.ToHandlerForFramework(context);
+#if ANDROID
+			// The caller may insert this view into a native-only host. Compatibility renderers
+			// can alias a child's native view rather than owning it.
+			if (handler is Handlers.ViewHandler viewHandler)
+				Handlers.ViewHandler.RememberForFocusTracking(viewHandler);
+#endif
+			return handler;
+		}
+
+		internal static IElementHandler ToHandlerForFramework(this IElement view, IMauiContext context)
+		{
 			_ = view ?? throw new ArgumentNullException(nameof(view));
 			_ = context ?? throw new ArgumentNullException(nameof(context));
 
@@ -82,25 +94,15 @@ namespace Microsoft.Maui.Platform
 
 		}
 
-		public static PlatformView ToPlatform(this IElement view, IMauiContext context)
-		{
-			var platformView = ToPlatform(view, context, out var handler);
-#if ANDROID
-			// The caller may insert this view into a native-only host.
-			if (handler is IViewHandler viewHandler)
-				Handlers.ViewHandler.RememberForFocusTracking(viewHandler);
-#endif
-			return platformView;
-		}
+		public static PlatformView ToPlatform(this IElement view, IMauiContext context) =>
+			ToPlatform(view, view.ToHandler(context));
 
 		internal static PlatformView ToPlatformForHandler(this IElement view, IMauiContext context) =>
-			ToPlatform(view, context, out _);
+			ToPlatform(view, view.ToHandlerForFramework(context));
 
-		static PlatformView ToPlatform(IElement view, IMauiContext context, out IElementHandler handler)
+		static PlatformView ToPlatform(IElement view, IElementHandler handler)
 		{
-			handler = view.ToHandler(context);
-
-			if (handler.PlatformView is not PlatformView result)
+			if (handler.PlatformView is not PlatformView)
 			{
 				throw new InvalidOperationException($"Unable to convert {view} to {typeof(PlatformView)}");
 			}
