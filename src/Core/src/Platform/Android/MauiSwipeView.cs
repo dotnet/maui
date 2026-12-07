@@ -285,7 +285,7 @@ namespace Microsoft.Maui.Platform
 
 
 			if (Element?.PresentedContent is IView view)
-				_contentView = view.ToPlatform(MauiContext);
+				_contentView = view.ToPlatformForHandler(MauiContext);
 			else
 				_contentView = CreateEmptyContent();
 
@@ -589,12 +589,12 @@ namespace Microsoft.Maui.Platform
 
 			foreach (var item in items)
 			{
-				AView? swipeItem = item?.ToPlatform(MauiContext);
+				AView? swipeItem = item?.ToPlatformForHandler(MauiContext);
 				// Disconnect a shared SwipeItem's handler when its Android view is already parented, so ToPlatform() creates a fresh view for the new one.
 				if (swipeItem?.Parent != null && item is IElement element)
 				{
 					element.Handler?.DisconnectHandler();
-					swipeItem = item?.ToPlatform(MauiContext);
+					swipeItem = item?.ToPlatformForHandler(MauiContext);
 				}
 
 				if (swipeItem is not null)
