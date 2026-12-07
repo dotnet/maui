@@ -37,11 +37,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// Watch for clicks so the user can select the item held by this ViewHolder
-			selectable.Clicked += SelectableClicked;
+			if (!_currentViewHolders.Contains(selectable))
+			{
+				// Watch for clicks so the user can select the item held by this ViewHolder
+				selectable.Clicked += SelectableClicked;
 
-			// Keep track of the view holders here so we can clear the native selection
-			_currentViewHolders.Add(selectable);
+				// Keep track of the view holders here so we can clear the native selection
+				_currentViewHolders.Add(selectable);
+			}
 
 			// Make sure that if this item is one of the selected items, it's marked as selected
 			selectable.IsSelected = PositionIsSelected(position);
