@@ -1780,6 +1780,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public IList<string> Items { get; }
 			public string Caption { get; init; }
 			public int IndexWrites { get; private set; }
+			public int ItemWrites { get; private set; }
 			public int ChangedItemWrites { get; private set; }
 
 			public int SelectedIndex
@@ -1797,6 +1798,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				get => _selectedItem;
 				set
 				{
+					ItemWrites++;
 					if (_selectedItem != value)
 						ChangedItemWrites++;
 					_selectedItem = value;
@@ -2080,8 +2082,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (args.PropertyName == nameof(Picker.Title))
 					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
 			};
-			var next = new PickerSelectionContext(replaceItems ? new[] { "C", "B" } : items,
-				"B", replaceItems ? 0 : 1) { Caption = "Second" };
+			var nextItems = replaceItems ? new[] { "C", "B" } : items;
+			var next = new PickerSelectionContext(nextItems, "B", replaceItems ? 0 : 1) { Caption = "Second" };
 
 			picker.BindingContext = next;
 
@@ -3312,6 +3314,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((0, (object)"A"), Assert.Single(observed));
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Fact]
+		public void TypedAncestorItemsSourceRefreshesBeforeImplicitTwoWaySelection()
+		{
+			var picker = new Picker();
+			var parent = new ContentView { Content = picker };
+			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PickerSelectionContext, IList<string>>(
+				model => (model.Items, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem));
+			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y");
+			parent.BindingContext = previous;
+			Assert.Equal(2, picker.SelectedIndex);
+			var previousWrites = previous.ItemWrites;
+			var next = new PickerSelectionContext(new[] { "B", "C" }, "B");
+
+			parent.BindingContext = next;
+
+			Assert.Same(next.Items, picker.ItemsSource);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal("Y", previous.SelectedItem);
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(1, next.ItemWrites);
+			Assert.Equal(0, next.ChangedItemWrites);
 		}
 
 		[Theory]
