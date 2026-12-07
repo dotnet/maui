@@ -634,6 +634,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#endif
 		[Theory]
 		[InlineData(1, false, ShellNavigationSource.Pop)]
 		[InlineData(1, true, ShellNavigationSource.PopToRoot)]
@@ -805,6 +806,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+#if !MACCATALYST
 		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller)
 		{
 			// SAFETY: the handles belong to live managed wrappers rooted by controller for the duration of the call,
