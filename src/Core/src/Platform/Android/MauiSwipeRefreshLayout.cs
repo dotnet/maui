@@ -14,7 +14,7 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiSwipeRefreshLayout : SwipeRefreshLayout
+	public class MauiSwipeRefreshLayout : SwipeRefreshLayout, IVisualTreeElementProvidable
 	{
 		readonly Context _context;
 		AView? _contentView;
@@ -40,6 +40,8 @@ namespace Microsoft.Maui.Platform
 			get;
 			set;
 		}
+
+		IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => CrossPlatformLayout as IVisualTreeElement;
 
 		public override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
