@@ -174,31 +174,6 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(scale, result.Item4);
 		}
 
-		[Fact(DisplayName = "2D Transformation Preserves App PlaneProjection")]
-		public async Task TwoDimensionalTransformationPreservesAppPlaneProjection()
-		{
-			var view = new TStub();
-
-			var result = await GetValueAsync(view, handler =>
-			{
-				var platformView = handler.ToPlatform();
-				var appProjection = new PlaneProjection { RotationX = 15 };
-				platformView.Projection = appProjection;
-
-				view.TranslationX = 50;
-				handler.UpdateValue(nameof(IView.TranslationX));
-				var afterTransform = platformView.Projection;
-
-				view.TranslationX = 0;
-				handler.UpdateValue(nameof(IView.TranslationX));
-
-				return (Expected: appProjection, AfterTransform: afterTransform, AfterReset: platformView.Projection);
-			});
-
-			Assert.Same(result.Expected, result.AfterTransform);
-			Assert.Same(result.Expected, result.AfterReset);
-		}
-
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

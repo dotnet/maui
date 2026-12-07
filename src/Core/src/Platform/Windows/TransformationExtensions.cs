@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
@@ -7,8 +6,6 @@ namespace Microsoft.Maui.Platform;
 
 public static class TransformationExtensions
 {
-	static readonly ConditionalWeakTable<FrameworkElement, PlaneProjection> MauiProjections = new();
-
 	public static void UpdateTransformation(this FrameworkElement frameworkElement, IView view)
 	{
 		double rotationX = view.RotationX;
@@ -24,7 +21,7 @@ public static class TransformationExtensions
 		{
 			if (!view.IsConnectingHandler())
 			{
-				RemoveMauiProjection(frameworkElement);
+				frameworkElement.Projection = null;
 				frameworkElement.RenderTransform = null;
 			}
 		}
@@ -47,7 +44,7 @@ public static class TransformationExtensions
 				{
 					return;
 				}
-				var projection = new PlaneProjection
+				frameworkElement.Projection = new PlaneProjection
 				{
 					CenterOfRotationX = anchorX,
 					CenterOfRotationY = anchorY,
@@ -57,12 +54,13 @@ public static class TransformationExtensions
 					RotationY = -rotationY,
 					RotationZ = -rotation
 				};
-				frameworkElement.Projection = projection;
-				MauiProjections.AddOrUpdate(frameworkElement, projection);
 			}
 			else
 			{
-				RemoveMauiProjection(frameworkElement);
+				if (frameworkElement.Projection is PlaneProjection)
+				{
+					frameworkElement.Projection = null;
+				}
 
 				frameworkElement.RenderTransform = new CompositeTransform
 				{
@@ -74,17 +72,5 @@ public static class TransformationExtensions
 				};
 			}
 		}
-	}
-
-	// Only clear a projection MAUI installed; app-supplied projections must be preserved.
-	static void RemoveMauiProjection(FrameworkElement frameworkElement)
-	{
-		if (!MauiProjections.TryGetValue(frameworkElement, out var mauiProjection))
-			return;
-
-		if (ReferenceEquals(frameworkElement.Projection, mauiProjection))
-			frameworkElement.Projection = null;
-
-		MauiProjections.Remove(frameworkElement);
 	}
 }
