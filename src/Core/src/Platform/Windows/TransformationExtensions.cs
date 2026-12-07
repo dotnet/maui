@@ -58,7 +58,9 @@ public static class TransformationExtensions
 			else
 			{
 				if (frameworkElement.Projection is PlaneProjection)
+				{
 					frameworkElement.Projection = null;
+				}
 
 				frameworkElement.RenderTransform = new CompositeTransform
 				{
