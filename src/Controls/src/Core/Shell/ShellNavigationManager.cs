@@ -211,6 +211,7 @@ namespace Microsoft.Maui.Controls
 				nextActiveSection != currentShellSection &&
 				IsTargetInMoreTab(shellItem, nextActiveSection);
 
+			bool extendsRetainedMoreStack = false;
 			(Page Page, bool Created)[] preparedPages = null;
 			if (deferGlobalRouteUntilMoreTabIsSelected &&
 				!isRelativePopping &&
@@ -243,14 +244,20 @@ namespace Microsoft.Maui.Controls
 						preparedPages[nextRouteIndex] = (page, true);
 						// Route creation and query callbacks can change the destination stack.
 						var currentStack = nextActiveSection.Stack;
-						deferGlobalRouteUntilMoreTabIsSelected = !ShellSection.IsModal(page) ||
-							nextActiveSection.Navigation.ModalStack.Count != 0 ||
-							currentStack.Count != nonModalCount ||
-							!StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) ||
-							ContainsRoute(currentStack, routes[nextRouteIndex], nextRouteIndex + 1);
+						bool stackStillMatches = nextActiveSection.Navigation.ModalStack.Count == 0 &&
+							currentStack.Count == nonModalCount &&
+							StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
+							!ContainsRoute(currentStack, routes[nextRouteIndex], nextRouteIndex + 1);
+						bool isModal = ShellSection.IsModal(page);
+						// A populated prefix can be extended on its owning controller, before selection observers run.
+						extendsRetainedMoreStack = stackStillMatches && !isModal &&
+							nextRouteIndex > 0 && nextRouteIndex == nonModalCount - 1;
+						deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !extendsRetainedMoreStack);
 					}
 				}
 			}
+
+			using var retainedStackAppearance = extendsRetainedMoreStack ? nextActiveSection.DeferMoreTabPageAppearance() : null;
 
 			// Prebuild replacement stacks before switching sections except when iOS must first select a tab from More.
 			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&

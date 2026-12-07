@@ -1268,11 +1268,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task MoreTabAbsoluteRouteAppearsOnlyPreparedDestination(bool useShellHandler, bool extendStack)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task MoreTabAbsoluteRouteAppearsOnlyPreparedDestination(bool useShellHandler, bool extendStack, bool switchFromAnotherMoreTab)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1306,20 +1308,40 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
 					Assert.Equal("old", detail.Id);
 
-					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
-					await AssertEventually(() => tabBar.SelectedIndex == 0);
+					var previousTab = tabs.Items[switchFromAnotherMoreTab ? 6 : 0];
+					await shell.GoToAsync($"//MoreTabs/{previousTab.Route}", false).WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Same(previousTab, tabs.CurrentItem);
+					if (switchFromAnotherMoreTab)
+					{
+						var previousDetail = new ContentPage();
+						await shell.Navigation.PushAsync(previousDetail, false).WaitAsync(TimeSpan.FromSeconds(5));
+						var previousController = ((IPlatformViewHandler)previousDetail.Handler).ViewController;
+						await AssertEventually(() => more.TopViewController == previousController);
+					}
+					else
+					{
+						await AssertEventually(() => tabBar.SelectedIndex == 0);
+					}
 					Assert.Same(detail, moreTab.Stack[1]);
 					int queryCountBeforeSelection = detail.QueryCount;
 
 					var observedIds = new List<string>();
-					var selectionIds = new List<string>();
+					var selections = new List<(string Id, Page[] Stack)>();
 					var queryTops = new List<Page>();
+					var previousMoreControllers = more.ViewControllers;
 					detail.Queried = () => queryTops.Add(moreTab.Navigation.NavigationStack[^1]);
+					tabs.PropertyChanging += BeforeSelection;
 					PropertyChangedEventHandler onSelectionChanged = (_, args) =>
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selectionIds.Add(detail.Id);
+							selections.Add((detail.Id, moreTab.Stack.ToArray()));
 					};
+					void BeforeSelection(object? sender, Controls.PropertyChangingEventArgs args)
+					{
+						if (switchFromAnotherMoreTab && args.PropertyName == nameof(ShellItem.CurrentItem) &&
+							tabs.CurrentItem == previousTab)
+							Assert.Equal(previousMoreControllers, more.ViewControllers);
+					}
 					EventHandler onDetailAppearing = (_, _) =>
 					{
 						observedIds.Add(detail.Id);
@@ -1335,7 +1357,9 @@ namespace Microsoft.Maui.DeviceTests
 						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
 						Assert.Same(moreTab, tabs.CurrentItem);
 						Assert.Same(detail, moreTab.Stack[1]);
-						Assert.Equal(extendStack ? "old" : "new", Assert.Single(selectionIds));
+						var selection = Assert.Single(selections);
+						Assert.Equal("new", selection.Id);
+						Assert.Equal(moreTab.Stack.ToArray(), selection.Stack);
 						Assert.Equal(queryCountBeforeSelection + 1, detail.QueryCount);
 						Assert.Same(shell.CurrentPage, Assert.Single(queryTops));
 
@@ -1359,6 +1383,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						detail.Queried = null;
 						detail.Appearing -= onDetailAppearing;
+						tabs.PropertyChanging -= BeforeSelection;
 						tabs.PropertyChanged -= onSelectionChanged;
 					}
 				}

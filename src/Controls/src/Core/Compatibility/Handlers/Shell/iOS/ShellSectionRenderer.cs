@@ -906,9 +906,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public override void PushViewController(UIViewController viewController, bool animated)
 		{
 			_pendingViewControllers = null;
-			if (IsInMoreTab && ParentViewController is UITabBarController tabBarController)
+			var moreNavigationController = IsInMoreTab ? MoreNavigationController : null;
+			if (moreNavigationController != null &&
+				(_shellSection.IsVisibleSection || (_renderer?.ViewController is { } root &&
+					moreNavigationController.ViewControllers.Contains(root))))
 			{
-				var moreNavigationController = tabBarController.MoreNavigationController;
 				var viewControllers = PendingMoreViewControllers(moreNavigationController);
 				moreNavigationController.PushViewController(viewController, animated);
 				SetPendingMoreViewControllers(
@@ -920,6 +922,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			else
 			{
 				base.PushViewController(viewController, animated);
+				if (moreNavigationController != null)
+					SetMoreNavigationBackAction(viewController, moreNavigationController);
 			}
 		}
 

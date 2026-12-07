@@ -1031,9 +1031,13 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _trackers[page] = tracker;
 
-            if (_isInMoreTab && _navigationController.ParentViewController is UITabBarController tabBarController)
+            var moreNavigationController = _isInMoreTab
+                ? (_navigationController.ParentViewController as UITabBarController)?.MoreNavigationController
+                : null;
+            if (moreNavigationController is not null &&
+                (VirtualView.IsVisibleSection || (_rootViewController is { } root &&
+                    moreNavigationController.ViewControllers.Contains(root))))
             {
-                var moreNavigationController = tabBarController.MoreNavigationController;
                 var viewControllers = MoreNavigationViewControllers(moreNavigationController);
                 moreNavigationController.PushViewController(pageViewController, animated);
                 SetMoreNavigationViewControllers(
@@ -1045,6 +1049,8 @@ namespace Microsoft.Maui.Controls.Handlers
             else
             {
                 var managerTcs = PushViewController(pageViewController, animated);
+                if (moreNavigationController is not null)
+                    SetMoreNavigationBackAction(pageViewController, moreNavigationController);
 
                 if (completionSource is not null)
                 {
