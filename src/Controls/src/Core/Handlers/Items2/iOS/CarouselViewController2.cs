@@ -29,7 +29,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
+		bool _isReloadingSettledLoopSource;
 		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "NotifyReset holds the source only during synchronous notification and restores the previous value in finally, including on reentry or exception.")]
 		Items.IItemsViewSource _sourceResetNotificationSource;
 		int _sourceResetScrollTarget = -1;
 		int _section = 0;
@@ -44,6 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
 		CancellationTokenSource _scrollDebounce;
+		int _positionDebounceCurrentItem = -1;
 		int _sourceResetDebounceOrigin = -1;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The orientation observer token is removed from NSNotificationCenter in TearDown and Dispose, so it does not root this controller.")]
 		NSObject _orientationObserver;
@@ -373,7 +376,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0 ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
 					(InitialPositionSet && IsScrollInteractionActive()));
-			bool wasLoopSingleton = ItemsSource?.ItemCount == 1;
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.
@@ -381,9 +383,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CancelBoundsChangeRestoration();
 			_gotoPosition = -1;
 			ClearScrollToRange();
+			bool settledLoopReset = ItemsView?.Loop == true && !resetNativeOffset;
 			bool wasResettingSourceOffset = _isResettingSourceOffset;
-			// A synchronous reload callback must not publish the replacement singleton.
-			_isResettingSourceOffset |= wasLoopSingleton && ItemsView?.Loop == true && !resetNativeOffset;
+			bool wasReloadingSettledLoopSource = _isReloadingSettledLoopSource;
+			_isResettingSourceOffset |= settledLoopReset && ItemsSource?.ItemCount == 1;
+			_isReloadingSettledLoopSource |= settledLoopReset;
 			try
 			{
 				base.UpdateItemsSource();
@@ -391,6 +395,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			finally
 			{
 				_isResettingSourceOffset = wasResettingSourceOffset;
+				_isReloadingSettledLoopSource = wasReloadingSettledLoopSource;
 			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
@@ -437,7 +442,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				bool deferSelection = !resetNativeOffset && (!carousel.Loop || (wasLoopSingleton && resetSource.ItemCount == 1));
+				bool deferSelection = !resetNativeOffset && (!carousel.Loop || resetSource.ItemCount == 1);
 				if (resetNativeOffset || carousel.Loop)
 				{
 					ScrollToFirstItemAfterSourceReset(publishSelection: !deferSelection);
@@ -1041,7 +1046,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 		}
 
-		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false)
+		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false,
+			bool supersedePositionDebounce = false)
 		{
 			if (ItemsView is not CarouselView carousel)
 			{
@@ -1057,6 +1063,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				if (_isRotating || _isResizing)
 				{
+					if (supersedePositionDebounce)
+					{
+						CancelPositionDebounce();
+					}
+
 					_positionBeforeBoundsChange = goToPosition;
 					_animateBoundsSelection = animate && (goToPosition != carouselPosition || forceScroll);
 					_deferredForcedBoundsScroll |= forceScroll;
@@ -1079,6 +1090,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (!LayoutFactory2.IsIndexPathValid(goToIndexPath, CollectionView))
 				{
 					return;
+				}
+
+				if (supersedePositionDebounce)
+				{
+					CancelPositionDebounce();
 				}
 
 				SetScrollTarget(goToPosition, animate);
@@ -1107,8 +1123,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal void SetPosition(int position, Items.IItemsViewSource sourceReset = null)
 		{
 			// Suppress spurious UIKit scroll callbacks while the native source offset is changing.
-			if (_isInternalCollectionUpdate || _isResettingSourceOffset || _sourceResetDebounceOrigin >= 0 ||
+			if (_isInternalCollectionUpdate || _isResettingSourceOffset ||
 				(_sourceResetScrollTarget >= 0 && IsNotifyingSourceReset))
+			{
+				return;
+			}
+
+			// A settled reload must not publish the replacement singleton inside the ItemsSource setter.
+			if (_isReloadingSettledLoopSource && ItemsSource?.ItemCount == 1)
 			{
 				return;
 			}
@@ -1126,6 +1148,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (!InitialPositionSet || position == -1)
 			{
 				return;
+			}
+
+			if (_sourceResetDebounceOrigin >= 0)
+			{
+				if (!IsScrollInteractionActive())
+				{
+					return;
+				}
+
+				// The horizontal paging scroller does not notify our DraggingStarted delegate.
+				CancelPositionDebounce();
 			}
 
 			if (_gotoPosition != -1)
@@ -1381,7 +1414,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_gotoPosition = -1;
 			}
 
-			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges);
+			// Keep a Position request mapped during CurrentItemChanged, or followed by a native selection update.
+			bool supersedesPositionDebounce = _scrollDebounce is not null &&
+				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
+			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges,
+				supersedePositionDebounce: supersedesPositionDebounce);
 
 			UpdateVisualStates();
 		}
@@ -1460,6 +1497,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				CancelPositionDebounce();
 				var debounce = new CancellationTokenSource();
 				_scrollDebounce = debounce;
+				_positionDebounceCurrentItem = currentItemPosition;
 				_sourceResetDebounceOrigin = sourceResetOrigin;
 				var token = debounce.Token;
 
@@ -1488,6 +1526,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 							}
 
 							if (ItemsSource is not { ItemCount: > 0 } source)
+							{
+								return;
+							}
+
+							if (sourceResetOrigin >= 0 && IsScrollInteractionActive())
 							{
 								return;
 							}

@@ -69,12 +69,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReplacingLoopSingletonDefersSelection(bool assignCurrentItem)
+		[InlineData(1, false)]
+		[InlineData(1, true)]
+		[InlineData(2, false)]
+		[InlineData(2, true)]
+		public async Task ReplacingSourceWithLoopSingletonDefersSelection(int initialItemCount, bool assignCurrentItem)
 		{
 			SetupBuilder();
-			var items = new[] { "First" };
+			var items = initialItemCount == 1 ? new[] { "First" } : new[] { "First", "Second" };
 			var replacement = new[] { "Replacement" };
 			var carousel = new CarouselView
 			{
@@ -89,21 +91,28 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
-				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+				await AssertEventually(() => controller.InitialPositionSet && carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) && !controller.IsScrollInteractionActive());
 
 				var changes = new List<object>();
+				var commandItems = new List<object>();
 				carousel.CurrentItemChanged += (_, e) => changes.Add(e.CurrentItem);
+				carousel.CurrentItemChangedCommand = new Command(() => commandItems.Add(carousel.CurrentItem));
 				carousel.ItemsSource = replacement;
 				Assert.Null(carousel.CurrentItem);
 				Assert.Equal(new object[] { null }, changes);
+				Assert.Equal(new object[] { null }, commandItems);
 				if (assignCurrentItem)
 				{
 					carousel.CurrentItem = replacement[0];
 					Assert.Same(replacement[0], carousel.CurrentItem);
+					Assert.Equal(new object[] { null, replacement[0] }, changes);
+					Assert.Equal(new object[] { null, replacement[0] }, commandItems);
 				}
 
 				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]));
 				Assert.Equal(new object[] { null, replacement[0] }, changes);
+				Assert.Equal(new object[] { null, replacement[0] }, commandItems);
 			});
 		}
 
@@ -114,6 +123,86 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public Task ReplacementScrollCompletionPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: true, target: 2);
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task OrthogonalInteractionCancelsSourceResetPositionRedirect(bool reportPageBeforeDebounce)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 4,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				IsScrollAnimated = false,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[4]));
+
+				bool redirected = false;
+				carousel.PositionChanged += (_, e) =>
+				{
+					if (!redirected && e.CurrentPosition == 0)
+					{
+						redirected = true;
+						carousel.Position = 3;
+					}
+				};
+				var selections = new List<object>();
+				carousel.CurrentItemChanged += (_, e) => selections.Add(e.CurrentItem);
+				carousel.ItemsSource = replacement;
+				Assert.True(redirected);
+				Assert.Equal(3, carousel.Position);
+				Assert.Null(carousel.CurrentItem);
+
+				var collectionView = controller.CollectionView;
+				using var scroller = new InteractingCarouselScrollView();
+				collectionView.AddSubview(scroller);
+				try
+				{
+					collectionView.LayoutIfNeeded();
+					scroller.InteractionState = "Dragging";
+					Assert.False(collectionView.Tracking || collectionView.Dragging || collectionView.Decelerating);
+					if (reportPageBeforeDebounce)
+					{
+						controller.SetPosition(1);
+						Assert.Equal(1, carousel.Position);
+						Assert.Same(replacement[1], carousel.CurrentItem);
+					}
+					else
+					{
+						// Keep the gesture active through the debounce without explicitly reporting a page.
+						var debounce = typeof(CarouselViewController2).GetField("_scrollDebounce", BindingFlags.Instance | BindingFlags.NonPublic);
+						Assert.NotNull(debounce.GetValue(controller));
+						await AssertEventually(() => debounce.GetValue(controller) is null);
+					}
+
+					scroller.InteractionState = null;
+					controller.SetPosition(1);
+					Assert.Equal(1, carousel.Position);
+					Assert.Same(replacement[1], carousel.CurrentItem);
+					Assert.DoesNotContain(replacement[3], selections);
+				}
+				finally
+				{
+					scroller.RemoveFromSuperview();
+				}
+			});
+		}
 
 		async Task AssertReplacementPositionRedirectCentersRequestedItem(bool fromScrollCompletion, int target)
 		{
@@ -499,8 +588,10 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task HeightOnlyResizePreservesDebouncedPositionAnimation()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HeightOnlyResizePreservesLatestSelectionAnimation(bool supersedePositionWithCurrentItem)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -529,8 +620,14 @@ namespace Microsoft.Maui.DeviceTests
 				var collectionView = controller.CollectionView;
 				var bounds = collectionView.Bounds;
 
-				carousel.Position = 3;
+				int requestedPosition = supersedePositionWithCurrentItem ? 1 : 3;
+				carousel.Position = requestedPosition;
 				Assert.Same(items[0], carousel.CurrentItem);
+				if (supersedePositionWithCurrentItem)
+				{
+					carousel.CurrentItem = items[3];
+				}
+
 				carousel.HeightRequest = (double)bounds.Height - 40;
 				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
 				controller.ViewWillLayoutSubviews();
@@ -538,8 +635,11 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
 
-				Assert.Same(items[0], carousel.CurrentItem);
-				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]));
+				Assert.Equal(requestedPosition, carousel.Position);
+				Assert.Same(items[supersedePositionWithCurrentItem ? 3 : 0], carousel.CurrentItem);
+				var target = controller.GetScrollToIndexPath(3);
+				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]) &&
+					Array.Exists(collectionView.IndexPathsForVisibleItems, path => path.Equals(target)));
 			});
 		}
 
