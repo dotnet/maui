@@ -14,9 +14,9 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
 #if WINDOWS
-	[Microsoft.UI.Xaml.Data.Bindable]
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "Text", "TextColor", "Detail", "DetailColor"], [])]
 #endif
-	public class TextCell : Cell, ICommandElement
+	public partial class TextCell : Cell, ICommandElement
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
 		public static readonly BindableProperty CommandProperty;

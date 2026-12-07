@@ -14,9 +14,9 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
 #if WINDOWS
-	[Microsoft.UI.Xaml.Data.Bindable]
+	[WinRT.GeneratedBindableCustomProperty(["RenderHeight", "View"], [])]
 #endif
-	public class ViewCell : Cell
+	public partial class ViewCell : Cell
 	{
 		View _view;
 

@@ -13,9 +13,9 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
 #if WINDOWS
-	[Microsoft.UI.Xaml.Data.Bindable]
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "Text", "On", "IsEnabled"], [])]
 #endif
-	public class SwitchCell : Cell
+	public partial class SwitchCell : Cell
 	{
 		/// <summary>Bindable property for <see cref="On"/>.</summary>
 		public static readonly BindableProperty OnProperty = BindableProperty<bool>.CreateCompatible(nameof(On), typeof(SwitchCell), false, propertyChanged: (obj, oldValue, newValue) =>

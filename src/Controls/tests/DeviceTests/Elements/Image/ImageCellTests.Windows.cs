@@ -6,6 +6,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Xunit;
 using WImage = Microsoft.UI.Xaml.Controls.Image;
@@ -17,33 +18,30 @@ namespace Microsoft.Maui.DeviceTests;
 public class ImageCellTests : ControlsHandlerTestBase
 {
 	[Fact]
-	public async Task PublicBindingSourcesExposeGeneratedXamlMembers()
+	public async Task PublicBindingSourcesUseGeneratedCustomProperties()
 	{
-		var button = new Button { Text = "Metadata host" };
-		await CreateHandlerAndAddToWindow<ButtonHandler>(button, _ =>
+		await InvokeOnMainThreadAsync(() =>
 		{
-			var provider = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Markup.IXamlMetadataProvider>(
-				Microsoft.UI.Xaml.Application.Current);
-			var context = new Controls.Platform.ItemTemplateContext(null, "Item", button, width: 42);
-			var contextType = provider.GetXamlType(typeof(Controls.Platform.ItemTemplateContext));
-			Assert.NotNull(contextType);
-			Assert.True(contextType.IsBindable);
-			Assert.Equal("Item", contextType.GetMember(nameof(context.Item)).GetValue(context));
-			Assert.Equal(42d, contextType.GetMember(nameof(context.ItemWidth)).GetValue(context));
-			var page = new ContentPage { Title = "Page" };
-			var pageType = provider.GetXamlType(typeof(Page));
-			Assert.NotNull(pageType);
-			Assert.True(pageType.IsBindable);
-			Assert.Equal("Page", pageType.GetMember(nameof(Page.Title)).GetValue(page));
+			var context = new Controls.Platform.ItemTemplateContext(null, "Item", new Button(), width: 42);
+			Assert.Equal("Item", BindToText(context, nameof(context.Item)));
+			Assert.Equal("42", BindToText(context, nameof(context.ItemWidth)));
+			Assert.Equal("Page", BindToText(new ContentPage { Title = "Page" }, nameof(Page.Title)));
 #pragma warning disable CS0618 // ImageCell is the legacy binding source under test.
-			var cell = new ImageCell { ImageSource = new FontImageSource { Glyph = "X" } };
-			var cellType = provider.GetXamlType(typeof(ImageCell));
-			Assert.NotNull(cellType);
-			Assert.True(cellType.IsBindable);
-			Assert.Same(cell.ImageSource, cellType.GetMember(nameof(ImageCell.ImageSource)).GetValue(cell));
+			var cell = new ImageCell { AutomationId = "Cell", Text = "Text" };
+			Assert.IsAssignableFrom<IBindableCustomPropertyImplementation>(cell);
+			Assert.Equal("Cell", BindToText(cell, nameof(ImageCell.AutomationId)));
+			Assert.Equal("Text", BindToText(cell, nameof(ImageCell.Text)));
 #pragma warning restore CS0618
-			return Task.CompletedTask;
 		});
+
+		static string BindToText(object source, string path)
+		{
+			Assert.IsAssignableFrom<IBindableCustomPropertyImplementation>(source);
+			var textBlock = new Microsoft.UI.Xaml.Controls.TextBlock();
+			textBlock.SetBinding(Microsoft.UI.Xaml.Controls.TextBlock.TextProperty,
+				new Microsoft.UI.Xaml.Data.Binding { Source = source, Path = new PropertyPath(path) });
+			return textBlock.Text;
+		}
 	}
 
 	[Theory]

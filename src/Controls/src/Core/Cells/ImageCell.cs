@@ -9,9 +9,9 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler(typeof(Handlers.Compatibility.ImageCellRenderer))]
 #endif
 #if WINDOWS
-	[Microsoft.UI.Xaml.Data.Bindable]
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "ImageSource", "Text", "TextColor", "Detail", "DetailColor"], [])]
 #endif
-	public class ImageCell : TextCell
+	public partial class ImageCell : TextCell
 	{
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ImageSource), typeof(ImageCell), null,

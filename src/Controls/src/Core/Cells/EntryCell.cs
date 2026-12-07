@@ -13,9 +13,9 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
 #if WINDOWS
-	[Microsoft.UI.Xaml.Data.Bindable]
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "IsEnabled", "Text", "HorizontalTextAlignment", "Placeholder", "Keyboard", "Label", "LabelColor"], [])]
 #endif
-	public class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
+	public partial class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(EntryCell), null, BindingMode.TwoWay);

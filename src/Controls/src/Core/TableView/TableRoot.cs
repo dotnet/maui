@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls
 	/// The root element of a <see cref="TableView"/> that contains <see cref="TableSection"/> items.
 	/// </summary>
 #if WINDOWS
-	[WinRT.GeneratedBindableCustomProperty]
+	[WinRT.GeneratedBindableCustomProperty(["Title"], [])]
 #endif
 	public sealed partial class TableRoot : TableSectionBase<TableSection>
 	{
