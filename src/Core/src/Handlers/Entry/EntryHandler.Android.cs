@@ -150,7 +150,10 @@ namespace Microsoft.Maui.Handlers
 		static void MapFocus(IEntryHandler handler, IEntry entry, object? args)
 		{
 			if (args is FocusRequest request)
+			{
+				ViewHandler.RememberForFocusTracking(handler);
 				handler.PlatformView.Focus(request);
+			}
 		}
 
 		void OnTextChanged(object? sender, TextChangedEventArgs e)

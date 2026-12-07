@@ -22,6 +22,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected float PreviousHorizontalOffset, PreviousVerticalOffset;
 
+		// Only known delegators without visible-item overrides can skip the virtual hooks.
+		internal virtual bool CanSkipVisibleItems => GetType() == typeof(ItemsViewDelegator2<TItemsView, TViewController>);
+
 		public ItemsViewDelegator2(UICollectionViewLayout itemsViewLayout, TViewController ItemsViewController2)
 		{
 			ItemsViewLayout = itemsViewLayout;
@@ -107,11 +110,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		// Finding the visible items on every scroll is expensive, and only the Scrolled event (its handlers and overrides of
-		// ItemsView.OnScrolled) and the remaining items threshold use them. When neither does, Scrolled skips them and only
-		// tracks the offsets that the deltas of the next Scrolled event are measured from, as it would have.
+		// ItemsView.OnScrolled) and the remaining items threshold use them in built-in delegators. When neither does,
+		// Scrolled skips them and only tracks the offsets that the deltas of the next Scrolled event are measured from.
 		bool TrackScrollWithoutVisibleItems(UIScrollView scrollView)
 		{
-			if (ViewController is not { ItemsView: { } itemsView, ItemsSource: not null } viewController
+			if (!CanSkipVisibleItems
+				|| ViewController is not { ItemsView: { } itemsView, ItemsSource: not null } viewController
 				|| itemsView.RemainingItemsThreshold != -1 || itemsView.HasScrolledObservers)
 			{
 				return false;

@@ -1371,6 +1371,9 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public event EventHandler MeasureInvalidated;
 
+		internal bool HasMeasureInvalidatedSubscribers(EventHandler except = null) =>
+			MeasureInvalidated is not null && MeasureInvalidated != except;
+
 		/// <summary>
 		/// Occurs when the size of an element changed.
 		/// </summary>
@@ -1438,6 +1441,17 @@ namespace Microsoft.Maui.Controls
 			if (child is View view)
 			{
 				view.ComputedConstraint = LayoutConstraint.None;
+			}
+		}
+
+		private protected override void OnParentChangingCore(Element oldParent, Element newParent)
+		{
+			base.OnParentChangingCore(oldParent, newParent);
+
+			if (oldParent is StructuredItemsView && IsSet(StructuredItemsView.IsItemTemplateRootProperty))
+			{
+				ClearValue(StructuredItemsView.IsItemTemplateRootProperty);
+				ComputedConstraint = LayoutConstraint.None;
 			}
 		}
 
@@ -2086,13 +2100,18 @@ namespace Microsoft.Maui.Controls
 						publication.PendingSizes.Enqueue((this, previousWidth, previousHeight));
 					}
 				}
-
-				if (outerOwner is null)
-					DrainPendingFrameUpdates(publication);
 			}
 			finally
 			{
-				BatchCommit();
+				try
+				{
+					if (outerOwner is null)
+						DrainPendingFrameUpdates(publication);
+				}
+				finally
+				{
+					BatchCommit();
+				}
 			}
 		}
 
@@ -2130,6 +2149,9 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
+				// A throwing notification must not leave work to replay during an unrelated layout.
+				publication.PendingFrames?.Clear();
+				publication.PendingSizes?.Clear();
 				publication.IsDrainingPendingFrames = false;
 			}
 		}
