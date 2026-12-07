@@ -167,7 +167,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsView is GroupableItemsView { IsGrouped: true })
 			{
-				return ItemsView.CreateItemTappedEventArgs(item, ItemsSource.Group(indexPath), (int)indexPath.Section, (int)indexPath.Item);
+				return new ItemTappedEventArgs(ItemsSource.Group(indexPath), item, ItemsSource.GetGroupedTapIndex(indexPath));
 			}
 
 			return ItemsView.CreateItemTappedEventArgs(item, null, -1, (int)indexPath.Item);
