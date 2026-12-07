@@ -18,7 +18,7 @@ public partial class MainPage : ContentPage
 	{
 		var label = ReadFlyoutButtonLabel(shell?.Window);
 		var text = $"Flyout open: {shell?.FlyoutIsPresented}\nHamburger button label: \"{label}\"";
-		Console.WriteLine($"SANDBOX: Issue41304 {text.Replace('\n', ' ')}");
+		System.Diagnostics.Debug.WriteLine($"Issue41304 {text.Replace('\n', ' ')}");
 		return text;
 	}
 
@@ -35,13 +35,6 @@ public partial class MainPage : ContentPage
 			return "(toggle button not found)";
 		var name = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(toggle);
 		return string.IsNullOrEmpty(name) ? $"tooltip: {Microsoft.UI.Xaml.Controls.ToolTipService.GetToolTip(toggle)}" : name;
-#elif IOS || MACCATALYST
-		if (window?.Page is not Shell shell || shell.CurrentPage?.Handler is not Microsoft.Maui.IPlatformViewHandler pageHandler)
-			return "(Shell page not ready)";
-		var navigationItem = pageHandler.ViewController?.NavigationController?.TopViewController?.NavigationItem;
-		if (navigationItem?.LeftBarButtonItem is not UIKit.UIBarButtonItem item)
-			return "(flyout button not found)";
-		return string.IsNullOrEmpty(item.AccessibilityLabel) ? "(no accessibility label)" : item.AccessibilityLabel;
 #else
 		return "(not implemented on this platform)";
 #endif

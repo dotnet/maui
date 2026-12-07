@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              Title="Home">
     <VerticalStackLayout Padding="20" Spacing="20">
-        <Label Text="Open the flyout to see its button label. Android: &quot;OK&quot; before the fix; &quot;Close navigation drawer&quot; after. iOS, Mac Catalyst, and Windows may use different labels." />
+        <Label Text="Issue 41304: open the flyout, then read the red text. Android bug: open flyout shows &quot;OK&quot;. Expected: &quot;Close navigation drawer&quot;." />
         <Button x:Name="OpenFlyoutButton" AutomationId="OpenFlyoutButton" Text="Open flyout" Clicked="OnOpenFlyoutClicked" />
         <Label x:Name="StatusLabel" AutomationId="StatusLabel" FontSize="18" TextColor="Red" />
     </VerticalStackLayout>
