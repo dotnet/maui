@@ -381,6 +381,19 @@ namespace Microsoft.Maui.UnitTests.Hosting
 				new ViewStub().ToHandler(new MauiContext(app.Services), required: false));
 		}
 
+		[Fact]
+		public void OptionalHandlerLookupDoesNotAcceptNullFromAssignableFactory()
+		{
+			using var app = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<IViewStub>(_ => null!))
+				.Build();
+			var view = new ViewStub();
+
+			Assert.Throws<HandlerNotFoundException>(() =>
+				view.ToHandler(new MauiContext(app.Services), required: false));
+			Assert.Null(view.Handler);
+		}
+
 		sealed class UnregisteredMenuItem : IMenuFlyoutItem
 		{
 			public IElementHandler Handler { get; set; }
