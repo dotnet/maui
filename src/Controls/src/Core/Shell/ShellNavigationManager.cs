@@ -228,20 +228,27 @@ namespace Microsoft.Maui.Controls
 				{
 					deferGlobalRouteUntilMoreTabIsSelected = false;
 				}
-				else if (modalStack.Count == 0 && routes.Count >= nonModalCount &&
-					StackStartsWithGlobalRoutes(stack, routes, nonModalCount - 1))
+				else if (modalStack.Count == 0)
 				{
-					// A modal appended to an entirely retained stack does not need a native More-stack push.
-					int nextRouteIndex = nonModalCount - 1;
-					var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, _shell.FindMauiContext()?.Services);
-					preparedPages = new (Page, bool)[routes.Count];
-					preparedPages[nextRouteIndex] = (page, true);
-					// Route creation and query callbacks can change the destination stack.
-					var currentStack = nextActiveSection.Stack;
-					deferGlobalRouteUntilMoreTabIsSelected = !ShellSection.IsModal(page) ||
-						nextActiveSection.Navigation.ModalStack.Count != 0 ||
-						currentStack.Count != nonModalCount ||
-						!StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex);
+					int nextRouteIndex = 0;
+					while (nextRouteIndex < routes.Count && nextRouteIndex + 1 < stack.Count &&
+						Routing.GetRoute(stack[nextRouteIndex + 1]) == routes[nextRouteIndex])
+						nextRouteIndex++;
+
+					if (nextRouteIndex < routes.Count && !ContainsRoute(stack, routes[nextRouteIndex], nextRouteIndex + 1))
+					{
+						// A first modal can append to the retained prefix or replace its suffix without a More-stack push.
+						var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, _shell.FindMauiContext()?.Services);
+						preparedPages = new (Page, bool)[routes.Count];
+						preparedPages[nextRouteIndex] = (page, true);
+						// Route creation and query callbacks can change the destination stack.
+						var currentStack = nextActiveSection.Stack;
+						deferGlobalRouteUntilMoreTabIsSelected = !ShellSection.IsModal(page) ||
+							nextActiveSection.Navigation.ModalStack.Count != 0 ||
+							currentStack.Count != nonModalCount ||
+							!StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) ||
+							ContainsRoute(currentStack, routes[nextRouteIndex], nextRouteIndex + 1);
+					}
 				}
 			}
 
@@ -412,6 +419,15 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 			return true;
+		}
+
+		static bool ContainsRoute(IReadOnlyList<Page> stack, string route, int startIndex)
+		{
+			for (int i = startIndex; i < stack.Count; i++)
+				if (Routing.GetRoute(stack[i]) == route)
+					return true;
+
+			return false;
 		}
 
 		ActionDisposable _waitingForWindow;
