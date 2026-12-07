@@ -1724,6 +1724,14 @@ static class CSharpExpressionHelpers
 					depth++;
 				else if (tokens[j].IsKind(SyntaxKind.OpenParenToken) && --depth == 0)
 				{
+					if (j > 0)
+					{
+						var preceding = tokens[j - 1];
+						if (preceding.Kind() is SyntaxKind.TypeOfKeyword or SyntaxKind.DefaultKeyword or SyntaxKind.SizeOfKeyword
+							|| preceding.Text == "nameof")
+							return false;
+					}
+
 					var start = tokens[j].Span.End;
 					var type = expression.Substring(start, tokens[index].SpanStart - start);
 					// If the contents can be a value, preserve ordinary member access, e.g. (value).Member.

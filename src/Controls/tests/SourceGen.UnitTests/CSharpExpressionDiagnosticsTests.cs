@@ -3498,6 +3498,8 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{= Offset-- /* trivia */ .ToString() == '1'}", "__source.Offset-- /* trivia */ .ToString() == \"1\"")]
 	[InlineData("{= (int).Amount > 0}", "(int)__source.Amount > 0")]
 	[InlineData("{= (User).Name == 'x'}", "(__source.User).Name == \"x\"")]
+	[InlineData("{Name + typeof(int).Name == 'x'}", "__source.Name + typeof(int).Name == \"x\"")]
+	[InlineData("{default(int).ToString() == Name}", "default(int).ToString() == __source.Name")]
 	[InlineData("{.IsReady AND .@checked}", "__source.IsReady && __source.@checked")]
 	[InlineData("{.@checked}", "__source.@checked")]
 	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)

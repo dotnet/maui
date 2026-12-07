@@ -286,6 +286,8 @@ public interface IViewModel : IBaseViewModel
 	[InlineData("new Foo { Value = .Name }.Value", "new Foo { Value = Name }.Value")]
 	[InlineData("(a).B", "(a).B")]
 	[InlineData("(int?).B", "(int?)B")]
+	[InlineData("nameof(int.MaxValue).Length + .Offset", "nameof(int.MaxValue).Length + Offset")]
+	[InlineData("sizeof(int).ToString() + .Name", "sizeof(int).ToString() + Name")]
 	[InlineData("a[0].B", "a[0].B")]
 	[InlineData("this.A", "this.A")]
 	[InlineData("string.Empty", "string.Empty")]
