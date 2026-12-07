@@ -26,8 +26,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true) : base(itemView)
 		{
+			InitialClickEnabled = isSelectionEnabled;
 			UpdateClickListener(isSelectionEnabled);
 		}
+
+		internal bool InitialClickEnabled { get; }
+		internal bool UsesAdapterClickPolicy { get; init; }
 
 		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false)
 		{

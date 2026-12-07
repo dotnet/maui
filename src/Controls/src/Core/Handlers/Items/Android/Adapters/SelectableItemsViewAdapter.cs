@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// Recycled ViewHolders may have been created before SelectionMode or item tapping changed
-			selectable.UpdateClickListener(IsClickEnabled(selectable), ItemsView.IsItemTapEnabled);
+			UpdateClickListener(selectable);
 
 			// Keep track of the view holders here so we can clear the native selection
 			if (!_currentViewHolders.Contains(selectable))
@@ -80,8 +80,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Update click listeners for all currently visible ViewHolders when SelectionMode or item tapping changes
 			for (int i = 0; i < _currentViewHolders.Count; i++)
 			{
-				_currentViewHolders[i].UpdateClickListener(IsClickEnabled(_currentViewHolders[i]), ItemsView.IsItemTapEnabled);
+				UpdateClickListener(_currentViewHolders[i]);
 			}
+		}
+
+		void UpdateClickListener(SelectableViewHolder holder)
+		{
+			var enabled = (holder.UsesAdapterClickPolicy || holder.InitialClickEnabled) && IsClickEnabled(holder);
+			holder.UpdateClickListener(enabled, ItemsView.IsItemTapEnabled);
 		}
 
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)

@@ -88,7 +88,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (viewType == ItemViewType.TextItem)
 			{
-				return new TextViewHolder(context, IsSelectionEnabled(parent, viewType));
+				return new TextViewHolder(context, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
 			}
 
 			var itemContentView = _createItemContentView.Invoke(ItemsView, context);
@@ -96,10 +96,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// See if our cached templates have a match
 			if (_viewTypeDataTemplates.TryGetValue(viewType, out var dataTemplate))
 			{
-				return new TemplatedItemViewHolder(itemContentView, dataTemplate, IsSelectionEnabled(parent, viewType));
+				return new TemplatedItemViewHolder(itemContentView, dataTemplate, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
 			}
 
-			return new TemplatedItemViewHolder(itemContentView, ItemsView.ItemTemplate, IsSelectionEnabled(parent, viewType));
+			return new TemplatedItemViewHolder(itemContentView, ItemsView.ItemTemplate, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
 		}
 
 		public override int ItemCount => ItemsSource.Count;

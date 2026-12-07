@@ -1098,6 +1098,50 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task RefreshingItemTappedPreservesExplicitHolderSelectionOptOut()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomRowCollectionViewHandler>();
+			}));
+
+			var itemsView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CustomRowCollectionViewHandler>(itemsView);
+				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				var taps = 0;
+				Assert.False(view.PerformClick());
+				Assert.Null(itemsView.SelectedItem);
+
+				itemsView.ItemTapped += (_, _) => taps++;
+				Assert.False(view.PerformClick());
+				Assert.False(view.Clickable);
+				Assert.Null(itemsView.SelectedItem);
+				Assert.Equal(0, taps);
+			});
+		}
+
+		class CustomRowCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new CustomRowAdapter(VirtualView);
+
+			class CustomRowAdapter(ReorderableItemsView itemsView) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(itemsView)
+			{
+				public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+					new TemplatedItemViewHolder(new ItemContentView(parent.Context), ItemsView.ItemTemplate, isSelectionEnabled: false);
+			}
+		}
+
 		[Fact(DisplayName = "CollectionView SelectionMode Single → Multiple keeps click listeners")]
 		public async Task SelectionModeSingleToMultipleKeepsClickListeners()
 		{
