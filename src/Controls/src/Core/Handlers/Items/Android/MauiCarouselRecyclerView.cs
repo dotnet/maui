@@ -1307,10 +1307,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				if (scroll.Mode == ScrollToMode.Position &&
-					ItemsViewAdapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepIndexedReplayTarget(ItemsViewAdapter, pending, scroll);
+				var scrollAdapter = ItemsViewAdapter;
 				ApplyScrollTo(scroll, position);
+				// Include collection edits queued by observers of the initial jump.
+				if (scroll.Mode == ScrollToMode.Position && ItemsViewAdapter == scrollAdapter &&
+					scrollAdapter.CollectionChangedDispatcher.HasPendingChanges)
+					KeepIndexedReplayTarget(scrollAdapter, pending, scroll);
 				return;
 			}
 
@@ -1336,18 +1338,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var item = source.GetItem(scroll.Index);
-			adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+			adapter.CollectionChangedDispatcher.DispatchMappedIndexAfterPendingChanges(scroll.Index, item, index =>
 			{
 				if (ItemsViewAdapter != adapter || Carousel is null ||
 					_positionRequest != pending.PositionRequest || _applicationScrollCounter != pending.ScrollCounter ||
 					_currentItemUpdateCounter != pending.ItemCounter)
 					return;
 
-				if (scroll.Index < source.Count && ReferenceEquals(source.GetItem(scroll.Index), item))
-					return;
-
-				var index = source.GetPosition(item);
-				if (index < 0 || index == scroll.Index)
+				if (index == scroll.Index || index < 0 || index >= source.Count ||
+					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(source.GetItem(index), item))
 					return;
 
 				// Native layout may not have consumed the original jump when the item moves.
@@ -1361,7 +1360,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_isInternalPositionUpdate = false;
 				_scrollToCounter++;
 				ApplyScrollTo(adjusted, position);
-			}, ordersSelection: true);
+			});
 		}
 
 		void SetReplayPosition(int position)

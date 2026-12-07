@@ -73,6 +73,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return -1;
 			}
 
+			return MapIndexThroughChanges(index, item, changes);
+		}
+
+		internal void DispatchMappedIndexAfterPendingChanges(int index, object? item, Action<int> apply)
+		{
+			List<NotifyCollectionChangedEventArgs>? changes = null;
+			lock (_pending)
+			{
+				if (_pendingChangeCount == 0)
+					return;
+
+				foreach (var pending in _pending)
+					if (pending.Change is { } change)
+						(changes ??= new()).Add(change);
+
+				_pendingSelectionCount++;
+				_pending.Enqueue((() => apply(MapIndexThroughChanges(index, item, changes)), PendingKind.Selection, null));
+			}
+		}
+
+		static int MapIndexThroughChanges(int index, object? item, List<NotifyCollectionChangedEventArgs>? changes)
+		{
 			// Snapshot identity checks can invoke equality on producer-defined value types.
 			if (changes is not null)
 			{

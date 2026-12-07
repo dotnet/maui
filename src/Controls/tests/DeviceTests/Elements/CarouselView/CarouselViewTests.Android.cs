@@ -587,16 +587,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task QueuedIndexScrollRunsBeforeYoungerObserverMutation(bool removeEarlierItem)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task QueuedIndexScrollRunsBeforeYoungerObserverMutation(bool removeEarlierItem, bool repeatedTarget)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
 				handlers.AddHandler<Label, LabelHandler>();
 			}));
-			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var items = new ObservableCollection<string> { "A", "B", repeatedTarget ? "D" : "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
