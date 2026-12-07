@@ -2722,6 +2722,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(false, true)]
+		public void EmptyReboundItemsClearEffectiveIndexOverrideButKeepPendingRequest(bool visualState, bool requestIndexOnClear = false)
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, false, BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B", "C" }, selectedIndex: 0);
+			OverridePickerIndex(picker, visualState);
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("C", picker.SelectedItem);
+			var items = new ObservableCollection<string>();
+			var next = new PickerSelectionContext(items, selectedIndex: 1);
+			if (requestIndexOnClear)
+			{
+				picker.SelectedIndexChanged += (_, _) =>
+				{
+					if (picker.SelectedIndex == -1)
+						picker.SelectedIndex = 2;
+				};
+			}
+
+			picker.BindingContext = next;
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			items.Add("X");
+			Assert.Equal(-1, picker.SelectedIndex);
+			items.Add("Y");
+			if (requestIndexOnClear)
+			{
+				Assert.Equal(-1, picker.SelectedIndex);
+				items.Add("Z");
+			}
+			Assert.Equal(requestIndexOnClear ? 2 : 1, picker.SelectedIndex);
+			Assert.Equal(requestIndexOnClear ? "Z" : "Y", picker.SelectedItem);
+			Assert.Equal(0, next.IndexWrites);
+		}
+
+		[Theory]
 		[InlineData(3, nameof(Picker.SelectedIndexChanged))]
 		[InlineData(-1, nameof(Picker.SelectedIndexChanged))]
 		[InlineData(3, nameof(Picker.PropertyChanged))]

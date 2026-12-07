@@ -996,8 +996,14 @@ namespace Microsoft.Maui.Controls
 					{
 						// Callbacks can replace the request or populate enough items to fulfill it.
 						var clearVersion = unchecked(_selectionRequestVersion + 1);
-						SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes,
-							indexRequest.PrivateAttributes | SetValuePrivateFlags.SkipSourceUpdate, indexRequest.Specificity);
+						var clearFlags = indexRequest.PrivateAttributes | SetValuePrivateFlags.SkipSourceUpdate;
+						SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes, clearFlags, indexRequest.Specificity);
+						if (_selectionRequestVersion == clearVersion && Items.Count == 0 && SelectedIndex >= 0)
+						{
+							// The binding fallback was cleared, but an override still provides the effective index.
+							clearVersion = unchecked(clearVersion + 1);
+							SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes, clearFlags, SetterSpecificity.FromHandler);
+						}
 						if (_selectionRequestVersion == clearVersion)
 						{
 							SetPendingSelectedIndex(indexRequest.Index);
