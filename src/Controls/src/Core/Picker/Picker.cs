@@ -309,7 +309,7 @@ namespace Microsoft.Maui.Controls
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				return (itemBinding is not null &&
-					 (indexBinding is not null || !HasExplicitSource(itemBinding))) ||
+					 (indexBinding is not null || !HasOnlyIndependentSources(itemBinding))) ||
 					(indexBinding is not null &&
 					 (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
 					  indexBinding.GetRealizedMode(SelectedIndexProperty) is not (BindingMode.OneWay or BindingMode.OneTime)));
@@ -460,13 +460,13 @@ namespace Microsoft.Maui.Controls
 			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
 		}
 
-		static bool HasOnlyExplicitSources(BindingBase binding)
+		static bool HasOnlyIndependentSources(BindingBase binding)
 		{
 			if (binding is not MultiBinding multiBinding)
-				return HasExplicitSource(binding);
+				return HasExplicitSource(binding) || HasAncestorElementSource(binding);
 
 			for (var i = 0; i < multiBinding.Bindings.Count; i++)
-				if (!HasOnlyExplicitSources(multiBinding.Bindings[i]))
+				if (!HasOnlyIndependentSources(multiBinding.Bindings[i]))
 					return false;
 
 			return multiBinding.Bindings.Count > 0;
@@ -475,11 +475,13 @@ namespace Microsoft.Maui.Controls
 		static bool HasExplicitSource(BindingBase binding) => binding is
 			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
 
-		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
-
-		bool HasAncestorItemsSourceBinding => GetContext(ItemsSourceProperty)?.Bindings.GetValue() is
+		static bool HasAncestorElementSource(BindingBase binding) => binding is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } };
+
+		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
+
+		bool HasAncestorItemsSourceBinding => HasAncestorElementSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
 
 		bool CanApplyInputOnlySelectionInOrder =>
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||

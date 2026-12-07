@@ -1860,6 +1860,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingBoundItemsKeepsOrdinalSelectionWithIndependentItemSource(bool useAncestor)
+		{
+			var picker = new Picker();
+			var host = new PickerOptionsHost { Content = picker, Choice = "A" };
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			var source = useAncestor ? (object)new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : host;
+			var binding = new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay, source: source);
+			picker.SetBinding(Picker.SelectedItemProperty, useAncestor ? binding : new MultiBinding
+			{
+				Bindings = new[] { binding },
+				Mode = BindingMode.TwoWay,
+				Converter = new PickerItemConverter()
+			});
+			picker.BindingContext = new { Items = new[] { "A", "B" } };
+			Assert.Equal(0, picker.SelectedIndex);
+
+			picker.BindingContext = new { Items = new[] { "B", "A" } };
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal("B", host.Choice);
+		}
+
 		[Fact]
 		public void LaterInputOnlyItemWinsOverDeferredInitialIndex()
 		{
@@ -2486,6 +2512,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		sealed class PickerOptionsHost : ContentView
 		{
+			public string Choice { get; set; }
 			public ObservableCollection<string> Items { get; } = new() { "A", "B" };
 		}
 
