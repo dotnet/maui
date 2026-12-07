@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 		Lazy<TapAndPanGestureDetector> _tapAndPanAndSwipeDetector;
 		Lazy<DragAndDropGestureHandler> _dragAndDropGestureHandler;
 		Lazy<PointerGestureHandler> _pointerGestureHandler;
+		LongPressGestureHandler? _longPressGestureHandler;
 		bool _disposed;
 		bool _inputTransparent;
 		bool _isEnabled;
@@ -79,6 +80,8 @@ namespace Microsoft.Maui.Controls.Platform
 				return false;
 			}
 
+			_longPressGestureHandler?.UpdatePendingButtonClick(e);
+
 			var eventConsumed = false;
 			if (ViewHasPinchGestures())
 			{
@@ -132,6 +135,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var context = Control.Context;
 			var pointerHandler = InitializePointerHandler();
+			_longPressGestureHandler = new LongPressGestureHandler(() => _handler, () => View);
 			var listener = new InnerGestureListener(
 				new TapGestureHandler(() => View, () =>
 				{
@@ -144,7 +148,7 @@ namespace Microsoft.Maui.Controls.Platform
 				new SwipeGestureHandler(() => View),
 				InitializeDragAndDropHandler(),
 				pointerHandler,
-				new LongPressGestureHandler(() => _handler, () => View)
+				_longPressGestureHandler
 			);
 
 			var detector = new TapAndPanGestureDetector(context, listener);

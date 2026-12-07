@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		readonly Func<IViewHandler> _handlerGetter;
 		readonly Func<View> _viewGetter;
+		bool _cancelButtonClickOnRelease;
 
 		public LongPressGestureHandler(Func<IViewHandler> handlerGetter, Func<View> viewGetter)
 		{
@@ -34,16 +35,16 @@ namespace Microsoft.Maui.Controls.Platform
 			return view?.GestureRecognizers.OfType<LongPressGestureRecognizer>() ?? Enumerable.Empty<LongPressGestureRecognizer>();
 		}
 
-		public void OnLongPress(MotionEvent e)
+		internal void UpdatePendingButtonClick(MotionEvent e)
 		{
-			var view = _viewGetter();
-			if (view == null)
+			if (!_cancelButtonClickOnRelease ||
+				e.ActionMasked is not (MotionEventActions.Down or MotionEventActions.Up or MotionEventActions.Cancel))
 				return;
 
-			var handler = _handlerGetter();
-			if (view is IButton && handler?.PlatformView is AView platformView && HasAnyGestures())
+			_cancelButtonClickOnRelease = false;
+			if (e.ActionMasked == MotionEventActions.Up && _handlerGetter()?.PlatformView is AView platformView)
 			{
-				// Cancel the native Button's pending click without dispatching the cancel back to the gesture detector.
+				// Cancel the native click at release so pressed feedback stays visible during the hold.
 				using var cancelEvent = MotionEvent.Obtain(e);
 				if (cancelEvent is not null)
 				{
@@ -51,6 +52,16 @@ namespace Microsoft.Maui.Controls.Platform
 					platformView.OnTouchEvent(cancelEvent);
 				}
 			}
+		}
+
+		public void OnLongPress(MotionEvent e)
+		{
+			var view = _viewGetter();
+			if (view == null)
+				return;
+
+			var handler = _handlerGetter();
+			_cancelButtonClickOnRelease = view is IButton && HasAnyGestures();
 
 			var originPoint = new Point(e.GetX(), e.GetY());
 			Func<IElement, Point?> getPosition = (relativeTo) => CalculatePosition(relativeTo, originPoint, handler);
