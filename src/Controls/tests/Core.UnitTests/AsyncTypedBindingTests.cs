@@ -604,6 +604,42 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public async Task EditDuringInitialFallbackDoesNotPreventContextObservation()
+	{
+		var completion = new TaskCompletionSource();
+		var model = new Model { Name = "initial" };
+		var target = new MockBindable { BindingContext = model };
+		var edited = false;
+		target.PropertyChanged += (_, args) =>
+		{
+			if (!edited && args.PropertyName == ValueProperty.PropertyName && Equals(target.GetValue(ValueProperty), "pending"))
+			{
+				edited = true;
+				target.SetValue(ValueProperty, "edited");
+			}
+		};
+		var writes = new List<string>();
+		var binding = new TypedBinding<Model, string>(
+			(source, context, _) => Task.FromResult(context.Listen(source, nameof(Model.Name)).Name), 1, null,
+			(_, value, _) => { writes.Add(value); return completion.Task; })
+		{
+			FallbackValue = "pending",
+		};
+		target.SetBinding(ValueProperty, binding);
+
+		Assert.Equal("edited", Assert.Single(writes));
+		completion.SetException(new InvalidOperationException("setter fault"));
+		await _dispatcher.WaitForDelivery();
+		_dispatcher.Drain();
+		Assert.Equal("edited", target.GetValue(ValueProperty));
+
+		model.Name = "later";
+		model.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal("later", target.GetValue(ValueProperty));
+	}
+
+	[Fact]
 	public void SetterCancellationCallbackCanRemoveBindingBeforeNextWrite()
 	{
 		var target = new MockBindable { BindingContext = new Model { Name = "initial" } };

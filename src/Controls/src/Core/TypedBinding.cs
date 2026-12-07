@@ -935,8 +935,12 @@ namespace Microsoft.Maui.Controls.Internals
 
 				if (asyncValue)
 				{
+					var write = _write;
 					UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh, suppressBindingWriteBack: _asyncSetter != null);
-					if (isTSource && version == _version && refresh == _refresh)
+					// A reentrant edit can invalidate this delivery before the first getter starts. Still
+					// establish its dependencies, unless a newer getter has already taken ownership.
+					if (isTSource && version == _version
+						&& (refresh == _refresh || (_contextGetter != null && _pendingValue == null && write != _write)))
 						StartPendingValue(source, sourceObject, target, property, specificity, version, refresh, mode == BindingMode.OneTime);
 					return;
 				}
