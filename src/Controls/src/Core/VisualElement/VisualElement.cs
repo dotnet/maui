@@ -2086,13 +2086,18 @@ namespace Microsoft.Maui.Controls
 						publication.PendingSizes.Enqueue((this, previousWidth, previousHeight));
 					}
 				}
-
-				if (outerOwner is null)
-					DrainPendingFrameUpdates(publication);
 			}
 			finally
 			{
-				BatchCommit();
+				try
+				{
+					if (outerOwner is null)
+						DrainPendingFrameUpdates(publication);
+				}
+				finally
+				{
+					BatchCommit();
+				}
 			}
 		}
 
@@ -2130,6 +2135,9 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
+				// A throwing notification must not leave work to replay during an unrelated layout.
+				publication.PendingFrames?.Clear();
+				publication.PendingSizes?.Clear();
 				publication.IsDrainingPendingFrames = false;
 			}
 		}
