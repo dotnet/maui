@@ -3534,6 +3534,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedAncestorInputIndexRefreshesWithBoundItemsBeforeContextNotification()
+		{
+			var picker = new Picker();
+			var parent = new ContentView
+			{
+				BindingContext = new PickerSelectionContext(new[] { "A", "B" }, selectedIndex: 0),
+				Content = picker
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			var observed = new List<(int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+				model => (model.SelectedIndex, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			Assert.Equal("A", picker.SelectedItem);
+
+			parent.BindingContext = new PickerSelectionContext(new[] { "C", "D" }, selectedIndex: 1);
+
+			Assert.Equal((1, (object)"D"), Assert.Single(observed));
+		}
+
+		[Fact]
 		public void TypedAncestorItemsSourceRefreshesBeforeImplicitTwoWaySelection()
 		{
 			var picker = new Picker();
