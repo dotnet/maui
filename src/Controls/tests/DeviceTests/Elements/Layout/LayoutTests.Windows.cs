@@ -391,7 +391,7 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 80,
 				WidthRequest = 80,
 				Spacing = -60,
-				Padding = vertical ? new Thickness(0, 0, 0, 20) : new Thickness(0, 0, 20, 0),
+				Padding = vertical ? new Thickness(0, 0, 0, 10) : new Thickness(0, 0, 10, 0),
 				Children = { first, second }
 			};
 
@@ -400,10 +400,10 @@ namespace Microsoft.Maui.DeviceTests
 				void Arrange() => panel.LayoutAtSize(new WSize(80, 80));
 
 				Arrange();
-				// A sequential stack would advance by the first child's 30-unit frame, not the grid's zero-unit star slot.
+				// A sequential stack would advance by the first child's 30-unit frame, not the grid's 10-unit star slot.
 				Assert.Equal(30d, vertical ? first.Frame.Height : first.Frame.Width);
-				Assert.Equal(-60d, vertical ? second.Frame.Top : second.Frame.Left);
-				Assert.Equal(60d, vertical ? second.Frame.Bottom : second.Frame.Right);
+				Assert.Equal(-50d, vertical ? second.Frame.Top : second.Frame.Left);
+				Assert.Equal(70d, vertical ? second.Frame.Bottom : second.Frame.Right);
 				Assert.Null(panel.Clip);
 
 				if (vertical)
@@ -414,8 +414,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True((vertical ? first.Frame.Right : first.Frame.Bottom) > 80);
 				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
 				Assert.Equal(vertical
-					? new global::Windows.Foundation.Rect(0, -60, 80, 140)
-					: new global::Windows.Foundation.Rect(-60, 0, 140, 80), clip.Rect);
+					? new global::Windows.Foundation.Rect(0, -50, 80, 130)
+					: new global::Windows.Foundation.Rect(-50, 0, 130, 80), clip.Rect);
 
 				if (vertical)
 					first.WidthRequest = 20;
