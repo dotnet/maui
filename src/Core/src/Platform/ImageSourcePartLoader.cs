@@ -78,6 +78,12 @@ namespace Microsoft.Maui.Platform
 				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token)
 					.ConfigureAwait(false);
 
+				if (token.IsCancellationRequested)
+				{
+					result?.Dispose();
+					return;
+				}
+
 				SourceManager.CompleteLoad(result);
 #else
 				await Task.CompletedTask;
@@ -96,6 +102,8 @@ namespace Microsoft.Maui.Platform
 				Setter.SetImageSource(null);
 #if ANDROID
 				CheckForImageLoadedOnAttached = false;
+				SourceManager.CompleteLoad(null);
+				imageSource?.UpdateIsLoading(false);
 #endif
 			}
 		}

@@ -11,6 +11,7 @@ import androidx.annotation.Nullable;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.request.Request;
 import com.bumptech.glide.request.target.CustomViewTarget;
 import com.bumptech.glide.request.transition.Transition;
 
@@ -26,6 +27,7 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     private final ImageLoaderCallback callback;
     private final String resourceLogIdentifier;
+    private Request submittedRequest;
     private boolean completed;
 
     public MauiCustomViewTarget(@NonNull ImageView view, ImageLoaderCallback callback, Object model) {
@@ -72,7 +74,40 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
             return;
         }
 
+        this.view.setTag(R.id.maui_pending_glide_target_tag, null);
         builder.into(this);
+        if (!completed) {
+            submittedRequest = getRequest();
+            this.view.setTag(R.id.maui_pending_glide_target_tag, this);
+        }
+    }
+
+    public static void finishClearedLoad(@NonNull ImageView view, @NonNull Object clearedRequest) {
+        Object tag = view.getTag(R.id.maui_pending_glide_target_tag);
+        if (!(tag instanceof MauiCustomViewTarget)) {
+            return;
+        }
+
+        MauiCustomViewTarget target = (MauiCustomViewTarget) tag;
+        if (target.submittedRequest != clearedRequest || !target.markCompleted()) {
+            return;
+        }
+
+        // Let the replacement finish before managed continuations can start another load.
+        new Handler(Looper.getMainLooper()).post(() -> target.callback.onComplete(false, null, null));
+    }
+
+    private boolean markCompleted() {
+        if (completed) {
+            return false;
+        }
+
+        completed = true;
+        if (this.view.getTag(R.id.maui_pending_glide_target_tag) == this) {
+            this.view.setTag(R.id.maui_pending_glide_target_tag, null);
+        }
+        submittedRequest = null;
+        return true;
     }
 
     @Override
@@ -84,10 +119,8 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     @Override
     public void onLoadFailed(@Nullable Drawable errorDrawable) {
-        if (completed)
+        if (!markCompleted())
             return;
-
-        this.completed = true;
 
         if (logger.isVerboseLoggable) logger.v("onLoadFailed: " + resourceLogIdentifier);
 
@@ -102,9 +135,8 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     @Override
     public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-        if (completed)
+        if (!markCompleted())
             return;
-        this.completed = true;
 
         if (logger.isVerboseLoggable) logger.v("onResourceReady: " + resourceLogIdentifier);
 
