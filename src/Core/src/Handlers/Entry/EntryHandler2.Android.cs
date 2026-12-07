@@ -107,12 +107,10 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 
 	void OnViewAttachedToWindow(object? sender, ViewAttachedToWindowEventArgs e)
 	{
-		if (PlatformView is null || VirtualView is null)
-		{
-			return;
-		}
-
-		PlatformView.EditText?.UpdateReturnType(VirtualView);
+		IElementHandler handler = this;
+		if (sender is MauiMaterialTextInputLayout platformView &&
+			ReferenceEquals(handler.PlatformView, platformView) && handler.VirtualView is IEntry entry)
+			platformView.EditText?.UpdateReturnType(entry);
 	}
 
 	public static void MapBackground(EntryHandler2 handler, IEntry entry) =>

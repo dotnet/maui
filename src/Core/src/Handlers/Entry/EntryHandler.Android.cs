@@ -61,10 +61,10 @@ namespace Microsoft.Maui.Handlers
 
 		void OnViewAttachedToWindow(object? sender, ViewAttachedToWindowEventArgs e)
 		{
-			if (PlatformView is null || VirtualView is null)
-				return;
-
-			PlatformView.UpdateReturnType(VirtualView);
+			IElementHandler handler = this;
+			if (sender is MauiAppCompatEditText platformView &&
+				ReferenceEquals(handler.PlatformView, platformView) && handler.VirtualView is IEntry entry)
+				platformView.UpdateReturnType(entry);
 		}
 
 		public static void MapBackground(IEntryHandler handler, IEntry entry) =>

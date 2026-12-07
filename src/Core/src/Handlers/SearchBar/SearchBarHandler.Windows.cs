@@ -158,22 +158,25 @@ namespace Microsoft.Maui.Handlers
 
 		void OnLoaded(object sender, UI.Xaml.RoutedEventArgs e)
 		{
-			if (VirtualView != null)
-			{
-				PlatformView?.UpdateTextColor(VirtualView);
-				PlatformView?.UpdatePlaceholderColor(VirtualView);
-				PlatformView?.UpdateHorizontalTextAlignment(VirtualView);
-				PlatformView?.UpdateMaxLength(VirtualView);
-				PlatformView?.UpdateIsReadOnly(VirtualView);
-				PlatformView?.UpdateIsTextPredictionEnabled(VirtualView);
-				PlatformView?.UpdateIsSpellCheckEnabled(VirtualView);
-				PlatformView?.UpdateCancelButtonColor(VirtualView);
-				PlatformView?.UpdateSearchIconColor(VirtualView);
-				PlatformView?.UpdateKeyboard(VirtualView);
-				PlatformView?.UpdateReturnType(VirtualView);
-			}
+			IElementHandler handler = this;
+			if (sender is not AutoSuggestBox platformView ||
+				!ReferenceEquals(handler.PlatformView, platformView) || handler.VirtualView is not ISearchBar searchBar)
+				return;
 
-			if (PlatformView?.GetFirstDescendant<TextBox>() is TextBox queryTextBox)
+			platformView.UpdateTextColor(searchBar);
+			platformView.UpdatePlaceholderColor(searchBar);
+			platformView.UpdateHorizontalTextAlignment(searchBar);
+			platformView.UpdateMaxLength(searchBar);
+			platformView.UpdateIsReadOnly(searchBar);
+			platformView.UpdateIsTextPredictionEnabled(searchBar);
+			platformView.UpdateIsSpellCheckEnabled(searchBar);
+			platformView.UpdateCancelButtonColor(searchBar);
+			platformView.UpdateSearchIconColor(searchBar);
+			platformView.UpdateKeyboard(searchBar);
+			platformView.UpdateReturnType(searchBar);
+
+			if (ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) &&
+				platformView.GetFirstDescendant<TextBox>() is TextBox queryTextBox)
 			{
 				if (_queryTextBox is not null)
 				{

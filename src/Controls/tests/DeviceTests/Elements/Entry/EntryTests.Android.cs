@@ -77,6 +77,67 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task AttachmentCallbackReappliesReturnType(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var entry = new BatchingEntry { ReturnType = ReturnType.Done, UseMaterial3TextMappings = material3 };
+				var nativeView = CreateBatchingEntryPlatformView(entry, material3);
+				var nativeEntry = nativeView is MauiMaterialTextInputLayout layout
+					? Assert.IsAssignableFrom<AppCompatEditText>(layout.EditText)
+					: Assert.IsType<MauiAppCompatEditText>(nativeView);
+				nativeEntry.ImeOptions = ImeAction.Search;
+
+				await nativeView.AttachAndRun(() =>
+					Assert.Equal(ImeAction.Done, nativeEntry.ImeOptions & ImeAction.ImeMaskAction));
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AttachmentStopsWhenPendingMappingDisconnectsEntry(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var entry = new BatchingEntry
+				{
+					UseMaterial3TextMappings = material3,
+					TestMapper = new()
+					{
+						[nameof(Entry.Opacity)] = (handler, view) =>
+						{
+							if (view.Opacity == 0.5)
+								handler.DisconnectHandler();
+						}
+					}
+				};
+				var nativeEntry = CreateBatchingEntryPlatformView(entry, material3);
+				using var parent = new global::Android.Widget.FrameLayout(nativeEntry.Context!);
+
+				await parent.AttachAndRun(() =>
+				{
+					Assert.True(parent.IsAttachedToWindow);
+					Assert.False(nativeEntry.IsAttachedToWindow);
+					entry.BatchBegin();
+					try
+					{
+						entry.Opacity = 0.5;
+						Assert.NotNull(entry.Handler);
+						parent.AddView(nativeEntry);
+						Assert.Null(entry.Handler);
+					}
+					finally
+					{
+						parent.RemoveView(nativeEntry);
+						entry.BatchCommit();
+					}
+				});
+			});
+
+		global::Android.Views.View CreateBatchingEntryPlatformView(BatchingEntry entry, bool material3) =>
+			material3 ? CreateHandler<EntryHandler2>(entry).PlatformView : CreateHandler<EntryHandler>(entry).PlatformView;
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task ClearButtonCallbackStopsWhenPendingMappingDisconnectsEntry(bool material3)
 		{
 			var entry = new BatchingEntry

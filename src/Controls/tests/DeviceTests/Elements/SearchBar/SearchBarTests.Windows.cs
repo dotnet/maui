@@ -1,4 +1,5 @@
 ﻿#nullable enable
+using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -11,6 +12,44 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Fact]
+		public Task LoadedStopsWhenPendingMappingDisconnectsSearchBar() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var mapper = new PropertyMapper<ISearchBar, ISearchBarHandler>(SearchBarHandler.Mapper);
+				mapper.AppendToMapping(nameof(ISearchBar.Opacity), static (handler, view) =>
+				{
+					if (view.Opacity == 0.5)
+						handler.DisconnectHandler();
+				});
+				var searchBar = new BatchingSearchBar();
+				var handler = new SearchBarHandler(mapper);
+				InitializeViewHandler(searchBar, handler);
+				var nativeSearchBar = handler.PlatformView;
+				var parent = new Microsoft.UI.Xaml.Controls.Grid();
+				var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				nativeSearchBar.Loaded += (_, _) => loaded.TrySetResult();
+
+				await parent.AttachAndRun(async () =>
+				{
+					Assert.False(nativeSearchBar.IsLoaded);
+					searchBar.BatchBegin();
+					try
+					{
+						searchBar.Opacity = 0.5;
+						Assert.Same(handler, searchBar.Handler);
+						parent.Children.Add(nativeSearchBar);
+						await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Null(searchBar.Handler);
+					}
+					finally
+					{
+						parent.Children.Remove(nativeSearchBar);
+						searchBar.BatchCommit();
+					}
+				}, MauiContext);
+			});
+
 		[Fact]
 		public Task RepeatedCursorPositionMapsBeforePendingSearchBarSelectionLength() =>
 			AttachAndRun<SearchBarHandler>(new BatchingSearchBar { Text = "abcdef" }, handler =>
