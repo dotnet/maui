@@ -626,13 +626,13 @@ jobs:
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
-                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 Too Many Requests$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
