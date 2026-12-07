@@ -112,8 +112,8 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			var platformView = handler?.PlatformView;
-			var virtualView = handler?.VirtualView;
+			var platformView = handler.PlatformView;
+			var virtualView = handler.VirtualView;
 
 			if (platformView is null || virtualView is null)
 			{
