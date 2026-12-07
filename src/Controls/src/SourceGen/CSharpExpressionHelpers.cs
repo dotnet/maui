@@ -97,10 +97,10 @@ static class CSharpExpressionHelpers
 		@"{\s*\w+\s*\(",
 		RegexOptions.Compiled);
 
-	// Pattern to detect member access: {Identifier.Identifier} (not a namespace-qualified markup extension)
+	// Pattern to detect member access: {Identifier.Identifier} or {Identifier .Identifier} (not a namespace-qualified markup extension)
 	// This distinguishes C# property access like {User.Name} from markup extensions like {local:MyExtension}
 	static readonly Regex MemberAccessPattern = new Regex(
-		@"^\{\s*\w+\.\w+",  // Must have letter.letter (not letter:letter which is namespace)
+		@"^\{\s*\w+(?:\.\w|\s*\.\s*[A-Za-z_@])",  // Must have letter.letter (not letter:letter which is namespace)
 		RegexOptions.Compiled);
 
 	/// <summary>
@@ -209,11 +209,12 @@ static class CSharpExpressionHelpers
 		// A markup extension name is followed by whitespace, ',' or '}'. Anything else (member access,
 		// invocation, indexer, operator) means the identifier is the start of a C# expression, even if
 		// it also names a type (e.g. {Size == Size.Large}, {Trip?.IsCurrent}).
-		if (IsFollowedByCSharpSyntax(trimmed, end))
+		var isKnownMarkupExtension = IsKnownMarkupExtensionName(identifier);
+		if (IsFollowedByCSharpSyntax(trimmed, end, isKnownMarkupExtension))
 			return false;
 
 		// Check known extensions first (fast path)
-		if (IsKnownMarkupExtensionName(identifier))
+		if (isKnownMarkupExtension)
 			return true;
 
 		// Check if the type can be resolved as a markup extension via semantic lookup
@@ -225,7 +226,11 @@ static class CSharpExpressionHelpers
 
 	static readonly string[] CSharpOnlyBinaryOperators = { "==", "!=", "&&", "||", "??", "?.", "<=", ">=", "=>" };
 
-	static bool IsFollowedByCSharpSyntax(string trimmed, int end)
+	// Single-character binary operators that can't start a markup extension positional argument.
+	// '+' and '-' are excluded here because they can start a signed number ({local:Offset -1}).
+	const string CSharpSingleCharBinaryOperators = "<>*/%&|^?";
+
+	static bool IsFollowedByCSharpSyntax(string trimmed, int end, bool isKnownMarkupExtension)
 	{
 		if (end >= trimmed.Length)
 			return false;
@@ -245,8 +250,39 @@ static class CSharpExpressionHelpers
 				return true;
 		}
 
+		// Known markup extensions accept positional arguments such as {Binding .} or {Binding (Grid.Row)};
+		// keep those as markup. For other identifiers (e.g. a property that is also a type name), member
+		// access and binary operators after whitespace are C#: {Size .Equals(Size.Large)}, {Size > Size.Small}.
+		if (isKnownMarkupExtension || end >= trimmed.Length)
+			return false;
+
+		next = trimmed[end];
+		if (next == '.')
+		{
+			var afterDot = end + 1;
+			while (afterDot < trimmed.Length && char.IsWhiteSpace(trimmed[afterDot]))
+				afterDot++;
+			return afterDot < trimmed.Length && (char.IsLetter(trimmed[afterDot]) || trimmed[afterDot] == '_' || trimmed[afterDot] == '@');
+		}
+
+		if (CSharpSingleCharBinaryOperators.IndexOf(next) >= 0)
+			return true;
+
+		if ((next == '+' || next == '-') && end + 1 < trimmed.Length && char.IsWhiteSpace(trimmed[end + 1]))
+			return true;
+
+		foreach (var alias in OperatorWordAliases)
+		{
+			var aliasEnd = end + alias.Length;
+			if (aliasEnd < trimmed.Length && char.IsWhiteSpace(trimmed[aliasEnd])
+				&& string.Compare(trimmed, end, alias, 0, alias.Length, StringComparison.OrdinalIgnoreCase) == 0)
+				return true;
+		}
+
 		return false;
 	}
+
+	static readonly string[] OperatorWordAliases = { "AND", "OR", "LT", "GT", "LTE", "GTE" };
 
 	/// <summary>
 	/// Determines if the value is a C# expression (explicit or implicit).

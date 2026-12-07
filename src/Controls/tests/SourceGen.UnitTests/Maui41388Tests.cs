@@ -59,6 +59,12 @@ $$"""
 	[InlineData("{Size != Size.Large}", true)]
 	[InlineData("{Trip?.IsCurrent != true}", false)]
 	[InlineData("{Trip?.IsCurrent != true}", true)]
+	[InlineData("{Size .Equals(Size.Large)}", false)]
+	[InlineData("{Size .Equals(Size.Large)}", true)]
+	[InlineData("{Size > Size.Small}", false)]
+	[InlineData("{Size > Size.Small}", true)]
+	[InlineData("{Size GT Size.Small}", false)]
+	[InlineData("{Size GT Size.Small}", true)]
 	public void IdentifierThatIsAlsoATypeNameIsParsedAsExpression(string expression, bool incrementalHotReload)
 	{
 		var (result, generated) = RunGenerator(Page($"<Label IsVisible=\"{expression}\" />"), CodeBehind, enableIncrementalHotReload: incrementalHotReload);
@@ -66,12 +72,35 @@ $$"""
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 		Assert.NotNull(generated);
 		Assert.Contains("TypedBinding", generated, StringComparison.Ordinal);
-		if (expression.Contains("Size.Large", StringComparison.Ordinal))
+		if (expression.Contains("Size.", StringComparison.Ordinal))
 		{
 			// Size.Large must bind to the enum member, not to the instance property (C# "Color Color" rule)
-			Assert.Contains("global::TestApp.Size.Large", generated, StringComparison.Ordinal);
+			Assert.Contains("global::TestApp.Size.", generated, StringComparison.Ordinal);
 			Assert.DoesNotContain("__source.Size.Large", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("__source.Size.Small", generated, StringComparison.Ordinal);
 		}
+	}
+
+	// "Size" resolves to a type here, as it does when it is defined in the global xmlns.
+	[Theory]
+	[InlineData("{Size == Size.Large}", true)]
+	[InlineData("{Size .Equals(Size.Large)}", true)]
+	[InlineData("{Size . Equals(Size.Large)}", true)]
+	[InlineData("{Size > Size.Small}", true)]
+	[InlineData("{Size gt Size.Small}", true)]
+	[InlineData("{Size}", false)]
+	[InlineData("{Size Large}", false)]
+	[InlineData("{Size Value=Large}", false)]
+	[InlineData("{Size -1}", false)]
+	[InlineData("{Binding .}", false)]
+	[InlineData("{Binding (Grid.Row)}", false)]
+	[InlineData("{Binding [0]}", false)]
+	[InlineData("{StaticResource Key}", false)]
+	public void LeadingIdentifierThatResolvesToATypeIsClassifiedBySyntax(string markup, bool isExpression)
+	{
+		var result = CSharpExpressionHelpers.ClassifyExpression(markup, name => name == "Size", null);
+
+		Assert.Equal(isExpression, result.IsExpression);
 	}
 
 	[Theory]
