@@ -20,14 +20,15 @@ namespace Microsoft.Maui.Platform
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
 	/// after the view's own listener when the focus is lost, so MAUI platform views call
-	/// <see cref="OnFocusChanged"/> before their listeners run. Other platform views use a per-view subscription
-	/// to preserve that ordering.
+	/// <see cref="OnFocusChanged"/> before their listeners run. Other platform views use an early subscription
+	/// only if the app has not already installed a listener; otherwise they rely on the global listener.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
 		// Views that may not be found through a MAUI layout
 		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
+		static readonly ConditionalWeakTable<AView, AView.IOnFocusChangeListener> s_focusSubscriptions = new();
 		static readonly AttachListener s_attachListener = new();
 
 		[ThreadStatic]
@@ -41,8 +42,12 @@ namespace Microsoft.Maui.Platform
 				Remember(platformView, handler);
 
 			platformView.AddOnAttachStateChangeListener(s_attachListener);
-			if (!HasEarlyFocusCallback(platformView))
+			if (!HasEarlyFocusCallback(platformView) && platformView.OnFocusChangeListener is null)
+			{
 				platformView.FocusChange += OnViewFocusChange;
+				if (platformView.OnFocusChangeListener is { } subscription)
+					s_focusSubscriptions.AddOrUpdate(platformView, subscription);
+			}
 		}
 
 		internal static void StopTracking(AView platformView, IViewHandler handler)
@@ -51,8 +56,16 @@ namespace Microsoft.Maui.Platform
 			if (platformView.IsAlive())
 			{
 				platformView.RemoveOnAttachStateChangeListener(s_attachListener);
-				if (!HasEarlyFocusCallback(platformView))
+				if (s_focusSubscriptions.TryGetValue(platformView, out var subscription))
+				{
+					s_focusSubscriptions.Remove(platformView);
+					var current = platformView.OnFocusChangeListener;
 					platformView.FocusChange -= OnViewFocusChange;
+					// Removing the last managed subscriber can clear the slot even if the app replaced it.
+					if (current is not null && !ReferenceEquals(current, subscription) &&
+						platformView.OnFocusChangeListener is null)
+						platformView.OnFocusChangeListener = current;
+				}
 			}
 		}
 

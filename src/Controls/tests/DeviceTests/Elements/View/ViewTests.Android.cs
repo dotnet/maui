@@ -794,8 +794,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task BareControlInDialogRaisesFocusEvents()
+		[Theory]
+		[InlineData(null)]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task BareControlInDialogRaisesFocusEvents(bool? listenerBeforeConnect)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -803,7 +806,26 @@ namespace Microsoft.Maui.DeviceTests
 				var events = new List<bool>();
 				label.Focused += (_, _) => events.Add(true);
 				label.Unfocused += (_, _) => events.Add(false);
-				var handler = CreateHandler<LabelHandler>(label);
+				using var listener = listenerBeforeConnect.HasValue ? new RecordingFocusListener() : null;
+				using var nativeLabel = listener is not null ? new AppCompatTextView(MauiContext.Context!) : null;
+				LabelHandler handler;
+				if (nativeLabel is not null)
+				{
+					if (listenerBeforeConnect == true)
+						nativeLabel.OnFocusChangeListener = listener;
+
+					handler = new NativeHostedLabelHandler(nativeLabel, LabelHandler.Mapper, null, null);
+					handler.SetMauiContext(MauiContext);
+					handler.SetVirtualView(label);
+
+					if (listenerBeforeConnect == false)
+						nativeLabel.OnFocusChangeListener = listener;
+				}
+				else
+				{
+					handler = CreateHandler<LabelHandler>(label);
+				}
+
 				var platformView = handler.PlatformView;
 				using var host = new global::Android.Widget.LinearLayout(platformView.Context!);
 				using var other = new global::Android.Widget.Button(platformView.Context!)
@@ -830,6 +852,11 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(other.RequestFocus());
 					await AssertHelpers.AssertEventually(() => !label.IsFocused);
 					Assert.Equal(new[] { true, false }, events);
+					if (listener is not null)
+					{
+						Assert.Equal(new[] { true, false }, listener.Changes);
+						Assert.Same(listener, platformView.OnFocusChangeListener);
+					}
 
 					Assert.True(platformView.RequestFocus());
 					Assert.True(label.IsFocused);
@@ -844,6 +871,9 @@ namespace Microsoft.Maui.DeviceTests
 					host.RemoveAllViews();
 					((IElementHandler)handler).DisconnectHandler();
 				}
+
+				if (listener is not null)
+					Assert.Same(listener, platformView.OnFocusChangeListener);
 			});
 		}
 
