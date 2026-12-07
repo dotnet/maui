@@ -67,6 +67,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Opens the drawer", toolbar.NavigationContentDescription);
 				flyoutIcon.ClearValue(SemanticProperties.DescriptionProperty);
 				Assert.Equal("Account menu", toolbar.NavigationContentDescription);
+
+				SemanticProperties.SetDescription(flyoutIcon, "Opens the drawer");
+				toolbar.NavigationContentDescription = "Replacement menu";
+				SemanticProperties.SetDescription(flyoutIcon, "Opens account settings");
+				Assert.Equal("Opens account settings", toolbar.NavigationContentDescription);
+				flyoutIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal("Replacement menu", toolbar.NavigationContentDescription);
 			});
 		}
 
