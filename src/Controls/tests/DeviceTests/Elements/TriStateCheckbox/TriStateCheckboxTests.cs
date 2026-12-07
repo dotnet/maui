@@ -267,6 +267,44 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReplacingManagedBackgroundKeepsAppDrawable(bool disconnect) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new CustomAndroidCheckBox(MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, false));
+				using var original = new ColorDrawable(Color.Red);
+				using var replacement = new ColorDrawable(Color.Green);
+				native.Background = original;
+				var checkbox = new TriStateCheckbox { BackgroundColor = Graphics.Colors.Blue };
+				var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				try
+				{
+					var handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+					try
+					{
+						Assert.Equal(Color.Blue, Assert.IsType<ColorDrawable>(native.Background).Color);
+						native.Background = replacement;
+						if (!disconnect)
+						{
+							checkbox.ClearValue(VisualElement.BackgroundColorProperty);
+							Assert.Equal(replacement, native.Background);
+						}
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+					Assert.Equal(replacement, native.Background);
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+				}
+			});
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
