@@ -640,6 +640,27 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void RemovingRelativeSourceAncestorCancelsPendingSetter()
+	{
+		var completion = new TaskCompletionSource();
+		var parent = new VerticalStackLayout { AutomationId = "initial" };
+		var target = new Entry();
+		parent.Children.Add(target);
+		CancellationToken setterToken = default;
+		target.SetBinding(Entry.TextProperty, new TypedBinding<VerticalStackLayout, string>(source => (source.AutomationId, true), 0, null,
+			(_, _, token) => { setterToken = token; return completion.Task; })
+		{
+			Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(VerticalStackLayout)),
+		});
+
+		target.Text = "edit";
+		Assert.True(setterToken.CanBeCanceled);
+		parent.Children.Remove(target);
+		Assert.True(setterToken.IsCancellationRequested);
+		completion.SetResult();
+	}
+
+	[Fact]
 	public void SetterCancellationCallbackCanRemoveBindingBeforeNextWrite()
 	{
 		var target = new MockBindable { BindingContext = new Model { Name = "initial" } };

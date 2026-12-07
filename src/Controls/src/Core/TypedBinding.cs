@@ -546,8 +546,10 @@ namespace Microsoft.Maui.Controls.Internals
 				// for now, until someone in the chain gets a new
 				// non-null parent.
 				_weakSource.SetTarget(null);
-				_version++;
-				ApplyCore(null, target, _targetProperty, false, _specificity);
+				var version = ++_version;
+				CancelPendingValue();
+				if (version == _version)
+					ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
 			else if (Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
 			{
