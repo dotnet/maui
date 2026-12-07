@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly ImageConverter _imageConverter = new ImageConverter();
 		static readonly ConditionalWeakTable<AppBarButton, NativeIconBadgeState> s_nativeIconBadgeStates = new();
+		static readonly ConditionalWeakTable<AppBarButton, Dictionary<DependencyProperty, AutomationText>> s_automationText = new();
 
 		NavigationRootManager? NavigationRootManager =>
 			MauiContext?.GetNavigationRootManager();
@@ -148,11 +149,41 @@ namespace Microsoft.Maui.Controls
 
 		static void UpdateToolbarItemAutomationText(AppBarButton button, DependencyProperty property, string? text)
 		{
+			s_automationText.TryGetValue(button, out var values);
+			AutomationText? previous = null;
+			values?.TryGetValue(property, out previous);
+			if (previous is null && string.IsNullOrWhiteSpace(text))
+				return;
+
+			var current = button.GetBindingExpression(property) is { } expression
+				? expression.ParentBinding
+				: button.ReadLocalValue(property);
+			if (previous is not null && !Equals(current, previous.Applied))
+			{
+				values!.Remove(property);
+				previous = null;
+			}
+
 			if (string.IsNullOrWhiteSpace(text))
-				button.ClearValue(property);
-			else
-				button.SetValue(property, text);
+			{
+				if (previous is null)
+					return;
+
+				values!.Remove(property);
+				if (previous.Original is Microsoft.UI.Xaml.Data.Binding binding)
+					button.SetBinding(property, binding);
+				else if (previous.Original == DependencyProperty.UnsetValue)
+					button.ClearValue(property);
+				else
+					button.SetValue(property, previous.Original);
+				return;
+			}
+
+			(values ?? s_automationText.GetOrCreateValue(button))[property] = new(previous is null ? current : previous.Original, text);
+			button.SetValue(property, text);
 		}
+
+		sealed record AutomationText(object? Original, string Applied);
 
 		private void UpdateToolbarItemIcon(AppBarButton button, ToolbarItem item, CommandBar commandBar)
 		{
