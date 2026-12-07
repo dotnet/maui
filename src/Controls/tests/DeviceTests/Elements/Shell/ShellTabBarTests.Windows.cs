@@ -92,6 +92,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReturningToDefaultTabBarRestoresNativePaneCustomization()
+		{
+			await RunShellTabBarTests(_ => { }, shell =>
+			{
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				nav.IsPaneToggleButtonVisible = true;
+				nav.IsPaneOpen = false;
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+				Assert.False(nav.IsPaneToggleButtonVisible);
+				Assert.True(nav.IsPaneOpen);
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+				Assert.False(nav.IsPaneOpen);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task TabBarVisibilityRefreshUsesDisplayModeMapping()
 		{
 			SetupBuilder();

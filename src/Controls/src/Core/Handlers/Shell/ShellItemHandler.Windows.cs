@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		readonly HashSet<ShellSection> _trackedShellSections = new();
 		ItemsRepeater? _overflowMenuItemsHost;
 		readonly HashSet<ShellSection> _badgeTrackedSections = new();
+		(bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 
 		public ShellItemHandler() : base(Mapper, CommandMapper)
 		{
@@ -111,6 +112,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (platformView is MauiNavigationView mnv)
 			{
+				_paneBeforeOptIn = null;
 				mnv.SizeChanged -= OnTabBarSizeChanged;
 				mnv.SelectionChanged -= OnNavigationTabChanged;
 				mnv.OnApplyTemplateFinished -= OnNavigationViewApplyTemplateFinished;
@@ -897,9 +899,20 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (((IElementHandler)this).VirtualView is ShellItem shellItem)
 			{
+				var mode = Shell.GetEffectiveTabBarDisplayMode(shellItem);
+				if (item.ShowTabs && mode != TabBarDisplayMode.Default)
+					_paneBeforeOptIn ??= (mauiNavView.IsPaneToggleButtonVisible, mauiNavView.IsPaneOpen);
+
 				var previousMode = mauiNavView.PaneDisplayMode;
-				mauiNavView.UpdateTabBarDisplayMode(item.ShowTabs ? Shell.GetEffectiveTabBarDisplayMode(shellItem) : TabBarDisplayMode.Default,
+				mauiNavView.UpdateTabBarDisplayMode(item.ShowTabs ? mode : TabBarDisplayMode.Default,
 					item.ShowTabs || _currentSearchHandler is not null);
+				if (item.ShowTabs && mode == TabBarDisplayMode.Default && _paneBeforeOptIn is { } pane)
+				{
+					_paneBeforeOptIn = null;
+					mauiNavView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+					mauiNavView.IsPaneOpen = pane.IsOpen;
+				}
+
 				if (previousMode != mauiNavView.PaneDisplayMode && _shellAppearanceElement is not null)
 					UpdateAppearance(_shellAppearanceElement);
 			}
