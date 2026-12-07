@@ -522,9 +522,7 @@ namespace Microsoft.Maui.Controls.Internals
 				target = proxy.Parent;
 			}
 
-			if (target is not Picker || relativeTarget is null ||
-				(targetProperty != Picker.ItemsSourceProperty && targetProperty != Picker.SelectedIndexProperty &&
-				 targetProperty != Picker.SelectedItemProperty))
+			if (target is not Picker picker || relativeTarget is null || !picker.NeedsEarlyAncestorSourceRefresh(targetProperty))
 				return false;
 
 			_weakSource.TryGetTarget(out var currentSource);

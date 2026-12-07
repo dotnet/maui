@@ -3211,6 +3211,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem)
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var parent = new ContentView
+			{
+				BindingContext = new PickerSelectionContext(null, selectedIndex: 0),
+				Content = picker
+			};
+			var observed = new List<(int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+				model => (model.SelectedIndex, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			if (bindOutputOnlyItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource);
+			Assert.Equal(0, picker.SelectedIndex);
+
+			parent.BindingContext = new PickerSelectionContext(null, selectedIndex: 1);
+
+			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Theory]
 		[InlineData(BindingMode.OneWayToSource, false)]
 		[InlineData(BindingMode.TwoWay, false)]
 		[InlineData(BindingMode.OneWayToSource, true)]

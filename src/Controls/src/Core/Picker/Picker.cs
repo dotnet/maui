@@ -499,6 +499,21 @@ namespace Microsoft.Maui.Controls
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
 			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
 
+		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
+		{
+			if (property == ItemsSourceProperty || property == SelectedItemProperty)
+				return true;
+
+			if (property != SelectedIndexProperty)
+				return false;
+
+			if (!IsInputOnlySelectionBinding(property) || GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null)
+				return true;
+
+			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
+		}
+
 		bool CanMapItemsSourceInBindingOrder =>
 			// An early native clamp must not replace an incoming item that has already applied.
 			(!_itemBindingApplied || SelectedIndex < Items.Count) &&
