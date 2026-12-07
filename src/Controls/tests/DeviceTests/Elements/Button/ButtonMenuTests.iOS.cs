@@ -316,7 +316,10 @@ namespace Microsoft.Maui.DeviceTests
 				var selections = 0;
 				var disabledSelections = 0;
 				var submenu = new MenuFlyoutSubItem { Text = "More" };
-				submenu.Add(new MenuFlyoutItem { Text = "Open", Command = new Command(() => selections++) });
+				var openItem = new MenuFlyoutItem { Text = "Open", Command = new Command(() => selections++) };
+				var itemClicks = 0;
+				openItem.Clicked += (_, _) => itemClicks++;
+				submenu.Add(openItem);
 				submenu.Add(new MenuFlyoutItem
 				{
 					Text = "Unavailable",
@@ -338,15 +341,29 @@ namespace Microsoft.Maui.DeviceTests
 					native.SendAction(open);
 					native.SendAction(unavailable);
 					Assert.Equal(1, selections);
+					Assert.Equal(1, itemClicks);
 					Assert.Equal(0, disabledSelections);
 					Assert.Equal(0, buttonCommands);
 					Assert.Equal(0, buttonClicks);
+
+					button.IsEnabled = false;
+					Assert.Same(menu, FlyoutBase.GetMenu(button));
+					Assert.True(openItem.IsEnabled);
+					native.SendAction(open);
+					Assert.Equal(1, selections);
+					Assert.Equal(1, itemClicks);
+
+					button.IsEnabled = true;
+					native.SendAction(open);
+					Assert.Equal(2, selections);
+					Assert.Equal(2, itemClicks);
 
 					var replacement = new MenuFlyout { new MenuFlyoutItem { Text = "Replacement" } };
 					FlyoutBase.SetMenu(button, replacement);
 					Assert.Empty(ButtonMenu.ResolveElements(new(menu), new(handler)));
 					native.SendAction(open);
-					Assert.Equal(1, selections);
+					Assert.Equal(2, selections);
+					Assert.Equal(2, itemClicks);
 					var newSection = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.ResolveElements(new(replacement), new(handler))));
 					Assert.Equal("Replacement", Assert.IsType<UIAction>(Assert.Single(newSection.Children)).Title);
 
