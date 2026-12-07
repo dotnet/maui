@@ -48,6 +48,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void EqualWindowReplacementIsStoredWithoutNotifications(bool shellItem)
+		{
+			BindableObject element = shellItem ? new ShellContent() : new Label();
+			var property = shellItem ? BaseShellItem.WindowProperty : VisualElement.WindowProperty;
+			var controller = (IWindowController)element;
+			controller.Window = new EqualWindow();
+
+			var changing = 0;
+			var changed = 0;
+			var lifecycleChanges = 0;
+			element.PropertyChanging += (_, e) => changing += e.PropertyName == property.PropertyName ? 1 : 0;
+			element.PropertyChanged += (_, e) => changed += e.PropertyName == property.PropertyName ? 1 : 0;
+			if (element is IControlsVisualElement visualElement)
+				visualElement.WindowChanged += (_, _) => lifecycleChanges++;
+
+			var replacement = new EqualWindow();
+			controller.Window = replacement;
+
+			Assert.Same(replacement, controller.Window);
+			Assert.Same(replacement, element.GetValue(property));
+			Assert.True(element.IsSet(property));
+			Assert.Null(element.GetContext(property));
+			Assert.Equal(0, changing);
+			Assert.Equal(0, changed);
+			Assert.Equal(0, lifecycleChanges);
+		}
+
+		[Fact]
+		public void EqualWindowReplacementPublishesToContextCreatedDuringComparison()
+		{
+			var element = new Label();
+			var controller = (IWindowController)element;
+			var property = VisualElement.WindowProperty;
+			var first = new EqualWindow();
+			var target = new Label();
+			controller.Window = first;
+			var replacement = new EqualWindow(() =>
+				element.SetBinding(property, new Binding(nameof(Label.BindingContext), BindingMode.OneWayToSource, source: target)));
+
+			controller.Window = replacement;
+
+			Assert.NotNull(element.GetContext(property));
+			Assert.Same(replacement, controller.Window);
+			Assert.Same(first, target.BindingContext);
+
+			controller.Window = null;
+			Assert.Null(controller.Window);
+			Assert.Null(target.BindingContext);
+		}
+
+		sealed class EqualWindow(Action onCompare = null) : Window
+		{
+			public override bool Equals(object obj)
+			{
+				onCompare?.Invoke();
+				return obj is EqualWindow;
+			}
+
+			public override int GetHashCode() => 0;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void LateBindingReceivesCurrentAndFutureWindows(bool shellItem)
 		{
 			BindableObject element = shellItem ? new ShellContent() : new Label();

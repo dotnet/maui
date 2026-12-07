@@ -102,16 +102,13 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			var original = Value;
-			if (ReferenceEquals(original, value))
-			{
-				IsSet = true;
-				return;
-			}
-
 			bool published = false;
 			try
 			{
-				owner.OnUnstoredPropertyChanging(property, original, value);
+				// An overridden Equals can create a context; compare inside the guard.
+				bool changed = !object.Equals(value, original);
+				if (changed)
+					owner.OnUnstoredPropertyChanging(property, original, value);
 				if (_guardingNewContext)
 				{
 					var context = (BindableObject.BindablePropertyContext<Window>)owner.GetContext(property);
@@ -127,7 +124,8 @@ namespace Microsoft.Maui.Controls.Internals
 					IsSet = true;
 				}
 
-				owner.OnUnstoredPropertyChanged(property, original, value, applyingBinding);
+				if (changed)
+					owner.OnUnstoredPropertyChanged(property, original, value, applyingBinding);
 				published = true;
 			}
 			finally
