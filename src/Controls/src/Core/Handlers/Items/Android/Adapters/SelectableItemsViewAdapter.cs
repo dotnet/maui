@@ -87,7 +87,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdateClickListener(SelectableViewHolder holder)
 		{
 			var enabled = (holder.UsesAdapterClickPolicy || holder.InitialClickEnabled) && IsClickEnabled(holder);
-			holder.UpdateClickListener(enabled, ItemsView.IsItemTapEnabled);
+			var tapFeedback = ItemsView.IsItemTapEnabled && holder.CanTrackClickListener;
+			holder.UpdateClickListener(enabled && (ItemsView.SelectionMode != SelectionMode.None || tapFeedback), tapFeedback);
 		}
 
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)

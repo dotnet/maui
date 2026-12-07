@@ -857,7 +857,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class TestSelectableHolder(global::Android.Views.View view) : SelectableViewHolder(view, isSelectionEnabled: false)
+		sealed class TestSelectableHolder(global::Android.Views.View view, bool isSelectionEnabled = false) : SelectableViewHolder(view, isSelectionEnabled)
 		{
 		}
 
@@ -1130,6 +1130,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RefreshingItemTappedDoesNotChangeCustomNativeClickOwnership(bool hasAppListener)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomRowCollectionViewHandler>();
+			}));
+
+			var itemsView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				SelectionMode = SelectionMode.None
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CustomRowCollectionViewHandler>(itemsView);
+				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				using var listener = new TestRowClickListener();
+				var taps = 0;
+				void OnTap(object sender, ItemTappedEventArgs args) => taps++;
+
+				Assert.False(view.PerformClick());
+				if (hasAppListener)
+					view.SetOnClickListener(listener);
+
+				itemsView.ItemTapped += OnTap;
+				Assert.Equal(hasAppListener, view.PerformClick());
+				itemsView.ItemTapped -= OnTap;
+				Assert.Equal(hasAppListener, view.HasOnClickListeners);
+				Assert.Equal(hasAppListener, view.Clickable);
+				Assert.Equal(hasAppListener ? 1 : 0, listener.ClickCount);
+				Assert.Equal(0, taps);
+				if (hasAppListener)
+					view.SetOnClickListener(null);
+			});
+		}
+
 		class CustomRowCollectionViewHandler : CollectionViewHandler
 		{
 			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
@@ -1138,7 +1179,9 @@ namespace Microsoft.Maui.DeviceTests
 			class CustomRowAdapter(ReorderableItemsView itemsView) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(itemsView)
 			{
 				public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
-					new TemplatedItemViewHolder(new ItemContentView(parent.Context), ItemsView.ItemTemplate, isSelectionEnabled: false);
+					ItemsView.ItemTemplate is { } template
+						? new TemplatedItemViewHolder(new ItemContentView(parent.Context), template, isSelectionEnabled: false)
+						: new TestSelectableHolder(new TextView(parent.Context) { Text = "Item" }, isSelectionEnabled: true);
 			}
 		}
 

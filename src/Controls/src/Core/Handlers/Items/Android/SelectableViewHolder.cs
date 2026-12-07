@@ -32,6 +32,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool InitialClickEnabled { get; }
 		internal bool UsesAdapterClickPolicy { get; init; }
+		// Only MAUI row views can identify a replacement listener without invoking it.
+		internal bool CanTrackClickListener => ItemView is ItemContentView or ItemTextView;
 
 		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false)
 		{
