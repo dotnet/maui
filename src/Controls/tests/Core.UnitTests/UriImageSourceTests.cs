@@ -7,6 +7,8 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Storage;
 using Xunit;
 
@@ -39,6 +41,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, stream.ReadByte());
 			stream.Position = 0;
 			Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
+		}
+
+		[Fact]
+		public async Task ConfiguredLoaderSharesItsCacheWithStreamSource()
+		{
+			using var cache = new TemporaryDirectory();
+			var handler = new TestHttpHandler(() => new ByteArrayContent([1, 2, 3]));
+			var builder = MauiApp.CreateBuilder();
+			builder.ConfigureImageLoading(options =>
+			{
+				options.CacheDirectory = cache.Path;
+				options.HttpMessageHandlerFactory = () => handler;
+			});
+			using var app = builder.Build();
+			var oldApp = IPlatformApplication.Current;
+			IPlatformApplication.Current = new TestPlatformApplication(app.Services);
+			var uri = new Uri("https://example.com/image.png");
+			IStreamImageSource source = new UriImageSource { Uri = uri };
+
+			try
+			{
+				using var first = await source.GetStreamAsync();
+				var loader = app.Services.GetRequiredService<UriImageLoader>();
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(first));
+				Assert.Equal([1, 2, 3], await loader.LoadAsync(uri, true, TimeSpan.FromDays(1)));
+				Assert.Equal(1, handler.Requests);
+
+				await app.Services.GetRequiredService<IImageCache>().RemoveAsync(uri);
+				using var refreshed = await source.GetStreamAsync();
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(refreshed));
+				Assert.Equal(2, handler.Requests);
+			}
+			finally
+			{
+				IPlatformApplication.Current = oldApp;
+			}
 		}
 
 		[Fact]
@@ -750,6 +788,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Requests++;
 				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content() });
 			}
+		}
+
+		sealed class TestPlatformApplication(IServiceProvider services) : IPlatformApplication
+		{
+			public IServiceProvider Services => services;
+			public IApplication Application => throw new NotSupportedException();
 		}
 
 		[Fact]
