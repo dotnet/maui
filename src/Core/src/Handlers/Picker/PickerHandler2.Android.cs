@@ -314,9 +314,11 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 		builder.SetSingleChoiceItems(items, VirtualView.SelectedIndex, (sender, e) =>
 		{
-			var selectedIndex = e.Which;
-			VirtualView.SelectedIndex = selectedIndex;
+			var picker = VirtualView;
+			var mappingVersion = picker.GetSelectedIndexMappingVersion();
+			picker.SelectedIndex = e.Which;
 			PlatformView?.UpdatePicker(VirtualView);
+			picker.UpdateClearButtonAfterNativeSelection(this, mappingVersion);
 
 			DismissPickerDialog();
 		});

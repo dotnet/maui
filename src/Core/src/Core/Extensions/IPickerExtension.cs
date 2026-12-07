@@ -7,6 +7,19 @@ namespace Microsoft.Maui
 		internal static bool ShouldShowClearButton(this IPicker picker) =>
 			picker is IPickerClearButton { IsClearButtonVisible: true } && picker.SelectedIndex >= 0;
 
+		internal static int? GetSelectedIndexMappingVersion(this IPicker picker) =>
+			(picker as IPickerSelectionMapping)?.SelectedIndexMappingVersion;
+
+		internal static void UpdateClearButtonAfterNativeSelection(this IPicker picker, IElementHandler handler, int? mappingVersion)
+		{
+			if (picker is IPickerClearButton { IsClearButtonVisible: true } &&
+				ReferenceEquals(handler.VirtualView, picker) &&
+				mappingVersion == picker.GetSelectedIndexMappingVersion())
+			{
+				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+			}
+		}
+
 		internal static bool ClearSelection(this IPicker picker)
 		{
 			if (!picker.IsEnabled || !picker.ShouldShowClearButton())
@@ -15,12 +28,11 @@ namespace Microsoft.Maui
 			}
 
 			var handler = picker.Handler;
-			var selectionMapping = picker as IPickerSelectionMapping;
-			var mappingVersion = selectionMapping?.SelectedIndexMappingVersion;
+			var mappingVersion = picker.GetSelectedIndexMappingVersion();
 			picker.SelectedIndex = -1;
 			if (picker.SelectedIndex == -1 &&
 				ReferenceEquals(handler, picker.Handler) &&
-				mappingVersion == selectionMapping?.SelectedIndexMappingVersion)
+				mappingVersion == picker.GetSelectedIndexMappingVersion())
 			{
 				handler?.UpdateValue(nameof(IPicker.SelectedIndex));
 			}

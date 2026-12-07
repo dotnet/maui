@@ -45,11 +45,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ClearablePickerStub : PickerStub, IPickerClearButton
-		{
-			public bool IsClearButtonVisible => true;
-		}
-
 		[Fact]
 		public async Task MenuPresentationUsesComboBoxAndKeepsSelectionWhenModeChanges()
 		{

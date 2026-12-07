@@ -263,9 +263,11 @@ namespace Microsoft.Maui.Handlers
 
 					builder.SetSingleChoiceItems(items, VirtualView.SelectedIndex, (s, e) =>
 					{
-						var selectedIndex = e.Which;
-						VirtualView.SelectedIndex = selectedIndex;
+						var picker = VirtualView;
+						var mappingVersion = picker.GetSelectedIndexMappingVersion();
+						picker.SelectedIndex = e.Which;
 						base.PlatformView?.UpdatePicker(VirtualView);
+						picker.UpdateClearButtonAfterNativeSelection(this, mappingVersion);
 
 						_dialog?.Dismiss();
 					});
