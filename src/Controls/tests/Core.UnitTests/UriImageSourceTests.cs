@@ -501,6 +501,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task StandaloneStreamKeepsExpiredImageWhenRefreshBodyIsTruncated()
+		{
+			using var cache = new TemporaryDirectory();
+			using var server = new LoopbackHttpServer([1, 2, 3], truncateAfterFirstRequest: true);
+			FileSystem.SetCurrent(new TestFileSystem(cache.Path));
+			try
+			{
+				IStreamImageSource source = new UriImageSource { Uri = server.Uri, CacheValidity = TimeSpan.FromMinutes(1) };
+				using var first = await source.GetStreamAsync();
+				var path = UriImageSourceCache.GetCachePath(server.Uri, cache.Path);
+				File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-2));
+				var stale = File.GetLastWriteTimeUtc(path);
+
+				using var refreshed = await source.GetStreamAsync();
+
+				Assert.Equal(2, server.RequestCount);
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(refreshed));
+				Assert.Equal(stale, File.GetLastWriteTimeUtc(path));
+				Assert.Single(Directory.EnumerateFiles(Path.GetDirectoryName(path)));
+			}
+			finally
+			{
+				FileSystem.SetCurrent(null);
+			}
+		}
+
+		[Fact]
 		public async Task CacheMissReturnsFileStreamWithoutBufferingImageInMemory()
 		{
 			using var cache = new TemporaryDirectory();
@@ -1072,6 +1099,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		readonly TimeSpan _chunkDelay;
 		readonly int _chunkSize;
 		readonly string _failureStatusAfterFirstRequest;
+		readonly bool _truncateAfterFirstRequest;
 
 		public LoopbackHttpServer(
 			byte[] content,
@@ -1079,7 +1107,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			string responseHeaders = "",
 			TimeSpan chunkDelay = default,
 			int chunkSize = int.MaxValue,
-			string failureStatusAfterFirstRequest = null)
+			string failureStatusAfterFirstRequest = null,
+			bool truncateAfterFirstRequest = false)
 		{
 			_content = content;
 			_responseDelay = responseDelay;
@@ -1087,6 +1116,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_chunkDelay = chunkDelay;
 			_chunkSize = chunkSize;
 			_failureStatusAfterFirstRequest = failureStatusAfterFirstRequest;
+			_truncateAfterFirstRequest = truncateAfterFirstRequest;
 			_listener.Start();
 			Uri = new Uri($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/image");
 			_serverTask = RunAsync(_cancellationTokenSource.Token);
@@ -1140,11 +1170,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				$"HTTP/1.1 200 OK\r\nContent-Length: {_content.Length}\r\n{_responseHeaders}Connection: close\r\n\r\n");
 			await stream.WriteAsync(headers, cancellationToken);
 
-			for (var offset = 0; offset < _content.Length; offset += _chunkSize)
+			var bytesToSend = _truncateAfterFirstRequest && request > 1 ? _content.Length - 1 : _content.Length;
+			for (var offset = 0; offset < bytesToSend; offset += _chunkSize)
 			{
-				var count = Math.Min(_chunkSize, _content.Length - offset);
+				var count = Math.Min(_chunkSize, bytesToSend - offset);
 				await stream.WriteAsync(_content.AsMemory(offset, count), cancellationToken);
-				if (offset + count < _content.Length)
+				if (offset + count < bytesToSend)
 					await Task.Delay(_chunkDelay, cancellationToken);
 			}
 		}

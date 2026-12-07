@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -199,14 +200,19 @@ namespace Microsoft.Maui
 
 				downloaded?.Dispose();
 			}
-			catch (TimeoutException ex) when (UriImageLoader.IsTransient(ex, cancellationToken))
+			catch (ResponseReadException ex)
 			{
 				downloaded?.Dispose();
-				var stale = TryOpenCachedFile(cachePath, TimeSpan.MaxValue, cacheError);
-				if (stale is null)
-					throw;
-				cacheError?.Invoke(ex);
-				return stale;
+				if (UriImageLoader.IsTransient(ex.Cause, cancellationToken) &&
+					TryOpenCachedFile(cachePath, TimeSpan.MaxValue, cacheError) is { } stale)
+				{
+					cacheError?.Invoke(ex.Cause);
+					return stale;
+				}
+
+				cancellationToken.ThrowIfCancellationRequested();
+				ExceptionDispatchInfo.Throw(ex.Cause);
+				throw;
 			}
 			catch
 			{
@@ -298,10 +304,21 @@ namespace Microsoft.Maui
 		{
 			var buffer = new byte[81920];
 			long totalBytes = 0;
-			int bytesRead;
-
-			while ((bytesRead = await source.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) != 0)
+			while (true)
 			{
+				int bytesRead;
+				try
+				{
+					bytesRead = await source.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false);
+				}
+				catch (Exception ex) when (ex is IOException || UriImageLoader.IsTransient(ex, cancellationToken))
+				{
+					throw new ResponseReadException(ex);
+				}
+
+				if (bytesRead == 0)
+					return new CopyResult(overflow: null);
+
 				totalBytes += bytesRead;
 				if (totalBytes > maxCacheEntrySize || !reservation.TryReserve(bytesRead))
 				{
@@ -312,8 +329,11 @@ namespace Microsoft.Maui
 
 				await destination.WriteAsync(buffer, 0, bytesRead, cancellationToken).ConfigureAwait(false);
 			}
+		}
 
-			return new CopyResult(overflow: null);
+		sealed class ResponseReadException(Exception cause) : Exception(cause.Message, cause)
+		{
+			public Exception Cause { get; } = cause;
 		}
 
 		internal static void TrimCache(
