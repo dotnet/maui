@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Content;
@@ -1417,6 +1419,33 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True((bool)seenField.GetValue(handler));
 				Assert.Same(headerTemplate, lastTemplateField.GetValue(handler));
 			});
+		}
+
+		[Fact]
+		public void GroupMovePreparationDoesNotAllocateDeliveryCallback()
+		{
+			var group = new ObservableCollection<string> { "item" };
+			var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+			var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier());
+			try
+			{
+				var move = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, (object)group, 0, 0);
+				Action deliver = static () => { };
+				Assert.Same(deliver, source.PrepareGroupChange(move, deferred: false, deliver));
+				for (int i = 0; i < 64; i++)
+					source.PrepareGroupChange(move, deferred: false, deliver);
+
+				long start = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 256; i++)
+					source.PrepareGroupChange(move, deferred: false, deliver);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+				Assert.InRange(allocated, 0, 512);
+			}
+			finally
+			{
+				source.Dispose();
+			}
 		}
 
 		class MockCollectionChangedNotifier : ICollectionChangedNotifier

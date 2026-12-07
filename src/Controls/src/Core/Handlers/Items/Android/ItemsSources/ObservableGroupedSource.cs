@@ -331,7 +331,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		Action PrepareGroupChange(NotifyCollectionChangedEventArgs args, bool deferred, Action deliver)
+		internal Action PrepareGroupChange(NotifyCollectionChangedEventArgs args, bool deferred, Action deliver)
 		{
 			if (args.Action == NotifyCollectionChangedAction.Move)
 				return deliver;
@@ -384,9 +384,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return deliver;
 
 				_pendingGroupSnapshots.Add(snapshots);
-				return () => DeliverPreparedGroupChange(snapshots, deliver);
+				return CreatePreparedGroupDelivery(snapshots, deliver);
 			}
 		}
+
+		Action CreatePreparedGroupDelivery(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, Action deliver) =>
+			() => DeliverPreparedGroupChange(snapshots, deliver);
 
 		void PrepareNewGroupSnapshots(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IList newItems, IList replacedItems)
 		{
