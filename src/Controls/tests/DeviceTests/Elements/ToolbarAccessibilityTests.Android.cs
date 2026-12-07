@@ -149,6 +149,17 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal("App description", node.ContentDescription);
 					Assert.Equal("App hint", node.HintText);
 				}
+
+				item.ClearValue(SemanticProperties.DescriptionProperty);
+				using (var node = AccessibilityNodeInfoCompat.Wrap(button.CreateAccessibilityNodeInfo()))
+					Assert.Equal("Shows settings", node.HintText);
+				Assert.True(button.PerformAccessibilityAction(AppAccessibilityDelegate.Action, null));
+
+				// Clear the last semantic value with the app delegate installed, not MAUI's wrapper.
+				ViewCompat.SetAccessibilityDelegate(button, appDelegate);
+				item.ClearValue(SemanticProperties.HintProperty);
+				Assert.Same(appDelegate, ViewCompat.GetAccessibilityDelegate(button));
+				Assert.True(button.PerformAccessibilityAction(AppAccessibilityDelegate.Action, null));
 			}
 			finally
 			{
