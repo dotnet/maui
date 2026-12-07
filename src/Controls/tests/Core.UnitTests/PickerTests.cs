@@ -1533,6 +1533,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("X", picker.SelectedItem);
 		}
 
+		[Fact]
+		public void RebindingTwoWayItemRefreshesNativeItemsBeforeLaterNotificationAtSameIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(SemanticProperties.DescriptionProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, "A") { Caption = "First" };
+
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			string nativeSelection = "A";
+			string observedSelection = null;
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeSelection = picker.Items[picker.SelectedIndex]);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == SemanticProperties.DescriptionProperty.PropertyName)
+					observedSelection = nativeSelection;
+			};
+
+			var next = new PickerSelectionContext(new[] { "B" }, "B") { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal("B", observedSelection);
+			Assert.Equal(0, next.ChangedItemWrites);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -432,7 +432,11 @@ namespace Microsoft.Maui.Controls
 			{
 				_reattachedItemBinding = binding;
 				// The displayed item can change while its index stays the same.
-				if (_handlerItemsPending && Handler is not null && CanUseRebuiltItemsForSelectionInOrder &&
+				if (_handlerItemsPending && Handler is not null &&
+					(CanUseRebuiltItemsForSelectionInOrder ||
+					 (_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
+					  binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+					  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)) &&
 					SelectedItem is { } item && SelectedIndex >= 0 && GetIndexOfItem(item) == SelectedIndex)
 					UpdateHandlerItems();
 			}
