@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
@@ -14,6 +16,8 @@ namespace Microsoft.Maui.Handlers
 		ColorStateList? _appliedTint;
 		Drawable? _defaultBackground;
 		Drawable? _appliedBackground;
+		IImageSourceServiceResult<Drawable>? _backgroundImage;
+		CancellationTokenSource? _backgroundLoad;
 		bool _hasManagedBackground;
 
 		protected override MauiTriStateCheckBox CreatePlatformView() =>
@@ -31,6 +35,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.CheckedStateChanged -= OnCheckedStateChanged;
 			platformView.ToggleRequested -= OnToggleRequested;
 			RestoreDefaultTint(platformView);
+			CancelBackgroundLoad();
 			RestoreDefaultBackground(platformView);
 			base.DisconnectHandler(platformView);
 		}
@@ -43,15 +48,63 @@ namespace Microsoft.Maui.Handlers
 			var paint = checkbox.Background;
 			if (handler is TriStateCheckboxHandler triStateHandler)
 			{
-				if (paint.IsNullOrEmpty())
+				triStateHandler.CancelBackgroundLoad();
+				if (paint is ImageSourcePaint { ImageSource: { IsEmpty: false } source })
+					triStateHandler.LoadBackgroundAsync(platformView, source).FireAndForget(handler);
+				else if (paint.IsNullOrEmpty() || paint is ImageSourcePaint)
 					triStateHandler.RestoreDefaultBackground(platformView);
 				else
 					triStateHandler.ApplyManagedBackground(platformView, paint);
+			}
+			else if (paint is ImageSourcePaint)
+			{
+				ViewHandler.MapBackground(handler, checkbox);
 			}
 			else if (!paint.IsNullOrEmpty())
 			{
 				platformView.UpdateCheckBoxBackground(checkbox);
 			}
+		}
+
+		async Task LoadBackgroundAsync(MauiTriStateCheckBox platformView, IImageSource source)
+		{
+			if (platformView.Context is not { } context)
+				return;
+
+			using var load = new CancellationTokenSource();
+			_backgroundLoad = load;
+			try
+			{
+				var service = this.GetRequiredService<IImageSourceServiceProvider>().GetRequiredImageSourceService(source);
+				var result = await service.GetDrawableAsync(source, context, load.Token);
+				if (result is null)
+					return;
+
+				if (!ReferenceEquals(_backgroundLoad, load) ||
+					!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
+					!platformView.IsAlive())
+				{
+					result.Dispose();
+					return;
+				}
+
+				SetManagedBackground(platformView, result.Value, result);
+			}
+			catch (OperationCanceledException) when (load.IsCancellationRequested)
+			{
+			}
+			finally
+			{
+				if (ReferenceEquals(_backgroundLoad, load))
+					_backgroundLoad = null;
+			}
+		}
+
+		void CancelBackgroundLoad()
+		{
+			var load = _backgroundLoad;
+			_backgroundLoad = null;
+			load?.Cancel();
 		}
 
 		void ApplyManagedBackground(MauiTriStateCheckBox platformView, Graphics.Paint? paint)
@@ -64,15 +117,23 @@ namespace Microsoft.Maui.Handlers
 			if (!transparent && background is null)
 				return;
 
+			SetManagedBackground(platformView, background);
+		}
+
+		void SetManagedBackground(MauiTriStateCheckBox platformView, Drawable? background,
+			IImageSourceServiceResult<Drawable>? image = null)
+		{
 			var previous = _appliedBackground;
+			var previousImage = _backgroundImage;
 			var current = platformView.Background;
 			if (!_hasManagedBackground || !Equals(current, previous))
 				_defaultBackground = current;
 
 			platformView.Background = background;
 			_appliedBackground = background;
+			_backgroundImage = image;
 			_hasManagedBackground = true;
-			previous?.Dispose();
+			ReleaseBackground(previous, previousImage);
 		}
 
 		void RestoreDefaultBackground(MauiTriStateCheckBox platformView)
@@ -87,7 +148,17 @@ namespace Microsoft.Maui.Handlers
 			_hasManagedBackground = false;
 			_appliedBackground = null;
 			_defaultBackground = null;
-			background?.Dispose();
+			var image = _backgroundImage;
+			_backgroundImage = null;
+			ReleaseBackground(background, image);
+		}
+
+		static void ReleaseBackground(Drawable? drawable, IImageSourceServiceResult<Drawable>? image)
+		{
+			if (image is not null)
+				image.Dispose();
+			else
+				drawable?.Dispose();
 		}
 
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
