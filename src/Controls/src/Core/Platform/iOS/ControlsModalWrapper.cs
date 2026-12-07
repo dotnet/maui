@@ -176,6 +176,12 @@ namespace Microsoft.Maui.Controls.Platform
 			base.ViewWillAppear(animated);
 		}
 
+		public override void ViewDidAppear(bool animated)
+		{
+			base.ViewDidAppear(animated);
+			_bottomSheet?.OnAppeared();
+		}
+
 		protected override void Dispose(bool disposing)
 		{
 			if (_isDisposed)

@@ -99,16 +99,18 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var size = GetNativeBottomSheetSize(sheet);
 					return size.Width > 0 && size.Height >= 99 && size.Height < 160;
-				});
+				}, message: "The native sheet did not settle at the initial FitContent height.");
 				var initial = GetNativeBottomSheetSize(sheet);
 
 				content.HeightRequest = 180;
-				await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height - 80) <= 2);
+				await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height - 80) <= 2,
+					message: "The native sheet did not resize after the content grew.");
 				Assert.Equal(initial.Width, GetNativeBottomSheetSize(sheet).Width);
 				Assert.Equal(BottomSheetDetent.FitContent, BottomSheet.GetSelectedDetent(sheet));
 
 				content.HeightRequest = 100;
-				await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height) <= 2);
+				await AssertEventually(() => Math.Abs(GetNativeBottomSheetSize(sheet).Height - initial.Height) <= 2,
+					message: "The native sheet did not return to its initial height after the content shrank.");
 				Assert.Equal(initial.Width, GetNativeBottomSheetSize(sheet).Width);
 				Assert.Equal(BottomSheetDetent.FitContent, BottomSheet.GetSelectedDetent(sheet));
 

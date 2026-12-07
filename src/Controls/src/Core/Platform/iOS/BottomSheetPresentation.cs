@@ -153,6 +153,18 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
+			QueueContentRemeasure();
+		}
+
+		// The initial detents may have been measured before the content was attached to the native window.
+		public void OnAppeared()
+		{
+			if (HasFitContent)
+				QueueContentRemeasure();
+		}
+
+		void QueueContentRemeasure()
+		{
 			if (_contentRemeasurePending || Controller is not UIViewController controller)
 				return;
 
@@ -238,6 +250,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void UpdateDetents(UIViewController controller, UISheetPresentationController sheet, Page page)
 		{
 			_available = EstimateAvailableHeight(controller);
+			double previousContentHeight = _appliedContentHeight;
 			MeasureContent(force: false);
 			_appliedContentHeight = HasFitContent ? _contentHeight : -1;
 
@@ -271,7 +284,20 @@ namespace Microsoft.Maui.Controls.Platform
 			if (!sameIdentifiers || sheet.Detents.Length != nativeDetents.Length)
 				sheet.Detents = nativeDetents;
 			else if (SupportsCustomDetents)
-				sheet.InvalidateDetents();
+			{
+				if (_appliedContentHeight >= 0 && Math.Abs(_appliedContentHeight - previousContentHeight) > Tolerance)
+				{
+					// Republish the changed FitContent stop without losing the current native selection.
+					var restingIdentifier = sheet.ValueForKey(SelectedDetentIdentifierKey) as NSString;
+					sheet.Detents = nativeDetents;
+					if (restingIdentifier is not null)
+						sheet.SetValueForKey(restingIdentifier, SelectedDetentIdentifierKey);
+				}
+				else
+				{
+					sheet.InvalidateDetents();
+				}
+			}
 		}
 
 		(UISheetPresentationControllerDetent Detent, string Identifier) CreateNativeDetent(BottomSheetStop stop, int index)
