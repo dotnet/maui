@@ -1,3 +1,5 @@
+using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -14,8 +16,67 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.NavigationViewVariantTraitName, RendererHandlerVariant.NavigationViewHandler)] // See RendererHandlerVariant.cs
 	public class FlyoutPageNavigationHandlerTests : FlyoutPageTests
 	{
+		readonly DelayedFlyoutImageService _imageService = new();
+
+		protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder builder) =>
+			base.ConfigureBuilder(builder).ConfigureImageSources(services =>
+				services.AddService<DelayedFlyoutImageSource>(_ => _imageService));
+
 		protected override void RegisterNavigationPageHandler(IMauiHandlersCollection handlers) =>
 			handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
+
+		[Fact]
+		public async Task PendingFlyoutIconDoesNotReplaceBackButtonAfterRootInsertion()
+		{
+			SetupBuilder();
+			var page = new ContentPage { Title = "Detail" };
+			var navigation = new NavigationPage(page);
+			var flyout = new FlyoutPage
+			{
+				Detail = navigation,
+				Flyout = new ContentPage { Title = "Flyout", IconImageSource = new DelayedFlyoutImageSource() },
+				FlyoutLayoutBehavior = FlyoutLayoutBehavior.Popover
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(flyout, async _ =>
+			{
+				var controller = Assert.IsAssignableFrom<UINavigationController>(
+					Assert.IsAssignableFrom<IPlatformViewHandler>(navigation.Handler).ViewController);
+				await _imageService.Started.WaitAsync(TimeSpan.FromSeconds(5));
+				var top = Assert.IsAssignableFrom<UIViewController>(controller.TopViewController);
+
+				navigation.Navigation.InsertPageBefore(new ContentPage(), page);
+				await AssertHelpers.AssertEventually(() => controller.ViewControllers.Length == 2);
+				Assert.Same(top, controller.TopViewController);
+				Assert.Null(top.NavigationItem.LeftBarButtonItem);
+
+				_imageService.Complete();
+				// Give any posted LoadImage continuation a turn on the UI thread.
+				await Task.Yield();
+				Assert.Null(top.NavigationItem.LeftBarButtonItem);
+			});
+		}
+
+		sealed class DelayedFlyoutImageSource : ImageSource
+		{
+		}
+
+		sealed class DelayedFlyoutImageService : IImageSourceService<DelayedFlyoutImageSource>
+		{
+			readonly TaskCompletionSource<bool> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource<IImageSourceServiceResult<UIImage>> _result = new();
+
+			public Task Started => _started.Task;
+
+			public Task<IImageSourceServiceResult<UIImage>> GetImageAsync(
+				IImageSource imageSource, float scale = 1, CancellationToken cancellationToken = default)
+			{
+				_started.TrySetResult(true);
+				return _result.Task;
+			}
+
+			public void Complete() => _result.SetResult(null);
+		}
 
 		[Fact]
 		public async Task FlyoutToolbarButtonUsesSemanticProperties()
