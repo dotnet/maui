@@ -849,6 +849,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void GetGlobalIndexForGroupAfterGroupMutations()
+		{
+			var items = new ObservableCollection<ObservableCollection<string>> {
+				new ObservableCollection<string> { "a0", "a1" },
+				new ObservableCollection<string> { "b0" },
+				new ObservableCollection<string> { "c0", "c1", "c2" },
+			};
+
+			bindable.ItemsSource = items;
+			bindable.IsGroupingEnabled = true;
+
+			AssertGroupIndexesMatchLayout(items);
+
+			items.Insert(0, new ObservableCollection<string> { "d0", "d1", "d2", "d3" });
+			AssertGroupIndexesMatchLayout(items);
+
+			items.RemoveAt(2);
+			items.Add(new ObservableCollection<string> { "e0" });
+			AssertGroupIndexesMatchLayout(items);
+
+			items.Move(3, 0);
+			items[1].Add("d4");
+			AssertGroupIndexesMatchLayout(items);
+		}
+
+		void AssertGroupIndexesMatchLayout(ObservableCollection<ObservableCollection<string>> items)
+		{
+			var templatedItems = bindable.TemplatedItems;
+			int expected = 0;
+			for (int g = 0; g < items.Count; g++)
+			{
+				Assert.Same(items[g], templatedItems.GetGroup(g).ItemsSource);
+				Assert.Equal(expected, templatedItems.GetGlobalIndexForGroup(templatedItems.GetGroup(g)));
+				Assert.Equal(g, ((System.Collections.IList)templatedItems).IndexOf(templatedItems.GetGroup(g)));
+				for (int i = 0; i < items[g].Count; i++)
+				{
+					Assert.Equal(expected + 1 + i, templatedItems.GetGlobalIndexOfItem(items[g][i]));
+					Assert.Equal(expected + 1 + i, templatedItems.GetGlobalIndexOfItem(items[g], items[g][i]));
+				}
+				expected += items[g].Count + 1;
+			}
+			Assert.Equal(expected, templatedItems.GetDescendantCount());
+		}
+
+		[Fact]
 		public void GetGlobalIndexOfGroupItemGroupedGroupNotFound()
 		{
 			var items = new ObservableCollection<ObservableCollection<string>> {
