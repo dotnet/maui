@@ -133,7 +133,9 @@ sandbox:
       # Preserve the explicit repository scope instead of replacing it with all public repos.
       MCP_GATEWAY_FORCE_PUBLIC_REPOS: "false"
 
-# Preserve call-limit metadata with CompileIssueDuplicateDetector.sh.
+# Compile with CompileIssueDuplicateDetector.sh. Do not add `max-calls`: the compiler
+# emits it as allow-only `tool-call-limits`, which the gateway's GitHub guard rejects,
+# failing every issue_read. The 30-read budget is enforced by the prompt instead.
 tools:
   bash: false
   edit: false
@@ -143,9 +145,7 @@ tools:
     toolsets: [issues]
     allowed-repos: [dotnet/maui]
     private-to-public-flows: [safeoutputs, duplicate-search]
-    allowed:
-      - name: issue_read
-        max-calls: 30
+    allowed: [issue_read]
     min-integrity: none
 
 mcp-servers:

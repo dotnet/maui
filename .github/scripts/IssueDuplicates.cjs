@@ -320,6 +320,10 @@ async function validate({
         'Threat detection did not complete with an acceptable conclusion; refusing the result.',
     );
     const item = payload.items[0];
+    assert(
+        item.type !== 'report_incomplete',
+        `The agent reported an incomplete investigation: ${String(item.reason ?? 'no reason given').slice(0, 500)}`,
+    );
     if (item.type === 'noop') {
         core.info('No duplicate report requested.');
         return;
