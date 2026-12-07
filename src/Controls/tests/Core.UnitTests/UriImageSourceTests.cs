@@ -646,8 +646,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, networkCalls);
 		}
 
-		[Fact]
-		public void TrimCacheRemovesOldestFilesAndStaleTemporaryFiles()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TrimCacheRemovesOldestUnprotectedFileAndStaleTemporaryFiles(bool protectOldest)
 		{
 			using var cache = new TemporaryDirectory();
 			var directory = System.IO.Path.GetDirectoryName(
@@ -666,11 +668,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			UriImageSourceCache.TrimCache(
 				cache.Path,
 				3,
-				newest,
+				protectOldest ? oldest : null,
 				removeAllTemporaryFiles: true);
 
-			Assert.False(File.Exists(oldest));
-			Assert.True(File.Exists(newest));
+			Assert.Equal(protectOldest, File.Exists(oldest));
+			Assert.Equal(!protectOldest, File.Exists(newest));
 			Assert.False(File.Exists(temporary));
 		}
 
