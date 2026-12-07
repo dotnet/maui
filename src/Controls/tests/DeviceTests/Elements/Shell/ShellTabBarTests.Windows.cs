@@ -23,6 +23,30 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public async Task SidebarBackgroundChangesDoNotReplaceForegroundResources()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarForegroundColor(shell, Colors.Purple);
+			}, async shell =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid?.Resources.ContainsKey(key) == true);
+				var indicator = nav.PaneContentGrid.Resources[key];
+
+				Shell.SetTabBarBackgroundColor(shell, Colors.Pink);
+				Assert.Equal(Colors.Pink.ToWindowsColor(),
+					Assert.IsType<UI.Xaml.Media.SolidColorBrush>(nav.PaneContentGrid.Background).Color);
+				Assert.Same(indicator, nav.PaneContentGrid.Resources[key]);
+
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+				Assert.NotSame(indicator, nav.PaneContentGrid.Resources[key]);
+			});
+		}
+
 		[Theory]
 		[InlineData(839, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top)]
 		[InlineData(840, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left)]
@@ -92,6 +116,23 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DefaultTabBarVisibilityRetainsNativeBackground()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarBackgroundColor(shell, Colors.Blue), async shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				nav.UpdateTopNavAreaBackground(new SolidPaint(Colors.Purple));
+				var background = nav.TopNavArea.Background;
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+
+				Assert.Same(background, nav.TopNavArea.Background);
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToDefaultTabBarRestoresNativePaneCustomization()
 		{
 			await RunShellTabBarTests(_ => { }, shell =>
@@ -115,23 +156,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(nav.IsPaneOpen);
 				return Task.CompletedTask;
 			});
-		[Fact]
-		public async Task DefaultTabBarVisibilityRetainsNativeBackground()
-		{
-			await RunShellTabBarTests(shell => Shell.SetTabBarBackgroundColor(shell, Colors.Blue), async shell =>
-			{
-				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
-				await AssertEventually(() => nav.TopNavArea is not null);
-				nav.UpdateTopNavAreaBackground(new SolidPaint(Colors.Purple));
-				var background = nav.TopNavArea.Background;
-
-				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
-				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
-
-				Assert.Same(background, nav.TopNavArea.Background);
-			});
-		}
-
 		}
 
 		[Fact]
