@@ -360,6 +360,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #pragma warning restore CS0618
 
+#pragma warning disable CS0618 // ListView is an obsolete compatibility control
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeFocusTracksLegacyListViewHeaderAndFooter(bool footer)
+		{
+			EnsureLateFocusableLabelHandlersCreated();
+
+			var entry = new Entry();
+			var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
+			var list = new ListView { ItemsSource = new[] { "Item" }, HeightRequest = 192 };
+			if (footer)
+				list.Footer = label;
+			else
+				list.Header = label;
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(new VerticalStackLayout { entry, list }, async _ =>
+			{
+				await AssertHelpers.AssertEventually(() =>
+					label.Handler is not null && label.ToPlatform().IsAttachedToWindow);
+				var nativeLabel = label.ToPlatform();
+				var nativeEntry = entry.ToPlatform();
+				Assert.False(nativeLabel.Focusable);
+				Assert.True(entry.Focus());
+				await AssertHelpers.AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused);
+
+				var focusedCount = 0;
+				var unfocusedCount = 0;
+				label.Focused += (_, _) => focusedCount++;
+				label.Unfocused += (_, _) => unfocusedCount++;
+				label.Text = "List decoration";
+
+				Assert.True(nativeLabel.FocusableInTouchMode);
+				Assert.True(nativeLabel.RequestFocus());
+				await AssertHelpers.AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
+				Assert.Equal(1, focusedCount);
+				Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
+				Assert.Same(label, nativeLabel.GetVisualTreeElement(searchAncestors: false));
+
+				Assert.True(nativeEntry.RequestFocus());
+				await AssertHelpers.AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused && !label.IsFocused);
+				Assert.Equal(1, unfocusedCount);
+			});
+		}
+#pragma warning restore CS0618
+
 		[Fact(DisplayName = "IsFocused Is Reset When The Focused View Is Removed")]
 		public async Task IsFocusedIsResetWhenFocusedViewIsRemoved()
 		{

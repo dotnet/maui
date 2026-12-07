@@ -575,11 +575,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			Control.VerticalScrollBarEnabled = newVerticalScrollVisibility == ScrollBarVisibility.Always;
 		}
 
-		internal sealed class Container : ViewGroup
+		internal sealed class Container : ViewGroup, IVisualTreeElementProvidable
 		{
 			IPlatformViewHandler _child;
 
 			AView _platformView => _child?.ToPlatform() ?? _child?.PlatformView;
+
+			IVisualTreeElement IVisualTreeElementProvidable.GetElement() => _child?.VirtualView as IVisualTreeElement;
 
 			public Container(Context context) : base(context)
 			{
