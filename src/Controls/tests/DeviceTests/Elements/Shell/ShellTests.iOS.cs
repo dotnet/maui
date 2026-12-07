@@ -1370,12 +1370,14 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public string Id { get; private set; } = string.Empty;
 			public int QueryCount { get; private set; }
+			public Action? Queried { get; set; }
 
 			public void ApplyQueryAttributes(IDictionary<string, object> query)
 			{
 				QueryCount++;
 				if (query.TryGetValue("id", out var id))
 					Id = (string)id;
+				Queried?.Invoke();
 			}
 		}
 
@@ -1542,6 +1544,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal("old-detail", discarded.Id);
 					int previousQueryCount = original.QueryCount;
 					int discardedQueryCount = discarded.QueryCount;
+					Page? prefixAtQuery = null;
+					original.Queried = () => prefixAtQuery = moreTab.Navigation.NavigationStack[1];
 
 					var appeared = new List<Page>();
 					var selection = new List<(Page Prefix, string Id)>();
@@ -1555,6 +1559,7 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(original, Assert.Single(appeared));
 						var selected = Assert.Single(selection);
 						Assert.Same(moreTab.Navigation.NavigationStack[1], selected.Prefix);
+						Assert.Same(selected.Prefix, prefixAtQuery);
 						Assert.Equal(replacement, Routing.GetRoute(selected.Prefix));
 						Assert.Equal("new", selected.Id);
 						Assert.Equal(previousQueryCount + 1, original.QueryCount);
@@ -1579,6 +1584,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						tabs.PropertyChanged -= OnSelectionChanged;
 						MoreTabAppearancePage.Appeared = null;
+						original.Queried = null;
 					}
 
 					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)

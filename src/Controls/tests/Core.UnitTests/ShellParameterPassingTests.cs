@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -72,6 +73,66 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public Action OnQuery { get; set; }
 
 			public void ApplyQueryAttributes(IDictionary<string, object> query) => OnQuery?.Invoke();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		public async Task RetainedMoreTabQueryPreviewReconcilesMiddlePagesBeforeQuery(bool removeAnchor)
+		{
+			const string firstRoute = "query-preview-middle-first";
+			const string secondRoute = "query-preview-middle-second";
+			const string retainedRoute = "query-preview-middle-retained";
+			Routing.RegisterRoute(firstRoute, typeof(ContentPage));
+			Routing.RegisterRoute(secondRoute, typeof(ContentPage));
+			Routing.RegisterRoute(retainedRoute, typeof(QueryPreviewPage));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+				Assert.NotSame(destination, tabs.CurrentItem);
+
+				var retained = new QueryPreviewPage();
+				Routing.SetRoute(retained, retainedRoute);
+				await destination.Navigation.PushAsync(new ContentPage(), false);
+				await destination.Navigation.PushAsync(new ContentPage(), false);
+				await destination.Navigation.PushAsync(retained, false);
+
+				var insertedRoutes = new List<string>();
+				((IShellSectionController)destination).NavigationRequested += (_, args) =>
+				{
+					if (args.RequestType != NavigationRequestType.Insert)
+						return;
+
+					insertedRoutes.Add(Routing.GetRoute(args.Page));
+					if (removeAnchor && insertedRoutes.Count == 1)
+						destination.Navigation.RemovePage(args.Page);
+				};
+
+				int queries = 0;
+				retained.OnQuery = () =>
+				{
+					queries++;
+					Assert.Equal(firstRoute, Routing.GetRoute(destination.Navigation.NavigationStack[1]));
+					Assert.Equal(secondRoute, Routing.GetRoute(destination.Navigation.NavigationStack[2]));
+				};
+
+				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{firstRoute}/{secondRoute}/{retainedRoute}"));
+				destination.PrepareRetainedMoreTabRouteQueries(request, new ShellRouteParameters { ["id"] = "new" }, null);
+
+				Assert.Equal(removeAnchor ? new[] { secondRoute } : new[] { secondRoute, firstRoute }, insertedRoutes);
+				Assert.Equal(removeAnchor ? 0 : 1, queries);
+				Assert.Same(retained, destination.Stack[^1]);
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(retainedRoute);
+				Routing.UnRegisterRoute(secondRoute);
+				Routing.UnRegisterRoute(firstRoute);
+			}
 		}
 
 		[Theory]
