@@ -53,19 +53,27 @@ namespace Microsoft.Maui.Platform
 					else
 					{
 						result = await service.GetDrawableAsync(imageSource, context, cancellationToken);
-						if (setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
-							setImage.Invoke(drawableResult.Value);
 					}
 
-					if (result is null)
+					applied = !cancellationToken.IsCancellationRequested && destinationContext.IsAlive() && imageSource == image.Source;
+
+					if (applied)
 					{
-						if (!imageSource.IsEmpty)
+						if (destinationImageView is null && setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
 						{
-							throw new InvalidOperationException("Glide failed to load image");
+							setImage.Invoke(drawableResult.Value);
 						}
 
-						// Empty sources return null without starting an image load.
-						setImage?.Invoke(null);
+						if (result is null)
+						{
+							if (!imageSource.IsEmpty)
+							{
+								throw new InvalidOperationException("Glide failed to load image");
+							}
+
+							// Empty sources return null without starting an image load.
+							setImage?.Invoke(null);
+						}
 					}
 				}
 
