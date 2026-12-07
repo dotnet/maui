@@ -3468,4 +3468,59 @@ namespace Repro.Views
 			.ToArray();
 		Assert.Empty(compileErrors);
 	}
+
+	[Theory]
+	[InlineData("{Root.ShowDetails}")]
+	[InlineData("{!Root.ShowDetails}")]
+	[InlineData("{Root.ShowDetails ? 'Details' : 'Summary'}")]
+	public void RootXName_IsTypedAsXClass(string expression)
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.RootNamePage"
+             x:Name="Root"
+             x:DataType="local:RootNameViewModel">
+    <Label x:Name="label" Text="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class RootNameViewModel
+{
+	public string Title { get; set; } = "";
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class RootNamePage : ContentPage
+{
+	public static readonly BindableProperty ShowDetailsProperty =
+		BindableProperty.Create(nameof(ShowDetails), typeof(bool), typeof(RootNamePage), false);
+
+	public bool ShowDetails
+	{
+		get => (bool)GetValue(ShowDetailsProperty);
+		set => SetValue(ShowDetailsProperty, value);
+	}
+
+	public RootNamePage() => InitializeComponent();
+}
+""";
+
+		var (result, _) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var generated = string.Join("\n", result.Results.SelectMany(r => r.GeneratedSources).Select(s => s.SourceText.ToString()));
+		Assert.Contains("global::TestApp.RootNamePage Root;", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Label label;", generated, StringComparison.Ordinal);
+	}
 }
