@@ -860,6 +860,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task ClearingPendingImageBackgroundKeepsNativeBindingActive()
+		{
+			RegisterDelayedBackgroundService();
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var source = new NativeCheckBox { Background = new NativeSolidColorBrush(Microsoft.UI.Colors.Red) };
+				var native = new NativeCheckBox();
+				var property = NativeCheckBox.BackgroundProperty;
+				native.SetBinding(property, new NativeBinding
+				{
+					Source = source,
+					Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Background)),
+				});
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateWindowsFactoryHandler(checkbox, native);
+				try
+				{
+					var delayed = new DelayedBackgroundSource();
+					checkbox.Background = new ImageBrush(delayed);
+					checkbox.ClearValue(VisualElement.BackgroundProperty);
+					await delayed.CompleteAndWaitForDisposalAsync(new Microsoft.UI.Xaml.Media.Imaging.BitmapImage());
+
+					Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+					source.Background = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+					Assert.Same(source.Background, native.Background);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public Task RemappingIsThreeStateDoesNotOverwriteReplacementOnSamePeer() =>
 			InvokeOnMainThreadAsync(() =>
 			{
