@@ -30,7 +30,6 @@ using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
 using LP = Android.Views.ViewGroup.LayoutParams;
 using Paint = Android.Graphics.Paint;
-using R = Android.Resource;
 
 #pragma warning disable IDE0031 // Use null propagation
 namespace Microsoft.Maui.Controls.Platform.Compatibility
@@ -430,7 +429,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (_drawerToggle == null)
 			{
-				_drawerToggle = new ActionBarDrawerToggle(context.GetActivity(), drawerLayout, toolbar, Resource.String.nav_app_bar_open_drawer_description, R.String.Ok)
+				_drawerToggle = new ActionBarDrawerToggle(context.GetActivity(), drawerLayout, toolbar, Resource.String.nav_app_bar_open_drawer_description, AndroidResource.String.Ok)
 				{
 					ToolbarNavigationClickListener = this,
 				};
