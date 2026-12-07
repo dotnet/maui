@@ -2,6 +2,7 @@
 using Android.Text;
 using Android.Views;
 using AndroidX.Core.View;
+using Google.Android.Material.TextField;
 using Microsoft.Maui.Platform;
 using EditText = Android.Widget.EditText;
 using PlatformView = Android.Views.View;
@@ -99,9 +100,7 @@ namespace Microsoft.Maui.Handlers
 		private protected void UpdateTextInputSelectionFromPlatform(ITextInput input, EditText editText)
 		{
 			var platformView = PlatformViewWithoutUpdateBarrier;
-			if (_preservingNativeTextInputSelection ||
-				(!ReferenceEquals(platformView, editText) &&
-				 (platformView is not MauiMaterialTextInputLayout layout || !ReferenceEquals(layout.EditText, editText))))
+			if (_preservingNativeTextInputSelection || !IsAttached())
 				return;
 
 			var start = editText.SelectionStart;
@@ -148,7 +147,7 @@ namespace Microsoft.Maui.Handlers
 
 			bool IsAttached() =>
 				ReferenceEquals(PlatformViewWithoutUpdateBarrier, platformView) && ReferenceEquals(VirtualView, input) &&
-				(platformView is not MauiMaterialTextInputLayout currentLayout || ReferenceEquals(currentLayout.EditText, editText));
+				ReferenceEquals(platformView is TextInputLayout layout ? layout.EditText : platformView, editText);
 		}
 
 		partial void ConnectingHandler(PlatformView? platformView)

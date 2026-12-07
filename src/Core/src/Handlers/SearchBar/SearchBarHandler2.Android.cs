@@ -306,23 +306,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
             handler.VirtualView is not ISearchBar searchBar)
             return;
 
-        // The untyped getter flushes pending mappings, which may detach this input.
-        if (handler.PlatformView is not MauiMaterialSearchBarTextInputLayout layout ||
-            !ReferenceEquals(layout.EditText, editText) ||
-            !ReferenceEquals(handler.VirtualView, searchBar))
-            return;
-
-        var cursorPosition = editText.GetCursorPosition();
-        var selectionLength = editText.GetSelectedTextLength();
-
-        if (searchBar.CursorPosition != cursorPosition &&
-            !HasPendingPropertyUpdateDuringMapping(nameof(ISearchBar.CursorPosition)))
-            searchBar.CursorPosition = cursorPosition;
-
-        if (ReferenceEquals(handler.VirtualView, searchBar) &&
-            searchBar.SelectionLength != selectionLength &&
-            !HasPendingPropertyUpdateDuringMapping(nameof(ISearchBar.SelectionLength)))
-            searchBar.SelectionLength = selectionLength;
+        UpdateTextInputSelectionFromPlatform(searchBar, editText);
     }
 
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)

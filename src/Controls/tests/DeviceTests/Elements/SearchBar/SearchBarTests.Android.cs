@@ -15,6 +15,29 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class SearchBarTests
 	{
 		[Fact]
+		public Task Material3NativeSearchBarSelectionWinsOverPendingCursorPosition() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new BatchingSearchBar { Text = "abcdef" };
+				var nativeEditor = Assert.IsAssignableFrom<EditText>(CreateHandler<SearchBarHandler2>(searchBar).PlatformView.EditText);
+				Assert.False(nativeEditor.HasFocus);
+				nativeEditor.SetSelection(0);
+
+				searchBar.BatchBegin();
+				searchBar.CursorPosition = 2;
+				Assert.Equal(0, nativeEditor.SelectionStart);
+				nativeEditor.SetSelection(4);
+				searchBar.BatchCommit();
+
+				Assert.Equal(4, searchBar.CursorPosition);
+				Assert.Equal(4, nativeEditor.SelectionStart);
+
+				nativeEditor.SetSelection(1, 3);
+				Assert.Equal(1, searchBar.CursorPosition);
+				Assert.Equal(2, searchBar.SelectionLength);
+			});
+
+		[Fact]
 		public Task Material3EditorActionStopsWhenPendingMappingDisconnectsSearchBar() =>
 			InvokeOnMainThreadAsync(() =>
 			{
