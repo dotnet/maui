@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using Android.Views;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -188,6 +191,42 @@ namespace Microsoft.Maui.DeviceTests
 			label.GestureRecognizers.Add(longPress);
 
 			return (layout, longPressedCounts);
+		}
+
+		[Fact(DisplayName = "Attached Views Only Create The Gesture Handlers They Need")]
+		public async Task AttachedViewsOnlyCreateNeededGestureHandlers()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<BoxView, BoxViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+				});
+			});
+
+			var plainView = new BoxView();
+			var tapView = new BoxView { GestureRecognizers = { new TapGestureRecognizer() } };
+			var layout = new Grid { plainView, tapView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, handler =>
+			{
+				Assert.True(plainView.ToPlatform().IsAttachedToWindow);
+				Assert.True(tapView.ToPlatform().IsAttachedToWindow);
+
+				var gestureManagerField = typeof(Controls.View).GetField("_gestureManager", BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(gestureManagerField);
+				var plainGestures = (GestureManager)gestureManagerField.GetValue(plainView);
+				Assert.Null(plainGestures?.GesturePlatformManager);
+
+				var tapGestures = Assert.IsType<GestureManager>(gestureManagerField.GetValue(tapView));
+				var platformManager = Assert.IsType<GesturePlatformManager>(tapGestures.GesturePlatformManager);
+				var dropHandlerField = typeof(GesturePlatformManager).GetField("_dragAndDropGestureHandler", BindingFlags.Instance | BindingFlags.NonPublic);
+				var pointerHandlerField = typeof(GesturePlatformManager).GetField("_pointerGestureHandler", BindingFlags.Instance | BindingFlags.NonPublic);
+
+				Assert.False(Assert.IsType<Lazy<DragAndDropGestureHandler>>(dropHandlerField?.GetValue(platformManager)).IsValueCreated);
+				Assert.False(Assert.IsType<Lazy<PointerGestureHandler>>(pointerHandlerField?.GetValue(platformManager)).IsValueCreated);
+			});
 		}
 
 		[Fact(DisplayName = "Tap Gesture Added After The Handler Connects Is Handled")]
