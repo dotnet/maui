@@ -130,7 +130,8 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal static void OnFocusChanged(AView view, bool hasFocus)
 		{
-			if (GetHandler(view) is IViewHandler handler)
+			// The global notification can run first and a MAUI Focused callback can move focus again.
+			if (view.IsFocused == hasFocus && GetHandler(view) is IViewHandler handler)
 				SetIsFocused(handler, hasFocus);
 		}
 
@@ -230,23 +231,28 @@ namespace Microsoft.Maui.Platform
 
 			public void OnGlobalFocusChange(object? sender, ViewTreeObserver.GlobalFocusChangeEventArgs e)
 			{
-				var newHandler = GetHandler(e.NewFocus);
+				var newFocus = e.NewFocus;
+				if (newFocus is { IsFocused: false })
+					return;
 
 				// Android doesn't always report the view that lost focus: when a cleared focus moves to another view the
 				// old focus is null, and when a focused view is removed it's its parent. The last focused view is tracked
 				// for these cases.
+				var newHandler = GetHandler(newFocus);
 				var hasFocused = _focused.TryGetTarget(out var focused) && focused is not null;
+				// An Unfocused callback can move focus again; don't overwrite the nested notification's target.
+				_focused.SetTarget(newHandler);
+
 				if (hasFocused && !ReferenceEquals(focused, newHandler))
 					SetIsFocused(focused!, false);
 
 				// The old focus usually is the last focused view, which doesn't need to be looked up again
-				if ((!hasFocused || !ReferenceEquals(focused!.PlatformView, e.OldFocus)) &&
-					GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
+				if (e.OldFocus is { IsFocused: false } oldFocus &&
+					(!hasFocused || !ReferenceEquals(focused!.PlatformView, oldFocus)) &&
+					GetHandler(oldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
 					SetIsFocused(oldHandler, false);
 
-				_focused.SetTarget(newHandler);
-
-				if (newHandler is not null)
+				if (newHandler is not null && newFocus is { IsFocused: true } && IsHandlerOf(newHandler, newFocus))
 					SetIsFocused(newHandler, true);
 			}
 		}

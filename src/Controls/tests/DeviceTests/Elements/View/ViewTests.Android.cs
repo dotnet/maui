@@ -794,6 +794,86 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task FocusedHandlerCanTransferNativeFocus()
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var label = new Label { Text = "Label" };
+				var other = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { label, other };
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
+				{
+					var platformLabel = MakeFocusable(label);
+					var platformOther = MakeFocusable(other);
+					Assert.True(platformOther.RequestFocus());
+
+					var events = new List<bool>();
+					label.Focused += (_, _) =>
+					{
+						events.Add(true);
+						Assert.True(platformOther.RequestFocus());
+					};
+					label.Unfocused += (_, _) => events.Add(false);
+
+					platformLabel.RequestFocus();
+
+					Assert.True(platformOther.IsFocused);
+					Assert.True(other.IsFocused);
+					Assert.False(platformLabel.IsFocused);
+					Assert.False(label.IsFocused);
+					Assert.Equal(new[] { true, false }, events);
+					return Task.CompletedTask;
+				});
+			});
+		}
+
+		[Fact]
+		public async Task UnfocusedHandlerCanTransferNativeFocusDuringWindowNotification()
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var checkBox = new CheckBox();
+				var other = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { checkBox, other };
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
+				{
+					var platformCheckBox = MakeFocusable(checkBox);
+					var platformOther = MakeFocusable(other);
+					var originalListener = platformCheckBox.OnFocusChangeListener;
+					using var appListener = new RecordingFocusListener();
+					var transferred = false;
+					EventHandler<FocusEventArgs> onUnfocused = (_, _) => transferred = platformCheckBox.RequestFocus();
+					platformCheckBox.OnFocusChangeListener = appListener;
+					try
+					{
+						Assert.True(platformCheckBox.RequestFocus());
+						Assert.True(checkBox.IsFocused);
+						checkBox.Unfocused += onUnfocused;
+
+						platformOther.RequestFocus();
+
+						Assert.True(transferred);
+						Assert.True(platformCheckBox.IsFocused);
+						Assert.True(checkBox.IsFocused);
+						Assert.False(platformOther.IsFocused);
+						Assert.False(other.IsFocused);
+					}
+					finally
+					{
+						checkBox.Unfocused -= onUnfocused;
+						platformCheckBox.OnFocusChangeListener = originalListener;
+					}
+				});
+			});
+		}
+
 		[Theory]
 		[InlineData(null)]
 		[InlineData(true)]
