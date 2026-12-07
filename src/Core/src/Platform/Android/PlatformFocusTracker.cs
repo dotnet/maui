@@ -20,8 +20,8 @@ namespace Microsoft.Maui.Platform
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
 	/// after the view's own listener when the focus is lost, so MAUI platform views call
-	/// <see cref="OnFocusChanged"/> before their listeners run. Other platform views use an early subscription
-	/// only if the app has not already installed a listener; otherwise they rely on the global listener.
+	/// <see cref="OnFocusChanged"/> before their listeners run. Other focusable platform views can use an early
+	/// subscription if the app has not already installed a listener; otherwise they rely on the global listener.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
@@ -42,7 +42,13 @@ namespace Microsoft.Maui.Platform
 				Remember(platformView, handler);
 
 			platformView.AddOnAttachStateChangeListener(s_attachListener);
-			if (!HasEarlyFocusCallback(platformView) && platformView.OnFocusChangeListener is null)
+			SubscribeToFocusChangesIfNeeded(platformView);
+		}
+
+		internal static void SubscribeToFocusChangesIfNeeded(AView platformView)
+		{
+			if (!HasEarlyFocusCallback(platformView) && platformView.Focusable &&
+				!s_focusSubscriptions.TryGetValue(platformView, out _) && platformView.OnFocusChangeListener is null)
 			{
 				platformView.FocusChange += OnViewFocusChange;
 				if (platformView.OnFocusChangeListener is { } subscription)

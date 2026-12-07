@@ -746,6 +746,7 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<ImageButton, ImageButtonHandler>();
 					handlers.AddHandler<Label, LabelHandler>();
 					handlers.AddHandler<CheckBox, CheckBoxHandler>();
+					handlers.AddHandler<Image, ImageHandler>();
 #pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls
 					handlers.AddHandler<TableView, TableViewRenderer>();
 					handlers.AddHandler<ViewCell, ViewCellRenderer>();
@@ -891,6 +892,7 @@ namespace Microsoft.Maui.DeviceTests
 				LabelHandler handler;
 				if (nativeLabel is not null)
 				{
+					nativeLabel.Focusable = true;
 					if (listenerBeforeConnect == true)
 						nativeLabel.OnFocusChangeListener = listener;
 
@@ -899,7 +901,11 @@ namespace Microsoft.Maui.DeviceTests
 					handler.SetVirtualView(label);
 
 					if (listenerBeforeConnect == false)
+					{
+						Assert.NotNull(nativeLabel.OnFocusChangeListener);
 						nativeLabel.OnFocusChangeListener = listener;
+					}
+					nativeLabel.Focusable = false;
 				}
 				else
 				{
@@ -954,6 +960,33 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (listener is not null)
 					Assert.Same(listener, platformView.OnFocusChangeListener);
+			});
+		}
+
+		[Fact]
+		public async Task NonFocusableImageUsesWindowFocusTracking()
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var image = new Image { HeightRequest = 50, WidthRequest = 50 };
+				var other = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { image, other };
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
+				{
+					var platformImage = image.ToPlatform();
+					Assert.False(platformImage.Focusable);
+					Assert.Null(platformImage.OnFocusChangeListener);
+
+					var platformOther = MakeFocusable(other);
+					Assert.True(platformOther.RequestFocus());
+					Assert.True(MakeFocusable(image).RequestFocus());
+					Assert.True(image.IsFocused);
+					Assert.True(platformOther.RequestFocus());
+					Assert.False(image.IsFocused);
+				});
 			});
 		}
 

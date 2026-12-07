@@ -40,6 +40,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				PlatformFocusTracker.Remember(platformView, handler);
 				PlatformFocusTracker.Observe(platformView);
+				PlatformFocusTracker.SubscribeToFocusChangesIfNeeded(platformView);
 			}
 		}
 
