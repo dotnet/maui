@@ -1613,7 +1613,8 @@ static class CSharpExpressionHelpers
 	/// The identifiers written with the prefix (including a preserved leading one). They explicitly
 	/// reference the BindingContext and must not be resolved against the page.
 	/// </param>
-	internal static string StripBindingContextDotPrefixes(string code, out HashSet<string>? prefixedIdentifiers, bool keepLeading = false)
+	/// <param name="receiver">When supplied, inserts this receiver before each shorthand dot instead of removing it.</param>
+	internal static string StripBindingContextDotPrefixes(string code, out HashSet<string>? prefixedIdentifiers, bool keepLeading = false, string? receiver = null)
 	{
 		prefixedIdentifiers = null;
 		if (string.IsNullOrEmpty(code) || code.IndexOf('.') < 0)
@@ -1629,7 +1630,12 @@ static class CSharpExpressionHelpers
 
 		var sb = new StringBuilder(code);
 		for (int i = positions.Count - 1; i >= 0; i--)
-			sb.Remove(positions[i], 1);
+		{
+			if (receiver == null)
+				sb.Remove(positions[i], 1);
+			else
+				sb.Insert(positions[i], receiver);
+		}
 		return sb.ToString();
 
 		void CollectPrefixes(string expression, int offset, bool preserveLeading)

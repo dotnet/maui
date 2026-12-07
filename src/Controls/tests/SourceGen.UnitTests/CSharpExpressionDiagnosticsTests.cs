@@ -3658,6 +3658,49 @@ public partial class FormatPage : ContentPage
 		Assert.Contains("new(static __source => __source, \"Suffix\")", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("Format")]
+	[InlineData("this.Format")]
+	public void DotPrefix_OutsidePageMethodArgument_PreservesCapture(string method)
+	{
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.FormatPage"
+             x:DataType="local:FormatViewModel">
+    <Label Text="{.Title + {{method}}(Title) + {{method}}(.Title)}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class FormatViewModel
+{
+	public string Title { get; set; } = "View model";
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class FormatPage : ContentPage
+{
+	public FormatPage() => InitializeComponent();
+	string Format(string value) => "[" + value + "]";
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains("var __capture_Format = this.Format(Title);", output, StringComparison.Ordinal);
+		Assert.Contains("__source => (__source.Title + __capture_Format + this.Format(__source.Title), true)", output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void DotPrefix_NotAtStart_MemberOnlyOnPage_DoesNotBindToPage()
 	{
