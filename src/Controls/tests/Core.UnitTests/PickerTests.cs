@@ -3363,6 +3363,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("Second", picker.Title);
 		}
 
+		[Fact]
+		public void AutomaticItemClearDoesNotCancelManualPendingIndexDuringRebinding()
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 3;
+			};
+			var items = new ObservableCollection<string>();
+
+			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 2) { Caption = "Second" };
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			foreach (var item in new[] { "B", "C", "D" })
+				items.Add(item);
+			Assert.Equal(-1, picker.SelectedIndex);
+			items.Add("E");
+			Assert.Equal(3, picker.SelectedIndex);
+			Assert.Equal("E", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
