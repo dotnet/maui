@@ -426,6 +426,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CommittingPredictiveBackDismissesSheetAtItsRoot()
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(34))
+				return;
+
+			var content = new Label { Text = "Sheet content" };
+			var root = new ContentPage { Content = content };
+			var sheet = new NavigationPage(root);
+			BottomSheet.SetIsEnabled(sheet, true);
+			BottomSheet.SetIsDismissible(sheet, true);
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				// Dialog Back routes through the activity's actual window.
+				var window = Assert.IsType<Window>(MauiProgram.CurrentContext.GetWindow());
+				var navigation = window.Navigation;
+				BottomSheetDialog? dialog = null;
+				try
+				{
+					await navigation.PushModalAsync(sheet, false);
+					await OnLoadedAsync(content);
+					dialog = RequireSheetDialog(sheet);
+					var surface = Assert.IsAssignableFrom<AView>(dialog.FindViewById(Controls.Resource.Id.design_bottom_sheet));
+					var nativeContent = Assert.IsAssignableFrom<AView>(content.Handler?.PlatformView);
+					await AssertEventually(() => surface.Width > 0 && surface.Height > 0 && nativeContent.IsAttachedToWindow);
+					Assert.NotNull(sheet.Handler);
+					Assert.Same(sheet, navigation.ModalStack.Last());
+					Assert.Same(root, Assert.Single(sheet.Navigation.NavigationStack));
+
+					var dispatcher = dialog.OnBackPressedDispatcher;
+					var baseline = (surface.ScaleX, surface.ScaleY, surface.TranslationY);
+					using var started = new BackEventCompat(0, 100, 0, BackEventCompat.EdgeLeft);
+					using var progressed = new BackEventCompat(25, 100, 0.6f, BackEventCompat.EdgeLeft);
+					dispatcher.DispatchOnBackStarted(started);
+					dispatcher.DispatchOnBackProgressed(progressed);
+					Assert.NotEqual(baseline, (surface.ScaleX, surface.ScaleY, surface.TranslationY));
+					dispatcher.OnBackPressed();
+
+					await AssertEventually(() => !navigation.ModalStack.Contains(sheet) && !dialog.IsShowing
+						&& sheet.Handler is null && !nativeContent.IsAttachedToWindow);
+				}
+				finally
+				{
+					if (navigation.ModalStack.LastOrDefault() == sheet)
+					{
+						dialog?.OnBackPressedDispatcher.DispatchOnBackCancelled();
+						await navigation.PopModalAsync(false);
+					}
+					else if (dialog?.IsShowing == true)
+					{
+						dialog.Dismiss();
+					}
+				}
+			});
+		}
+
+		[Fact]
 		public async Task PredictiveBackOnlyPreviewsDismissibleSheetAtItsRoot()
 		{
 			if (!OperatingSystem.IsAndroidVersionAtLeast(34))
