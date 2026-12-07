@@ -1001,6 +1001,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RebindingPreservesSelectionOrderForHolderClickSubscribers()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "A", "B" },
+				SelectedItem = "B",
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(handler.PlatformView));
+				var selectionsAtClick = new List<object>();
+				holder.Clicked += (_, _) => selectionsAtClick.Add(collectionView.SelectedItem);
+				Assert.Equal("B", collectionView.SelectedItem);
+
+				handler.PlatformView.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.True(holder.ItemView.PerformClick());
+
+				Assert.Equal("A", Assert.Single(selectionsAtClick));
+			});
+		}
+
+		[Fact]
 		public async Task ItemTappedDoesNotFireWhenSelectionDisconnectsHandler()
 		{
 			SetupBuilder();

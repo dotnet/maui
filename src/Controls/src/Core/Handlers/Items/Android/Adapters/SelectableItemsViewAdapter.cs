@@ -44,14 +44,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Recycled ViewHolders may have been created before SelectionMode or item tapping changed
 			selectable.UpdateClickListener(IsClickEnabled(selectable), ItemsView.IsItemTapEnabled);
 
-			// Watch for clicks so the user can select the item held by this ViewHolder.
-			// A visible holder can be rebound without being recycled first, so never subscribe twice.
-			selectable.Clicked -= SelectableClickedHandler;
-			selectable.Clicked += SelectableClickedHandler;
-
 			// Keep track of the view holders here so we can clear the native selection
 			if (!_currentViewHolders.Contains(selectable))
 			{
+				selectable.Clicked += SelectableClickedHandler;
 				_currentViewHolders.Add(selectable);
 			}
 
@@ -63,8 +59,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (holder is SelectableViewHolder selectable)
 			{
-				_currentViewHolders.Remove(selectable);
-				selectable.Clicked -= SelectableClickedHandler;
+				if (_currentViewHolders.Remove(selectable))
+					selectable.Clicked -= SelectableClickedHandler;
 				selectable.UpdateIsSelected(false);
 			}
 
