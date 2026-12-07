@@ -265,9 +265,12 @@ public class AsyncBindingTests
 	[InlineData("Task<string>[]", "[]", "[value]", "IndexOutOfRangeException", false)]
 	[InlineData("Dictionary<int, Task<string>>", "new()", "new() { [0] = value }", "KeyNotFoundException", true)]
 	[InlineData("Dictionary<int, Task<string>>", "new()", "new() { [0] = value }", "KeyNotFoundException", false)]
-	public void ExplicitAsyncGetterDistinguishesMissingIndexFromFaults(string collection, string empty, string restored, string exception, bool create)
+	[InlineData("Task<string>[]", "[]", "[value]", "IndexOutOfRangeException", true, ".ConfigureAwait(false)")]
+	[InlineData("Dictionary<int, Task<string>>", "new()", "new() { [0] = value }", "KeyNotFoundException", false, ".ConfigureAwait(false)")]
+	[InlineData("ValueTask<string>[]", "[]", "[new ValueTask<string>(value)]", "IndexOutOfRangeException", false, ".ConfigureAwait(false)")]
+	public void ExplicitAsyncGetterDistinguishesMissingIndexFromFaults(string collection, string empty, string restored, string exception, bool create, string continuation = "")
 	{
-		const string getter = "static async (VM vm) => await vm.Values[await vm.GetKey()]";
+		var getter = "static async (VM vm) => await vm.Values[await vm.GetKey()]" + continuation;
 		var bind = create
 			? $"entry.SetBinding(Entry.TextProperty, Binding.Create({getter}, fallbackValue: \"pending\"));"
 			: $"entry.SetBinding(Entry.TextProperty, {getter}, fallbackValue: \"pending\");";

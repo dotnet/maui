@@ -630,6 +630,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= await Child.NameTask}", null, "RestoreChild")]
 	[InlineData("{Binding Path=await IndexedValues[0], FallbackValue=pending}", "pending", "RestoreIndex")]
 	[InlineData("{= await IndexedValues[0]}", null, "RestoreIndex")]
+	[InlineData("{Binding Path=await IndexedValues[0].ConfigureAwait(false), FallbackValue=pending}", "pending", "RestoreIndex")]
+	[InlineData("{= await IndexedValues[0].ConfigureAwait(false)}", null, "RestoreIndex")]
 	[InlineData("{= await IndexedValues?[0]}", null, "RestoreIndex")]
 	[InlineData("{Binding Path=await IndexedUsers[0].NameTask, FallbackValue=pending}", "pending", "RestoreIndexedUser")]
 	[InlineData("{= await IndexedUsers[0].NameTask}", null, "RestoreIndexedUser")]

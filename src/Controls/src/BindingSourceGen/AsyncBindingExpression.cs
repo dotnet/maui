@@ -243,15 +243,27 @@ public static class AsyncBindingExpression
 				""").WithTriviaFrom(node);
 		}
 
-		static bool IsAwaitedRead(ExpressionSyntax expression, bool canFollowMemberAccess)
+		bool IsAwaitedRead(ExpressionSyntax expression, bool canFollowMemberAccess)
 		{
-			while (expression.Parent is ParenthesizedExpressionSyntax
-				or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression }
-				|| canFollowMemberAccess && expression.Parent is MemberAccessExpressionSyntax member && member.Expression == expression
-				|| expression.Parent is ConditionalAccessExpressionSyntax)
-				expression = (ExpressionSyntax)expression.Parent;
+			while (expression.Parent is ExpressionSyntax parent
+				&& (parent is ParenthesizedExpressionSyntax
+					or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression }
+					or ConditionalAccessExpressionSyntax
+					|| parent is MemberAccessExpressionSyntax member && member.Expression == expression
+						&& (canFollowMemberAccess || IsTaskConfigureAwait(member))
+					|| IsTaskConfigureAwait(expression)))
+				expression = parent;
 			return expression.Parent is AwaitExpressionSyntax;
 		}
+
+		bool IsTaskConfigureAwait(ExpressionSyntax expression)
+			=> expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait" }
+				or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait" }
+			&& expression.Parent is InvocationExpressionSyntax invocation && invocation.Expression == expression
+			&& model.GetSymbolInfo(invocation).Symbol is IMethodSymbol
+			{
+				ContainingType: { MetadataName: "Task" or "Task`1" or "ValueTask" or "ValueTask`1" } owner,
+			} && owner.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
 
 		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
 		{
