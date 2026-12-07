@@ -149,6 +149,86 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(1)]
+		[InlineData(2)]
+		public Task RepeatedUntemplatedGroupReconcilesNestedIncrementalChanges(int triggerOccurrence) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ObservableCollection<string> { "A" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(new[] { group, group, group }, null, null, null, owner);
+				try
+				{
+					var actions = new List<NotifyCollectionChangedAction>();
+					projection.CollectionChanged += (_, args) =>
+					{
+						actions.Add(args.Action);
+						if (args.Action == NotifyCollectionChangedAction.Add && actions.Count == triggerOccurrence)
+							group.Insert(0, "C");
+					};
+
+					group.Add("B");
+
+					Assert.Equal(Enumerable.Repeat(NotifyCollectionChangedAction.Add, triggerOccurrence)
+						.Append(NotifyCollectionChangedAction.Reset), actions);
+					Assert.Equal(new object[] { "C", "A", "B", "C", "A", "B", "C", "A", "B" }, projection);
+					Assert.True(projection.TryGetUntemplatedGroupRow(8, out var occurrence, out var indexInGroup));
+					Assert.Equal(2, occurrence!.Occurrence);
+					Assert.Equal(2, indexInGroup);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task UntemplatedGroupSupportsUnequalReplaceAndRangeMove() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new RangeNotifyingGroup { "A", "B", "C", "D", "E", "F" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(new[] { group }, null, null, null, owner);
+				try
+				{
+					group.MoveRange(1, 3, 2);
+					Assert.Equal(new object[] { "A", "D", "E", "B", "C", "F" }, projection);
+					group.ReplaceWithRange(1, "X", "Y");
+					Assert.Equal(new object[] { "A", "X", "Y", "E", "B", "C", "F" }, projection);
+					Assert.True(projection.TryGetUntemplatedGroupRow(6, out _, out var indexInGroup));
+					Assert.Equal(6, indexInGroup);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		sealed class RangeNotifyingGroup : ObservableCollection<string>
+		{
+			internal void MoveRange(int oldIndex, int newIndex, int count)
+			{
+				var moved = this.Skip(oldIndex).Take(count).ToArray();
+				for (var i = 0; i < count; i++)
+					Items.RemoveAt(oldIndex);
+				for (var i = 0; i < count; i++)
+					Items.Insert(newIndex + i, moved[i]);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, moved, newIndex, oldIndex));
+			}
+
+			internal void ReplaceWithRange(int index, params string[] replacement)
+			{
+				var old = new[] { Items[index] };
+				Items.RemoveAt(index);
+				for (var i = 0; i < replacement.Length; i++)
+					Items.Insert(index + i, replacement[i]);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, replacement, old, index));
+			}
+		}
+
 		[Fact]
 		public Task GroupProjectionKeepsSubscriptionsForSurvivingOccurrences() =>
 			InvokeOnMainThreadAsync(() =>

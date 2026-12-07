@@ -26,6 +26,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	List<GroupEntry> _groupEntries = new();
 	bool _suppressNotifications;
 	bool _isCleanedUp;
+	bool _updatingGroupItems;
+	bool _resetAfterGroupUpdate;
 
 	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment)
 	{
@@ -216,16 +218,42 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (!_groupSubscriptions.ContainsKey(group))
 			return;
 
-		if (group is not IList groupList || e.Action == NotifyCollectionChangedAction.Reset)
+		if (_updatingGroupItems)
+		{
+			_resetAfterGroupUpdate = true;
+			return;
+		}
+
+		if (group is not IList groupList || e.Action == NotifyCollectionChangedAction.Reset ||
+			(e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count != e.OldItems?.Count) ||
+			(e.Action == NotifyCollectionChangedAction.Move && e.OldItems?.Count != 1))
 		{
 			ResetWithoutResubscribe();
 			return;
 		}
 
-		var entries = _groupEntries;
+		_updatingGroupItems = true;
+		bool resetAfterUpdate;
+		try
+		{
+			ApplyGroupItemsChange(group, groupList, e);
+		}
+		finally
+		{
+			_updatingGroupItems = false;
+			resetAfterUpdate = _resetAfterGroupUpdate;
+			_resetAfterGroupUpdate = false;
+		}
+
+		if (resetAfterUpdate)
+			Reset();
+	}
+
+	void ApplyGroupItemsChange(object group, IList groupList, NotifyCollectionChangedEventArgs e)
+	{
 		int flatIndex = 0;
 
-		foreach (var entry in entries)
+		foreach (var entry in _groupEntries)
 		{
 			if (_groupHeaderTemplate is not null)
 				flatIndex++;
@@ -250,8 +278,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 						break;
 				}
 
-				// A handler may rebuild the projection while processing the collection notification.
-				if (!ReferenceEquals(entries, _groupEntries))
+				// A subscriber may change the source before all occurrences have been updated.
+				if (_resetAfterGroupUpdate || _isCleanedUp)
 					return;
 			}
 
@@ -375,12 +403,21 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		// ObservableItemTemplateCollection2.MoveItem.
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Remove, movedItems, oldIndex));
+		if (_resetAfterGroupUpdate || _isCleanedUp)
+			return;
+
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Add, movedItems, newIndex));
 	}
 
 	void ResetWithoutResubscribe()
 	{
+		if (_updatingGroupItems)
+		{
+			_resetAfterGroupUpdate = true;
+			return;
+		}
+
 		_suppressNotifications = true;
 		RebuildFlatList();
 		_suppressNotifications = false;
@@ -392,6 +429,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	{
 		if (_isCleanedUp)
 			return;
+
+		if (_updatingGroupItems)
+		{
+			_resetAfterGroupUpdate = true;
+			return;
+		}
 
 		_suppressNotifications = true;
 		var currentGroups = RebuildFlatList();
