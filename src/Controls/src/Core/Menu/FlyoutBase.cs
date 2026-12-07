@@ -7,8 +7,8 @@ namespace Microsoft.Maui.Controls
 	public abstract class FlyoutBase : Element, IFlyout
 	{
 		/// <summary>Bindable property for the attached primary-action <c>Menu</c> property.</summary>
-		public static readonly BindableProperty MenuProperty = BindableProperty.CreateAttached(
-			"Menu", typeof(MenuFlyout), typeof(FlyoutBase), null,
+		public static readonly BindableProperty MenuProperty = BindableProperty<MenuFlyout>.CreateCompatible(
+			"Menu", typeof(FlyoutBase), null,
 			validateValue: (bindable, value) => bindable is Button || bindable is ImageButton
 				? true
 				: throw new ArgumentException("Primary-action menus are supported only on Button and ImageButton.", nameof(bindable)),

@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.IO;
 using System.Linq;
@@ -379,6 +380,44 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AppleDisabledSubmenuIsNotNavigable(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				var selections = 0;
+				var submenu = new MenuFlyoutSubItem { Text = "More", IsEnabled = false };
+				submenu.Add(new MenuFlyoutItem { Text = "Open", Command = new Command(() => selections++) });
+				var menu = new MenuFlyout { submenu };
+				FlyoutBase.SetMenu(button, menu);
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				try
+				{
+					var native = Assert.IsAssignableFrom<UIButton>(handler.PlatformView);
+					var section = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.ResolveElements(new(menu), new(handler))));
+					var disabled = Assert.IsType<UIAction>(Assert.Single(section.Children));
+					Assert.Equal("More", disabled.Title);
+					Assert.True(disabled.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
+					native.SendAction(disabled);
+					Assert.Equal(0, selections);
+
+					submenu.IsEnabled = true;
+					section = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.ResolveElements(new(menu), new(handler))));
+					var enabled = Assert.IsType<UIMenu>(Assert.Single(section.Children));
+					var open = Assert.IsType<UIAction>(Assert.Single(enabled.Children));
+					Assert.False(open.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
+					native.SendAction(open);
+					Assert.Equal(1, selections);
+					GC.KeepAlive(menu);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
 #if IOS && !MACCATALYST
 		[Theory]
 		[InlineData(false)]
@@ -586,7 +625,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, clicked);
 				Assert.Equal(0, executed);
 
-				handler.DisconnectHandler();
+				((IElementHandler)handler).DisconnectHandler();
 				native.SendActionForControlEvents(UIControlEvent.TouchDown);
 				Assert.Equal(1, pressed);
 				Assert.False(button.IsPressed);

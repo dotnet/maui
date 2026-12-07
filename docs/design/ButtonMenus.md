@@ -58,3 +58,11 @@ its presentation; clearing restores any pre-existing native button menu/flyout.
 Both button handlers map it via `MapMenu`; property updates use the normal
 handler mapper path. Custom handlers implementing primary-action menus must
 not also dispatch `IButton.Clicked()` for the menu-opening activation.
+
+On Apple platforms, primary menus are rebuilt from the virtual menu on each
+opening so every action is guarded against a disabled button, a disabled item
+or a replaced menu. A registered submenu handler deriving from
+`MenuFlyoutSubItemHandler` can customize the submenu by overriding
+`CreatePlatformElement()`; the guarded children are its base children. Native
+menus from other `IMenuFlyoutSubItemHandler` implementations are not reused by
+primary menus, because their actions would bypass those guards.
