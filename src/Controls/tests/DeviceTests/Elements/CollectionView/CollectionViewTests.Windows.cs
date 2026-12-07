@@ -645,6 +645,177 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task CollectionView2CanClearAndRestoreItemTemplate(bool initiallyHasItems, bool clearTemplateFirst)
+		{
+			SetupBuilderCollectionView2();
+
+			var items = new ObservableCollection<string> { "Original item" };
+			var itemTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated item" });
+			var collectionView = new CollectionView
+			{
+				ItemsSource = initiallyHasItems ? items : null,
+				ItemTemplate = itemTemplate,
+				EmptyView = new Label { Text = "No items" },
+				HeightRequest = 300,
+				WidthRequest = 300
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				if (initiallyHasItems)
+				{
+					await AssertEventually(() => CollectionView2HasRealizedText(handler, "Templated item"));
+				}
+
+				if (clearTemplateFirst)
+				{
+					collectionView.ItemTemplate = null;
+					await AssertEventually(() => CollectionView2HasRealizedText(handler, "Original item"));
+				}
+
+				collectionView.ItemsSource = null;
+				if (!clearTemplateFirst)
+				{
+					collectionView.ItemTemplate = null;
+				}
+
+				Assert.Null(collectionView.ItemTemplate);
+				Assert.Null(collectionView.ItemsSource);
+				Assert.Null(handler.PlatformView.ItemsSource);
+				var emptyView = Assert.IsAssignableFrom<IEmptyView>(handler.PlatformView);
+				Assert.Equal(UI.Xaml.Visibility.Visible, emptyView.EmptyViewVisibility);
+
+				var restoredItems = new ObservableCollection<string>();
+				collectionView.ItemsSource = restoredItems;
+				Assert.Equal(UI.Xaml.Visibility.Visible, emptyView.EmptyViewVisibility);
+				collectionView.ItemTemplate = itemTemplate;
+				collectionView.ItemTemplate = null;
+				restoredItems.Add("Restored item");
+				await AssertEventually(() => CollectionView2HasRealizedText(handler, "Restored item"));
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, emptyView.EmptyViewVisibility);
+
+				collectionView.ItemTemplate = itemTemplate;
+				await AssertEventually(() => CollectionView2HasRealizedText(handler, "Templated item"));
+				collectionView.ItemTemplate = null;
+				await AssertEventually(() => CollectionView2HasRealizedText(handler, "Restored item"));
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2ClearingTemplateRestoresNativeTemplate()
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Original item" },
+				HeightRequest = 300,
+				WidthRequest = 300
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => CollectionView2HasRealizedText(handler, "Original item"));
+				var nativeTemplate = Assert.IsType<UI.Xaml.DataTemplate>(handler.PlatformView.ItemTemplate);
+
+				for (int i = 0; i < 2; i++)
+				{
+					collectionView.ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated item" });
+					await AssertEventually(() => CollectionView2HasRealizedText(handler, "Templated item"));
+					collectionView.ItemTemplate = null;
+					Assert.Same(nativeTemplate, handler.PlatformView.ItemTemplate);
+					await AssertEventually(() => CollectionView2HasRealizedText(handler, "Original item"));
+				}
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2ClearingTemplateBeforeRepeaterCreationPreservesNativeItems()
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated item" }),
+				HeightRequest = 300,
+				WidthRequest = 300
+			};
+
+			var (nativeItem, child) = await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new UI.Xaml.Controls.Button { Content = "Native child" };
+				var nativeItem = new UI.Xaml.Controls.ItemContainer { Child = child };
+				var createdHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.Null(((MauiItemsView)createdHandler.PlatformView).ItemsRepeaterControl);
+				collectionView.ItemTemplate = null;
+				collectionView.ItemsSource = new[] { nativeItem };
+				Assert.Null(createdHandler.PlatformView.ItemTemplate);
+				return (nativeItem, child);
+			});
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async windowHandler =>
+			{
+				await AssertEventually(() =>
+					windowHandler.PlatformView.GetChildren<UI.Xaml.Controls.ItemsRepeater>()
+						.FirstOrDefault()?.TryGetElement(0) is { } element &&
+					ReferenceEquals(nativeItem, element));
+				Assert.Same(child, nativeItem.Child);
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2ClearingTemplateWithNoSourcePreservesNativeItemsAddedLater()
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated item" }),
+				HeightRequest = 300,
+				WidthRequest = 300
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var child = new UI.Xaml.Controls.Button { Content = "Native child" };
+				var nativeItem = new UI.Xaml.Controls.ItemContainer { Child = child };
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				collectionView.ItemTemplate = null;
+				collectionView.ItemsSource = new[] { nativeItem };
+
+				await AssertEventually(() =>
+					ReferenceEquals(nativeItem, handler.PlatformView
+						.GetChildren<UI.Xaml.Controls.ItemsRepeater>().FirstOrDefault()?.TryGetElement(0)));
+				Assert.Same(child, nativeItem.Child);
+
+				collectionView.ItemsSource = new[] { "Data item" };
+				await AssertEventually(() =>
+					handler.PlatformView.GetChildren<UI.Xaml.Controls.ItemsRepeater>()
+						.FirstOrDefault()?.TryGetElement(0) is UI.Xaml.Controls.ItemContainer
+					{
+						Child: UI.Xaml.Controls.TextBlock { Text: "Data item" }
+					});
+
+				collectionView.ItemsSource = new[] { nativeItem };
+				await AssertEventually(() =>
+					ReferenceEquals(nativeItem, handler.PlatformView
+						.GetChildren<UI.Xaml.Controls.ItemsRepeater>().FirstOrDefault()?.TryGetElement(0)));
+			});
+		}
+
+		static bool CollectionView2HasRealizedText(CollectionViewHandler2 handler, string text)
+		{
+			var repeater = handler.PlatformView.GetChildren<UI.Xaml.Controls.ItemsRepeater>().FirstOrDefault();
+			return repeater?.TryGetElement(0) is UI.Xaml.Controls.ItemContainer item &&
+				item.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(textBlock => textBlock is not null && textBlock.Text == text && textBlock.ActualHeight > 0);
+		}
+
 		[Fact(DisplayName = "CollectionView Header Keeps Its BindingContext")]
 		public async Task CollectionViewHeaderKeepsItsBindingContext()
 		{
