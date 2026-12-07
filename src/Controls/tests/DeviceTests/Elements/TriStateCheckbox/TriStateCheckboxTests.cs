@@ -706,6 +706,57 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ResettingImageBackgroundRestoresNativeBinding(bool disconnect) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var source = new NativeCheckBox { Background = original };
+				var native = new NativeCheckBox();
+				var property = NativeCheckBox.BackgroundProperty;
+				native.SetBinding(property, new NativeBinding
+				{
+					Source = source,
+					Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Background)),
+				});
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateWindowsFactoryHandler(checkbox, native);
+				try
+				{
+					Assert.Same(original, native.Background);
+					Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+
+					checkbox.Background = new ImageBrush(ImageSource.FromFile("red.png"));
+					await AssertHelpers.AssertEventually(
+						() => native.Background is Microsoft.UI.Xaml.Media.ImageBrush { ImageSource: not null }, timeout: 5000);
+					Assert.Null(native.GetBindingExpression(property));
+
+					if (!disconnect)
+					{
+						checkbox.ClearValue(VisualElement.BackgroundProperty);
+						AssertRestoredBinding();
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				if (disconnect)
+					AssertRestoredBinding();
+
+				void AssertRestoredBinding()
+				{
+					Assert.Same(original, native.Background);
+					Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+					var updated = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+					source.Background = updated;
+					Assert.Same(updated, native.Background);
+				}
+			});
+
 		TriStateCheckboxHandler CreateWindowsFactoryHandler(TriStateCheckbox checkbox, NativeCheckBox native)
 		{
 			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
