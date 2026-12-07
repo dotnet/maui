@@ -293,6 +293,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(false, 1, 3, 3)]
+		[InlineData(true, 1, 3, 3)]
+		[InlineData(false, 4, 6, 4)]
+		[InlineData(true, 4, 6, 4)]
+		public Task NativeEntrySelectionIsRestoredAfterPendingTextMapping(bool material3, int start, int end, int expectedEnd) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var entry = new BatchingEntry { Text = "abcdef", UseMaterial3TextMappings = material3 };
+				var nativeEntry = CreateBatchingEntryControl(entry, material3);
+				nativeEntry.SetSelection(0);
+
+				entry.BatchBegin();
+				entry.Text = "wxyz";
+				entry.CursorPosition = 2;
+				entry.SelectionLength = 1;
+				Assert.Equal("abcdef", nativeEntry.Text);
+				nativeEntry.SetSelection(start, end);
+				Assert.Equal("wxyz", nativeEntry.Text);
+				entry.BatchCommit();
+
+				Assert.Equal("wxyz", entry.Text);
+				Assert.Equal(start, entry.CursorPosition);
+				Assert.Equal(expectedEnd - start, entry.SelectionLength);
+				Assert.Equal(start, nativeEntry.SelectionStart);
+				Assert.Equal(expectedEnd, nativeEntry.SelectionEnd);
+			});
+
+		[Theory]
 		[InlineData(false, "old", 3, 12, "abcdef")]
 		[InlineData(true, "old", 3, 12, "abcdef")]
 		[InlineData(false, "original", 20, 3, "new")]

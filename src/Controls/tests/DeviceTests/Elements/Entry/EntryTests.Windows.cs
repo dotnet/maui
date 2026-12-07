@@ -237,6 +237,32 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, entry.SelectionLength);
 			});
 
+		[Theory]
+		[InlineData(1, 2, 2)]
+		[InlineData(4, 2, 0)]
+		public Task NativeEntrySelectionIsRestoredAfterPendingTextMapping(int start, int length, int expectedLength) =>
+			AttachAndRun<EntryHandler>(new BatchingEntry { Text = "abcdef" }, handler =>
+			{
+				var entry = Assert.IsType<BatchingEntry>(handler.VirtualView);
+				var textBox = GetPlatformControl(handler);
+				textBox.Select(0, 0);
+
+				entry.BatchBegin();
+				entry.Text = "wxyz";
+				entry.CursorPosition = 2;
+				entry.SelectionLength = 1;
+				Assert.Equal("abcdef", textBox.Text);
+				textBox.Select(start, length);
+				Assert.Equal("wxyz", textBox.Text);
+				entry.BatchCommit();
+
+				Assert.Equal("wxyz", entry.Text);
+				Assert.Equal(start, entry.CursorPosition);
+				Assert.Equal(expectedLength, entry.SelectionLength);
+				Assert.Equal(start, textBox.SelectionStart);
+				Assert.Equal(expectedLength, textBox.SelectionLength);
+			});
+
 		[Fact]
 		public Task MaxLengthMappingPreservesPendingEntryText() =>
 			InvokeOnMainThreadAsync(async () =>
