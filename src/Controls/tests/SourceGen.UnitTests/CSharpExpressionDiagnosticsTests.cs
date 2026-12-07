@@ -3537,6 +3537,14 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{IsReady and HasData}\" />", " && ")]
 	[InlineData("<Label IsVisible=\"{IsReady or HasData}\" />", " || ")]
 	[InlineData("<Label IsVisible=\"{Name is null OR HasData}\" />", " is null || ")]
+	[InlineData("<Label IsVisible=\"{Name is null or HasData}\" />", " is null || ")]
+	[InlineData("<Label IsVisible=\"{Name is not null and HasData}\" />", " is not null && ")]
+	[InlineData("<Label IsVisible=\"{IsReady is true or false}\" />", " is true || false")]
+	[InlineData("<Label IsVisible=\"{Count is 1 or 2 &lt; Count}\" />", " is 1 || 2 < ")]
+	[InlineData("<Label IsVisible=\"{Name is null or (HasData)}\" />", " is null || (")]
+	[InlineData("<Label IsVisible=\"{= Count switch { &gt; 0 and &lt; 10 => true, _ => false }}\" />", " switch { > 0 and < 10 =>")]
+	[InlineData("<Label IsVisible=\"{= Name is null or { Length: &gt; 0 }}\" />", " is null or { Length: > 0 }")]
+	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
 	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
 	{
 		var xaml =
