@@ -348,7 +348,10 @@ namespace Microsoft.Maui.Controls
 			SelectedItem is not null;
 
 		bool CanReconcileWithAppliedIndex(BindingBase indexBinding) =>
-			!_hasPendingSelectedIndex && _indexRequest is { AppliedImmediately: true } &&
+			_indexRequest is { AppliedImmediately: true } && CanReconcileWithReattachedIndex(indexBinding);
+
+		bool CanReconcileWithReattachedIndex(BindingBase indexBinding) =>
+			!_hasPendingSelectedIndex &&
 			indexBinding == _reattachedIndexBinding &&
 			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay;
 
@@ -591,8 +594,7 @@ namespace Microsoft.Maui.Controls
 
 			if (ShouldDeferItemsForBindingContext &&
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
-				  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-				  (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem)))
+				  CanReconcileInlineCollectionInOrder()))
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_handlerItemsPending = true;
@@ -604,6 +606,15 @@ namespace Microsoft.Maui.Controls
 
 			ReconcileSelectionWithInlineItems();
 			Handler?.UpdateValue(nameof(IPicker.Items));
+		}
+
+		bool CanReconcileInlineCollectionInOrder()
+		{
+			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			return indexBinding is null
+				? IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem
+				: !_itemsChangedWhileApplyingBindingContext && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding);
 		}
 
 		void ReconcileSelectionWithInlineItems()
