@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
@@ -97,37 +98,141 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			return icon;
 		}
 
-		static void OnAccessibilityPropertyChanged(UIBarItem button, ToolbarItem item, PropertyChangedEventArgs args)
+		struct ToolbarAccessibility
 		{
-			if (args.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty, SemanticProperties.HeadingLevelProperty))
-				UpdateAccessibility(button, item);
-			else if (args.PropertyName == AutomationProperties.LegacyNameProperty.PropertyName)
-			{
-				var semantics = SemanticProperties.UpdateSemantics(item, null);
-				button.AccessibilityLabel = semantics is not null
-					? semantics.Description ?? item.Text
-					: !string.IsNullOrEmpty(item.Text) ? item.Text
-					: item.GetValue(AutomationProperties.LegacyNameProperty) ?? button.AccessibilityLabel;
-			}
-			else if (args.PropertyName == AutomationProperties.LegacyHelpTextProperty.PropertyName)
-			{
-				var semantics = SemanticProperties.UpdateSemantics(item, null);
-				button.AccessibilityHint = semantics is not null
-					? semantics.Hint
-					: item.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? button.AccessibilityHint;
-			}
-		}
+			NativeOverride<string> _description;
+			NativeOverride<string> _hint;
+			NativeOverride<bool> _heading;
+			string _fallbackLabel;
+			bool _ownsFallbackLabel;
 
-		static void UpdateAccessibility(UIBarItem button, ToolbarItem item)
-		{
-			var semantics = SemanticProperties.UpdateSemantics(item, null) ?? new Semantics
+			public void Initialize(UIBarItem button, ToolbarItem item)
 			{
-				Hint = item.GetValue(AutomationProperties.LegacyHelpTextProperty)
-			};
-			semantics.Description ??= string.IsNullOrEmpty(item.Text)
+				SetFallbackLabel(button, GetFallbackLabel(item));
+				if (SemanticProperties.UpdateSemantics(item, null) is null)
+					button.AccessibilityHint = item.GetValue(AutomationProperties.LegacyHelpTextProperty);
+				UpdateDescription(button, item);
+				UpdateHint(button, item);
+				UpdateHeading(button, item);
+			}
+
+			public void OnTextChanged(UIBarItem button, ToolbarItem item)
+			{
+				if (!_description.IsApplied && OwnsLabel(button.AccessibilityLabel))
+					SetFallbackLabel(button, GetFallbackLabel(item));
+			}
+
+			public void OnPropertyChanged(UIBarItem button, ToolbarItem item, PropertyChangedEventArgs args)
+			{
+				if (args.PropertyName == SemanticProperties.DescriptionProperty.PropertyName)
+					UpdateDescription(button, item);
+				else if (args.PropertyName == SemanticProperties.HintProperty.PropertyName)
+					UpdateHint(button, item);
+				else if (args.PropertyName == SemanticProperties.HeadingLevelProperty.PropertyName)
+					UpdateHeading(button, item);
+				else if (args.PropertyName == AutomationProperties.LegacyNameProperty.PropertyName)
+				{
+					if (SemanticProperties.GetDescription(item) is not null)
+						UpdateDescription(button, item);
+					else if (SemanticProperties.UpdateSemantics(item, null) is not null)
+						SetFallbackLabel(button, item.Text);
+					else if (GetFallbackLabel(item) is { } label)
+						SetFallbackLabel(button, label);
+				}
+				else if (args.PropertyName == AutomationProperties.LegacyHelpTextProperty.PropertyName)
+				{
+					if (SemanticProperties.GetHint(item) is not null)
+						UpdateHint(button, item);
+					else if (SemanticProperties.UpdateSemantics(item, null) is not null)
+						button.AccessibilityHint = null;
+					else if (item.GetValue(AutomationProperties.LegacyHelpTextProperty) is { } hint)
+						button.AccessibilityHint = hint;
+				}
+			}
+
+			void UpdateDescription(UIBarItem button, ToolbarItem item)
+			{
+				var current = button.AccessibilityLabel;
+				if (SemanticProperties.GetDescription(item) is { } description)
+				{
+					if (!_description.IsApplied || !_description.Matches(current))
+						_ownsFallbackLabel = OwnsLabel(current);
+					button.AccessibilityLabel = _description.Apply(current, description);
+				}
+				else if (_description.IsApplied)
+				{
+					if (_description.TryRestore(current, out var original))
+					{
+						if (_ownsFallbackLabel)
+							SetFallbackLabel(button, GetFallbackLabel(item));
+						else
+							button.AccessibilityLabel = original;
+					}
+					else
+						_ownsFallbackLabel = false;
+				}
+			}
+
+			void UpdateHint(UIBarItem button, ToolbarItem item)
+			{
+				if (SemanticProperties.GetHint(item) is { } hint)
+					button.AccessibilityHint = _hint.Apply(button.AccessibilityHint, hint);
+				else if (_hint.IsApplied && _hint.TryRestore(button.AccessibilityHint, out var original))
+					button.AccessibilityHint = original;
+			}
+
+			void UpdateHeading(UIBarItem button, ToolbarItem item)
+			{
+				var traits = button.AccessibilityTraits;
+				var hasHeader = (traits & UIAccessibilityTrait.Header) == UIAccessibilityTrait.Header;
+				bool updatedHeader;
+				if (SemanticProperties.GetHeadingLevel(item) != SemanticHeadingLevel.None)
+					updatedHeader = _heading.Apply(hasHeader, true);
+				else if (!_heading.IsApplied || !_heading.TryRestore(hasHeader, out updatedHeader))
+					return;
+
+				if (updatedHeader != hasHeader)
+					button.AccessibilityTraits = updatedHeader ? traits | UIAccessibilityTrait.Header : traits & ~UIAccessibilityTrait.Header;
+			}
+
+			bool OwnsLabel(string value) => _ownsFallbackLabel && value == _fallbackLabel;
+
+			void SetFallbackLabel(UIBarItem button, string label)
+			{
+				button.AccessibilityLabel = label;
+				_fallbackLabel = button.AccessibilityLabel;
+				_ownsFallbackLabel = true;
+			}
+
+			static string GetFallbackLabel(ToolbarItem item) => string.IsNullOrEmpty(item.Text)
 				? item.GetValue(AutomationProperties.LegacyNameProperty)
 				: item.Text;
-			button.UpdateSemantics(semantics);
+		}
+
+		struct NativeOverride<T>
+		{
+			T _original;
+			T _applied;
+			public bool IsApplied { get; private set; }
+
+			public bool Matches(T current) => EqualityComparer<T>.Default.Equals(current, _applied);
+
+			public T Apply(T current, T value)
+			{
+				if (!IsApplied || !Matches(current))
+					_original = current;
+				_applied = value;
+				IsApplied = true;
+				return value;
+			}
+
+			public bool TryRestore(T current, out T original)
+			{
+				original = _original;
+				var restore = Matches(current);
+				this = default;
+				return restore;
+			}
 		}
 
 		sealed class PrimaryToolbarItem : UIBarButtonItem
@@ -135,6 +240,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			readonly bool _forceName;
 			readonly WeakReference<ToolbarItem> _item;
 			readonly bool _useTitleAndImage;
+			ToolbarAccessibility _accessibility;
 			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The image result is disposed when replaced and when the toolbar item is disposed.")]
 			IDisposable _imageSourceResult;
 			int _imageLoadVersion;
@@ -156,7 +262,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				if (item != null && !string.IsNullOrEmpty(item.AutomationId))
 					AccessibilityIdentifier = item.AutomationId;
 
-				UpdateAccessibility(this, item);
+				_accessibility.Initialize(this, item);
 			}
 
 			void OnClicked(object sender, EventArgs e)
@@ -195,7 +301,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				{
 					if (_useTitleAndImage || item.IconImageSource == null || item.IconImageSource.IsEmpty || _forceName)
 						Title = item.Text;
-					UpdateAccessibility(this, item);
+					_accessibility.OnTextChanged(this, item);
 				}
 				else if (e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
 				{
@@ -204,7 +310,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				else if (e.PropertyName == nameof(ToolbarItem.BadgeText) || e.PropertyName == nameof(ToolbarItem.BadgeColor) || e.PropertyName == nameof(ToolbarItem.BadgeTextColor))
 					UpdateBadge(item);
 				else
-					OnAccessibilityPropertyChanged(this, item, e);
+					_accessibility.OnPropertyChanged(this, item, e);
 			}
 
 			void UpdateContentAndStyle(ToolbarItem item)
@@ -377,6 +483,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The content view is owned by this toolbar item and released after its TouchUpInside subscription is removed in Dispose.")]
 			SecondaryToolbarItemContent _content;
 			readonly WeakReference<ToolbarItem> _item;
+			ToolbarAccessibility _accessibility;
 
 			public SecondaryToolbarItem(ToolbarItem item) : base(new SecondaryToolbarItemContent())
 			{
@@ -391,7 +498,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 
 				if (item != null && !string.IsNullOrEmpty(item.AutomationId))
 					AccessibilityIdentifier = item.AutomationId;
-				UpdateAccessibility(this, item);
+				_accessibility.Initialize(this, item);
 			}
 
 			[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The TouchUpInside subscription is removed in Dispose.")]
@@ -427,14 +534,14 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				if (e.PropertyName == MenuItem.TextProperty.PropertyName)
 				{
 					UpdateText(item);
-					UpdateAccessibility(this, item);
+					_accessibility.OnTextChanged(this, item);
 				}
 				else if (e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
 					UpdateIcon(item);
 				else if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName)
 					UpdateIsEnabled(item);
 				else
-					OnAccessibilityPropertyChanged(this, item, e);
+					_accessibility.OnPropertyChanged(this, item, e);
 			}
 
 			void UpdateIcon(ToolbarItem item)
