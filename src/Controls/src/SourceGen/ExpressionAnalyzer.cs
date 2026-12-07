@@ -360,6 +360,10 @@ internal static class ExpressionAnalyzer
 				if (IsStaticTypeHandler(h, sourceParameterName, dataType, rootType, compilation))
 					return false;
 
+				var chain = GetHandlerChain(h, sourceParameterName);
+				if (chain.Count >= 2 && GetTypeAccessedThroughSameNamedMember(dataType, chain[0], chain[1]) != null)
+					return false;
+
 				if (h.ParentExpression == sourceParameterName)
 					return MemberResolver.HasMember(dataType, h.PropertyName, includeMethods: false, compilation);
 
@@ -531,6 +535,14 @@ internal static class ExpressionAnalyzer
 				if (identifier.Parent is NameColonSyntax nameColon && nameColon.Name == identifier)
 					continue;
 
+				// "Color Color": Size.Large where Size is both a DataType member and its type name accesses the type's static member
+				if (identifier.Parent is MemberAccessExpressionSyntax typeAccess && typeAccess.Expression == identifier
+					&& GetTypeAccessedThroughSameNamedMember(dataType, identifierName, typeAccess.Name.Identifier.Text) is ITypeSymbol accessedType)
+				{
+					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, accessedType.ToFQDisplayString()));
+					continue;
+				}
+
 				// Check if this is a root-level invocation (not already prefixed)
 				// e.g., GetDisplayName() should become __source.GetDisplayName()
 				if (identifier.Parent is InvocationExpressionSyntax invocation && invocation.Expression == identifier)
@@ -559,6 +571,38 @@ internal static class ExpressionAnalyzer
 		}
 
 		return result;
+	}
+
+	/// <summary>
+	/// Implements the C# "Color Color" rule: when <paramref name="name"/> is a DataType property or field whose type
+	/// is also named <paramref name="name"/>, and <paramref name="memberName"/> is a static member or nested type of
+	/// that type (e.g. Size.Large), returns the type so the access binds to it rather than to the instance.
+	/// </summary>
+	private static ITypeSymbol? GetTypeAccessedThroughSameNamedMember(ITypeSymbol dataType, string name, string memberName)
+	{
+		for (var current = dataType; current != null; current = current.BaseType)
+		{
+			foreach (var member in current.GetMembers(name))
+			{
+				var memberType = member switch
+				{
+					IPropertySymbol { IsStatic: false } property => property.Type,
+					IFieldSymbol { IsStatic: false } field => field.Type,
+					_ => null
+				};
+				if (memberType == null)
+					continue;
+				if (memberType.Name != name || memberType.TypeKind == TypeKind.Error)
+					return null;
+
+				var accessed = memberType.GetMembers(memberName);
+				if (accessed.Any(m => !m.IsStatic && m is not ITypeSymbol))
+					return null;
+				return accessed.Any(m => m.IsStatic || m is ITypeSymbol) ? memberType : null;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>

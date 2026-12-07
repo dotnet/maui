@@ -206,6 +206,12 @@ static class CSharpExpressionHelpers
 			return true;
 		}
 
+		// A markup extension name is followed by whitespace, ',' or '}'. Anything else (member access,
+		// invocation, indexer, operator) means the identifier is the start of a C# expression, even if
+		// it also names a type (e.g. {Size == Size.Large}, {Trip?.IsCurrent}).
+		if (IsFollowedByCSharpSyntax(trimmed, end))
+			return false;
+
 		// Check known extensions first (fast path)
 		if (IsKnownMarkupExtensionName(identifier))
 			return true;
@@ -213,6 +219,31 @@ static class CSharpExpressionHelpers
 		// Check if the type can be resolved as a markup extension via semantic lookup
 		if (canResolveMarkupExtension != null && canResolveMarkupExtension(identifier))
 			return true;
+
+		return false;
+	}
+
+	static readonly string[] CSharpOnlyBinaryOperators = { "==", "!=", "&&", "||", "??", "?.", "<=", ">=", "=>" };
+
+	static bool IsFollowedByCSharpSyntax(string trimmed, int end)
+	{
+		if (end >= trimmed.Length)
+			return false;
+
+		var next = trimmed[end];
+		if (next == '}' || next == ',')
+			return false;
+		if (!char.IsWhiteSpace(next))
+			return true;
+
+		while (end < trimmed.Length && char.IsWhiteSpace(trimmed[end]))
+			end++;
+
+		foreach (var op in CSharpOnlyBinaryOperators)
+		{
+			if (string.CompareOrdinal(trimmed, end, op, 0, op.Length) == 0)
+				return true;
+		}
 
 		return false;
 	}
@@ -1889,6 +1920,7 @@ static class CSharpExpressionHelpers
 		foreach (Match match in MatchesOutsideLiteralSegments(code, AttachedPropertyPattern))
 		{
 			if (!match.Groups["target"].Success
+				&& !IsInvocationArgumentList(code, match.Index)
 				&& IsAttachedProperty(match.Groups["member"].Value, compilation))
 			{
 				attachedProperty = match.Value;
@@ -1898,6 +1930,19 @@ static class CSharpExpressionHelpers
 
 		attachedProperty = string.Empty;
 		return false;
+	}
+
+	// A '(' preceded by an identifier, ')' or ']' opens an argument list (e.g. String.IsNullOrEmpty(Entry.Text)),
+	// not the standalone attached property syntax (Grid.Row).
+	static bool IsInvocationArgumentList(string code, int openParenIndex)
+	{
+		var i = openParenIndex - 1;
+		while (i >= 0 && char.IsWhiteSpace(code[i]))
+			i--;
+		if (i < 0)
+			return false;
+		var c = code[i];
+		return char.IsLetterOrDigit(c) || c == '_' || c == ')' || c == ']';
 	}
 
 	/// <summary>
