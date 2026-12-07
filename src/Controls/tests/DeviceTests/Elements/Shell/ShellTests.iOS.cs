@@ -1313,6 +1313,8 @@ namespace Microsoft.Maui.DeviceTests
 
 					var observedIds = new List<string>();
 					var selectionIds = new List<string>();
+					var queryTops = new List<Page>();
+					detail.Queried = () => queryTops.Add(moreTab.Navigation.NavigationStack[^1]);
 					PropertyChangedEventHandler onSelectionChanged = (_, args) =>
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
@@ -1333,8 +1335,9 @@ namespace Microsoft.Maui.DeviceTests
 						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
 						Assert.Same(moreTab, tabs.CurrentItem);
 						Assert.Same(detail, moreTab.Stack[1]);
-						Assert.Equal("new", Assert.Single(selectionIds));
+						Assert.Equal(extendStack ? "old" : "new", Assert.Single(selectionIds));
 						Assert.Equal(queryCountBeforeSelection + 1, detail.QueryCount);
+						Assert.Same(shell.CurrentPage, Assert.Single(queryTops));
 
 						if (extendStack)
 						{
@@ -1354,6 +1357,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
+						detail.Queried = null;
 						detail.Appearing -= onDetailAppearing;
 						tabs.PropertyChanged -= onSelectionChanged;
 					}
@@ -1378,6 +1382,71 @@ namespace Microsoft.Maui.DeviceTests
 				if (query.TryGetValue("id", out var id))
 					Id = (string)id;
 				Queried?.Invoke();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MoreTabAbsoluteRouteQueriesAlignedPrefixAfterMiddleRemoval(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string firstRoute = "more-tab-aligned-first";
+			const string removedRoute = "more-tab-aligned-removed";
+			const string lastRoute = "more-tab-aligned-last";
+			Routing.RegisterRoute(firstRoute, typeof(MoreTabQueryPage));
+			Routing.RegisterRoute(removedRoute, typeof(ContentPage));
+			Routing.RegisterRoute(lastRoute, typeof(ContentPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync(firstRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var first = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+					await shell.GoToAsync(removedRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					await shell.GoToAsync(lastRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var last = shell.CurrentPage;
+					var lastController = ((IPlatformViewHandler)last.Handler).ViewController;
+					var moreTab = shell.CurrentItem.CurrentItem;
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+					await AssertEventually(() => more.TopViewController == lastController && more.GetTransitionCoordinator() is null);
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0);
+
+					var observedStacks = new List<Page[]>();
+					first.Queried = () => observedStacks.Add(moreTab.Navigation.NavigationStack.Skip(1).ToArray());
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{firstRoute}/{lastRoute}?{firstRoute}.id=new", false)
+							.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Equal(new Page[] { first, last }, Assert.Single(observedStacks));
+						Assert.Same(last, shell.CurrentPage);
+						await AssertEventually(() => more.TopViewController == lastController && lastController.View.Window is not null);
+					}
+					finally
+					{
+						first.Queried = null;
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(lastRoute);
+				Routing.UnRegisterRoute(removedRoute);
+				Routing.UnRegisterRoute(firstRoute);
 			}
 		}
 

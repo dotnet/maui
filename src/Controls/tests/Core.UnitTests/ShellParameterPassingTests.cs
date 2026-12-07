@@ -78,6 +78,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task RetainedMoreTabPrefixQuerySeesReconciledStack(bool extendStack)
+		{
+			const string prefixRoute = "more-query-prefix";
+			const string topRoute = "more-query-top";
+			Routing.RegisterRoute(prefixRoute, typeof(QueryPreviewPage));
+			Routing.RegisterRoute(topRoute, typeof(ContentPage));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+				var prefix = new QueryPreviewPage();
+				Routing.SetRoute(prefix, prefixRoute);
+				await destination.Navigation.PushAsync(prefix, false);
+				if (!extendStack)
+				{
+					await destination.Navigation.PushAsync(new ContentPage(), false);
+					var top = new ContentPage();
+					Routing.SetRoute(top, topRoute);
+					await destination.Navigation.PushAsync(top, false);
+				}
+
+				var observedStacks = new List<Page[]>();
+				prefix.OnQuery = () => observedStacks.Add(destination.Navigation.NavigationStack.ToArray());
+				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{prefixRoute}/{topRoute}"));
+				var query = new ShellRouteParameters { [$"{prefixRoute}.id"] = "new" };
+
+				var prepared = destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+				Assert.Equal(extendStack ? 0 : 1, observedStacks.Count);
+				await destination.GoToAsync(request, query, null, false, false, reconcileMoreStack: true, preparedPages: prepared);
+
+				var observed = Assert.Single(observedStacks);
+				Assert.Equal(3, observed.Length);
+				Assert.Same(prefix, observed[1]);
+				Assert.Equal(topRoute, Routing.GetRoute(observed[2]));
+				Assert.Equal(destination.Navigation.NavigationStack.ToArray(), observed);
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(topRoute);
+				Routing.UnRegisterRoute(prefixRoute);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task RetainedMoreTabQueryPreviewReconcilesMiddlePagesBeforeQuery(bool removeAnchor)
 		{
 			const string firstRoute = "query-preview-middle-first";
