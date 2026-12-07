@@ -224,9 +224,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			return;
 		}
 
-		if (group is not IList groupList || e.Action == NotifyCollectionChangedAction.Reset ||
-			(e.Action == NotifyCollectionChangedAction.Replace && e.NewItems?.Count != e.OldItems?.Count) ||
-			(e.Action == NotifyCollectionChangedAction.Move && e.OldItems?.Count != 1))
+		if (group is not IList || !CanApplyGroupItemsChange(e))
 		{
 			ResetWithoutResubscribe();
 			return;
@@ -236,7 +234,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		bool resetAfterUpdate;
 		try
 		{
-			ApplyGroupItemsChange(group, groupList, e);
+			ApplyGroupItemsChange(group, e);
 		}
 		finally
 		{
@@ -249,7 +247,17 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			Reset();
 	}
 
-	void ApplyGroupItemsChange(object group, IList groupList, NotifyCollectionChangedEventArgs e)
+	static bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e) => e.Action switch
+	{
+		NotifyCollectionChangedAction.Add => e.NewStartingIndex >= 0,
+		NotifyCollectionChangedAction.Remove => e.OldStartingIndex >= 0,
+		NotifyCollectionChangedAction.Replace => e.NewStartingIndex >= 0 && e.NewStartingIndex == e.OldStartingIndex &&
+			e.NewItems?.Count == e.OldItems?.Count,
+		NotifyCollectionChangedAction.Move => e.NewStartingIndex >= 0 && e.OldStartingIndex >= 0 && e.OldItems?.Count == 1,
+		_ => false
+	};
+
+	void ApplyGroupItemsChange(object group, NotifyCollectionChangedEventArgs e)
 	{
 		int flatIndex = 0;
 
@@ -264,7 +272,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				{
 					case NotifyCollectionChangedAction.Add:
 						entry.ItemCount += e.NewItems?.Count ?? 0;
-						HandleGroupItemsAdd(e, flatIndex, groupList, entry);
+						HandleGroupItemsAdd(e, flatIndex, entry);
 						break;
 					case NotifyCollectionChangedAction.Remove:
 						entry.ItemCount -= e.OldItems?.Count ?? 0;
@@ -289,12 +297,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 	}
 
-	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, IList groupList, GroupEntry group)
+	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, GroupEntry group)
 	{
 		if (e.NewItems is null)
 			return;
 
-		int insertIndex = flatIndex + (e.NewStartingIndex >= 0 ? e.NewStartingIndex : groupList.Count - e.NewItems.Count);
+		int insertIndex = flatIndex + e.NewStartingIndex;
 
 		if (insertIndex < 0 || insertIndex > Items.Count)
 		{
@@ -321,7 +329,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (e.OldItems is null)
 			return;
 
-		int removeIndex = flatIndex + (e.OldStartingIndex >= 0 ? e.OldStartingIndex : 0);
+		int removeIndex = flatIndex + e.OldStartingIndex;
 		if (removeIndex < 0 || removeIndex + e.OldItems.Count > Items.Count)
 		{
 			ResetWithoutResubscribe();
@@ -346,7 +354,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (e.NewItems is null || e.OldItems is null)
 			return;
 
-		int replaceIndex = flatIndex + (e.NewStartingIndex >= 0 ? e.NewStartingIndex : 0);
+		int replaceIndex = flatIndex + e.NewStartingIndex;
 		if (replaceIndex < 0 || replaceIndex + e.NewItems.Count - 1 >= Items.Count)
 		{
 			ResetWithoutResubscribe();
@@ -375,8 +383,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (e.OldItems is null)
 			return;
 
-		int oldIndex = flatIndex + (e.OldStartingIndex >= 0 ? e.OldStartingIndex : 0);
-		int newIndex = flatIndex + (e.NewStartingIndex >= 0 ? e.NewStartingIndex : 0);
+		int oldIndex = flatIndex + e.OldStartingIndex;
+		int newIndex = flatIndex + e.NewStartingIndex;
 		if (oldIndex < 0 || oldIndex >= Items.Count || newIndex < 0 || newIndex > Items.Count)
 		{
 			ResetWithoutResubscribe();

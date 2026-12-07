@@ -207,8 +207,55 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Add)]
+		[InlineData(NotifyCollectionChangedAction.Remove)]
+		[InlineData(NotifyCollectionChangedAction.Replace)]
+		public Task UntemplatedGroupRebuildsAfterUnknownChangeIndex(NotifyCollectionChangedAction action) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new RangeNotifyingGroup { "A", "B", "C" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(new[] { group, group }, null, null, null, owner);
+				try
+				{
+					var changes = new List<NotifyCollectionChangedAction>();
+					projection.CollectionChanged += (_, args) => changes.Add(args.Action);
+					group.ChangeWithoutIndex(action);
+
+					Assert.Equal(NotifyCollectionChangedAction.Reset, Assert.Single(changes));
+					Assert.Equal(group.Concat(group), projection.Cast<string>());
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
 		sealed class RangeNotifyingGroup : ObservableCollection<string>
 		{
+			internal void ChangeWithoutIndex(NotifyCollectionChangedAction action)
+			{
+				var oldItem = Items[1];
+				const string newItem = "X";
+				switch (action)
+				{
+					case NotifyCollectionChangedAction.Add:
+						Items.Insert(1, newItem);
+						OnCollectionChanged(new NotifyCollectionChangedEventArgs(action, newItem));
+						break;
+					case NotifyCollectionChangedAction.Remove:
+						Items.RemoveAt(1);
+						OnCollectionChanged(new NotifyCollectionChangedEventArgs(action, oldItem));
+						break;
+					case NotifyCollectionChangedAction.Replace:
+						Items[1] = newItem;
+						OnCollectionChanged(new NotifyCollectionChangedEventArgs(action, newItem, oldItem));
+						break;
+				}
+			}
+
 			internal void MoveRange(int oldIndex, int newIndex, int count)
 			{
 				var moved = this.Skip(oldIndex).Take(count).ToArray();
