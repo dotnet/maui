@@ -198,11 +198,11 @@ namespace Microsoft.Maui.Controls.Platform
 						else
 						{
 							SetMenuItemTitle(menuItem, item.title);
-							if (IsIconApplied(menuItem, item.icon))
+							if (TryGetAppliedIcon(menuItem, item.icon, out var appliedIcon))
 							{
 								// The reused item already shows this source; reloading it would only replace the drawable.
 								// Its tint is applied again once the menu is complete.
-								s_pendingIconSource.AddOrUpdate(menuItem, item.icon);
+								appliedIcon.RequestVersion++;
 							}
 							else
 							{
@@ -307,18 +307,37 @@ namespace Microsoft.Maui.Controls.Platform
 			menuItem.SetTitle(jTitle);
 		}
 
-		// Records which ImageSource each reused IMenuItem is currently supposed to show, so a
-		// slower, stale load can detect it has been superseded.
-		static readonly ConditionalWeakTable<IMenuItem, ImageSource> s_pendingIconSource = new();
+		static readonly ConditionalWeakTable<IMenuItem, MenuIconState> s_menuIcons = new();
+		static readonly ConditionalWeakTable<ImageSource, IconSourceRevision> s_iconSourceRevisions = new();
 
-		// Records which ImageSource each IMenuItem shows now, so a menu setup can keep an icon that did not change.
-		static readonly ConditionalWeakTable<IMenuItem, ImageSource> s_appliedIconSource = new();
+		static bool TryGetAppliedIcon(IMenuItem menuItem, ImageSource source, out MenuIconState icon)
+		{
+			icon = null;
+			return source is not null &&
+				s_menuIcons.TryGetValue(menuItem, out icon) &&
+				ReferenceEquals(icon.AppliedSource, source) &&
+				s_iconSourceRevisions.TryGetValue(source, out var revision) &&
+				icon.AppliedVersion == revision.Version &&
+				menuItem.Icon is not null;
+		}
 
-		static bool IsIconApplied(IMenuItem menuItem, ImageSource source) =>
-			source is not null &&
-			menuItem.Icon is not null &&
-			s_appliedIconSource.TryGetValue(menuItem, out var applied) &&
-			ReferenceEquals(applied, source);
+		sealed class MenuIconState
+		{
+			internal int RequestVersion;
+			internal ImageSource AppliedSource;
+			internal int AppliedVersion;
+		}
+
+		sealed class IconSourceRevision
+		{
+			int _version;
+
+			internal IconSourceRevision(ImageSource source) => source.SourceChanged += OnSourceChanged;
+
+			internal int Version => Volatile.Read(ref _version);
+
+			void OnSourceChanged(object sender, EventArgs e) => Interlocked.Increment(ref _version);
+		}
 
 		internal static async Task SetMenuItemIcon(
 			IMenuItem menuItem,
@@ -332,15 +351,17 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (source is null)
 			{
-				s_pendingIconSource.Remove(menuItem);
-				s_appliedIconSource.Remove(menuItem);
+				s_menuIcons.Remove(menuItem);
 				// Clear any stale icon left on this (possibly reused) menu item.
 				menuItem.SetIcon(null);
 				onIconLoaded?.Invoke(menuItem);
 				return;
 			}
 
-			s_pendingIconSource.AddOrUpdate(menuItem, source);
+			var icon = s_menuIcons.GetOrCreateValue(menuItem);
+			var requestVersion = ++icon.RequestVersion;
+			// Snapshot before loading so a change during the await cannot mark an old drawable as current.
+			var sourceVersion = s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)).Version;
 
 			// Exceptions are intentionally allowed to propagate here (not swallowed) so
 			// callers can observe/log failures via the returned Task — e.g. the legacy
@@ -355,18 +376,16 @@ namespace Microsoft.Maui.Controls.Platform
 				source,
 				context.Context);
 
-			// Skip applying if this menu item has since been repurposed for a different
-			// source (i.e. a newer SetMenuItemIcon call updated the pending source above).
+			// A newer request can supersede this load even if it uses the same source instance.
 			if (menuItem.IsAlive() &&
 				isCurrent?.Invoke() != false &&
-				s_pendingIconSource.TryGetValue(menuItem, out var pending) &&
-				ReferenceEquals(pending, source))
+				s_menuIcons.TryGetValue(menuItem, out var pending) &&
+				ReferenceEquals(pending, icon) &&
+				icon.RequestVersion == requestVersion)
 			{
 				menuItem.SetIcon(result?.Value);
-				if (result?.Value is not null)
-					s_appliedIconSource.AddOrUpdate(menuItem, source);
-				else
-					s_appliedIconSource.Remove(menuItem);
+				icon.AppliedSource = result?.Value is not null ? source : null;
+				icon.AppliedVersion = sourceVersion;
 				// Let the caller reapply per-item icon tint (e.g. to preserve a
 				// FontImageSource's own Color) now that the drawable is installed.
 				onIconLoaded?.Invoke(menuItem);

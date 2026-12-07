@@ -49,5 +49,35 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(firstIcon, bottomView.Menu.GetItem(0).Icon);
 			});
 		}
+
+		[Fact]
+		public async Task BottomMenuReloadsIconWhenSourceChangesBeforeRebuild()
+		{
+			SetupBuilder();
+
+			var tabbedPage = CreateBasicTabbedPage(bottomTabs: true);
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var mauiContext = handler.MauiContext;
+				using var bottomView = new BottomNavigationView(mauiContext.Context);
+				var icon = new FontImageSource { Glyph = "A", Size = 24, Color = Colors.Black };
+				var items = new List<(string title, ImageSource icon, bool tabEnabled)>
+				{
+					("First", icon, true),
+					("Second", null, true)
+				};
+
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is not null);
+				var originalIcon = bottomView.Menu.GetItem(0).Icon;
+
+				icon.Glyph = "B";
+				items.Add(("Third", null, true));
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+
+				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is { } updatedIcon && !ReferenceEquals(originalIcon, updatedIcon));
+			});
+		}
 	}
 }
