@@ -81,15 +81,6 @@ namespace Microsoft.Maui.Platform
 
 		void OnStyleChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (!IsLoaded || ReadLocalValue(StyleProperty) != DependencyProperty.UnsetValue)
-				return;
-
-			// Let WinUI finish removing the explicit style before applying the fallback.
-			DispatcherQueue.TryEnqueue(RestoreScopedComboBoxStyle);
-		}
-
-		void RestoreScopedComboBoxStyle()
-		{
 			if (IsLoaded && ReadLocalValue(StyleProperty) == DependencyProperty.UnsetValue)
 				ApplyScopedComboBoxStyle();
 		}

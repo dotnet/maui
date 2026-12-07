@@ -86,7 +86,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(new UI.Xaml.CornerRadius(36), native.CornerRadius);
 
 						native.ClearValue(UI.Xaml.FrameworkElement.StyleProperty);
-						await AssertEventually(HasImplicitStyle);
+						Assert.Same(implicitStyle, native.Style);
+						Assert.Equal(implicitRadius, native.CornerRadius);
 
 						native.Style = explicitStyle;
 						native.ClearValue(UI.Xaml.FrameworkElement.StyleProperty);
