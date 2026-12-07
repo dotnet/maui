@@ -320,7 +320,7 @@ namespace Microsoft.Maui.DeviceTests
 					searchBar.CursorPosition = 2;
 					searchBar.SelectionLength = 2;
 					Assert.NotEqual(2, queryEditor.SelectionStart);
-					await WaitForPostedWork();
+					await WaitForPostedSelectionWork(queryEditor);
 
 					Assert.Equal(2, searchBar.CursorPosition);
 					Assert.Equal(2, searchBar.SelectionLength);
@@ -330,17 +330,55 @@ namespace Microsoft.Maui.DeviceTests
 					searchBar.BatchCommit();
 				}
 
-				await WaitForPostedWork();
+				await WaitForPostedSelectionWork(queryEditor);
 				Assert.Equal(2, queryEditor.SelectionStart);
 				Assert.Equal(4, queryEditor.SelectionEnd);
-
-				async Task WaitForPostedWork()
-				{
-					var postedWork = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-					Assert.True(queryEditor.Post(() => postedWork.SetResult()));
-					await postedWork.Task.WaitAsync(TimeSpan.FromSeconds(5));
-				}
 			});
+		}
+
+		[Fact]
+		public Task PostedLegacySearchBarSelectionUpdatesUnqueuedSelectionLength()
+		{
+			var searchBar = new BatchingSearchBar { Text = "abcdefg" };
+			return AttachAndRun<SearchBarHandler>(searchBar, async handler =>
+			{
+				var queryEditor = Assert.IsAssignableFrom<EditText>(handler.QueryEditor);
+				queryEditor.RequestFocus();
+				await queryEditor.WaitForFocused();
+				queryEditor.SetSelection(1, 3);
+				handler.OnQueryEditorSelectionChanged();
+				await WaitForPostedSelectionWork(queryEditor);
+				Assert.Equal(1, searchBar.CursorPosition);
+				Assert.Equal(2, searchBar.SelectionLength);
+
+				searchBar.BatchBegin();
+				try
+				{
+					searchBar.CursorPosition = 2;
+					queryEditor.SetSelection(4);
+					handler.OnQueryEditorSelectionChanged();
+					await WaitForPostedSelectionWork(queryEditor);
+					Assert.Equal(2, searchBar.CursorPosition);
+					Assert.Equal(0, searchBar.SelectionLength);
+				}
+				finally
+				{
+					searchBar.BatchCommit();
+				}
+
+				await WaitForPostedSelectionWork(queryEditor);
+				Assert.Equal(2, queryEditor.SelectionStart);
+				Assert.Equal(2, queryEditor.SelectionEnd);
+				Assert.Equal(2, searchBar.CursorPosition);
+				Assert.Equal(0, searchBar.SelectionLength);
+			});
+		}
+
+		static Task WaitForPostedSelectionWork(EditText queryEditor)
+		{
+			var postedWork = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Assert.True(queryEditor.Post(() => postedWork.SetResult()));
+			return postedWork.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
 		static SearchView GetPlatformControl(SearchBarHandler handler) =>
