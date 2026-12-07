@@ -572,6 +572,47 @@ namespace Microsoft.Maui.DeviceTests
 			return pixels;
 		}
 #elif WINDOWS
+		[Fact]
+		public Task DisconnectAllowsManagedColorUpdateFromNativeForegroundCallback() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var native = new NativeCheckBox { Foreground = original };
+				var checkbox = new TriStateCheckbox { Color = Graphics.Colors.Blue };
+				var handler = CreateWindowsFactoryHandler(checkbox, native);
+				var property = NativeCheckBox.ForegroundProperty;
+				var token = native.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (ReferenceEquals(original, native.Foreground))
+						checkbox.Color = Graphics.Colors.Green;
+				});
+				try
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					Assert.Equal(Graphics.Colors.Green, checkbox.Color);
+					Assert.Same(original, native.Foreground);
+					Assert.Null(checkbox.Handler);
+				}
+				finally
+				{
+					native.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+
+		TriStateCheckboxHandler CreateWindowsFactoryHandler(TriStateCheckbox checkbox, NativeCheckBox native)
+		{
+			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;
+			TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+			try
+			{
+				return CreateHandler<TriStateCheckboxHandler>(checkbox);
+			}
+			finally
+			{
+				TriStateCheckboxHandler.PlatformViewFactory = originalFactory;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

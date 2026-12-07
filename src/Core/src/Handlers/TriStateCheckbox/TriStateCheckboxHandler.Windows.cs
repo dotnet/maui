@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (handler.PlatformView is not CheckBox platformView)
+			if (((IElementHandler)handler).PlatformView is not CheckBox platformView)
 			{
 				return;
 			}
@@ -77,7 +77,8 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapForeground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			handler.PlatformView?.UpdateTriStateCheckBoxForeground(checkbox.Foreground);
+			if (((IElementHandler)handler).PlatformView is CheckBox platformView)
+				platformView.UpdateTriStateCheckBoxForeground(checkbox.Foreground);
 		}
 
 		void OnCheckedStateChanged(object sender, RoutedEventArgs e)
