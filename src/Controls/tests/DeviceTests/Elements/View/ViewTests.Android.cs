@@ -574,13 +574,22 @@ namespace Microsoft.Maui.DeviceTests
 				MakeFocusable(first);
 				MakeFocusable(second);
 
-				Assert.True(firstPlatformView.RequestFocus());
+				// TableView cell wrappers block descendant focus (and rebinding a row resets it),
+				// so allow it before each programmatic request.
+				bool RequestCellFocus(global::Android.Views.View platformView)
+				{
+					var cell = Assert.IsType<ConditionalFocusLayout>(platformView.GetParentOfType<ConditionalFocusLayout>());
+					cell.DescendantFocusability = DescendantFocusability.AfterDescendants;
+					return platformView.RequestFocus();
+				}
+
+				Assert.True(RequestCellFocus(firstPlatformView));
 				await AssertHelpers.AssertEventually(() => firstPlatformView.IsFocused && first.IsFocused && !second.IsFocused);
 
-				Assert.True(secondPlatformView.RequestFocus());
+				Assert.True(RequestCellFocus(secondPlatformView));
 				await AssertHelpers.AssertEventually(() => secondPlatformView.IsFocused && second.IsFocused && !first.IsFocused);
 
-				Assert.True(firstPlatformView.RequestFocus());
+				Assert.True(RequestCellFocus(firstPlatformView));
 				await AssertHelpers.AssertEventually(() => firstPlatformView.IsFocused && first.IsFocused && !second.IsFocused);
 				Assert.Equal(
 					new[] { "first focused", "first unfocused", "second focused", "second unfocused", "first focused" },
