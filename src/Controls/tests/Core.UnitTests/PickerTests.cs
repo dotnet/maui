@@ -245,13 +245,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, changes);
 		}
 
-		[Fact]
-		public void SettingSelectedItemToNullClearsSelectedIndexAndBindings()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SettingSelectedItemToNullClearsSelectedIndexAndBindings(bool isClearButtonVisible)
 		{
 			var context = new ClearSelectionBindingContext { SelectedIndex = 1, SelectedItem = "Two" };
 			var picker = new Picker
 			{
-				ItemsSource = new[] { "One", "Two" }
+				ItemsSource = new[] { "One", "Two" },
+				IsClearButtonVisible = isClearButtonVisible
 			};
 			picker.SetBinding(Picker.SelectedIndexProperty,
 				new Binding(nameof(Picker.SelectedIndex), source: context, mode: BindingMode.TwoWay));
