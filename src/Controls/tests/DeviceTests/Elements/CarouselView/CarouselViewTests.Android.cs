@@ -744,6 +744,76 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("IntroduceEarlierDuplicate", 3, "D")]
+		[InlineData("PrependWithoutIndex", 4, "D")]
+		[InlineData("ReorderWithinReplacement", 2, "D")]
+		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
+		{
+			SetupBuilder();
+			var items = new LoopingReplayItems { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var originalAdapter = recycler.GetAdapter();
+
+				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 3;
+				if (mutation == "PrependWithoutIndex")
+					items.PrependWithoutIndex("X");
+				else if (mutation == "ReorderWithinReplacement")
+					items.SwapAdjacentWithReplace(2);
+				else
+					items[1] = "D";
+
+				Assert.Same(originalAdapter, recycler.GetAdapter());
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					// Managed loop reporting looks up BindingContext, which cannot distinguish equal occurrences.
+					return recycler.GetAdapter() != originalAdapter && cell?.View is Label label &&
+						recycler.GetChildAdapterPosition(cell) % items.Count == expectedPosition &&
+						(mutation == "IntroduceEarlierDuplicate" || carousel.Position == expectedPosition) &&
+						Equals(carousel.CurrentItem, expectedItem) && label.Text == expectedItem;
+				});
+			});
+		}
+
+		sealed class LoopingReplayItems : ObservableCollection<string>
+		{
+			public void PrependWithoutIndex(string item)
+			{
+				Items.Insert(0, item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public void SwapAdjacentWithReplace(int index)
+			{
+				var oldItems = new[] { Items[index], Items[index + 1] };
+				var newItems = new[] { oldItems[1], oldItems[0] };
+				Items[index] = newItems[0];
+				Items[index + 1] = newItems[1];
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newItems, oldItems, index));
+			}
+		}
+
 		sealed class AdapterTrackingCarouselHandler : CarouselViewHandler
 		{
 			protected override RecyclerView CreatePlatformView() =>

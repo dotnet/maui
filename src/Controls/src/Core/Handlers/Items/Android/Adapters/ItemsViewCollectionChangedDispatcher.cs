@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Dispatching;
 
@@ -11,7 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly Action _drain;
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
-		readonly Queue<(Action Action, PendingKind Kind)> _pending = new();
+		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change)> _pending = new();
 		RecyclerView? _recyclerView;
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
 		bool _scheduled;
@@ -48,20 +50,116 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (ordersSelection)
 					_pendingSelectionCount++;
-				_pending.Enqueue((action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp));
+				_pending.Enqueue((action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp, null));
 				return true;
 			}
 		}
 
+		internal int GetIndexAfterPendingChanges(Action request, int index, object? item)
+		{
+			List<NotifyCollectionChangedEventArgs>? changes = null;
+			lock (_pending)
+			{
+				// The request's index already includes every change ahead of its queue entry.
+				var foundRequest = false;
+				foreach (var pending in _pending)
+				{
+					if (!foundRequest)
+						foundRequest = ReferenceEquals(pending.Action, request);
+					else if (pending.Change is { } change)
+						(changes ??= new()).Add(change);
+				}
+				if (!foundRequest)
+					return -1;
+			}
+
+			// Snapshot identity checks can invoke equality on producer-defined value types.
+			if (changes is not null)
+			{
+				foreach (var change in changes)
+				{
+					index = MapIndex(index, item, change);
+					if (index < 0)
+						return -1;
+				}
+			}
+			return index;
+		}
+
+		static int MapIndex(int index, object? item, NotifyCollectionChangedEventArgs change)
+		{
+			var start = change.OldStartingIndex;
+			var end = start + (change.OldItems?.Count ?? 0);
+			var newStart = change.NewStartingIndex;
+			var newCount = change.NewItems?.Count ?? 0;
+			switch (change.Action)
+			{
+				case NotifyCollectionChangedAction.Add:
+					return index >= newStart ? index + newCount : index;
+				case NotifyCollectionChangedAction.Remove:
+					return index >= end ? index - (end - start) : index >= start ? -1 : index;
+				case NotifyCollectionChangedAction.Replace:
+					if (index >= end)
+						return index + newCount - (end - start);
+					if (index < start)
+						return index;
+					var offset = index - start;
+					if (change.OldItems is not { } oldItems || change.NewItems is not { } newItems)
+						return -1;
+					if (offset < newCount && SameSnapshotItem(newItems[offset], item))
+						return index;
+					var replacementIndex = FindUniqueIndex(newItems, item);
+					return replacementIndex >= 0 && FindUniqueIndex(oldItems, item) == offset ? newStart + replacementIndex : -1;
+				case NotifyCollectionChangedAction.Move:
+					if (index >= start && index < end)
+						return newStart + index - start;
+					if (index >= end)
+						index -= end - start;
+					return index >= newStart ? index + newCount : index;
+				case NotifyCollectionChangedAction.Reset when
+					change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: { } original } reset:
+					// An indexless change can still locate an unaffected, unique occurrence in its event-time snapshot.
+					return HasSnapshotItem(original.OldItems, item) ? -1 : FindUniqueIndex(reset.Items, item);
+				default:
+					return -1;
+			}
+		}
+
+		static bool HasSnapshotItem(IList? items, object? item)
+		{
+			if (items is not null)
+				for (int i = 0; i < items.Count; i++)
+					if (SameSnapshotItem(items[i], item))
+						return true;
+			return false;
+		}
+
+		static int FindUniqueIndex(IList items, object? item)
+		{
+			var found = -1;
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (!SameSnapshotItem(items[i], item))
+					continue;
+				if (found >= 0)
+					return -1;
+				found = i;
+			}
+			return found;
+		}
+
+		internal static bool SameSnapshotItem(object? first, object? second) =>
+			ReferenceEquals(first, second) || (first?.GetType().IsValueType == true && first.Equals(second));
+
 		// EmptyView temporarily replaces the adapter, but its collection still belongs to this RecyclerView.
 		internal void Attach(RecyclerView recyclerView) => _recyclerView = recyclerView;
 
-		public bool Dispatch(Action action) => DispatchChange(action, preservesIndices: false);
+		public bool Dispatch(Action action) => DispatchChange(action, preservesIndices: false, null);
 
-		void MarshalingObservableCollection.ICollectionChangeDispatcher.DispatchChange(Action action, bool preservesIndices)
-			=> DispatchChange(action, preservesIndices);
+		void MarshalingObservableCollection.ICollectionChangeDispatcher.DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs change)
+			=> DispatchChange(action, preservesIndices, change);
 
-		bool DispatchChange(Action action, bool preservesIndices)
+		bool DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs? change)
 		{
 			lock (_pending)
 			{
@@ -80,7 +178,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_pendingReentrantReplacementCount++;
 					}
 				}
-				_pending.Enqueue((action, kind));
+				_pending.Enqueue((action, kind, change));
 				if (_scheduled)
 					return true;
 
@@ -111,7 +209,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				while (true)
 				{
-					(Action Action, PendingKind Kind) pending;
+					(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change) pending;
 					lock (_pending)
 					{
 						if (_pending.Count == 0)

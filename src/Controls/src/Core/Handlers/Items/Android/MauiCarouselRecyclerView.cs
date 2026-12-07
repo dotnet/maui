@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _positionRequest;
 		int? _replayingSelectionPosition;
 		bool _preserveSelectionOnNextAdapterUpdate;
-		(int Position, object Item, int Occurrence, int ScrollCounter, int ItemCounter)? _pendingPosition;
+		(int Position, object Item, Action Replay, int ScrollCounter, int ItemCounter)? _pendingPosition;
 		PendingItemRequest _pendingItemRequest;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
@@ -456,13 +456,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					// A rebuild snapshots the live source, discarding the old adapter's queued changes
 					// and follow-ups. Preserve an explicit selection that is valid in that new snapshot.
-					var preservePosition = HasPendingPosition() &&
-						observableItemsSource is ObservableItemsSource { OriginalCollection: { } items } &&
-						HasItemOccurrence(items, _pendingPosition.Value.Item, _pendingPosition.Value.Occurrence);
-					var preserveItem = HasPendingItemRequest() &&
-						observableItemsSource is ObservableItemsSource { OriginalCollection: { } liveItems } &&
-						HasLiveSelectionTarget(liveItems, _pendingItemRequest.Item, _pendingItemRequest.Scroll);
-					if (preservePosition || preserveItem)
+					var rebuiltPosition = -1;
+					var preserveItem = false;
+					if (observableItemsSource is ObservableItemsSource { OriginalCollection: { } items })
+					{
+						if (HasPendingPosition())
+						{
+							var pending = _pendingPosition.Value;
+							rebuiltPosition = GetRebuildIndex(items, pending.Replay, pending.Position, pending.Item);
+						}
+						else if (HasPendingItemRequest())
+						{
+							var pending = _pendingItemRequest;
+							preserveItem = HasLiveSelectionTarget(items, pending.Item, pending.Scroll);
+						}
+					}
+					if (rebuiltPosition >= 0 || preserveItem)
 						RebuildAdapterPreservingSelection();
 					else
 						UpdateAdapter();
@@ -471,8 +480,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// after the adapter is rebuilt. Without this, _itemsSource stays stale and
 					// GetNearestAdapterPosition produces wrong results
 					_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
-					if (preservePosition)
-						ReplayPendingPosition(rebuiltAdapter: true);
+					if (rebuiltPosition >= 0)
+						ReplayPendingPosition(rebuiltPosition);
 					else if (preserveItem)
 						ReplayPendingItemRequest(rebuiltAdapter: true);
 					else
@@ -1135,8 +1144,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (TryGetItemAt(items, carouselPosition, out var item))
 				{
-					if (TryQueuePosition(adapter, dispatcher, request, carouselPosition, item,
-						Carousel.Loop ? CountEarlierOccurrences(items, carouselPosition, item) : 0))
+					if (TryQueuePosition(adapter, dispatcher, request, carouselPosition, item))
 						return;
 				}
 				else if (carouselPosition < itemCount)
@@ -1159,21 +1167,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool TryQueuePosition(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
-			ItemsViewCollectionChangedDispatcher dispatcher, int request, int position, object item, int occurrence)
+			ItemsViewCollectionChangedDispatcher dispatcher, int request, int position, object item)
 		{
-			if (!dispatcher.TryDispatchAfterPendingChanges(() =>
+			Action replay = () =>
 			{
 				if (ItemsViewAdapter == adapter && request == _positionRequest)
-					ReplayPendingPosition(rebuiltAdapter: false);
-			}, ordersSelection: true))
+					ReplayPendingPosition();
+			};
+			if (!dispatcher.TryDispatchAfterPendingChanges(replay, ordersSelection: true))
 				return false;
 
-			_pendingPosition = (position, item, occurrence, _applicationScrollCounter, _currentItemUpdateCounter);
+			_pendingPosition = (position, item, replay, _applicationScrollCounter, _currentItemUpdateCounter);
 			return true;
 		}
 
 		static bool TryGetItemAt(System.Collections.IEnumerable items, int position, out object item)
 		{
+			if (position < 0)
+			{
+				item = null;
+				return false;
+			}
+
 			if (items is System.Collections.IList list)
 			{
 				if (position < list.Count)
@@ -1198,48 +1213,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		static int CountEarlierOccurrences(System.Collections.IEnumerable items, int position, object target)
+		int GetRebuildIndex(System.Collections.IEnumerable items, Action replay, int position, object item)
 		{
-			var occurrence = 0;
-			if (items is System.Collections.IList list)
-			{
-				for (var index = 0; index < position; index++)
-					if (IsSameSnapshotItem(list[index], target))
-						occurrence++;
-			}
-			else
-			{
-				foreach (var item in items)
-				{
-					if (position-- == 0)
-						break;
-					if (IsSameSnapshotItem(item, target))
-						occurrence++;
-				}
-			}
-			return occurrence;
+			var index = ItemsViewAdapter.CollectionChangedDispatcher.GetIndexAfterPendingChanges(replay, position, item);
+			return TryGetItemAt(items, index, out var current) &&
+				ItemsViewCollectionChangedDispatcher.SameSnapshotItem(current, item) ? index : -1;
 		}
-
-		static bool HasItemOccurrence(System.Collections.IEnumerable items, object target, int occurrence)
-		{
-			foreach (var item in items)
-				if (IsSameSnapshotItem(item, target) && occurrence-- == 0)
-					return true;
-
-			return false;
-		}
-
-		static int FindItemOccurrence(IItemsViewSource source, object target, int occurrence)
-		{
-			for (var index = 0; index < source.Count; index++)
-				if (IsSameSnapshotItem(source.GetItem(index), target) && occurrence-- == 0)
-					return index;
-
-			return -1;
-		}
-
-		static bool IsSameSnapshotItem(object item, object target) =>
-			ReferenceEquals(item, target) || (item?.GetType().IsValueType == true && item.Equals(target));
 
 		bool TryQueueCurrentItem(object item)
 		{
@@ -1401,7 +1380,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Carousel?.Position == pending.Position && _applicationScrollCounter == pending.ScrollCounter &&
 			_currentItemUpdateCounter == pending.ItemCounter;
 
-		void ReplayPendingPosition(bool rebuiltAdapter)
+		void ReplayPendingPosition(int rebuiltPosition = -1)
 		{
 			var hasPendingPosition = HasPendingPosition();
 			var pending = _pendingPosition.GetValueOrDefault();
@@ -1411,9 +1390,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var adapter = ItemsViewAdapter;
 			var source = adapter.ItemsSource;
-			var position = pending.Position;
-			if (rebuiltAdapter)
-				position = FindItemOccurrence(source, pending.Item, pending.Occurrence);
+			var rebuiltAdapter = rebuiltPosition >= 0;
+			var position = rebuiltAdapter ? rebuiltPosition : pending.Position;
 			if (position < 0 || position >= source.Count)
 				return;
 
