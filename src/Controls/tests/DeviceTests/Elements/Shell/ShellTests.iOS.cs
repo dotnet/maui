@@ -1738,6 +1738,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ShellHandlerCompletesInactiveMoreTabPopAfterDisconnectDuringRequest()
+		{
+			SetupShellHandlerHierarchy();
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var moreTab = shell.CurrentItem.Items[5];
+			var detail = new ContentPage();
+			await InvokeOnMainThreadAsync(() => moreTab.Navigation.PushAsync(detail, false));
+
+			var controller = (IShellSectionController)moreTab;
+			IElementHandler? sectionHandler = null;
+			controller.NavigationRequested += DisconnectOnPop;
+			try
+			{
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async shellHandler =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)shellHandler).CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+					var moreControllers = more.ViewControllers;
+					var handler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(moreTab.Handler);
+					Assert.True(handler.IsInMoreTab);
+					sectionHandler = handler;
+					Assert.NotNull(detail.Handler);
+
+					Assert.Same(detail, await moreTab.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(5)));
+
+					Assert.Null(sectionHandler.VirtualView);
+					Assert.Null(detail.Handler);
+					Assert.Single(moreTab.Stack);
+					Assert.Equal(moreControllers, more.ViewControllers);
+				});
+			}
+			finally
+			{
+				controller.NavigationRequested -= DisconnectOnPop;
+			}
+
+			void DisconnectOnPop(object? sender, NavigationRequestedEventArgs e)
+			{
+				if (e.RequestType == NavigationRequestType.Pop)
+					sectionHandler?.DisconnectHandler();
+			}
+		}
+
+		[Fact]
 		public async Task ShellHandlerPopsInactiveMoreTabWithoutChangingActiveMoreStack()
 		{
 			SetupShellHandlerHierarchy();

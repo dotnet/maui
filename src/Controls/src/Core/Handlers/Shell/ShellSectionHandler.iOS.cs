@@ -891,11 +891,18 @@ namespace Microsoft.Maui.Controls.Handlers
         async void OnPopRequested(NavigationRequestedEventArgs e)
         {
             var page = e.Page;
+            if (((IElementHandler)this).VirtualView is not ShellSection section)
+            {
+                // The managed stack already removed this page, so disconnect did not dispose its tracker.
+                DisposePage(page, calledFromDispose: true);
+                return;
+            }
+
             var animated = e.Animated;
 
             Task<bool> popTask;
             var navigationController = ActiveNavigationController();
-            if (_isInMoreTab && !VirtualView.IsVisibleSection)
+            if (_isInMoreTab && !section.IsVisibleSection)
             {
                 // The shared More controller can be showing another section.
                 var viewController = (page.Handler as IPlatformViewHandler)?.ViewController;
