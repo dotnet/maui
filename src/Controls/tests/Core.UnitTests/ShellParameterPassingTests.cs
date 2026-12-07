@@ -77,6 +77,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[InlineData(false)]
+		[InlineData(true)]
 		public async Task RetainedMoreTabQueryPreviewReconcilesMiddlePagesBeforeQuery(bool removeAnchor)
 		{
 			const string firstRoute = "query-preview-middle-first";
