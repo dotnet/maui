@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Platform
 
 			if (handler == null)
 			{
-				handler = context.Handlers.GetHandlerWithInjection(view.GetType(), context);
+				handler = context.Handlers.GetHandlerWithInjection(view.GetType(), context, required);
 			}
 
 			if (handler == null)

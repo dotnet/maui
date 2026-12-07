@@ -347,6 +347,56 @@ namespace Microsoft.Maui.UnitTests.Hosting
 		}
 
 		[Fact]
+		public void OptionalHandlerLookupReturnsNullForUnregisteredCoreMenuItem()
+		{
+			using var app = MauiApp.CreateBuilder().Build();
+			var context = new MauiContext(app.Services);
+			var view = new UnregisteredMenuItem();
+
+			Assert.Null(view.ToHandler(context, required: false));
+			Assert.Null(view.Handler);
+			Assert.Throws<HandlerNotFoundException>(() => view.ToHandler(context));
+		}
+
+		[Fact]
+		public void OptionalHandlerLookupDoesNotSuppressFactoryErrors()
+		{
+			var failure = new HandlerNotFoundException("Registration failed during activation.");
+			using var app = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<ViewStub>(_ => throw failure))
+				.Build();
+
+			Assert.Same(failure, Assert.Throws<HandlerNotFoundException>(() =>
+				new ViewStub().ToHandler(new MauiContext(app.Services), required: false)));
+		}
+
+		[Fact]
+		public void OptionalHandlerLookupDoesNotAcceptNullFromRegisteredFactory()
+		{
+			using var app = MauiApp.CreateBuilder()
+				.ConfigureMauiHandlers(handlers => handlers.AddHandler<ViewStub>(_ => null!))
+				.Build();
+
+			Assert.Throws<HandlerNotFoundException>(() =>
+				new ViewStub().ToHandler(new MauiContext(app.Services), required: false));
+		}
+
+		sealed class UnregisteredMenuItem : IMenuFlyoutItem
+		{
+			public IElementHandler Handler { get; set; }
+			public IElement Parent => null;
+			public string Text => "Open";
+			public Maui.Graphics.Color TextColor => null;
+			public Font Font => Font.Default;
+			public double CharacterSpacing => 0;
+			public bool IsEnabled => true;
+			public IImageSource Source => null;
+			public bool IsAnimationPlaying => false;
+			public void UpdateIsLoading(bool isLoading) { }
+			public void Clicked() { }
+		}
+
+		[Fact]
 		public void HostBuilderCannotResolveHandlerTypeForServiceRegisteredWithFactory()
 		{
 			var mauiApp = MauiApp.CreateBuilder()
