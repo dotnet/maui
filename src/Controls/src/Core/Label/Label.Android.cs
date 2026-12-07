@@ -99,6 +99,7 @@ namespace Microsoft.Maui.Controls
 				(label.HasAccessibleTapGesture() || label.HasAccessibleLongPressGesture()))
 			{
 				handler.PlatformView.Focusable = true;
+				ViewHandler.RememberFocusableForFocusTracking(handler);
 			}
 		}
 

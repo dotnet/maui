@@ -7,7 +7,7 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup
+	public class ItemContentView : ViewGroup, IVisualTreeElementProvidable
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;
@@ -22,6 +22,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected IPlatformViewHandler Content;
 		internal IView View => Content?.VirtualView;
+
+		IVisualTreeElement IVisualTreeElementProvidable.GetElement() => View as IVisualTreeElement;
 
 		public ItemContentView(Context context) : base(context)
 		{
