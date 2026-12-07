@@ -429,7 +429,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (_drawerToggle == null)
 			{
-				_drawerToggle = new ActionBarDrawerToggle(context.GetActivity(), drawerLayout, toolbar, Resource.String.nav_app_bar_open_drawer_description, AndroidResource.String.Ok)
+				_drawerToggle = new ActionBarDrawerToggle(context.GetActivity(), drawerLayout, toolbar, Resource.String.nav_app_bar_open_drawer_description, Resource.String.maui_flyout_close_drawer_description)
 				{
 					ToolbarNavigationClickListener = this,
 				};
