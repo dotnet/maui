@@ -501,6 +501,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.InputTransparent))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor))]
 		[InlineData(null, nameof(Element.AutomationId))]
+		[InlineData(null, nameof(VisualElement.HeightRequest))]
 		[InlineData(0, null)]
 		[InlineData(48, null)]
 		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding)
@@ -528,6 +529,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
 					else if (footerBinding == nameof(Element.AutomationId))
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(VisualElement.HeightRequest))
+						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
 					return footer;
 				}),
 				EmptyView = empty

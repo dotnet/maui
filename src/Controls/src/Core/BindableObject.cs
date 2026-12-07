@@ -517,11 +517,11 @@ namespace Microsoft.Maui.Controls
 			return bpcontext != null && bpcontext.Bindings.Count > 0;
 		}
 
-		internal bool HasBindingsOtherThan(Func<BindableProperty, bool> isIgnored = null)
+		internal bool HasBindingsOtherThan(Func<BindableProperty, BindingBase, bool> isIgnored = null)
 		{
 			foreach (var context in _properties.Values)
 			{
-				if (context.Bindings.Count > 0 && isIgnored?.Invoke(context.Property) != true)
+				if (context.Bindings.GetValue() is { } binding && isIgnored?.Invoke(context.Property, binding) != true)
 					return true;
 			}
 

@@ -575,10 +575,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// These appearance, input, and metadata bindings don't affect the measure of a plain, childless Grid.
 			bool hasBindings = element is Grid { Count: 0 } && element.GetType() == typeof(Grid)
-				? element.HasBindingsOtherThan(static property => property == VisualElement.OpacityProperty ||
+				? element.HasBindingsOtherThan(static (property, binding) => property == VisualElement.OpacityProperty ||
 					property == VisualElement.InputTransparentProperty ||
 					property == VisualElement.BackgroundColorProperty ||
-					property == Element.AutomationIdProperty)
+					property == Element.AutomationIdProperty ||
+					// A direct source supplies the height before the template gets its binding context.
+					(property == VisualElement.HeightRequestProperty && binding is
+						Binding { Source: not null and not RelativeBindingSource } or
+						TypedBindingBase { Source: not null and not RelativeBindingSource }))
 				: element.HasBindingsOtherThan();
 			if (hasBindings)
 				return true;
