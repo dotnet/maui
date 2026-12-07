@@ -22,8 +22,10 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
-		[Fact]
-		public async Task NativeFocusTracksCollectionViewItemRoots()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeFocusTracksCollectionViewItemRoots(bool nativeHost)
 		{
 			SetupBuilder();
 
@@ -38,16 +40,18 @@ namespace Microsoft.Maui.DeviceTests
 					return item;
 				})
 			};
-			var page = new ContentPage { Content = collectionView };
-
-			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			async Task VerifyFocus()
 			{
-				await AssertEventually(() => items.Count >= 2 && items[0].IsLoaded && items[1].IsLoaded);
+				await AssertEventually(() => items.Count >= 2 &&
+					items[0].Handler?.PlatformView is AView { IsAttachedToWindow: true } &&
+					items[1].Handler?.PlatformView is AView { IsAttachedToWindow: true });
 
 				var first = items[0];
 				var second = items[1];
 				var firstPlatformView = first.ToPlatform();
 				var secondPlatformView = second.ToPlatform();
+				Assert.False(PlatformFocusTracker.IsRemembered(firstPlatformView));
+				Assert.False(PlatformFocusTracker.IsRemembered(secondPlatformView));
 				firstPlatformView.Focusable = secondPlatformView.Focusable = true;
 				firstPlatformView.FocusableInTouchMode = secondPlatformView.FocusableInTouchMode = true;
 
@@ -59,7 +63,32 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(firstPlatformView.RequestFocus());
 				await AssertEventually(() => first.IsFocused && !second.IsFocused);
-			});
+			}
+
+			if (nativeHost)
+			{
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					var nativeCollection = collectionView.ToPlatform(MauiContext);
+					using var host = new LinearLayout(nativeCollection.Context);
+					var viewport = (int)nativeCollection.Context.ToPixels(200);
+					host.AddView(nativeCollection, viewport, viewport);
+					try
+					{
+						await host.AttachAndRun(VerifyFocus);
+					}
+					finally
+					{
+						host.RemoveAllViews();
+						collectionView.Handler?.DisconnectHandler();
+					}
+				});
+			}
+			else
+			{
+				var page = new ContentPage { Content = collectionView };
+				await CreateHandlerAndAddToWindow<IWindowHandler>(page, _ => VerifyFocus());
+			}
 		}
 
 		[Theory]

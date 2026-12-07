@@ -77,13 +77,12 @@ namespace Microsoft.Maui.Platform
 			if (s_remembered.TryGetValue(view, out var remembered) && IsHandlerOf(remembered, view))
 				return remembered;
 
-			if (view.GetVisualTreeElement(searchAncestors: false) is IElement { Handler: IViewHandler handler } &&
-				IsHandlerOf(handler, view))
-			{
-				return handler;
-			}
+			if (view is IVisualTreeElementProvidable provider &&
+				provider.GetElement() is IElement { Handler: IViewHandler ownHandler } && IsHandlerOf(ownHandler, view))
+				return ownHandler;
 
-			return null;
+			return view.GetVisualTreeElement(searchAncestors: false) is IElement { Handler: IViewHandler handler } &&
+				IsHandlerOf(handler, view) ? handler : null;
 		}
 
 		static bool IsHandlerOf(IViewHandler handler, AView view) =>
