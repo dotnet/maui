@@ -13,7 +13,7 @@ using UIKit;
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	[Obsolete("This type is obsolete on iOS and Mac Catalyst. Use Microsoft.Maui.Controls.Handlers.Items2.ItemsViewController2<TItemsView> instead.")]
-	public abstract class ItemsViewController<TItemsView> : UICollectionViewController
+	public abstract class ItemsViewController<TItemsView> : UICollectionViewController, IDeferredGroupSnapshotReconciler
 	where TItemsView : ItemsView
 	{
 		public const int EmptyTag = 333;
@@ -22,6 +22,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		public IItemsViewSource ItemsSource { get; protected set; }
 		public TItemsView ItemsView => _itemsView.GetTargetOrDefault();
+
+		void IDeferredGroupSnapshotReconciler.ReconcileDeferredGroups() =>
+			(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 
 		// ItemsViewLayout provides an accessor to the typed UICollectionViewLayout. It's also important to note that the
 		// initial UICollectionViewLayout which is passed in to the ItemsViewController (and accessed via the Layout property)

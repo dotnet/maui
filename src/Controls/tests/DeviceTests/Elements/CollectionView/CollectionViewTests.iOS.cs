@@ -1587,6 +1587,41 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task ChangingGridSpanRetiresReplacedDeferredGroupSnapshot()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<CollectionView, CollectionViewHandler>()));
+
+			var backing = new List<string> { "Original" };
+			var deferred = backing.Where(_ => true);
+			var groups = new List<IEnumerable<string>> { deferred };
+			var layout = new GridItemsLayout(1, ItemsLayoutOrientation.Vertical);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemsLayout = layout,
+				ItemTappedCommand = new Command(() => { })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var source = handler.Controller.ItemsSource;
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal("Original", source[index]);
+
+				groups[0] = new[] { "Replacement" };
+				layout.Span = 2;
+				Assert.Equal("Replacement", source[index]);
+
+				backing[0] = "Updated";
+				groups[0] = deferred;
+				Assert.Equal("Updated", source[index]);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

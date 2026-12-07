@@ -8,6 +8,11 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
+	internal interface IDeferredGroupSnapshotReconciler
+	{
+		void ReconcileDeferredGroups();
+	}
+
 	[Obsolete("This type is obsolete on iOS and Mac Catalyst. Use the Items2 handler implementation with UIKit.UICollectionViewLayout instead.")]
 	public class GridViewLayout : ItemsViewLayout
 	{
@@ -27,6 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ConstrainTo(CollectionView.Frame.Size);
 
 				// And force the UICollectionView to reload everything with the new span
+				(CollectionView.DataSource as IDeferredGroupSnapshotReconciler)?.ReconcileDeferredGroups();
 				CollectionView.ReloadData();
 			}
 
