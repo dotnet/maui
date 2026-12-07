@@ -997,7 +997,8 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					var menuItem = currentMenuItems[menuIndex];
 					menuItem.SetTitleOrContentDescription(toolbarItem);
-					if (toolbarItem.Order != ToolbarItemOrder.Secondary)
+					if (toolbarItem.Order != ToolbarItemOrder.Secondary &&
+						e.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty))
 						SetSemanticProperties(toolbarItem, toolbar.FindViewById(menuItem.ItemId));
 				}
 				return;

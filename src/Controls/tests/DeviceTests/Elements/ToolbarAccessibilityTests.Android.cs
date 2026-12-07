@@ -139,6 +139,16 @@ namespace Microsoft.Maui.DeviceTests
 				item.ClearValue(SemanticProperties.HintProperty);
 				Assert.Same(appDelegate, ViewCompat.GetAccessibilityDelegate(button));
 				Assert.True(button.PerformAccessibilityAction(AppAccessibilityDelegate.Action, null));
+
+				SemanticProperties.SetDescription(item, "Open settings");
+				SemanticProperties.SetHint(item, "Shows settings");
+				ViewCompat.SetAccessibilityDelegate(button, appDelegate);
+				item.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy help text");
+				using (var node = AccessibilityNodeInfoCompat.Wrap(button.CreateAccessibilityNodeInfo()))
+				{
+					Assert.Equal("App description", node.ContentDescription);
+					Assert.Equal("App hint", node.HintText);
+				}
 			}
 			finally
 			{
@@ -149,6 +159,16 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class AppAccessibilityDelegate : AccessibilityDelegateCompat
 		{
 			public const global::Android.Views.Accessibility.Action Action = (global::Android.Views.Accessibility.Action)0x10000000;
+
+			public override void OnInitializeAccessibilityNodeInfo(AView host, AccessibilityNodeInfoCompat info)
+			{
+				base.OnInitializeAccessibilityNodeInfo(host, info);
+				if (info is not null)
+				{
+					info.ContentDescription = "App description";
+					info.HintText = "App hint";
+				}
+			}
 
 			public override bool PerformAccessibilityAction(AView host, int action, Bundle args) =>
 				action == (int)Action || base.PerformAccessibilityAction(host, action, args);
