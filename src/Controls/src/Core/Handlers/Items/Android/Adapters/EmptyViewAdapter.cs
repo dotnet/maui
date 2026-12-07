@@ -583,6 +583,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					property == VisualElement.InputTransparentProperty ||
 					property == VisualElement.IsEnabledProperty ||
 					property == VisualElement.BackgroundColorProperty ||
+					property == VisualElement.ZIndexProperty ||
 					property == Element.AutomationIdProperty ||
 					// A direct source supplies the height before the template gets its binding context.
 					(property == VisualElement.HeightRequestProperty && binding is

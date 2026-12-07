@@ -501,6 +501,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false)]
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
 		[InlineData(0, null, false)]
@@ -538,6 +539,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
+					else if (footerBinding == nameof(VisualElement.ZIndex))
+						footer.SetBinding(VisualElement.ZIndexProperty, new Binding(".", source: 0));
 					else if (footerBinding == nameof(Element.AutomationId))
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(VisualElement.HeightRequest))
