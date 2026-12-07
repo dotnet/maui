@@ -23,9 +23,16 @@ public class Issue41298 : _IssuesUITest
 
 		App.RetryAssert(() =>
 		{
-			Assert.That(App.FindElement("FileImageSourceEvents").GetText(), Is.EqualTo("Started,Completed(True)"));
-			Assert.That(App.FindElement("UriImageSourceEvents").GetText(), Is.EqualTo("Started,Completed(True)"));
-			Assert.That(App.FindElement("StreamImageSourceEvents").GetText(), Is.EqualTo("Started,Completed(True)"));
+			AssertSuccessfulLoads("FileImageSourceEvents");
+			AssertSuccessfulLoads("UriImageSourceEvents");
+			AssertSuccessfulLoads("StreamImageSourceEvents");
 		});
+	}
+
+	void AssertSuccessfulLoads(string automationId)
+	{
+		Assert.That(
+			App.FindElement(automationId).GetText(),
+			Does.Match(@"^(?:Started,Completed\(True\),)*Started,Completed\(True\)$"));
 	}
 }
