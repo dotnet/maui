@@ -1475,7 +1475,7 @@ namespace Microsoft.Maui.Controls
 			_navigationManager.Navigated += (_, args) => SendNavigated(args);
 			_navigationManager.Navigating += (_, args) => SendNavigating(args);
 
-			_flyoutManager = new ShellFlyoutItemsManager(this);
+			_flyoutManager = new ShellFlyoutItemsManager(this, () => Handler?.UpdateValue(nameof(FlyoutItems)));
 			Navigation = new NavigationImpl(this);
 			Route = Routing.GenerateImplicitRoute("shell");
 			Initialize();
@@ -1494,7 +1494,6 @@ namespace Microsoft.Maui.Controls
 					new SetterSpecificity());
 			}
 
-			ShellController.FlyoutItemsChanged += (_, __) => Handler?.UpdateValue(nameof(FlyoutItems));
 			ShellController.ItemsCollectionChanged += (_, __) => Handler?.UpdateValue(nameof(Items));
 		}
 
