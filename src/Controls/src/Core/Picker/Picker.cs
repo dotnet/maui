@@ -627,6 +627,10 @@ namespace Microsoft.Maui.Controls
 
 		bool CanReconcileInlineCollectionInOrder()
 		{
+			if (!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false } &&
+				CanApplyInputOnlySelectionInOrder)
+				return true;
+
 			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 			return indexBinding is null
 				? IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem

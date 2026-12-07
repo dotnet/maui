@@ -3446,6 +3446,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RemovingInlineItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.BindingContext = new { Index = 1, Choice = "B", Caption = "First" };
+
+			var observed = new List<(string Notification, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			((INotifyCollectionChanged)picker.Items).CollectionChanged += (_, _) =>
+				observed.Add(("Items", picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new { Index = 1, Choice = "B", Caption = "Second" };
+
+			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+		}
+
+		[Fact]
 		public void TypedAncestorItemsSourceRefreshesBeforeImplicitTwoWaySelection()
 		{
 			var picker = new Picker();
