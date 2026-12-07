@@ -118,8 +118,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return index >= newStart ? index + newCount : index;
 				case NotifyCollectionChangedAction.Reset when
 					change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: { } original } reset:
-					// An indexless change can still locate an unaffected, unique occurrence in its event-time snapshot.
-					return HasSnapshotItem(original.OldItems, item) ? -1 : FindUniqueIndex(reset.Items, item);
+					// An indexless replacement can retain a unique occurrence within its payload.
+					if (HasSnapshotItem(original.OldItems, item) &&
+						(original.Action != NotifyCollectionChangedAction.Replace ||
+						 FindUniqueIndex(original.OldItems!, item) < 0 ||
+						 original.NewItems is not { } replacementItems || FindUniqueIndex(replacementItems, item) < 0))
+						return -1;
+					return FindUniqueIndex(reset.Items, item);
 				default:
 					return -1;
 			}

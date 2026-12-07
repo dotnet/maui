@@ -748,6 +748,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("IntroduceEarlierDuplicate", 3, "D")]
 		[InlineData("PrependAfterIndexedScroll", 4, "D")]
 		[InlineData("PrependWithoutIndex", 4, "D")]
+		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
 		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
@@ -759,7 +760,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = true,
-				ItemsUpdatingScrollMode = removeTarget ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = removeTarget || mutation == "ReplaceWithoutIndexKeepingTarget"
+					? ItemsUpdatingScrollMode.KeepItemsInView
+					: ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() =>
 				{
@@ -790,6 +793,8 @@ namespace Microsoft.Maui.DeviceTests
 						items.RemoveAt(3);
 					else if (mutation == "PrependWithoutIndex")
 						items.PrependWithoutIndex("X");
+					else if (mutation == "ReplaceWithoutIndexKeepingTarget")
+						items.ReplaceFirstOfPairWithoutIndex(2, "X");
 					else if (mutation == "ReorderWithinReplacement")
 						items.SwapAdjacentWithReplace(2);
 					else
@@ -824,6 +829,14 @@ namespace Microsoft.Maui.DeviceTests
 				Items[index] = newItems[0];
 				Items[index + 1] = newItems[1];
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newItems, oldItems, index));
+			}
+
+			public void ReplaceFirstOfPairWithoutIndex(int index, string item)
+			{
+				var oldItems = new[] { Items[index], Items[index + 1] };
+				var newItems = new[] { item, oldItems[1] };
+				Items[index] = item;
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newItems, oldItems));
 			}
 		}
 
