@@ -485,11 +485,8 @@ static class CSharpExpressionHelpers
 
 		void CollectAliases(string keyword, string op)
 		{
-			ReplaceWordOperator(result, " " + keyword + " ", "", position =>
-			{
-				aliases.Add(position + 1, (keyword, op));
-				return false;
-			});
+			ReplaceWordOperator(result, " " + keyword + " ", null,
+				position => aliases.Add(position + 1, (keyword, op)));
 		}
 	}
 
@@ -1344,7 +1341,7 @@ static class CSharpExpressionHelpers
 	/// <summary>
 	/// Replaces a word operator case-insensitively, but only outside of string literals.
 	/// </summary>
-	static string ReplaceWordOperator(string code, string word, string replacement, Func<int, bool>? shouldReplace = null)
+	static string ReplaceWordOperator(string code, string word, string? replacement, Action<int>? onMatch = null)
 	{
 		var result = new StringBuilder();
 		int i = 0;
@@ -1383,9 +1380,10 @@ static class CSharpExpressionHelpers
 			if (i + word.Length <= code.Length)
 			{
 				var segment = code.Substring(i, word.Length);
-				if (segment.Equals(word, StringComparison.OrdinalIgnoreCase) && (shouldReplace is null || shouldReplace(i)))
+				if (segment.Equals(word, StringComparison.OrdinalIgnoreCase))
 				{
-					result.Append(replacement);
+					onMatch?.Invoke(i);
+					result.Append(replacement ?? segment);
 					i += word.Length;
 					continue;
 				}
