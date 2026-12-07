@@ -202,8 +202,6 @@ namespace Microsoft.Maui.Controls
 				// tabs after a pop, so re-sync to this page's children first. Without
 				// this the selection restore below would run against stale items.
 				UpdateMappedItemsSource(navigationView);
-				if (TabBarDisplayMode != TabBarDisplayMode.Default)
-					UpdateMappedTabAppearance();
 				Handler?.UpdateValue(nameof(TabBarDisplayMode));
 
 				// Restore the correct selection when this TabbedPage re-appears (e.g. after
@@ -326,10 +324,7 @@ namespace Microsoft.Maui.Controls
 				UpdateMappedTabColors();
 			}
 			else
-			{
 				UpdateMappedItemsSource(navigationView);
-				UpdateMappedTabAppearance();
-			}
 			if (GetActiveTabNavigationView() is not null)
 				Handler?.UpdateValue(nameof(TabBarDisplayMode));
 
@@ -450,7 +445,8 @@ namespace Microsoft.Maui.Controls
 			if (view.GetActiveTabNavigationView() is { } navigationView)
 			{
 				view.ApplyTabBarDisplayMode(navigationView);
-				view.UpdateSidebarAppearance();
+				if (view.TabBarDisplayMode != TabBarDisplayMode.Default)
+					view.UpdateMappedTabAppearance();
 			}
 		}
 
@@ -485,14 +481,6 @@ namespace Microsoft.Maui.Controls
 
 		MauiNavigationView? GetActiveTabNavigationView() =>
 			!_hasDisappeared && _navigationView is { } navigationView && OwnsNavigationView(navigationView) ? navigationView : null;
-
-		void UpdateSidebarAppearance()
-		{
-			if (TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() is { } navigationView)
-				navigationView.UpdateTabSidebarAppearance(BarBackground ?? BarBackgroundColor?.AsPaint(),
-					(BarTextColor ?? SelectedTabColor)?.AsPaint(), (BarTextColor ?? UnselectedTabColor)?.AsPaint(),
-					SelectedTabColor?.AsPaint());
-		}
 
 		internal static void MapBarBackgroundColor(ITabbedViewHandler handler, TabbedPage view)
 		{

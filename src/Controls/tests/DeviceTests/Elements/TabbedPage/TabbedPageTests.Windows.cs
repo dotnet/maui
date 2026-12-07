@@ -115,7 +115,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task ReturningToSidebarTabbedPageRestoresAppearance()
+		public async Task ReturningToSidebarTabbedPagePreservesAppearanceMappings()
 		{
 			int displayModeUpdates = 0;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -124,20 +124,27 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
 					mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (_, _) => displayModeUpdates++);
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackground), (handler, _) =>
+					{
+						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
+							nav.UpdatePaneBackground(new SolidPaint(Colors.Purple));
+					});
 					return new TabbedViewHandler(mapper);
 				});
 			}));
 			var tabs = CreateBasicTabbedPage();
 			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
-			tabs.BarBackgroundColor = Colors.Purple;
+			tabs.BarBackgroundColor = Colors.Blue;
 			tabs.SelectedTabColor = Colors.Orange;
 			var navigation = new NavigationPage(tabs);
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
-				await AssertEventually(() => nav.PaneContentGrid?.Background is WSolidColorBrush brush &&
-					brush.Color == Colors.Purple.ToWindowsColor());
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				tabs.Handler.UpdateValue(nameof(TabbedPage.BarBackground));
+				Assert.Equal(Colors.Purple.ToWindowsColor(),
+					Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Background).Color);
 
 				await navigation.PushAsync(new ContentPage(), false);
 				int updatesBeforePop = displayModeUpdates;
