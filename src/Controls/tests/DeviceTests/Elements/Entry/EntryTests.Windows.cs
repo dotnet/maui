@@ -103,6 +103,34 @@ namespace Microsoft.Maui.DeviceTests
 			GetPlatformControl(entryHandler).SelectionLength;
 
 		[Fact]
+		public Task PendingEntrySelectionLengthDoesNotReachDisconnectedTextBox() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+				mapper.AppendToMapping(nameof(Entry.CursorPosition), static (handler, view) =>
+				{
+					if (view.CursorPosition == 2)
+						handler.DisconnectHandler();
+				});
+				var entry = new BatchingEntry { Text = "abcdef" };
+				var handler = new EntryHandler(mapper);
+				InitializeViewHandler(entry, handler);
+				var nativeEntry = GetPlatformControl(handler);
+				nativeEntry.Select(6, 0);
+				Assert.Equal(6, entry.CursorPosition);
+
+				entry.BatchBegin();
+				entry.CursorPosition = 2;
+				entry.SelectionLength = 2;
+				entry.CursorPosition = 2;
+				entry.BatchCommit();
+
+				Assert.Null(entry.Handler);
+				Assert.Equal(2, nativeEntry.SelectionStart);
+				Assert.Equal(0, nativeEntry.SelectionLength);
+			});
+
+		[Fact]
 		public Task RepeatedCursorPositionMapsBeforePendingEntrySelectionLength() =>
 			InvokeOnMainThreadAsync(() =>
 			{
