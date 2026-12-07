@@ -99,7 +99,21 @@ public sealed class AsyncBindingContext
 	public T ListenRequired<T>(T source, string propertyName) =>
 		source is null ? throw new MissingReceiverException() : Listen(source, propertyName);
 
+	/// <summary>Reads an indexed path in a generated binding, treating an absent index or key as a missing path.</summary>
+	public TResult ReadIndex<TReceiver, TIndex, TResult>(TReceiver receiver, TIndex index, Func<TReceiver, TIndex, TResult> read)
+	{
+		try
+		{
+			return read(receiver, index);
+		}
+		catch (Exception ex) when (ex is KeyNotFoundException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+		{
+			throw new MissingIndexException(ex);
+		}
+	}
+
 	internal sealed class MissingReceiverException : NullReferenceException;
+	internal sealed class MissingIndexException(Exception inner) : Exception(null, inner);
 
 	internal Exception? Stop()
 	{

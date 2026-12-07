@@ -42,6 +42,18 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				Child = faulted ? new User { NameTask = Task.FromException<string>(new NullReferenceException("producer fault")) } : new User();
 				PropertyChanged?.Invoke(this, new(nameof(Child)));
 			}
+			public Task<string>[] IndexedValues { get; private set; } = [];
+			public void RestoreIndex(bool faulted)
+			{
+				IndexedValues = [faulted ? Task.FromException<string>(new IndexOutOfRangeException("producer fault")) : Task.FromResult("restored")];
+				PropertyChanged?.Invoke(this, new(nameof(IndexedValues)));
+			}
+			public System.Collections.Generic.Dictionary<int, User> IndexedUsers { get; } = new();
+			public void RestoreIndexedUser(bool faulted)
+			{
+				IndexedUsers[0] = faulted ? new User { NameTask = Task.FromException<string>(new System.Collections.Generic.KeyNotFoundException("producer fault")) } : new User();
+				PropertyChanged?.Invoke(this, new(nameof(IndexedUsers)));
+			}
 			public User User { get; } = new();
 			public string Name => User.Name;
 			public bool Active => true;
@@ -614,9 +626,14 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
-	[InlineData("{Binding Path=await Child.NameTask, FallbackValue=pending}", "pending")]
-	[InlineData("{= await Child.NameTask}", null)]
-	public void GeneratedMissingReceiverKeepsFallbackWithoutMaskingProducerFault(string expression, string? fallback)
+	[InlineData("{Binding Path=await Child.NameTask, FallbackValue=pending}", "pending", "RestoreChild")]
+	[InlineData("{= await Child.NameTask}", null, "RestoreChild")]
+	[InlineData("{Binding Path=await IndexedValues[0], FallbackValue=pending}", "pending", "RestoreIndex")]
+	[InlineData("{= await IndexedValues[0]}", null, "RestoreIndex")]
+	[InlineData("{= await IndexedValues?[0]}", null, "RestoreIndex")]
+	[InlineData("{Binding Path=await IndexedUsers[0].NameTask, FallbackValue=pending}", "pending", "RestoreIndexedUser")]
+	[InlineData("{= await IndexedUsers[0].NameTask}", null, "RestoreIndexedUser")]
+	public void GeneratedMissingPathKeepsFallbackWithoutMaskingProducerFault(string expression, string? fallback, string restoreMethod)
 	{
 		var failures = new System.Collections.Generic.List<string>();
 		void OnFailure(object? _, Microsoft.Maui.Controls.Xaml.Diagnostics.BindingBaseErrorEventArgs args)
@@ -633,7 +650,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			var (page, _, model) = Compile(expression);
 			Assert.Equal(fallback, Assert.IsType<Entry>(page.Content).Text);
 			Assert.Empty(failures);
-			var restore = model.GetType().GetMethod("RestoreChild")!;
+			var restore = model.GetType().GetMethod(restoreMethod)!;
 			restore.Invoke(model, [true]);
 			Assert.Equal(fallback, Assert.IsType<Entry>(page.Content).Text);
 			Assert.Contains("producer fault", Assert.Single(failures), StringComparison.Ordinal);
@@ -654,6 +671,25 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	{
 		var (result, _) = RunGenerator(PageXaml(expression), ModelCode);
 		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+	}
+
+	[MetadataUpdateTheory]
+	[InlineData("{Binding Path=await IndexedValues[0], FallbackValue=pending}", "pending")]
+	[InlineData("{= await IndexedValues[0]}", null)]
+	public void HotReloadRecoversMissingAsyncIndex(string expression, string? fallback)
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadRecoversMissingAsyncIndex), "Test.TestPage", ModelCode);
+		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var model = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!)!;
+			page.BindingContext = model;
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Equal(fallback, Assert.IsType<Entry>(page.Content).Text);
+			model.GetType().GetMethod("RestoreIndex")!.Invoke(model, [false]);
+			Assert.Equal("restored", Assert.IsType<Entry>(page.Content).Text);
+		});
 	}
 
 	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher

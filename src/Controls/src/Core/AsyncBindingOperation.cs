@@ -65,7 +65,8 @@ internal sealed class AsyncBindingOperation<T>
 			ObserveDiscardedFault(task);
 			return;
 		}
-		catch (AsyncBindingContext.MissingReceiverException) when (Context is not null)
+		catch (Exception ex) when (Context is not null
+			&& ex is AsyncBindingContext.MissingReceiverException or AsyncBindingContext.MissingIndexException)
 		{
 			Complete();
 			return;

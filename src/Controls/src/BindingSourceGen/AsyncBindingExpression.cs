@@ -16,6 +16,8 @@ public static class AsyncBindingExpression
 	sealed class DependencyRewriter(SemanticModel model, string contextName) : CSharpSyntaxRewriter
 	{
 		readonly Stack<string?> _conditionalReceivers = new();
+		readonly bool _canReadIndex = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
+			?.GetMembers("ReadIndex").Length > 0;
 		bool _trackDependencies = true;
 
 		public override SyntaxNode? VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
@@ -103,10 +105,17 @@ public static class AsyncBindingExpression
 				: base.VisitMemberBindingExpression(node);
 
 		public override SyntaxNode? VisitElementBindingExpression(ElementBindingExpressionSyntax node)
-			=> _conditionalReceivers.Peek() is { } receiver
-				? SyntaxFactory.ElementAccessExpression(Track(SyntaxFactory.IdentifierName(receiver), GetIndexerDependency(node, node.ArgumentList)),
-					(BracketedArgumentListSyntax)Visit(node.ArgumentList)!)
-				: base.VisitElementBindingExpression(node);
+		{
+			if (_conditionalReceivers.Peek() is not { } receiver)
+				return base.VisitElementBindingExpression(node);
+
+			var access = SyntaxFactory.ElementAccessExpression(
+				Track(SyntaxFactory.IdentifierName(receiver), GetIndexerDependency(node, node.ArgumentList)),
+				(BracketedArgumentListSyntax)Visit(node.ArgumentList)!);
+			return node.Parent is ConditionalAccessExpressionSyntax conditional
+				? RewriteIndexAccess(node, node.ArgumentList, access, model.GetTypeInfo(conditional.Expression).Type)
+				: access;
+		}
 
 		public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
 		{
@@ -191,10 +200,57 @@ public static class AsyncBindingExpression
 		public override SyntaxNode? VisitElementAccessExpression(ElementAccessExpressionSyntax node)
 		{
 			var rewritten = (ElementAccessExpressionSyntax)base.VisitElementAccessExpression(node)!;
-			return model.GetTypeInfo(node.Expression).Type is { IsValueType: true } || UsesPreservedConditionalReceiver(node.Expression)
-				? rewritten
-				: rewritten.WithExpression(Track(rewritten.Expression, GetIndexerDependency(node, node.ArgumentList),
-					required: model.GetTypeInfo(node.Expression).Type is { IsReferenceType: true }));
+			var receiverType = model.GetTypeInfo(node.Expression).Type;
+			if (receiverType is { IsValueType: true } || UsesPreservedConditionalReceiver(node.Expression))
+				return rewritten;
+
+			rewritten = rewritten.WithExpression(Track(rewritten.Expression, GetIndexerDependency(node, node.ArgumentList),
+				required: receiverType is { IsReferenceType: true }));
+			return RewriteIndexAccess(node, node.ArgumentList, rewritten, receiverType);
+		}
+
+		ExpressionSyntax RewriteIndexAccess(ExpressionSyntax node, BracketedArgumentListSyntax arguments,
+			ElementAccessExpressionSyntax rewritten, ITypeSymbol? receiverType)
+		{
+			if (!_canReadIndex || !_trackDependencies || receiverType is not { IsReferenceType: true }
+				|| arguments.Arguments.Count != 1 || arguments.Arguments[0].NameColon is not null)
+				return rewritten;
+
+			var resultType = model.GetTypeInfo(node).Type;
+			if (resultType is null or { IsRefLikeType: true } or IPointerTypeSymbol or IFunctionPointerTypeSymbol
+				|| !IsAwaitedRead(node, resultType.IsReferenceType))
+				return rewritten;
+
+			var keyType = model.GetSymbolInfo(node).Symbol switch
+			{
+				IPropertySymbol { ReturnsByRef: false, ReturnsByRefReadonly: false } indexer when indexer.Parameters.Length == 1
+					&& indexer.Parameters[0] is { RefKind: RefKind.None, IsParams: false } parameter => parameter.Type,
+				null when receiverType is IArrayTypeSymbol { Rank: 1, IsSZArray: true }
+					&& model.GetTypeInfo(arguments.Arguments[0].Expression).ConvertedType is { SpecialType: SpecialType.System_Int32 } indexType => indexType,
+				_ => null,
+			};
+			if (keyType is null or { IsRefLikeType: true } or IPointerTypeSymbol or IFunctionPointerTypeSymbol)
+				return rewritten;
+
+			// Evaluate the receiver and key outside the helper so only the access itself can signal a missing path.
+			var format = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+			var receiverName = $"{contextName}IndexReceiver{node.SpanStart}";
+			var keyName = $"{contextName}IndexKey{node.SpanStart}";
+			var receiverTypeName = receiverType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(format);
+			return SyntaxFactory.ParseExpression($"""
+				{contextName}.ReadIndex<{receiverTypeName}, {keyType.ToDisplayString(format)}, {resultType.ToDisplayString(format)}>(
+					{rewritten.Expression}!, {rewritten.ArgumentList.Arguments[0].Expression}, static ({receiverName}, {keyName}) => {receiverName}[{keyName}])
+				""").WithTriviaFrom(node);
+		}
+
+		static bool IsAwaitedRead(ExpressionSyntax expression, bool canFollowMemberAccess)
+		{
+			while (expression.Parent is ParenthesizedExpressionSyntax
+				or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression }
+				|| canFollowMemberAccess && expression.Parent is MemberAccessExpressionSyntax member && member.Expression == expression
+				|| expression.Parent is ConditionalAccessExpressionSyntax)
+				expression = (ExpressionSyntax)expression.Parent;
+			return expression.Parent is AwaitExpressionSyntax;
 		}
 
 		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)

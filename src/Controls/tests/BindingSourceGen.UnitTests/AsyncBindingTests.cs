@@ -261,6 +261,76 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("Task<string>[]", "[]", "[value]", "IndexOutOfRangeException", true)]
+	[InlineData("Task<string>[]", "[]", "[value]", "IndexOutOfRangeException", false)]
+	[InlineData("Dictionary<int, Task<string>>", "new()", "new() { [0] = value }", "KeyNotFoundException", true)]
+	[InlineData("Dictionary<int, Task<string>>", "new()", "new() { [0] = value }", "KeyNotFoundException", false)]
+	public void ExplicitAsyncGetterDistinguishesMissingIndexFromFaults(string collection, string empty, string restored, string exception, bool create)
+	{
+		const string getter = "static async (VM vm) => await vm.Values[await vm.GetKey()]";
+		var bind = create
+			? $"entry.SetBinding(Entry.TextProperty, Binding.Create({getter}, fallbackValue: \"pending\"));"
+			: $"entry.SetBinding(Entry.TextProperty, {getter}, fallbackValue: \"pending\");";
+		var source = $$"""
+			using System;
+			using System.Collections.Generic;
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM : INotifyPropertyChanged
+			{
+				public {{collection}} Values { get; private set; } = {{empty}};
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public bool FailKey { get; set; }
+				public Task<int> GetKey() => FailKey ? Task.FromException<int>(new {{exception}}("key fault")) : Task.FromResult(0);
+				public void SetValue(Task<string> value)
+				{
+					Values = {{restored}};
+					PropertyChanged?.Invoke(this, new(nameof(Values)));
+				}
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var entry = new Entry { BindingContext = vm };
+					{{bind}}
+					var pending = entry.Text;
+					vm.SetValue(Task.FromResult("restored"));
+					var ready = entry.Text;
+					vm.SetValue(Task.FromException<string>(new {{exception}}("producer fault")));
+					vm.FailKey = true;
+					vm.SetValue(Task.FromResult("unused"));
+					return (pending, ready);
+				}
+			}
+			""";
+		var failures = new List<string>();
+		void OnFailure(object? _, Microsoft.Maui.Controls.Xaml.Diagnostics.BindingBaseErrorEventArgs args)
+		{
+			if (args.Binding.GetType().GenericTypeArguments.FirstOrDefault()?.FullName == "VM")
+				failures.Add(args.Message);
+		}
+		const string key = "Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics";
+		AppContext.TryGetSwitch(key, out var previous);
+		AppContext.SetSwitch(key, true);
+		Microsoft.Maui.Controls.Xaml.Diagnostics.BindingDiagnostics.BindingFailed += OnFailure;
+		try
+		{
+			Assert.Equal(("pending", "restored"), Assert.IsType<(string, string)>(RunScenario(source)));
+			Assert.Collection(failures,
+				message => Assert.Contains("producer fault", message, StringComparison.Ordinal),
+				message => Assert.Contains("key fault", message, StringComparison.Ordinal));
+		}
+		finally
+		{
+			Microsoft.Maui.Controls.Xaml.Diagnostics.BindingDiagnostics.BindingFailed -= OnFailure;
+			AppContext.SetSwitch(key, previous);
+		}
+	}
+
+	[Theory]
 	[InlineData("vm.Values[0]", "Values[0]")]
 	[InlineData("vm.Values?[0]", "Values[]")]
 	public void ExplicitAsyncGetterObservesNamedIndexer(string access, string notification)
