@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Android.Views;
 using AView = Android.Views.View;
@@ -26,6 +27,22 @@ namespace Microsoft.Maui.Platform
 		// Focusable views and views focused programmatically that can't be found through a MAUI layout
 		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
+
+		[ThreadStatic]
+		static List<IViewHandler>? s_connecting;
+
+		internal readonly ref struct ConnectingHandlerScope
+		{
+			readonly List<IViewHandler> _connecting;
+
+			internal ConnectingHandlerScope(IViewHandler handler)
+			{
+				_connecting = s_connecting ??= new();
+				_connecting.Add(handler);
+			}
+
+			public void Dispose() => _connecting.RemoveAt(_connecting.Count - 1);
+		}
 
 		/// <summary>
 		/// Remembers a platform view's handler when it may not be found through the MAUI visual tree.
@@ -72,6 +89,16 @@ namespace Microsoft.Maui.Platform
 		{
 			if (view is null)
 				return null;
+
+			// A custom ConnectHandler can attach and focus its view before connection completes.
+			if (s_connecting is { } connecting)
+			{
+				for (var i = connecting.Count - 1; i >= 0; i--)
+				{
+					if (IsHandlerOf(connecting[i], view))
+						return connecting[i];
+				}
+			}
 
 			// A compatibility renderer can report its child's native view as its own platform view.
 			if (s_remembered.TryGetValue(view, out var remembered) && IsHandlerOf(remembered, view))

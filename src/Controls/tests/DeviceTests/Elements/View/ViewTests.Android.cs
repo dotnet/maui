@@ -223,9 +223,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task NativeFocusTracksLabelAttachedBeforeInitialMapping(bool attachDuringConnect)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task NativeFocusTracksLabelAttachedBeforeInitialMapping(bool attachDuringConnect, bool focusDuringConnect)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, EntryHandler>()));
 
@@ -248,16 +249,19 @@ namespace Microsoft.Maui.DeviceTests
 				var unfocusedCount = 0;
 				label.Focused += (_, _) => focusedCount++;
 				label.Unfocused += (_, _) => unfocusedCount++;
-				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
-				mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) =>
+				void RequestNativeFocus(AppCompatTextView view)
 				{
-					Assert.True(handler.PlatformView.IsAttachedToWindow);
-					handler.PlatformView.Focusable = true;
-					handler.PlatformView.FocusableInTouchMode = true;
-					Assert.True(handler.PlatformView.RequestFocus());
+					Assert.True(view.IsAttachedToWindow);
+					view.Focusable = true;
+					view.FocusableInTouchMode = true;
+					Assert.True(view.RequestFocus());
 					Assert.True(label.IsFocused);
 					Assert.Equal(1, focusedCount);
-				});
+				}
+
+				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+				if (!focusDuringConnect)
+					mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) => RequestNativeFocus(handler.PlatformView));
 
 				try
 				{
@@ -269,7 +273,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(entry.Focus());
 						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused);
 
-						var handler = new NativeHostedLabelHandler(nativeLabel, mapper, attachDuringConnect ? host : null);
+						var handler = new NativeHostedLabelHandler(nativeLabel, mapper,
+							attachDuringConnect ? host : null, focusDuringConnect ? RequestNativeFocus : null);
 						handler.SetMauiContext(MauiContext);
 						handler.SetVirtualView(label);
 						Assert.True(nativeLabel.IsFocused);
@@ -290,7 +295,9 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class NativeHostedLabelHandler(AppCompatTextView platformView, IPropertyMapper mapper, LinearLayout? host) : LabelHandler(mapper)
+		sealed class NativeHostedLabelHandler(
+			AppCompatTextView platformView, IPropertyMapper mapper, LinearLayout? host, Action<AppCompatTextView>? onConnect)
+			: LabelHandler(mapper)
 		{
 			protected override AppCompatTextView CreatePlatformView() => platformView;
 
@@ -298,6 +305,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				base.ConnectHandler(view);
 				host?.AddView(view);
+				onConnect?.Invoke(view);
 			}
 		}
 

@@ -403,7 +403,14 @@ namespace Microsoft.Maui.Handlers
 		private protected sealed override void OnConnectHandler(object platformView)
 		{
 			ConnectingHandler((PlatformView)platformView);
+#if ANDROID
+			using (new PlatformFocusTracker.ConnectingHandlerScope(this))
+			{
+				OnConnectHandler((PlatformView)platformView);
+			}
+#else
 			OnConnectHandler((PlatformView)platformView);
+#endif
 			ConnectedHandler((PlatformView)platformView);
 		}
 
