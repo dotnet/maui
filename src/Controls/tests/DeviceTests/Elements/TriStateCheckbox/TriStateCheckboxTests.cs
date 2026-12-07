@@ -1,17 +1,22 @@
 #if ANDROID || WINDOWS
+using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Xunit;
 #if ANDROID
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Microsoft.Maui.Platform;
 using NativeCheckBox = Google.Android.Material.CheckBox.MaterialCheckBox;
+using NativeImage = Android.Graphics.Drawables.Drawable;
 #elif WINDOWS
 using NativeBinding = Microsoft.UI.Xaml.Data.Binding;
 using NativeCheckBox = Microsoft.UI.Xaml.Controls.CheckBox;
+using NativeImage = Microsoft.UI.Xaml.Media.ImageSource;
 using NativeSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 #endif
 
@@ -23,6 +28,46 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.CheckBox)]
 	public class TriStateCheckboxTests : ControlsHandlerTestBase
 	{
+		interface IDelayedBackgroundSource : IImageSource
+		{
+		}
+
+		sealed class DelayedBackgroundSource : ImageSource, IDelayedBackgroundSource
+		{
+			readonly TaskCompletionSource<IImageSourceServiceResult<NativeImage>> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			public CancellationToken? LoadToken { get; private set; }
+
+			public Task<IImageSourceServiceResult<NativeImage>> Load(CancellationToken token)
+			{
+				LoadToken = token;
+				return _result.Task;
+			}
+
+			public Task CompleteAndWaitForDisposalAsync(NativeImage image)
+			{
+				Assert.NotNull(LoadToken);
+				var disposed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				_result.SetResult(new ImageSourceServiceResult(image, () => disposed.TrySetResult(true)));
+				return disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+		}
+
+		sealed class DelayedBackgroundService : ImageSourceService, IImageSourceService<IDelayedBackgroundSource>
+		{
+#if ANDROID
+			public override Task<IImageSourceServiceResult<NativeImage>> GetDrawableAsync(IImageSource source,
+				global::Android.Content.Context context, CancellationToken cancellationToken = default) =>
+#else
+			public override Task<IImageSourceServiceResult<NativeImage>> GetImageSourceAsync(IImageSource source,
+				float scale = 1, CancellationToken cancellationToken = default) =>
+#endif
+				Assert.IsType<DelayedBackgroundSource>(source).Load(cancellationToken);
+		}
+
+		void RegisterDelayedBackgroundService() =>
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IDelayedBackgroundSource>(_ => new DelayedBackgroundService())));
+
 		class StateHolder
 		{
 			public bool? State { get; set; }
@@ -266,6 +311,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID
+		[Theory]
+		[InlineData("clear")]
+		[InlineData("replace")]
+		[InlineData("disconnect")]
+		public Task CancelledBackgroundImageCannotReplaceCurrentDrawable(string reset)
+		{
+			RegisterDelayedBackgroundService();
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				using var native = new CustomAndroidCheckBox(MauiMaterialContextThemeWrapper.Create(MauiContext.Context!, false));
+				using var original = new ColorDrawable(Color.Red);
+				using var obsolete = new ColorDrawable(Color.Green);
+				native.Background = original;
+				var checkbox = new TriStateCheckbox { Background = new SolidColorBrush(Graphics.Colors.Blue) };
+				var factory = TriStateCheckboxHandler.PlatformViewFactory;
+				TriStateCheckboxHandler.PlatformViewFactory = _ => native;
+				IElementHandler handler;
+				try
+				{
+					handler = CreateHandler<TriStateCheckboxHandler>(checkbox);
+				}
+				finally
+				{
+					TriStateCheckboxHandler.PlatformViewFactory = factory;
+				}
+
+				try
+				{
+					var managed = Assert.IsType<ColorDrawable>(native.Background);
+					Assert.Equal(Color.Blue.ToArgb(), managed.Color.ToArgb());
+					var delayed = new DelayedBackgroundSource();
+					checkbox.Background = new ImageBrush(delayed);
+					Assert.Same(managed, native.Background);
+					if (reset == "disconnect")
+						handler.DisconnectHandler();
+					else if (reset == "replace")
+						checkbox.Background = new SolidColorBrush(Graphics.Colors.Yellow);
+					else
+						checkbox.ClearValue(VisualElement.BackgroundProperty);
+
+					Assert.True(delayed.LoadToken?.IsCancellationRequested);
+					var expected = native.Background;
+					if (reset == "replace")
+						Assert.Equal(Color.Yellow.ToArgb(), Assert.IsType<ColorDrawable>(expected).Color.ToArgb());
+					else
+						Assert.Same(original, expected);
+
+					await delayed.CompleteAndWaitForDisposalAsync(obsolete);
+					Assert.Same(expected, native.Background);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
