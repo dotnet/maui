@@ -17,6 +17,8 @@ public class PlatformCanvasTests
 	{
 		using var context = new PlatformBitmapExportContext(200, 100);
 		var canvas = context.Canvas;
+		canvas.StrokeColor = Colors.Red;
+		canvas.StrokeSize = 10;
 		canvas.SetFillPaint(CreateGradient(), new RectF(0, 0, 200, 100));
 
 		switch (fill)
@@ -45,8 +47,6 @@ public class PlatformCanvasTests
 		}
 
 		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(100, 30));
-		canvas.StrokeColor = Colors.Red;
-		canvas.StrokeSize = 10;
 		canvas.DrawPath(CreateLine(30));
 		canvas.DrawPath(CreateLine(40));
 
@@ -59,10 +59,10 @@ public class PlatformCanvasTests
 	{
 		using var context = new PlatformBitmapExportContext(200, 100);
 		var canvas = context.Canvas;
+		canvas.StrokeColor = Colors.Red;
 		canvas.StrokeSize = 10;
 		canvas.SetFillPaint(CreateGradient(), new RectF(0, 0, 200, 100));
 		canvas.DrawPath(CreateLine(30));
-		canvas.StrokeColor = Colors.Red;
 		canvas.DrawPath(CreateLine(60));
 		canvas.FillRectangle(0, 80, 200, 10);
 		canvas.FillRectangle(0, 90, 200, 10);
