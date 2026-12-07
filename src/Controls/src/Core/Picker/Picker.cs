@@ -327,9 +327,11 @@ namespace Microsoft.Maui.Controls
 				bool indexIsUnbound = indexBinding is null;
 				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding)
 				{
+					var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 					return ((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
-							GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) ||
-						(indexIsUnbound && (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem));
+							itemBinding is null) ||
+						(indexIsUnbound && (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem ||
+							(itemBinding is MultiBinding multiBinding && HasOnlyExplicitSources(multiBinding))));
 				}
 
 				return indexIsUnbound && _reattachedItemsSourceBinding is not null &&
@@ -453,6 +455,18 @@ namespace Microsoft.Maui.Controls
 			}
 
 			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
+		}
+
+		static bool HasOnlyExplicitSources(BindingBase binding)
+		{
+			if (binding is not MultiBinding multiBinding)
+				return HasExplicitSource(binding);
+
+			for (var i = 0; i < multiBinding.Bindings.Count; i++)
+				if (!HasOnlyExplicitSources(multiBinding.Bindings[i]))
+					return false;
+
+			return multiBinding.Bindings.Count > 0;
 		}
 
 		static bool HasExplicitSource(BindingBase binding) => binding is
