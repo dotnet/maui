@@ -221,6 +221,70 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task AppleDeferredMenuActionsDispatchWithoutInvokingButtonCommand(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				var buttonCommands = 0;
+				var buttonClicks = 0;
+				button.SetValue(Button.CommandProperty, new Command(() => buttonCommands++));
+				if (button is Button text)
+					text.Clicked += (_, _) => buttonClicks++;
+				else if (button is ImageButton image)
+					image.Clicked += (_, _) => buttonClicks++;
+
+				var selections = 0;
+				var disabledSelections = 0;
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				submenu.Add(new MenuFlyoutItem { Text = "Open", Command = new Command(() => selections++) });
+				submenu.Add(new MenuFlyoutItem
+				{
+					Text = "Unavailable",
+					IsEnabled = false,
+					Command = new Command(() => disabledSelections++)
+				});
+				var menu = new MenuFlyout { submenu };
+				FlyoutBase.SetMenu(button, menu);
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				try
+				{
+					var native = Assert.IsAssignableFrom<UIButton>(handler.PlatformView);
+					native.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+					var section = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.ResolveElements(new(menu), new(handler))));
+					var snapshot = Assert.IsType<UIMenu>(Assert.Single(section.Children));
+					var open = Assert.IsType<UIAction>(snapshot.Children[0]);
+					var unavailable = Assert.IsType<UIAction>(snapshot.Children[1]);
+					Assert.True(unavailable.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
+					native.SendAction(open);
+					native.SendAction(unavailable);
+					Assert.Equal(1, selections);
+					Assert.Equal(0, disabledSelections);
+					Assert.Equal(0, buttonCommands);
+					Assert.Equal(0, buttonClicks);
+
+					var replacement = new MenuFlyout { new MenuFlyoutItem { Text = "Replacement" } };
+					FlyoutBase.SetMenu(button, replacement);
+					Assert.Empty(ButtonMenu.ResolveElements(new(menu), new(handler)));
+					native.SendAction(open);
+					Assert.Equal(1, selections);
+					var newSection = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.ResolveElements(new(replacement), new(handler))));
+					Assert.Equal("Replacement", Assert.IsType<UIAction>(Assert.Single(newSection.Children)).Title);
+
+					button.ClearValue(FlyoutBase.MenuProperty);
+					native.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+					Assert.Equal(1, buttonCommands);
+					Assert.Equal(1, buttonClicks);
+					GC.KeepAlive(menu);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task AppleMenuSnapshotIsCollectedAfterTeardown(bool imageButton)
 		{
 			var references = await InvokeOnMainThreadAsync(() => CreateAndDetachAppleMenuSnapshot(imageButton));

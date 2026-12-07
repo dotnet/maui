@@ -21,30 +21,24 @@ namespace Microsoft.Maui.Handlers
 			// UIKit menus are immutable. Resolve a fresh snapshot on each opening, including bound item state.
 			var weakMenu = new WeakReference<IMenuFlyout>(_menu);
 			var weakHandler = new WeakReference<IViewHandler>(_handler);
-			var deferred = UIDeferredMenuElement.CreateUncached(completion =>
-			{
-				if (weakMenu.TryGetTarget(out var menu) && weakHandler.TryGetTarget(out var handler) &&
-					handler.VirtualView is IButton button && ReferenceEquals(button.Menu, menu) &&
-					handler.MauiContext is { } context)
-				{
-					completion(CreateElements(menu, context, button.IsEnabled, OnClicked));
-				}
-				else
-				{
-					completion(Array.Empty<UIMenuElement>());
-				}
-			});
+			var deferred = UIDeferredMenuElement.CreateUncached(completion => completion(ResolveElements(weakMenu, weakHandler)));
 			button.Menu = UIMenu.Create(children: new UIMenuElement[] { deferred });
 			button.ShowsMenuAsPrimaryAction = true;
+		}
 
-			void OnClicked(IMenuElement item)
+		internal static UIMenuElement[] ResolveElements(WeakReference<IMenuFlyout> weakMenu, WeakReference<IViewHandler> weakHandler)
+		{
+			if (!weakMenu.TryGetTarget(out var menu) || !weakHandler.TryGetTarget(out var handler) ||
+				handler.VirtualView is not IButton button || !ReferenceEquals(button.Menu, menu) ||
+				handler.MauiContext is not { } context)
+				return Array.Empty<UIMenuElement>();
+
+			return CreateElements(menu, context, button.IsEnabled, item =>
 			{
-				if (weakMenu.TryGetTarget(out var menu) && weakHandler.TryGetTarget(out var handler) &&
-					handler.VirtualView is IButton { IsEnabled: true } button && ReferenceEquals(button.Menu, menu))
-				{
+				if (weakMenu.TryGetTarget(out var currentMenu) && weakHandler.TryGetTarget(out var currentHandler) &&
+					currentHandler.VirtualView is IButton { IsEnabled: true } currentButton && ReferenceEquals(currentButton.Menu, currentMenu))
 					item.Clicked();
-				}
-			}
+			});
 		}
 
 		partial void Disconnect()
