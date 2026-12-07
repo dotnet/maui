@@ -416,7 +416,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				TaskCompletionSource<bool> signal;
 				lock (_navigatedHistory)
 				{
-					_navigatedHistory.Add(args);
+					_navigatedHistory.Add((++_navigatedEventVersion, args));
 					signal = _navigatedSignal;
 					_navigatedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 				}
@@ -426,15 +426,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			static readonly TimeSpan NavigatedTimeout = TimeSpan.FromSeconds(10);
 
-			readonly List<ShellNavigatedEventArgs> _navigatedHistory = new List<ShellNavigatedEventArgs>();
+			readonly List<(long Version, ShellNavigatedEventArgs Args)> _navigatedHistory = new List<(long, ShellNavigatedEventArgs)>();
+			long _navigatedEventVersion;
 			TaskCompletionSource<bool> _navigatedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+			public long NavigatedEventVersion
+			{
+				get
+				{
+					lock (_navigatedHistory)
+						return _navigatedEventVersion;
+				}
+			}
+
 			/// <summary>
-			/// Waits for a Navigated event matching <paramref name="match"/>. Navigated can be deferred until
-			/// the shell has a window and current page and the destination has appeared, so events raised
-			/// before this call are checked first and later events are awaited until <paramref name="timeout"/>.
+			/// Waits for a matching Navigated event recorded after <paramref name="afterVersion"/>.
+			/// Capture the version before navigation so events raised before the wait are not missed.
 			/// </summary>
-			public async Task<ShellNavigatedEventArgs> WaitForNavigatedAsync(Func<ShellNavigatedEventArgs, bool> match, TimeSpan? timeout = null)
+			public async Task<ShellNavigatedEventArgs> WaitForNavigatedAsync(long afterVersion, Func<ShellNavigatedEventArgs, bool> match, TimeSpan? timeout = null)
 			{
 				using var cts = new CancellationTokenSource(timeout ?? NavigatedTimeout);
 
@@ -443,7 +452,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Task signal;
 					lock (_navigatedHistory)
 					{
-						var found = _navigatedHistory.LastOrDefault(match);
+						var found = _navigatedHistory.LastOrDefault(e => e.Version > afterVersion && match(e.Args)).Args;
 						if (found is not null)
 							return found;
 
@@ -460,10 +469,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 						lock (_navigatedHistory)
 						{
 							history = string.Join(", ", _navigatedHistory.Select(e =>
-								$"{e.Source} {e.Previous?.Location}->{e.Current?.Location}"));
+								$"#{e.Version} {e.Args.Source} {e.Args.Previous?.Location}->{e.Args.Current?.Location}"));
 						}
 
-						throw new XunitException($"Timed out waiting for a matching Navigated event. History: [{history}]");
+						throw new XunitException($"Timed out waiting for a matching Navigated event after #{afterVersion}. History: [{history}]");
 					}
 				}
 			}
@@ -475,15 +484,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				OnNavigatingCount++;
 			}
 
-			public async Task TestNavigationArgs(ShellNavigationSource source, string from, string to)
+			public async Task TestNavigationArgs(ShellNavigationSource source, string from, string to, long afterVersion)
 			{
 				TestNavigatingArgs(source, from, to);
-				await TestNavigatedArgs(source, from, to);
+				await TestNavigatedArgs(source, from, to, afterVersion);
 			}
 
-			public async Task TestNavigatedArgs(ShellNavigationSource source, string from, string to)
+			public async Task TestNavigatedArgs(ShellNavigationSource source, string from, string to, long afterVersion)
 			{
-				var args = await WaitForNavigatedAsync(e =>
+				var args = await WaitForNavigatedAsync(afterVersion, e =>
 					e.Source == source &&
 					(from == null ? e.Previous == null : e.Previous?.Location.ToString() == from) &&
 					e.Current?.Location.ToString() == to);

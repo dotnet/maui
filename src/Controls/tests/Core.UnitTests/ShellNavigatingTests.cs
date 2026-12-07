@@ -771,13 +771,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			await shell.GoToAsync("page1");
 			await shell.GoToAsync("page2");
+			var navigatedVersion = shell.NavigatedEventVersion;
 			await shell.Navigation.PopAsync();
 
 			shell.TestNavigatingArgs(ShellNavigationSource.Pop,
 				"//item1/page1/page2", $"..");
 
 			await shell.TestNavigatedArgs(ShellNavigationSource.Pop,
-				"//item1/page1/page2", $"//item1/page1");
+				"//item1/page1/page2", $"//item1/page1", navigatedVersion);
 		}
 
 		[Theory]
