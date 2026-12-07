@@ -231,6 +231,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ProjectedTabItemsStillReceiveAppearanceUpdatesAndHideOnPush()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
+					{
+						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView
+							{ NavigationViewControl: { MenuItemsSource: IList<NavigationViewItemViewModel> items } nav })
+							nav.MenuItemsSource = items.Reverse()
+								.Select(item => new NavigationViewItemViewModel { Data = item.Data, Content = item.Content })
+								.ToList();
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabs = CreateBasicTabbedPage();
+			var navigation = new NavigationPage(tabs);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var items = Assert.IsType<List<NavigationViewItemViewModel>>(nav.MenuItemsSource);
+				Assert.Same(tabs.Children[tabs.Children.Count - 1], items[0].Data);
+				tabs.BarBackgroundColor = Colors.Orange;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
+
+				await navigation.PushAsync(new ContentPage(), false);
+				Assert.Null(nav.SelectedItem);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+			});
+		}
+
+		[Fact]
 		public async Task CoveredTabbedPageDoesNotChangeVisibleSidebarSelectionColor()
 		{
 			SetupBuilder();

@@ -231,7 +231,20 @@ namespace Microsoft.Maui.Controls
 		// collapse the pane after the revealed page has already taken over the view.
 		bool OwnsNavigationViewItems()
 		{
-			return _tabItems is not null && ReferenceEquals(_navigationView?.MenuItemsSource, _tabItems);
+			if (_navigationView?.MenuItemsSource is not IList<NavigationViewItemViewModel> items)
+				return false;
+
+			if (ReferenceEquals(items, _tabItems))
+				return true;
+
+			// App mappings can project the tab source, including reordering or filtering it.
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (items[i].Data is not Page page || !Children.Contains(page))
+					return false;
+			}
+
+			return items.Count > 0;
 		}
 
 		void OnTabbedPageDisappearing(object? sender, EventArgs e)
