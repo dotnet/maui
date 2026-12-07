@@ -344,8 +344,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (resolved && !dispatcher.HasPendingMainThreadChanges)
 				return false;
 
-			if (HasLiveSelectionTarget(items, args.Item, args))
-				return QueueItemRequest(adapter, dispatcher, args.Item, args);
+			var item = args.Item;
+			if (args.Mode == ScrollToMode.Position
+				? TryGetItemAt(items, args.Index, out item)
+				: ContainsItem(items, item))
+				return QueueItemRequest(adapter, dispatcher, item, args);
 
 			if (resolved)
 				System.Diagnostics.Debug.WriteLine("CarouselView scroll target is not in the pending items source.");
@@ -457,6 +460,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// A rebuild snapshots the live source, discarding the old adapter's queued changes
 					// and follow-ups. Preserve an explicit selection that is valid in that new snapshot.
 					var rebuiltPosition = -1;
+					var rebuiltScrollIndex = -1;
 					var preserveItem = false;
 					if (observableItemsSource is ObservableItemsSource { OriginalCollection: { } items })
 					{
@@ -468,7 +472,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						else if (HasPendingItemRequest())
 						{
 							var pending = _pendingItemRequest;
-							preserveItem = HasLiveSelectionTarget(items, pending.Item, pending.Scroll);
+							if (pending.Scroll is { Mode: ScrollToMode.Position } scroll)
+							{
+								rebuiltScrollIndex = GetRebuildIndex(items, pending.Replay, scroll.Index, pending.Item);
+								preserveItem = rebuiltScrollIndex >= 0;
+							}
+							else
+								preserveItem = ContainsItem(items, pending.Item);
 						}
 					}
 					if (rebuiltPosition >= 0 || preserveItem)
@@ -483,7 +493,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (rebuiltPosition >= 0)
 						ReplayPendingPosition(rebuiltPosition);
 					else if (preserveItem)
-						ReplayPendingItemRequest(rebuiltAdapter: true);
+						ReplayPendingItemRequest(rebuiltAdapter: true, rebuiltScrollIndex);
 					else
 						ScrollToPosition(carouselPosition);
 				}
@@ -1232,19 +1242,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return QueueItemRequest(adapter, dispatcher, item, null);
 		}
 
-		static bool HasLiveSelectionTarget(System.Collections.IEnumerable items, object item, ScrollToRequestEventArgs scroll) =>
-			scroll?.Mode == ScrollToMode.Position ? scroll.Index >= 0 && HasItemAt(items, scroll.Index) : ContainsItem(items, item);
-
 		bool QueueItemRequest(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
 			ItemsViewCollectionChangedDispatcher dispatcher, object item, ScrollToRequestEventArgs scroll)
 		{
 			var scrollCounter = scroll != null ? _applicationScrollCounter + 1 : _applicationScrollCounter;
 			var request = new PendingItemRequest(item, scroll, _positionRequest, scrollCounter, _currentItemUpdateCounter);
-			if (!dispatcher.TryDispatchAfterPendingChanges(() =>
+			request.Replay = () =>
 			{
 				if (ItemsViewAdapter == adapter && ReferenceEquals(_pendingItemRequest, request))
 					ReplayPendingItemRequest(rebuiltAdapter: false);
-			}, ordersSelection: scroll == null || scroll.Mode == ScrollToMode.Position))
+			};
+			if (!dispatcher.TryDispatchAfterPendingChanges(request.Replay, ordersSelection: scroll == null || scroll.Mode == ScrollToMode.Position))
 				return false;
 
 			_pendingPosition = null;
@@ -1272,7 +1280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentItemUpdateCounter == pending.ItemCounter &&
 			(pending.Scroll != null || Equals(Carousel.CurrentItem, pending.Item));
 
-		void ReplayPendingItemRequest(bool rebuiltAdapter)
+		void ReplayPendingItemRequest(bool rebuiltAdapter, int rebuiltScrollIndex = -1)
 		{
 			var hasPendingRequest = HasPendingItemRequest();
 			var pending = _pendingItemRequest;
@@ -1280,11 +1288,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!hasPendingRequest)
 				return;
 
-			var position = pending.Scroll is { } scroll ? DetermineTargetPosition(scroll) :
+			var scroll = pending.Scroll;
+			if (rebuiltScrollIndex >= 0 && scroll.Index != rebuiltScrollIndex)
+				scroll = new ScrollToRequestEventArgs(rebuiltScrollIndex, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated);
+
+			var position = scroll != null ? DetermineTargetPosition(scroll) :
 				ItemsViewAdapter.ItemsSource.GetPosition(pending.Item);
-			if (position < 0 && rebuiltAdapter && pending.Scroll is { Mode: ScrollToMode.Position } indexedScroll &&
-				indexedScroll.Index < ItemsViewAdapter.ItemsSource.Count)
-				position = LoopedPosition(ItemsViewAdapter.ItemsSource.Count) + indexedScroll.Index;
+			if (position < 0 && rebuiltScrollIndex >= 0 && rebuiltScrollIndex < ItemsViewAdapter.ItemsSource.Count)
+				position = LoopedPosition(ItemsViewAdapter.ItemsSource.Count) + rebuiltScrollIndex;
 
 			if (position < 0 || position >= ItemsViewAdapter.ItemCount)
 				return;
@@ -1292,14 +1303,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_gotoPosition = -1;
 			_noNeedForScroll = false;
 			_scrollToCounter++;
-			if (pending.Scroll != null)
+			if (scroll != null)
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				if (pending.Scroll.Mode == ScrollToMode.Position &&
+				if (scroll.Mode == ScrollToMode.Position &&
 					ItemsViewAdapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepIndexedReplayTarget(ItemsViewAdapter, pending);
-				ApplyScrollTo(pending.Scroll, position);
+					KeepIndexedReplayTarget(ItemsViewAdapter, pending, scroll);
+				ApplyScrollTo(scroll, position);
 				return;
 			}
 
@@ -1317,9 +1328,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ItemsView.RequestScroll(new SelectionReplayScrollRequest(position, Carousel.AnimateCurrentItemChanges));
 		}
 
-		void KeepIndexedReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, PendingItemRequest pending)
+		void KeepIndexedReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, PendingItemRequest pending,
+			ScrollToRequestEventArgs scroll)
 		{
-			var scroll = pending.Scroll;
 			var source = adapter.ItemsSource;
 			if (scroll.Index < 0 || scroll.Index >= source.Count)
 				return;
@@ -1374,6 +1385,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public int PositionRequest { get; } = positionRequest;
 			public int ScrollCounter { get; } = scrollCounter;
 			public int ItemCounter { get; } = itemCounter;
+			public Action Replay { get; set; }
 		}
 
 		bool HasPendingPosition() => _pendingPosition is { } pending &&

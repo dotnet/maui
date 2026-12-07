@@ -746,6 +746,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData("IntroduceEarlierDuplicate", 3, "D")]
+		[InlineData("PrependAfterIndexedScroll", 4, "D")]
 		[InlineData("PrependWithoutIndex", 4, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
@@ -775,13 +776,21 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				carousel.Position = 3;
-				if (mutation == "PrependWithoutIndex")
-					items.PrependWithoutIndex("X");
-				else if (mutation == "ReorderWithinReplacement")
-					items.SwapAdjacentWithReplace(2);
+				if (mutation == "PrependAfterIndexedScroll")
+				{
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+					items.Insert(0, "X");
+				}
 				else
-					items[1] = "D";
+				{
+					carousel.Position = 3;
+					if (mutation == "PrependWithoutIndex")
+						items.PrependWithoutIndex("X");
+					else if (mutation == "ReorderWithinReplacement")
+						items.SwapAdjacentWithReplace(2);
+					else
+						items[1] = "D";
+				}
 
 				Assert.Same(originalAdapter, recycler.GetAdapter());
 				await AssertEventually(() =>
