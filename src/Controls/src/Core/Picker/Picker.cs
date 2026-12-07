@@ -518,9 +518,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool CanMapItemsSourceInBindingOrder =>
-			// An early native clamp must not replace an incoming item that has already applied.
-			(!_itemBindingApplied || SelectedIndex < Items.Count) &&
-			(IsInputOnlySelectionBinding(SelectedItemProperty) || GetContext(SelectedItemProperty)?.Bindings.GetValue() is null) &&
+			// A native index echo must not select a replacement while an item binding owns the selection.
+			(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+			 (SelectedIndex < Items.Count && IsInputOnlySelectionBinding(SelectedItemProperty))) &&
 			CanMapIndexInBindingOrder();
 
 		bool CanMapIndexInBindingOrder()

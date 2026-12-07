@@ -1533,6 +1533,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("X", picker.SelectedItem);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ShrinkingBoundItemsDoNotNotifyTransientSelectionBeforeOneWayItem(bool echoIndexOnReload)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B", "C" }, "C") { Caption = "First" };
+			Assert.Equal(2, picker.SelectedIndex);
+			if (echoIndexOnReload)
+				AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var notifications = new List<(string Property, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+			};
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "X" }) { Caption = "Second" };
+
+			Assert.Equal(new[] { ("Title", 2, (object)"C"), ("Index", -1, (object)null) }, notifications);
+		}
+
 		[Fact]
 		public void ManualIndexMapsAfterReplacementItemsWhileRebinding()
 		{
