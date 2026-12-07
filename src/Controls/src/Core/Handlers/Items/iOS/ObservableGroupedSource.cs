@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly IList _groupSource;
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
-		Dictionary<object, ListSource> _deferredGroups;
+		Dictionary<int, (object Group, ListSource Items)> _deferredGroups;
 		bool _materializeDeferredGroups;
 
 		public ObservableGroupedSource(IEnumerable groupSource, UICollectionViewController collectionViewController, bool materializeDeferredGroups)
@@ -110,6 +110,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
+				InvalidateDeferredGroups();
 				ClearGroupTracking();
 				if (_groupSource is INotifyCollectionChanged incc)
 				{
@@ -120,7 +121,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
-			InvalidateDeferredGroups();
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
@@ -129,6 +129,51 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal void InvalidateDeferredGroups() => _deferredGroups?.Clear();
+
+		internal void ReconcileDeferredGroups()
+		{
+			if (_deferredGroups is null)
+				return;
+
+			// Dictionary.Remove does not invalidate its enumerator on .NET.
+			foreach (var (index, snapshot) in _deferredGroups)
+			{
+				if (index >= _groupSource.Count || !IsSameGroup(snapshot.Group, _groupSource[index]))
+					_deferredGroups.Remove(index);
+			}
+		}
+
+		void UpdateDeferredGroupIndices(NotifyCollectionChangedEventArgs args)
+		{
+			if (_deferredGroups is not { Count: > 0 })
+				return;
+
+			var oldIndex = args.OldStartingIndex;
+			var newIndex = args.NewStartingIndex;
+			var oldCount = args.OldItems?.Count ?? 0;
+			var newCount = args.NewItems?.Count ?? 0;
+			if (args.Action == NotifyCollectionChangedAction.Reset)
+				return;
+
+			var previous = _deferredGroups;
+			_deferredGroups = new(previous.Count);
+			foreach (var (index, snapshot) in previous)
+			{
+				var newPosition = index;
+				if (oldCount > 0 && index >= oldIndex && index - oldIndex < oldCount)
+				{
+					if (args.Action == NotifyCollectionChangedAction.Move)
+						_deferredGroups.Add(newIndex + (index - oldIndex), snapshot);
+					continue;
+				}
+
+				if (oldCount > 0 && index >= oldIndex)
+					newPosition -= oldCount;
+				if (newCount > 0 && newPosition >= newIndex)
+					newPosition += newCount;
+				_deferredGroups.Add(newPosition, snapshot);
+			}
+		}
 
 		internal bool UpdateItemTapEnabled(bool enabled)
 		{
@@ -186,6 +231,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
 
+			if (_deferredGroups is { Count: > 0 } &&
+				((args.OldItems?.Count > 0 && args.OldStartingIndex < 0) ||
+				 (args.NewItems?.Count > 0 && args.NewStartingIndex < 0)))
+			{
+				Reload();
+				return;
+			}
+
+			UpdateDeferredGroupIndices(args);
+
 			// Force UICollectionView to get the internal accounting straight
 			var collectionView = controller.CollectionView;
 			// For Remove and Reset, the source has already changed while UICollectionView still has its old sections.
@@ -233,6 +288,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 		void Reload(bool collectionWasReset = false)
 		{
+			InvalidateDeferredGroups();
 			ResetGroupTracking();
 
 			_groupCount = GroupsCount();
@@ -391,13 +447,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return group;
 
 			// A deferred group may produce different item instances on every enumeration.
-			// Use one materialization for both display and selection until the outer groups change.
-			_deferredGroups ??= new(ReferenceEqualityComparer.Instance);
-			if (!_deferredGroups.TryGetValue(group, out var snapshot))
-				_deferredGroups.Add(group, snapshot = new ListSource(items));
+			// Index by occurrence so a group boxed by an IList indexer keeps its displayed rows.
+			_deferredGroups ??= new();
+			if (!_deferredGroups.TryGetValue(groupIndex, out var snapshot) || !IsSameGroup(snapshot.Group, group))
+			{
+				snapshot = (group, new ListSource(items));
+				_deferredGroups[groupIndex] = snapshot;
+			}
 
-			return snapshot;
+			return snapshot.Items;
 		}
+
+		static bool IsSameGroup(object expected, object current) =>
+			ReferenceEquals(expected, current) || (expected is ValueType && Equals(expected, current));
 
 		static bool IsDeferredGroup(object group) => group is IEnumerable and not (IList or INotifyCollectionChanged or string);
 

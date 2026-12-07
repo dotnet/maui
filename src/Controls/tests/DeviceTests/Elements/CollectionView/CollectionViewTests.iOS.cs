@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -1557,6 +1558,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VisibilityReloadRetiresReplacedDeferredGroupSnapshot(bool useItems2)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var backing = new List<string> { "Original" };
+			var deferred = backing.Where(_ => true);
+			var groups = new List<IEnumerable<string>> { deferred };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTappedCommand = new Command(() => { })
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
+			{
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal("Original", source[index]);
+
+				collectionView.IsVisible = false;
+				groups[0] = new[] { "Replacement" };
+				collectionView.IsVisible = true;
+				Assert.Equal("Replacement", source[index]);
+
+				collectionView.IsVisible = false;
+				backing[0] = "Updated";
+				groups[0] = deferred;
+				collectionView.IsVisible = true;
+				Assert.Equal("Updated", source[index]);
+				return Task.CompletedTask;
+			});
+		}
+
 		#pragma warning restore CS0618
 
 		[Fact]
@@ -1595,9 +1641,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ItemTappedSelectsTheMaterializedItemInADeferredGroup(bool useItems2)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ItemTappedSelectsTheMaterializedItemInADeferredGroup(bool useItems2, bool valueTypeGroup)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -1608,11 +1656,19 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<CollectionView, CollectionViewHandler>();
 			}));
 
-			var group = Enumerable.Range(0, 2).Select(i => new object());
+			var generated = 0;
+			var preceding = Enumerable.Range(0, 2).Select(_ =>
+			{
+				generated++;
+				return new object();
+			});
+			var group = new GeneratingGroup(2);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
-				ItemsSource = new[] { group },
+				ItemsSource = valueTypeGroup
+					? new[] { new GeneratingGroup(2), group }
+					: new IEnumerable[] { preceding, group.Cast<object>() },
 				SelectionMode = SelectionMode.Single
 			};
 			var taps = new List<ItemTappedEventArgs>();
@@ -1623,9 +1679,15 @@ namespace Microsoft.Maui.DeviceTests
 				var platform = useItems2
 					? ((CollectionViewHandler2)handler).Controller.CollectionView
 					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
 #pragma warning restore CS0618
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
-				using var index = NSIndexPath.FromItemSection(1, 0);
+				using var index = NSIndexPath.FromItemSection(1, 1);
+				Assert.Equal(2, source.ItemCountInGroup(0));
+				var displayedItem = source[index];
+				var countBeforeTap = generated;
 				Assert.True(selectionDelegate.ShouldSelectItem(platform, index));
 				selectionDelegate.ItemSelected(platform, index);
 
@@ -1633,10 +1695,83 @@ namespace Microsoft.Maui.DeviceTests
 				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
 				await drained.Task;
 				var tap = Assert.Single(taps);
-				Assert.Same(group, tap.Group);
-				Assert.NotNull(collectionView.SelectedItem);
-				Assert.Same(tap.Item, collectionView.SelectedItem);
-				Assert.Equal(2, tap.ItemIndex);
+				if (valueTypeGroup)
+					Assert.Equal(group, Assert.IsType<GeneratingGroup>(tap.Group));
+				else
+					Assert.Same(((IList)collectionView.ItemsSource)[1], tap.Group);
+				Assert.Same(displayedItem, tap.Item);
+				Assert.Same(displayedItem, collectionView.SelectedItem);
+				Assert.Equal(5, tap.ItemIndex);
+				Assert.Equal(countBeforeTap, generated);
+			});
+		}
+
+		readonly struct GeneratingGroup(int count) : IEnumerable
+		{
+			public IEnumerator GetEnumerator() => Enumerable.Range(0, count).Select(_ => new object()).GetEnumerator();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task InsertingAGroupPreservesTheDisplayedDeferredRows(bool useItems2)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var group = Enumerable.Range(0, 2).Select(_ => new object());
+			var groups = new ObservableCollection<IEnumerable> { group };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				SelectionMode = SelectionMode.Multiple
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, e) => taps.Add(e);
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				using var originalIndex = NSIndexPath.FromItemSection(0, 0);
+				var displayedItem = source[originalIndex];
+				platform.SelectItem(originalIndex, false, UICollectionViewScrollPosition.None);
+				selectionDelegate.ItemSelected(platform, originalIndex);
+				Assert.Same(displayedItem, Assert.Single(collectionView.SelectedItems));
+				await DrainTap();
+
+				groups.Insert(0, new[] { "New row" });
+				using var movedIndex = NSIndexPath.FromItemSection(0, 1);
+				Assert.Same(displayedItem, source[movedIndex]);
+				platform.DeselectItem(movedIndex, false);
+				selectionDelegate.ItemDeselected(platform, movedIndex);
+				await DrainTap();
+
+				Assert.Empty(collectionView.SelectedItems);
+				Assert.Equal(2, taps.Count);
+				Assert.Same(displayedItem, taps[1].Item);
+				Assert.Same(group, taps[1].Group);
+				Assert.Equal(3, taps[1].ItemIndex);
+
+				static Task DrainTap()
+				{
+					var drained = new TaskCompletionSource();
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+					return drained.Task;
+				}
 			});
 		}
 

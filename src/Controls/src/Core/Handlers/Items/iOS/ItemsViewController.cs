@@ -1044,6 +1044,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (CollectionView.Hidden)
 				{
+					(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 					CollectionView.ReloadData();
 					CollectionView.Hidden = false;
 					Layout.InvalidateLayout();
