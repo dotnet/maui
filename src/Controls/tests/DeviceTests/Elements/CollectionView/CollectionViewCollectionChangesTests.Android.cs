@@ -1744,6 +1744,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task GrowingSingleGroupReplacementPreparesTheSecondOccurrence()
+		{
+			var repeated = new ObservableCollection<string> { "a" };
+			var groups = new RangeObservableCollection<ObservableCollection<string>>(repeated, new() { "b" });
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var first = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(recycler, source, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					var manager = new ReentrantLayoutManager(recycler.Context, () =>
+					{
+						groups.ReplaceRange(0, 1, repeated, repeated);
+						repeated.Add("x");
+						Assert.Empty(observer.Events);
+					});
+					recycler.SetLayoutManager(manager);
+					Layout(recycler);
+					Assert.True(manager.Invoked);
+					await DispatchBarrier(view);
+
+					Assert.Equal(new[]
+					{
+						"reset|a,a,b",
+						"insert:1:1|a,x,a,b",
+						"insert:3:1|a,x,a,x,b",
+					}, observer.Events);
+					Assert.Same(first, source.GetGroupItemsViewSource(0));
+					Assert.NotSame(first, source.GetGroupItemsViewSource(1));
+					Assert.False(observer.NotifiedDuringLayout);
+					Layout(recycler);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
