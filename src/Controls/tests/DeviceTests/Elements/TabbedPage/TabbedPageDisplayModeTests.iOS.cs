@@ -66,7 +66,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 
-				Assert.Equal(IntPtr.Zero, renderer.Handle);
+				Assert.Equal(IntPtr.Zero, (IntPtr)renderer.Handle);
 			});
 
 		[Theory]

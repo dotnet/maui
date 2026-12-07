@@ -321,7 +321,7 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<TabbedPage>(_ =>
 				{
 					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
-					mapper.ReplaceMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
+					mapper.ReplaceMapping<ITabbedView, ITabbedViewHandler>(nameof(TabbedPage.ItemsSource), (handler, _) =>
 					{
 						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
 						{
