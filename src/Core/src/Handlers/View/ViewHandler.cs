@@ -398,11 +398,13 @@ namespace Microsoft.Maui.Handlers
 		private protected abstract void OnConnectHandler(PlatformView platformView);
 
 		partial void ConnectingHandler(PlatformView? platformView);
+		partial void ConnectedHandler(PlatformView platformView);
 
 		private protected sealed override void OnConnectHandler(object platformView)
 		{
 			ConnectingHandler((PlatformView)platformView);
 			OnConnectHandler((PlatformView)platformView);
+			ConnectedHandler((PlatformView)platformView);
 		}
 
 		private protected abstract void OnDisconnectHandler(PlatformView platformView);

@@ -222,8 +222,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task NativeFocusTracksAlreadyAttachedLabelDuringInitialMapping()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeFocusTracksLabelAttachedBeforeInitialMapping(bool attachDuringConnect)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, EntryHandler>()));
 
@@ -238,7 +240,8 @@ namespace Microsoft.Maui.DeviceTests
 					FocusableInTouchMode = true
 				};
 				host.AddView(nativeEntry);
-				host.AddView(nativeLabel);
+				if (!attachDuringConnect)
+					host.AddView(nativeLabel);
 
 				var label = new Label { Text = "Label", IsTextSelectable = false };
 				var focusedCount = 0;
@@ -248,6 +251,7 @@ namespace Microsoft.Maui.DeviceTests
 				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
 				mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) =>
 				{
+					Assert.True(handler.PlatformView.IsAttachedToWindow);
 					handler.PlatformView.Focusable = true;
 					handler.PlatformView.FocusableInTouchMode = true;
 					Assert.True(handler.PlatformView.RequestFocus());
@@ -259,13 +263,13 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					await host.AttachAndRun(async () =>
 					{
-						Assert.True(nativeLabel.IsAttachedToWindow);
+						Assert.Equal(!attachDuringConnect, nativeLabel.IsAttachedToWindow);
 						Assert.Null(nativeLabel.GetVisualTreeElement(searchAncestors: false));
 						Assert.True(host.RequestFocus());
 						Assert.True(entry.Focus());
 						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused);
 
-						var handler = new AlreadyAttachedLabelHandler(nativeLabel, mapper);
+						var handler = new NativeHostedLabelHandler(nativeLabel, mapper, attachDuringConnect ? host : null);
 						handler.SetMauiContext(MauiContext);
 						handler.SetVirtualView(label);
 						Assert.True(nativeLabel.IsFocused);
@@ -286,9 +290,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class AlreadyAttachedLabelHandler(AppCompatTextView platformView, IPropertyMapper mapper) : LabelHandler(mapper)
+		sealed class NativeHostedLabelHandler(AppCompatTextView platformView, IPropertyMapper mapper, LinearLayout? host) : LabelHandler(mapper)
 		{
 			protected override AppCompatTextView CreatePlatformView() => platformView;
+
+			protected override void ConnectHandler(AppCompatTextView view)
+			{
+				base.ConnectHandler(view);
+				host?.AddView(view);
+			}
 		}
 
 #pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls

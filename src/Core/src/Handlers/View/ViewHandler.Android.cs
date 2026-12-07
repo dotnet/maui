@@ -11,7 +11,19 @@ namespace Microsoft.Maui.Handlers
 		partial void ConnectingHandler(PlatformView? platformView)
 		{
 			// An app-supplied view can already be attached when an initial mapper requests focus.
-			if (platformView is { IsAttachedToWindow: true })
+			if (platformView is not null)
+				RememberAttachedForFocusTracking(platformView);
+		}
+
+		partial void ConnectedHandler(PlatformView platformView)
+		{
+			// Custom handlers can also attach their platform view during ConnectHandler.
+			RememberAttachedForFocusTracking(platformView);
+		}
+
+		void RememberAttachedForFocusTracking(PlatformView platformView)
+		{
+			if (platformView.IsAttachedToWindow)
 			{
 				PlatformFocusTracker.Remember(platformView, this);
 				PlatformFocusTracker.Observe(platformView);
