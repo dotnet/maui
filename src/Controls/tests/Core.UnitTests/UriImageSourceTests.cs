@@ -209,6 +209,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public async Task StreamingCachePreservesBodyAfterMislabelledImageSignature()
+		{
+			using var cache = new TemporaryDirectory();
+			var uri = new Uri("https://example.com/image.png");
+			byte[] content = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+			var handler = new TestHttpHandler(() =>
+			{
+				var response = new StreamContent(new ChunkedMemoryStream(content) { IsSeekable = false });
+				response.Headers.ContentType = new("text/html");
+				return response;
+			});
+			using var client = new HttpClient(handler);
+
+			using (var stream = await StreamWrapper.GetStreamAsync(uri, default, client))
+			using (var body = new MemoryStream())
+			{
+				var buffer = new byte[5];
+				int count;
+				while ((count = await stream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+					body.Write(buffer, 0, count);
+				Assert.Equal(content, body.ToArray());
+			}
+
+			using var first = await UriImageSourceCache.GetStreamAsync(
+				uri, TimeSpan.FromDays(1), token => StreamWrapper.GetStreamAsync(uri, token, client),
+				cache.Path, default);
+			Assert.Equal(content, await ReadAllBytesAsync(first));
+			using var cached = await UriImageSourceCache.GetStreamAsync(
+				uri, TimeSpan.FromDays(1), _ => throw new InvalidOperationException("Unexpected download."),
+				cache.Path, default);
+			Assert.Equal(content, await ReadAllBytesAsync(cached));
+			Assert.Equal(2, handler.Requests);
+		}
+
 		[Theory]
 		[InlineData(true, 1)]
 		[InlineData(false, 2)]
