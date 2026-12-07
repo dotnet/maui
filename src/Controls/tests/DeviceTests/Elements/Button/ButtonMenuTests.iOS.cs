@@ -362,6 +362,84 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+#if IOS && !MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativePrimaryActivationPresentsDeferredSubmenu(bool imageButton) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				Assert.SkipUnless(OperatingSystem.IsIOSVersionAtLeast(17, 4),
+					"Programmatic native menu presentation is tested on iOS 17.4 and later.");
+
+				View button = imageButton ? new ImageButton() : new Button { Text = "Menu" };
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				submenu.Add(new MenuFlyoutItem { Text = "Open" });
+				FlyoutBase.SetMenu(button, new MenuFlyout { submenu });
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				var native = Assert.IsAssignableFrom<UIButton>(handler.PlatformView);
+				native.Frame = new CoreGraphics.CGRect(20, 20, 160, 44);
+				try
+				{
+					await native.AttachAndRun(async () =>
+					{
+						UIContextMenuInteraction? interaction = null;
+						bool hasSubmenu = false;
+						try
+						{
+							Assert.Null(submenu.Handler);
+							native.PerformPrimaryAction();
+							interaction = Assert.IsAssignableFrom<UIContextMenuInteraction>(native.ContextMenuInteraction);
+							await AssertHelpers.AssertEventually(() =>
+							{
+								if (hasSubmenu)
+									return true;
+
+								interaction.UpdateVisibleMenu(menu =>
+								{
+									hasSubmenu = ContainsSubmenu(menu);
+									return menu;
+								});
+								return hasSubmenu;
+							}, timeout: 5000, message: "Primary activation did not present the deferred submenu.");
+						}
+						finally
+						{
+							try
+							{
+								interaction?.DismissMenu();
+								if (interaction is not null && hasSubmenu)
+								{
+									await AssertHelpers.AssertEventually(() =>
+									{
+										bool visible = false;
+										interaction.UpdateVisibleMenu(menu =>
+										{
+											visible = true;
+											return menu;
+										});
+										return !visible;
+									}, timeout: 5000, message: "The native primary menu did not dismiss.");
+								}
+							}
+							finally
+							{
+								button.ClearValue(FlyoutBase.MenuProperty);
+							}
+						}
+					});
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+
+				static bool ContainsSubmenu(UIMenu menu) =>
+					(menu.Title == "More" && menu.Children.OfType<UIAction>().Any(action => action.Title == "Open")) ||
+					menu.Children.OfType<UIMenu>().Any(ContainsSubmenu);
+			});
+#endif
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
