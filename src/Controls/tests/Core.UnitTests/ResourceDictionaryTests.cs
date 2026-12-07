@@ -313,6 +313,136 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 
 		[Fact]
+		public void ParentSetWithDescendantsDoesNotResolveUnusedLazyResources()
+		{
+			var calls = 0;
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "text", "inherited" } }
+			};
+			parent.Resources.AddFactory("unused", () =>
+			{
+				calls++;
+				return new object();
+			});
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "text");
+			label.SetBinding(Label.TextColorProperty, new AppThemeBinding { Light = Colors.Blue, Dark = Colors.Red });
+			var child = new ContentView { Background = new SolidColorBrush(Colors.Red), Content = label };
+			var template = new DataTemplate(() => new Label());
+			((IElementDefinition)template).Parent = child;
+
+			child.Parent = parent;
+
+			Assert.Equal("inherited", label.Text);
+			Assert.Equal(0, calls);
+		}
+
+		[Fact]
+		public void ParentSetFromApplicationPreservesResourceShadowing()
+		{
+			var application = new Application(false)
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "inherited", "application" },
+					{ "shadowed", "ancestor" },
+					{ Device.Styles.TitleStyleKey, "application override" }
+				}
+			};
+			var child = new ContentView
+			{
+				Resources = new ResourceDictionary { { "shadowed", "local" } }
+			};
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "shadowed");
+			label.SetDynamicResource(Label.FontFamilyProperty, Device.Styles.TitleStyleKey);
+			child.Content = label;
+			var keys = new List<string>();
+			((IElementDefinition)label).AddResourcesChangedListener((_, e) => keys.AddRange(e.Keys));
+
+			child.Parent = application;
+
+			Assert.Contains("inherited", keys);
+			Assert.DoesNotContain("shadowed", keys);
+			Assert.Equal("local", label.Text);
+			Assert.Equal("application override", label.FontFamily);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void ParentSetRetainedEventArgsPreserveResourceSnapshot(bool readKeysDuringDelivery, bool throughTemplate)
+		{
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "inherited", "original" }, { "shadowed", "ancestor" } }
+			};
+			var child = new ContentView
+			{
+				Resources = new ResourceDictionary { { "shadowed", "local" } }
+			};
+			var grandchild = new Label();
+			child.Content = grandchild;
+			IElementDefinition receiver = grandchild;
+			if (throughTemplate)
+			{
+				receiver = new DataTemplate(() => new Label());
+				receiver.Parent = grandchild;
+			}
+			ResourcesChangedEventArgs retained = null;
+			Action<object, ResourcesChangedEventArgs> listener = (_, e) =>
+			{
+				retained ??= e;
+				if (readKeysDuringDelivery)
+					Assert.Equal(new[] { "inherited" }, retained.Keys);
+			};
+			receiver.AddResourcesChangedListener(listener);
+
+			child.Parent = parent;
+			Assert.NotNull(retained);
+
+			receiver.RemoveResourcesChangedListener(listener);
+			parent.Resources["inherited"] = "changed";
+			parent.Resources.Add("later", "added");
+			child.Resources.Remove("shadowed");
+
+			Assert.Equal(new[] { "inherited" }, retained.Keys);
+			Assert.Equal("original", retained.ResolveValue("inherited"));
+			Assert.Equal(new KeyValuePair<string, object>("inherited", "original"), Assert.Single(retained.Values));
+		}
+
+		[Fact]
+		public void ParentSetListenersShareSnapshotBeforeCallbacksChangeResources()
+		{
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "text", "original" } }
+			};
+			var child = new Label();
+			var changed = false;
+			ResourcesChangedEventArgs first = null;
+			ResourcesChangedEventArgs second = null;
+			((IElementDefinition)child).AddResourcesChangedListener((_, e) =>
+			{
+				if (changed)
+					return;
+				changed = true;
+				first = e;
+				parent.Resources["text"] = "changed";
+			});
+			((IElementDefinition)child).AddResourcesChangedListener((_, e) => second = e);
+
+			child.Parent = parent;
+
+			Assert.True(changed);
+			Assert.Same(first, second);
+			Assert.Equal("original", second.ResolveValue("text"));
+		}
+
+		[Fact]
 		public void ResourcesChangedNotRaisedIfKeyExistsInCurrent()
 		{
 			var elt = new VisualElement

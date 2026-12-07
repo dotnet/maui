@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Controls
 					((IElementDefinition)_parent).RemoveResourcesChangedListener(OnResourcesChanged);
 				_parent = value;
 				if (_parent != null)
-					((IElementDefinition)_parent).AddResourcesChangedListener(OnResourcesChanged, includeRemovals: true);
+					_parent.AddResourceScopeChangedListener(OnResourcesChanged, includeRemovals: true);
 			}
 		}
 
@@ -105,8 +105,10 @@ namespace Microsoft.Maui.Controls
 
 		void OnResourcesChanged(object sender, ResourcesChangedEventArgs e)
 		{
-			if (_changeHandlers == null)
+			if (_changeHandlers == null || _changeHandlers.Count == 0)
 				return;
+			if (e is ResourceScopeChangedEventArgs scope)
+				e = scope.ToSnapshot();
 			if (e.IsRemoval)
 			{
 				foreach (var (handler, includeRemovals) in _changeHandlers.ToArray())
