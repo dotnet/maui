@@ -453,14 +453,25 @@ static class CSharpExpressionHelpers
 			var legacyCode = shadow.ToString();
 			shadow.Remove(position, alias.Keyword.Length).Insert(position, alias.Keyword);
 			var codeWithPattern = shadow.ToString();
-			var token = SyntaxFactory.ParseExpression(codeWithPattern).FindToken(position);
-			if (token.Parent is not BinaryPatternSyntax)
+			var patternExpression = SyntaxFactory.ParseExpression(codeWithPattern);
+			var token = patternExpression.FindToken(position);
+			if (token.Parent is not BinaryPatternSyntax || patternExpression.ContainsDiagnostics)
 			{
 				var withPrefixes = NormalizePatternXmlnsPrefixes(codeWithPattern);
 				if (withPrefixes != codeWithPattern)
 				{
-					legacyCode = NormalizePatternXmlnsPrefixes(legacyCode);
-					token = SyntaxFactory.ParseExpression(withPrefixes).FindToken(position);
+					var normalizedToken = SyntaxFactory.ParseExpression(withPrefixes).FindToken(position);
+					// An xmlns colon can truncate a recognized pattern. Only replace it
+					// when recovery extends it into an unambiguous typed property pattern.
+					if (normalizedToken.SpanStart == position && normalizedToken.Parent is BinaryPatternSyntax normalizedPattern &&
+						(token.Parent is not BinaryPatternSyntax rawPattern ||
+						 normalizedPattern.Right is RecursivePatternSyntax { Type: not null, PropertyPatternClause: not null } &&
+						 normalizedPattern.Right.Span.End > rawPattern.Right.Span.End))
+					{
+						if (SyntaxFactory.ParseExpression(legacyCode).ContainsDiagnostics)
+							legacyCode = NormalizePatternXmlnsPrefixes(legacyCode);
+						token = normalizedToken;
+					}
 				}
 			}
 
@@ -514,9 +525,10 @@ static class CSharpExpressionHelpers
 			while (operand is ParenthesizedExpressionSyntax parenthesized)
 				operand = parenthesized.Expression;
 
-			// The logical parse may consume 'not' as an identifier and leave the rest
-			// of the pattern unparsed. A complete Boolean operand takes precedence.
-			if (innerPattern is UnaryPatternSyntax && !innerPattern.ContainsDiagnostics && operand.Span.End < innerPattern.Span.End)
+			// The logical parse may stop before a negated operand or a property
+			// clause. A complete Boolean operand takes precedence.
+			if (innerPattern is UnaryPatternSyntax or RecursivePatternSyntax { PropertyPatternClause: not null } &&
+				!innerPattern.ContainsDiagnostics && operand.Span.End < innerPattern.Span.End)
 				return true;
 
 			if (!operand.ContainsDiagnostics)

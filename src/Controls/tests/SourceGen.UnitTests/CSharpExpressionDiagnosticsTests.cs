@@ -3566,6 +3566,9 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Count switch { &gt; 0 and &lt; 10 => true, _ => false }}\" />", " switch { > 0 and < 10 =>")]
 	[InlineData("<Label IsVisible=\"{= Value switch { 0 or true => true, _ => false }}\" />", " switch { 0 or true =>")]
 	[InlineData("<Label IsVisible=\"{= Name is null or { Length: &gt; 0 }}\" />", " is null or { Length: > 0 }")]
+	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternCombinatorViewModel { }}\" />", " is null or global::TestApp.PatternCombinatorViewModel { }")]
+	[InlineData("<Label IsVisible=\"{Value is null or local:PatternHelper.HasData}\" />", " is null || global::TestApp.PatternHelper.HasData")]
+	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } AND (Count is GT 0 and LT 10)}\" />", " is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } && ")]
 	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
 	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
 	{
@@ -3592,6 +3595,7 @@ namespace TestApp;
 public static class PatternHelper
 {
 	public static int Count => 5;
+	public static bool HasData => true;
 }
 
 public class PatternCombinatorViewModel : INotifyPropertyChanged
