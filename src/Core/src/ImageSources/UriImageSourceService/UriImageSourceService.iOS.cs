@@ -150,18 +150,6 @@ namespace Microsoft.Maui
 			return File.Exists(path);
 		}
 
-		internal bool IsImageCached(string path, TimeSpan cacheValidity)
-		{
-			if (cacheValidity <= TimeSpan.Zero)
-				return false;
-
-			if (!IsImageCached(path))
-				return false;
-
-			return cacheValidity == TimeSpan.MaxValue ||
-				DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < cacheValidity;
-		}
-
 		public NSData GetCachedImage(string path)
 		{
 			var imageData = NSData.FromFile(path);

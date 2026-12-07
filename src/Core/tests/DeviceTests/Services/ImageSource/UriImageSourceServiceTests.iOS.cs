@@ -1,8 +1,11 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -49,27 +52,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public void CachedImageHonorsCacheValidity()
+		public Task CachedImageHonorsCacheValidity() => MainThread.InvokeOnMainThreadAsync(async () =>
 		{
-			var service = new UriImageSourceService();
-			var path = Path.Combine(UriImageSourceService.CacheDirectory, $"{Guid.NewGuid():N}.png");
-			Directory.CreateDirectory(UriImageSourceService.CacheDirectory);
-			File.WriteAllBytes(path, [1, 2, 3]);
+			var path = Path.Combine(Path.GetTempPath(), $"maui-image-test-{Guid.NewGuid():N}");
+			using var loader = new UriImageLoader(new ImageLoadingOptions { CacheDirectory = path, MemoryCacheSizeLimit = 0 });
+			var now = DateTimeOffset.UtcNow;
+			loader.UtcNow = () => now;
+			var service = new UriImageSourceService(logger: null, loader);
+			using var original = CreateBitmapStream(2, 3, Colors.Red);
+			using var refreshed = CreateBitmapStream(4, 5, Colors.Blue);
+			var source = new CachedImageSource(((MemoryStream)original).ToArray(), ((MemoryStream)refreshed).ToArray())
+			{
+				CacheValidity = TimeSpan.FromMinutes(1),
+			};
 
 			try
 			{
-				Assert.True(service.IsImageCached(path, TimeSpan.FromMinutes(1)));
-
-				File.SetLastWriteTimeUtc(path, DateTime.UtcNow.Subtract(TimeSpan.FromMinutes(2)));
-
-				Assert.False(service.IsImageCached(path, TimeSpan.FromMinutes(1)));
-				Assert.False(service.IsImageCached(path, TimeSpan.Zero));
-				Assert.True(service.IsImageCached(path, TimeSpan.MaxValue));
+				using var first = await service.GetImageAsync(source);
+				using var fresh = await service.GetImageAsync(source);
+				Assert.Equal(1, source.Requests);
+				Assert.Equal(2, (int)first.Value.CGImage.Width);
+				Assert.Equal(2, (int)fresh.Value.CGImage.Width);
+				now += TimeSpan.FromMinutes(2);
+				using var expired = await service.GetImageAsync(source);
+				Assert.Equal(2, source.Requests);
+				Assert.Equal(4, (int)expired.Value.CGImage.Width);
 			}
 			finally
 			{
-				File.Delete(path);
+				await loader.ClearAsync();
+				if (Directory.Exists(path))
+					Directory.Delete(path, recursive: true);
 			}
+		});
+
+		sealed class CachedImageSource(byte[] original, byte[] refreshed)
+			: UriImageSourceStub("https://example.com/image.png"), IStreamImageSource
+		{
+			public int Requests { get; private set; }
+
+			public Task<Stream> GetStreamAsync(CancellationToken cancellationToken = default) =>
+				Task.FromResult<Stream>(new MemoryStream(++Requests == 1 ? original : refreshed, writable: false));
 		}
 	}
 }
