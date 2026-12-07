@@ -260,7 +260,16 @@ namespace Microsoft.Maui.Handlers
 
 			var pairs = new List<KeyValuePair<string, string>>();
 			foreach (var header in headers)
-				pairs.Add(new(header.Key.ToString(), header.Value?.ToString() ?? string.Empty));
+			{
+				if (header.Key.ToString() is not { } name)
+				{
+					MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("A native request header name could not be read: the load was stopped.");
+					_lastCleanedUrl = null;
+					return (true, null);
+				}
+
+				pairs.Add(new(name, header.Value?.ToString() ?? string.Empty));
+			}
 
 			var leaked = state.FindLeakedHeaders(url, pairs);
 			if (leaked.Count == 0)
@@ -288,7 +297,8 @@ namespace Microsoft.Maui.Handlers
 			var kept = new NSMutableDictionary();
 			foreach (var header in headers)
 			{
-				if (!leaked.Contains(header.Key.ToString(), StringComparer.OrdinalIgnoreCase))
+				if (header.Key.ToString() is { } name &&
+					!leaked.Contains(name, StringComparer.OrdinalIgnoreCase))
 					kept[header.Key] = header.Value;
 			}
 			clean.Headers = kept;
