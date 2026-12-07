@@ -11,6 +11,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Xunit;
+using WSize = global::Windows.Foundation.Size;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -32,6 +33,24 @@ namespace Microsoft.Maui.DeviceTests
 			public void Dispose() =>
 				AppContext.SetSwitch(RuntimeFeature.WindowsAutomaticStackClippingSwitch, _previous);
 		}
+
+		sealed class StackClipTestHandler : LayoutHandler
+		{
+			protected override LayoutPanel CreatePlatformView() => new StackClipTestPanel();
+		}
+
+		sealed class StackClipTestPanel : LayoutPanel
+		{
+			public void LayoutAtSize(WSize size)
+			{
+				// Exercise the panel's layout for a fixed size without WinUI reusing or resizing the slot.
+				base.MeasureOverride(size);
+				base.ArrangeOverride(size);
+			}
+		}
+
+		Task WithStackClipPanel(StackLayout stack, Action<StackClipTestPanel> action) =>
+			AttachAndRun(stack, (StackClipTestHandler handler) => action((StackClipTestPanel)handler.PlatformView));
 
 		void ValidateInputTransparentOnPlatformView(IView view)
 		{
@@ -164,14 +183,13 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { child }
 			};
 
-			await AttachAndRun(stack, (LayoutHandler handler) =>
+			await WithStackClipPanel(stack, panel =>
 			{
-				var panel = handler.PlatformView;
+				var size = new WSize(80, 80);
 				void Arrange()
 				{
-					panel.Measure(new global::Windows.Foundation.Size(80, 80));
-					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
-					Assert.True(vertical ? child.Frame.Bottom > panel.ActualHeight : child.Frame.Right > panel.ActualWidth);
+					panel.LayoutAtSize(size);
+					Assert.True(vertical ? child.Frame.Bottom > size.Height : child.Frame.Right > size.Width);
 				}
 
 				Arrange();
@@ -213,14 +231,9 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			await AttachAndRun(stack, (LayoutHandler handler) =>
+			await WithStackClipPanel(stack, panel =>
 			{
-				var panel = handler.PlatformView;
-				void Arrange()
-				{
-					panel.Measure(new global::Windows.Foundation.Size(80, 80));
-					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
-				}
+				void Arrange() => panel.LayoutAtSize(new WSize(80, 80));
 
 				Arrange();
 				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
@@ -229,12 +242,12 @@ namespace Microsoft.Maui.DeviceTests
 
 				second.IsVisible = false;
 				Arrange();
-				Assert.True(vertical ? first.Frame.Bottom > panel.ActualHeight : first.Frame.Right > panel.ActualWidth);
+				Assert.True((vertical ? first.Frame.Bottom : first.Frame.Right) > 80);
 				Assert.NotNull(panel.Clip);
 
 				second.IsVisible = true;
 				Arrange();
-				Assert.True(vertical ? first.Frame.Bottom > panel.ActualHeight : first.Frame.Right > panel.ActualWidth);
+				Assert.True((vertical ? first.Frame.Bottom : first.Frame.Right) > 80);
 				Assert.Equal(80d, vertical ? second.Frame.Bottom : second.Frame.Right);
 				Assert.Null(panel.Clip);
 
@@ -332,14 +345,9 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			await AttachAndRun(stack, (LayoutHandler handler) =>
+			await WithStackClipPanel(stack, panel =>
 			{
-				var panel = handler.PlatformView;
-				void Arrange()
-				{
-					panel.Measure(new global::Windows.Foundation.Size(80, 80));
-					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
-				}
+				void Arrange() => panel.LayoutAtSize(new WSize(80, 80));
 
 				Arrange();
 				Assert.Equal(120d, vertical ? first.Frame.Bottom : first.Frame.Right);
@@ -387,14 +395,9 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			await AttachAndRun(stack, (LayoutHandler handler) =>
+			await WithStackClipPanel(stack, panel =>
 			{
-				var panel = handler.PlatformView;
-				void Arrange()
-				{
-					panel.Measure(new global::Windows.Foundation.Size(80, 80));
-					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
-				}
+				void Arrange() => panel.LayoutAtSize(new WSize(80, 80));
 
 				Arrange();
 				// A sequential stack would advance by the first child's 30-unit frame, not the grid's zero-unit star slot.
@@ -408,7 +411,7 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					first.HeightRequest = 120;
 				Arrange();
-				Assert.True(vertical ? first.Frame.Right > panel.ActualWidth : first.Frame.Bottom > panel.ActualHeight);
+				Assert.True((vertical ? first.Frame.Right : first.Frame.Bottom) > 80);
 				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
 				Assert.Equal(vertical
 					? new global::Windows.Foundation.Rect(0, -60, 80, 140)
@@ -458,12 +461,10 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			stack.Add(label);
 
-			await AttachAndRun(stack, (LayoutHandler handler) =>
+			await WithStackClipPanel(stack, panel =>
 			{
-				var panel = handler.PlatformView;
-				var slot = new global::Windows.Foundation.Rect(0, 0, vertical ? 160 : 80, vertical ? 80 : 160);
-				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
-				panel.Arrange(slot);
+				var size = new WSize(vertical ? 160 : 80, vertical ? 80 : 160);
+				panel.LayoutAtSize(size);
 
 				Assert.True((vertical ? label.Frame.Bottom : label.Frame.Right) > 80);
 				var clip = Assert.IsType<Microsoft.UI.Xaml.Media.RectangleGeometry>(panel.Clip);
@@ -477,8 +478,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						label.HorizontalOptions = endAndExpand;
 
-					panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
-					panel.Arrange(slot);
+					panel.LayoutAtSize(size);
 					Assert.Equal(-40d, vertical ? label.Frame.Top : label.Frame.Left);
 					Assert.Equal(80d, vertical ? label.Frame.Bottom : label.Frame.Right);
 					Assert.Null(panel.Clip);
@@ -489,8 +489,7 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					label.WidthRequest = 40;
 
-				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
-				panel.Arrange(slot);
+				panel.LayoutAtSize(size);
 
 				Assert.Null(panel.Clip);
 			});
@@ -670,12 +669,10 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { child }
 			};
 
-			await AttachAndRun(stack, (LayoutHandler handler) =>
+			await WithStackClipPanel(stack, panel =>
 			{
-				var panel = handler.PlatformView;
-				var slot = new global::Windows.Foundation.Rect(0, 0, 80, 80);
-				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
-				panel.Arrange(slot);
+				var size = new WSize(80, 80);
+				panel.LayoutAtSize(size);
 
 				Assert.Equal(-10d, vertical ? child.Frame.Top : child.Frame.Left);
 				Assert.Null(panel.Clip);
@@ -685,8 +682,7 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					child.WidthRequest = 120;
 
-				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
-				panel.Arrange(slot);
+				panel.LayoutAtSize(size);
 
 				Assert.True((vertical ? child.Frame.Bottom : child.Frame.Right) > 80);
 				Assert.NotNull(panel.Clip);
@@ -697,8 +693,7 @@ namespace Microsoft.Maui.DeviceTests
 					child.WidthRequest = 40;
 				stack.IsClippedToBounds = true;
 
-				panel.Measure(new global::Windows.Foundation.Size(slot.Width, slot.Height));
-				panel.Arrange(slot);
+				panel.LayoutAtSize(size);
 
 				Assert.Equal(30d, vertical ? child.Frame.Bottom : child.Frame.Right);
 				Assert.NotNull(panel.Clip);
@@ -737,14 +732,9 @@ namespace Microsoft.Maui.DeviceTests
 				Children = { first, second }
 			};
 
-			await AttachAndRun(stack, (LayoutHandler handler) =>
+			await WithStackClipPanel(stack, panel =>
 			{
-				var panel = handler.PlatformView;
-				void Arrange()
-				{
-					panel.Measure(new global::Windows.Foundation.Size(80, 80));
-					panel.Arrange(new global::Windows.Foundation.Rect(0, 0, 80, 80));
-				}
+				void Arrange() => panel.LayoutAtSize(new WSize(80, 80));
 
 				Arrange();
 				Assert.Equal(-10d, vertical ? first.Frame.Top : first.Frame.Left);
