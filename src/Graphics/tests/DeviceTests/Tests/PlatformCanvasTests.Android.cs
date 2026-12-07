@@ -54,14 +54,14 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
-	public void GradientStrokeRemainsAvailableForMultiplePathsAndFills()
+	public void GradientStrokeIsUsedOnceAndRemainsAvailableForFills()
 	{
 		using var context = new PlatformBitmapExportContext(200, 100);
 		var canvas = context.Canvas;
-		canvas.StrokeColor = Colors.Red;
 		canvas.StrokeSize = 10;
 		canvas.SetFillPaint(CreateGradient(), new RectF(0, 0, 200, 100));
 		canvas.DrawPath(CreateLine(30));
+		canvas.StrokeColor = Colors.Red;
 		canvas.DrawPath(CreateLine(60));
 		canvas.FillRectangle(0, 80, 200, 10);
 		canvas.FillRectangle(0, 90, 200, 10);
@@ -70,7 +70,7 @@ public class PlatformCanvasTests
 		Assert.NotEqual(AColor.Transparent, gradientPixel);
 		Assert.NotEqual(AColor.Red, gradientPixel);
 		Assert.Equal(gradientPixel, context.Bitmap.GetPixel(100, 30));
-		Assert.Equal(gradientPixel, context.Bitmap.GetPixel(100, 60));
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(100, 60));
 		Assert.Equal(gradientPixel, context.Bitmap.GetPixel(100, 95));
 
 		canvas.SetFillPaint(CreateGradient(), new RectF(0, 0, 200, 100));

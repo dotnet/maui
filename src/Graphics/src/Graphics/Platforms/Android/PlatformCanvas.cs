@@ -352,7 +352,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				FillColor = paint.BackgroundColor;
 
 			//System.Diagnostics.Debug.WriteLine("Gradient Set To: "+aPaint.PaintType);
-			// Keep the shader available for path strokes until a fill is drawn.
+			// Allow one path stroke with the shader until a fill is drawn.
 			_strokeWithFillShader = _shader != null;
 		}
 
@@ -562,6 +562,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				CurrentState.StrokePaintWithAlpha.GetFillPath(platformPath, strokedOutline);
 				// FillPaintWithAlpha already has the gradient shader from SetFillPaint
 				_canvas.DrawPath(strokedOutline, CurrentState.FillPaintWithAlpha);
+				_strokeWithFillShader = false;
 			}
 			else
 			{
