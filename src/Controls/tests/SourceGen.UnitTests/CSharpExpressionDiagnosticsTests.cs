@@ -3596,6 +3596,55 @@ public partial class DotPrefixPage : ContentPage
 		Assert.Contains(expectedGetter, output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("this.Format", "Format")]
+	[InlineData("Format", "Decorate")]
+	public void DotPrefix_InPageMethodArgument_UpdatesFromBindingContext(string method, string capturedMethod)
+	{
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.FormatPage"
+             x:DataType="local:FormatViewModel">
+    <Label Text="{.Title + {{method}}(.Suffix) + this.{{capturedMethod}}(this.Title)}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class FormatViewModel : INotifyPropertyChanged
+{
+	public string Title { get; set; } = "View model";
+	public string Suffix { get; set; } = "Source suffix";
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class FormatPage : ContentPage
+{
+	public FormatPage() => InitializeComponent();
+	public string Suffix { get; set; } = "Page suffix";
+	string Format(string value) => "[" + value + "]";
+	string Decorate(string value) => "(" + value + ")";
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains($"var __capture_{capturedMethod} = this.{capturedMethod}(this.Title);", output, StringComparison.Ordinal);
+		Assert.Contains($"__source => (__source.Title + this.Format(__source.Suffix) + __capture_{capturedMethod}, true)", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"Suffix\")", output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void DotPrefix_NotAtStart_MemberOnlyOnPage_DoesNotBindToPage()
 	{

@@ -168,11 +168,12 @@ internal static class ExpressionAnalyzer
 	/// Finds bare method calls (without 'this.' prefix) that exist on rootType but not on dataType,
 	/// and returns captures for them.
 	/// </summary>
-	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured, HashSet<string> forcedMembers)
+	private static List<LocalCapture> CaptureLocalMethods(ref string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured, HashSet<string> forcedMembers)
 	{
 		var captures = new List<LocalCapture>();
 		var capturedInvocations = new HashSet<string>(StringComparer.Ordinal);
 		var methodIndexes = new Dictionary<string, int>(StringComparer.Ordinal);
+		List<int>? liveMethodStarts = null;
 
 		// Parse as an expression and walk the syntax tree
 		var tree = CSharpSyntaxTree.ParseText(expression, new CSharpParseOptions(kind: SourceCodeKind.Script));
@@ -197,6 +198,12 @@ internal static class ExpressionAnalyzer
 				// Check if method exists on rootType (local page/view method)
 				if (HasMethod(rootType, methodName))
 				{
+					if (dataType != null && HasBindingContextArgument(invocation, forcedMembers))
+					{
+						(liveMethodStarts ??= new List<int>()).Add(identifier.SpanStart);
+						continue;
+					}
+
 					// Extract the full invocation text including arguments
 					var invocationText = invocation.ToString();
 
@@ -232,8 +239,25 @@ internal static class ExpressionAnalyzer
 			alreadyCaptured.Add(capture.MemberName);
 		}
 
+		if (liveMethodStarts != null)
+		{
+			for (int i = liveMethodStarts.Count - 1; i >= 0; i--)
+				expression = expression.Insert(liveMethodStarts[i], "this.");
+		}
+
 		return captures;
 	}
+
+	private static bool HasBindingContextArgument(InvocationExpressionSyntax invocation, HashSet<string> forcedMembers)
+		=> forcedMembers.Count != 0 && invocation.ArgumentList.Arguments
+			.SelectMany(argument => argument.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+			.Any(identifier => IsUnqualifiedIdentifier(identifier) && forcedMembers.Contains(identifier.Identifier.Text));
+
+	private static bool IsUnqualifiedIdentifier(IdentifierNameSyntax identifier)
+		=> !(identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+			&& identifier.Parent is not MemberBindingExpressionSyntax
+			&& identifier.Parent is not AliasQualifiedNameSyntax
+			&& identifier.Parent is not NameColonSyntax;
 
 	/// <summary>
 	/// Checks if a type has a method with the given name.
@@ -305,9 +329,23 @@ internal static class ExpressionAnalyzer
 		// Find all this.X patterns and replace with __capture_X
 		var matches = ThisPrefixPattern.Matches(transformedExpression);
 		var seenCaptures = new HashSet<string>();
+		HashSet<int>? liveMethodStarts = null;
+		if (dataType != null && forcedMembers.Count != 0 && matches.Count != 0)
+		{
+			// Keep calls with explicit BindingContext arguments in the getter, not in initialization-time captures.
+			foreach (var invocation in SyntaxFactory.ParseExpression(transformedExpression).DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+			{
+				if (invocation.Expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access
+					&& HasBindingContextArgument(invocation, forcedMembers))
+					(liveMethodStarts ??= new HashSet<int>()).Add(access.SpanStart);
+			}
+		}
 
 		foreach (Match match in matches)
 		{
+			if (liveMethodStarts?.Contains(match.Index) == true)
+				continue;
+
 			var memberName = match.Groups[1].Value;
 			if (!seenCaptures.Add(memberName))
 				continue;
@@ -335,7 +373,7 @@ internal static class ExpressionAnalyzer
 		// Capture bare local method calls (without 'this.' prefix) that exist on rootType but not on dataType
 		if (rootType != null)
 		{
-			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures, forcedMembers);
+			var localMethodCaptures = CaptureLocalMethods(ref transformedExpression, rootType, dataType, seenCaptures, forcedMembers);
 			foreach (var capture in localMethodCaptures)
 			{
 				captures.Add(capture);
@@ -522,16 +560,7 @@ internal static class ExpressionAnalyzer
 				if (identifierName.StartsWith("__capture_", StringComparison.Ordinal))
 					continue;
 
-				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
-				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
-					continue;
-
-				// Skip if it's part of a global:: alias-qualified name
-				if (identifier.Parent is AliasQualifiedNameSyntax)
-					continue;
-
-				// Skip if it's a named-argument label (e.g., Format(local:Name) - skip "local")
-				if (identifier.Parent is NameColonSyntax nameColon && nameColon.Name == identifier)
+				if (!IsUnqualifiedIdentifier(identifier))
 					continue;
 
 				// Written as .X: always the BindingContext member, even if this.X is also captured
@@ -688,6 +717,10 @@ internal static class ExpressionAnalyzer
 		else if (current is AliasQualifiedNameSyntax aliasQualified)
 		{
 			chain.Insert(0, aliasQualified.ToString());
+		}
+		else if (current is ThisExpressionSyntax)
+		{
+			chain.Clear();
 		}
 
 		return chain;
