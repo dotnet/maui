@@ -659,8 +659,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (IsModalOperationInvalidated(operationVersion))
 			{
-				modal.SendDisappearing();
-				CompleteModalPop(modal);
+				if (!IsModalRoot(modal))
+				{
+					modal.SendDisappearing();
+					CompleteModalPop(modal);
+				}
 				return modal;
 			}
 			modal.SendDisappearing();
@@ -700,7 +703,8 @@ namespace Microsoft.Maui.Controls.Platform
 			if (IsModalOperationInvalidated(operationVersion))
 			{
 				_pendingPopAnimations.Remove(modal);
-				CompleteModalPop(modal);
+				if (!IsModalRoot(modal))
+					CompleteModalPop(modal);
 				return modal;
 			}
 
@@ -714,6 +718,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			return modal;
 		}
+
+		bool IsModalRoot(Page modal) => ReferenceEquals(_window.Page, modal);
 
 		void CompleteModalPop(Page modal)
 		{

@@ -192,11 +192,15 @@ namespace Microsoft.Maui.DeviceTests
 			var promoted = new ContentPage();
 			var window = new Window(root);
 			int modalPopped = 0;
+			int disappearing = 0;
+			int navigatedFrom = 0;
 			window.ModalPopped += (_, e) =>
 			{
 				if (e.Modal == promoted)
 					modalPopped++;
 			};
+			promoted.Disappearing += (_, _) => disappearing++;
+			promoted.NavigatedFrom += (_, _) => navigatedFrom++;
 
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
 			{
@@ -213,9 +217,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.IsNotType<ControlsModalWrapper>(((IPlatformViewHandler)promoted.Handler).ViewController.ParentViewController);
 				await popTask;
 
-				Assert.Equal(1, modalPopped);
+				Assert.Equal(0, modalPopped);
+				Assert.Equal(0, disappearing);
+				Assert.Equal(0, navigatedFrom);
 				Assert.Same(promotedHandler, promoted.Handler);
 				Assert.Same(promoted, Assert.Single(((IElementController)window).LogicalChildren));
+				Assert.Same(window, promoted.Parent);
 
 				var nextModal = new ContentPage();
 				await promoted.Navigation.PushModalAsync(nextModal, false);
