@@ -216,6 +216,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		internal bool IsMenuPopupShowing => _menuPopup?.IsShowing == true;
+		internal PickerMenuPopup? MenuPopup => _menuPopup;
 
 		void OnClick(object? sender, EventArgs e)
 		{

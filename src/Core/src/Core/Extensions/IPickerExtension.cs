@@ -10,6 +10,20 @@ namespace Microsoft.Maui
 		internal static int? GetSelectedIndexMappingVersion(this IPicker picker) =>
 			(picker as IPickerSelectionMapping)?.SelectedIndexMappingVersion;
 
+		internal static void SelectMenuItem(this IPicker picker, int index)
+		{
+			var handler = picker.Handler;
+			var mappingVersion = picker.GetSelectedIndexMappingVersion();
+			picker.SelectedIndex = index;
+			if (picker is IPickerClearButton { IsClearButtonVisible: true } &&
+				handler is not null && ReferenceEquals(handler, picker.Handler) &&
+				ReferenceEquals(handler.VirtualView, picker) &&
+				mappingVersion == picker.GetSelectedIndexMappingVersion())
+			{
+				handler.UpdateValue(nameof(IPicker.SelectedIndex));
+			}
+		}
+
 		internal static void UpdateClearButtonAfterNativeSelection(this IPicker picker, IElementHandler handler, int? mappingVersion)
 		{
 			if (picker is IPickerClearButton { IsClearButtonVisible: true } &&

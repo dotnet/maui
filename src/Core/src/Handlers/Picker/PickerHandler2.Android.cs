@@ -353,6 +353,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 	}
 
 	internal bool IsMenuPopupShowing => _menuPopup?.IsShowing == true;
+	internal PickerMenuPopup? MenuPopup => _menuPopup;
 
 	void OnDialogDismiss(object? sender, EventArgs e)
 	{

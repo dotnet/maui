@@ -213,9 +213,8 @@ public partial class PickerHandler
 			int index = i;
 			var action = UIAction.Create(picker.GetItem(i) ?? string.Empty, null, null, _ =>
 			{
-				if (weakHandler.TryGetTarget(out var handler) && handler._menuVersion == version &&
-					handler.VirtualView is { IsEnabled: true } view && index < view.GetCount())
-					view.SelectedIndex = index;
+				if (weakHandler.TryGetTarget(out var handler) && handler._menuVersion == version)
+					handler.SelectMenuItem(index);
 			});
 			action.State = i == picker.SelectedIndex ? UIMenuElementState.On : UIMenuElementState.Off;
 			actions[i] = action;
@@ -224,6 +223,12 @@ public partial class PickerHandler
 		SetNativeMenu(button, UIMenu.Create(actions));
 		button.Enabled = picker.IsEnabled && actions.Length > 0;
 		UpdateMenuAccessibility();
+	}
+
+	internal void SelectMenuItem(int index)
+	{
+		if (VirtualView is { IsEnabled: true } picker && index >= 0 && index < picker.GetCount())
+			picker.SelectMenuItem(index);
 	}
 
 	void SetNativeMenu(PickerMenuButton button, UIMenu menu)

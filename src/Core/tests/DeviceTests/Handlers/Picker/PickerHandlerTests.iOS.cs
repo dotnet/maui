@@ -49,6 +49,36 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 		[Fact]
+		public Task NativeMenuReselectionRestoresClearButtonForNonNotifyingPicker() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new ClearablePickerStub
+			{
+				Items = ["One", "Two"],
+				SelectedIndex = 1,
+				PresentationMode = PickerPresentationMode.Menu
+			};
+			var handler = CreateHandler(picker);
+			var field = handler.PlatformView;
+			try
+			{
+				Assert.Equal(UITextFieldViewMode.Always, field.ClearButtonMode);
+				Assert.True(picker.ClearSelection());
+				Assert.Equal(-1, picker.SelectedIndex);
+				Assert.Equal(UITextFieldViewMode.Never, field.ClearButtonMode);
+
+				handler.SelectMenuItem(0);
+
+				Assert.Equal(0, picker.SelectedIndex);
+				Assert.Equal("One", field.Text);
+				Assert.Equal(UITextFieldViewMode.Always, field.ClearButtonMode);
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		[Fact]
 		public Task WrappedCommandMapperDoesNotRecurse() => InvokeOnMainThreadAsync(() =>
 		{
 			var original = PickerHandler.CommandMapper;
