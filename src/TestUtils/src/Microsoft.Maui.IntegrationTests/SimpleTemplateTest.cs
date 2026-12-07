@@ -541,7 +541,8 @@ public class SimpleTemplateTest : BaseTemplateTests
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
-		Assert.True(DotnetInternal.New(id, projectDir, framework, output: _output),
+		var newParams = id == "maui" ? "--no-restore" : null;
+		Assert.True(DotnetInternal.New(id, projectDir, framework, newParams, output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
 		var project = XDocument.Load(projectFile);
