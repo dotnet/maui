@@ -1,3 +1,4 @@
+#if ANDROID
 using Microsoft.Maui.Graphics.Platform;
 using Xunit;
 using AColor = Android.Graphics.Color;
@@ -93,3 +94,4 @@ public class PlatformCanvasTests
 		return path;
 	}
 }
+#endif
