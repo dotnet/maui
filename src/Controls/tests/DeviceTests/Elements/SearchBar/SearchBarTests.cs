@@ -47,6 +47,17 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(newText, searchBar.Text);
 			Assert.Equal(newText, getNativeText());
 
+			if (repeatMaxLength)
+			{
+				searchBar.BatchBegin();
+				searchBar.MaxLength = 3;
+				Assert.Equal(newText, getNativeText());
+				searchBar.BatchCommit();
+
+				Assert.Equal("abc", searchBar.Text);
+				Assert.Equal("abc", getNativeText());
+			}
+
 			setNativeText("ok");
 			Assert.Equal("ok", searchBar.Text);
 		}

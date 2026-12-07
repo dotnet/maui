@@ -57,6 +57,17 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(newText, editor.Text);
 				Assert.Equal(newText, nativeEditor.Text);
+
+				if (newText.Length > 3)
+				{
+					editor.BatchBegin();
+					editor.MaxLength = 3;
+					Assert.Equal(newText, nativeEditor.Text);
+					editor.BatchCommit();
+
+					Assert.Equal("abc", editor.Text);
+					Assert.Equal("abc", nativeEditor.Text);
+				}
 			});
 
 		[Fact]

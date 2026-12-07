@@ -168,6 +168,17 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(newText, entry.Text);
 				Assert.Equal(newText, nativeEntry.Text);
+
+				if (newText.Length > 3)
+				{
+					entry.BatchBegin();
+					entry.MaxLength = 3;
+					Assert.Equal(newText, nativeEntry.Text);
+					entry.BatchCommit();
+
+					Assert.Equal("abc", entry.Text);
+					Assert.Equal("abc", nativeEntry.Text);
+				}
 			});
 
 		[Theory]
