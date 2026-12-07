@@ -614,11 +614,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 			try
 			{
-				return await PopModalCoreAsync(animated);
+				return await PopModalCoreAsync(animated, popFinished);
 			}
 			finally
 			{
-				popFinished.SetResult(true);
+				popFinished.TrySetResult(true);
 			}
 		}
 
@@ -636,7 +636,7 @@ namespace Microsoft.Maui.Controls.Platform
 			while (popTask != _waitForModalPopToFinishTask || presentationTask != _waitForModalToFinishTask);
 		}
 
-		async Task<Page?> PopModalCoreAsync(bool animated)
+		async Task<Page?> PopModalCoreAsync(bool animated, TaskCompletionSource<bool> popFinished)
 		{
 			Page modal = _modalPages[_modalPages.Count - 1].Page;
 
@@ -689,6 +689,8 @@ namespace Microsoft.Maui.Controls.Platform
 				_pendingPopAnimations.Remove(modal);
 
 			modal.Parent?.RemoveLogicalChild(modal);
+			// Preserve reentrant navigation from ModalPopped once the dismissal is finished.
+			popFinished.SetResult(true);
 			_window.OnModalPopped(modal);
 
 			if (FireLifeCycleEvents)

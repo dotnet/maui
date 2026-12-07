@@ -288,6 +288,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(platform.Popped[0].PlatformStack);
 		}
 
+		[Fact]
+		public async Task ModalPoppedSubscribersSeeReplacementPushedByEarlierSubscriber()
+		{
+			var (window, _, _) = CreateWindowWithPlatform();
+			window.Page = new NavigationPage(new ContentPage()) { Handler = Substitute.For<IViewHandler>() };
+			var modal = new ContentPage();
+			var replacement = new ContentPage();
+			await window.Navigation.PushModalAsync(modal);
+
+			Task push = null;
+			bool replacementPushing = false;
+			bool observedPush = false;
+			bool observedDetach = false;
+			Page[] observedStack = null;
+			window.ModalPushing += (_, e) => replacementPushing |= e.Modal == replacement;
+			window.ModalPopped += (_, _) => push = window.Navigation.PushModalAsync(replacement);
+			window.ModalPopped += (_, _) =>
+			{
+				observedPush = replacementPushing;
+				observedDetach = modal.Parent is null;
+				observedStack = new List<Page>(window.Navigation.ModalStack).ToArray();
+			};
+
+			Assert.Same(modal, await window.Navigation.PopModalAsync());
+			Assert.NotNull(push);
+			await push.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(observedPush);
+			Assert.True(observedDetach);
+			Assert.Same(replacement, Assert.Single(observedStack));
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
