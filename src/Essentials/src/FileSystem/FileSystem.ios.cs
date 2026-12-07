@@ -12,7 +12,12 @@ namespace Microsoft.Maui.Storage
 {
 	static partial class FileSystemUtils
 	{
-		public static async Task<FileResult[]> EnsurePhysicalFileResultsAsync(params NSUrl[] urls)
+		internal delegate BookmarkDataFileResult CreateBookmarkResult(NSUrl url, out NSError error);
+
+		public static Task<FileResult[]> EnsurePhysicalFileResultsAsync(params NSUrl[] urls) =>
+			EnsurePhysicalFileResultsAsync(urls, BookmarkDataFileResult.Create);
+
+		internal static async Task<FileResult[]> EnsurePhysicalFileResultsAsync(NSUrl[] urls, CreateBookmarkResult createBookmarkResult)
 		{
 			if (urls == null || urls.Length == 0)
 				return null;
@@ -36,7 +41,7 @@ namespace Microsoft.Maui.Storage
 
 				foreach (var intent in intents)
 				{
-					var result = BookmarkDataFileResult.Create(intent.Url, out var bookmarkError);
+					var result = createBookmarkResult(intent.Url, out var bookmarkError);
 					if (bookmarkError != null)
 					{
 						tcs.TrySetException(new NSErrorException(bookmarkError));

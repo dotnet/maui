@@ -23,13 +23,59 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		}
 
 		[Fact]
-		public async Task EnsurePhysicalFileResultsAsync_Reports_Missing_File_As_Managed_Exception()
+		public async Task EnsurePhysicalFileResultsAsync_Reports_Bookmark_Error_As_Managed_Exception()
 		{
+			const string domain = "com.example.FileSystemTests.BookmarkCreation";
+			const int code = 42;
 			var filePath = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.txt");
-			using var url = NSUrl.FromFilename(filePath);
 
-			await Assert.ThrowsAsync<NSErrorException>(() =>
-				FileSystemUtils.EnsurePhysicalFileResultsAsync(url).WaitAsync(TimeSpan.FromSeconds(30)));
+			try
+			{
+				await File.WriteAllTextAsync(filePath, "Coordinated input");
+				using var url = NSUrl.FromFilename(filePath);
+
+				var task = FileSystemUtils.EnsurePhysicalFileResultsAsync([url], FailBookmarkCreation);
+				var exception = await Assert.ThrowsAsync<NSErrorException>(() => task.WaitAsync(TimeSpan.FromSeconds(30)));
+
+				Assert.True(task.IsFaulted);
+				Assert.Equal(domain, exception.Domain);
+				Assert.Equal((nint)code, exception.Code);
+			}
+			finally
+			{
+				File.Delete(filePath);
+			}
+
+			static BookmarkDataFileResult FailBookmarkCreation(NSUrl _, out NSError error)
+			{
+				using var nativeDomain = new NSString(domain);
+				error = NSError.FromDomain(nativeDomain, code);
+				return null;
+			}
+		}
+
+		[Fact]
+		public async Task EnsurePhysicalFileResultsAsync_RoundTrips_Existing_File()
+		{
+			const string contents = "Contents of the coordinated file";
+			var filePath = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.txt");
+
+			try
+			{
+				await File.WriteAllTextAsync(filePath, contents);
+				using var url = NSUrl.FromFilename(filePath);
+
+				var results = await FileSystemUtils.EnsurePhysicalFileResultsAsync(url).WaitAsync(TimeSpan.FromSeconds(30));
+				var result = Assert.IsType<BookmarkDataFileResult>(Assert.Single(results));
+				using var stream = await result.OpenReadAsync();
+				using var reader = new StreamReader(stream);
+
+				Assert.Equal(contents, await reader.ReadToEndAsync());
+			}
+			finally
+			{
+				File.Delete(filePath);
+			}
 		}
 	}
 }
