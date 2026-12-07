@@ -404,6 +404,39 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task ResettingManagedBackgroundDoesNotReclaimReparentedFactoryLayer(bool disconnect) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiCheckBox();
+				using var newOwner = new UIView();
+				using var original = new CALayer { Name = Microsoft.Maui.Platform.ViewExtensions.BackgroundLayerName };
+				native.Layer.InsertSublayer(original, 0);
+				var checkbox = new TriStateCheckbox();
+				var handler = (IElementHandler)CreateFactoryHandler(checkbox, native);
+				try
+				{
+					checkbox.BackgroundColor = Colors.Blue;
+					Assert.Null(original.SuperLayer);
+					newOwner.Layer.AddSublayer(original);
+					Assert.Equal(newOwner.Layer, original.SuperLayer);
+
+					if (disconnect)
+						handler.DisconnectHandler();
+					else
+						checkbox.ClearValue(VisualElement.BackgroundColorProperty);
+
+					Assert.Equal(newOwner.Layer, original.SuperLayer);
+				}
+				finally
+				{
+					if (handler.PlatformView is not null)
+						handler.DisconnectHandler();
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task ClearingManagedColorPreservesExplicitAndInheritedNativeTints(bool inheritsTint) =>
 			InvokeOnMainThreadAsync(() =>
 			{
