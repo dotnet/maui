@@ -24,13 +24,29 @@ namespace Microsoft.Maui
 		static readonly HashSet<string> s_trimmedDirectories = new(StringComparer.Ordinal);
 		static long s_temporaryCacheSize;
 
-		public static Task<Stream?> GetStreamAsync(
+		public static async Task<Stream?> GetStreamAsync(
 			Uri uri,
 			TimeSpan cacheValidity,
 			Func<CancellationToken, Task<Stream?>> download,
 			Action<Exception> cacheError,
-			CancellationToken cancellationToken) =>
-			GetStreamAsync(uri, cacheValidity, download, FileSystem.CacheDirectory, cancellationToken, cacheError);
+			CancellationToken cancellationToken)
+		{
+			if (cacheValidity <= TimeSpan.Zero)
+				return await download(cancellationToken).ConfigureAwait(false);
+
+			string cacheDirectory;
+			try
+			{
+				cacheDirectory = FileSystem.CacheDirectory;
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotImplementedException or NotSupportedException)
+			{
+				cacheError(ex);
+				return await download(cancellationToken).ConfigureAwait(false);
+			}
+
+			return await GetStreamAsync(uri, cacheValidity, download, cacheDirectory, cancellationToken, cacheError).ConfigureAwait(false);
+		}
 
 		internal static async Task<Stream?> GetStreamAsync(
 			Uri uri,

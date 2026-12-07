@@ -645,6 +645,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, errors);
 		}
 
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(1, 1)]
+		public async Task DownloadSucceedsWithoutCacheDirectory(int validityDays, int expectedErrors)
+		{
+			var errors = 0;
+			FileSystem.SetCurrent(new UnavailableCacheFileSystem());
+			try
+			{
+				using var stream = await UriImageSourceCache.GetStreamAsync(
+					new Uri("https://example.com/image.png"),
+					TimeSpan.FromDays(validityDays),
+					_ => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])),
+					_ => errors++,
+					default);
+
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
+				Assert.Equal(expectedErrors, errors);
+			}
+			finally
+			{
+				FileSystem.SetCurrent(null);
+			}
+		}
+
 		[Fact]
 		public async Task CachePublishFailureReturnsFirstDownload()
 		{
@@ -855,6 +880,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			using var destination = new MemoryStream();
 			await stream.CopyToAsync(destination);
 			return destination.ToArray();
+		}
+
+		sealed class UnavailableCacheFileSystem : IFileSystem
+		{
+			public string CacheDirectory => throw new UnauthorizedAccessException();
+			public string AppDataDirectory => throw new NotSupportedException();
+			public Task<Stream> OpenAppPackageFileAsync(string filename) => throw new NotSupportedException();
+			public Task<bool> AppPackageFileExistsAsync(string filename) => throw new NotSupportedException();
 		}
 
 		sealed class TemporaryDirectory : IDisposable
