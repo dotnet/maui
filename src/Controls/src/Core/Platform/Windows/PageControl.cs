@@ -33,6 +33,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		CommandBar _commandBar;
 		FrameworkElement _titleViewPresenter;
+		Microsoft.UI.Xaml.Controls.ContentPresenter _titleViewContent;
+		static readonly ViewToHandlerConverter s_titleViewConverter = new ViewToHandlerConverter();
 
 		ToolbarPlacement _toolbarPlacement;
 		bool _toolbarDynamicOverflowEnabled = true;
@@ -158,6 +160,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_titleViewPresenter = GetTemplateChild("TitleViewPresenter") as FrameworkElement;
 
+			_titleViewContent = GetTemplateChild("TitleViewContent") as Microsoft.UI.Xaml.Controls.ContentPresenter;
+			UpdateTitleViewContent();
+
 			_commandBar = GetTemplateChild("CommandBar") as CommandBar;
 
 			_titleViewManager = new TitleViewManager(this);
@@ -171,7 +176,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 		static void OnTitleViewPropertyChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs e)
 		{
-			((PageControl)dependencyObject)._titleViewManager?.OnTitleViewPropertyChanged();
+			var pageControl = (PageControl)dependencyObject;
+			pageControl.UpdateTitleViewContent();
+			pageControl._titleViewManager?.OnTitleViewPropertyChanged();
+		}
+
+		void UpdateTitleViewContent()
+		{
+			if (_titleViewContent is not null)
+				_titleViewContent.Content = s_titleViewConverter.Convert(TitleView, typeof(object), null, null);
 		}
 
 		void UpdateToolbarDynamicOverflowEnabled()

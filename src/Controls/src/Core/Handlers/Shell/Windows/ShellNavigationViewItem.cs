@@ -10,6 +10,19 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	public partial class ShellNavigationViewItem : NavigationViewItem
 	{
+		public ShellNavigationViewItem()
+		{
+			RegisterPropertyChangedCallback(IsSelectedProperty, OnSelectionOrContentChanged);
+			RegisterPropertyChangedCallback(ContentProperty, OnSelectionOrContentChanged);
+		}
+
+		static void OnSelectionOrContentChanged(DependencyObject sender, DependencyProperty dp)
+		{
+			var item = (ShellNavigationViewItem)sender;
+			if (item.Content is ShellFlyoutItemView itemView)
+				itemView.IsSelected = item.IsSelected;
+		}
+
 		protected override AutomationPeer OnCreateAutomationPeer()
 		{
 			return new ShellNavigationViewItemAutomationPeer(this);

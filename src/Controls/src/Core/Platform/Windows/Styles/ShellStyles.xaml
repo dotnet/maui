@@ -13,14 +13,12 @@
     <x:Double x:Key="NavigationViewItemOnLeftMinHeight">0</x:Double>
     <DataTemplate x:Key="ShellFlyoutBaseShellItemTemplate" x:DataType="core:NavigationViewItemViewModel">
         <maui:ShellNavigationViewItem  x:Name="navItem" MenuItemsSource="{Binding MenuItemsSource}">
-            <!-- IsSelected is the native NavigationViewItem dependency property, not a reflected CLR property. -->
-            <maui:ShellFlyoutItemView IsTabStop="false" IsSelected="{Binding IsSelected, ElementName=navItem, Mode=TwoWay, x:SuppressXamlTrimWarnings=True}"></maui:ShellFlyoutItemView>
+            <maui:ShellFlyoutItemView IsTabStop="false"></maui:ShellFlyoutItemView>
         </maui:ShellNavigationViewItem>
     </DataTemplate>
     <DataTemplate x:Key="ShellFlyoutMenuItemTemplate" x:DataType="core:NavigationViewItemViewModel">
         <maui:ShellNavigationViewItem x:Name="navItem" MenuItemsSource="{Binding MenuItemsSource}">
-            <!-- IsSelected is the native NavigationViewItem dependency property, not a reflected CLR property. -->
-            <maui:ShellFlyoutItemView IsTabStop="false" IsSelected="{Binding IsSelected, ElementName=navItem, Mode=TwoWay, x:SuppressXamlTrimWarnings=True}"></maui:ShellFlyoutItemView>
+            <maui:ShellFlyoutItemView IsTabStop="false"></maui:ShellFlyoutItemView>
         </maui:ShellNavigationViewItem>
     </DataTemplate>
     <DataTemplate x:Key="ShellFlyoutSeperatorTemplate">

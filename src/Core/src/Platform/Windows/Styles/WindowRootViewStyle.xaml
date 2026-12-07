@@ -13,14 +13,12 @@
         DefaultTemplateName="MauiAppTitleBarContainerTemplateDefault"
         x:Key="MauiAppTitleBarContainerTemplateSelector"/>
 
-    <!-- These paths resolve registered WindowRootView dependency properties in WinUI's
-         property system; they do not reflect over the internal CLR wrappers. -->
     <DataTemplate x:Key="MauiAppTitleBarTemplateDefault">
         <Grid
             Canvas.ZIndex="1" 
             VerticalAlignment="Stretch"
             HorizontalAlignment="Stretch"
-            Margin="{Binding WindowTitleMargin, x:SuppressXamlTrimWarnings=True}">
+            maui:WindowRootViewTitleBar.TitleBar="{Binding}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -30,7 +28,7 @@
                 HorizontalAlignment="Left" 
                 VerticalAlignment="Center"
                 Source="Square44x44Logo.png"
-                Visibility="{Binding WindowTitleIconVisibility, x:SuppressXamlTrimWarnings=True}"
+                Visibility="Collapsed"
                 Width="16" 
                 Height="16"
                 Margin="8,0,0,0"/>
@@ -38,8 +36,6 @@
                  VerticalAlignment="Center"
                  Margin="16,0,0,0"
                  MinWidth="48"
-                 Text="{Binding WindowTitle, x:SuppressXamlTrimWarnings=True}"
-                 Foreground="{Binding WindowTitleForeground, x:SuppressXamlTrimWarnings=True}"
                  Style="{StaticResource CaptionTextBlockStyle}"
                  Grid.Column="1"
                  TextTrimming="CharacterEllipsis"
@@ -47,15 +43,13 @@
         </Grid>
     </DataTemplate>
 
-    <!-- Both paths resolve registered WindowRootView dependency properties without CLR reflection. -->
     <DataTemplate x:Key="MauiAppTitleBarContainerTemplateDefault">
         <ContentControl 
             IsTabStop="False"
             HorizontalContentAlignment="Stretch"
             VerticalContentAlignment="Stretch"
             ContentTemplateSelector="{StaticResource MauiAppTitleBarTemplateSelector}"
-            Visibility="{Binding WindowTitleBarContentControlVisibility, x:SuppressXamlTrimWarnings=True}"
-            MinHeight="{Binding WindowTitleBarContentControlMinHeight, x:SuppressXamlTrimWarnings=True}"
+            maui:WindowRootViewTitleBar.TitleBarContainer="{Binding}"
             x:Name="AppTitleBarContentControl">
         </ContentControl>
     </DataTemplate>

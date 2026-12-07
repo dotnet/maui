@@ -30,10 +30,9 @@
         <TextBlock Text="{Binding}" Style="{ThemeResource BaseTextBlockStyle}" />
     </DataTemplate>
 
-    <!-- Cell is a registered CellControl dependency property; RenderHeight has generated
-         XAML metadata on the Bindable cell types used by these templates. -->
+    <!-- CellControl applies Cell.RenderHeight to its own Height. -->
     <DataTemplate x:Key="CellTemplate">
-        <platform:CellControl HorizontalContentAlignment="Stretch" Height="{Binding Cell.RenderHeight,RelativeSource={RelativeSource Mode=Self},Converter={StaticResource HeightConverter},x:SuppressXamlTrimWarnings=True}" />
+        <platform:CellControl HorizontalContentAlignment="Stretch" />
     </DataTemplate>
     
     <GroupStyle x:Key="ListViewGroup" HidesIfEmpty="False">
@@ -55,10 +54,10 @@
         </GroupStyle.HeaderTemplate>
     </GroupStyle>
 
-    <DataTemplate x:Key="ViewCell">
-        <!-- Cell is a registered CellControl dependency property, resolved without CLR reflection. -->
-        <ContentControl DataContext="{Binding Cell, x:SuppressXamlTrimWarnings=True}">
-            <ContentPresenter x:DataType="controls:ViewCell" Height="{Binding RenderHeight, Converter={StaticResource HeightConverter}}" Content="{Binding View, Converter={StaticResource ViewToRenderer}}" />
+    <!-- CellControl sets the ViewCell as the DataContext of this template's root. -->
+    <DataTemplate x:Key="ViewCell" x:DataType="controls:ViewCell">
+        <ContentControl>
+            <ContentPresenter Height="{Binding RenderHeight, Converter={StaticResource HeightConverter}}" Content="{Binding View, Converter={StaticResource ViewToRenderer}}" />
         </ContentControl>
     </DataTemplate>
     
@@ -108,11 +107,8 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- ImageConverter returns AsyncValue<ImageSource>, whose Value accessor is source-generated.
-                 WinUI's x:DataType directive cannot name a constructed generic type. -->
             <Image Grid.Column="0" Grid.RowSpan="2"
-				DataContext="{Binding ImageSource, Converter={StaticResource ImageConverter}}"
-				Source="{Binding Value, x:SuppressXamlTrimWarnings=True}"
+				platform:CellImage.Source="{Binding ImageSource}"
 				VerticalAlignment="Center" />
 
             <TextBlock Grid.Column="1" Grid.Row="0"
@@ -139,8 +135,7 @@
 
             <TextBlock Grid.Column="0" Text="{Binding Text}" VerticalAlignment="Center" Style="{ThemeResource BaseTextBlockStyle}" />
 
-            <!-- FlowDirection is the named Grid's native dependency property; no CLR reflection is used. -->
-            <ToggleSwitch Grid.Column="1" IsOn="{Binding On, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" FlowDirection="{Binding FlowDirection, ElementName=ParentGrid, x:SuppressXamlTrimWarnings=True}" IsEnabled="{Binding IsEnabled}" />
+            <ToggleSwitch Grid.Column="1" IsOn="{Binding On, Mode=TwoWay}" OnContent="" OffContent="" VerticalAlignment="Center" IsEnabled="{Binding IsEnabled}" />
         </Grid>
     </DataTemplate>
 

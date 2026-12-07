@@ -96,9 +96,9 @@ the same command releases them.
   trim-safe accessors, for example `WinRT.GeneratedBindableCustomProperty` on the
   model. Annotate nested data-context changes and explicit binding sources
   separately. A clean non-Windows build cannot validate these paths: check
-  WMC1510 diagnostics in both Debug and Release Windows builds. Suppress only
-  individually verified paths, such as registered native dependency properties,
-  with an explanation next to the binding.
+  WMC1510 diagnostics in both Debug and Release Windows builds. Do not use
+  `x:SuppressXamlTrimWarnings`; use `TemplateBinding`, or set values from code
+  or an attached property when no bindable source type is available.
   Prefer WinUI's `Bindable` metadata on extensible public classes: a generated
   custom-property implementation is inherited and replaces reflection even in
   JIT builds, so it can hide properties added by application subclasses.

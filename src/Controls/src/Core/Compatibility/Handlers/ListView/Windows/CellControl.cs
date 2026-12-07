@@ -69,6 +69,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// make sure we do not subscribe twice (because this could happen in SetSource(Cell oldCell, Cell newCell))
 			Cell.PropertyChanged -= _propertyChangedHandler;
 			Cell.PropertyChanged += _propertyChangedHandler;
+			UpdateHeight();
 		}
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
@@ -187,6 +188,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (e.PropertyName == "HasContextActions")
 			{
 				SetupContextMenu();
+			}
+			else if (e.PropertyName == nameof(Cell.RenderHeight))
+			{
+				UpdateHeight();
 			}
 #pragma warning disable CS0618 // Type or member is obsolete
 			else if (e.PropertyName == VisualElement.FlowDirectionProperty.PropertyName)
@@ -478,6 +483,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				newCell.PropertyChanged -= _propertyChangedHandler;
 				newCell.PropertyChanged += _propertyChangedHandler;
 			}
+
+			UpdateHeight();
 		}
 
 
@@ -533,6 +540,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		protected override AutomationPeer OnCreateAutomationPeer()
 		{
 			return new FrameworkElementAutomationPeer(this);
+		}
+
+		void UpdateHeight()
+		{
+			// Group headers size to their content; list and table rows use the cell's render height.
+			if (IsGroupHeader)
+				return;
+
+			var renderHeight = Cell?.RenderHeight ?? 0;
+			Height = renderHeight > 0 ? renderHeight : double.NaN;
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete

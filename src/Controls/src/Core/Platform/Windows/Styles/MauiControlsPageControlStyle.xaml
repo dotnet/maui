@@ -36,8 +36,7 @@
 												<TextBlock x:DataType="controls:Page" Text="{Binding Title}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{TemplateBinding TitleBrush}" Style="{ThemeResource TitleTextBlockStyle}" />
 											</Border>
 
-											<!-- TitleView is a registered PageControl dependency property; the converter receives its value directly. -->
-											<ContentPresenter Grid.Column="2" Content="{Binding TitleView, RelativeSource={RelativeSource Mode=TemplatedParent}, Converter={StaticResource ViewToRenderer}, x:SuppressXamlTrimWarnings=True}" Visibility="{TemplateBinding TitleViewVisibility}" HorizontalAlignment="Stretch" />
+											<ContentPresenter x:Name="TitleViewContent" Grid.Column="2" Visibility="{TemplateBinding TitleViewVisibility}" HorizontalAlignment="Stretch" />
 
 										</Grid>
 									</Border>
