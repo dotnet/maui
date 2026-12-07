@@ -139,18 +139,18 @@ namespace Microsoft.Maui.DeviceTests
 			await AssertionExtensions.WaitForGC(viewReference, handlerReference, platformReference);
 		}
 
-#if ANDROID || IOS || MACCATALYST
+#if !WINDOWS
 		[Fact]
 		public async Task RecreatedHandlerUpdatesOffsetsWithoutRaisingScrolled()
 		{
 			var scrollView = new ScrollView
 			{
-				Content = new BoxView { HeightRequest = 1000 },
+				Content = new Label { HeightRequest = 1000 },
 				HeightRequest = 200
 			};
 			var layout = new Grid { Children = { scrollView } };
 			var scrolledCount = 0;
-			void OnScrolled(object? sender, ScrolledEventArgs e) => scrolledCount++;
+			void OnScrolled(object sender, ScrolledEventArgs e) => scrolledCount++;
 			scrollView.Scrolled += OnScrolled;
 
 			SetupBuilder();

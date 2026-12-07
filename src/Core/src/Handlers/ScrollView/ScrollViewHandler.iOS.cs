@@ -86,11 +86,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				receiver.UpdateScrollOffsets(horizontalOffset, verticalOffset);
 			}
-			else
-			{
-				VirtualView.HorizontalOffset = horizontalOffset;
-				VirtualView.VerticalOffset = verticalOffset;
-			}
 		}
 
 		protected override void DisconnectHandler(UIScrollView platformView)
