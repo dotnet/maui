@@ -153,26 +153,33 @@ namespace Microsoft.Maui.Handlers
 			UIAlertAction.Create("Done", UIAlertActionStyle.Default, _ =>
 			{
 				if (!handler.TryGetTarget(out var activeHandler) || !controller.TryGetTarget(out var activeController) ||
-					activeHandler._pickerController != activeController || !owner.TryGetTarget(out var activeOwner) ||
-					((IElementHandler)activeHandler).VirtualView != activeOwner || !field.TryGetTarget(out var activeField) ||
-					!ReferenceEquals(((IElementHandler)activeHandler).PlatformView, activeField))
+					!owner.TryGetTarget(out var activeOwner) || !field.TryGetTarget(out var activeField))
 					return;
 
-				activeHandler._pickerController = null;
-				activeHandler.DisposeDialogClearButton();
-				if (activeController.View is { } container)
+				activeHandler.FinishDefaultPickerSelection(activeController, activeOwner, activeField);
+			});
+
+		internal void FinishDefaultPickerSelection(UIAlertController controller, IPicker owner, MauiPicker field)
+		{
+			var handler = (IElementHandler)this;
+			if (_pickerController != controller || handler.VirtualView != owner || !ReferenceEquals(handler.PlatformView, field))
+				return;
+
+			_pickerController = null;
+			DisposeDialogClearButton();
+			if (controller.View is { } container)
+			{
+				foreach (var subview in container.Subviews)
 				{
-					foreach (var subview in container.Subviews)
+					if (subview is UIPickerView pickerView)
 					{
-						if (subview is UIPickerView pickerView)
-						{
-							activeHandler.FinishSelectItem(pickerView, activeField);
-							break;
-						}
+						FinishSelectItem(pickerView, field);
+						break;
 					}
 				}
-				activeHandler.ClearAlertState(activeOwner);
-			});
+			}
+			ClearAlertState(owner);
+		}
 
 		static UIViewController? GetCurrentViewController(UIViewController? viewController)
 		{

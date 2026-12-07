@@ -637,6 +637,13 @@ public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 					Assert.Equal(2, picker.SelectedIndex);
 					Assert.Equal(1, source.SelectedIndex);
 					Assert.Equal(1, (int)wheel.SelectedRowInComponent(0));
+
+					handler.FinishDefaultPickerSelection(dialog, picker, handler.PlatformView);
+					await dialog.DismissViewControllerAsync(false);
+
+					Assert.Equal(1, picker.SelectedIndex);
+					Assert.Equal("Two", picker.SelectedItem);
+					Assert.False(picker.IsOpen);
 				}
 				finally
 				{
@@ -644,6 +651,66 @@ public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 					await AssertEventually(() => !picker.IsOpen);
 				}
 			});
+		}
+
+		[Fact]
+		public async Task ClearAndReselectInMacCatalystDialogCommitsBoundSelection()
+		{
+			var selection = new PickerSelection { SelectedIndex = 0, SelectedItem = "One" };
+			var picker = new Picker
+			{
+				Items = { "One", "Two", "Three" },
+				IsClearButtonVisible = true
+			};
+			picker.SetBinding(Picker.SelectedIndexProperty,
+				new Binding(nameof(PickerSelection.SelectedIndex), BindingMode.TwoWay, source: selection));
+			picker.SetBinding(Picker.SelectedItemProperty,
+				new Binding(nameof(PickerSelection.SelectedItem), BindingMode.TwoWay, source: selection));
+			_ = await CreateHandlerAsync<PickerHandler>(picker);
+			await CreateHandlerAndAddToWindow<PickerHandler>(picker, async handler =>
+			{
+				picker.IsOpen = true;
+				UIAlertController dialog = null;
+				try
+				{
+					await AssertEventually(() => CurrentController(handler.PlatformView.Window?.RootViewController) is UIAlertController);
+					dialog = Assert.IsAssignableFrom<UIAlertController>(
+						CurrentController(handler.PlatformView.Window?.RootViewController));
+					var clear = Assert.Single(dialog.View.Subviews.OfType<UIButton>(),
+						view => view.AccessibilityIdentifier == "PickerClearButton");
+					Assert.False(clear.Hidden);
+					clear.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.Equal(-1, selection.SelectedIndex);
+					Assert.Null(selection.SelectedItem);
+					Assert.True(picker.IsOpen);
+
+					var wheel = Assert.Single(dialog.View.Subviews.OfType<UIPickerView>());
+					wheel.Select(2, 0, false);
+					Assert.IsType<PickerSource>(wheel.Model).Selected(wheel, 2, 0);
+					handler.FinishDefaultPickerSelection(dialog, picker, handler.PlatformView);
+
+					Assert.False(picker.IsOpen);
+					Assert.Equal(2, picker.SelectedIndex);
+					Assert.Equal("Three", picker.SelectedItem);
+					Assert.Equal(2, selection.SelectedIndex);
+					Assert.Equal("Three", selection.SelectedItem);
+				}
+				finally
+				{
+					if (picker.IsOpen)
+						handler.Invoke(nameof(IView.Unfocus), null);
+					else if (dialog?.PresentingViewController is not null)
+						await dialog.DismissViewControllerAsync(false);
+					await AssertEventually(() => !picker.IsOpen);
+				}
+			});
+		}
+
+		sealed class PickerSelection
+		{
+			public int SelectedIndex { get; set; }
+			public object SelectedItem { get; set; }
 		}
 
 		[Fact]
