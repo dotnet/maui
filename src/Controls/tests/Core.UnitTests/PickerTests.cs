@@ -1844,20 +1844,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			return picker;
 		}
 
-		[Fact]
-		public void ReplacingBoundItemsKeepsOrdinalSelectionWithExplicitItemSource()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingBoundItemsKeepsOrdinalSelectionWithExplicitItemSource(bool bindIndex)
 		{
 			var source = new PickerSelectionContext(null, "A");
+			var indexSource = new PickerSelectionContext(null, selectedIndex: 0);
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.SetBinding(Picker.SelectedItemProperty,
 				new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: source));
-			picker.BindingContext = new { Items = new[] { "A", "B" } };
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty,
+					new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay, source: indexSource));
+			picker.BindingContext = new { Items = new[] { "A", "B" }, Caption = "First" };
 			Assert.Equal(0, picker.SelectedIndex);
+			var observed = new List<(int Index, object Item)>();
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			};
 
-			picker.BindingContext = new { Items = new[] { "B", "A" } };
+			picker.BindingContext = new { Items = new[] { "B", "A" }, Caption = "Second" };
 
+			Assert.Equal((0, (object)"B"), Assert.Single(observed));
 			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal(0, indexSource.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
 			Assert.Equal("B", source.SelectedItem);
 		}

@@ -308,11 +308,13 @@ namespace Microsoft.Maui.Controls
 
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
-				return (itemBinding is not null &&
-					 (indexBinding is not null || !HasOnlyIndependentSources(itemBinding))) ||
-					(indexBinding is not null &&
-					 (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
-					  indexBinding.GetRealizedMode(SelectedIndexProperty) is not (BindingMode.OneWay or BindingMode.OneTime)));
+				if (itemBinding is not null)
+					return !HasOnlyIndependentSources(itemBinding) ||
+						(indexBinding is not null && !HasOnlyIndependentSources(indexBinding));
+
+				return indexBinding is not null &&
+					(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
+					 indexBinding.GetRealizedMode(SelectedIndexProperty) is not (BindingMode.OneWay or BindingMode.OneTime));
 			}
 		}
 
