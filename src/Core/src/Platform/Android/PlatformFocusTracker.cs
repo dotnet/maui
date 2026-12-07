@@ -73,13 +73,17 @@ namespace Microsoft.Maui.Platform
 			if (view is null)
 				return null;
 
+			// A compatibility renderer can report its child's native view as its own platform view.
+			if (s_remembered.TryGetValue(view, out var remembered) && IsHandlerOf(remembered, view))
+				return remembered;
+
 			if (view.GetVisualTreeElement(searchAncestors: false) is IElement { Handler: IViewHandler handler } &&
 				IsHandlerOf(handler, view))
 			{
 				return handler;
 			}
 
-			return s_remembered.TryGetValue(view, out var remembered) && IsHandlerOf(remembered, view) ? remembered : null;
+			return null;
 		}
 
 		static bool IsHandlerOf(IViewHandler handler, AView view) =>

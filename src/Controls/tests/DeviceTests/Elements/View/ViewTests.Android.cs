@@ -301,6 +301,53 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public Task NativeFocusFavorsLabelOverCompatibilityRendererAlias()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<LegacyFocusContentView, LegacyFocusRenderer>()));
+
+			var label = new Label { Text = "Selectable text", IsTextSelectable = true };
+			var sibling = new Label { Text = "Sibling" };
+			var legacy = new LegacyFocusContentView { Content = label };
+			var layout = new VerticalStackLayout { legacy, sibling };
+
+			return InvokeOnMainThreadAsync(() => CreateHandlerAndAddToWindow(layout, async (LayoutHandler _) =>
+			{
+				var nativeLabel = label.ToPlatform();
+				var nativeSibling = sibling.ToPlatform();
+				Assert.Same(nativeLabel, legacy.Handler!.PlatformView);
+				Assert.True(PlatformFocusTracker.IsRemembered(nativeLabel));
+				nativeLabel.FocusableInTouchMode = true;
+				nativeSibling.Focusable = true;
+				nativeSibling.FocusableInTouchMode = true;
+				Assert.True(nativeSibling.RequestFocus());
+				await AssertHelpers.AssertEventually(() => sibling.IsFocused);
+
+				var focusedCount = 0;
+				var unfocusedCount = 0;
+				var legacyFocusCount = 0;
+				label.Focused += (_, _) => focusedCount++;
+				label.Unfocused += (_, _) => unfocusedCount++;
+				legacy.Focused += (_, _) => legacyFocusCount++;
+
+				Assert.True(nativeLabel.RequestFocus());
+				await AssertHelpers.AssertEventually(() => label.IsFocused && !sibling.IsFocused);
+				Assert.False(legacy.IsFocused);
+				Assert.Equal(1, focusedCount);
+
+				Assert.True(nativeSibling.RequestFocus());
+				await AssertHelpers.AssertEventually(() => sibling.IsFocused && !label.IsFocused);
+				Assert.Equal(1, unfocusedCount);
+				Assert.Equal(0, legacyFocusCount);
+			}));
+		}
+
+		sealed class LegacyFocusContentView : ContentView;
+
+		sealed class LegacyFocusRenderer(global::Android.Content.Context context)
+			: VisualElementRenderer<LegacyFocusContentView>(context);
+
 #pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls
 		[Fact]
 		public async Task NativeFocusTracksLegacyTableViewCellView()
