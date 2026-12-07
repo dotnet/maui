@@ -641,11 +641,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			shell.AssertCurrentStateEquals($"//NewRoute/Section/Content/ModalNavigationTestPage/{nameof(ModalQueryDetail)}");
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PlatformDismissalDoesNotReplayEmptyShellContentQuery(bool clearQuery)
+		{
+			const string rootRoute = "//NewRoute/Section/Content";
+			var page = new ModalQueryDetail { ClearQueryAfterApplying = clearQuery };
+			var shell = new TestShell();
+			shell.Items.Add(CreateShellItem(page, shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var window = new TestWindow(shell);
+
+			if (clearQuery)
+				await shell.GoToAsync(rootRoute, new Dictionary<string, object> { ["id"] = "42" });
+			else
+				await shell.GoToAsync(rootRoute, new ShellNavigationQueryParameters { ["id"] = "42" });
+
+			Assert.Equal("42", page.Id);
+			Assert.Equal(1, page.QueryApplications);
+			Assert.Empty(Assert.IsType<ShellRouteParameters>(page.GetValue(ShellContent.QueryAttributesProperty)));
+
+			var sheet = new BottomSheetTestPage();
+			await window.Navigation.PushModalAsync(sheet);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
+
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Same(page, shell.CurrentPage);
+			Assert.Equal("42", page.Id);
+			Assert.Equal(1, page.QueryApplications);
+			shell.AssertCurrentStateEquals(rootRoute);
+		}
+
 		public class ModalQueryDetail : ContentPage, IQueryAttributable
 		{
 			public string Id { get; private set; }
+			public int QueryApplications { get; private set; }
+			public bool ClearQueryAfterApplying { get; init; }
 
-			public void ApplyQueryAttributes(IDictionary<string, object> query) => Id = (string)query["id"];
+			public void ApplyQueryAttributes(IDictionary<string, object> query)
+			{
+				Id = (string)query["id"];
+				QueryApplications++;
+				if (ClearQueryAfterApplying)
+					query.Clear();
+			}
 		}
 
 		[Fact]

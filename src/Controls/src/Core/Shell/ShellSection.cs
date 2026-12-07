@@ -349,7 +349,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, Func<bool> dismissalStillApplies, Func<bool> dismissalDestinationStillApplies)
+		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isPopping, Func<bool> dismissalStillApplies, Func<bool> dismissalDestinationStillApplies)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -445,7 +445,7 @@ namespace Microsoft.Maui.Controls
 							// if the routes do match and this is the last in the loop
 							// pop everything after this route
 							popCount = i + 2;
-							ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
+							ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isPopping);
 
 							// Update ResolvedRoute for reused template pages
 							if (resolvedRoutes?.Count > i && Routing.IsTemplateRoute(route))
@@ -582,7 +582,8 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping, dismissalStillApplies, dismissalDestinationStillApplies))
+			bool isPopping = isRelativePopping || dismissalStillApplies is not null;
+			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isPopping, dismissalStillApplies, dismissalDestinationStillApplies))
 				return false;
 
 			List<Page> modalPageStacks = new List<Page>();

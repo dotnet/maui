@@ -72,6 +72,8 @@ namespace Microsoft.Maui.Controls
 			int leadingPops = ShellUriHandler.CountLeadingDotDotSegments(state.FullLocation);
 
 			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
+			// Native dismissals use a captured absolute route, but deliver queries like a back navigation.
+			bool isPopping = isRelativePopping || shellNavigationParameters.DismissalStillApplies is not null;
 			var parameters = shellNavigationParameters.Parameters ?? new ShellRouteParameters();
 
 			ShellNavigationSource source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
@@ -250,7 +252,7 @@ namespace Microsoft.Maui.Controls
 
 					if (shellSection != null && shellContent != null)
 					{
-						ApplyQueryAttributes(shellContent, parameters, navigationRequest.Request.GlobalRoutes.Count == 0, isRelativePopping);
+						ApplyQueryAttributes(shellContent, parameters, navigationRequest.Request.GlobalRoutes.Count == 0, isPopping);
 						if (shellSection.CurrentItem != shellContent)
 						{
 							shellSection.SetValueFromRenderer(ShellSection.CurrentItemProperty, shellContent);
