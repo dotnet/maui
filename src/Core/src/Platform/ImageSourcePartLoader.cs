@@ -89,6 +89,10 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
+#if ANDROID
+				if (platformView is global::Android.Widget.ImageView imageView)
+					PlatformGlide.ClearImageView(imageView);
+#endif
 				Setter.SetImageSource(null);
 #if ANDROID
 				CheckForImageLoadedOnAttached = false;
