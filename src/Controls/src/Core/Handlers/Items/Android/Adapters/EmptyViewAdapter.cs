@@ -559,9 +559,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool HasPotentialSizingBindings(Element element)
 		{
-			// Opacity does not affect the size of a plain, childless Grid. Keep custom views and other bindings conservative.
-			var ignoredProperty = element is Grid { Count: 0 } && element.GetType() == typeof(Grid) ? VisualElement.OpacityProperty : null;
-			if (element.HasBindingsOtherThan(ignoredProperty))
+			// Drawing opacity and input transparency don't affect the measure of a plain, childless Grid.
+			bool hasBindings = element is Grid { Count: 0 } && element.GetType() == typeof(Grid)
+				? element.HasBindingsOtherThan(static property => property == VisualElement.OpacityProperty ||
+					property == VisualElement.InputTransparentProperty)
+				: element.HasBindingsOtherThan();
+			if (hasBindings)
 				return true;
 
 			var children = element.LogicalChildrenInternal;

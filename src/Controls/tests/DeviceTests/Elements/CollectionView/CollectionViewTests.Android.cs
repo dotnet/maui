@@ -496,11 +496,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(null, false)]
-		[InlineData(null, true)]
-		[InlineData(0, false)]
-		[InlineData(48, false)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, bool bindFooterOpacity)
+		[InlineData(null, null)]
+		[InlineData(null, nameof(VisualElement.Opacity))]
+		[InlineData(null, nameof(VisualElement.InputTransparent))]
+		[InlineData(0, null)]
+		[InlineData(48, null)]
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -517,8 +518,10 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					var footer = footerHeight is double height ? new Grid { HeightRequest = height } : new Grid();
-					if (bindFooterOpacity)
+					if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 1d));
+					else if (footerBinding == nameof(VisualElement.InputTransparent))
+						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: false));
 					return footer;
 				}),
 				EmptyView = empty
