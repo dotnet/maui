@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using Android.Text;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -39,10 +40,34 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// When the parent fixes the label's width, the platform view requests a new layout itself if a
-		/// text or font change alters its height, so those changes don't need to invalidate the measure.
+		/// Native-driven parents can rely on the platform view requesting layout when text height changes.
+		/// Managed layouts and external measure subscribers still need managed invalidation.
 		/// </summary>
-		bool PlatformViewGuardsTextSize => _mauiTextView is not null && IsHorizontallyFixed;
+		bool PlatformViewGuardsTextSize
+		{
+			get
+			{
+				if (_mauiTextView is null || !IsHorizontallyFixed)
+				{
+					return false;
+				}
+
+				if (Parent is Layout)
+				{
+					return !HasMeasureInvalidatedSubscribers();
+				}
+
+				if (Parent is StructuredItemsView
+					&& GetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty))
+				{
+					var platformView = (Handler as IPlatformViewHandler)?.ContainerView ?? _mauiTextView;
+					return platformView.Parent is ItemContentView itemContentView
+						&& itemContentView.CanSkipMeasureInvalidation(this);
+				}
+
+				return false;
+			}
+		}
 
 		bool IsHorizontallyFixed => (Constraint & LayoutConstraint.HorizontallyFixed) != 0;
 
