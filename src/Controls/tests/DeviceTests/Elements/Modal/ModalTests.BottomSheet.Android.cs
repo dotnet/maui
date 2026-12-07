@@ -608,12 +608,12 @@ namespace Microsoft.Maui.DeviceTests
 					};
 
 					await DismissBottomSheetAsUser(sheet);
-					await AssertEventually(() => deferral is not null);
+					await AssertEventually(() => deferral is not null, message: "Dismissing the native sheet did not start Shell navigation.");
 
 					// Resuming the app reconciles the stacks, which presents the sheet again while its dismissal waits.
 					((IWindow)window).Deactivated();
 					((IWindow)window).Activated();
-					await AssertEventually(() => IsBottomSheetOnScreen(window));
+					await AssertEventually(() => IsBottomSheetOnScreen(window), message: "Activation did not restore the sheet during the deferral.");
 
 					navigating!.Cancel();
 					deferral!.Complete();

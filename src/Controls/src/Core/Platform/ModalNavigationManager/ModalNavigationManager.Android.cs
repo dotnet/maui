@@ -267,6 +267,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (BottomSheet.GetIsEnabled(modal))
 			{
+				// Reconciliation can restore the sheet before its dismissed fragment's navigation callback completes.
+				ReleasePlatformModal(modal);
+
 				// A sheet keeps Material's own presentation: only suppressing the animation applies to it.
 				var sheetFragment = new BottomSheetModalFragment(WindowMauiContext, modal, animated && !resolved.IsSuppressed);
 				var sheetFragmentId = AView.GenerateViewId().ToString();
