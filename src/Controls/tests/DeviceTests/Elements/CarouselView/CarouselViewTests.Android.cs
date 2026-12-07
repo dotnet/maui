@@ -749,15 +749,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("PrependAfterIndexedScroll", 4, "D")]
 		[InlineData("PrependWithoutIndex", 4, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
+		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
 		{
 			SetupBuilder();
-			var items = new LoopingReplayItems { "A", "B", "C" };
+			var removeTarget = mutation == "RemoveSelectedDuplicate";
+			var items = new LoopingReplayItems { "A", removeTarget ? "D" : "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
 				Loop = true,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = removeTarget ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() =>
 				{
@@ -784,7 +786,9 @@ namespace Microsoft.Maui.DeviceTests
 				else
 				{
 					carousel.Position = 3;
-					if (mutation == "PrependWithoutIndex")
+					if (removeTarget)
+						items.RemoveAt(3);
+					else if (mutation == "PrependWithoutIndex")
 						items.PrependWithoutIndex("X");
 					else if (mutation == "ReorderWithinReplacement")
 						items.SwapAdjacentWithReplace(2);
