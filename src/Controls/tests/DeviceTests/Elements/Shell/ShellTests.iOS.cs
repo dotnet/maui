@@ -1999,6 +1999,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CompatibilityRendererIgnoresPopCapturedBeforeDisposal()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var moreTab = shell.Items[0].Items[5];
+			var detail = new ContentPage();
+			await InvokeOnMainThreadAsync(() => moreTab.Navigation.PushAsync(detail, false));
+			HeldPopSectionRenderer? renderer = null;
+			var controller = (IShellSectionController)moreTab;
+			controller.NavigationRequested += DisposeOnPop;
+			try
+			{
+				await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+					renderer = Assert.IsType<HeldPopSectionRenderer>(tabBar.ViewControllers[5]);
+					Assert.True(renderer.IsInMoreTab);
+					var more = tabBar.MoreNavigationController;
+					var moreControllers = more.ViewControllers;
+					var detailHandler = detail.Handler;
+					Assert.NotNull(detailHandler.PlatformView);
+					var tracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == detail);
+					var previousPopCalls = renderer.PopCalls;
+
+					Assert.Same(detail, await moreTab.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(5)));
+
+					Assert.Equal(previousPopCalls, renderer.PopCalls);
+					Assert.Equal(moreControllers, more.ViewControllers);
+					Assert.True(tracker.IsDisposed);
+					Assert.Null(detailHandler.PlatformView);
+				});
+			}
+			finally
+			{
+				controller.NavigationRequested -= DisposeOnPop;
+			}
+
+			void DisposeOnPop(object? sender, NavigationRequestedEventArgs e)
+			{
+				if (e.RequestType == NavigationRequestType.Pop)
+					renderer?.Dispose();
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

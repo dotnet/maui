@@ -427,12 +427,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 
-			if (_context.Shell != null)
+			if (_context?.Shell is { } shell)
 			{
-				_context.Shell.PropertyChanged -= HandleShellPropertyChanged;
-				_context.Shell.Navigated -= OnNavigated;
-				_context.Shell.Navigating -= OnNavigating;
-				((IShellController)_context.Shell).RemoveAppearanceObserver(this);
+				shell.PropertyChanged -= HandleShellPropertyChanged;
+				shell.Navigated -= OnNavigated;
+				shell.Navigating -= OnNavigating;
+				((IShellController)shell).RemoveAppearanceObserver(this);
 			}
 
 		}
@@ -560,6 +560,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The ShellSectionController.NavigationRequested subscription is removed in Disconnect before the shell section is released.")]
 		protected virtual void OnNavigationRequested(object sender, NavigationRequestedEventArgs e)
 		{
+			// An earlier subscriber can dispose the renderer before this captured invocation.
+			if (_disposed)
+				return;
+
 			switch (e.RequestType)
 			{
 				case NavigationRequestType.Push:
