@@ -258,11 +258,7 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper(bool initiallyFocusable)
-		{
+		void SetupLateFocusableLabelBuilder() =>
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
@@ -274,6 +270,13 @@ namespace Microsoft.Maui.DeviceTests
 				});
 				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
 			}));
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper(bool initiallyFocusable)
+		{
+			SetupLateFocusableLabelBuilder();
 
 			var entry = new Entry();
 			var page = new ContentPage { Content = entry };
@@ -313,6 +316,56 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(platformView.RequestFocus());
 				await AssertEventually(() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused);
 				Assert.Equal(1, focusedCount);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeFocusTracksShellFlyoutHeaderAndFooter(bool footer)
+		{
+			SetupLateFocusableLabelBuilder();
+
+			var entry = new Entry();
+			var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { new ContentPage { Content = entry } }, Title = "Flyout item" };
+				shell.FlyoutBehavior = FlyoutBehavior.Locked;
+				if (footer)
+					shell.FlyoutFooter = label;
+				else
+					shell.FlyoutHeader = label;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow &&
+					label.Handler is not null && label.ToPlatform().IsAttachedToWindow);
+
+				var nativeEntry = entry.ToPlatform();
+				var nativeLabel = label.ToPlatform();
+				Assert.False(nativeLabel.Focusable);
+				Assert.True(nativeEntry.RequestFocus());
+				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused);
+
+				var focusedCount = 0;
+				var unfocusedCount = 0;
+				label.Focused += (_, _) => focusedCount++;
+				label.Unfocused += (_, _) => unfocusedCount++;
+				label.Text = "Flyout decoration";
+
+				Assert.True(nativeLabel.FocusableInTouchMode);
+				Assert.True(nativeLabel.RequestFocus());
+				await AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
+				Assert.Equal(1, focusedCount);
+				Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
+				Assert.Same(label, nativeLabel.GetVisualTreeElement(searchAncestors: false));
+
+				Assert.True(nativeEntry.RequestFocus());
+				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused && !label.IsFocused);
+				Assert.Equal(1, unfocusedCount);
 			});
 		}
 
