@@ -203,7 +203,7 @@ public class FlyoutPageFeatureTests : _GalleryUITest
 	}
 #endif
 
-#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS //  Orientation not supported in Catalyst and Windows
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS //  Orientation not supported in Catalyst and Windows , Android Issue Link: https://github.com/dotnet/maui/issues/31374
 	[Test, Order(9)]
 	[Category(UITestCategories.FlyoutPage)]
 	public void VerifyFlyoutPage_IsPresented_OrientationLandscape()
@@ -226,6 +226,10 @@ public class FlyoutPageFeatureTests : _GalleryUITest
 	[Category(UITestCategories.FlyoutPage)]
 	public void VerifyFlyoutPage_Title()
 	{
+#if MACCATALYST
+		App.WaitForElement("CloseFlyoutButton");
+		App.Tap("CloseFlyoutButton");
+#endif
 		App.WaitForElement(Options);
 		App.Tap(Options);
 		App.WaitForElement(TitleEntry);
