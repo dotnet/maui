@@ -536,14 +536,18 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => layout.Targets.Contains(3) && recycler.GetAdapter().ItemCount == items.Count);
 				Assert.Contains((3, 4), positions);
-				if (!removeEarlierItem)
-					await AssertEventually(() => carousel.Position == 4 &&
-						Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
+				var expectedPosition = removeEarlierItem ? 2 : 4;
+				await AssertEventually(() => carousel.Position == expectedPosition &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == expectedPosition);
+				if (removeEarlierItem)
+					Assert.Contains(expectedPosition, layout.Targets);
 			});
 		}
 
-		[Fact]
-		public async Task QueuedCurrentItemScrollsBeforePositionChangedMutatesItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedCurrentItemScrollsBeforePositionChangedMutatesItems(bool removeEarlierItem)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -565,13 +569,16 @@ namespace Microsoft.Maui.DeviceTests
 				var scrolls = new List<(int Position, int Count)>();
 				recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
 					position => scrolls.Add((position, adapter.ItemCount))));
-				var countAfterPrepend = 0;
+				var countAfterMutation = 0;
 				carousel.PositionChanged += (_, args) =>
 				{
-					if (args.CurrentPosition == 3 && countAfterPrepend == 0)
+					if (args.CurrentPosition == 3 && countAfterMutation == 0)
 					{
-						items.Insert(0, "X");
-						countAfterPrepend = adapter.ItemCount;
+						if (removeEarlierItem)
+							items.RemoveAt(0);
+						else
+							items.Insert(0, "X");
+						countAfterMutation = adapter.ItemCount;
 					}
 				};
 
@@ -579,10 +586,13 @@ namespace Microsoft.Maui.DeviceTests
 				items.Add("D");
 				carousel.CurrentItem = "D";
 
-				await AssertEventually(() => carousel.Position == 4 &&
-					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
-				Assert.Equal(4, countAfterPrepend);
+				var expectedPosition = removeEarlierItem ? 2 : 4;
+				await AssertEventually(() => carousel.Position == expectedPosition &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == expectedPosition);
+				Assert.Equal(4, countAfterMutation);
 				Assert.Contains((3, 4), scrolls);
+				if (removeEarlierItem)
+					Assert.Contains((expectedPosition, items.Count), scrolls);
 			});
 		}
 

@@ -1303,21 +1303,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_gotoPosition = -1;
 			_noNeedForScroll = false;
 			_scrollToCounter++;
+			var adapter = ItemsViewAdapter;
 			if (scroll != null)
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				var scrollAdapter = ItemsViewAdapter;
 				ApplyScrollTo(scroll, position);
 				// Include collection edits queued by observers of the initial jump.
-				if (scroll.Mode == ScrollToMode.Position && ItemsViewAdapter == scrollAdapter &&
-					scrollAdapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepIndexedReplayTarget(scrollAdapter, pending, scroll);
+				if (scroll.Mode == ScrollToMode.Position && ItemsViewAdapter == adapter &&
+					adapter.CollectionChangedDispatcher.HasPendingChanges)
+					KeepReplayTarget(adapter, pending, scroll.Index);
 				return;
 			}
 
 			// This position belongs to the replay snapshot, not the live source.
-			var adapter = ItemsViewAdapter;
 			SetReplayPosition(position);
 			if (ItemsViewAdapter != adapter || Carousel?.Position != position || !Equals(Carousel.CurrentItem, pending.Item) ||
 				_positionRequest != pending.PositionRequest || _applicationScrollCounter != pending.ScrollCounter ||
@@ -1327,33 +1326,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (rebuiltAdapter)
 				UpdateLoopCentering(adapter.ItemsSource.Count);
 			else
+			{
 				ItemsView.RequestScroll(new SelectionReplayScrollRequest(position, Carousel.AnimateCurrentItemChanges));
+				if (ItemsViewAdapter == adapter && Carousel is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+					adapter.CollectionChangedDispatcher.HasPendingChanges)
+					KeepReplayTarget(adapter, pending, position);
+			}
 		}
 
-		void KeepIndexedReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, PendingItemRequest pending,
-			ScrollToRequestEventArgs scroll)
+		void KeepReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, PendingItemRequest pending, int originalIndex)
 		{
 			var source = adapter.ItemsSource;
-			if (scroll.Index < 0 || scroll.Index >= source.Count)
+			if (originalIndex < 0 || originalIndex >= source.Count)
 				return;
 
-			var item = source.GetItem(scroll.Index);
-			adapter.CollectionChangedDispatcher.DispatchMappedIndexAfterPendingChanges(scroll.Index, item, index =>
+			var item = source.GetItem(originalIndex);
+			adapter.CollectionChangedDispatcher.DispatchMappedIndexAfterPendingChanges(originalIndex, item, index =>
 			{
-				if (ItemsViewAdapter != adapter || Carousel is null ||
-					_positionRequest != pending.PositionRequest || _applicationScrollCounter != pending.ScrollCounter ||
-					_currentItemUpdateCounter != pending.ItemCounter)
-					return;
-
-				if (index == scroll.Index || index < 0 || index >= source.Count ||
-					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(source.GetItem(index), item))
+				if (index == originalIndex || index < 0 || index >= source.Count ||
+					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(source.GetItem(index), item) ||
+					!IsReplayTargetCurrent(adapter, pending))
 					return;
 
 				// Native layout may not have consumed the original jump when the item moves.
-				var adjusted = new ScrollToRequestEventArgs(index, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated);
+				var adjusted = pending.Scroll is { } scroll
+					? new ScrollToRequestEventArgs(index, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated)
+					: new SelectionReplayScrollRequest(index, Carousel.AnimateCurrentItemChanges);
 				var position = DetermineTargetPosition(adjusted);
 				if (position < 0 || position >= adapter.ItemCount)
 					return;
+
+				if (pending.Scroll == null)
+				{
+					SetReplayPosition(index);
+					if (!IsReplayTargetCurrent(adapter, pending) || Carousel.Position != index)
+						return;
+				}
 
 				_gotoPosition = -1;
 				_noNeedForScroll = false;
@@ -1362,6 +1370,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ApplyScrollTo(adjusted, position);
 			});
 		}
+
+		bool IsReplayTargetCurrent(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, PendingItemRequest pending) =>
+			ItemsViewAdapter == adapter && Carousel is not null &&
+			_positionRequest == pending.PositionRequest && _applicationScrollCounter == pending.ScrollCounter &&
+			_currentItemUpdateCounter == pending.ItemCounter &&
+			(pending.Scroll != null || Equals(Carousel.CurrentItem, pending.Item));
 
 		void SetReplayPosition(int position)
 		{
