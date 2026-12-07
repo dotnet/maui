@@ -1260,9 +1260,15 @@ static class SetPropertyHelpers
 		if (string.IsNullOrEmpty(memberName) || memberName.Contains('(') || memberName.Contains(' ') || memberName.Contains('['))
 			return false;
 
-		var lookupName = memberName.IndexOf('@') >= 0 || memberName.IndexOf('\\') >= 0
-			? SyntaxFactory.ParseToken(memberName).ValueText
-			: memberName;
+		var lookupName = memberName;
+		if (memberName.IndexOf('@') >= 0 || memberName.IndexOf('\\') >= 0)
+		{
+			var identifier = SyntaxFactory.ParseToken(memberName);
+			if (!identifier.IsKind(SyntaxKind.IdentifierToken) || identifier.ContainsDiagnostics || identifier.Span.Length != memberName.Length)
+				return false;
+
+			lookupName = identifier.ValueText;
+		}
 		var member = currentType.GetAllMembers(lookupName, context).FirstOrDefault();
 		if (member is IPropertySymbol prop)
 		{

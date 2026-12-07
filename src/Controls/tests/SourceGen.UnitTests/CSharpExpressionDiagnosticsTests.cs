@@ -3487,6 +3487,7 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{.IsBusy == false AND !.IsReady}", "__source.IsBusy == false && !__source.IsReady")]
 	[InlineData("{string.IsNullOrEmpty(.Name)}", "string.IsNullOrEmpty(__source.Name)")]
 	[InlineData("{(.Name ?? 'x') == 'x'}", "(__source.Name ?? \"x\") == \"x\"")]
+	[InlineData("{Name=='a@b'}", "__source.Name==\"a@b\"")]
 	[InlineData("{User! .Name == 'x'}", "__source.User! .Name == \"x\"")]
 	[InlineData("{User !.Name == 'x'}", "__source.User !.Name == \"x\"")]
 	[InlineData("{User /* before */ ! /* after */ .Name == 'x'}", "__source.User /* before */ ! /* after */ .Name == \"x\"")]
