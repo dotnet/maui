@@ -123,7 +123,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertPageTextAsync(webView, "authorized");
 				var request = Assert.Single(server.RequestsFor("/session"));
 				Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName));
-				Assert.Contains("MauiSession=ready", request.GetHeader("Cookie"));
+				Assert.Contains("MauiSession=ready", request.GetHeader("Cookie"), StringComparison.Ordinal);
 			});
 		}
 
