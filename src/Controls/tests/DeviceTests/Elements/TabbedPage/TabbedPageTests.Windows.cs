@@ -91,8 +91,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(item.MenuItemsSource);
 				if (!shellItem)
 					Assert.Equal("Replacement", item.Content);
+				var unloaded = item.OnUnloadedAsync();
 				handler.PlatformView.Content = null;
-				await AssertionExtensions.AssertEventually(() => !item.IsLoaded);
+				await unloaded;
+				Assert.False(item.IsLoaded);
 				replacement.MenuItemsSource = children;
 				Assert.Null(item.MenuItemsSource);
 				handler.PlatformView.Content = item;

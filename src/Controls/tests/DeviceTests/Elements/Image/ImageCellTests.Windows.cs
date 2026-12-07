@@ -99,8 +99,13 @@ public class ImageCellTests : ControlsHandlerTestBase
 				cell.ImageSource = null;
 			else
 			{
+				var unloaded = image.OnUnloadedAsync();
 				handler.PlatformView.Content = null;
-				await AssertionExtensions.AssertEventually(() => !image.IsLoaded);
+				await unloaded;
+				Assert.False(image.IsLoaded);
+				var loadsBeforeMutation = service.LoadCount;
+				font.Glyph = "U";
+				Assert.Equal(loadsBeforeMutation, service.LoadCount);
 			}
 
 			Assert.True(canceledToken.IsCancellationRequested);
