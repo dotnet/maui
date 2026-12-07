@@ -117,7 +117,7 @@ namespace Microsoft.Maui.Controls
 			return accept;
 		}
 
-		internal bool ProposeTabReselection(ShellSection shellSection)
+		internal bool ProposeTabReselection(ShellSection shellSection, bool manageSinglePagePop = false)
 		{
 			if (shellSection is null || Parent is not Shell shell)
 				return false;
@@ -133,10 +133,12 @@ namespace Microsoft.Maui.Controls
 				return true;
 
 			// UIKit can only pop the currently selected stack. Replay the approved target
-			// if application code changed the selection.
+			// if application code changed the selection, or if UIKit cannot distinguish
+			// a one-page reselection from an ordinary Back.
 			if (!ReferenceEquals(shell.CurrentItem, this) ||
 				!ReferenceEquals(CurrentItem, shellSection) ||
-				!ReferenceEquals(shellSection.CurrentItem, proposedContent))
+				!ReferenceEquals(shellSection.CurrentItem, proposedContent) ||
+				(manageSinglePagePop && shellSection.Stack.Count == 2))
 			{
 				NavigateToTabReselectionTarget(shell, proposal).FireAndForget(shell.Handler);
 				return false;

@@ -1466,6 +1466,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task ManagedNativeTabReselectionWithOneDetailReportsPopToRoot()
+		{
+			var shell = new TestShell(CreateShellItem<TabBar>());
+			await shell.Navigation.PushAsync(new ContentPage());
+			var navigating = new List<ShellNavigationSource>();
+			var completed = new TaskCompletionSource<ShellNavigatedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+			shell.Navigating += (_, args) => navigating.Add(args.Source);
+			shell.Navigated += (_, args) => completed.SetResult(args);
+
+			Assert.False(shell.CurrentItem.ProposeTabReselection(shell.CurrentSection, manageSinglePagePop: true));
+
+			var navigated = await completed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+			Assert.Equal(ShellNavigationSource.ShellSectionChanged, Assert.Single(navigating));
+			Assert.Equal(ShellNavigationSource.PopToRoot, navigated.Source);
+			Assert.Single(shell.Navigation.NavigationStack);
+		}
+
+		[Fact]
 		public async Task TabReselectionCanBeCancelledInOnNavigating()
 		{
 			var tabBar = new TabBar();

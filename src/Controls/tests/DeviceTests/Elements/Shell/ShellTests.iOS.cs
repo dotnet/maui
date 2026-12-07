@@ -635,6 +635,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(1, false, ShellNavigationSource.Pop)]
+		[InlineData(1, true, ShellNavigationSource.PopToRoot)]
+		[InlineData(2, true, ShellNavigationSource.PopToRoot)]
+		public async Task ShellHandlerReconcilesNativeNavigationToRoot(int detailCount, bool reselect, ShellNavigationSource expectedSource)
+		{
+			SetupShellHandlerHierarchy();
+			var root = new ContentPage { Title = "Root" };
+			var shell = new Shell
+			{
+				Items = { new TabBar { Items = { new Tab { Items = { new ShellContent { Content = root } } } } } }
+			};
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var section = shell.CurrentItem.CurrentItem;
+				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(section.Handler);
+				var native = sectionHandler._navigationController;
+				var rootController = native.TopViewController;
+				var details = Enumerable.Range(1, detailCount).Select(i => new ContentPage { Title = $"Detail {i}" }).ToArray();
+				foreach (var detail in details)
+					await shell.Navigation.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(2));
+
+				Assert.Equal(detailCount + 1, native.ViewControllers.Length);
+				Assert.Equal(details, shell.Navigation.NavigationStack.Skip(1));
+				Assert.All(details, page => Assert.NotNull(page.Handler));
+				var navigated = new List<ShellNavigationSource>();
+				shell.Navigated += (_, args) => navigated.Add(args.Source);
+
+				if (reselect)
+				{
+					var tabController = native.TabBarController;
+					Assert.NotNull(tabController);
+					Assert.Same(native, tabController.SelectedViewController);
+					// Drive the same admission callback and native pop as an active-tab tap.
+					if (tabController.ShouldSelectViewController(tabController, native))
+						native.PopToRootViewController(animated: true);
+				}
+				else
+				{
+					native.PopViewController(animated: true);
+				}
+
+				await AssertEventually(() => navigated.Count > 0 && shell.Navigation.NavigationStack.Count == 1 &&
+					native.ViewControllers.Length == 1 && details.All(page => page.Handler is null));
+				Assert.Same(root, shell.CurrentPage);
+				Assert.Same(rootController, native.TopViewController);
+				Assert.Equal(expectedSource, Assert.Single(navigated));
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task NativeTabReselectionKeepsApprovedRootWhenCallbackSwitchesContent(bool useShellHandler)

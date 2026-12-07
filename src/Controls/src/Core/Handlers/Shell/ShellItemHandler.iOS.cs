@@ -117,7 +117,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
                     accept = ReferenceEquals(viewController, tabController.SelectedViewController) &&
                         VirtualView.CurrentItem == renderer.ShellSection
-                        ? VirtualView.ProposeTabReselection(renderer.ShellSection)
+                        ? VirtualView.ProposeTabReselection(renderer.ShellSection, manageSinglePagePop: true)
                         : ((IShellItemController)VirtualView).ProposeSection(renderer.ShellSection, false);
                 }
 
