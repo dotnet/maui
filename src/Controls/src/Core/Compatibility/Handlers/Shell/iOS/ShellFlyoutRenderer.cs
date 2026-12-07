@@ -146,7 +146,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		FlyoutBehavior _flyoutBehavior;
 		bool _gestureActive;
 		bool _isOpen;
-		bool _focusIsOpen;
+		bool _focusOverlayOpen;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The flyout animation is stopped and cleared when replaced, when completed, and in Dispose.")]
 		UIViewPropertyAnimator _flyoutAnimation;
 		Brush _backdropBrush;
@@ -603,12 +603,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void UpdateFlyoutFocus()
 		{
-			// LayoutSidebar also runs on every layout pass, so only move focus when the open state changes.
-			if (_focusIsOpen == IsOpen)
+			// Track the overlay state (open with FlyoutBehavior.Flyout), not just IsOpen, so a Locked -> Flyout
+			// switch with the flyout still open hands focus to it. LayoutSidebar also runs on every layout pass,
+			// so only move focus when that state changes.
+			var overlayOpen = IsOpen && _flyoutBehavior == FlyoutBehavior.Flyout;
+			if (_focusOverlayOpen == overlayOpen)
 				return;
 
-			if (_flyoutBehavior != FlyoutBehavior.Flyout || ShellFlyoutFocus.Update(Flyout, Detail, IsOpen))
-				_focusIsOpen = IsOpen;
+			// Leaving the overlay because the flyout became Locked/Disabled is not a dismissal, so focus stays put.
+			if (_flyoutBehavior != FlyoutBehavior.Flyout || ShellFlyoutFocus.Update(Flyout, Detail, overlayOpen))
+				_focusOverlayOpen = overlayOpen;
 		}
 
 		void RemoveTapoffView()
