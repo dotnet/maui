@@ -331,13 +331,15 @@ namespace Microsoft.Maui.Controls
 					return ((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
 							itemBinding is null) ||
 						(indexIsUnbound && (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem ||
-							(itemBinding is MultiBinding multiBinding && HasOnlyExplicitSources(multiBinding))));
+							(itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding))));
 				}
 
-				return indexIsUnbound && _reattachedItemsSourceBinding is not null &&
+				return _reattachedItemsSourceBinding is not null &&
 					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
-					((_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
-					  IsInputOnlySelectionBinding(SelectedItemProperty)) || CanReconcileWithReattachedItem);
+					(indexIsUnbound
+						? (_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+						   IsInputOnlySelectionBinding(SelectedItemProperty)) || CanReconcileWithReattachedItem
+						: GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && CanReconcileWithAppliedIndex(indexBinding));
 			}
 		}
 

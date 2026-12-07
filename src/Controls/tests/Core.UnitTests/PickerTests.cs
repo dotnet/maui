@@ -2704,6 +2704,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(index, next.SelectedIndex);
 		}
 
+		[Fact]
+		public void SharedBoundItemsReconcileBeforeObserversAfterIndexReattaches()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			var writes = previous.IndexWrites;
+			var observed = new List<(int Index, string Item)>();
+			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+
+			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(writes, previous.IndexWrites);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
