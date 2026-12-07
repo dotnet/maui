@@ -411,14 +411,29 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateDragAndDrop()
 		{
-			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+			if (_dragAndDropGestureHandler.IsValueCreated || HasRecognizer<DropGestureRecognizer>(View?.GestureRecognizers))
 				_dragAndDropGestureHandler.Value.SetupHandlerForDrop();
 		}
 
 		void UpdatePointer()
 		{
-			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+			if (_pointerGestureHandler.IsValueCreated || HasRecognizer<PointerGestureRecognizer>(View?.GetCompositeGestureRecognizers()))
 				_pointerGestureHandler.Value.SetupHandlerForPointer();
+		}
+
+		static bool HasRecognizer<T>(IList<IGestureRecognizer>? recognizers)
+			where T : IGestureRecognizer
+		{
+			if (recognizers is null)
+				return false;
+
+			for (var i = 0; i < recognizers.Count; i++)
+			{
+				if (recognizers[i] is T)
+					return true;
+			}
+
+			return false;
 		}
 
 		void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e)

@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Controls.Platform
 		object? _platformView;
 		object? _handler;
 		bool _didHaveWindow;
+#if ANDROID
+		INotifyCollectionChanged? _deferredRecognizers;
+#endif
 
 		public bool IsConnected => GesturePlatformManager != null;
 		public IGesturePlatformManager? GesturePlatformManager { get; private set; }
@@ -77,7 +80,11 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_handler is not null)
 				return;
 
+#if ANDROID
+			GesturePlatformManager = NeedsGesturePlatformManager(handler) ? CreateGesturePlatformManager(handler) : null;
+#else
 			GesturePlatformManager = CreateGesturePlatformManager(handler);
+#endif
 
 			_handler = handler;
 			_containerView = handler.ContainerView;
@@ -117,6 +124,48 @@ namespace Microsoft.Maui.Controls.Platform
 
 			return new GesturePlatformManager(handler);
 		}
+
+#if ANDROID
+		bool NeedsGesturePlatformManager(IViewHandler handler)
+		{
+			if (_view is not Element element ||
+				element.GetCompositeGestureRecognizers() is not { Count: 0 } recognizers ||
+				recognizers is not INotifyCollectionChanged observable)
+			{
+				return true;
+			}
+
+			if (handler is IGesturePlatformManagerProvider ||
+				GetOptionalGesturePlatformManagerFactory(handler.MauiContext?.Services) is not null)
+			{
+				return true;
+			}
+
+			if (_deferredRecognizers is null)
+			{
+				_deferredRecognizers = observable;
+				observable.CollectionChanged += OnDeferredRecognizersChanged;
+			}
+
+			return false;
+		}
+
+		void OnDeferredRecognizersChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		{
+			if (GesturePlatformManager is not null || _handler is null)
+			{
+				return;
+			}
+
+			DisconnectGestures();
+			SetupGestureManager();
+
+			if (GesturePlatformManager is not null && _view is View view)
+			{
+				view.AddOrRemoveControlsAccessibilityDelegate();
+			}
+		}
+#endif
 
 		// Resolves the optional gesture factory. Uses the non-generic GetService with a cast
 		// to return null on both unregistered services and type mismatches, without swallowing

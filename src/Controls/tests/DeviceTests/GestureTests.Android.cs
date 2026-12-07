@@ -190,6 +190,41 @@ namespace Microsoft.Maui.DeviceTests
 			return (layout, longPressedCounts);
 		}
 
+		[Fact(DisplayName = "Tap Gesture Added After The Handler Connects Is Handled")]
+		public async Task TapGestureAddedAfterConnectIsHandled()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<BoxView, BoxViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+				});
+			});
+
+			var boxView = new BoxView { WidthRequest = 100, HeightRequest = 100, Color = Colors.Red };
+			var layout = new Grid { boxView };
+			var taps = 0;
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var platformView = boxView.ToPlatform();
+				await platformView.WaitForLayoutOrNonZeroSize();
+
+				var tapGesture = new TapGestureRecognizer();
+				tapGesture.Tapped += (sender, e) => taps++;
+				boxView.GestureRecognizers.Add(tapGesture);
+
+				Assert.True(platformView.Focusable);
+
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformView, downTime, downTime, MotionEventActions.Down, 50, 50);
+				DispatchTouchEvent(platformView, downTime, downTime + 50, MotionEventActions.Up, 50, 50);
+
+				await AssertHelpers.AssertEventually(() => taps == 1);
+			});
+		}
+
 		static async Task<(global::Android.Views.View PlatformLayout, float X, float Y)> GetDispatchTarget(Grid layout)
 		{
 			var platformLayout = layout.ToPlatform();
