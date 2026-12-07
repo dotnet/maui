@@ -2,6 +2,7 @@ using System;
 #if IOS || MACCATALYST
 using PlatformView = UIKit.UIView;
 #elif MONOANDROID
+using Microsoft.Maui.Platform;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
@@ -51,6 +52,7 @@ namespace Microsoft.Maui.Handlers
 		{
 #if ANDROID
 			var viewChanged = base.VirtualView != view;
+			using var connecting = viewChanged ? new PlatformFocusTracker.ConnectingHandlerScope(this) : default;
 #endif
 			base.SetVirtualView(view);
 #if ANDROID

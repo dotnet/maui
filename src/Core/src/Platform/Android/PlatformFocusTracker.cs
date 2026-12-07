@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Platform
 
 		internal readonly ref struct ConnectingHandlerScope
 		{
-			readonly List<IViewHandler> _connecting;
+			readonly List<IViewHandler>? _connecting;
 
 			internal ConnectingHandlerScope(IViewHandler handler)
 			{
@@ -41,7 +41,11 @@ namespace Microsoft.Maui.Platform
 				_connecting.Add(handler);
 			}
 
-			public void Dispose() => _connecting.RemoveAt(_connecting.Count - 1);
+			public void Dispose()
+			{
+				if (_connecting is not null)
+					_connecting.RemoveAt(_connecting.Count - 1);
+			}
 		}
 
 		/// <summary>
@@ -90,7 +94,7 @@ namespace Microsoft.Maui.Platform
 			if (view is null)
 				return null;
 
-			// A custom ConnectHandler can attach and focus its view before connection completes.
+			// Custom connection code or initial mappings can attach and focus the view synchronously.
 			if (s_connecting is { } connecting)
 			{
 				for (var i = connecting.Count - 1; i >= 0; i--)

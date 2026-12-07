@@ -241,10 +241,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task NativeFocusTracksLabelAttachedBeforeInitialMapping(bool attachDuringConnect, bool focusDuringConnect)
+		[InlineData("BeforeConnection", false)]
+		[InlineData("DuringConnection", false)]
+		[InlineData("DuringConnection", true)]
+		[InlineData("DuringMapping", false)]
+		public Task NativeFocusTracksLabelDuringInitialMapping(string attachAt, bool focusDuringConnect)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, EntryHandler>()));
 
@@ -259,7 +260,7 @@ namespace Microsoft.Maui.DeviceTests
 					FocusableInTouchMode = true
 				};
 				host.AddView(nativeEntry);
-				if (!attachDuringConnect)
+				if (attachAt == "BeforeConnection")
 					host.AddView(nativeLabel);
 
 				var label = new Label { Text = "Label", IsTextSelectable = false };
@@ -279,20 +280,25 @@ namespace Microsoft.Maui.DeviceTests
 
 				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
 				if (!focusDuringConnect)
-					mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) => RequestNativeFocus(handler.PlatformView));
+					mapper.AppendToMapping(nameof(ILabel.Text), (handler, _) =>
+					{
+						if (attachAt == "DuringMapping")
+							host.AddView(handler.PlatformView);
+						RequestNativeFocus(handler.PlatformView);
+					});
 
 				try
 				{
 					await host.AttachAndRun(async () =>
 					{
-						Assert.Equal(!attachDuringConnect, nativeLabel.IsAttachedToWindow);
+						Assert.Equal(attachAt == "BeforeConnection", nativeLabel.IsAttachedToWindow);
 						Assert.Null(nativeLabel.GetVisualTreeElement(searchAncestors: false));
 						Assert.True(host.RequestFocus());
 						Assert.True(entry.Focus());
 						await AssertHelpers.AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused);
 
 						var handler = new NativeHostedLabelHandler(nativeLabel, mapper,
-							attachDuringConnect ? host : null, focusDuringConnect ? RequestNativeFocus : null);
+							attachAt == "DuringConnection" ? host : null, focusDuringConnect ? RequestNativeFocus : null);
 						handler.SetMauiContext(MauiContext);
 						handler.SetVirtualView(label);
 						Assert.True(nativeLabel.IsFocused);
