@@ -169,8 +169,21 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (VirtualView != null && !UpdatingItemSource)
-				VirtualView.SelectedIndex = PlatformView.SelectedIndex;
+			if (VirtualView is { } picker && !UpdatingItemSource)
+			{
+				var mapping = picker as IPickerSelectionMapping;
+				var mappingVersion = mapping?.SelectedIndexMappingVersion;
+				picker.SelectedIndex = PlatformView.SelectedIndex;
+
+				if (ReferenceEquals(VirtualView, picker) &&
+					picker is IPickerClearButton { IsClearButtonVisible: true } &&
+					mappingVersion == mapping?.SelectedIndexMappingVersion)
+				{
+					if (picker.SelectedIndex >= 0)
+						_selectionClearedWhileOpen = false;
+					UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+				}
+			}
 
 			// Reapply CharacterSpacing to the selected item's TextBlock so it persists
 			// across selection changes (e.g. programmatic SelectedIndex updates).
