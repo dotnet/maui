@@ -154,6 +154,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Handler", "Label")]
 		[InlineData("Embedded", "Frame")]
 		[InlineData("Platform", "Frame")]
+		[InlineData("Embedded", "ScrollView")]
 		public Task NativeFocusTracksNativeHostedLabelMadeFocusableByMapper(string conversion, string root)
 		{
 			EnsureLateFocusableLabelHandlersCreated();
@@ -167,6 +168,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					"Label" => label,
 					"Frame" => new Frame { Content = label },
+					"ScrollView" => new ScrollView { Content = label, HeightRequest = 96 },
 					_ => throw new ArgumentOutOfRangeException(nameof(root))
 				};
 #pragma warning restore CS0618
