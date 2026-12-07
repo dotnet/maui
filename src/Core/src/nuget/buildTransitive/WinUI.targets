@@ -23,26 +23,12 @@
   </Target>
 
   <!--
-    WORKAROUND: RID-specific packaged builds of an app that references a RID-agnostic WinUI library fail with
-    "PRI252: The file ...\win-x64\Library.pri does not exist". Microsoft.Windows.SDK.BuildTools.MSIX before
-    1.7.261119100 collects the referenced PRI files without running _GetProjectReferenceTargetFrameworkProperties,
-    so the RuntimeIdentifier is not removed and the library is evaluated with the app RID. PrepareProjectReferences
-    computes SetTargetFramework and GlobalPropertiesToRemove first, as 1.7.261119100 does.
-    Issue: https://github.com/microsoft/WindowsAppSDK/issues/7024
-    Repro: https://github.com/mattleibow/winui-msix-rid-pri252-repro
-    Remove once Microsoft.WindowsAppSDK depends on Microsoft.Windows.SDK.BuildTools.MSIX 1.7.261119100 or later.
-  -->
-  <PropertyGroup>
-    <GetPackagingOutputsDependsOn>$(GetPackagingOutputsDependsOn);PrepareProjectReferences</GetPackagingOutputsDependsOn>
-  </PropertyGroup>
-
-  <!--
     WORKAROUND: packaged AnyCPU apps without a RuntimeIdentifier fail with "Packaged .NET applications
     with an app host exe cannot be ProcessorArchitecture neutral", even though the .NET SDK builds the
     apphost for $(DefaultAppHostRuntimeIdentifier). This makes a plain `dotnet build` / `dotnet run`
     of a packaged app fail. This replaces the MSIX tooling target (it is imported after it) and uses
     the apphost architecture when there is no RID, as console and web apps do.
-    Issue: https://github.com/microsoft/WindowsAppSDK/issues/4932
+    Issue: https://github.com/microsoft/WindowsAppSDK/issues/7025
     Repro: https://github.com/mattleibow/winui-anycpu-msix-repro
     Remove once the MSIX tooling falls back to the apphost RID.
   -->
