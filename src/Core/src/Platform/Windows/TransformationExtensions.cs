@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
@@ -6,6 +7,8 @@ namespace Microsoft.Maui.Platform;
 
 public static class TransformationExtensions
 {
+	static readonly ConditionalWeakTable<FrameworkElement, PlaneProjection> s_mauiProjections = new();
+
 	public static void UpdateTransformation(this FrameworkElement frameworkElement, IView view)
 	{
 		double rotationX = view.RotationX;
@@ -21,6 +24,7 @@ public static class TransformationExtensions
 		{
 			if (!view.IsConnectingHandler())
 			{
+				s_mauiProjections.Remove(frameworkElement);
 				frameworkElement.Projection = null;
 				frameworkElement.RenderTransform = null;
 			}
@@ -44,7 +48,7 @@ public static class TransformationExtensions
 				{
 					return;
 				}
-				frameworkElement.Projection = new PlaneProjection
+				var projection = new PlaneProjection
 				{
 					CenterOfRotationX = anchorX,
 					CenterOfRotationY = anchorY,
@@ -54,11 +58,17 @@ public static class TransformationExtensions
 					RotationY = -rotationY,
 					RotationZ = -rotation
 				};
+				s_mauiProjections.AddOrUpdate(frameworkElement, projection);
+				frameworkElement.Projection = projection;
 			}
 			else
 			{
-				if (frameworkElement.Projection is PlaneProjection)
-					frameworkElement.Projection = null;
+				if (s_mauiProjections.TryGetValue(frameworkElement, out var projection))
+				{
+					s_mauiProjections.Remove(frameworkElement);
+					if (ReferenceEquals(frameworkElement.Projection, projection))
+						frameworkElement.Projection = null;
+				}
 
 				frameworkElement.RenderTransform = new CompositeTransform
 				{
