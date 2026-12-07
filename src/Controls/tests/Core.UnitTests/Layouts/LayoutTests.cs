@@ -276,6 +276,74 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(4321, result.Height);
 		}
 
+		[Theory]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, false, null)]
+		[InlineData(false, true, true, null)]
+		[InlineData(true, true, false, true)]
+		[InlineData(true, false, false, null)]
+		[InlineData(true, true, true, null)]
+		public void StackReportsStandardOrientationOnlyForItsExactManagerType(
+			bool horizontal, bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
+		{
+			StackBase stack = horizontal ? new HorizontalStackLayout() : new VerticalStackLayout();
+			StackBase managerStack = managerOwnsStack ? stack : horizontal ? new HorizontalStackLayout() : new VerticalStackLayout();
+			ILayoutManager manager = (horizontal, useDerivedManager) switch
+			{
+				(true, true) => new DerivedHorizontalStackLayoutManager(managerStack),
+				(true, false) => new HorizontalStackLayoutManager(managerStack),
+				(false, true) => new DerivedVerticalStackLayoutManager(managerStack),
+				_ => new VerticalStackLayoutManager(managerStack)
+			};
+			var factory = Substitute.For<ILayoutManagerFactory>();
+			factory.CreateLayoutManager(stack).Returns(manager);
+			var context = SetupContext(factory);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.MauiContext.Returns(context);
+			stack.Handler = handler;
+			stack.CrossPlatformArrange(new Rect(0, 0, 80, 80));
+
+			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
+		}
+
+		[Theory]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, false, null)]
+		[InlineData(false, true, true, null)]
+		[InlineData(true, true, false, true)]
+		[InlineData(true, false, false, null)]
+		[InlineData(true, true, true, null)]
+		public void LegacyStackReportsOrientationOnlyForItsOwnExactManagerType(
+			bool horizontal, bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
+		{
+			var stack = new StackLayout { Orientation = horizontal ? StackOrientation.Horizontal : StackOrientation.Vertical };
+			var managerStack = managerOwnsStack ? stack : new StackLayout { Orientation = stack.Orientation };
+			var factory = Substitute.For<ILayoutManagerFactory>();
+			factory.CreateLayoutManager(stack).Returns(useDerivedManager
+				? new DerivedLegacyStackLayoutManager(managerStack)
+				: new Controls.StackLayoutManager(managerStack));
+			var context = SetupContext(factory);
+			var handler = Substitute.For<IViewHandler>();
+			handler.MauiContext.Returns(context);
+			stack.Handler = handler;
+			stack.CrossPlatformArrange(new Rect(0, 0, 80, 80));
+
+			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
+		}
+
+		sealed class DerivedLegacyStackLayoutManager(StackLayout stack) : Controls.StackLayoutManager(stack)
+		{
+		}
+
+		sealed class DerivedVerticalStackLayoutManager(StackBase stack) : VerticalStackLayoutManager(stack)
+		{
+		}
+
+		sealed class DerivedHorizontalStackLayoutManager(StackBase stack) : HorizontalStackLayoutManager(stack)
+		{
+		}
+
 		class NullLayoutManagerFactory : Controls.ILayoutManagerFactory
 		{
 			public ILayoutManager? CreateLayoutManager(Layout layout)
