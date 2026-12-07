@@ -72,7 +72,7 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateCharacterSpacing(this Control nativeControl, ITextStyle text) =>
 			nativeControl.CharacterSpacing = text.CharacterSpacing.ToEm();
 
-		internal static async Task UpdateBackgroundImageAsync(this FrameworkElement platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
+		internal static async Task UpdateBackgroundImageAsync(this FrameworkElement platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider, System.Action<ImageBrush>? apply = null)
 		{
 			if (platformView == null)
 				return;
@@ -100,6 +100,12 @@ namespace Microsoft.Maui.Platform
 				}
 
 				var background = new ImageBrush { ImageSource = nativeBackgroundImageSource?.Value };
+
+				if (apply is not null)
+				{
+					apply(background);
+					return;
+				}
 
 				if (platformView is Panel panel)
 					panel.Background = background;

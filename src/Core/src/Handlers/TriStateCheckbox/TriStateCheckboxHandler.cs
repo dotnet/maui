@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Handlers
 		{
 #if MONOANDROID
 			[nameof(ITriStateCheckbox.Background)] = MapBackground,
-#elif IOS || MACCATALYST
+#elif WINDOWS || IOS || MACCATALYST
 			[nameof(ITriStateCheckbox.Background)] = MapOwnedBackground,
 #endif
 			[nameof(ITriStateCheckbox.IsChecked)] = MapIsChecked,

@@ -599,6 +599,69 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, true, true)]
+		public Task ResettingManagedBackgroundPreservesNativeSource(bool bound, bool disconnect, bool replace) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var replacement = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+				var source = new NativeCheckBox { Background = original };
+				var native = new NativeCheckBox();
+				var property = NativeCheckBox.BackgroundProperty;
+				if (bound)
+				{
+					native.SetBinding(property, new NativeBinding
+					{
+						Source = source,
+						Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Background)),
+					});
+				}
+				else
+				{
+					native.Background = original;
+				}
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateWindowsFactoryHandler(checkbox, native);
+				try
+				{
+					Assert.Same(original, native.Background);
+					if (bound)
+						Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+					checkbox.BackgroundColor = Graphics.Colors.Blue;
+					Assert.Equal(Microsoft.UI.Colors.Blue, Assert.IsType<NativeSolidColorBrush>(native.Background).Color);
+					if (replace)
+						native.Background = replacement;
+					if (!disconnect)
+					{
+						checkbox.ClearValue(VisualElement.BackgroundColorProperty);
+						Assert.Same(replace ? replacement : original, native.Background);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+				Assert.Same(replace ? replacement : original, native.Background);
+				if (replace)
+				{
+					Assert.Null(native.GetBindingExpression(property));
+					Assert.Same(replacement, native.ReadLocalValue(property));
+				}
+				else if (bound)
+				{
+					Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+					var updated = new NativeSolidColorBrush(Microsoft.UI.Colors.Green);
+					source.Background = updated;
+					Assert.Same(updated, native.Background);
+				}
+			});
+
 		TriStateCheckboxHandler CreateWindowsFactoryHandler(TriStateCheckbox checkbox, NativeCheckBox native)
 		{
 			var originalFactory = TriStateCheckboxHandler.PlatformViewFactory;

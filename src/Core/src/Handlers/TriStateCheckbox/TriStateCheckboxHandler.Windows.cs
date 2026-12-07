@@ -1,7 +1,9 @@
 using System;
+using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -9,6 +11,8 @@ namespace Microsoft.Maui.Handlers
 	{
 		object? _originalThreeState;
 		bool _setThreeState;
+		object? _originalBackground;
+		Brush? _appliedBackground;
 
 		protected override CheckBox CreatePlatformView()
 		{
@@ -52,6 +56,7 @@ namespace Microsoft.Maui.Handlers
 			_setThreeState = false;
 			_originalThreeState = null;
 			platformView.UpdateTriStateCheckBoxForeground(null);
+			RestoreBackground(platformView);
 			base.DisconnectHandler(platformView);
 		}
 
@@ -79,6 +84,68 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (((IElementHandler)handler).PlatformView is CheckBox platformView)
 				platformView.UpdateTriStateCheckBoxForeground(checkbox.Foreground);
+		}
+
+		static void MapOwnedBackground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
+		{
+			if (((IElementHandler)handler).PlatformView is not CheckBox platformView)
+				return;
+			if (handler is not TriStateCheckboxHandler triState)
+			{
+				ViewHandler.MapBackground(handler, checkbox);
+				return;
+			}
+
+			var paint = checkbox.Background;
+			if (paint is ImageSourcePaint { ImageSource: { } source })
+			{
+				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
+				platformView.UpdateBackgroundImageAsync(source, provider, imageBrush => triState.ApplyBackground(platformView, imageBrush))
+					.FireAndForget(handler);
+				return;
+			}
+
+			if (paint is not null && !paint.IsNullOrEmpty() && paint is not ImageSourcePaint &&
+				paint.ToPlatform() is { } brush)
+			{
+				ControlExtensions.BackgroundImageRequests.Begin(platformView);
+				triState.ApplyBackground(platformView, brush);
+			}
+			else
+			{
+				triState.RestoreBackground(platformView);
+			}
+		}
+
+		void ApplyBackground(CheckBox platformView, Brush brush)
+		{
+			var property = Control.BackgroundProperty;
+			var current = platformView.ReadLocalValue(property);
+			var binding = platformView.GetBindingExpression(property)?.ParentBinding;
+			if (_appliedBackground is null || binding is not null || !ReferenceEquals(current, _appliedBackground))
+				_originalBackground = binding ?? current;
+			_appliedBackground = brush;
+			platformView.Background = brush;
+		}
+
+		void RestoreBackground(CheckBox platformView)
+		{
+			ControlExtensions.BackgroundImageRequests.Begin(platformView);
+			var original = _originalBackground;
+			var applied = _appliedBackground;
+			_originalBackground = null;
+			_appliedBackground = null;
+			var property = Control.BackgroundProperty;
+			if (applied is null || platformView.GetBindingExpression(property) is not null ||
+				!ReferenceEquals(platformView.ReadLocalValue(property), applied))
+				return;
+
+			if (original is Binding binding)
+				platformView.SetBinding(property, binding);
+			else if (original == DependencyProperty.UnsetValue)
+				platformView.ClearValue(property);
+			else
+				platformView.SetValue(property, original);
 		}
 
 		void OnCheckedStateChanged(object sender, RoutedEventArgs e)
