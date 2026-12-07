@@ -344,7 +344,7 @@ namespace Microsoft.Maui.Controls.Handlers
             {
                 if (ActiveViewControllers().Length == 1 && shellStack.Count > 2)
                 {
-                    SendPoppedToRootOnCompletion(Task.CompletedTask);
+                    ReconcileNativePopToRoot();
                 }
                 else
                 {
@@ -1253,25 +1253,25 @@ namespace Microsoft.Maui.Controls.Handlers
             DisposePage(poppedPage);
         }
 
-        async void SendPoppedToRootOnCompletion(Task popTask)
+        void ReconcileNativePopToRoot()
         {
-            ArgumentNullException.ThrowIfNull(popTask);
-
             if (((IElementHandler)this).VirtualView is not ShellSection { Stack.Count: > 1 } section)
             {
                 return;
             }
 
-            var pages = section.Stack.ToList();
-
-            ((IShellSectionController)section).SendPoppingToRoot(popTask);
-
-            await popTask;
-
-            for (int i = pages.Count - 1; i >= 1; i--)
+            // UIKit has already removed these controllers. Drop their trackers before Shell
+            // disconnects the pages and raises Navigated, which may push a page again.
+            var stack = section.Stack;
+            for (int i = stack.Count - 1; i >= 1; i--)
             {
-                DisposePage(pages[i]);
+                if (_trackers.Remove(stack[i], out var tracker))
+                {
+                    tracker.Dispose();
+                }
             }
+
+            ((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
         }
 
         #endregion

@@ -686,6 +686,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ShellHandlerNativeReselectionKeepsPageRepushedFromNavigated()
+		{
+			SetupShellHandlerHierarchy();
+			var root = new ContentPage { Title = "Root" };
+			var tab = new Tab { Items = { new ShellContent { Content = root } } };
+			var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(tab.Handler);
+				var native = sectionHandler._navigationController;
+				var first = new ContentPage { Title = "First detail" };
+				var second = new ContentPage { Title = "Second detail" };
+				await shell.Navigation.PushAsync(first, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
+				await shell.Navigation.PushAsync(second, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
+				Assert.Equal(3, native.ViewControllers.Length);
+				var oldTracker = sectionHandler._trackers[first];
+				var oldController = oldTracker.ViewController;
+				bool oldPagesReleasedOnCompletion = false;
+				Task repush = null;
+				shell.Navigated += (_, args) =>
+				{
+					if (args.Source == ShellNavigationSource.PopToRoot)
+					{
+						oldPagesReleasedOnCompletion = first.Handler is null && second.Handler is null &&
+							!sectionHandler._trackers.ContainsKey(first) && !sectionHandler._trackers.ContainsKey(second);
+						repush = shell.Navigation.PushAsync(first, animated: false);
+					}
+				};
+
+				var tabController = native.TabBarController;
+				Assert.NotNull(tabController);
+				Assert.Same(native, tabController.SelectedViewController);
+				Assert.True(tabController.ShouldSelectViewController(tabController, native));
+				native.PopToRootViewController(animated: true);
+
+				await AssertEventually(() => repush is not null);
+				await repush.WaitAsync(TimeSpan.FromSeconds(2));
+				Assert.True(oldPagesReleasedOnCompletion);
+				Assert.Same(first, shell.CurrentPage);
+				Assert.Equal(new Page[] { null, first }, shell.Navigation.NavigationStack);
+				Assert.Equal(2, native.ViewControllers.Length);
+				Assert.Null(second.Handler);
+				Assert.DoesNotContain(oldController, native.ViewControllers);
+				var newTracker = sectionHandler._trackers[first];
+				Assert.NotSame(oldTracker, newTracker);
+				Assert.Same(newTracker.ViewController, native.TopViewController);
+				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(first.Handler).ViewController, native.TopViewController);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
