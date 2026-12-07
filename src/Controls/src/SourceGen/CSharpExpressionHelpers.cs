@@ -498,6 +498,12 @@ static class CSharpExpressionHelpers
 		if (right is RelationalPatternSyntax)
 			return true;
 
+		// Later aliases still look like logical operators in the shadow. The opening
+		// subpattern can identify a parenthesized pattern even if its end did not parse.
+		var innerPattern = right;
+		while (innerPattern is ParenthesizedPatternSyntax parenthesizedPattern)
+			innerPattern = parenthesizedPattern.Pattern;
+
 		var token = SyntaxFactory.ParseExpression(legacyCode).FindToken(position);
 		if (token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token)
 		{
@@ -505,27 +511,22 @@ static class CSharpExpressionHelpers
 			if (CannotBeBoolean(logical))
 				return true;
 
-			// The logical parse may consume 'not' as an identifier and leave the rest
-			// of the pattern unparsed. A complete Boolean operand takes precedence.
-			if (right is UnaryPatternSyntax && !right.ContainsDiagnostics && operand.Span.End < right.Span.End)
-				return true;
-
 			while (operand is ParenthesizedExpressionSyntax parenthesized)
 				operand = parenthesized.Expression;
+
+			// The logical parse may consume 'not' as an identifier and leave the rest
+			// of the pattern unparsed. A complete Boolean operand takes precedence.
+			if (innerPattern is UnaryPatternSyntax && !innerPattern.ContainsDiagnostics && operand.Span.End < innerPattern.Span.End)
+				return true;
 
 			if (!operand.ContainsDiagnostics)
 				return right is ListPatternSyntax && operand is CollectionExpressionSyntax;
 		}
 
-		// Later aliases still look like logical operators in the shadow. The opening
-		// subpattern can identify a parenthesized pattern even if its end did not parse.
-		while (right is ParenthesizedPatternSyntax parenthesizedPattern)
-			right = parenthesizedPattern.Pattern;
-
-		return right is RelationalPatternSyntax
-			|| right is RecursivePatternSyntax { Type: null, PropertyPatternClause: null, PositionalPatternClause: { Subpatterns.Count: > 0 } positional }
+		return innerPattern is RelationalPatternSyntax
+			|| innerPattern is RecursivePatternSyntax { Type: null, PropertyPatternClause: null, PositionalPatternClause: { Subpatterns.Count: > 0 } positional }
 				&& positional.Subpatterns[0].Pattern is RelationalPatternSyntax
-			|| right is ListPatternSyntax or RecursivePatternSyntax or TypePatternSyntax && !right.ContainsDiagnostics;
+			|| innerPattern is ListPatternSyntax or RecursivePatternSyntax or TypePatternSyntax && !innerPattern.ContainsDiagnostics;
 	}
 
 	static bool CannotBeBoolean(ExpressionSyntax expression) => expression switch
