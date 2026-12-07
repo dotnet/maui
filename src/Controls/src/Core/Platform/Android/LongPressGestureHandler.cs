@@ -35,11 +35,15 @@ namespace Microsoft.Maui.Controls.Platform
 			return view?.GestureRecognizers.OfType<LongPressGestureRecognizer>() ?? Enumerable.Empty<LongPressGestureRecognizer>();
 		}
 
+		internal bool HasPendingButtonClickCancellation => _cancelButtonClickOnRelease;
+
 		internal void UpdatePendingButtonClick(MotionEvent e)
 		{
 			if (!_cancelButtonClickOnRelease ||
 				e.ActionMasked is not (MotionEventActions.Down or MotionEventActions.Up or MotionEventActions.Cancel))
+			{
 				return;
+			}
 
 			_cancelButtonClickOnRelease = false;
 			if (e.ActionMasked == MotionEventActions.Up && _handlerGetter()?.PlatformView is AView platformView)
