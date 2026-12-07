@@ -73,6 +73,44 @@ namespace Microsoft.Maui.DeviceTests
 			public bool? State { get; set; }
 		}
 
+#if ANDROID
+		[Theory]
+		[InlineData(nameof(ITriStateCheckbox.IsChecked))]
+		[InlineData(nameof(ITriStateCheckbox.Foreground))]
+		[InlineData(nameof(ITriStateCheckbox.Background))]
+		public Task PrependedMappingCanDisconnectHandler(string property) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var armed = false;
+				var mapper = new PropertyMapper<ITriStateCheckbox, ITriStateCheckboxHandler>(TriStateCheckboxHandler.Mapper);
+				mapper.PrependToMapping(property, (handler, _) =>
+				{
+					if (armed)
+						handler.DisconnectHandler();
+				});
+				var checkbox = new TriStateCheckbox();
+				var handler = new TriStateCheckboxHandler(mapper);
+				InitializeViewHandler(checkbox, handler);
+				try
+				{
+					armed = true;
+					if (property == nameof(ITriStateCheckbox.IsChecked))
+						checkbox.IsChecked = true;
+					else if (property == nameof(ITriStateCheckbox.Foreground))
+						checkbox.Color = Graphics.Colors.Blue;
+					else
+						checkbox.Background = new SolidColorBrush(Graphics.Colors.Blue);
+
+					Assert.Null(((IElementHandler)handler).PlatformView);
+				}
+				finally
+				{
+					if (((IElementHandler)handler).PlatformView is not null)
+						((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+#endif
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

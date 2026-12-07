@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapBackground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (handler.PlatformView is not { } platformView)
+			if (((IElementHandler)handler).PlatformView is not MauiTriStateCheckBox platformView)
 				return;
 
 			var paint = checkbox.Background;
@@ -163,7 +163,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (handler.PlatformView is not MaterialCheckBox platformView)
+			if (((IElementHandler)handler).PlatformView is not MauiTriStateCheckBox platformView)
 			{
 				return;
 			}
@@ -172,7 +172,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapForeground(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (handler.PlatformView is not MauiTriStateCheckBox platformView)
+			if (((IElementHandler)handler).PlatformView is not MauiTriStateCheckBox platformView)
 				return;
 
 			var foreground = checkbox.Foreground;
