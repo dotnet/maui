@@ -573,10 +573,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool HasPotentialSizingBindings(Element element)
 		{
-			// Drawing opacity and input transparency don't affect the measure of a plain, childless Grid.
+			// These appearance, input, and metadata bindings don't affect the measure of a plain, childless Grid.
 			bool hasBindings = element is Grid { Count: 0 } && element.GetType() == typeof(Grid)
 				? element.HasBindingsOtherThan(static property => property == VisualElement.OpacityProperty ||
-					property == VisualElement.InputTransparentProperty)
+					property == VisualElement.InputTransparentProperty ||
+					property == VisualElement.BackgroundColorProperty ||
+					property == Element.AutomationIdProperty)
 				: element.HasBindingsOtherThan();
 			if (hasBindings)
 				return true;
