@@ -7,6 +7,7 @@ using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 
@@ -14,6 +15,35 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ButtonMenuTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ContextMenuActionStillResetsAttributesWhenEnabledChanges(bool sharedWithPrimaryMenu) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var item = new MenuFlyoutItem { Text = "Open" };
+				var menu = new MenuFlyout { item };
+				var button = new Button();
+				FlyoutBase.SetContextFlyout(button, menu);
+				if (sharedWithPrimaryMenu)
+					FlyoutBase.SetMenu(button, menu);
+
+				var handler = item.ToHandler(MauiContext);
+				try
+				{
+					var action = Assert.IsType<UIAction>(handler.PlatformView);
+					action.Attributes = UIMenuElementAttributes.Hidden;
+					item.IsEnabled = false;
+					Assert.Equal(UIMenuElementAttributes.Disabled, action.Attributes);
+					item.IsEnabled = true;
+					Assert.Equal((UIMenuElementAttributes)0, action.Attributes);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
