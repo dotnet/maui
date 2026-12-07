@@ -516,7 +516,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 handler.UpdateTabBarAutomationIds();
         }
 
-        static string? GetAutomationId(ShellSection shellSection) =>
+        internal static string? GetAutomationId(ShellSection shellSection) =>
             shellSection.AutomationId ?? shellSection.CurrentItem?.AutomationId;
 
         static void SetAutomationIdAccessibilityDelegate(AView view, string? automationId)

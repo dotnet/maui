@@ -50,9 +50,11 @@ namespace Microsoft.Maui.DeviceTests
 						.SetIcon(global::Android.Resource.Drawable.IcMenuInfoDetails);
 
 				source.TabsReads = 0;
+				source.IconReads = 0;
 				sidebar.UpdateAppearance(null, null, null);
 
 				Assert.Equal(1, source.TabsReads);
+				Assert.Equal(navigation.Menu.Size(), source.IconReads);
 				return Task.CompletedTask;
 			});
 		}
@@ -92,6 +94,7 @@ namespace Microsoft.Maui.DeviceTests
 			public CountingSidebarSource() => _tabs = [this, this, this];
 
 			public int TabsReads { get; set; }
+			public int IconReads { get; set; }
 			public IReadOnlyList<ITab> Tabs
 			{
 				get
@@ -114,7 +117,14 @@ namespace Microsoft.Maui.DeviceTests
 			public bool IsSmoothScrollEnabled => false;
 			public Element Owner => null;
 			public string Title => "Tab";
-			public IImageSource Icon => null;
+			public IImageSource Icon
+			{
+				get
+				{
+					IconReads++;
+					return null;
+				}
+			}
 			public bool IsEnabled => true;
 
 			event System.Collections.Specialized.NotifyCollectionChangedEventHandler Controls.Handlers.ITabbedViewSource.TabsChanged
@@ -145,14 +155,14 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
 				var sidebar = layout.GetFirstChildOfType<NavigationView>();
 				Assert.Equal(7, sidebar.Menu.Size());
-				Assert.True(sidebar.Menu.FindItem(6).IsChecked);
-				Assert.False(sidebar.Menu.FindItem(1).IsEnabled);
-				Assert.False(sidebar.Menu.FindItem(2).IsVisible);
-				var visibleBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(1).ActionView);
+				Assert.True(sidebar.Menu.FindItem(7).IsChecked);
+				Assert.False(sidebar.Menu.FindItem(2).IsEnabled);
+				Assert.False(sidebar.Menu.FindItem(3).IsVisible);
+				var visibleBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(2).ActionView);
 				await AssertEventually(() => visibleBadge.IsShown && visibleBadge.Width > 0);
 				Assert.Equal("2", visibleBadge.ContentDescription);
 
-				var badgedItem = sidebar.Menu.FindItem(6);
+				var badgedItem = sidebar.Menu.FindItem(7);
 				Assert.Equal("3", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
 				TabbedPage.SetBadgeText(pages[6], "");
 				Assert.Equal("", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
@@ -169,23 +179,23 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => sidebar.LayoutDirection == global::Android.Views.LayoutDirection.Ltr &&
 					sidebar.Left == layout.PaddingLeft);
 
-				sidebar.Menu.PerformIdentifierAction(5, 0);
+				sidebar.Menu.PerformIdentifierAction(6, 0);
 				await AssertEventually(() => tabbedPage.CurrentPage == pages[5]);
-				Assert.True(sidebar.Menu.FindItem(5).IsChecked);
-				Assert.False(sidebar.Menu.FindItem(6).IsChecked);
+				Assert.True(sidebar.Menu.FindItem(6).IsChecked);
+				Assert.False(sidebar.Menu.FindItem(7).IsChecked);
 				pages[5].Title = "Renamed";
-				var unaffectedItem = sidebar.Menu.FindItem(5);
+				var unaffectedItem = sidebar.Menu.FindItem(6);
 				pages[1].IsEnabled = true;
 				pages[2].IsVisible = true;
-				Assert.Same(unaffectedItem, sidebar.Menu.FindItem(5));
-				Assert.Equal("Renamed", sidebar.Menu.FindItem(5).TitleFormatted.ToString());
-				Assert.True(sidebar.Menu.FindItem(1).IsEnabled);
-				Assert.True(sidebar.Menu.FindItem(2).IsVisible);
+				Assert.Same(unaffectedItem, sidebar.Menu.FindItem(6));
+				Assert.Equal("Renamed", sidebar.Menu.FindItem(6).TitleFormatted.ToString());
+				Assert.True(sidebar.Menu.FindItem(2).IsEnabled);
+				Assert.True(sidebar.Menu.FindItem(3).IsVisible);
 
 				tabbedPage.Children.Remove(pages[0]);
 				Assert.Equal(6, sidebar.Menu.Size());
-				Assert.True(sidebar.Menu.FindItem(4).IsChecked);
-				var movedBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(0).ActionView);
+				Assert.True(sidebar.Menu.FindItem(5).IsChecked);
+				var movedBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(1).ActionView);
 				Assert.Equal("2", movedBadge.Text);
 				TabbedPage.SetBadgeText(pages[1], "4");
 				Assert.Equal("4", movedBadge.Text);
@@ -274,7 +284,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Null(layout.GetFirstChildOfType<NavigationView>());
 					layout.Layout(layout.Left, layout.Top, layout.Left + (int)Math.Ceiling(layout.Context.ToPixels(600)), layout.Bottom);
 					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
-					Assert.True(sidebar.Menu.FindItem(1).IsChecked);
+					Assert.True(sidebar.Menu.FindItem(2).IsChecked);
 					Assert.Equal(sidebarDescription, sidebar.ContentDescription);
 					layout.Layout(layout.Left, layout.Top, layout.Left + (int)layout.Context.ToPixels(599), layout.Bottom);
 					Assert.Null(layout.GetFirstChildOfType<NavigationView>());

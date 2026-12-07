@@ -7,10 +7,14 @@ using Android.Graphics.Drawables;
 using Android.Views;
 using Android.Widget;
 using AndroidX.CoordinatorLayout.Widget;
+using AndroidX.Core.View;
+using AndroidX.Core.View.Accessibility;
+using AndroidX.RecyclerView.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Badge;
 using Google.Android.Material.Navigation;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
 using ADrawable = Android.Graphics.Drawables.Drawable;
 using AView = Android.Views.View;
@@ -27,6 +31,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	readonly Action<int> _selected;
 	readonly List<BindableObject?> _badgeSources = new();
 	NavigationView? _view;
+	RecyclerView? _menuView;
 	AView? _content;
 	VisualElement? _flowOwner;
 	int _originalStartMargin;
@@ -75,6 +80,12 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		// Tint each drawable separately so explicitly-colored font icons retain their color.
 		_view.ItemIconTintList = null;
 		_view.NavigationItemSelected += OnNavigationItemSelected;
+		if (_getSource()?.Owner is TabBar && _view.GetChildAt(0) is RecyclerView menuView)
+		{
+			_menuView = menuView;
+			ViewCompat.SetAccessibilityDelegate(_view, new SidebarAutomationDelegate(this, ViewCompat.GetAccessibilityDelegate(_view)));
+			menuView.ChildViewAttachedToWindow += OnMenuChildAttached;
+		}
 
 		if (content.LayoutParameters is ViewGroup.MarginLayoutParams margins)
 		{
@@ -134,6 +145,11 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		if (_flowOwner is not null)
 			_flowOwner.PropertyChanged -= OnOwnerPropertyChanged;
 		_flowOwner = null;
+		if (_menuView is { } menuView)
+		{
+			menuView.ChildViewAttachedToWindow -= OnMenuChildAttached;
+			_menuView = null;
+		}
 		if (_view is not null)
 		{
 			_view.NavigationItemSelected -= OnNavigationItemSelected;
@@ -159,6 +175,46 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		_iconColors = null;
 	}
 
+	void OnMenuChildAttached(object? sender, RecyclerView.ChildViewAttachedToWindowEventArgs e)
+	{
+		if (e.View is { } row && TryGetTabIndex(row.Id, out _) &&
+			ViewCompat.GetAccessibilityDelegate(row) is not SidebarAutomationDelegate)
+			ViewCompat.SetAccessibilityDelegate(row, new SidebarAutomationDelegate(this, ViewCompat.GetAccessibilityDelegate(row)));
+	}
+
+	// Material only copies positive menu IDs onto the native rows.
+	static int MenuId(int index) => index + 1;
+	static int TabIndex(int menuId) => menuId - 1;
+
+	bool TryGetTabIndex(int id, out int index)
+	{
+		index = TabIndex(id);
+		return (uint)index < (uint)_badgeSources.Count;
+	}
+
+	sealed class SidebarAutomationDelegate(TabbedNavigationSidebar sidebar, AccessibilityDelegateCompat? originalDelegate)
+		: AccessibilityDelegateCompatWrapper(originalDelegate)
+	{
+		public override void OnInitializeAccessibilityNodeInfo(AView? host, AccessibilityNodeInfoCompat? info)
+		{
+			base.OnInitializeAccessibilityNodeInfo(host, info);
+			var source = sidebar._getSource();
+			if (source?.Owner is not TabBar tabBar || host?.Context is not { } context || info is null)
+				return;
+
+			string? automationId = null;
+			if (host is NavigationView)
+			{
+				automationId = tabBar.AutomationId;
+			}
+			else if (sidebar.TryGetTabIndex(host.Id, out var index) && sidebar._badgeSources[index] is ShellSection section)
+				automationId = ShellItemHandler.GetAutomationId(section);
+
+			if (!string.IsNullOrEmpty(automationId))
+				info.ViewIdResourceName = $"{context.PackageName}:id/{automationId}";
+		}
+	}
+
 	internal void Refresh()
 	{
 		var source = _getSource();
@@ -173,7 +229,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		for (int i = 0; i < tabs.Count; i++)
 		{
 			var tab = tabs[i];
-			var item = menu.Add(0, i, i, tab.Title);
+			var item = menu.Add(0, MenuId(i), i, tab.Title);
 			item?.SetCheckable(true);
 			item?.SetEnabled(tab.IsEnabled);
 			if (source.Owner is TabbedPage page)
@@ -214,7 +270,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			nameof(ShellSection.BadgeText) or nameof(ShellSection.BadgeColor) or nameof(ShellSection.BadgeTextColor))
 		{
 			int index = _badgeSources.IndexOf(source);
-			if (index >= 0 && _view?.Menu.FindItem(index) is { } item)
+			if (index >= 0 && _view?.Menu.FindItem(MenuId(index)) is { } item)
 				UpdateBadge(item, source);
 		}
 	}
@@ -285,29 +341,29 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		if (_view is null)
 			return;
 
-		if (_view.Menu.FindItem(index) is not null)
-			_view.SetCheckedItem(index);
+		if (_view.Menu.FindItem(MenuId(index)) is not null)
+			_view.SetCheckedItem(MenuId(index));
 	}
 
 	internal void UpdateTitle(int index, string title)
 	{
-		_view?.Menu.FindItem(index)?.SetTitle(title);
+		_view?.Menu.FindItem(MenuId(index))?.SetTitle(title);
 	}
 
 	internal void UpdateEnabled(int index, bool enabled)
 	{
-		_view?.Menu.FindItem(index)?.SetEnabled(enabled);
+		_view?.Menu.FindItem(MenuId(index))?.SetEnabled(enabled);
 	}
 
 	internal void UpdateVisible(int index, bool visible)
 	{
-		_view?.Menu.FindItem(index)?.SetVisible(visible);
+		_view?.Menu.FindItem(MenuId(index))?.SetVisible(visible);
 	}
 
 	internal void UpdateIcon(int index)
 	{
 		var source = _getSource();
-		var item = _view?.Menu.FindItem(index);
+		var item = _view?.Menu.FindItem(MenuId(index));
 		if (source is null || item is null)
 			return;
 
@@ -355,8 +411,12 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			var menu = _view.Menu;
 			for (int i = 0, count = menu.Size(); i < count; i++)
 			{
-				if (menu.GetItem(i) is { } item && (uint)item.ItemId < (uint)tabs.Count)
-					TintIcon(item, tabs[item.ItemId].Icon is FontImageSource { Color: not null });
+				if (menu.GetItem(i) is not { } item)
+					continue;
+
+				int index = TabIndex(item.ItemId);
+				if ((uint)index < (uint)tabs.Count)
+					TintIcon(item, tabs[index].Icon is FontImageSource { Color: not null });
 			}
 		}
 		oldTextColors?.Dispose();
@@ -401,7 +461,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 	void OnNavigationItemSelected(object? sender, NavigationView.NavigationItemSelectedEventArgs e)
 	{
 		var source = _getSource();
-		int index = e.MenuItem.ItemId;
+		int index = TabIndex(e.MenuItem.ItemId);
 		if (source is null || index < 0 || index >= source.Tabs.Count || !source.Tabs[index].IsEnabled)
 		{
 			e.Handled = false;

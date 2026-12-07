@@ -63,6 +63,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SwitchingToSidebarPreservesShellAutomationIds()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			tabs.AutomationId = "main_tab_bar";
+			tabs.Items[0].AutomationId = "tab_browse";
+			contents[1][0].AutomationId = "tab_settings";
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+				await AssertEventually(() => handler.Sidebar is not null);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				await AssertEventually(() => sidebar.FindViewById(1) is not null && sidebar.FindViewById(2) is not null);
+
+				Assert.Equal($"{sidebar.Context!.PackageName}:id/main_tab_bar", GetResourceName(sidebar));
+				Assert.Equal($"{sidebar.Context.PackageName}:id/tab_browse", GetResourceName(sidebar.FindViewById(1)!));
+				Assert.Equal($"{sidebar.Context.PackageName}:id/tab_settings", GetResourceName(sidebar.FindViewById(2)!));
+
+				tabs.Items[1].AutomationId = "settings_section";
+				Assert.Equal($"{sidebar.Context.PackageName}:id/settings_section", GetResourceName(sidebar.FindViewById(2)!));
+
+				static string? GetResourceName(global::Android.Views.View view)
+				{
+					using var node = view.CreateAccessibilityNodeInfo();
+					return node?.ViewIdResourceName;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task SidebarSelectsOverflowAndHonorsCancelledNavigation()
 		{
 			SetupBuilder(customizeSidebar: true);
@@ -80,20 +112,20 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(7, sidebar.Menu.Size());
 
 				var badgedTab = tabs.Items[6];
-				var badgedItem = Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(6));
+				var badgedItem = Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(7));
 				badgedTab.BadgeText = "7";
 				Assert.Equal("7", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
 				badgedTab.BadgeText = null;
 				Assert.Null(badgedItem.ActionView);
 
-				bool IsChecked(int id) =>
-					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(id)).IsChecked;
+				bool IsChecked(int index) =>
+					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(index + 1)).IsChecked;
 
 				void CancelNavigation(object? sender, ShellNavigatingEventArgs args) => args.Cancel();
 				shell.Navigating += CancelNavigation;
 				try
 				{
-					sidebar.Menu.PerformIdentifierAction(6, 0);
+					sidebar.Menu.PerformIdentifierAction(7, 0);
 					Assert.Same(tabs.Items[0], tabs.CurrentItem);
 					Assert.True(IsChecked(0));
 					Assert.False(IsChecked(6));
@@ -103,7 +135,7 @@ namespace Microsoft.Maui.DeviceTests
 					shell.Navigating -= CancelNavigation;
 				}
 
-				sidebar.Menu.PerformIdentifierAction(6, 0);
+				sidebar.Menu.PerformIdentifierAction(7, 0);
 				await AssertEventually(() => tabs.CurrentItem == tabs.Items[6]);
 				Assert.True(IsChecked(6));
 				Assert.False(IsChecked(0));
