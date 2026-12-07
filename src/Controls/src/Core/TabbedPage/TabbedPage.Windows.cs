@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
@@ -16,6 +17,8 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class TabbedPage
 	{
+		static readonly ConditionalWeakTable<MauiNavigationView, TabbedPage> s_tabOwners = new();
+
 		MauiNavigationView? _navigationView;
 		NavigationRootManager? _navigationRootManager;
 		WFrame? _navigationFrame;
@@ -48,6 +51,7 @@ namespace Microsoft.Maui.Controls
 				_navigationView.SetApplicationResource("NavigationViewContentMargin", null);
 				_navigationView.SetApplicationResource("NavigationViewMinimalContentMargin", null);
 
+				s_tabOwners.Add(_navigationView, this);
 				return _navigationView;
 			}
 
@@ -173,14 +177,7 @@ namespace Microsoft.Maui.Controls
 				child.PropertyChanged -= OnPagePropertyChanged;
 			}
 			if (_navigationView != null)
-			{
-				// Only clear the shared view's selection if it is still showing this
-				// page's tabs; another TabbedPage may already have taken over (pop).
-				// Always unsubscribe to avoid leaking the handler.
-				if (OwnsNavigationViewItems())
-					_navigationView.SelectedItem = null;
 				_navigationView.SelectionChanged -= OnSelectedMenuItemChanged;
-			}
 
 			OnTabbedPageDisappearing(this, EventArgs.Empty);
 			_hasDisappeared = false;
@@ -196,15 +193,15 @@ namespace Microsoft.Maui.Controls
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
 		{
 			_hasDisappeared = false;
-			if (_navigationView != null)
+			if (_navigationView is { } navigationView)
 			{
 				if (TabBarDisplayMode == TabBarDisplayMode.Default)
-					SetLegacyTabPaneMode(_navigationView);
+					SetLegacyTabPaneMode(navigationView);
 
 				// The shared root NavigationView still shows the previous TabbedPage's
 				// tabs after a pop, so re-sync to this page's children first. Without
 				// this the selection restore below would run against stale items.
-				Handler?.UpdateValue(nameof(TabbedPage.ItemsSource));
+				UpdateMappedItemsSource(navigationView);
 				if (TabBarDisplayMode != TabBarDisplayMode.Default)
 					UpdateMappedTabAppearance();
 				Handler?.UpdateValue(nameof(TabBarDisplayMode));
@@ -225,44 +222,37 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		// The root NavigationView is shared by every TabbedPage in the NavigationPage,
-		// so only the TabbedPage whose tabs are currently displayed may reset it.
-		// Without this, a disconnecting (popped) page would clear the selection and
-		// collapse the pane after the revealed page has already taken over the view.
-		bool OwnsNavigationViewItems()
+		void UpdateMappedItemsSource(MauiNavigationView navigationView)
 		{
-			if (_navigationView?.MenuItemsSource is not IList<NavigationViewItemViewModel> items)
-				return false;
+			if (_hasDisappeared || Handler is not { } handler)
+				return;
 
-			if (ReferenceEquals(items, _tabItems))
-				return true;
-
-			// App mappings can project the tab source, including reordering or filtering it.
-			for (int i = 0; i < items.Count; i++)
-			{
-				if (items[i].Data is not Page page || !Children.Contains(page))
-					return false;
-			}
-
-			return items.Count > 0;
+			// The view is shared, and app mappers can replace its items with any source.
+			// Track which page mapped the view rather than inferring ownership from those items.
+			s_tabOwners.AddOrUpdate(navigationView, this);
+			handler.UpdateValue(nameof(TabbedPage.ItemsSource));
 		}
+
+		bool OwnsNavigationView(MauiNavigationView navigationView) =>
+			s_tabOwners.TryGetValue(navigationView, out var owner) && ReferenceEquals(owner, this);
 
 		void OnTabbedPageDisappearing(object? sender, EventArgs e)
 		{
 			_hasDisappeared = true;
-			if (_navigationView != null && OwnsNavigationViewItems())
+			if (_navigationView is { } navigationView && OwnsNavigationView(navigationView))
 			{
+				s_tabOwners.Remove(navigationView);
 				// Clear stale selection so the NavigationView does not ghost-show this
 				// TabbedPage's selected tab when another TabbedPage takes over the view.
-				_navigationView.SelectedItem = null;
+				navigationView.SelectedItem = null;
 				if (_paneBeforeOptIn is not null)
-					_navigationView.UpdateTabSidebarAppearance(null, null, null, null);
-				_navigationView.PinPaneDisplayModeTo = null;
-				_navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
+					navigationView.UpdateTabSidebarAppearance(null, null, null, null);
+				navigationView.PinPaneDisplayModeTo = null;
+				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
 				if (_paneBeforeOptIn is { } pane)
 				{
-					_navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
-					_navigationView.IsPaneOpen = false;
+					navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+					navigationView.IsPaneOpen = false;
 				}
 			}
 		}
@@ -276,7 +266,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnNavigationViewSizeChanged(object sender, SizeChangedEventArgs e)
 		{
-			if (_navigationView != null && OwnsNavigationViewItems())
+			if (_navigationView is { } navigationView && OwnsNavigationView(navigationView))
 			{
 				if (!_hasDisappeared && TabBarDisplayMode == TabBarDisplayMode.Automatic &&
 					TabBarDisplayModeExtensions.GetTabPaneDisplayMode(TabBarDisplayMode, e.PreviousSize.Width) !=
@@ -311,8 +301,15 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateValuesWaitingForNavigationView()
 		{
-			if (_navigationView == null)
+			if (_navigationView is not { } navigationView)
 				return;
+
+			if (_hasDisappeared)
+			{
+				// A late template callback must not claim the visible page's navigation view.
+				navigationView.SelectionChanged += OnSelectedMenuItemChanged;
+				return;
+			}
 
 			if (TabBarDisplayMode == TabBarDisplayMode.Default)
 			{
@@ -325,15 +322,15 @@ namespace Microsoft.Maui.Controls
 				{
 					_mappingInitialBarBackground = false;
 				}
-				Handler?.UpdateValue(nameof(TabbedPage.ItemsSource));
+				UpdateMappedItemsSource(navigationView);
 				UpdateMappedTabColors();
 			}
 			else
 			{
-				Handler?.UpdateValue(nameof(TabbedPage.ItemsSource));
+				UpdateMappedItemsSource(navigationView);
 				UpdateMappedTabAppearance();
 			}
-			if (!_hasDisappeared && OwnsNavigationViewItems())
+			if (GetActiveTabNavigationView() is not null)
 				Handler?.UpdateValue(nameof(TabBarDisplayMode));
 
 			_navigationView.SelectionChanged += OnSelectedMenuItemChanged;
@@ -450,7 +447,7 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapTabBarDisplayMode(ITabbedViewHandler handler, TabbedPage view)
 		{
-			if (!view._hasDisappeared && view._navigationView is { } navigationView && view.OwnsNavigationViewItems())
+			if (view.GetActiveTabNavigationView() is { } navigationView)
 			{
 				view.ApplyTabBarDisplayMode(navigationView);
 				view.UpdateSidebarAppearance();
@@ -475,7 +472,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			_paneBeforeOptIn ??= (OwnsNavigationViewItems() ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top,
+			_paneBeforeOptIn ??= (OwnsNavigationView(navigationView) ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top,
 				navigationView.IsPaneToggleButtonVisible, navigationView.IsPaneOpen);
 			navigationView.UpdateTabBarDisplayMode(mode);
 		}
@@ -487,7 +484,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		MauiNavigationView? GetActiveTabNavigationView() =>
-			!_hasDisappeared && OwnsNavigationViewItems() ? _navigationView : null;
+			!_hasDisappeared && _navigationView is { } navigationView && OwnsNavigationView(navigationView) ? navigationView : null;
 
 		void UpdateSidebarAppearance()
 		{
@@ -535,13 +532,13 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)
 		{
-			if (view._navigationView != null)
+			if (view.GetActiveTabNavigationView() is { } navigationView)
 			{
 				// Each page owns its collection, including when empty. Reusing the root's
 				// collection would let a popped page reset the next page's presentation.
 				var items = view._tabItems ??= new ObservableCollection<NavigationViewItemViewModel>();
-				if (!ReferenceEquals(view._navigationView.MenuItemsSource, items))
-					view._navigationView.MenuItemsSource = items;
+				if (!ReferenceEquals(navigationView.MenuItemsSource, items))
+					navigationView.MenuItemsSource = items;
 
 				items.SyncItems(view.Children,
 					(vm, page) =>
