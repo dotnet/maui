@@ -161,6 +161,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(checkbox.IsSet(TriStateCheckbox.IsCheckedProperty));
 		}
 
+		[Fact]
+		public void ClearDuringOrdinaryCheckedWriteNotifiesOnce()
+		{
+			var checkbox = new TriStateCheckbox { IsChecked = true };
+			var values = new List<bool?>();
+			int executions = 0;
+			bool cleared = false;
+			checkbox.Command = new Command(() => executions++);
+			checkbox.CheckedChanged += (_, e) => values.Add(e.Value);
+			checkbox.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName != nameof(TriStateCheckbox.IsChecked) || cleared)
+					return;
+
+				cleared = true;
+				checkbox.TriState = false;
+				checkbox.ClearValue(TriStateCheckbox.IsCheckedProperty);
+			};
+
+			checkbox.IsChecked = null;
+
+			Assert.False(checkbox.IsChecked);
+			Assert.Equal(new bool?[] { false }, values);
+			Assert.Equal(1, executions);
+		}
+
 		[Theory]
 		[InlineData(null, true, true)]
 		[InlineData(true, null, false)]

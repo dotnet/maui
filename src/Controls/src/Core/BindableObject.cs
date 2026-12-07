@@ -985,6 +985,10 @@ namespace Microsoft.Maui.Controls
 			// bool clearTwoWayBindings = (attributes & SetValueFlags.ClearTwoWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 
 			bool sameValue = IsSameValue(context.Property, value, original);
+			bool notifyChanging = !silent && (!sameValue || raiseOnEqual);
+			bool trackChangingValue = notifyChanging && property.RecoerceAfterPropertyChanging;
+			var beforeChanging = trackChangingValue ? values.GetSpecificityAndValue().Value : null;
+			var afterChanging = beforeChanging;
 			if (holdLostToHandler)
 			{
 				// Guarded: only for a handler write that ends an animation hold or claim. Ownership ends first, so nothing
@@ -995,10 +999,12 @@ namespace Microsoft.Maui.Controls
 				context.AnimationOwner = null;
 				try
 				{
-					if (!silent && (!sameValue || raiseOnEqual))
+					if (notifyChanging)
 					{
 						property.PropertyChanging?.Invoke(this, original, value);
 						NotifyPropertyChanging(property);
+						if (trackChangingValue)
+							afterChanging = values.GetSpecificityAndValue().Value;
 					}
 				}
 				finally
@@ -1007,11 +1013,13 @@ namespace Microsoft.Maui.Controls
 					formerOwner?.OnHoldLost(this, property, Microsoft.Maui.Controls.Animations.AnimationHoldLossReason.HandlerWrite);
 				}
 			}
-			else if (!silent && (!sameValue || raiseOnEqual))
+			else if (notifyChanging)
 			{
 				property.PropertyChanging?.Invoke(this, original, value);
 
 				NotifyPropertyChanging(property);
+				if (trackChangingValue)
+					afterChanging = values.GetSpecificityAndValue().Value;
 			}
 
 			if (normalizingAnimation && !context.StillHoldsAnimationFrame(animationVersion))
@@ -1021,9 +1029,12 @@ namespace Microsoft.Maui.Controls
 			if (onlyIfNull && !PrepareNullSlotWrite(context, specificity, value))
 				return;
 
-			if (!sameValue && property.RecoerceAfterPropertyChanging)
+			if (property.RecoerceAfterPropertyChanging && (!sameValue || notifyChanging))
 			{
 				value = property.CoerceValue(this, value);
+				// A reentrant ClearValue may already have published the new effective value.
+				if (trackChangingValue && !IsSameValue(property, beforeChanging, afterChanging))
+					original = afterChanging;
 				sameValue = IsSameValue(property, value, original);
 			}
 
