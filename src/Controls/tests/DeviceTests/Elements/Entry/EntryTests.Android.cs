@@ -223,6 +223,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, entry.SelectionLength);
 				Assert.Equal(4, nativeEntry.SelectionStart);
 				Assert.Equal(6, nativeEntry.SelectionEnd);
+
+				nativeEntry.SetSelection(1, 3);
+				Assert.Equal(1, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+				Assert.Equal(1, nativeEntry.SelectionStart);
+				Assert.Equal(3, nativeEntry.SelectionEnd);
 			});
 
 		[Theory]

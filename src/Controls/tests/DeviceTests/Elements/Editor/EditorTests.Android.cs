@@ -31,6 +31,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, editor.SelectionLength);
 				Assert.Equal(4, nativeEditor.SelectionStart);
 				Assert.Equal(6, nativeEditor.SelectionEnd);
+
+				nativeEditor.SetSelection(1, 3);
+				Assert.Equal(1, editor.CursorPosition);
+				Assert.Equal(2, editor.SelectionLength);
+				Assert.Equal(1, nativeEditor.SelectionStart);
+				Assert.Equal(3, nativeEditor.SelectionEnd);
 			});
 
 		[Theory]
