@@ -273,6 +273,8 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							nav.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact;
 							nav.IsPaneToggleButtonVisible = true;
+							if (nav.PaneContentGrid is { } pane)
+								pane.Resources["NavigationViewSelectionIndicatorForeground"] = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
 						}
 					});
 					return new TabbedViewHandler(mapper);
@@ -283,6 +285,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
+				const string indicator = "NavigationViewSelectionIndicatorForeground";
+				await AssertEventually(() => nav.PaneContentGrid?.Resources.ContainsKey(indicator) == true);
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
 				Assert.True(nav.IsPaneToggleButtonVisible);
 
@@ -297,6 +301,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
 				Assert.True(nav.IsPaneToggleButtonVisible);
 				Assert.True(nav.IsPaneOpen);
+				Assert.Equal(Colors.Purple.ToWindowsColor(),
+					Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Resources[indicator]).Color);
 				nav.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top;
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
 

@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls
 		bool _hasDisappeared;
 		bool _mappingInitialBarBackground;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
+		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		Page? _displayedPage;
 		ObservableCollection<NavigationViewItemViewModel>? _tabItems;
 		WFrame NavigationFrame => _navigationFrame ?? throw new ArgumentNullException(nameof(NavigationFrame));
@@ -190,6 +191,7 @@ namespace Microsoft.Maui.Controls
 			_displayedPage = null;
 			_tabItems = null;
 			_paneBeforeOptIn = null;
+			_sidebarAppearanceBeforeOptIn = null;
 		}
 
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
@@ -250,8 +252,7 @@ namespace Microsoft.Maui.Controls
 				// Clear stale selection so the NavigationView does not ghost-show this
 				// TabbedPage's selected tab when another TabbedPage takes over the view.
 				navigationView.SelectedItem = null;
-				if (_paneBeforeOptIn is not null)
-					navigationView.UpdateTabSidebarAppearance(null, null, null, null);
+				RestoreSidebarAppearance();
 				navigationView.PinPaneDisplayModeTo = null;
 				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
 				if (_paneBeforeOptIn is { } pane)
@@ -470,7 +471,7 @@ namespace Microsoft.Maui.Controls
 					return;
 
 				_paneBeforeOptIn = null;
-				navigationView.UpdateTabSidebarAppearance(null, null, null, null);
+				RestoreSidebarAppearance();
 				navigationView.PinPaneDisplayModeTo = null;
 				navigationView.PaneDisplayMode = pane.Mode;
 				navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
@@ -480,7 +481,22 @@ namespace Microsoft.Maui.Controls
 
 			_paneBeforeOptIn ??= (OwnsNavigationView(navigationView) ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top,
 				navigationView.IsPaneToggleButtonVisible, navigationView.IsPaneOpen);
-			navigationView.UpdateTabBarDisplayMode(mode);
+			if (TabBarDisplayModeExtensions.GetTabPaneDisplayMode(mode, navigationView.ActualWidth) == NavigationViewPaneDisplayMode.Left)
+			{
+				if (navigationView.PaneContentGrid is { } paneGrid && _sidebarAppearanceBeforeOptIn?.IsFor(paneGrid) != true)
+					_sidebarAppearanceBeforeOptIn = new(paneGrid);
+			}
+			else
+				RestoreSidebarAppearance();
+
+			navigationView.UpdateTabBarDisplayMode(mode, clearSidebarAppearance: false);
+		}
+
+		void RestoreSidebarAppearance()
+		{
+			var appearance = _sidebarAppearanceBeforeOptIn;
+			_sidebarAppearanceBeforeOptIn = null;
+			appearance?.Restore();
 		}
 
 		static void SetLegacyTabPaneMode(MauiNavigationView navigationView)
