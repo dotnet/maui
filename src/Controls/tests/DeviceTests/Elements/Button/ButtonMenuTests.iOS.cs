@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using UIKit;
 using Xunit;
 
@@ -272,6 +273,49 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.Null(native.Menu);
 			return references;
+		}
+
+		[Fact]
+		public Task AppleMenuSnapshotPreservesRegisteredFactoryAction() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+					handlers.AddHandler<MenuFlyoutSubItem, ButtonMenuNativeActionSubmenuHandler>()));
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				var item = new MenuFlyoutItem { Text = "Open" };
+				submenu.Add(item);
+				var menu = new MenuFlyout { submenu };
+				FlyoutBase.SetMenu(new Button(), menu);
+
+				IMenuElement? selected = null;
+				var section = Assert.IsType<UIMenu>(Assert.Single(
+					ButtonMenu.CreateElements(menu, MauiContext, true, value => selected = value)));
+				var snapshot = Assert.IsType<UIMenu>(Assert.Single(section.Children));
+				Assert.Equal(2, snapshot.Children.Length);
+				var native = Assert.IsType<UIAction>(snapshot.Children[0]);
+				var open = Assert.IsType<UIAction>(snapshot.Children[1]);
+				Assert.Equal(open.Title, native.Title);
+				Assert.True(native.Attributes.HasFlag(UIMenuElementAttributes.Destructive));
+				Assert.False(open.Attributes.HasFlag(UIMenuElementAttributes.Destructive));
+				using var sender = new UIButton();
+				sender.SendAction(open);
+				Assert.Same(item, selected);
+				submenu.Remove(item);
+				selected = null;
+				sender.SendAction(open);
+				Assert.Null(selected);
+				GC.KeepAlive(menu);
+			});
+
+		sealed class ButtonMenuNativeActionSubmenuHandler : MenuFlyoutSubItemHandler
+		{
+			protected override UIMenu CreatePlatformElement()
+			{
+				using var menu = base.CreatePlatformElement();
+				using var action = UIAction.Create("Open", null, null, static _ => { });
+				action.Attributes = UIMenuElementAttributes.Destructive;
+				return menu.GetMenuByReplacingChildren(menu.Children.Prepend(action).ToArray());
+			}
 		}
 
 		[Theory]

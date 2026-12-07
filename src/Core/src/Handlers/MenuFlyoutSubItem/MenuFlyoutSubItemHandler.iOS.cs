@@ -12,10 +12,23 @@ namespace Microsoft.Maui.Handlers
 		bool _contextMenu;
 		bool _childrenChanged;
 		WeakReference<IMenuFlyoutSubItem>? _contextChildrenSource;
+		UIMenuElement[]? _primaryMenuChildren;
 
-		internal void ApplyMappingsToSnapshot(UIMenu snapshot)
+		internal UIMenu CreatePrimaryMenuSnapshot(UIMenuElement[] children)
 		{
-			// Apply parent customizations to the guarded actions, not to the shared context menu.
+			// Run the registered platform factory with guarded primary actions as its base children.
+			var previousChildren = _primaryMenuChildren;
+			UIMenu snapshot;
+			_primaryMenuChildren = children;
+			try
+			{
+				snapshot = CreatePlatformElement();
+			}
+			finally
+			{
+				_primaryMenuChildren = previousChildren;
+			}
+
 			var original = PlatformView;
 			PlatformView = snapshot;
 			try
@@ -27,6 +40,7 @@ namespace Microsoft.Maui.Handlers
 				if (ReferenceEquals(PlatformView, snapshot))
 					PlatformView = original;
 			}
+			return snapshot;
 		}
 
 		internal static bool RefreshContextChildren(IList<IMenuElement> elements, IMauiContext context)
@@ -135,6 +149,11 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIMenu CreatePlatformElement()
 		{
+			if (_primaryMenuChildren is { } primaryChildren)
+				return UIMenu.Create(VirtualView.Text ?? string.Empty,
+					VirtualView.Source.GetPlatformContextMenuImage(MauiContext!),
+					UIMenuIdentifier.None, 0, primaryChildren);
+
 			_childrenChanged = false;
 			_contextMenu = IsInContextFlyout();
 			if (_contextMenu)
