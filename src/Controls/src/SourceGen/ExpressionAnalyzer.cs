@@ -283,13 +283,8 @@ internal static class ExpressionAnalyzer
 			return new ExpressionAnalysisResult(new List<BindingHandler>(), captures, expression);
 
 		// Handle special prefixes first
-		// Strip leading dot prefix (e.g., ".Name" -> "Name")
-		if (transformedExpression.TrimStart().StartsWith(".", StringComparison.Ordinal)
-			&& !transformedExpression.TrimStart().StartsWith("..", StringComparison.Ordinal))
-		{
-			var trimmed = transformedExpression.TrimStart();
-			transformedExpression = trimmed.Substring(1); // Remove the leading dot
-		}
+		// Strip dot prefixes anywhere in the expression (e.g., ".Name" -> "Name", "!.IsBusy" -> "!IsBusy")
+		transformedExpression = CSharpExpressionHelpers.StripBindingContextDotPrefixes(transformedExpression);
 
 		// Strip BindingContext. prefix (e.g., "BindingContext.Name" -> "Name")
 		if (transformedExpression.TrimStart().StartsWith("BindingContext.", StringComparison.Ordinal))

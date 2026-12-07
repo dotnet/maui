@@ -135,7 +135,11 @@ internal static class MemberResolver
 		}
 
 		MemberLocation location;
-		if (onThis && onDataType)
+		// When x:DataType is the page itself (BindingContext = this), both locations name the same
+		// member, so there is nothing to disambiguate: prefer the binding.
+		if (onThis && onDataType && SymbolEqualityComparer.Default.Equals(thisType, dataType))
+			location = MemberLocation.DataType;
+		else if (onThis && onDataType)
 			location = MemberLocation.Both;
 		else if (onThis)
 			location = MemberLocation.This;

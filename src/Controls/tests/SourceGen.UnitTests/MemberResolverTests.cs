@@ -264,4 +264,41 @@ public interface IViewModel : IBaseViewModel
 
 		Assert.Equal(MemberLocation.DataType, result.Location);
 	}
+
+	[Theory]
+	[InlineData(".Name", "Name")]
+	[InlineData("!.IsBusy", "!IsBusy")]
+	[InlineData(".A && .B", "A && B")]
+	[InlineData("(.A ?? .B).Length", "(A ?? B).Length")]
+	[InlineData("Foo(.A, .B)", "Foo(A, B)")]
+	[InlineData("x ? .A : .B", "x ? A : B")]
+	[InlineData("a.B", "a.B")]
+	[InlineData("a?.B", "a?.B")]
+	[InlineData("a!.B", "a!.B")]
+	[InlineData("(a).B", "(a).B")]
+	[InlineData("a[0].B", "a[0].B")]
+	[InlineData("this.A", "this.A")]
+	[InlineData("string.Empty", "string.Empty")]
+	[InlineData("\"x\".Length", "\"x\".Length")]
+	[InlineData("a[..2]", "a[..2]")]
+	[InlineData(".5 * .A", ".5 * A")]
+	public void StripBindingContextDotPrefixes_OnlyRemovesPrefixDots(string input, string expected)
+	{
+		Assert.Equal(expected, CSharpExpressionHelpers.StripBindingContextDotPrefixes(input));
+	}
+
+	[Fact]
+	public void StripBindingContextDotPrefixes_KeepLeading()
+	{
+		Assert.Equal(".A && B", CSharpExpressionHelpers.StripBindingContextDotPrefixes(".A && .B", keepLeading: true));
+	}
+
+	[Fact]
+	public void Resolve_DataTypeIsThisType_ReturnsDataType()
+	{
+		var page = GetPageType();
+		var result = MemberResolver.Resolve("SharedName", page, page);
+
+		Assert.Equal(MemberLocation.DataType, result.Location);
+	}
 }

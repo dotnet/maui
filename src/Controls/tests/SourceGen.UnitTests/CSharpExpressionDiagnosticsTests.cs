@@ -3429,6 +3429,109 @@ namespace Repro.Views
 		Assert.DoesNotContain("global::Repro.Resources.Holder.Gold", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("{ViewModel.IsBusy}")]
+	[InlineData("{ViewModel.IsBusy == false}")]
+	[InlineData("{ViewModel.IsBusy AND ViewModel.IsReady}")]
+	public void DataTypeIsPageItself_NoAmbiguousError(string expression)
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.SelfDataTypePage"
+             x:DataType="local:SelfDataTypePage">
+    <ActivityIndicator IsRunning="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class SelfDataTypeViewModel
+{
+	public bool IsBusy { get; set; }
+	public bool IsReady { get; set; }
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class SelfDataTypePage : ContentPage
+{
+	public SelfDataTypeViewModel ViewModel { get; } = new();
+	public SelfDataTypePage()
+	{
+		InitializeComponent();
+		BindingContext = this;
+	}
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2008");
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains("__source.ViewModel", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{!.IsBusy}", "!__source.IsBusy")]
+	[InlineData("{.IsBusy AND .IsReady}", "__source.IsBusy && __source.IsReady")]
+	[InlineData("{.IsBusy == false AND !.IsReady}", "__source.IsBusy == false && !__source.IsReady")]
+	[InlineData("{string.IsNullOrEmpty(.Name)}", "string.IsNullOrEmpty(__source.Name)")]
+	[InlineData("{(.Name ?? 'x') == 'x'}", "(__source.Name ?? \"x\") == \"x\"")]
+	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.DotPrefixPage"
+             x:DataType="local:DotPrefixViewModel">
+    <Label IsVisible="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class DotPrefixViewModel : INotifyPropertyChanged
+{
+	public bool IsBusy { get; set; }
+	public bool IsReady { get; set; }
+	public string? Name { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class DotPrefixPage : ContentPage
+{
+	public DotPrefixPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains(expectedGetter, output, StringComparison.Ordinal);
+	}
+
 	static void AssertEachSetBindingContains(string output, int expectedCount, string requiredSnippet, params string[] expectedBindingExpressions)
 	{
 		var matches = System.Text.RegularExpressions.Regex.Matches(output, @"\bSetBinding\s*\(");

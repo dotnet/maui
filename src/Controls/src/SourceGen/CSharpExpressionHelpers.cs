@@ -1601,6 +1601,75 @@ static class CSharpExpressionHelpers
 	/// <summary>
 	/// Escapes a string for use in a C# string literal.
 	/// </summary>
+	/// <summary>
+	/// Removes the <c>.</c> BindingContext shorthand prefix (e.g. <c>.Name</c>) wherever it appears
+	/// in an expression, not only at its start: <c>!.IsBusy</c> becomes <c>!IsBusy</c> and
+	/// <c>.A &amp;&amp; .B</c> becomes <c>A &amp;&amp; B</c>. Member access (<c>a.B</c>, <c>(x).B</c>,
+	/// <c>a?.B</c>, <c>a!.B</c>), ranges (<c>..</c>) and numeric literals (<c>.5</c>) are left untouched.
+	/// </summary>
+	/// <param name="keepLeading">When true, a prefix at the very start of the expression is preserved.</param>
+	internal static string StripBindingContextDotPrefixes(string code, bool keepLeading = false)
+	{
+		if (string.IsNullOrEmpty(code) || code.IndexOf('.') < 0)
+			return code;
+
+		var tokens = SyntaxFactory.ParseTokens(code).Where(t => !t.IsKind(SyntaxKind.EndOfFileToken)).ToList();
+		List<int>? positions = null;
+		for (int i = 0; i < tokens.Count; i++)
+		{
+			if (!tokens[i].IsKind(SyntaxKind.DotToken)
+				|| i + 1 >= tokens.Count
+				|| !tokens[i + 1].IsKind(SyntaxKind.IdentifierToken)
+				|| (i > 0 && EndsOperand(tokens, i - 1, tokens[i])))
+				continue;
+
+			if (i == 0 && keepLeading)
+				continue;
+
+			(positions ??= new List<int>()).Add(tokens[i].SpanStart);
+		}
+
+		if (positions == null)
+			return code;
+
+		var sb = new StringBuilder(code);
+		for (int i = positions.Count - 1; i >= 0; i--)
+			sb.Remove(positions[i], 1);
+		return sb.ToString();
+
+		static bool EndsOperand(List<SyntaxToken> tokens, int index, SyntaxToken dot)
+		{
+			var token = tokens[index];
+			var adjacent = token.Span.End == dot.SpanStart;
+			switch (token.Kind())
+			{
+				case SyntaxKind.IdentifierToken:
+				case SyntaxKind.NumericLiteralToken:
+				case SyntaxKind.StringLiteralToken:
+				case SyntaxKind.CharacterLiteralToken:
+				case SyntaxKind.InterpolatedStringToken:
+				case SyntaxKind.InterpolatedStringEndToken:
+				case SyntaxKind.CloseParenToken:
+				case SyntaxKind.CloseBracketToken:
+				case SyntaxKind.ThisKeyword:
+				case SyntaxKind.BaseKeyword:
+				case SyntaxKind.TrueKeyword:
+				case SyntaxKind.FalseKeyword:
+				case SyntaxKind.NullKeyword:
+					return true;
+				// a?.B (conditional access) and Foo<T>.B (generic type) only when written without spaces
+				case SyntaxKind.QuestionToken:
+				case SyntaxKind.GreaterThanToken:
+					return adjacent;
+				// a!.B (null-forgiving) vs. !.B (logical not of a prefixed member)
+				case SyntaxKind.ExclamationToken:
+					return adjacent && index > 0 && tokens[index - 1].Span.End == token.SpanStart && EndsOperand(tokens, index - 1, token);
+				default:
+					return SyntaxFacts.IsPredefinedType(token.Kind());
+			}
+		}
+	}
+
 	internal static string EscapeForString(string value)
 	{
 		var sb = new StringBuilder();

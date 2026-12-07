@@ -918,11 +918,15 @@ static class SetPropertyHelpers
 			return false;
 		}
 
+		// The '.' BindingContext prefix may appear anywhere (e.g. "!.IsBusy", ".A && .B"). Only a leading
+		// prefix is meaningful to MemberResolver (it forces DataType resolution), so strip the others.
+		var code = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression.Code, keepLeading: true);
+
 		// Analyze the expression for mixed local+binding scenarios
-		var analysis = ExpressionAnalyzer.Analyze(expression.Code, "__source", dataTypeSymbol, context.RootType, context.Compilation);
+		var analysis = ExpressionAnalyzer.Analyze(code, "__source", dataTypeSymbol, context.RootType, context.Compilation);
 
 		// Check for ambiguity first - resolve the expression
-		var resolution = MemberResolver.Resolve(expression.Code, context.RootType, dataTypeSymbol, context.Compilation);
+		var resolution = MemberResolver.Resolve(code, context.RootType, dataTypeSymbol, context.Compilation);
 
 		// Handle ambiguous case - always an error
 		if (resolution.Location == MemberLocation.Both)
@@ -984,7 +988,7 @@ static class SetPropertyHelpers
 		// This covers complex expressions like (Price * TaxRate) where MemberResolver returns Neither
 		if (analysis.HasBindingProperties)
 		{
-			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, dataTypeSymbol, context, vn);
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, code, dataTypeSymbol, context, vn);
 			return true;
 		}
 
