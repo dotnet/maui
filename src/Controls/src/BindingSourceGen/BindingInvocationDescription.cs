@@ -20,7 +20,6 @@ public sealed record BindingInvocationDescription(
 	TargetTypedBindingDescription? TargetTypedBinding = null)
 {
 	public TypeDescription? AsyncResultType { get; init; }
-	public string? AsyncKind { get; init; }
 	public string? AsyncExpression { get; init; }
 	public string AsyncContextParameterName { get; init; } = AsyncBindingExpression.ContextParameterName;
 	public string GetterParameterName { get; init; } = "source";

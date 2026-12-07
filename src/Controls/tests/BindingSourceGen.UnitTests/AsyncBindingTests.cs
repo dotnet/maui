@@ -833,7 +833,7 @@ public class AsyncBindingTests
 		var result = SourceGenHelpers.Run(source + "\npublic class Program { public static void Main() { } }");
 		AssertExtensions.AssertNoDiagnostics(result);
 		Assert.NotNull(result.Binding);
-		Assert.Null(result.Binding.AsyncKind);
+		Assert.Null(result.Binding.AsyncExpression);
 		Assert.Null(result.Binding.AsyncResultType);
 		var (preserved, subscriptionCount) = Assert.IsType<(bool, int)>(RunScenario(source));
 		Assert.True(preserved);

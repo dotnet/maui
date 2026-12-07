@@ -23,7 +23,6 @@ public class BindingCodeWriterTests
 			MethodType: InterceptedMethodType.SetBinding,
 			HasBindBack: true)
 		{
-			AsyncKind = "Task",
 			AsyncResultType = new TypeDescription("string"),
 			AsyncExpression = "await source.ReadAsync()",
 			GetterIsAsync = true,

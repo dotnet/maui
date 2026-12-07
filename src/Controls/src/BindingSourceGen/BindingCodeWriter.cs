@@ -408,10 +408,10 @@ public static class BindingCodeWriter
 				}
 			}
 
-			var contextualGetter = binding.AsyncKind == "Task" && binding.AsyncExpression is not null;
-			var asyncSetter = binding.HasBindBack && (binding.AsyncKind is not null || binding.BindBackReturnsTask || binding.BindBackHasCancellationToken);
+			var contextualGetter = binding.AsyncExpression is not null;
+			var asyncSetter = binding.HasBindBack && (contextualGetter || binding.BindBackReturnsTask || binding.BindBackHasCancellationToken);
 			var setterName = binding.HasBindBack ? "bindingSetter" : "setter";
-			if (binding.AsyncKind is null)
+			if (!contextualGetter)
 			{
 				if (!asyncSetter)
 				{
@@ -459,7 +459,7 @@ public static class BindingCodeWriter
 				if (!asyncSetter)
 					AppendLine($"{setterName},");
 			}
-			else if (contextualGetter)
+			else
 			{
 				var expression = binding.GetterIsAsync
 					? binding.AsyncExpression
@@ -468,23 +468,6 @@ public static class BindingCodeWriter
 				AppendLines($$"""
 					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
 						asyncGetter: static {{asyncModifier}}({{binding.GetterParameterName}}, {{binding.AsyncContextParameterName}}, {{binding.CancellationTokenParameterName}}) => {{expression}},
-					""");
-			}
-			else
-			{
-				var getter = binding.AsyncKind == "ValueTask"
-					? "asyncGetter: (source, cancellationToken) => getter(source).AsTask()"
-					: "asyncGetter: (source, cancellationToken) => getter(source)";
-				if (!binding.HasBindBack)
-					AppendLines("""
-						if (mode is global::Microsoft.Maui.Controls.BindingMode.TwoWay or global::Microsoft.Maui.Controls.BindingMode.OneWayToSource)
-							throw new global::System.InvalidOperationException("Asynchronous bindings support only OneWay and OneTime modes.");
-						if (mode == global::Microsoft.Maui.Controls.BindingMode.Default)
-							mode = global::Microsoft.Maui.Controls.BindingMode.OneWay;
-						""");
-				AppendLines($$"""
-					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
-						{{getter}},
 					""");
 			}
 			Indent();
