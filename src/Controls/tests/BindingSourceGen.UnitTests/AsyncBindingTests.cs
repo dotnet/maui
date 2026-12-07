@@ -159,6 +159,53 @@ public class AsyncBindingTests
 		Assert.Equal(("ready", "ready", childCalls, nestedCalls), Assert.IsType<(string, string, int, int)>(RunScenario(source)));
 	}
 
+	[Theory]
+	[InlineData("() => vm.Child?.Nested.Refresh()")]
+	[InlineData("() => { vm.Child?.Nested?.Refresh(); }")]
+	public void ExplicitAsyncGetterObservesReceiverInVoidConditionalCallback(string callback)
+	{
+		var source = $$"""
+			using System;
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class Child : INotifyPropertyChanged
+			{
+				public Child? Nested { get; private set; }
+				public int Calls { get; private set; }
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Refresh() => Calls++;
+				public void ReplaceNested(Child? child)
+				{
+					Nested = child;
+					PropertyChanged?.Invoke(this, new(nameof(Nested)));
+				}
+			}
+			public sealed class VM
+			{
+				public Child? Child { get; init; }
+				public Task<string> Read(Action callback) { callback(); return Task.FromResult("ready"); }
+			}
+			public static class Scenario
+			{
+				public static (string, int, int) Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read({{callback}}));
+					var missing = label.Text;
+					var parent = new Child();
+					var original = new Child();
+					parent.ReplaceNested(original);
+					label.BindingContext = new VM { Child = parent };
+					var replacement = new Child();
+					parent.ReplaceNested(replacement);
+					return (missing, original.Calls, replacement.Calls);
+				}
+			}
+			""";
+		Assert.Equal(("ready", 1, 1), Assert.IsType<(string, int, int)>(RunScenario(source)));
+	}
+
 	[Fact]
 	public void AsyncGetterRefreshesWhenOnlyTheMethodArgumentChanges()
 	{

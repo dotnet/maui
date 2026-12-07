@@ -33,12 +33,12 @@ public static class AsyncBindingExpression
 		bool _trackDependencies = true;
 
 		public override SyntaxNode? VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
-			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
+			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditional(body) is { } conditional
 				? ((ParenthesizedLambdaExpressionSyntax)base.VisitParenthesizedLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
 				: base.VisitParenthesizedLambdaExpression(node));
 
 		public override SyntaxNode? VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node)
-			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditionalExtension(body) is { } conditional
+			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditional(body) is { } conditional
 				? ((SimpleLambdaExpressionSyntax)base.VisitSimpleLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
 				: base.VisitSimpleLambdaExpression(node));
 
@@ -64,26 +64,24 @@ public static class AsyncBindingExpression
 		}
 
 		public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
-			=> RewriteVoidConditionalExtension(node.Expression) is { } conditional
+			=> RewriteVoidConditional(node.Expression) is { } conditional
 				? SyntaxFactory.Block(conditional).WithTriviaFrom(node)
 				: base.VisitExpressionStatement(node);
 
-		IfStatementSyntax? RewriteVoidConditionalExtension(ExpressionSyntax expression)
+		IfStatementSyntax? RewriteVoidConditional(ExpressionSyntax expression)
 		{
-			if (expression is not ConditionalAccessExpressionSyntax
-				{
-					WhenNotNull: InvocationExpressionSyntax invocation,
-				} conditional
-				|| model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { ReturnsVoid: true, ReducedFrom: not null })
+			if (expression is not ConditionalAccessExpressionSyntax conditional
+				|| model.GetTypeInfo(conditional).Type?.SpecialType != SpecialType.System_Void)
 				return null;
 
 			var receiver = (ExpressionSyntax)Visit(conditional.Expression)!;
 			var local = $"__mauiConditional{conditional.SpanStart}";
 			_conditionalReceivers.Push(local);
-			var call = (ExpressionSyntax)Visit(invocation)!;
+			StatementSyntax branch = RewriteVoidConditional(conditional.WhenNotNull)
+				?? (StatementSyntax)SyntaxFactory.ExpressionStatement((ExpressionSyntax)Visit(conditional.WhenNotNull)!);
 			_conditionalReceivers.Pop();
 			return SyntaxFactory.IfStatement(SyntaxFactory.ParseExpression($"({receiver}) is {{ }} {local}"),
-				SyntaxFactory.ExpressionStatement(call));
+				branch);
 		}
 
 		public override SyntaxNode? VisitConditionalAccessExpression(ConditionalAccessExpressionSyntax node)
