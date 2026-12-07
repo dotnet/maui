@@ -197,7 +197,14 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public void Clear()
 		{
-			for (int i = _children.Count - 1; i >= 0; i--)
+			int i = _children.Count - 1;
+
+			if (i + 1 >= FastClearThreshold)
+			{
+				i = ClearFromEndWithoutSearching();
+			}
+
+			for (; i >= 0; i--)
 			{
 				var child = _children[i];
 				_children.RemoveAt(i);
@@ -208,6 +215,89 @@ namespace Microsoft.Maui.Controls
 			}
 			OnClear();
 		}
+
+		const int FastClearThreshold = 32;
+
+		internal int LogicalChildrenVersion { get; set; }
+
+		// Removing the last child through RemoveLogicalChild(Element) searches the logical children
+		// from the start, which makes clearing a large layout quadratic. When the logical children
+		// mirror the children and contain no two equal elements, that search would always return
+		// the last index, so it can be skipped. Returns the index at which the caller must
+		// continue with the general loop: -1 when everything was removed here.
+		int ClearFromEndWithoutSearching()
+		{
+			int i = _children.Count - 1;
+
+			if (LogicalChildrenInternalBackingStore is not List<Element> logicalChildren
+				|| logicalChildren.Count != _children.Count)
+			{
+				return i;
+			}
+
+			// HashSet compares with the same Equals as IndexOf, so if every Add succeeds no child
+			// equals an earlier one, and IndexOf would find each child at its own index.
+			var seen = new HashSet<Element>(logicalChildren.Count);
+			for (int j = 0; j < logicalChildren.Count; j++)
+			{
+				if (_children[j] is not Element element
+					|| !ReferenceEquals(element, logicalChildren[j])
+					|| !seen.Add(element))
+				{
+					return i;
+				}
+			}
+
+			// Each removed child also stops listening to this layout's resources. Defer those
+			// removals so that they neither search nor shift the listeners one at a time.
+			bool ownsDeferral = ListenerRemovals is null;
+			if (ownsDeferral)
+			{
+				ListenerRemovals = BeginDeferringResourcesChangedListenerRemovals();
+			}
+
+			try
+			{
+				int version = LogicalChildrenVersion;
+				for (; i >= 0; i--)
+				{
+					var child = _children[i];
+					_children.RemoveAt(i);
+
+					if (child is not Element element)
+					{
+						continue;
+					}
+
+					// A ChildRemoved or DescendantRemoved handler may change the children. Fall back to
+					// the general path as soon as the logical children differ from the snapshot.
+					if (version != LogicalChildrenVersion
+						|| logicalChildren.Count != i + 1
+						|| !ReferenceEquals(logicalChildren[i], element))
+					{
+						RemoveLogicalChild(element);
+						return i - 1;
+					}
+
+					logicalChildren.RemoveAt(i);
+					version = ++LogicalChildrenVersion;
+					OnChildRemoved(element, i);
+				}
+
+				return i;
+			}
+			finally
+			{
+				if (ownsDeferral)
+				{
+					var removals = ListenerRemovals;
+					ListenerRemovals = null;
+					EndDeferringResourcesChangedListenerRemovals(removals);
+				}
+			}
+		}
+
+		internal DeferredListenerRemovals ListenerRemovals { get; private set; }
 
 		/// <summary>
 		/// Determines if the specified child view is contained in this layout.

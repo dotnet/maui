@@ -1,6 +1,7 @@
 ﻿#nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Layouts;
@@ -52,6 +53,164 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			Assert.Null(child0.Parent);
 			Assert.Null(child1.Parent);
+		}
+
+		[Fact]
+		public void ClearDoesNotSearchLogicalChildrenForEachChild()
+		{
+			const int count = 1000;
+			var layout = new VerticalStackLayout();
+			var equalsCalls = new int[1];
+			for (int i = 0; i < count; i++)
+				layout.Add(new EqualsCountingLabel(equalsCalls));
+
+			equalsCalls[0] = 0;
+			layout.Clear();
+
+			Assert.Empty(layout);
+			Assert.Empty(((IElementController)layout).LogicalChildren);
+			// A search per child would compare about count * count / 2 times.
+			Assert.True(equalsCalls[0] <= count, $"Equals was called {equalsCalls[0]} times");
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearRaisesRemovalEventsFromLastToFirst(bool insertAtStart)
+		{
+			const int count = 50;
+			var layout = new IndexRecordingLayout();
+			var children = new List<Label>();
+			for (int i = 0; i < count; i++)
+			{
+				var child = new Label();
+				children.Add(child);
+				if (insertAtStart)
+					layout.Insert(0, child);
+				else
+					layout.Add(child);
+			}
+
+			if (insertAtStart)
+				children.Reverse();
+
+			var events = new List<string>();
+			layout.Removed = (child, index) => events.Add($"removed {children.IndexOf((Label)child)} {index}");
+			layout.ChildRemoved += (_, e) => events.Add($"child {children.IndexOf((Label)e.Element)}");
+			layout.DescendantRemoved += (_, e) => events.Add($"descendant {children.IndexOf((Label)e.Element)}");
+
+			layout.Clear();
+
+			var expected = new List<string>();
+			for (int i = count - 1; i >= 0; i--)
+			{
+				expected.Add($"child {i}");
+				expected.Add($"descendant {i}");
+				expected.Add($"removed {i} {i}");
+			}
+
+			Assert.Equal(expected, events);
+			Assert.All(children, child => Assert.Null(child.Parent));
+		}
+
+		[Fact]
+		public void ResourceChangedDuringClearReachesOnlyRemainingChildren()
+		{
+			const int count = 50;
+			var layout = new IndexRecordingLayout();
+			layout.Resources["size"] = 10.0;
+			var children = new List<Label>();
+			for (int i = 0; i < count; i++)
+			{
+				var child = new Label();
+				child.SetDynamicResource(Label.FontSizeProperty, "size");
+				children.Add(child);
+				layout.Add(child);
+			}
+
+			Label readded = null!;
+			layout.Removed = (child, index) =>
+			{
+				if (index == 40)
+				{
+					readded = (Label)child;
+					readded.Parent = layout;
+				}
+				else if (index == 20)
+				{
+					layout.Resources["size"] = 20.0;
+				}
+			};
+
+			layout.Clear();
+			layout.Resources["size"] = 30.0;
+
+			for (int i = 0; i < count; i++)
+			{
+				var expected = children[i] == readded ? 30.0 : i < 20 ? 20.0 : 10.0;
+				Assert.Equal(expected, children[i].FontSize);
+			}
+		}
+
+		[Fact]
+		public void ClearHandlesChildAddedByEventHandler()
+		{
+			const int count = 50;
+			var layout = new IndexRecordingLayout();
+			var children = new List<Label>();
+			for (int i = 0; i < count; i++)
+			{
+				var child = new Label();
+				children.Add(child);
+				layout.Add(child);
+			}
+
+			var added = new Label();
+			var removed = new List<(int Child, int Index)>();
+			layout.Removed = (child, index) =>
+			{
+				removed.Add((children.IndexOf((Label)child), index));
+				if (index == 40)
+					layout.Add(added);
+			};
+
+			layout.Clear();
+
+			var expected = new List<(int Child, int Index)>();
+			for (int i = count - 1; i >= 0; i--)
+				expected.Add((i, i));
+
+			Assert.Equal(expected, removed);
+			Assert.Equal(new IView[] { added }, layout.ToArray());
+			Assert.Equal(new Element[] { added }, ((IElementController)layout).LogicalChildren.ToArray());
+			Assert.Same(layout, added.Parent);
+			Assert.All(children, child => Assert.Null(child.Parent));
+		}
+
+		class IndexRecordingLayout : VerticalStackLayout
+		{
+			public Action<Element, int>? Removed { get; set; }
+
+			protected override void OnChildRemoved(Element child, int oldLogicalIndex)
+			{
+				base.OnChildRemoved(child, oldLogicalIndex);
+				Removed?.Invoke(child, oldLogicalIndex);
+			}
+		}
+
+		class EqualsCountingLabel : Label
+		{
+			readonly int[] _equalsCalls;
+
+			public EqualsCountingLabel(int[] equalsCalls) => _equalsCalls = equalsCalls;
+
+			public override bool Equals(object? obj)
+			{
+				_equalsCalls[0]++;
+				return base.Equals(obj);
+			}
+
+			public override int GetHashCode() => base.GetHashCode();
 		}
 
 		[Theory]

@@ -238,6 +238,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			GetOrCreateLogicalChildrenBackingStore().Insert(index, element);
+			OnLogicalChildrenMutated();
 			OnChildAdded(element);
 		}
 
@@ -253,6 +254,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			GetOrCreateLogicalChildrenBackingStore().Add(element);
+			OnLogicalChildrenMutated();
 			OnChildAdded(element);
 		}
 
@@ -304,9 +306,17 @@ namespace Microsoft.Maui.Controls
 		internal bool RemoveLogicalChild(Element element, int index)
 		{
 			LogicalChildrenInternalBackingStore.Remove(element);
+			OnLogicalChildrenMutated();
 			OnChildRemoved(element, index);
 
 			return true;
+		}
+
+		void OnLogicalChildrenMutated()
+		{
+			// Layout.Clear relies on this to detect reentrant changes to its logical children.
+			if (this is Layout layout)
+				layout.LogicalChildrenVersion++;
 		}
 
 		internal bool Owned { get; set; }
@@ -475,7 +485,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Existing resource-change listeners observe the full parent snapshot during parent set.
 			// Preserve that payload; the filtered path below is only for this element's own DynamicResources.
-			if (_changeHandlers?.Count > 0)
+			if (HasResourcesChangedListeners)
 				return RealParent.GetMergedResources();
 
 			if (_dynamicResources.IsEmpty)
@@ -502,15 +512,107 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_changeHandlers == null)
 				return;
+
+			if (listener is Element)
+			{
+				if (this is Layout { ListenerRemovals: { } deferred }
+					&& deferred.Positions.Remove(listener, out int position))
+				{
+					RemoveResourcesChangedListenerAt(position);
+					return;
+				}
+
+				// SetParent adds an element to its real parent's listeners only after removing it
+				// from the previous real parent, so an element is listed at most once. Searching
+				// from both ends therefore removes the same entry as a forward search, and children
+				// removed from either end of a layout are found in constant time.
+				for (int lo = 0, hi = _changeHandlers.Count - 1; lo <= hi; lo++, hi--)
+				{
+					if (ReferenceEquals(_changeHandlers[hi].Listener, listener))
+					{
+						RemoveResourcesChangedListenerAt(hi);
+						return;
+					}
+
+					if (ReferenceEquals(_changeHandlers[lo].Listener, listener))
+					{
+						RemoveResourcesChangedListenerAt(lo);
+						return;
+					}
+				}
+
+				return;
+			}
+
 			for (var i = 0; i < _changeHandlers.Count; i++)
 			{
-				if (listener is Element
-					? !ReferenceEquals(_changeHandlers[i].Listener, listener)
-					: !Equals(_changeHandlers[i].Listener, listener))
+				if (!Equals(_changeHandlers[i].Listener, listener))
 					continue;
-				_changeHandlers.RemoveAt(i);
+				RemoveResourcesChangedListenerAt(i);
 				break;
 			}
+		}
+
+		// Stands in for a removed listener while a layout defers removals, so that the positions
+		// of the remaining listeners do not change. Invoking it does nothing.
+		static readonly object s_removedListener = new();
+
+		void RemoveResourcesChangedListenerAt(int index)
+		{
+			if (this is Layout { ListenerRemovals: { } deferred })
+			{
+				_changeHandlers[index] = (s_removedListener, false);
+				deferred.RemovedCount++;
+			}
+			else
+			{
+				_changeHandlers.RemoveAt(index);
+			}
+		}
+
+		bool HasResourcesChangedListeners
+			=> _changeHandlers is { Count: > 0 } handlers
+				&& (this is not Layout { ListenerRemovals: { } deferred } || handlers.Count > deferred.RemovedCount);
+
+		/// <summary>
+		/// Removing a listener from the middle of the list shifts every listener after it, and
+		/// finding a child's listener is a linear search. While a layout removes many children at
+		/// once, removed listeners are replaced with a placeholder instead and children are found
+		/// by their recorded position; <see cref="EndDeferringResourcesChangedListenerRemovals"/>
+		/// then removes the placeholders in a single pass, keeping the order of the others.
+		/// </summary>
+		internal DeferredListenerRemovals BeginDeferringResourcesChangedListenerRemovals()
+		{
+			var positions = new Dictionary<object, int>(_changeHandlers?.Count ?? 0, ReferenceEqualityComparer.Instance);
+			if (_changeHandlers is not null)
+			{
+				for (var i = 0; i < _changeHandlers.Count; i++)
+				{
+					// An element is listed at most once (see RemoveResourcesChangedListener); keeping
+					// the first position matches a forward search regardless.
+					if (_changeHandlers[i].Listener is Element element)
+						positions.TryAdd(element, i);
+				}
+			}
+
+			return new DeferredListenerRemovals(positions);
+		}
+
+		internal void EndDeferringResourcesChangedListenerRemovals(DeferredListenerRemovals deferred)
+		{
+			if (deferred.RemovedCount > 0)
+			{
+				_changeHandlers.RemoveAll(static handler => ReferenceEquals(handler.Listener, s_removedListener));
+			}
+		}
+
+		internal sealed class DeferredListenerRemovals
+		{
+			public DeferredListenerRemovals(Dictionary<object, int> positions) => Positions = positions;
+
+			public Dictionary<object, int> Positions { get; }
+
+			public int RemovedCount { get; set; }
 		}
 
 		/// <summary>For internal use by .NET MAUI.</summary>
@@ -858,7 +960,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal virtual void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
-			if (_changeHandlers?.Count > 0)
+			if (HasResourcesChangedListeners)
 				InvokeResourcesChangedHandlers(e);
 
 			AppThemeSetterValues?.OnResourceScopeChanged(e);
@@ -1039,7 +1141,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			// Notify change handlers with keys + resolver (they can resolve on-demand)
-			if (_changeHandlers?.Count > 0)
+			if (HasResourcesChangedListeners)
 				InvokeResourcesChangedHandlers(new ResourcesChangedEventArgs(keys, resolver, isRemoval));
 
 			AppThemeSetterValues?.OnResourcesChanged(keys, resolver, isRemoval);
@@ -1133,6 +1235,9 @@ namespace Microsoft.Maui.Controls
 
 		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e)
 		{
+			if (ReferenceEquals(listener, s_removedListener))
+				return;
+
 			if (listener is Element child)
 				child.OnParentResourcesChanged(this, e);
 			else
