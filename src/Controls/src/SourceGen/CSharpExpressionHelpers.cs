@@ -1668,8 +1668,8 @@ static class CSharpExpressionHelpers
 
 		static bool EndsOperand(string expression, List<SyntaxToken> tokens, int index, SyntaxToken dot)
 		{
-			// a!.B (null-forgiving) vs. !.B (logical not of a prefixed member). Trivia is irrelevant.
-			while (tokens[index].IsKind(SyntaxKind.ExclamationToken))
+			// These operators end an operand only when used postfix.
+			while (tokens[index].Kind() is SyntaxKind.ExclamationToken or SyntaxKind.PlusPlusToken or SyntaxKind.MinusMinusToken)
 			{
 				dot = tokens[index];
 				if (--index < 0)

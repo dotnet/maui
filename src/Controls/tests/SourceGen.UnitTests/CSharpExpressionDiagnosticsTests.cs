@@ -3491,6 +3491,8 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{User !.Name == 'x'}", "__source.User !.Name == \"x\"")]
 	[InlineData("{User /* before */ ! /* after */ .Name == 'x'}", "__source.User /* before */ ! /* after */ .Name == \"x\"")]
 	[InlineData("{= new[] { 1, 2 }.Length + Offset > 0}", "new[] { 1, 2 }.Length + __source.Offset")]
+	[InlineData("{= Offset++.ToString() == '1'}", "__source.Offset++.ToString() == \"1\"")]
+	[InlineData("{= Offset-- /* trivia */ .ToString() == '1'}", "__source.Offset-- /* trivia */ .ToString() == \"1\"")]
 	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)
 	{
 		// https://github.com/dotnet/maui/issues/41382
