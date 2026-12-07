@@ -139,6 +139,45 @@ namespace Microsoft.Maui.DeviceTests
 			await AssertionExtensions.WaitForGC(viewReference, handlerReference, platformReference);
 		}
 
+#if ANDROID || IOS || MACCATALYST
+		[Fact]
+		public async Task RecreatedHandlerUpdatesOffsetsWithoutRaisingScrolled()
+		{
+			var scrollView = new ScrollView
+			{
+				Content = new BoxView { HeightRequest = 1000 },
+				HeightRequest = 200
+			};
+			var layout = new Grid { Children = { scrollView } };
+			var scrolledCount = 0;
+			void OnScrolled(object? sender, ScrolledEventArgs e) => scrolledCount++;
+			scrollView.Scrolled += OnScrolled;
+
+			SetupBuilder();
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await scrollView.ScrollToAsync(0, 300, false);
+				await WaitAssert(() => scrollView.ScrollY > 0, timeout: 5000);
+
+				var oldPlatformView = scrollView.Handler.PlatformView;
+				scrolledCount = 0;
+
+				layout.Children.Remove(scrollView);
+				scrollView.DisconnectHandlers();
+				layout.Children.Add(scrollView);
+
+				await WaitAssert(
+					() => scrollView.Handler?.PlatformView is { } platformView && !ReferenceEquals(oldPlatformView, platformView),
+					timeout: 5000,
+					message: "The ScrollView handler did not create a new platform view.");
+				await WaitAssert(() => scrollView.ScrollY == 0, timeout: 5000);
+
+				Assert.Equal(0, scrolledCount);
+			});
+		}
+#endif
+
 		[Fact(DisplayName = "ScrollView inside layouts do not grow")]
 		public async Task DoesNotGrow()
 		{
