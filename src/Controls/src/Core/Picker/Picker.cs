@@ -511,7 +511,11 @@ namespace Microsoft.Maui.Controls
 
 		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
 		{
-			if (property == ItemsSourceProperty || property == SelectedItemProperty)
+			if (property == ItemsSourceProperty)
+				return GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null;
+
+			if (property == SelectedItemProperty)
 				return true;
 
 			if (property != SelectedIndexProperty)

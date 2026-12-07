@@ -3473,6 +3473,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("D", picker.SelectedItem);
 		}
 
+		[Fact]
+		public void TypedAncestorItemsSourceWithoutSelectionBindingsRetainsContextNotificationOrder()
+		{
+			var previous = new PickerSelectionContext(new[] { "A" });
+			var next = new PickerSelectionContext(new[] { "B" });
+			var picker = new Picker();
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			System.Collections.IList itemsAtContextChange = null;
+			picker.BindingContextChanged += (_, _) => itemsAtContextChange = picker.ItemsSource;
+			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PickerSelectionContext, IList<string>>(
+				model => (model.Items, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+
+			parent.BindingContext = next;
+
+			Assert.Same(previous.Items, itemsAtContextChange);
+			Assert.Same(next.Items, picker.ItemsSource);
+		}
+
 		[Theory]
 		[InlineData(BindingMode.OneWayToSource, false, false, false)]
 		[InlineData(BindingMode.TwoWay, true, false, false)]
