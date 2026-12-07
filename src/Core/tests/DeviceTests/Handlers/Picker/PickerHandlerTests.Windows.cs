@@ -26,7 +26,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AttachAndRun(picker, async handler =>
 			{
-				TextBlock FindHeader() => handler.PlatformView.GetDescendants<TextBlock>()
+				TextBlock FindHeader() => handler.PlatformView.GetChildren<TextBlock>()
 					.FirstOrDefault(header => ReferenceEquals(MauiComboBoxHeader.GetPicker(header), picker));
 
 				await AssertEventually(() => FindHeader() is { IsLoaded: true }, message: "Picker header should be loaded.");
