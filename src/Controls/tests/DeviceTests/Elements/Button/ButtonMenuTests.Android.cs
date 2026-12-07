@@ -258,6 +258,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OpenPopupDoesNotDispatchWhileOwnerIsDisabled(bool imageButton)
+		{
+			var commands = 0;
+			var clicks = 0;
+			View button = imageButton ? new ImageButton() : new Button();
+			var item = new MenuFlyoutItem { Text = "Open", Command = new Command(() => commands++) };
+			item.Clicked += (_, _) => clicks++;
+			var menu = new MenuFlyout { item };
+			FlyoutBase.SetMenu(button, menu);
+
+			await AttachAndRun(button, async handler =>
+			{
+				var native = Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView);
+				native.PerformClick();
+				var popup = await WaitForPopup(handler);
+				var nativeItem = popup.Menu.GetItem(0);
+
+				button.IsEnabled = false;
+				Assert.Same(menu, FlyoutBase.GetMenu(button));
+				Assert.True(item.IsEnabled);
+				Assert.True(nativeItem.IsEnabled);
+				Assert.True(GetPresentation(popup).IsShowing);
+				Assert.False(popup.Menu.PerformIdentifierAction(nativeItem.ItemId, 0));
+				Assert.Equal(0, commands);
+				Assert.Equal(0, clicks);
+
+				button.IsEnabled = true;
+				native.PerformClick();
+				var reopened = await WaitForPopup(handler);
+				Assert.NotSame(popup, reopened);
+				Assert.True(reopened.Menu.PerformIdentifierAction(reopened.Menu.GetItem(0).ItemId, 0));
+				Assert.Equal(1, commands);
+				Assert.Equal(1, clicks);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, "clear")]
 		[InlineData(true, "clear")]
 		[InlineData(false, "replace")]
