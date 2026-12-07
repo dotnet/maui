@@ -1549,30 +1549,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("X", picker.SelectedItem);
 		}
 
-		[Fact]
-		public void RebindingTwoWayItemRefreshesNativeItemsBeforeLaterNotificationAtSameIndex()
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		public void RebindingTwoWayItemRefreshesNativeItemsBeforeLaterNotification(int index)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(SemanticProperties.DescriptionProperty, nameof(PickerSelectionContext.Caption));
-			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, "A") { Caption = "First" };
+			var previous = new PickerSelectionContext(new[] { "A" }, "A") { Caption = "First" };
+			picker.BindingContext = previous;
+			var previousWrites = previous.ItemWrites;
 
 			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
 			string nativeSelection = "A";
-			string observedSelection = null;
+			var observed = new List<(int Index, object Item, string NativeItem)>();
 			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeSelection = picker.Items[picker.SelectedIndex]);
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == SemanticProperties.DescriptionProperty.PropertyName)
-					observedSelection = nativeSelection;
+					observed.Add((picker.SelectedIndex, picker.SelectedItem, nativeSelection));
 			};
 
-			var next = new PickerSelectionContext(new[] { "B" }, "B") { Caption = "Second" };
+			var next = new PickerSelectionContext(index == 0 ? new[] { "B" } : new[] { "C", "B" }, "B") { Caption = "Second" };
 			picker.BindingContext = next;
 
-			Assert.Equal("B", observedSelection);
+			Assert.Equal((index, (object)"B", "B"), Assert.Single(observed));
+			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal(0, next.ChangedItemWrites);
 		}
 

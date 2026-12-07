@@ -435,14 +435,18 @@ namespace Microsoft.Maui.Controls
 			if (property == SelectedItemProperty)
 			{
 				_reattachedItemBinding = binding;
-				// The displayed item can change while its index stays the same.
-				if (_handlerItemsPending && Handler is not null &&
-					(CanUseRebuiltItemsForSelectionInOrder ||
-					 (_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
-					  binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
-					  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)) &&
-					SelectedItem is { } item && SelectedIndex >= 0 && GetIndexOfItem(item) == SelectedIndex)
-					UpdateHandlerItems();
+				if (SelectedItem is { } item && (CanUseRebuiltItemsForSelectionInOrder || CanSelectReattachedItemFromRebuiltItems))
+				{
+					var index = GetIndexOfItem(item);
+					if (index >= 0)
+					{
+						if (CanSelectReattachedItemFromRebuiltItems)
+							UpdateSelectedIndex(index);
+						// An unchanged index does not trigger its mapper.
+						if (_handlerItemsPending && index == SelectedIndex)
+							UpdateHandlerItems();
+					}
+				}
 			}
 			else if (property == SelectedIndexProperty)
 				_reattachedIndexBinding = binding;
@@ -558,6 +562,12 @@ namespace Microsoft.Maui.Controls
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			(GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null ||
 			 (IsInputOnlySelectionBinding(SelectedIndexProperty) && _indexRequest is not { AppliedImmediately: false }));
+
+		bool CanSelectReattachedItemFromRebuiltItems =>
+			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
+			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
 
 		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
 		{
@@ -1154,7 +1164,8 @@ namespace Microsoft.Maui.Controls
 			// Selection mappers can depend on the native items, including on customized handlers.
 			if (property == nameof(SelectedIndex) && _handlerItemsPending && Handler is not null &&
 				((valueChanged && (!IsApplyingBindingContext || !_settingSelectedIndexInternally ||
-				 CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder)) ||
+				 CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
+				 CanSelectReattachedItemFromRebuiltItems)) ||
 				 (_indexRequest is { AppliedImmediately: true } && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)))
 			{
 				UpdateHandlerItems();
