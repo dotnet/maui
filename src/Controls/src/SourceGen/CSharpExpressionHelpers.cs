@@ -1657,7 +1657,7 @@ static class CSharpExpressionHelpers
 				else if (token.IsKind(SyntaxKind.DotToken)
 					&& i + 1 < tokens.Count
 					&& tokens[i + 1].IsKind(SyntaxKind.IdentifierToken)
-					&& (i == 0 || !EndsOperand(tokens, i - 1, token)))
+					&& (i == 0 || !EndsOperand(expression, tokens, i - 1, token)))
 				{
 					(identifiers ??= new HashSet<string>(StringComparer.Ordinal)).Add(tokens[i + 1].ValueText);
 					if (i != 0 || !preserveLeading)
@@ -1666,7 +1666,7 @@ static class CSharpExpressionHelpers
 			}
 		}
 
-		static bool EndsOperand(List<SyntaxToken> tokens, int index, SyntaxToken dot)
+		static bool EndsOperand(string expression, List<SyntaxToken> tokens, int index, SyntaxToken dot)
 		{
 			// a!.B (null-forgiving) vs. !.B (logical not of a prefixed member). Trivia is irrelevant.
 			while (tokens[index].IsKind(SyntaxKind.ExclamationToken))
@@ -1698,42 +1698,30 @@ static class CSharpExpressionHelpers
 				// a?.B (conditional access) only when written without a space
 				case SyntaxKind.QuestionToken:
 					return adjacent;
-				// Foo<T>.B (generic type) vs. Value >.Limit (comparison with a prefixed member)
+				// As in C#, a following dot disambiguates a valid type argument list, regardless of trivia.
 				case SyntaxKind.GreaterThanToken:
-					return adjacent && ClosesTypeArgumentList(tokens, index);
+					return ClosesTypeArgumentList(expression, tokens, index);
 				default:
 					return SyntaxFacts.IsPredefinedType(token.Kind());
 			}
 		}
 
-		// Walks back from a '>' to its matching '<' through tokens that can only appear in a type
-		// argument list, and requires a generic name (identifier) before the '<'.
-		static bool ClosesTypeArgumentList(List<SyntaxToken> tokens, int index)
+		static bool ClosesTypeArgumentList(string expression, List<SyntaxToken> tokens, int index)
 		{
 			var depth = 0;
 			for (int j = index; j >= 0; j--)
 			{
-				switch (tokens[j].Kind())
+				if (tokens[j].IsKind(SyntaxKind.GreaterThanToken))
+					depth++;
+				else if (tokens[j].IsKind(SyntaxKind.LessThanToken) && --depth == 0)
 				{
-					case SyntaxKind.GreaterThanToken:
-						depth++;
-						break;
-					case SyntaxKind.LessThanToken:
-						if (--depth == 0)
-							return j > 0 && tokens[j - 1].IsKind(SyntaxKind.IdentifierToken);
-						break;
-					case SyntaxKind.IdentifierToken:
-					case SyntaxKind.CommaToken:
-					case SyntaxKind.DotToken:
-					case SyntaxKind.QuestionToken:
-					case SyntaxKind.OpenBracketToken:
-					case SyntaxKind.CloseBracketToken:
-					case SyntaxKind.ColonColonToken:
-						break;
-					default:
-						if (!SyntaxFacts.IsPredefinedType(tokens[j].Kind()))
-							return false;
-						break;
+					if (j == 0 || !tokens[j - 1].IsKind(SyntaxKind.IdentifierToken))
+						return false;
+
+					// Let Roslyn validate the full type grammar, including nested and tuple type arguments.
+					var start = tokens[j - 1].SpanStart;
+					var length = tokens[index].Span.End - start;
+					return SyntaxFactory.ParseTypeName(expression.Substring(start, length)) is GenericNameSyntax { ContainsDiagnostics: false };
 				}
 			}
 			return false;

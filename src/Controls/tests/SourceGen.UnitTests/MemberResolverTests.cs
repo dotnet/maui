@@ -292,6 +292,8 @@ public interface IViewModel : IBaseViewModel
 	[InlineData("Value >.Limit", "Value >Limit")]
 	[InlineData("x >= .A", "x >= A")]
 	[InlineData("A < B && C >.D", "A < B && C >D")]
+	[InlineData("A < (B) > .C", "A < (B) > C")]
+	[InlineData("Generic<Value> >.Limit", "Generic<Value> >Limit")]
 	[InlineData("Foo<T>.B", "Foo<T>.B")]
 	[InlineData("Dictionary<string, int>.Empty", "Dictionary<string, int>.Empty")]
 	public void StripBindingContextDotPrefixes_OnlyRemovesPrefixDots(string input, string expected)

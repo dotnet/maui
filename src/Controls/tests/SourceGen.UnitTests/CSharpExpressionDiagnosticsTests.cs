@@ -3541,6 +3541,8 @@ public partial class DotPrefixPage : ContentPage
 	[Theory]
 	[InlineData("{.Count >.Limit}", "__source.Count >__source.Limit")]
 	[InlineData("{.Count >= .Limit}", "__source.Count >= __source.Limit")]
+	[InlineData("{= Count + global::TestApp.Cache&lt;int&gt; /* trivia */ .Value > 0}", "__source.Count + global::TestApp.Cache<int> /* trivia */ .Value > 0")]
+	[InlineData("{= Count + global::TestApp.Cache&lt;(int, int)&gt;.Value > 0}", "__source.Count + global::TestApp.Cache<(int, int)>.Value > 0")]
 	[InlineData("{this.Title != .Title}", "__capture_Title != __source.Title")]
 	[InlineData("{.Title != this.Title}", "__source.Title != __capture_Title")]
 	[InlineData("{this.Title != $'Title: {.Title,10:.units}'}", "__capture_Title != $\"Title: {__source.Title,10:.units}\"")]
@@ -3573,6 +3575,11 @@ public class DotPrefixViewModel : INotifyPropertyChanged
 	public int Limit { get; set; }
 	public string? Title { get; set; }
 	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public static class Cache<T>
+{
+	public static int Value => 1;
 }
 
 [XamlProcessing(XamlInflator.SourceGen)]
