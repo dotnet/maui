@@ -1,0 +1,20 @@
+<Project>
+
+  <!--
+    Imported through $(BeforeMicrosoftNETSdkTargets), so these defaults apply before the .NET SDK
+    infers app settings and before any workload targets, with or without the maui workload.
+  -->
+
+  <PropertyGroup Condition=" '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows' ">
+    <!-- All Windows apps require WinExe -->
+    <OutputType Condition=" '$(OutputType)' == 'Exe' ">WinExe</OutputType>
+  </PropertyGroup>
+
+  <!-- WinUI includes every *.xaml file as a Page; .NET MAUI XAML is compiled by MAUI instead. -->
+  <ItemGroup>
+    <Page Remove="@(MauiXaml)" />
+  </ItemGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)Microsoft.Maui.Sdk.Windows.targets" />
+
+</Project>
