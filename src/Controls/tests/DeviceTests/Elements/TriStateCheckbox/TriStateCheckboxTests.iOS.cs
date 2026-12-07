@@ -1,11 +1,14 @@
+using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
@@ -156,6 +159,121 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				Assert.Equal(expected, native.BackgroundColor);
 			});
+
+		[Theory]
+		[InlineData("clear")]
+		[InlineData("replace")]
+		[InlineData("disconnect")]
+		public Task LateImageBackgroundDoesNotOverwriteNewerBackground(string reset)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IDelayedBackgroundImageSource>(_ => new DelayedBackgroundImageService())));
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				const string layerName = Microsoft.Maui.Platform.ViewExtensions.BackgroundLayerName;
+				var bounds = new CGRect(0, 0, 24, 24);
+				using var native = new MauiCheckBox { Frame = bounds, BackgroundColor = UIColor.Red };
+				using var original = new CALayer { Name = layerName };
+				native.Layer.InsertSublayer(original, 0);
+				using var renderer = new UIGraphicsImageRenderer(bounds.Size);
+				using var image = renderer.CreateImage(context =>
+				{
+					UIColor.Green.SetFill();
+					context.CGContext.FillRect(bounds);
+				});
+				var checkbox = new TriStateCheckbox();
+				var handler = (IElementHandler)CreateFactoryHandler(checkbox, native);
+				var connected = true;
+				try
+				{
+					var current = new DelayedBackgroundImageSource();
+					checkbox.Background = new ImageBrush(current);
+					await current.CompleteAsync(image);
+					Assert.Equal(UIColor.Clear, native.BackgroundColor);
+					var imageLayer = Assert.Single(native.Layer.Sublayers!, layer => layer.Name == layerName);
+					Assert.NotNull(imageLayer.Contents);
+					Assert.Null(original.SuperLayer);
+
+					var stale = new DelayedBackgroundImageSource();
+					checkbox.Background = new ImageBrush(stale);
+					await stale.WaitForLoadAsync();
+					switch (reset)
+					{
+						case "clear":
+							checkbox.ClearValue(VisualElement.BackgroundProperty);
+							break;
+						case "replace":
+							checkbox.Background = new SolidColorBrush(Colors.Blue);
+							break;
+						case "disconnect":
+							handler.DisconnectHandler();
+							connected = false;
+							break;
+					}
+
+					await stale.CompleteAsync(image);
+					Assert.Equal(reset == "replace" ? UIColor.Blue : UIColor.Red, native.BackgroundColor);
+					if (reset == "replace")
+						Assert.DoesNotContain(native.Layer.Sublayers ?? [], layer => layer.Name == layerName);
+					else
+						Assert.Equal(original, Assert.Single(native.Layer.Sublayers!, layer => layer.Name == layerName));
+				}
+				finally
+				{
+					if (connected)
+						handler.DisconnectHandler();
+				}
+			});
+		}
+
+		interface IDelayedBackgroundImageSource : IImageSource
+		{
+		}
+
+		sealed class DelayedBackgroundImageSource : ImageSource, IDelayedBackgroundImageSource
+		{
+			readonly TaskCompletionSource<IImageSourceServiceResult<UIImage>> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource<bool> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public Task<IImageSourceServiceResult<UIImage>> Load()
+			{
+				_started.TrySetResult(true);
+				return _completion.Task;
+			}
+
+			public async Task CompleteAsync(UIImage image)
+			{
+				await WaitForLoadAsync();
+				var result = new DelayedBackgroundImageResult(image);
+				_completion.SetResult(result);
+				await result.Processed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+
+			public Task WaitForLoadAsync() => _started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		}
+
+		sealed class DelayedBackgroundImageResult(UIImage image) : ImageSourceServiceLoadResult, IImageSourceServiceResult<UIImage>
+		{
+			public TaskCompletionSource<bool> Processed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public UIImage Value
+			{
+				get
+				{
+					// The mapper has no awaits after reading Value, so this runs after it finishes on the main thread.
+					Assert.True(Foundation.NSThread.IsMain);
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => { Processed.TrySetResult(true); });
+					return image;
+				}
+			}
+		}
+
+		sealed class DelayedBackgroundImageService : IImageSourceService<IDelayedBackgroundImageSource>
+		{
+			public Task<IImageSourceServiceResult<UIImage>> GetImageAsync(IImageSource source, float scale = 1,
+				CancellationToken cancellationToken = default) =>
+				Assert.IsType<DelayedBackgroundImageSource>(source).Load();
+		}
 
 		[Fact]
 		public Task ClearingManagedBackgroundKeepsEqualNativeColorReplacement() =>
