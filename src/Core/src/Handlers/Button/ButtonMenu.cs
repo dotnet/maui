@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -30,6 +31,18 @@ namespace Microsoft.Maui.Handlers
 			var next = new ButtonMenu(handler, menu);
 			controller = next;
 			next.Connect();
+		}
+
+		static bool ContainsEnabledItem(IList<IMenuElement> items, IMenuElement target)
+		{
+			for (int i = 0; i < items.Count; i++)
+			{
+				var item = items[i];
+				if (item.IsEnabled && (ReferenceEquals(item, target) ||
+					item is IMenuFlyoutSubItem submenu && ContainsEnabledItem(submenu, target)))
+					return true;
+			}
+			return false;
 		}
 
 		partial void Connect();

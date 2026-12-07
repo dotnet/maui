@@ -133,7 +133,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (!_disconnected && _handler.VirtualView is { IsEnabled: true } &&
 				e.Item is { } nativeItem && _items.TryGetValue(nativeItem.ItemId, out var item) &&
-				item.IsEnabled && item is not IMenuFlyoutSubItem)
+				item is not IMenuFlyoutSubItem && ContainsEnabledItem(_menu, item))
 			{
 				e.Handled = true;
 				item.Clicked();

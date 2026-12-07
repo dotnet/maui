@@ -144,6 +144,68 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ItemRemovedWhileIconLoadsDoesNotDispatch(bool imageButton)
+		{
+			var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var removedCommands = 0;
+			var removedClicks = 0;
+			var remainingCommands = 0;
+			View button = imageButton ? new ImageButton() : new Button();
+			var removed = new MenuFlyoutItem
+			{
+				Text = "Pending",
+				IconImageSource = ImageSource.FromStream(async token =>
+				{
+					started.TrySetResult();
+					await release.Task.WaitAsync(token);
+					return Stream.Null;
+				}),
+				Command = new Command(() => removedCommands++)
+			};
+			removed.Clicked += (_, _) => removedClicks++;
+			var menu = new MenuFlyout
+			{
+				removed,
+				new MenuFlyoutItem { Text = "Remaining", Command = new Command(() => remainingCommands++) }
+			};
+			FlyoutBase.SetMenu(button, menu);
+
+			await AttachAndRun(button, async handler =>
+			{
+				var native = Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView);
+				try
+				{
+					native.PerformClick();
+					await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.True(menu.Remove(removed));
+					Assert.True(removed.IsEnabled);
+					release.SetResult();
+
+					var popup = await WaitForPopup(handler);
+					var stale = popup.Menu.GetItem(0);
+					Assert.Equal("Pending", stale.TitleFormatted.ToString());
+					Assert.True(stale.IsEnabled);
+					Assert.False(popup.Menu.PerformIdentifierAction(stale.ItemId, 0));
+					Assert.Equal(0, removedCommands);
+					Assert.Equal(0, removedClicks);
+
+					native.PerformClick();
+					var reopened = await WaitForPopup(handler);
+					Assert.Equal(1, reopened.Menu.Size());
+					Assert.True(reopened.Menu.PerformIdentifierAction(reopened.Menu.GetItem(0).ItemId, 0));
+					Assert.Equal(1, remainingCommands);
+				}
+				finally
+				{
+					release.TrySetResult();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task DisablingButtonWhileIconLoadsPreventsPopup(bool imageButton)
 		{
 			var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
