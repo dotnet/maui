@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using BenchmarkDotNet.Attributes;
 using Microsoft.Maui.Controls;
@@ -10,26 +9,25 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 {
 	/// <summary>
 	/// Measures the grouped ListView global-index lookups used by ItemAppearing/ItemDisappearing,
-	/// ItemTapped, ItemSelected and ScrollTo. Each lookup targets the last group/item (worst case).
-	/// The "IdealCache" benchmarks model an upper bound for caching group start offsets: a
-	/// precomputed group-to-offset map with no maintenance cost.
+	/// ItemTapped, ItemSelected and ScrollTo, and the per-row group lookup the Android adapter
+	/// performs while binding rows. Single lookups target the last group/item (worst case).
 	/// </summary>
 	[MemoryDiagnoser]
 	public class ListViewGroupedIndexBenchmarker
 	{
 		const int ItemsPerGroup = 10;
+		const int SampledRows = 100;
 
 		[Params(10, 100, 1000, 10000)]
 		public int Groups { get; set; }
 
 		Application _previousApplication;
 		ListView _listView;
+		ObservableCollection<Group> _source;
 		ITemplatedItemsList<Cell> _lastGroup;
 		Group _lastGroupSource;
 		object _lastItem;
-		Dictionary<object, int> _groupOffsets;
-		Dictionary<ITemplatedItemsList<Cell>, int> _groupListOffsets;
-		TemplatedItemsList<ItemsView<Cell>, Cell>[] _groupArray;
+		int _rowCount;
 
 		public class Group : ObservableCollection<string>
 		{
@@ -44,31 +42,20 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			_previousApplication = Application.Current;
 			Application.Current = new Application();
 
-			var source = new ObservableCollection<Group>();
+			_source = new ObservableCollection<Group>();
 			for (int g = 0; g < Groups; g++)
 			{
 				var group = new Group($"Group {g}");
 				for (int i = 0; i < ItemsPerGroup; i++)
 					group.Add($"Item {g}-{i}");
-				source.Add(group);
+				_source.Add(group);
 			}
 
-			_listView = new ListView { IsGroupingEnabled = true, ItemsSource = source };
-			_lastGroupSource = source[Groups - 1];
+			_listView = new ListView { IsGroupingEnabled = true, ItemsSource = _source };
+			_lastGroupSource = _source[Groups - 1];
 			_lastGroup = _listView.TemplatedItems.GetGroup(Groups - 1);
 			_lastItem = _lastGroupSource[ItemsPerGroup - 1];
-
-			_groupOffsets = new Dictionary<object, int>(Groups);
-			_groupListOffsets = new Dictionary<ITemplatedItemsList<Cell>, int>(Groups);
-			_groupArray = new TemplatedItemsList<ItemsView<Cell>, Cell>[Groups];
-			int offset = 0;
-			for (int g = 0; g < Groups; g++)
-			{
-				_groupOffsets[source[g]] = offset;
-				_groupArray[g] = _listView.TemplatedItems.GetGroup(g);
-				_groupListOffsets[_groupArray[g]] = offset;
-				offset += source[g].Count + 1;
-			}
+			_rowCount = _listView.TemplatedItems.GetDescendantCount();
 		}
 
 		[GlobalCleanup]
@@ -88,30 +75,39 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		public int GetGlobalIndexOfGroupAndItem() => _listView.TemplatedItems.GetGlobalIndexOfItem(_lastGroupSource, _lastItem);
 
 		[Benchmark]
-		public int IdealCache_GetGlobalIndexForGroup() => _groupListOffsets[_lastGroup];
+		public int GetDescendantCount() => _listView.TemplatedItems.GetDescendantCount();
 
 		[Benchmark]
-		public int IdealCache_GetGlobalIndexOfGroupAndItem() => _groupOffsets[_lastGroupSource] + 1 + _lastGroupSource.IndexOf((string)_lastItem);
+		public int GetGroupIndexFromGlobal() => _listView.TemplatedItems.GetGroupIndexFromGlobal(_rowCount - 1, out _);
 
 		/// <summary>
-		/// Upper bound for an offset cache on the item-only lookup: it still has to scan every group's
-		/// ListProxy for the item, but skips the OrderedDictionary enumeration and per-group dictionary lookups.
+		/// Average cost per bound row while scrolling: the Android adapter calls GetGroupIndexFromGlobal
+		/// for every row it binds. Rows are sampled evenly across the whole list.
+		/// </summary>
+		[Benchmark(OperationsPerInvoke = SampledRows)]
+		public int BindRow()
+		{
+			var items = _listView.TemplatedItems;
+			int sum = 0;
+			for (int i = 0; i < SampledRows; i++)
+			{
+				int row = (int)((long)_rowCount * i / SampledRows);
+				sum += items.GetGroupIndexFromGlobal(row, out int leftOver) + leftOver;
+			}
+			return sum;
+		}
+
+		/// <summary>
+		/// A mutation of one group followed by a lookup: includes any cache invalidation and rebuild cost.
 		/// </summary>
 		[Benchmark]
-		public int OffsetCache_GetGlobalIndexOfItem()
+		public int MutateThenLookup()
 		{
-			var groups = _groupArray;
-			int count = 0;
-			for (int g = 0; g < groups.Length; g++)
-			{
-				count++;
-				var proxy = groups[g].ListProxy;
-				int index = proxy.IndexOf(_lastItem);
-				if (index != -1)
-					return count + index;
-				count += proxy.Count;
-			}
-			return -1;
+			var first = _source[0];
+			first.Add("transient");
+			int index = _listView.TemplatedItems.GetGlobalIndexOfItem(_lastGroupSource, _lastItem);
+			first.RemoveAt(first.Count - 1);
+			return index;
 		}
 	}
 }
