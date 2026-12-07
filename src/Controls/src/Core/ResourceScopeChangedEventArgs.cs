@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var values = new Dictionary<string, object>(StringComparer.Ordinal);
 			foreach (var key in Keys)
-				values.Add(key, ResolveValue(key));
+				values[key] = ResolveValue(key);
 
 			return new ResourcesChangedEventArgs(values.Keys, key => values.TryGetValue(key, out var value) ? value : null);
 		}
