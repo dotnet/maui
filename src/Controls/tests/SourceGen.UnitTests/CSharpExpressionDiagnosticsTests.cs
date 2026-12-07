@@ -3492,6 +3492,8 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{User !.Name == 'x'}", "__source.User !.Name == \"x\"")]
 	[InlineData("{User /* before */ ! /* after */ .Name == 'x'}", "__source.User /* before */ ! /* after */ .Name == \"x\"")]
 	[InlineData("{= new[] { 1, 2 }.Length + Offset > 0}", "new[] { 1, 2 }.Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;abc&quot;&quot;&quot;.Length + Offset > 0}", "\"\"\"abc\"\"\".Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;&#10;abc&#10;&quot;&quot;&quot;.Length + Offset > 0}", "\"\"\"\nabc\n\"\"\".Length + __source.Offset")]
 	[InlineData("{= Offset++.ToString() == '1'}", "__source.Offset++.ToString() == \"1\"")]
 	[InlineData("{= Offset-- /* trivia */ .ToString() == '1'}", "__source.Offset-- /* trivia */ .ToString() == \"1\"")]
 	[InlineData("{= (int).Amount > 0}", "(int)__source.Amount > 0")]

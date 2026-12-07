@@ -290,6 +290,7 @@ public interface IViewModel : IBaseViewModel
 	[InlineData("this.A", "this.A")]
 	[InlineData("string.Empty", "string.Empty")]
 	[InlineData("\"x\".Length", "\"x\".Length")]
+	[InlineData("\"\"\"\nabc\n\"\"\".Length + .Offset", "\"\"\"\nabc\n\"\"\".Length + Offset")]
 	[InlineData("a[..2]", "a[..2]")]
 	[InlineData(".5 * .A", ".5 * A")]
 	[InlineData("Value >.Limit", "Value >Limit")]
