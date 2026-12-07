@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
+using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -117,6 +118,89 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(Colors.Blue, native.CheckBoxTintColor);
 					checkbox.Color = null;
 					Assert.Equal(Colors.Red, native.CheckBoxTintColor);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task ResettingManagedBackgroundPreservesNativeColor(bool disconnect, bool replace) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiCheckBox { BackgroundColor = UIColor.Red };
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateFactoryHandler(checkbox, native);
+				var expected = replace ? UIColor.Green : UIColor.Red;
+				try
+				{
+					Assert.Equal(UIColor.Red, native.BackgroundColor);
+					checkbox.BackgroundColor = Colors.Blue;
+					Assert.Equal(UIColor.Blue, native.BackgroundColor);
+					if (replace)
+						native.BackgroundColor = expected;
+					if (!disconnect)
+					{
+						checkbox.ClearValue(VisualElement.BackgroundColorProperty);
+						Assert.Equal(expected, native.BackgroundColor);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+				Assert.Equal(expected, native.BackgroundColor);
+			});
+
+		[Fact]
+		public Task ClearingManagedBackgroundKeepsEqualNativeColorReplacement() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiCheckBox { BackgroundColor = UIColor.Red };
+				var checkbox = new TriStateCheckbox { BackgroundColor = Colors.Blue };
+				var handler = CreateFactoryHandler(checkbox, native);
+				try
+				{
+					using var replacement = new UIColor(0, 0, 1, 1);
+					Assert.NotEqual(replacement.Handle, native.BackgroundColor!.Handle);
+					native.BackgroundColor = replacement;
+					checkbox.ClearValue(VisualElement.BackgroundColorProperty);
+					Assert.Equal(replacement.Handle, native.BackgroundColor!.Handle);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearingManagedBackgroundRestoresOnlyUnreplacedFactoryLayer(bool replace) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiCheckBox();
+				using var original = new CALayer { Name = Microsoft.Maui.Platform.ViewExtensions.BackgroundLayerName };
+				using var replacement = new CALayer { Name = original.Name };
+				native.Layer.InsertSublayer(original, 0);
+				var checkbox = new TriStateCheckbox();
+				var handler = CreateFactoryHandler(checkbox, native);
+				try
+				{
+					Assert.Equal(native.Layer, original.SuperLayer);
+					checkbox.BackgroundColor = Colors.Blue;
+					Assert.Null(original.SuperLayer);
+					if (replace)
+						native.Layer.InsertSublayer(replacement, 0);
+					checkbox.ClearValue(VisualElement.BackgroundColorProperty);
+					Assert.Equal(native.Layer, (replace ? replacement : original).SuperLayer);
+					if (replace)
+						Assert.Null(original.SuperLayer);
 				}
 				finally
 				{
