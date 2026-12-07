@@ -549,6 +549,73 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DeferredChangesCaptureReusedPayloadBeforeReturningToProducer(bool indexless)
+		{
+			var dispatcher = new DeferredCollectionDispatcher();
+			var source = new RangeCollection { 1 };
+			var collection = new MarshalingObservableCollection.OwnedSnapshot(source, dispatcher, recoverIndexlessAdd: true);
+			IList payload = new[] { 2 };
+			var changes = new List<NotifyCollectionChangedEventArgs>();
+			collection.CollectionChanged += (_, args) => changes.Add(args);
+
+			source.InsertRange(1, new[] { 2 }, indexless, payload);
+			payload[0] = 3;
+			source.InsertRange(2, new[] { 3 }, indexless, payload);
+
+			Assert.Single(collection);
+			dispatcher.Drain();
+			Assert.Equal(new object[] { 1, 2, 3 }, collection);
+			Assert.Collection(changes,
+				change => Assert.Equal(2, Assert.Single(change.NewItems.Cast<int>())),
+				change => Assert.Equal(3, Assert.Single(change.NewItems.Cast<int>())));
+		}
+
+		[Fact]
+		public void DeferredReplacementsCaptureBothReusedPayloads()
+		{
+			var dispatcher = new DeferredCollectionDispatcher();
+			var source = new RangeCollection { 1 };
+			var collection = new MarshalingObservableCollection.OwnedSnapshot(source, dispatcher);
+			IList oldPayload = new[] { 1 };
+			IList newPayload = new[] { 2 };
+			var replacements = new List<(int Old, int New, object Item)>();
+			collection.CollectionChanged += (_, args) =>
+				replacements.Add(((int)args.OldItems[0], (int)args.NewItems[0], collection[0]));
+
+			source.ReplaceRange(0, 1, 1, replacement: new[] { 2 }, oldPayload: oldPayload, newPayload: newPayload);
+			oldPayload[0] = 2;
+			newPayload[0] = 3;
+			source.ReplaceRange(0, 1, 1, replacement: new[] { 3 }, oldPayload: oldPayload, newPayload: newPayload);
+
+			dispatcher.Drain();
+			Assert.Equal(new (int, int, object)[] { (1, 2, 2), (2, 3, 3) }, replacements);
+		}
+
+		sealed class DeferredCollectionDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher
+		{
+			readonly Queue<Action> _pending = new();
+
+			public bool IsDispatchRequired => true;
+			public bool Dispatch(Action action)
+			{
+				_pending.Enqueue(action);
+				return true;
+			}
+
+			public void DispatchChange(Action action, bool preservesIndices) => Dispatch(action);
+			public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+			public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+
+			public void Drain()
+			{
+				while (_pending.TryDequeue(out var action))
+					action();
+			}
+		}
+
 		class RangeCollection : ObservableCollection<int>
 		{
 			public void InsertRange(int index, int[] added, bool indexless = false, IList payload = null)

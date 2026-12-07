@@ -133,6 +133,8 @@ namespace Microsoft.Maui.Controls
 			if (_dispatcher is ICollectionChangeDispatcher dispatcher)
 			{
 				var deferred = _dispatcher.IsDispatchRequired;
+				if (deferred)
+					args = CaptureDeferredChange(args);
 				Action deliver = () => HandleCollectionChange(args);
 				if (this is OwnedSnapshot { PrepareChange: { } prepare })
 					deliver = prepare(args, deferred, deliver);
@@ -150,6 +152,25 @@ namespace Microsoft.Maui.Controls
 			{
 				_dispatcher.DispatchIfRequired(() => HandleCollectionChange(args));
 			}
+		}
+
+		static NotifyCollectionChangedEventArgs CaptureDeferredChange(NotifyCollectionChangedEventArgs args) => args.Action switch
+		{
+			NotifyCollectionChangedAction.Add => new(args.Action, CopyItems(args.NewItems), args.NewStartingIndex),
+			NotifyCollectionChangedAction.Remove => new(args.Action, CopyItems(args.OldItems), args.OldStartingIndex),
+			NotifyCollectionChangedAction.Replace => new(args.Action, CopyItems(args.NewItems), CopyItems(args.OldItems), args.NewStartingIndex),
+			NotifyCollectionChangedAction.Move => new(args.Action, CopyItems(args.NewItems), args.NewStartingIndex, args.OldStartingIndex),
+			NotifyCollectionChangedAction.Reset when args is ResetNotifyCollectionChangedEventArgs { OriginalChange: { } original } reset =>
+				new ResetNotifyCollectionChangedEventArgs(reset.Items, CaptureDeferredChange(original)),
+			_ => args
+		};
+
+		static IList CopyItems(IList items)
+		{
+			var copy = new object[items.Count];
+			for (int i = 0; i < copy.Length; i++)
+				copy[i] = items[i];
+			return copy;
 		}
 
 		void HandleCollectionChange(NotifyCollectionChangedEventArgs args)
