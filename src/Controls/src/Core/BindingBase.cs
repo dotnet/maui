@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 
@@ -177,17 +178,19 @@ namespace Microsoft.Maui.Controls
 			if (value == null && TargetNullValue != null)
 				return TargetNullValue;
 
-			if (StringFormat != null && TryFormat(StringFormat, value, out var formatted))
+			if (StringFormat != null && TryFormat(StringFormat, value, StringFormatCulture, out var formatted))
 				return formatted;
 
 			return value;
 		}
 
-		internal static bool TryFormat(string format, object arg0, out string value)
+		internal virtual CultureInfo StringFormatCulture => CultureInfo.CurrentCulture;
+
+		internal static bool TryFormat(string format, object arg0, IFormatProvider provider, out string value)
 		{
 			try
 			{
-				value = string.Format(format, arg0);
+				value = string.Format(provider, format, arg0);
 				return true;
 			}
 			catch (FormatException)
@@ -198,11 +201,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal static bool TryFormat(string format, object[] args, out string value)
+		internal static bool TryFormat(string format, object[] args, IFormatProvider provider, out string value)
 		{
 			try
 			{
-				value = string.Format(format, args);
+				value = string.Format(provider, format, args);
 				return true;
 			}
 			catch (FormatException)
