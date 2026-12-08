@@ -189,7 +189,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 				if ((uint)value > (uint)BlendMode.PlusLighter)
 					throw new ArgumentOutOfRangeException(nameof(value));
-				CurrentState.BlendMode = value;
+				CurrentState.BlendOverride = value;
 			}
 		}
 
