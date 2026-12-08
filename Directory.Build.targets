@@ -32,6 +32,8 @@
   <ItemGroup Condition="'$(UseMicrosoftTestingPlatformRunner)' == 'true'">
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="$(MicrosoftTestingPlatformVersion)"
                       Condition="'@(PackageReference->WithMetadataValue('Identity', 'Microsoft.Testing.Extensions.TrxReport'))' == ''" />
+    <PackageReference Include="Microsoft.Testing.Extensions.HangDump" Version="$(MicrosoftTestingPlatformVersion)"
+                      Condition="'$(EnableUnitTestHangDump)' == 'true' and '@(PackageReference->WithMetadataValue('Identity', 'Microsoft.Testing.Extensions.HangDump'))' == ''" />
   </ItemGroup>
   <ItemGroup Condition="'$(EnableNUnitRunner)' == 'true'">
     <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$(MicrosoftTestingPlatformVersion)"

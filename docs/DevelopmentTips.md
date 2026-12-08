@@ -16,6 +16,26 @@ for IntelliSense and other tasks to initialize. If the project hasn't 'settled' 
 
 *Note:* When you are committing your PR, do not include your changes to the Sandbox project.
 
+### Android navigation animation compatibility
+
+Android navigation stacks using MAUI's default transitions use `maui_nav_default_*`
+animation resources. These names avoid collisions with AndroidX Navigation's
+fade-only `nav_default_*` resources. This applies to `NavigationPage`, including
+one presented as a modal inside Shell, and Shell handlers using the same navigation
+manager. Forward and back transitions are mirrored for right-to-left layouts.
+
+Apps that override `nav_default_*` resources can move their overrides to the
+corresponding `maui_nav_default_*` names. To retain the previous resource lookup
+and animation-direction behavior instead, set this switch before creating the
+MAUI app:
+
+```csharp
+AppContext.SetSwitch("Microsoft.Maui.Platform.Android.UseLegacyNavigationAnimations", true);
+```
+
+The switch does not affect modal presentation or dismissal animations. A custom
+`StackNavigationManager.OnCreateNavigationAnimation` override remains available
+for applications that need to select their own transitions.
 
 ### Cake Commands
 
@@ -267,6 +287,24 @@ You will be able to set breakpoints in Tasks (but not Targets) and step through 
 
 If you want to test in-tree in VSCode, the `Build Platform Sample` command will ask you if you want to debug MSBuild tasks and fill in the `MSBUILDDEBUGONSTART` for you. The PID text will appear in the `Terminal` window in VSCode. You can then use the `Attach to Process` Run and Debug option to attach to the process.
 
+
+### Unit-test hang diagnostics
+
+The PR and official unit-test stages enable MTP's HangDump extension with
+`-p:EnableUnitTestHangDump=true --hangdump --hangdump-timeout 10m --hangdump-type Mini`.
+`TestUtils.UnitTests` registers the extension explicitly in its custom MTP entry
+point when this property is enabled.
+After ten minutes without test activity, MTP records the in-progress tests, takes
+a small dump, and terminates the hung test process. Each build/test step also has
+a thirty-minute limit as a fallback for hangs outside test execution, leaving
+time for result validation and artifact publication before the job limit.
+
+Download the `UnitTests-<job>-<configuration>-<attempt>` pipeline artifact.
+Each project's results directory contains its TRX/binlog and, on a hang, the
+`*_hang.dmp` and companion `.log` listing the in-progress tests when the host can
+respond. A completely unresponsive host may only produce a dump. Mini dumps
+preserve thread stacks without the size of full heap dumps; inspect them with
+`dotnet-dump` or a native debugger. A fallback step timeout may not produce a dump.
 
 ### Integration Tests
 
