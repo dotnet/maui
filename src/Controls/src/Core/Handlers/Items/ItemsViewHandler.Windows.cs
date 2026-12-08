@@ -64,6 +64,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapItemsSource(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
+			if (handler.PlatformView is { } platformView)
+			{
+				ItemContentControl.ClearEstimatedItemSize(platformView);
+			}
+
 			handler.UpdateItemsSource();
 		}
 
