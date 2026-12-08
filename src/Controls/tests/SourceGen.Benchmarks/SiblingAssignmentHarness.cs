@@ -53,7 +53,7 @@ static class SiblingAssignmentHarness
 				if (runBaseline)
 					b.Add(Time(() => BaselineMinCostAssignmentBruteForce(cost, K, n), 1));
 				int reps = 200;
-				c.Add(Time(() => XamlNodeDiff.MinCostAssignment(cost, K, n), reps) );
+				c.Add(Time(() => XamlNodeDiff.MinCostAssignment(cost, K, n), reps));
 			}
 			double bm = runBaseline ? Median(b) : double.NaN;
 			double cm = Median(c);
