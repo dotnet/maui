@@ -187,6 +187,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.All(children, child => Assert.Null(child.Parent));
 		}
 
+		[Fact]
+		public void ClearDoesNotAllocatePerChild()
+		{
+			const int count = 1000;
+			var layout = new VerticalStackLayout();
+			var children = new Label[count];
+			for (int i = 0; i < count; i++)
+				children[i] = new Label();
+
+			// Other tests can leave MAUI diagnostics enabled, which allocates event args per removed child.
+			const string diagnosticsSwitch = "Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics";
+			var diagnosticsWasEnabled = RuntimeFeature.EnableMauiDiagnostics;
+			AppContext.SetSwitch(diagnosticsSwitch, false);
+			try
+			{
+				// The first Clear may allocate caches that later Clears reuse.
+				foreach (var child in children)
+					layout.Add(child);
+				layout.Clear();
+
+				foreach (var child in children)
+					layout.Add(child);
+
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				layout.Clear();
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Empty(layout);
+				Assert.True(allocated < count, $"Clear allocated {allocated} bytes");
+			}
+			finally
+			{
+				AppContext.SetSwitch(diagnosticsSwitch, diagnosticsWasEnabled);
+			}
+		}
+
+		[Fact]
+		public void ClearRemovesChildAddedTwice()
+		{
+			var layout = new IndexRecordingLayout();
+			var children = new List<Label>();
+			for (int i = 0; i < 50; i++)
+			{
+				var child = new Label();
+				children.Add(child);
+				layout.Add(child);
+			}
+
+			var duplicate = children[10];
+			layout.Add(duplicate);
+
+			var removed = new List<(Element Child, int Index)>();
+			layout.Removed = (child, index) => removed.Add((child, index));
+
+			layout.Clear();
+
+			Assert.Empty(layout);
+			Assert.Empty(((IElementController)layout).LogicalChildren);
+			Assert.Equal(51, removed.Count);
+			// IndexOf finds the first occurrence of the duplicate when its last entry is removed.
+			Assert.Equal((duplicate, 10), removed[0]);
+			Assert.All(children, child => Assert.Null(child.Parent));
+		}
+
 		class IndexRecordingLayout : VerticalStackLayout
 		{
 			public Action<Element, int>? Removed { get; set; }

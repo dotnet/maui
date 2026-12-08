@@ -218,7 +218,9 @@ namespace Microsoft.Maui.Controls
 
 		const int FastClearThreshold = 32;
 
-		internal int LogicalChildrenVersion { get; set; }
+		// Reused by Clear on this thread so that checking for equal children does not allocate.
+		[ThreadStatic]
+		static HashSet<Element> t_clearedChildren;
 
 		// Removing the last child through RemoveLogicalChild(Element) searches the logical children
 		// from the start, which makes clearing a large layout quadratic. When the logical children
@@ -230,35 +232,22 @@ namespace Microsoft.Maui.Controls
 			int i = _children.Count - 1;
 
 			if (LogicalChildrenInternalBackingStore is not List<Element> logicalChildren
-				|| logicalChildren.Count != _children.Count)
+				|| logicalChildren.Count != _children.Count
+				|| !HasNoEqualChildren(logicalChildren))
 			{
 				return i;
 			}
 
-			// HashSet compares with the same Equals as IndexOf, so if every Add succeeds no child
-			// equals an earlier one, and IndexOf would find each child at its own index.
-			var seen = new HashSet<Element>(logicalChildren.Count);
-			for (int j = 0; j < logicalChildren.Count; j++)
-			{
-				if (_children[j] is not Element element
-					|| !ReferenceEquals(element, logicalChildren[j])
-					|| !seen.Add(element))
-				{
-					return i;
-				}
-			}
-
 			// Each removed child also stops listening to this layout's resources. Defer those
 			// removals so that they neither search nor shift the listeners one at a time.
-			bool ownsDeferral = ListenerRemovals is null;
-			if (ownsDeferral)
+			if (!TryBeginDeferringResourcesChangedListenerRemovals())
 			{
-				ListenerRemovals = BeginDeferringResourcesChangedListenerRemovals();
+				return i;
 			}
 
 			try
 			{
-				int version = LogicalChildrenVersion;
+				int mutations = LogicalChildrenMutations;
 				for (; i >= 0; i--)
 				{
 					var child = _children[i];
@@ -270,8 +259,8 @@ namespace Microsoft.Maui.Controls
 					}
 
 					// A ChildRemoved or DescendantRemoved handler may change the children. Fall back to
-					// the general path as soon as the logical children differ from the snapshot.
-					if (version != LogicalChildrenVersion
+					// the general path as soon as the logical children may differ from the snapshot.
+					if (mutations != LogicalChildrenMutations
 						|| logicalChildren.Count != i + 1
 						|| !ReferenceEquals(logicalChildren[i], element))
 					{
@@ -280,7 +269,6 @@ namespace Microsoft.Maui.Controls
 					}
 
 					logicalChildren.RemoveAt(i);
-					version = ++LogicalChildrenVersion;
 					OnChildRemoved(element, i);
 				}
 
@@ -288,16 +276,37 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
-				if (ownsDeferral)
-				{
-					var removals = ListenerRemovals;
-					ListenerRemovals = null;
-					EndDeferringResourcesChangedListenerRemovals(removals);
-				}
+				EndDeferringResourcesChangedListenerRemovals();
 			}
 		}
 
-		internal DeferredListenerRemovals ListenerRemovals { get; private set; }
+		bool HasNoEqualChildren(List<Element> logicalChildren)
+		{
+			// HashSet compares with the same Equals as IndexOf, so if every Add succeeds no child
+			// equals an earlier one, and IndexOf would find each child at its own index.
+			var seen = t_clearedChildren ??= new HashSet<Element>();
+			t_clearedChildren = null;
+			seen.EnsureCapacity(logicalChildren.Count);
+			try
+			{
+				for (int j = 0; j < logicalChildren.Count; j++)
+				{
+					if (_children[j] is not Element element
+						|| !ReferenceEquals(element, logicalChildren[j])
+						|| !seen.Add(element))
+					{
+						return false;
+					}
+				}
+
+				return true;
+			}
+			finally
+			{
+				seen.Clear();
+				t_clearedChildren = seen;
+			}
+		}
 
 		/// <summary>
 		/// Determines if the specified child view is contained in this layout.
