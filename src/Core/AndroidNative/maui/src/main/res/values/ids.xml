@@ -2,4 +2,5 @@
 <resources>
   <item name="maui_custom_view_target_running_callbacks_tag" type="id"/>
   <item name="maui_pending_glide_target_tag" type="id"/>
+  <item name="maui_deferred_glide_loads_tag" type="id"/>
 </resources>

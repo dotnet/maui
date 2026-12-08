@@ -22,9 +22,11 @@ namespace Microsoft.Maui.DeviceTests
 			ReplacePendingGlideLoad(null);
 
 		[Theory]
-		[InlineData("blue.png")]
-		[InlineData(null)]
-		public async Task SourceCanBeReplacedFromGlideCompletion(string replacement)
+		[InlineData("blue.png", false)]
+		[InlineData(null, false)]
+		[InlineData("blue.png", true)]
+		[InlineData(null, true)]
+		public async Task SourceCanBeReplacedFromGlideCompletion(string replacement, bool queueGlideLoad)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<Image, PendingLoadImageHandler>()));
@@ -56,8 +58,17 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.NotNull(callbackTag);
 						Assert.True(callbackTag.JavaCast<Java.Lang.Boolean>().BooleanValue());
 
+						Task deferredLoad = Task.CompletedTask;
+						if (queueGlideLoad)
+						{
+							image.Source = new UriImageSource { Uri = new Uri($"android.resource://{context.PackageName}/drawable/green") };
+							deferredLoad = handler.SourceLoad;
+							Assert.False(deferredLoad.IsCompleted);
+						}
+
 						image.Source = replacement is null ? null : ImageSource.FromFile(replacement);
 						await handler.SourceLoad;
+						await deferredLoad;
 					}, default, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
 				}
 				finally

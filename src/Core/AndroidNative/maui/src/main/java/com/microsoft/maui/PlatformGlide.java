@@ -16,6 +16,9 @@ public class PlatformGlide {
      * the last request in a view tag and a request that is still running would set its image when it finishes.
      */
     public static void clearImageView(@NonNull ImageView imageView) {
+        // Loads posted from a Glide callback do not have a request tag yet.
+        MauiCustomViewTarget.cancelDeferredLoads(imageView);
+
         Object request = imageView.getTag(com.bumptech.glide.R.id.glide_custom_view_target_tag);
         if (request == null) {
             return;
