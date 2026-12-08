@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.Versioning;
+using System.Threading;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Devices.Sensors;
 using Xunit;
@@ -58,16 +59,20 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(PermissionStatus.Restricted, false, false, true)]
-		[InlineData(PermissionStatus.Restricted, true, false, false)]
-		[InlineData(PermissionStatus.Restricted, true, true, true)]
-		[InlineData(PermissionStatus.Granted, false, false, false)]
-		[InlineData(PermissionStatus.Granted, true, true, false)]
+		[InlineData(PermissionStatus.Restricted, false, false, false, true)]
+		[InlineData(PermissionStatus.Restricted, true, false, false, false)]
+		[InlineData(PermissionStatus.Restricted, true, false, true, true)]
+		[InlineData(PermissionStatus.Restricted, false, true, false, false)]
+		[InlineData(PermissionStatus.Restricted, false, true, true, true)]
+		[InlineData(PermissionStatus.Granted, false, false, false, false)]
+		[InlineData(PermissionStatus.Granted, true, false, true, false)]
 		public void SingleLocationListener_CompletesOnceOrKeepsBetterFallback(
-			PermissionStatus status, bool hasTimeout, bool acceptBeforeTimeout, bool acceptsApproximateFix)
+			PermissionStatus status, bool hasTimeout, bool hasCallerCancellation, bool acceptBeforeTimeout, bool acceptsApproximateFix)
 		{
 			var timeout = hasTimeout ? TimeSpan.FromSeconds(20) : TimeSpan.Zero;
-			var acceptApproximateFix = GeolocationImplementation.ShouldAcceptApproximateFix(status, timeout, acceptBeforeTimeout);
+			using var callerCancellation = hasCallerCancellation ? new CancellationTokenSource() : null;
+			var acceptApproximateFix = GeolocationImplementation.ShouldAcceptApproximateFix(
+				status, timeout, callerCancellation?.Token ?? CancellationToken.None, acceptBeforeTimeout);
 			using var listener = new SingleLocationListener(null, 50f, [], acceptApproximateFix);
 			using var first = new AndroidLocation("test") { Accuracy = 2000f, Time = 1000 };
 			using var better = new AndroidLocation("test") { Accuracy = 1000f, Time = 2000 };

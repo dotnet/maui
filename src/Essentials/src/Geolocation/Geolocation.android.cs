@@ -93,7 +93,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			var providers = GetProviders(availableProviders, providerInfo.Provider, useExplicitProvider);
 
 			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers,
-				acceptApproximateFix: ShouldAcceptApproximateFix(permissionStatus, request.Timeout,
+				acceptApproximateFix: ShouldAcceptApproximateFix(permissionStatus, request.Timeout, cancellationToken,
 					AppContext.TryGetSwitch("Microsoft.Maui.Essentials.Android.AcceptApproximateLocationBeforeTimeout", out var enabled) && enabled));
 			listener.LocationHandler = HandleLocation;
 
@@ -136,8 +136,10 @@ namespace Microsoft.Maui.Devices.Sensors
 			}
 		}
 
-		internal static bool ShouldAcceptApproximateFix(PermissionStatus permissionStatus, TimeSpan timeout, bool acceptBeforeTimeout) =>
-			permissionStatus == PermissionStatus.Restricted && (timeout <= TimeSpan.Zero || acceptBeforeTimeout);
+		internal static bool ShouldAcceptApproximateFix(PermissionStatus permissionStatus, TimeSpan timeout,
+			CancellationToken cancellationToken, bool acceptBeforeTimeout) =>
+			permissionStatus == PermissionStatus.Restricted &&
+			(acceptBeforeTimeout || (timeout <= TimeSpan.Zero && !cancellationToken.CanBeCanceled));
 
 		/// <summary>
 		/// Starts listening to location updates using the <see cref="Geolocation.LocationChanged"/>
