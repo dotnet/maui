@@ -20,6 +20,8 @@ namespace Microsoft.Maui.Controls
 		// for every item added while a Shell is being constructed.
 		bool _isObserved;
 		bool _isDirty;
+		bool _processingChanges;
+		bool _needsCollectionSync;
 
 		const int SmallWindow = 8;
 		HashSet<Element> _sourceWindow;
@@ -54,11 +56,47 @@ namespace Microsoft.Maui.Controls
 		void EnsureUpToDate()
 		{
 			_isObserved = true;
-			if (_isDirty)
+			ProcessPendingChanges(notify: false);
+		}
+
+		void ProcessPendingChanges(bool notify)
+		{
+			if (_processingChanges || (!_isDirty && !_needsCollectionSync))
+				return;
+
+			_processingChanges = true;
+			try
 			{
-				_isDirty = false;
-				if (UpdateFlyoutGroupings())
-					SyncFlyoutItemsToReadOnlyCollection();
+				do
+				{
+					if (_isDirty)
+					{
+						_isDirty = false;
+						if (UpdateFlyoutGroupings())
+						{
+							_needsCollectionSync = true;
+							if (notify)
+							{
+								_notifyHandler?.Invoke();
+								_flyoutItemsChanged?.Invoke(this, EventArgs.Empty);
+							}
+						}
+					}
+
+					if (_needsCollectionSync)
+					{
+						SyncFlyoutItemsToReadOnlyCollection();
+						_needsCollectionSync = false;
+					}
+
+					// A collection notification can change the model during sync.
+					notify = true;
+				}
+				while (_isDirty);
+			}
+			finally
+			{
+				_processingChanges = false;
 			}
 		}
 
@@ -156,19 +194,11 @@ namespace Microsoft.Maui.Controls
 
 		public void CheckIfFlyoutItemsChanged()
 		{
+			_isDirty = true;
 			if (!_isObserved && _shell.Handler is null)
-			{
-				_isDirty = true;
 				return;
-			}
 
-			_isDirty = false;
-			if (UpdateFlyoutGroupings())
-			{
-				_notifyHandler?.Invoke();
-				_flyoutItemsChanged?.Invoke(this, EventArgs.Empty);
-				SyncFlyoutItemsToReadOnlyCollection();
-			}
+			ProcessPendingChanges(notify: true);
 		}
 
 		public List<List<Element>> GenerateFlyoutGrouping()

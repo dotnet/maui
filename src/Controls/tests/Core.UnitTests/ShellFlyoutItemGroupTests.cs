@@ -399,6 +399,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FlyoutGroupSyncHandlesChangesFromCollectionNotification()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem<FlyoutItem>();
+			item.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems;
+			var section = item.Items[0];
+			for (int i = 1; i < 10; i++)
+				section.Items.Add(CreateShellContent());
+			shell.Items.Add(item);
+
+			var groups = (IList)shell.FlyoutItems;
+			var group = (IList)groups[0];
+			Assert.Same(section, Assert.Single(group.Cast<Element>()));
+			var inserted = CreateShellContent();
+			var changedModel = false;
+			((INotifyCollectionChanged)group).CollectionChanged += (_, e) =>
+			{
+				if (!changedModel && e.Action == NotifyCollectionChangedAction.Add)
+				{
+					changedModel = true;
+					section.Items.Insert(0, inserted);
+				}
+			};
+
+			section.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems;
+
+			Assert.True(changedModel);
+			Assert.Equal(section.Items.Cast<Element>(), group.Cast<Element>());
+		}
+
+		[Fact]
+		public void ReadingFlyoutItemsRetriesSyncAfterSubscriberThrows()
+		{
+			var shell = new TestShell();
+			var item = CreateShellItem<FlyoutItem>();
+			item.Items.Add(CreateShellSection<Tab>());
+			shell.Items.Add(item);
+			var groups = (IList)shell.FlyoutItems;
+			var group = (INotifyCollectionChanged)groups[0];
+			NotifyCollectionChangedEventHandler fail = (_, _) => throw new InvalidOperationException();
+			group.CollectionChanged += fail;
+			Assert.Throws<InvalidOperationException>(() => item.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems);
+			group.CollectionChanged -= fail;
+
+			var recovered = (IList)((IList)shell.FlyoutItems)[0];
+			Assert.Equal(item.Items.Cast<Element>(), recovered.Cast<Element>());
+		}
+
+		[Fact]
 		public void FlyoutItemsAreCurrentWhenFirstObservedAfterChanges()
 		{
 			var shell = new TestShell();
