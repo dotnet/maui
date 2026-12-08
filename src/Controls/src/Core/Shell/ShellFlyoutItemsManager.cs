@@ -20,7 +20,8 @@ namespace Microsoft.Maui.Controls
 		// for every item added while a Shell is being constructed.
 		bool _isObserved;
 		bool _isDirty;
-		bool _processingChanges;
+		bool _notifyingChanges;
+		bool _syncingCollection;
 		bool _needsCollectionSync;
 
 		const int SmallWindow = 8;
@@ -55,47 +56,62 @@ namespace Microsoft.Maui.Controls
 		void EnsureUpToDate()
 		{
 			_isObserved = true;
-			ProcessPendingChanges(notify: false);
+			if (!_notifyingChanges)
+				ProcessPendingChanges(notify: false);
 		}
 
 		void ProcessPendingChanges(bool notify)
 		{
-			if (_processingChanges || (!_isDirty && !_needsCollectionSync))
+			if (_syncingCollection)
 				return;
 
-			_processingChanges = true;
-			try
+			do
 			{
-				do
+				if (_isDirty)
 				{
-					if (_isDirty)
+					_isDirty = false;
+					if (UpdateFlyoutGroupings())
 					{
-						_isDirty = false;
-						if (UpdateFlyoutGroupings())
+						_needsCollectionSync = true;
+						if (notify)
 						{
-							_needsCollectionSync = true;
-							if (notify)
-							{
-								_notifyHandler?.Invoke();
-								_flyoutItemsChanged?.Invoke(this, EventArgs.Empty);
-							}
+							NotifyFlyoutItemsChanged();
 						}
 					}
+				}
 
-					if (_needsCollectionSync)
+				if (_needsCollectionSync)
+				{
+					_syncingCollection = true;
+					try
 					{
 						SyncFlyoutItemsToReadOnlyCollection();
 						_needsCollectionSync = false;
 					}
-
-					// A collection notification can change the model during sync.
-					notify = true;
+					finally
+					{
+						_syncingCollection = false;
+					}
 				}
-				while (_isDirty);
+
+				// A collection notification can change the model during sync.
+				notify = true;
+			}
+			while (_isDirty);
+		}
+
+		void NotifyFlyoutItemsChanged()
+		{
+			var wasNotifying = _notifyingChanges;
+			_notifyingChanges = true;
+			try
+			{
+				_notifyHandler?.Invoke();
+				_flyoutItemsChanged?.Invoke(this, EventArgs.Empty);
 			}
 			finally
 			{
-				_processingChanges = false;
+				_notifyingChanges = wasNotifying;
 			}
 		}
 

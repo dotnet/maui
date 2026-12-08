@@ -431,6 +431,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FlyoutItemsChangedRaisesNestedChangesSynchronously()
+		{
+			var shell = new TestShell();
+			var first = CreateShellItem<FlyoutItem>();
+			var second = CreateShellItem<FlyoutItem>();
+			var third = CreateShellItem<FlyoutItem>();
+			shell.Items.Add(first);
+			shell.Items.Add(second);
+			shell.Items.Add(third);
+			var observed = new List<Element[]>();
+
+			shell.Controller.FlyoutItemsChanged += (_, _) =>
+			{
+				observed.Add(shell.Controller.GenerateFlyoutGrouping()[0].ToArray());
+				if (observed.Count == 1)
+				{
+					Shell.SetFlyoutItemIsVisible(second, false);
+					Assert.Equal(2, observed.Count);
+					Assert.Equal(new Element[] { first }, shell.Controller.GenerateFlyoutGrouping()[0]);
+				}
+			};
+
+			Shell.SetFlyoutItemIsVisible(third, false);
+
+			Assert.Collection(observed,
+				group => Assert.Equal(new Element[] { first, second }, group),
+				group => Assert.Same(first, Assert.Single(group)));
+			Assert.Same(first, Assert.Single(shell.GenerateTestFlyoutItems()[0]));
+		}
+
+		[Fact]
 		public void ReadingFlyoutItemsRetriesSyncAfterSubscriberThrows()
 		{
 			var shell = new TestShell();
