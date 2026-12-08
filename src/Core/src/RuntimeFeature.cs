@@ -15,6 +15,7 @@ namespace Microsoft.Maui
 	static class RuntimeFeature
 	{
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
+		internal const string WindowsAutomaticStackClippingSwitch = $"{FeatureSwitchPrefix}.{nameof(IsWindowsAutomaticStackClippingEnabled)}";
 
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
@@ -158,6 +159,15 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
+
+		/// <summary>
+		/// Opts in to automatic clipping of explicitly sized stacks on Windows.
+		/// </summary>
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition(WindowsAutomaticStackClippingSwitch)]
+#endif
+		internal static bool IsWindowsAutomaticStackClippingEnabled =>
+			AppContext.TryGetSwitch(WindowsAutomaticStackClippingSwitch, out bool enabled) && enabled;
 
 #if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]

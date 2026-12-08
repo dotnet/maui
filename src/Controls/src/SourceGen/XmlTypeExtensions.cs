@@ -8,6 +8,16 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
+/// <summary>
+/// An <see cref="XmlType"/> naming an exact CLR type (e.g. the x:Class), resolved by metadata name
+/// without the XAML <c>Extension</c>-suffix lookup, so <c>Foo</c> never resolves to <c>FooExtension</c>.
+/// </summary>
+sealed class ClrXmlType(string clrNamespace, string name)
+	: XmlType($"clr-namespace:{clrNamespace}", name, null)
+{
+	public string MetadataName { get; } = string.IsNullOrEmpty(clrNamespace) ? name : $"{clrNamespace}.{name}";
+}
+
 static class XmlTypeExtensions
 {
 	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, SourceGenContext context)
@@ -40,6 +50,13 @@ static class XmlTypeExtensions
 
 	public static bool TryResolveTypeSymbol(this XmlType xmlType, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, out INamedTypeSymbol? symbol)
 	{
+		// Checked before the cache: ClrXmlType equals a plain XmlType that may be cached as its Extension-suffixed type.
+		if (xmlType is ClrXmlType clrType)
+		{
+			symbol = compilation.GetTypeByMetadataName(clrType.MetadataName);
+			return symbol is not null;
+		}
+
 		if (typeCache.TryGetValue(xmlType, out symbol))
 			return true;
 

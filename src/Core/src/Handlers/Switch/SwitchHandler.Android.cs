@@ -50,7 +50,15 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsOn(ISwitchHandler handler, ISwitch view)
 		{
+			if (handler is SwitchHandler switchHandler)
+				switchHandler.PrepareTrackTintForToggle(view);
+
 			handler.PlatformView?.UpdateIsOn(view);
+		}
+
+		// Keep the Material 3 implementation reachable only through its handler.
+		private protected virtual void PrepareTrackTintForToggle(ISwitch view)
+		{
 		}
 
 		public static void MapTrackColor(ISwitchHandler handler, ISwitch view)

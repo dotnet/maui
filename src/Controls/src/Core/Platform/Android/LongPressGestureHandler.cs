@@ -64,11 +64,13 @@ namespace Microsoft.Maui.Controls.Platform
 			if (view == null)
 				return;
 
-			var handler = _handlerGetter();
 			_cancelButtonClickOnRelease = view is IButton && HasAnyGestures();
 
-			var originPoint = new Point(e.GetX(), e.GetY());
-			Func<IElement, Point?> getPosition = (relativeTo) => CalculatePosition(relativeTo, originPoint, handler);
+			var context = view.Handler?.MauiContext?.Context;
+			var localPosition = new Point(e.GetX(), e.GetY());
+			var rawPosition = new Point(e.RawX, e.RawY);
+			Func<IElement, Point?> getPosition = (relativeTo) =>
+				MotionEventExtensions.CalculatePositionFromSnapshot(context, view, relativeTo, localPosition, rawPosition);
 
 			foreach (var recognizer in LongPressGestureRecognizers())
 			{
@@ -78,35 +80,6 @@ namespace Microsoft.Maui.Controls.Platform
 				recognizer.SendLongPressed(view, getPosition);
 				recognizer.SendLongPressing(view, GestureStatus.Completed, getPosition);
 			}
-		}
-
-		static Point? CalculatePosition(IElement relativeTo, Point originPoint, IViewHandler handler)
-		{
-			var virtualView = handler?.VirtualView as View;
-			if (virtualView == null)
-				return null;
-
-			// If relativeTo is null or same as the view, return position relative to the view
-			if (relativeTo == null || relativeTo == virtualView)
-				return originPoint;
-
-			// Calculate position relative to another element
-			var platformView = relativeTo.ToPlatform();
-			if (platformView == null)
-				return null;
-
-			var targetViewScreenLocation = virtualView.GetLocationOnScreen();
-			if (!targetViewScreenLocation.HasValue)
-				return null;
-
-			var windowX = targetViewScreenLocation.Value.X + originPoint.X;
-			var windowY = targetViewScreenLocation.Value.Y + originPoint.Y;
-
-			var relativeViewLocation = ((View)relativeTo).GetLocationOnScreen();
-			if (!relativeViewLocation.HasValue)
-				return null;
-
-			return new Point(windowX - relativeViewLocation.Value.X, windowY - relativeViewLocation.Value.Y);
 		}
 	}
 }

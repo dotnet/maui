@@ -35,6 +35,100 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void InsertAfterNonElementKeepsLogicalChildrenInViewOrder()
+		{
+			var layout = new VerticalStackLayout();
+			var coreView = Substitute.For<IView>();
+			var first = new Label();
+			var inserted = new Label();
+			var handler = Substitute.For<ILayoutHandler>();
+			layout.Handler = handler;
+			layout.Add(coreView);
+			layout.Add(first);
+
+			layout.Insert(1, inserted);
+
+			Assert.Equal(new IView[] { coreView, inserted, first }, layout.Children);
+			Assert.Equal(new IVisualTreeElement[] { inserted, first }, ((IVisualTreeElement)layout).GetVisualChildren());
+			Assert.Same(layout, inserted.Parent);
+			handler.Received().Invoke(nameof(ILayoutHandler.Insert),
+				Arg.Is<LayoutHandlerUpdate>(update => update.Index == 1 && update.View == inserted));
+		}
+
+		[Fact]
+		public void InsertAtEndAfterNonElementsDoesNotThrow()
+		{
+			var layout = new VerticalStackLayout();
+			var first = new Label();
+			var inserted = new Label();
+			layout.Add(first);
+			layout.Add(Substitute.For<IView>());
+			layout.Add(Substitute.For<IView>());
+
+			layout.Insert(3, inserted);
+
+			Assert.Equal(new IVisualTreeElement[] { first, inserted }, ((IVisualTreeElement)layout).GetVisualChildren());
+			Assert.Same(layout, inserted.Parent);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ReplacingViewAfterNonElementKeepsLogicalChildrenInViewOrder(bool replaceElement)
+		{
+			var layout = new VerticalStackLayout();
+			var old = new Label();
+			var last = new Label();
+			var replacement = new Label();
+			layout.Add(Substitute.For<IView>());
+			layout.Add(replaceElement ? old : Substitute.For<IView>());
+			layout.Add(last);
+
+			layout[1] = replacement;
+
+			Assert.Equal(new IVisualTreeElement[] { replacement, last }, ((IVisualTreeElement)layout).GetVisualChildren());
+			Assert.Null(old.Parent);
+			Assert.Same(layout, replacement.Parent);
+		}
+
+		[Fact]
+		public void InsertPreservesLogicalOnlyChildrenWhenPossible()
+		{
+			var layout = new VerticalStackLayout();
+			var standIn = new Label();
+			var first = new Label();
+			var inserted = new Label();
+			layout.Add(Substitute.For<IView>());
+			layout.AddLogicalChild(standIn);
+			layout.Add(first);
+
+			layout.Insert(1, inserted);
+
+			Assert.Equal(new IVisualTreeElement[] { standIn, inserted, first }, ((IVisualTreeElement)layout).GetVisualChildren());
+		}
+
+		[Fact]
+		public void InsertAfterElementAccountsForEarlierLogicalOnlyChildren()
+		{
+			var layout = new VerticalStackLayout();
+			var logicalOnly1 = new Label();
+			var logicalOnly2 = new Label();
+			var first = new Label();
+			var last = new Label();
+			var inserted = new Label();
+			layout.AddLogicalChild(logicalOnly1);
+			layout.AddLogicalChild(logicalOnly2);
+			layout.Add(first);
+			layout.Add(Substitute.For<IView>());
+			layout.Add(last);
+
+			layout.Insert(2, inserted);
+
+			Assert.Equal(new IVisualTreeElement[] { logicalOnly1, logicalOnly2, first, inserted, last },
+				((IVisualTreeElement)layout).GetVisualChildren());
+		}
+
+		[Fact]
 		public void ClearUpdatesParent()
 		{
 			var layout = new VerticalStackLayout();
@@ -180,6 +274,74 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			Assert.Equal(8765, result.Width);
 			Assert.Equal(4321, result.Height);
+		}
+
+		[Theory]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, false, null)]
+		[InlineData(false, true, true, null)]
+		[InlineData(true, true, false, true)]
+		[InlineData(true, false, false, null)]
+		[InlineData(true, true, true, null)]
+		public void StackReportsStandardOrientationOnlyForItsExactManagerType(
+			bool horizontal, bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
+		{
+			StackBase stack = horizontal ? new HorizontalStackLayout() : new VerticalStackLayout();
+			StackBase managerStack = managerOwnsStack ? stack : horizontal ? new HorizontalStackLayout() : new VerticalStackLayout();
+			ILayoutManager manager = (horizontal, useDerivedManager) switch
+			{
+				(true, true) => new DerivedHorizontalStackLayoutManager(managerStack),
+				(true, false) => new HorizontalStackLayoutManager(managerStack),
+				(false, true) => new DerivedVerticalStackLayoutManager(managerStack),
+				_ => new VerticalStackLayoutManager(managerStack)
+			};
+			var factory = Substitute.For<ILayoutManagerFactory>();
+			factory.CreateLayoutManager(stack).Returns(manager);
+			var context = SetupContext(factory);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.MauiContext.Returns(context);
+			stack.Handler = handler;
+			stack.CrossPlatformArrange(new Rect(0, 0, 80, 80));
+
+			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
+		}
+
+		[Theory]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, false, null)]
+		[InlineData(false, true, true, null)]
+		[InlineData(true, true, false, true)]
+		[InlineData(true, false, false, null)]
+		[InlineData(true, true, true, null)]
+		public void LegacyStackReportsOrientationOnlyForItsOwnExactManagerType(
+			bool horizontal, bool managerOwnsStack, bool useDerivedManager, bool? expectedOrientation)
+		{
+			var stack = new StackLayout { Orientation = horizontal ? StackOrientation.Horizontal : StackOrientation.Vertical };
+			var managerStack = managerOwnsStack ? stack : new StackLayout { Orientation = stack.Orientation };
+			var factory = Substitute.For<ILayoutManagerFactory>();
+			factory.CreateLayoutManager(stack).Returns(useDerivedManager
+				? new DerivedLegacyStackLayoutManager(managerStack)
+				: new Controls.StackLayoutManager(managerStack));
+			var context = SetupContext(factory);
+			var handler = Substitute.For<IViewHandler>();
+			handler.MauiContext.Returns(context);
+			stack.Handler = handler;
+			stack.CrossPlatformArrange(new Rect(0, 0, 80, 80));
+
+			Assert.Equal(expectedOrientation, ((IStackLayoutOrientation)stack).IsHorizontal);
+		}
+
+		sealed class DerivedLegacyStackLayoutManager(StackLayout stack) : Controls.StackLayoutManager(stack)
+		{
+		}
+
+		sealed class DerivedVerticalStackLayoutManager(StackBase stack) : VerticalStackLayoutManager(stack)
+		{
+		}
+
+		sealed class DerivedHorizontalStackLayoutManager(StackBase stack) : HorizontalStackLayoutManager(stack)
+		{
 		}
 
 		class NullLayoutManagerFactory : Controls.ILayoutManagerFactory

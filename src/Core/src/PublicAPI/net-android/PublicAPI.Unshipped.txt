@@ -1,1 +1,8 @@
 #nullable enable
+override Microsoft.Maui.Handlers.ButtonHandler.GetDesiredSize(double widthConstraint, double heightConstraint) -> Microsoft.Maui.Graphics.Size
+override Microsoft.Maui.Platform.MauiAppCompatEditText.GetFocusedRect(Android.Graphics.Rect? r) -> void
+override Microsoft.Maui.Platform.MauiMaterialButton.OnTouchEvent(Android.Views.MotionEvent? e) -> bool
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingBottom.get -> int
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingLeft.get -> int
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingRight.get -> int
+override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.PaddingTop.get -> int

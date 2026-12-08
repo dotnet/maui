@@ -127,13 +127,11 @@ namespace Microsoft.Maui
 				}
 			}
 
-			if (!AppInfoUtils.IsPackagedApp)
-			{
-				fontSource = GetUnpackagedFontSource(fontSource);
-			}
-
-			return fontSource;
+			return GetWin2DFontSource(fontSource);
 		}
+
+		internal static string GetWin2DFontSource(string fontSource) =>
+			AppInfoUtils.IsPackagedApp ? fontSource : GetUnpackagedFontSource(fontSource);
 
 		internal static string GetUnpackagedFontSource(string fontSource)
 		{

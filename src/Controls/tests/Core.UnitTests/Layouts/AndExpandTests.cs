@@ -48,6 +48,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			(layout as Maui.ILayout).CrossPlatformArrange(rect);
 		}
 
+		[Theory]
+		[InlineData(StackOrientation.Vertical)]
+		[InlineData(StackOrientation.Horizontal)]
+		public void StackReportsWhetherLastArrangementUsedStandardSlots(StackOrientation orientation)
+		{
+			var child = new TestView();
+			var stack = SetUpTestLayout(orientation, child);
+			var standardStack = (IStackLayoutOrientation)stack;
+			bool horizontal = orientation == StackOrientation.Horizontal;
+			Assert.Equal(horizontal, standardStack.IsHorizontal);
+			Assert.True(standardStack.UsesStandardSlots);
+
+			if (horizontal)
+				child.HorizontalOptions = LayoutOptions.StartAndExpand;
+			else
+				child.VerticalOptions = LayoutOptions.StartAndExpand;
+			MeasureAndArrange(stack);
+			Assert.Equal(horizontal, standardStack.IsHorizontal);
+			Assert.False(standardStack.UsesStandardSlots);
+
+			child.HorizontalOptions = LayoutOptions.Start;
+			child.VerticalOptions = LayoutOptions.Start;
+			MeasureAndArrange(stack);
+			Assert.Equal(horizontal, standardStack.IsHorizontal);
+			Assert.True(standardStack.UsesStandardSlots);
+		}
+
 		[Fact]
 		public void SingleChildExpandsToFillVertical()
 		{

@@ -73,7 +73,7 @@ public partial class MainPageModel : ObservableObject, IProjectTaskPageModel
 				var ps = Projects.Where(p => p.CategoryID == category.ID).ToList();
 				int tasksCount = ps.SelectMany(p => p.Tasks).Count();
 
-				chartData.Add(new(category.Title, tasksCount));
+				chartData.Add(new(category.Title, tasksCount, Color.FromArgb(category.Color)));
 			}
 
 			TodoCategoryData = chartData;
