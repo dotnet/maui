@@ -57,11 +57,21 @@ $"""
 
 	[Fact]
 	public void CssFilesWhosePathsDifferOnlyBySeparatorAndUnderscoreGetDistinctSources()
-	{
-		var nested = new AdditionalCssFile($"Styles{Sep}App.css", "label { color: red; }");
-		var flat = new AdditionalCssFile("Styles_App.css", "label { color: blue; }");
+		=> AssertDistinctCssSources($"Styles{Sep}App.css", "Styles_App.css");
 
-		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [nested, flat], checkAllGeneratedSources: true);
+	[Fact]
+	public void CssFileWithLiteralHashDoesNotCollideWithDisambiguatedHintName()
+	{
+		// F80E6C7AD8F91B8C was the disambiguator for Styles_App.css.
+		AssertDistinctCssSources($"Styles{Sep}App.F80E6C7AD8F91B8C.css", "Styles_App.css");
+	}
+
+	static void AssertDistinctCssSources(string firstPath, string secondPath)
+	{
+		var first = new AdditionalCssFile(firstPath, "label { color: red; }");
+		var second = new AdditionalCssFile(secondPath, "label { color: blue; }");
+
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [first, second], checkAllGeneratedSources: true);
 
 		Assert.Empty(result.Diagnostics);
 		var hintNames = result.Results.Single().GeneratedSources.Select(s => s.HintName).Where(n => n.EndsWith(".css.sg.cs", StringComparison.Ordinal)).ToArray();

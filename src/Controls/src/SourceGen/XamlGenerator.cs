@@ -466,18 +466,20 @@ $"""
 
 	// Directory separators are flattened to '_' to keep generated file names readable, which on its
 	// own maps "Views/Foo.xaml" and "Views_Foo.xaml" to the same name, and Roslyn rejects duplicate
-	// hint names (https://github.com/dotnet/maui/issues/41440). Paths that contain '_' (or ':', which
-	// is flattened too) therefore also get a hash of the full path. Other names are unchanged.
+	// hint names (https://github.com/dotnet/maui/issues/41440). Reserve the "__" prefix for hashed
+	// names so that a path containing a literal hash cannot collide with them.
 	internal static string GetUniqueHintName(string? path, string? kind, string suffix)
 	{
+		const string hashedPrefix = "__";
 		var prefix = Path.GetDirectoryName(path)?.Replace(Path.DirectorySeparatorChar, '_').Replace(':', '_');
 		if (!string.IsNullOrEmpty(prefix))
 			prefix += "_";
 		var fileNameNoExtension = Path.GetFileNameWithoutExtension(path);
-		var disambiguator = path is not null && path.IndexOfAny(FlattenedPathChars) >= 0
-			? "." + Crc64.ComputeHashString(path.Replace(Path.DirectorySeparatorChar, '/'))
-			: "";
-		return $"{prefix}{fileNameNoExtension}{disambiguator}.{kind?.ToLowerInvariant() ?? "unknown-kind"}.{suffix}.cs";
+		var stem = prefix + fileNameNoExtension;
+		var kindSuffix = kind?.ToLowerInvariant() ?? "unknown-kind";
+		if (path is not null && (path.IndexOfAny(FlattenedPathChars) >= 0 || stem.StartsWith(hashedPrefix, StringComparison.Ordinal)))
+			return $"{hashedPrefix}{stem}.{Crc64.ComputeHashString(path.Replace(Path.DirectorySeparatorChar, '/'))}.{kindSuffix}.{suffix}.cs";
+		return $"{stem}.{kindSuffix}.{suffix}.cs";
 	}
 
 	private static string? GenerateGlobalXmlns(SourceProductionContext sourceProductionContext, AssemblyAttributes xmlnsCache)
