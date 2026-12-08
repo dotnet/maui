@@ -443,6 +443,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task HorizontalGroupedEmptyViewPreservesExistingSlotAndFooter()
+		{
+			SetupBuilder();
+
+			const double headerWidth = 80;
+			const double footerWidth = 100;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 320,
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = Array.Empty<ObservableCollection<string>>(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				Header = new Label { Text = "Header", WidthRequest = headerWidth },
+				Footer = new Label { Text = "Footer", WidthRequest = footerWidth }
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var controller = handler.Controller;
+				var platformView = controller.CollectionView;
+				var layout = Assert.IsType<LayoutFactory2.CustomUICollectionViewCompositionalLayout>(platformView.CollectionViewLayout);
+				await AssertEventually(() =>
+				{
+					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+					var footer = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer);
+					return header is not null && footer is not null
+						&& Math.Abs((double)header.Frame.Width - headerWidth) < 1
+						&& Math.Abs((double)footer.Frame.Width - footerWidth) < 1
+						&& platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height > 0
+						&& platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height > 0;
+				});
+
+				var originalWidth = layout.CollectionViewContentSize.Width;
+				var originalFooterX = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer).Frame.X;
+				collectionView.EmptyView = new Label { Text = "Empty", WidthRequest = 500 };
+				await AssertEventually(() => platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is not null);
+
+				var header = platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag);
+				var footer = platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
+				Assert.NotNull(header);
+				Assert.NotNull(footer);
+
+				var slot = controller.LayoutEmptyView();
+				var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+				Assert.NotNull(empty);
+				Assert.Equal(platformView.Frame.X, slot.X, 1);
+				Assert.Equal(platformView.Frame.Y + header.Frame.Height, slot.Y, 1);
+				Assert.Equal(platformView.Frame.Width, slot.Width, 1);
+				Assert.Equal(Math.Abs((double)(platformView.Frame.Height - (header.Frame.Height + footer.Frame.Height))), slot.Height, 1);
+				Assert.Equal(slot.X, empty.Frame.X, 1);
+				Assert.Equal(slot.Y, empty.Frame.Y, 1);
+				Assert.Equal(slot.Height > 0 ? slot.Bottom : platformView.ContentSize.Height - footer.Frame.Height, footer.Frame.Y, 1);
+				Assert.Equal(originalFooterX, GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer).Frame.X, 1);
+				Assert.Equal(originalWidth, layout.CollectionViewContentSize.Width, 1);
+				Assert.False(layout.IsEmptyViewAttached);
+			});
+		}
+
+		[Fact]
 		public async Task EmptyViewIsVisibleAfterResettingHeaderFooterAndLayout()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
