@@ -567,6 +567,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData(true, true)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(false, false)]
+		public async Task StreamingCacheDoesNotPublishEmptyImage(bool hasExpiredEntry, bool hasContentLength)
+		{
+			using var cache = new TemporaryDirectory();
+			var uri = new Uri("https://example.com/image.png");
+			byte[] original = [1, 2, 3];
+			var handler = new TestHttpHandler(() =>
+			{
+				HttpContent content = hasContentLength
+					? new ByteArrayContent([])
+					: new StreamContent(new ChunkedMemoryStream([]) { IsSeekable = false });
+				content.Headers.ContentType = new("image/png");
+				return content;
+			});
+			using var client = new HttpClient(handler);
+			var path = UriImageSourceCache.GetCachePath(uri, cache.Path);
+			var validity = TimeSpan.FromMinutes(1);
+			Task<Stream> RefreshAsync() => UriImageSourceCache.GetStreamAsync(
+				uri, validity, token => StreamWrapper.GetStreamAsync(uri, token, client), cache.Path, default);
+
+			if (hasExpiredEntry)
+			{
+				using var first = await UriImageSourceCache.GetStreamAsync(
+					uri, validity, _ => Task.FromResult<Stream>(new MemoryStream(original)), cache.Path, default);
+				File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-2));
+				var stale = File.GetLastWriteTimeUtc(path);
+
+				using var refreshed = await RefreshAsync();
+				Assert.Equal(original, await ReadAllBytesAsync(refreshed));
+				Assert.Equal(stale, File.GetLastWriteTimeUtc(path));
+				Assert.Single(Directory.EnumerateFiles(Path.GetDirectoryName(path)));
+			}
+			else
+			{
+				await Assert.ThrowsAsync<IOException>(RefreshAsync);
+				Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(path)));
+			}
+
+			Assert.Equal(1, handler.Requests);
+		}
+
 		[Fact]
 		public async Task ZeroValidityAlwaysDownloads()
 		{

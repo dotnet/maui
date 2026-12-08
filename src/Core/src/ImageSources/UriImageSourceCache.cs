@@ -163,6 +163,9 @@ namespace Microsoft.Maui
 						return temporaryStream;
 					}
 
+					if (copyResult.FileBytes == 0)
+						throw new ResponseReadException(new IOException("The image response body was empty."));
+
 					downloaded.Dispose();
 					downloaded = null;
 					try
