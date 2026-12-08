@@ -394,7 +394,7 @@ static class SetPropertyHelpers
 		if (HasDoubleImplicitConversion(localVar.Type, property.Type, context, out _))
 			return true;
 
-		if (HasExplicitConversion(localVar.Type, property.Type, context))
+		if (HasExplicitConversion(localVar.Type, property.Type, context, localVar))
 			return true;
 
 		//TODO could we replace this by a runimt check (generating a if/else) ?            
@@ -548,7 +548,7 @@ static class SetPropertyHelpers
 			if (HasDoubleImplicitConversion(localVar.Type, bpTypeAndConverter?.type, context, out _))
 				return true;
 
-			if (HasExplicitConversion(localVar.Type, bpTypeAndConverter?.type, context))
+			if (HasExplicitConversion(localVar.Type, bpTypeAndConverter?.type, context, localVar))
 				return true;
 
 			if (localVar.Type.InheritsFrom(bpTypeAndConverter?.type!, context))
@@ -678,7 +678,7 @@ static class SetPropertyHelpers
 		return false;
 	}
 
-	static bool HasExplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context)
+	static bool HasExplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, ILocalValue? value = null)
 	{
 		if (fromType == null || toType == null)
 			return false;
@@ -714,10 +714,15 @@ static class SetPropertyHelpers
 			// Both must be collections, or both must be non-collections
 			if (fromIsCollection == toIsCollection)
 			{
-				// Same inheritance chain or one is an interface
+				// A directly constructed collection that does not implement the target interface
+				// (e.g. Layout for IList<View>) is an item to add, not a value to cast.
+				var isCollectionItem = fromIsCollection && toType.TypeKind == TypeKind.Interface &&
+					value is LocalVariable { IsDirectlyConstructed: true } &&
+					!fromType.Implements(toType) &&
+					!fromType.IsValueProvider(context, out _, out _, out _, out _);
 				if (fromType.InheritsFrom(toType, context) ||
 					toType.InheritsFrom(fromType, context) ||
-					toType.TypeKind == TypeKind.Interface ||
+					(toType.TypeKind == TypeKind.Interface && !isCollectionItem) ||
 					fromType.TypeKind == TypeKind.Interface)
 				{
 					return true;
@@ -1827,7 +1832,7 @@ static class SetPropertyHelpers
 			|| propertyType.Equals(context.Compilation.ObjectType, SymbolEqualityComparer.Default)
 			|| context.Compilation.HasImplicitConversion(localVar.Type, propertyType)
 			|| HasDoubleImplicitConversion(localVar.Type, propertyType, context, out _)
-			|| HasExplicitConversion(localVar.Type, propertyType, context)
+			|| HasExplicitConversion(localVar.Type, propertyType, context, localVar)
 			//a value typed as object is cast at runtime, exactly like an ordinary property assignment
 			|| localVar.Type.Equals(context.Compilation.ObjectType, SymbolEqualityComparer.Default);
 	}

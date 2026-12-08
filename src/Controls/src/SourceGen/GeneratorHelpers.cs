@@ -258,7 +258,7 @@ static class GeneratorHelpers
 
 		var xmlnsDefinitions = new List<XmlnsDefinitionAttribute>();
 		var internalsVisible = new List<IAssemblySymbol>();
-		var xmlnsPrefixes = new List<XmlnsPrefixAttribute>();
+		var xmlnsPrefixesWithSource = new List<(IAssemblySymbol Source, XmlnsPrefixAttribute Prefix)>();
 		internalsVisible.Add(compilation.Assembly);
 
 		IList<IAssemblySymbol> assemblies = [compilation.Assembly];
@@ -307,9 +307,17 @@ static class GeneratorHelpers
 				{
 					// [assembly: XmlnsPrefix]
 					var xmlnsPrefix = new XmlnsPrefixAttribute(attr.ConstructorArguments[0].Value as string, attr.ConstructorArguments[1].Value as string);
-					xmlnsPrefixes.Add(xmlnsPrefix);
+					xmlnsPrefixesWithSource.Add((assembly, xmlnsPrefix));
 				}
 			}
+		}
+
+		var definedXmlNamespaces = new HashSet<string>(xmlnsDefinitions.Select(d => d.XmlNamespace), StringComparer.Ordinal);
+		var xmlnsPrefixes = new List<XmlnsPrefixAttribute>(xmlnsPrefixesWithSource.Count);
+		foreach (var (source, prefix) in xmlnsPrefixesWithSource)
+		{
+			var xmlNamespace = XmlnsHelper.NormalizePrefixXmlNamespace(prefix.XmlNamespace, source.Name, definedXmlNamespaces.Contains);
+			xmlnsPrefixes.Add(xmlNamespace == prefix.XmlNamespace ? prefix : new XmlnsPrefixAttribute(xmlNamespace, prefix.Prefix));
 		}
 
 		var globalXmlns = xmlnsDefinitions.Where(x => x.XmlNamespace == XamlParser.MauiGlobalUri).ToList();
