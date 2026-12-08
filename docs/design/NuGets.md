@@ -86,6 +86,8 @@ The current MAUI SDK pack no longer provides MAUI build behavior. The NuGet pack
  - `BundledVersions.targets`  
    This file sets `$(MauiWorkloadVersion)`, `$(MauiWorkloadTargetFramework)` and a default `$(MauiVersion)` (kept for compatibility with projects that use `Version="$(MauiVersion)"`), and adds the `Microsoft.Maui.Workload.Version.*` project capability for telemetry. It does not add implicit package references.
 
+New projects generated from MAUI templates include a `MauiVersion` default matching the template package. An explicitly supplied value takes precedence; the template default also applies when the MAUI workload is installed.
+
 For the previous TFM, the workload manifest imports the released previous SDK pack (`Microsoft.Maui.Sdk.net11`), including the Android pre-restore `AndroidManifest` shim from dotnet/maui#22559. Implicit MAUI package references are disabled for the previous TFM too, so projects must reference those packages explicitly.
 
 ### Targets in the Packs
