@@ -14,7 +14,7 @@
 
   <!-- The IDE uses the @(ProjectCapability) items to activate the .NET MAUI tooling -->
   <ItemGroup>
-    <ProjectCapability Include="Maui;MauiAssets;MauiCore;MauiEssentials" />
+    <ProjectCapability Include="Maui;MauiAssets;MauiEssentials" />
     <ProjectCapability Include="MauiBlazor" Condition=" '$(UsingMicrosoftNETSdkRazor)' == 'true' " />
   </ItemGroup>
   <ItemGroup Condition=" '$(SingleProject)' == 'true' ">

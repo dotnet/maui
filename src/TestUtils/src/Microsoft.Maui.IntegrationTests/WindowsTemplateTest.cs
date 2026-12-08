@@ -6,6 +6,41 @@ public class WindowsTemplateTest : BaseTemplateTests
 	public WindowsTemplateTest(IntegrationTestFixture fixture, ITestOutputHelper output) : base(fixture, output) { }
 
 	[Theory]
+	[InlineData(false, false, "Exe")]
+	[InlineData(true, false, "WinExe")]
+	[InlineData(false, true, "WinExe")]
+	public void CorePackagePreservesConsoleOutputTypeUnlessOptedIntoMaui(bool useMaui, bool useMauiCore, string expected)
+	{
+		Assert.SkipUnless(TestEnvironment.IsWindows, "Windows project evaluation requires Windows.");
+		SetTestIdentifier(useMaui, useMauiCore);
+		var projectFile = Path.Combine(TestDirectory, "CoreHost.csproj");
+		File.WriteAllText(projectFile, $"""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup>
+			    <TargetFramework>{DotNetCurrent}-windows10.0.19041.0</TargetFramework>
+			    <OutputType>Exe</OutputType>
+			    <WindowsPackageType>None</WindowsPackageType>
+			    <UseMaui>{useMaui}</UseMaui>
+			    <UseMauiCore>{useMauiCore}</UseMauiCore>
+			    <SkipMauiWorkloadManifest>true</SkipMauiWorkloadManifest>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <PackageReference Include="Microsoft.Maui.Core" Version="{MauiPackageVersion}" />
+			  </ItemGroup>
+			</Project>
+			""");
+
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", target: "Restore", properties: BuildProps, output: _output),
+			"Unable to restore the Windows Core host.");
+
+		var resultFile = Path.Combine(TestDirectory, "output-type.txt");
+		var arguments = $"\"{projectFile}\" -nologo -getProperty:OutputType -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild output type evaluation failed:{Environment.NewLine}{output}");
+		Assert.Equal(expected, File.ReadAllText(resultFile).Trim());
+	}
+
+	[Theory]
 	[InlineData("maui", DotNetPrevious, "Debug")]
 	[InlineData("maui", DotNetPrevious, "Release")]
 	[InlineData("maui", DotNetCurrent, "Debug")]

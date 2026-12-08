@@ -9,6 +9,40 @@ public class SimpleTemplateTest : BaseTemplateTests
 	public SimpleTemplateTest(IntegrationTestFixture fixture, ITestOutputHelper output) : base(fixture, output) { }
 
 	[Theory]
+	[InlineData(null, "Platforms/Android/AndroidManifest.xml")]
+	[InlineData("CustomManifest.xml", "CustomManifest.xml")]
+	public void AndroidDesignTimeBuildFindsManifestBeforeRestore(string? customManifest, string expectedManifest)
+	{
+		SetTestIdentifier(customManifest);
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+		var framework = $"{DotNetCurrent}-android";
+
+		Assert.True(DotnetInternal.New("maui", projectDir, DotNetCurrent, "--no-restore", output: _output),
+			"Unable to create the MAUI app without restoring.");
+		Assert.False(File.Exists(Path.Combine(projectDir, "obj", "project.assets.json")));
+
+		if (customManifest is not null)
+		{
+			File.Copy(Path.Combine(projectDir, "Platforms", "Android", "AndroidManifest.xml"), Path.Combine(projectDir, customManifest));
+			var project = XDocument.Load(projectFile);
+			project.Root!.Add(new XElement("PropertyGroup", new XElement("AndroidManifest", customManifest)));
+			project.Save(projectFile);
+		}
+
+		var resultFile = Path.Combine(projectDir, "manifest-properties.json");
+		var arguments = $"\"{projectFile}\" -nologo -p:TargetFramework={framework} -p:DesignTimeBuild=true " +
+			$"-getProperty:AndroidManifest,MauiWorkloadTargetFramework -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild manifest evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var properties = result.RootElement.GetProperty("Properties");
+		Assert.Equal(DotNetCurrent, properties.GetProperty("MauiWorkloadTargetFramework").GetString());
+		Assert.Equal(expectedManifest, properties.GetProperty("AndroidManifest").GetString()?.Replace('\\', '/'));
+	}
+
+	[Theory]
 	// Parameters: short name, target framework, build config, use pack target, additionalDotNetNewParams, additionalDotNetBuildParams
 	[InlineData("maui", DotNetPrevious, "Debug", false, "", "")]
 	[InlineData("maui", DotNetPrevious, "Release", false, "", "")]
@@ -503,6 +537,19 @@ public class SimpleTemplateTest : BaseTemplateTests
 
 		Assert.True(DotnetInternal.Build(projectFile, config, properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+
+		if (framework == DotNetCurrent)
+		{
+			var resultFile = Path.Combine(projectDir, "core-capabilities.json");
+			var arguments = $"\"{projectFile}\" -nologo -p:TargetFramework={framework}-android -p:Configuration={config} " +
+				$"-p:SkipMauiWorkloadManifest=true -getItem:ProjectCapability -getResultOutputFile:\"{resultFile}\"";
+			var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+			Assert.True(exitCode == 0, $"MSBuild capability evaluation failed:{Environment.NewLine}{output}");
+
+			using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+			var capabilities = result.RootElement.GetProperty("Items").GetProperty("ProjectCapability").EnumerateArray();
+			Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "MauiCore");
+		}
 	}
 
 	/// <summary>
