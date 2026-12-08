@@ -643,14 +643,25 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var page = new ContentPage();
-			var shell = new Shell { CurrentItem = page };
+			var shell = new Shell
+			{
+				Items =
+				{
+					new TabBar
+					{
+						Route = "SheetTabs",
+						Items = { new Tab { Route = "SheetTab", Items = { new ShellContent { Route = "Root", Content = page } } } }
+					}
+				}
+			};
 			var window = new Window(shell);
 			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
 
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window,
 				async _ =>
 				{
-					await page.Navigation.PushModalAsync(sheet);
+					var destination = shell.CurrentState.Location;
+					await shell.Navigation.PushModalAsync(sheet);
 					await OnLoadedAsync(sheet.Content);
 
 					ShellNavigatingEventArgs? navigating = null;
@@ -666,6 +677,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					await DismissBottomSheetAsUser(sheet);
 					await AssertEventually(() => deferral is not null, message: "Dismissing the native sheet did not start Shell navigation.");
+					Assert.Equal(destination, navigating!.Target.Location);
 
 					// Resuming the app reconciles the stacks, which presents the sheet again while its dismissal waits.
 					((IWindow)window).Deactivated();
