@@ -153,14 +153,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task StreamingResponseRejectsDownloadOverLimit(bool hasContentLength)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task StreamingResponseEnforcesDownloadLimit(bool hasContentLength, bool exceedsLimit)
 		{
 			var previous = AppContext.GetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey);
 			AppContext.SetData(UriImageSource.MaxResponseContentBufferSizeAppContextKey, 2);
 			var uri = new Uri("https://example.com/image.png");
-			var content = new byte[] { 1, 2, 3 };
+			byte[] content = exceedsLimit ? [1, 2, 3] : [1, 2];
 			var handler = new TestHttpHandler(() => hasContentLength
 				? new ByteArrayContent(content)
 				: new StreamContent(new ChunkedMemoryStream(content) { IsSeekable = false }));
@@ -168,14 +170,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			try
 			{
-				if (hasContentLength)
+				if (exceedsLimit && hasContentLength)
 				{
 					await Assert.ThrowsAsync<InvalidDataException>(() => StreamWrapper.GetStreamAsync(uri, default, client));
 				}
 				else
 				{
 					using var stream = await StreamWrapper.GetStreamAsync(uri, default, client);
-					await Assert.ThrowsAsync<InvalidDataException>(() => ReadAllBytesAsync(stream));
+					if (exceedsLimit)
+						await Assert.ThrowsAsync<InvalidDataException>(() => ReadAllBytesAsync(stream));
+					else
+						Assert.Equal(content, await ReadAllBytesAsync(stream));
 				}
 			}
 			finally
