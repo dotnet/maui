@@ -476,6 +476,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SecondPopWaitingForPresentationThrowsWhenFirstPopEmptiesStack()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var modal = new ContentPage();
+			var window = new Window(root);
+			int canceled = 0;
+			window.PopCanceled += (_, _) => canceled++;
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var pushTask = root.Navigation.PushModalAsync(modal, true);
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				var firstPop = root.Navigation.PopModalAsync(false);
+				var secondPop = root.Navigation.PopModalAsync(false);
+				Assert.False(pushTask.IsCompleted);
+				Assert.False(firstPop.IsCompleted);
+				Assert.False(secondPop.IsCompleted);
+
+				await pushTask;
+				Assert.Same(modal, await firstPop);
+				await Assert.ThrowsAsync<InvalidOperationException>(() => secondPop);
+				Assert.Equal(0, canceled);
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingPromotedRootDoesNotCompleteAbandonedPush()
 		{
 			SetupBuilder();
