@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Storage;
 
 namespace Microsoft.Maui.Handlers.Benchmarks
 {
@@ -15,7 +16,8 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		Controls,
 		ControlsWithFonts,
 		ControlsWithLogging,
-		ControlsWithAspire
+		ControlsWithAspire,
+		ControlsWithPreferences
 	}
 
 	// Each cold measurement is the first construction in a fresh process, not merely a fresh container.
@@ -67,10 +69,13 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		readonly ServiceProvider[] _providers = new ServiceProvider[BatchSize];
 		IDispatcherProvider _previousDispatcher;
 
+		[Params(MauiAppStartupScenario.ControlsWithFonts, MauiAppStartupScenario.ControlsWithPreferences)]
+		public MauiAppStartupScenario Scenario { get; set; }
+
 		[GlobalSetup]
 		public void Setup()
 		{
-			MauiAppStartup.ConfigureRuntime(MauiAppStartupScenario.ControlsWithFonts);
+			MauiAppStartup.ConfigureRuntime(Scenario);
 			_previousDispatcher = DispatcherProvider.Current;
 			DispatcherProvider.SetCurrent(new BindablePropertyLegacyBenchmarker.InlineDispatcherProvider());
 		}
@@ -87,8 +92,8 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		{
 			for (int i = 0; i < BatchSize; i++)
 			{
-				_builders[i] = MauiAppStartup.CreateBuilder(MauiAppStartupScenario.ControlsWithFonts);
-				MauiAppStartup.Configure(_builders[i], MauiAppStartupScenario.ControlsWithFonts);
+				_builders[i] = MauiAppStartup.CreateBuilder(Scenario);
+				MauiAppStartup.Configure(_builders[i], Scenario);
 			}
 		}
 
@@ -183,6 +188,18 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 
 			if (scenario == MauiAppStartupScenario.ControlsWithLogging)
 				builder.Services.AddLogging();
+
+			if (scenario == MauiAppStartupScenario.ControlsWithPreferences)
+				builder.Services.AddSingleton<IPreferences>(new StartupPreferences());
+		}
+
+		sealed class StartupPreferences : IPreferences
+		{
+			public bool ContainsKey(string key, string sharedName = null) => false;
+			public void Remove(string key, string sharedName = null) { }
+			public void Clear(string sharedName = null) { }
+			public void Set<T>(string key, T value, string sharedName = null) { }
+			public T Get<T>(string key, T defaultValue, string sharedName = null) => defaultValue;
 		}
 	}
 }
