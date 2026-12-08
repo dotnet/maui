@@ -1,4 +1,6 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -215,6 +217,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RetainedSecondaryTapDoesNotKeepDisconnectedEntryAlive(bool removeBeforeDisconnect, bool switchToPrimary)
+		{
+			var tap = new TapGestureRecognizer { Buttons = ButtonsMask.Secondary, NumberOfTapsRequired = 3 };
+			var entry = await InvokeOnMainThreadAsync(() => DisconnectSecondaryTapEntry(tap, removeBeforeDisconnect, switchToPrimary));
+
+			await AssertionExtensions.WaitForGC(entry);
+			GC.KeepAlive(tap);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		WeakReference DisconnectSecondaryTapEntry(TapGestureRecognizer tap, bool removeBeforeDisconnect, bool switchToPrimary)
+		{
+			var entry = new Entry { IsReadOnly = true, BindingContext = new object() };
+			entry.GestureRecognizers.Add(tap);
+			var handler = CreateHandler<EntryHandler>(entry);
+			Assert.Single(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
+			entry.GestureRecognizers.Add(new SwipeGestureRecognizer());
+
+			if (switchToPrimary)
+			{
+				tap.Buttons = ButtonsMask.Primary;
+				Assert.Empty(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
+				Assert.Contains((handler.PlatformView.GestureRecognizers ?? []).OfType<UITapGestureRecognizer>(),
+					recognizer => recognizer.NumberOfTapsRequired == 3);
+			}
+
+			if (removeBeforeDisconnect)
+				Assert.True(entry.GestureRecognizers.Remove(tap));
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			if (!removeBeforeDisconnect)
+				Assert.True(entry.GestureRecognizers.Remove(tap));
+
+			return new WeakReference(entry);
+		}
+
 		[Fact(
 #if MACCATALYST
 			Skip = "Fails on Mac Catalyst, fixme"

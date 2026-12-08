@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 	class GesturePlatformManager : IGesturePlatformManager
 	{
 		static readonly UIGesturesProbe _alwaysRecognizeSimultaneously = (g, o) => true;
+		static readonly List<UIGestureRecognizer?> _noNativeRecognizers = new();
 
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 
@@ -884,10 +885,12 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				IGestureRecognizer recognizer = ElementGestureRecognizers[i];
 
-				if (_gestureRecognizers.ContainsKey(recognizer))
+				if (_gestureRecognizers.TryGetValue(recognizer, out var registered) &&
+					!ReferenceEquals(registered, _noNativeRecognizers))
 					continue;
 
-				if (TryGetTapGestureRecognizer(recognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
+				if (registered is null &&
+					TryGetTapGestureRecognizer(recognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
 					tapGestureRecognizer != null)
 				{
 					tapGestureRecognizer.PropertyChanged += OnTapGestureRecognizerPropertyChanged;
@@ -910,6 +913,8 @@ namespace Microsoft.Maui.Controls.Platform
 				// so that an additional tap gesture doesn't get added
 				if (AddFakeRightClickForMacCatalyst(recognizer) == ButtonsMask.Secondary)
 				{
+					// Track the property subscription even though there is no native gesture recognizer.
+					_gestureRecognizers[recognizer] = _noNativeRecognizers;
 					continue;
 				}
 
@@ -984,18 +989,18 @@ namespace Microsoft.Maui.Controls.Platform
 				var uiRecognizers = _gestureRecognizers[gestureRecognizer];
 				_gestureRecognizers.Remove(gestureRecognizer);
 
+				if (TryGetTapGestureRecognizer(gestureRecognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
+					tapGestureRecognizer != null)
+				{
+					tapGestureRecognizer.PropertyChanged -= OnTapGestureRecognizerPropertyChanged;
+				}
+
 				foreach (var uiRecognizer in uiRecognizers)
 				{
 					if (uiRecognizer is null)
 						continue;
 
 					PlatformView?.RemoveGestureRecognizer(uiRecognizer);
-
-					if (TryGetTapGestureRecognizer(gestureRecognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
-						tapGestureRecognizer != null)
-					{
-						gestureRecognizer.PropertyChanged -= OnTapGestureRecognizerPropertyChanged;
-					}
 
 					if (TryGetSwipeGestureRecognizer(gestureRecognizer, out SwipeGestureRecognizer? swipeGestureRecognizer) &&
 						swipeGestureRecognizer != null)
