@@ -220,7 +220,6 @@ namespace Microsoft.Maui.Controls
 					RemoveLogicalChild(element);
 				}
 			}
-			_childrenWithZIndexCount = 0;
 			OnClear();
 		}
 
@@ -260,6 +259,7 @@ namespace Microsoft.Maui.Controls
 				{
 					var child = _children[i];
 					_children.RemoveAt(i);
+					UntrackChildZIndex(child);
 
 					if (child is not Element element)
 					{

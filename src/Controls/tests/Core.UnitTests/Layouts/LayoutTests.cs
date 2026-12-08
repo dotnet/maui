@@ -160,12 +160,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var children = new List<Label>();
 			for (int i = 0; i < count; i++)
 			{
-				var child = new Label();
+				var child = new Label { ZIndex = i % 2 };
 				children.Add(child);
 				layout.Add(child);
 			}
 
-			var added = new Label();
+			var added = new Label { ZIndex = 1 };
 			var removed = new List<(int Child, int Index)>();
 			layout.Removed = (child, index) =>
 			{
@@ -185,6 +185,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Element[] { added }, ((IElementController)layout).LogicalChildren.ToArray());
 			Assert.Same(layout, added.Parent);
 			Assert.All(children, child => Assert.Null(child.Parent));
+
+			var defaultChild = new Label();
+			layout.Add(defaultChild);
+			Assert.Equal(new IView[] { defaultChild, added }, layout.OrderByZIndex());
+			added.ZIndex = 0;
+			Assert.True(((IZIndexTrackingLayout)layout).AllChildrenHaveDefaultZIndex);
 		}
 
 		[Fact]
