@@ -54,6 +54,7 @@ safe-outputs:
     labels: [report, daily-status, s/triaged]
     close-older-issues: true
 source: githubnext/agentics/workflows/daily-repo-status.md@69b5e3ae5fa7f35fa555b0a22aee14c36ab57ebb
+max-ai-credits: 500
 max-daily-ai-credits: 1000
 ---
 
