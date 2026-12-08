@@ -6,7 +6,11 @@ namespace Microsoft.Maui.Animations
 	/// <inheritdoc/>
 	public class AnimationManager : IAnimationManager, IDisposable
 	{
-		readonly List<Animation> _animations = new();
+		const int IndexedAnimationThreshold = 16;
+
+		readonly List<Animation?> _animations = new();
+		Dictionary<Animation, int>? _animationIndices;
+		Animation[]? _animationSnapshot;
 		long _lastUpdate;
 		bool _disposedValue;
 
@@ -41,19 +45,100 @@ namespace Microsoft.Maui.Animations
 				return;
 			}
 
-			if (!_animations.Contains(animation))
-				_animations.Add(animation);
+			if (_animationIndices is null && _animations.Count < IndexedAnimationThreshold)
+			{
+				if (!_animations.Contains(animation))
+				{
+					_animations.Add(animation);
+					_animationSnapshot = null;
+				}
+			}
+			else
+				AddIndexedAnimation(animation);
 			if (!Ticker.IsRunning && AutoStartTicker)
 				Start();
+		}
+
+		void AddIndexedAnimation(Animation animation)
+		{
+			if (_animationIndices is null)
+			{
+				_animationIndices = new Dictionary<Animation, int>();
+				for (int i = 0; i < _animations.Count; i++)
+					_animationIndices.Add(_animations[i]!, i);
+			}
+
+			// Bound tombstones even when callers repeatedly add/remove without ticking.
+			if (_animations.Count > IndexedAnimationThreshold && _animations.Count / 2 > _animationIndices.Count)
+				CompactAnimations();
+
+			if (_animationIndices.TryAdd(animation, _animations.Count))
+			{
+				_animations.Add(animation);
+				_animationSnapshot = null;
+			}
 		}
 
 		/// <inheritdoc/>
 		public void Remove(Animation animation)
 		{
-			_animations.TryRemove(animation);
+			RemoveAnimation(animation);
 
 			if (_animations.Count == 0)
 				End();
+		}
+
+		void RemoveAnimation(Animation animation)
+		{
+			if (_animationIndices is null)
+			{
+				if (_animations.Remove(animation))
+					_animationSnapshot = null;
+			}
+			else if (_animationIndices.Remove(animation, out int index))
+			{
+				// Keep insertion order without shifting every subsequent animation.
+				_animations[index] = null;
+				_animationSnapshot = null;
+				if (_animationIndices.Count == 0)
+					_animations.Clear();
+			}
+		}
+
+		void CompactAnimations()
+		{
+			int count = 0;
+			for (int i = 0; i < _animations.Count; i++)
+			{
+				if (_animations[i] is Animation animation)
+				{
+					if (count != i)
+					{
+						_animations[count] = animation;
+						_animationIndices![animation] = count;
+					}
+					count++;
+				}
+			}
+			_animations.RemoveRange(count, _animations.Count - count);
+		}
+
+		Animation[] GetAnimationSnapshot()
+		{
+			if (_animationSnapshot is not null)
+				return _animationSnapshot;
+
+			if (_animations.Count == 0)
+				return _animationSnapshot = Array.Empty<Animation>();
+
+			if (_animationIndices is not null && _animationIndices.Count != _animations.Count)
+				CompactAnimations();
+
+			// Snapshots remain immutable so callbacks (including nested ticks) can mutate the manager.
+			var snapshot = new Animation[_animations.Count];
+			for (int i = 0; i < snapshot.Length; i++)
+				snapshot[i] = _animations[i]!;
+			return _animationSnapshot = snapshot;
 		}
 
 		void Start()
@@ -85,7 +170,7 @@ namespace Microsoft.Maui.Animations
 			var milliseconds = TimeSpan.FromMilliseconds(now - _lastUpdate).TotalMilliseconds;
 			_lastUpdate = now;
 
-			Animation[] animations = [.._animations];
+			Animation[] animations = GetAnimationSnapshot();
 
 			foreach (var animation in animations)
 			{
@@ -99,7 +184,7 @@ namespace Microsoft.Maui.Animations
 			{
 				if (animation.HasFinished)
 				{
-					_animations.TryRemove(animation);
+					RemoveAnimation(animation);
 					animation.RemoveFromParent();
 					return;
 				}
@@ -108,7 +193,7 @@ namespace Microsoft.Maui.Animations
 
 				if (animation.HasFinished)
 				{
-					_animations.TryRemove(animation);
+					RemoveAnimation(animation);
 					animation.RemoveFromParent();
 				}
 			}
@@ -125,8 +210,10 @@ namespace Microsoft.Maui.Animations
 
 				if (disposing)
 				{
-					Animation[] animations = [.._animations];
+					Animation[] animations = GetAnimationSnapshot();
 					_animations.Clear();
+					_animationIndices?.Clear();
+					_animationSnapshot = null;
 
 					foreach (var animation in animations)
 					{
@@ -150,7 +237,7 @@ namespace Microsoft.Maui.Animations
 
 		void ForceFinishAnimations()
 		{
-			Animation[] animations = [.._animations];
+			Animation[] animations = GetAnimationSnapshot();
 
 			foreach (var animation in animations)
 			{
@@ -162,7 +249,7 @@ namespace Microsoft.Maui.Animations
 			void ForceFinish(Animation animation)
 			{
 				animation.ForceFinish();
-				_animations.TryRemove(animation);
+				RemoveAnimation(animation);
 				animation.RemoveFromParent();
 			}
 		}
