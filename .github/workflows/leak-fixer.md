@@ -192,6 +192,7 @@ concurrency:
   cancel-in-progress: false
 
 timeout-minutes: 120
+max-daily-ai-credits: 1000
 
 tools:
   github:

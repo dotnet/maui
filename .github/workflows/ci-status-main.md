@@ -28,6 +28,7 @@ checkout:
   fetch-depth: 200
 
 timeout-minutes: 90
+max-daily-ai-credits: 1000
 
 on:
   schedule: every 12h

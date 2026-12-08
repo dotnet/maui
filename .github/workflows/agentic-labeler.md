@@ -125,6 +125,7 @@ concurrency:
   cancel-in-progress: false
 
 timeout-minutes: 15
+max-daily-ai-credits: 1000
 ---
 
 # Agentic Labeler
