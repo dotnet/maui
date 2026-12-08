@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Reflection;
 using System.Threading.Tasks;
 using Android.Views;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -252,15 +254,27 @@ namespace Microsoft.Maui.DeviceTests
 
 				var tapGesture = new TapGestureRecognizer();
 				tapGesture.Tapped += (sender, e) => taps++;
+				var composite = (INotifyCollectionChanged)((IGestureController)boxView).CompositeGestureRecognizers;
+				platformView.ContextClickable = false;
+				bool? contextClickableOnRemoval = null;
+				composite.CollectionChanged += (_, args) =>
+				{
+					if (args.Action == NotifyCollectionChangedAction.Remove)
+						contextClickableOnRemoval = platformView.ContextClickable;
+				};
 				boxView.GestureRecognizers.Add(tapGesture);
 
 				Assert.True(platformView.Focusable);
+				Assert.True(platformView.ContextClickable);
 
 				long downTime = global::Android.OS.SystemClock.UptimeMillis();
 				DispatchTouchEvent(platformView, downTime, downTime, MotionEventActions.Down, 50, 50);
 				DispatchTouchEvent(platformView, downTime, downTime + 50, MotionEventActions.Up, 50, 50);
 
 				await AssertHelpers.AssertEventually(() => taps == 1);
+
+				boxView.GestureRecognizers.Remove(tapGesture);
+				Assert.Equal(false, contextClickableOnRemoval);
 			});
 		}
 

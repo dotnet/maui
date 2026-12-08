@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 		Lazy<TapAndPanGestureDetector> _tapAndPanAndSwipeDetector;
 		Lazy<DragAndDropGestureHandler> _dragAndDropGestureHandler;
 		Lazy<PointerGestureHandler> _pointerGestureHandler;
+		readonly bool _subscribeToRecognizers;
 		bool _disposed;
 		bool _inputTransparent;
 		bool _isEnabled;
@@ -33,9 +34,10 @@ namespace Microsoft.Maui.Controls.Platform
 		View? View => Element as View;
 		WeakReference<AView>? _control;
 
-		public GesturePlatformManager(IViewHandler handler)
+		public GesturePlatformManager(IViewHandler handler, bool subscribeToRecognizers = true)
 		{
 			_handler = handler;
+			_subscribeToRecognizers = subscribeToRecognizers;
 			_control = new WeakReference<AView>(_handler.ToPlatform());
 			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
 			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
@@ -369,7 +371,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_handler = null;
 			if (oldElement != null)
 			{
-				if (oldElement is View ov &&
+				if (_subscribeToRecognizers && oldElement is View ov &&
 					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
 				{
 					incc.CollectionChanged -= GestureCollectionChanged;
@@ -381,7 +383,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (newElement != null)
 			{
 				_handler = newElement.Handler;
-				if (newElement is View ov &&
+				if (_subscribeToRecognizers && newElement is View ov &&
 					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
 				{
 					incc.CollectionChanged += GestureCollectionChanged;
@@ -397,7 +399,10 @@ namespace Microsoft.Maui.Controls.Platform
 			SetupGestures();
 		}
 
-		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+			UpdateGestureRecognizers();
+
+		internal void UpdateGestureRecognizers()
 		{
 			UpdateDragAndDrop();
 			UpdatePointer();

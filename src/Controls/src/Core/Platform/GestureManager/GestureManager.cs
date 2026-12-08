@@ -50,6 +50,13 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void DisconnectGestures()
 		{
+#if ANDROID
+			if (_deferredRecognizers is not null)
+			{
+				_deferredRecognizers.CollectionChanged -= OnDeferredRecognizersChanged;
+				_deferredRecognizers = null;
+			}
+#endif
 			GesturePlatformManager?.Dispose();
 			GesturePlatformManager = null;
 			_handler = null;
@@ -152,15 +159,25 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnDeferredRecognizersChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
-			if (GesturePlatformManager is not null || _handler is null)
+			if (!ReferenceEquals(sender, _deferredRecognizers))
+				return;
+
+			if (GesturePlatformManager is GesturePlatformManager platformManager)
+			{
+				platformManager.UpdateGestureRecognizers();
+				return;
+			}
+
+			if (_handler is not IViewHandler handler ||
+				sender is not IList<IGestureRecognizer> { Count: > 0 })
 			{
 				return;
 			}
 
-			DisconnectGestures();
-			SetupGestureManager();
-
-			if (GesturePlatformManager is not null && _view is View view)
+			// Keep the connection-time subscription so native state updates before later subscribers.
+			GesturePlatformManager = new GesturePlatformManager(handler, subscribeToRecognizers: false);
+			_didHaveWindow |= _view.Window is not null;
+			if (_view is View view)
 			{
 				view.AddOrRemoveControlsAccessibilityDelegate();
 			}
