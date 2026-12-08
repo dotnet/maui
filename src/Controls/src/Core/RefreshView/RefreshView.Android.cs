@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using Microsoft.Maui.Platform;
 
 namespace Microsoft.Maui.Controls
@@ -8,7 +9,15 @@ namespace Microsoft.Maui.Controls
 		partial void ConnectPlatformIndicator()
 		{
 			if (Handler?.PlatformView is MauiSwipeRefreshLayout layout && Handler.MauiContext is IMauiContext context && _indicatorView is View view)
-				layout.SetCustomIndicator(view, context, (progress, refreshing, active) => OnPlatformIndicatorChanged(progress, refreshing, active, supportsArmed: true));
+			{
+				// The callback is stored by a native view; a weak reference avoids a cycle back to this RefreshView.
+				var weakThis = new WeakReference<RefreshView>(this);
+				layout.SetCustomIndicator(view, context, (progress, refreshing, active) =>
+				{
+					if (weakThis.TryGetTarget(out var target))
+						target.OnPlatformIndicatorChanged(progress, refreshing, active, supportsArmed: true);
+				});
+			}
 		}
 
 		partial void DisconnectPlatformIndicator()

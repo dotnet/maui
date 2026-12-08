@@ -128,7 +128,12 @@ namespace Microsoft.Maui.Platform
 		/// <summary>
 		/// Shows <paramref name="indicator"/> instead of the native spinner, or restores the native spinner when null.
 		/// </summary>
-		/// <param name="onChanged">Receives the pull progress (1 = refresh threshold), whether the native layout is refreshing and whether the indicator is active.</param>
+		/// <param name="indicator">The cross-platform view to show, or null to restore the native spinner.</param>
+		/// <param name="mauiContext">The context used to create the indicator's platform view.</param>
+		/// <param name="onChanged">
+		/// Receives the pull progress (1 = refresh threshold), whether the native layout is refreshing and whether the indicator is active.
+		/// It is stored by a native view, so it must not hold a strong reference to the virtual view.
+		/// </param>
 		internal void SetCustomIndicator(IView? indicator, IMauiContext? mauiContext, Action<double, bool, bool>? onChanged)
 		{
 			if (indicator is null || mauiContext is null || onChanged is null)
