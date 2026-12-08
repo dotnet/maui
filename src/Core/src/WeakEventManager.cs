@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 using static System.String;
 namespace Microsoft.Maui
@@ -55,6 +56,7 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
 		/// </summary>
+		/// <remarks>Exceptions thrown by handlers propagate to the caller without reflection wrapping.</remarks>
 		/// <param name="sender">The source of the event.</param>
 		/// <param name="args">The event arguments.</param>
 		/// <param name="eventName">The name of the event to raise.</param>
@@ -95,7 +97,19 @@ namespace Microsoft.Maui
 			for (int i = 0; i < toRaise.Count; i++)
 			{
 				(var subscriber, var handler) = toRaise[i];
-				handler.Invoke(subscriber, new[] { sender, args });
+#if NETSTANDARD2_0
+				try
+				{
+					handler.Invoke(subscriber, new[] { sender, args });
+				}
+				catch (TargetInvocationException ex) when (ex.InnerException is not null)
+				{
+					// Match plain events, which surface the subscriber's exception.
+					ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+				}
+#else
+				handler.Invoke(subscriber, BindingFlags.DoNotWrapExceptions, null, new[] { sender, args }, null);
+#endif
 			}
 		}
 
