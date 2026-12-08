@@ -329,12 +329,14 @@ namespace Microsoft.Maui.ApplicationModel
 				get
 				{
 					var permissions = new List<(string, bool)> { (Manifest.Permission.AccessCoarseLocation, true) };
-					if (IsDeclaredInManifest(Manifest.Permission.AccessFineLocation))
+					if (IsFineLocationDeclared())
 						permissions.Add((Manifest.Permission.AccessFineLocation, true));
 
 					return permissions.ToArray();
 				}
 			}
+
+			internal virtual bool IsFineLocationDeclared() => IsDeclaredInManifest(Manifest.Permission.AccessFineLocation);
 
 			public override async Task<PermissionStatus> CheckStatusAsync()
 			{

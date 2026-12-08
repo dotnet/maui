@@ -27,19 +27,25 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.Equal(initialPendingRequestCount, GetPendingRequestCount());
 		}
 
-		[Fact]
-		public async Task CoarseOnlyLocationCanBeRequestedTwice()
+		[Theory]
+		[InlineData(false, false, PermissionStatus.Restricted, PermissionStatus.Restricted, 1)]
+		[InlineData(true, false, PermissionStatus.Restricted, PermissionStatus.Denied, 2)]
+		[InlineData(true, true, PermissionStatus.Granted, PermissionStatus.Granted, 1)]
+		public async Task LocationRequestsUseDeclaredPermissions(bool declaresFineLocation, bool grantsFineLocation,
+			PermissionStatus expectedRequestStatus, PermissionStatus expectedCheckStatus, int expectedRequestCount)
 		{
-			var permission = new CoarseOnlyLocationPermission();
+			var permission = new TestLocationPermission(declaresFineLocation, grantsFineLocation);
+			string[] expectedPermissions = declaresFineLocation
+				? [Manifest.Permission.AccessCoarseLocation, Manifest.Permission.AccessFineLocation]
+				: [Manifest.Permission.AccessCoarseLocation];
 
-			for (var i = 0; i < 2; i++)
-			{
-				var status = await permission.RequestAsync();
-				Assert.Equal(PermissionStatus.Restricted, status);
-			}
-
-			Assert.Equal(new[] { Manifest.Permission.AccessCoarseLocation }, permission.RequestedPermissions);
-			Assert.Equal(1, permission.RequestCount);
+			Assert.Equal(PermissionStatus.Denied, await permission.CheckStatusAsync());
+			Assert.Equal(expectedRequestStatus, await permission.RequestAsync());
+			Assert.Equal(expectedPermissions, permission.RequestedPermissions);
+			Assert.Equal(expectedCheckStatus, await permission.CheckStatusAsync());
+			Assert.Equal(expectedRequestStatus, await permission.RequestAsync());
+			Assert.Equal(expectedPermissions, permission.RequestedPermissions);
+			Assert.Equal(expectedRequestCount, permission.RequestCount);
 		}
 
 		[Theory]
@@ -92,26 +98,26 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 				Task.FromResult(PermissionStatus.Denied);
 		}
 
-		class CoarseOnlyLocationPermission : Permissions.LocationWhenInUse
+		class TestLocationPermission(bool declaresFineLocation, bool grantsFineLocation) : Permissions.LocationWhenInUse
 		{
-			bool coarseGranted;
-
 			public int RequestCount { get; private set; }
 			public string[] RequestedPermissions { get; private set; } = [];
 
-			public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
-				[(Manifest.Permission.AccessCoarseLocation, true)];
+			internal override bool IsFineLocationDeclared() => declaresFineLocation;
 
 			protected override PermissionStatus DoCheck(string androidPermission) =>
-				coarseGranted ? PermissionStatus.Granted : PermissionStatus.Denied;
+				Array.IndexOf(RequestedPermissions, androidPermission) >= 0 && IsGranted(androidPermission)
+					? PermissionStatus.Granted : PermissionStatus.Denied;
 
 			protected override Task<Permissions.PermissionResult> DoRequest(string[] permissions)
 			{
 				RequestedPermissions = permissions;
 				RequestCount++;
-				coarseGranted = true;
-				return Task.FromResult(new Permissions.PermissionResult(permissions, [AndroidPermission.Granted]));
+				var grants = Array.ConvertAll(permissions, p => IsGranted(p) ? AndroidPermission.Granted : AndroidPermission.Denied);
+				return Task.FromResult(new Permissions.PermissionResult(permissions, grants));
 			}
+
+			bool IsGranted(string permission) => permission == Manifest.Permission.AccessCoarseLocation || grantsFineLocation;
 		}
 	}
 
