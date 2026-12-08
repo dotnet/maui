@@ -757,15 +757,20 @@ namespace Microsoft.Maui.Controls
 		internal static List<RouteRequestBuilder> GetBestMatches(List<RouteRequestBuilder> possibleRoutePaths)
 		{
 			List<RouteRequestBuilder> bestMatches = new List<RouteRequestBuilder>();
+			bool hasRepeatedBuilder = false;
 			foreach (var match in possibleRoutePaths)
 			{
 				if (match.IsFullMatch)
 				{
 					bool matchFound = false;
+					bool alreadyAdded = false;
 
 					// remove duplicates
 					foreach (var bestMatch in bestMatches)
 					{
+						if (ReferenceEquals(bestMatch, match))
+							alreadyAdded = true;
+
 						if (bestMatch.Item == match.Item &&
 							bestMatch.Section == match.Section &&
 							bestMatch.Content == match.Content &&
@@ -786,11 +791,14 @@ namespace Microsoft.Maui.Controls
 					}
 
 					if (!matchFound)
+					{
+						hasRepeatedBuilder |= alreadyAdded;
 						bestMatches.Add(match);
+					}
 				}
 			}
 
-			if (bestMatches.Count > 1)
+			if (bestMatches.Count > 1 && !hasRepeatedBuilder)
 			{
 				bool equalSpecificity = true;
 				int matchedParts = bestMatches[0].MatchedParts;
@@ -803,7 +811,7 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				if (equalSpecificity && new HashSet<RouteRequestBuilder>(bestMatches).Count == bestMatches.Count)
+				if (equalSpecificity)
 				{
 					// Every pair ties; keep the reverse order produced by the pairwise pass.
 					bestMatches.Reverse();
