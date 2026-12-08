@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Handlers
 			PlatformView.RemoveAllViews();
 
 			if (VirtualView.PresentedContent is IView view)
-				PlatformView.AddView(view.ToPlatform(MauiContext));
+				PlatformView.AddView(view.ToPlatformForHandler(MauiContext));
 		}
 
 		public static void MapContent(ISwipeItemViewHandler handler, ISwipeItemView page)
