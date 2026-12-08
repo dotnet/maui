@@ -6,6 +6,7 @@ using Android.Graphics;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
+using Microsoft.Maui.Handlers;
 using static Android.Widget.TextView;
 using ALayoutDirection = Android.Views.LayoutDirection;
 using ATextDirection = Android.Views.TextDirection;
@@ -50,6 +51,8 @@ namespace Microsoft.Maui.Platform
 					textView.LongClickable));
 
 				textView.SetTextIsSelectable(true);
+				if (label.Handler is IViewHandler handler)
+					ViewHandler.RememberFocusableForFocusTracking(handler);
 				return;
 			}
 
