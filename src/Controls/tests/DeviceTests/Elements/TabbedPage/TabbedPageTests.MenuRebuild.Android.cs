@@ -148,6 +148,39 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task OlderBottomMenuIconRequestDoesNotOverwriteNewerRequestForSameSource()
+		{
+			var firstResult = new TaskCompletionSource<IImageSourceServiceResult<Drawable>>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var secondResult = new TaskCompletionSource<IImageSourceServiceResult<Drawable>>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var requestCount = 0;
+			var service = new MenuFontIconService(() => (++requestCount == 1 ? firstResult : secondResult).Task);
+			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<IFontImageSource>(_ => service)));
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(bottomTabs: true), async handler =>
+			{
+				var mauiContext = handler.MauiContext;
+				using var bottomView = new BottomNavigationView(mauiContext.Context);
+				var item = bottomView.Menu.Add("First");
+				var icon = new FontImageSource { Glyph = "A" };
+				var callbacks = new List<int>();
+				var older = BottomNavigationViewUtils.SetMenuItemIcon(item, icon, mauiContext, onIconLoaded: _ => callbacks.Add(1));
+				var newer = BottomNavigationViewUtils.SetMenuItemIcon(item, icon, mauiContext, onIconLoaded: _ => callbacks.Add(2));
+				Assert.Equal(2, requestCount);
+
+				using var newerDrawable = new ColorDrawable(AColor.Blue);
+				using var olderDrawable = new ColorDrawable(AColor.Red);
+				secondResult.SetResult(new ImageSourceServiceResult(newerDrawable));
+				await newer;
+				Assert.Same(newerDrawable, item.Icon);
+
+				firstResult.SetResult(new ImageSourceServiceResult(olderDrawable));
+				await older;
+				Assert.Same(newerDrawable, item.Icon);
+				Assert.Equal(new[] { 2 }, callbacks);
+			});
+		}
+
 		sealed class MenuFontIconService(Func<Task<IImageSourceServiceResult<Drawable>>> load) : ImageSourceService, IImageSourceService<IFontImageSource>
 		{
 			public override Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
