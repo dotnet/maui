@@ -342,7 +342,8 @@ namespace Microsoft.Maui.ApplicationModel
 			{
 				var status = await base.CheckStatusAsync();
 				if (status == PermissionStatus.Granted &&
-					RequiredPermissions is { Length: > 0 } requiredPermissions &&
+					RequiredPermissions is { } requiredPermissions &&
+					requiredPermissions.Any(p => p.androidPermission == Manifest.Permission.AccessCoarseLocation) &&
 					!requiredPermissions.Any(p => p.androidPermission == Manifest.Permission.AccessFineLocation))
 					return PermissionStatus.Restricted;
 
@@ -358,16 +359,43 @@ namespace Microsoft.Maui.ApplicationModel
 
 				var runtimePermissions = RequiredPermissions.Where(p => p.isRuntime)
 					.Select(p => p.androidPermission).ToArray();
-				var permissionResult = await DoRequest(runtimePermissions);
+				if (runtimePermissions.Length == 0)
+					return status;
 
-				// when requesting fine location, user can decline and set coarse instead
-				var count = permissionResult.GrantResults.Count(x => x == Permission.Granted);
-				return count switch
+				var permissionResult = await DoRequest(runtimePermissions);
+				if (permissionResult.Permissions.Length != permissionResult.GrantResults.Length)
+					return PermissionStatus.Denied;
+
+				var hasCoarseLocation = false;
+				var hasFineLocation = false;
+				var fineLocationGranted = false;
+				foreach (var permission in runtimePermissions)
 				{
-					2 => PermissionStatus.Granted,
-					1 => PermissionStatus.Restricted,
-					_ => PermissionStatus.Denied
-				};
+					var index = Array.IndexOf(permissionResult.Permissions, permission);
+					if (index < 0)
+						return PermissionStatus.Denied;
+
+					var granted = permissionResult.GrantResults[index] == Permission.Granted;
+					if (permission == Manifest.Permission.AccessFineLocation)
+					{
+						hasFineLocation = true;
+						fineLocationGranted = granted;
+					}
+					else if (!granted)
+					{
+						return PermissionStatus.Denied;
+					}
+					else if (permission == Manifest.Permission.AccessCoarseLocation)
+					{
+						hasCoarseLocation = true;
+					}
+				}
+
+				if (fineLocationGranted)
+					return PermissionStatus.Granted;
+				if (hasCoarseLocation)
+					return PermissionStatus.Restricted;
+				return hasFineLocation ? PermissionStatus.Denied : PermissionStatus.Granted;
 			}
 		}
 

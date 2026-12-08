@@ -49,6 +49,21 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, true, PermissionStatus.Granted)]
+		[InlineData(false, true, PermissionStatus.Restricted)]
+		[InlineData(true, false, PermissionStatus.Denied)]
+		[InlineData(false, false, PermissionStatus.Denied)]
+		public async Task LocationRequestClassifiesAdditionalRuntimePermission(bool grantsFineLocation, bool grantsCamera,
+			PermissionStatus expectedStatus)
+		{
+			var permission = new TestLocationPermission(true, grantsFineLocation, grantsCamera);
+
+			Assert.Equal(expectedStatus, await permission.RequestAsync());
+			Assert.Equal([Manifest.Permission.AccessCoarseLocation, Manifest.Permission.AccessFineLocation, Manifest.Permission.Camera],
+				permission.RequestedPermissions);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task LocationPermissionWithoutRequirementsRemainsGranted(bool nullRequirements)
@@ -98,10 +113,13 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 				Task.FromResult(PermissionStatus.Denied);
 		}
 
-		class TestLocationPermission(bool declaresFineLocation, bool grantsFineLocation) : Permissions.LocationWhenInUse
+		class TestLocationPermission(bool declaresFineLocation, bool grantsFineLocation, bool? grantsCamera = null) : Permissions.LocationWhenInUse
 		{
 			public int RequestCount { get; private set; }
 			public string[] RequestedPermissions { get; private set; } = [];
+
+			public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
+				grantsCamera.HasValue ? [.. base.RequiredPermissions, (Manifest.Permission.Camera, true)] : base.RequiredPermissions;
 
 			internal override bool IsFineLocationDeclared() => declaresFineLocation;
 
@@ -113,11 +131,22 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			{
 				RequestedPermissions = permissions;
 				RequestCount++;
+				if (grantsCamera.HasValue)
+				{
+					permissions = (string[])permissions.Clone();
+					Array.Reverse(permissions, 1, permissions.Length - 1);
+				}
 				var grants = Array.ConvertAll(permissions, p => IsGranted(p) ? AndroidPermission.Granted : AndroidPermission.Denied);
 				return Task.FromResult(new Permissions.PermissionResult(permissions, grants));
 			}
 
-			bool IsGranted(string permission) => permission == Manifest.Permission.AccessCoarseLocation || grantsFineLocation;
+			bool IsGranted(string permission) => permission switch
+			{
+				Manifest.Permission.AccessCoarseLocation => true,
+				Manifest.Permission.AccessFineLocation => grantsFineLocation,
+				Manifest.Permission.Camera => grantsCamera == true,
+				_ => false
+			};
 		}
 	}
 
