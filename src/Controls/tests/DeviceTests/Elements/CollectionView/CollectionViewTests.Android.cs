@@ -863,6 +863,30 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HeaderRefreshReadsLiveGroupSizesFromPlainLists()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { first, new List<string> { "c" } },
+				};
+				using var adapter = new ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource>(view);
+				Assert.Equal(3, adapter.ItemCount);
+
+				first.RemoveAt(1);
+				view.Header = "Header";
+
+				Assert.Equal(3, adapter.ItemCount);
+				Assert.Equal((1, 0), adapter.ItemsSource.GetGroupAndIndex(2));
+				Assert.Equal("c", adapter.ItemsSource.GetItem(2));
+			});
+		}
+
 		//src/Compatibility/Core/tests/Android/RendererTests.cs
 		[Fact(DisplayName = "EmptySource should have a count of zero")]
 		[Trait("Category", "CollectionView")]
