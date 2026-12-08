@@ -1,4 +1,5 @@
-﻿using Android.Views;
+﻿using System;
+using Android.Views;
 using Microsoft.Maui.Graphics;
 using static Microsoft.Maui.Layouts.LayoutExtensions;
 
@@ -25,6 +26,19 @@ namespace Microsoft.Maui.Handlers
 		{
 			base.ConnectHandler(platformView);
 			platformView.ScrollChange += ScrollChange;
+			UpdateVirtualViewOffsets(platformView);
+		}
+
+		void UpdateVirtualViewOffsets(MauiScrollView platformView)
+		{
+			var context = platformView.Context ?? throw new InvalidOperationException("The Android ScrollView must have a context when its handler connects.");
+			var horizontalOffset = context.FromPixels(platformView.HorizontalScrollOffset);
+			var verticalOffset = context.FromPixels(platformView.ScrollY);
+
+			if (VirtualView is IScrollOffsetReceiver receiver)
+			{
+				receiver.UpdateScrollOffsets(horizontalOffset, verticalOffset);
+			}
 		}
 
 		protected override void DisconnectHandler(MauiScrollView platformView)

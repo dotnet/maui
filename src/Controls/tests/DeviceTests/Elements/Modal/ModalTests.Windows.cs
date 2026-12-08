@@ -8,6 +8,8 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WPanel = Microsoft.UI.Xaml.Controls.Panel;
@@ -195,6 +197,146 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(rootPageRootView.IsHitTestVisible,
 						"Underlying page should have IsHitTestVisible=true after modal is dismissed");
 				});
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		public async Task ModalAutomationTreeExposesOnlyTopPage(int backgroundKind)
+		{
+			SetupBuilder();
+
+			int rootClicks = 0;
+			int modalClicks = 0;
+			var rootButton = new Button { Text = "Root automation button" };
+			rootButton.Clicked += (_, _) => rootClicks++;
+			var navPage = new NavigationPage(new ContentPage { Content = rootButton });
+			var modalButton = new Button { Text = "First modal automation button" };
+			modalButton.Clicked += (_, _) => modalClicks++;
+			var modalPage = new ContentPage { Content = modalButton };
+			if (backgroundKind == 1)
+			{
+				modalPage.BackgroundColor = Colors.Purple.WithAlpha(0.5f);
+			}
+			else if (backgroundKind == 2)
+			{
+				modalPage.Background = new SolidColorBrush(Colors.Purple.WithAlpha(0.5f));
+			}
+
+			var nestedPage = new ContentPage
+			{
+				BackgroundColor = Colors.Red.WithAlpha(0.5f),
+				Content = new Button { Text = "Second modal automation button" }
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(navPage), async handler =>
+			{
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				Microsoft.UI.Xaml.UIElement peer = container;
+
+				var overlay = new Microsoft.UI.Xaml.Controls.Button { Content = "Overlay automation button" };
+				container.AddOverlay(overlay);
+				try
+				{
+					Assert.NotNull(FindControl(peer, rootButton.Text));
+					Assert.NotNull(FindControl(peer, "Overlay automation button"));
+
+					await navPage.CurrentPage.Navigation.PushModalAsync(modalPage);
+					await OnLoadedAsync(modalPage);
+					var rootView = navPage.FindMauiContext().GetNavigationRootManager().RootView;
+					if (backgroundKind == 0)
+					{
+						Assert.DoesNotContain(rootView, container.CachedChildren);
+					}
+					else
+					{
+						Assert.Contains(rootView, container.CachedChildren);
+					}
+					Assert.True(FindControl(peer, rootButton.Text) is null,
+						"The covered root button must not be reachable through the automation peer tree.");
+					Assert.NotNull(FindControl(peer, modalButton.Text));
+					Assert.NotNull(FindControl(peer, "Overlay automation button"));
+
+					await navPage.CurrentPage.Navigation.PushModalAsync(nestedPage);
+					await OnLoadedAsync(nestedPage);
+					Assert.True(FindControl(peer, rootButton.Text) is null,
+						"The root button must remain hidden while the nested modal is open.");
+					Assert.True(FindControl(peer, modalButton.Text) is null,
+						"The first modal button must not be reachable while the nested modal covers it.");
+					Assert.NotNull(FindControl(peer, "Second modal automation button"));
+					Assert.NotNull(FindControl(peer, "Overlay automation button"));
+
+					await navPage.CurrentPage.Navigation.PopModalAsync();
+					await OnUnloadedAsync(nestedPage);
+					Assert.Null(FindControl(peer, rootButton.Text));
+					var restoredModalButton = FindControl(peer, modalButton.Text);
+					Assert.NotNull(restoredModalButton);
+					Assert.Null(FindControl(peer, "Second modal automation button"));
+					Assert.IsAssignableFrom<IInvokeProvider>(restoredModalButton.GetPattern(PatternInterface.Invoke)).Invoke();
+					await AssertEventually(() => modalClicks == 1, message: "Restored modal button should be invokable");
+					Assert.Equal(0, rootClicks);
+
+					await navPage.CurrentPage.Navigation.PopModalAsync();
+					await OnUnloadedAsync(modalPage);
+					var restoredRootButton = FindControl(peer, rootButton.Text);
+					Assert.NotNull(restoredRootButton);
+					Assert.Null(FindControl(peer, modalButton.Text));
+					Assert.IsAssignableFrom<IInvokeProvider>(restoredRootButton.GetPattern(PatternInterface.Invoke)).Invoke();
+					await AssertEventually(() => rootClicks == 1, message: "Restored root button should be invokable");
+				}
+				finally
+				{
+					container.RemoveOverlay(overlay);
+				}
+			});
+		}
+
+		static AutomationPeer FindControl(Microsoft.UI.Xaml.UIElement element, string name)
+		{
+			var peer = FrameworkElementAutomationPeer.FromElement(element) ??
+				FrameworkElementAutomationPeer.CreatePeerForElement(element);
+			if (peer is not null)
+			{
+				return FindControl(peer, name);
+			}
+
+			for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(element); i++)
+			{
+				if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(element, i) is Microsoft.UI.Xaml.UIElement child)
+				{
+					var result = FindControl(child, name);
+					if (result is not null)
+					{
+						return result;
+					}
+				}
+			}
+
+			return null;
+		}
+
+		static AutomationPeer FindControl(AutomationPeer peer, string name)
+		{
+			if (peer.IsControlElement() && peer.GetName() == name)
+			{
+				return peer;
+			}
+
+			var children = peer.GetChildren();
+			if (children is not null)
+			{
+				foreach (var child in children)
+				{
+					var result = FindControl(child, name);
+					if (result is not null)
+					{
+						return result;
+					}
+				}
+			}
+
+			return null;
 		}
 
 		[Fact]
