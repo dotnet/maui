@@ -12,6 +12,31 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class GestureManagerTests
 	{
 		[Fact]
+		public async Task DisablingViewWithLateTapUpdatesNativeStateBeforePropertyChangedObservers()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new BoxView();
+				var handler = CreateHandler<BoxViewHandler>(view);
+				var platformView = handler.PlatformView;
+				platformView.ContextClickable = false;
+
+				bool? contextClickableOnDisable = null;
+				view.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == VisualElement.IsEnabledProperty.PropertyName && !view.IsEnabled)
+						contextClickableOnDisable = platformView.ContextClickable;
+				};
+
+				view.GestureRecognizers.Add(new TapGestureRecognizer());
+				Assert.True(platformView.ContextClickable);
+
+				view.IsEnabled = false;
+				Assert.Equal(false, contextClickableOnDisable);
+			});
+		}
+
+		[Fact]
 		public async Task EmptyViewUsesCustomGestureManagerFactoryOnConnect()
 		{
 			var factory = new GestureManagerFactory();

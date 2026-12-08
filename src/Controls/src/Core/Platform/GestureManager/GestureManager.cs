@@ -54,6 +54,9 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_deferredRecognizers is not null)
 			{
 				_deferredRecognizers.CollectionChanged -= OnDeferredRecognizersChanged;
+				if (_view is VisualElement element)
+					element.PropertyChanged -= OnDeferredElementPropertyChanged;
+
 				_deferredRecognizers = null;
 			}
 #endif
@@ -150,8 +153,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (_deferredRecognizers is null)
 			{
+				// Subscribe at connection so native state updates before later subscribers.
 				_deferredRecognizers = observable;
 				observable.CollectionChanged += OnDeferredRecognizersChanged;
+				if (element is VisualElement visualElement)
+					visualElement.PropertyChanged += OnDeferredElementPropertyChanged;
 			}
 
 			return false;
@@ -174,13 +180,18 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			// Keep the connection-time subscription so native state updates before later subscribers.
-			GesturePlatformManager = new GesturePlatformManager(handler, subscribeToRecognizers: false);
+			GesturePlatformManager = new GesturePlatformManager(handler, subscribeToElementChanges: false);
 			_didHaveWindow |= _view.Window is not null;
 			if (_view is View view)
 			{
 				view.AddOrRemoveControlsAccessibilityDelegate();
 			}
+		}
+
+		void OnDeferredElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (_deferredRecognizers is not null && GesturePlatformManager is GesturePlatformManager platformManager)
+				platformManager.UpdateProperty(e.PropertyName);
 		}
 #endif
 

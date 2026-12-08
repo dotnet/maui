@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 		Lazy<TapAndPanGestureDetector> _tapAndPanAndSwipeDetector;
 		Lazy<DragAndDropGestureHandler> _dragAndDropGestureHandler;
 		Lazy<PointerGestureHandler> _pointerGestureHandler;
-		readonly bool _subscribeToRecognizers;
+		readonly bool _subscribeToElementChanges;
 		bool _disposed;
 		bool _inputTransparent;
 		bool _isEnabled;
@@ -34,10 +34,10 @@ namespace Microsoft.Maui.Controls.Platform
 		View? View => Element as View;
 		WeakReference<AView>? _control;
 
-		public GesturePlatformManager(IViewHandler handler, bool subscribeToRecognizers = true)
+		public GesturePlatformManager(IViewHandler handler, bool subscribeToElementChanges = true)
 		{
 			_handler = handler;
-			_subscribeToRecognizers = subscribeToRecognizers;
+			_subscribeToElementChanges = subscribeToElementChanges;
 			_control = new WeakReference<AView>(_handler.ToPlatform());
 			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
 			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
@@ -369,9 +369,9 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_handler = null;
-			if (oldElement != null)
+			if (_subscribeToElementChanges && oldElement != null)
 			{
-				if (_subscribeToRecognizers && oldElement is View ov &&
+				if (oldElement is View ov &&
 					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
 				{
 					incc.CollectionChanged -= GestureCollectionChanged;
@@ -383,13 +383,16 @@ namespace Microsoft.Maui.Controls.Platform
 			if (newElement != null)
 			{
 				_handler = newElement.Handler;
-				if (_subscribeToRecognizers && newElement is View ov &&
-					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
+				if (_subscribeToElementChanges)
 				{
-					incc.CollectionChanged += GestureCollectionChanged;
-				}
+					if (newElement is View ov &&
+						ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
+					{
+						incc.CollectionChanged += GestureCollectionChanged;
+					}
 
-				newElement.PropertyChanged += OnElementPropertyChanged;
+					newElement.PropertyChanged += OnElementPropertyChanged;
+				}
 			}
 
 			UpdateInputTransparent();
@@ -441,11 +444,14 @@ namespace Microsoft.Maui.Controls.Platform
 			return false;
 		}
 
-		void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+			UpdateProperty(e.PropertyName);
+
+		internal void UpdateProperty(string? propertyName)
 		{
-			if (e.PropertyName == VisualElement.InputTransparentProperty.PropertyName)
+			if (propertyName == VisualElement.InputTransparentProperty.PropertyName)
 				UpdateInputTransparent();
-			else if (e.PropertyName == VisualElement.IsEnabledProperty.PropertyName)
+			else if (propertyName == VisualElement.IsEnabledProperty.PropertyName)
 				UpdateIsEnabled();
 		}
 
