@@ -43,6 +43,34 @@ public class SimpleTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
+	[InlineData("maui")]
+	[InlineData("maui-blazor")]
+	[InlineData("maui-blazor-web")]
+	public void SingleProjectAppHasMsixCapabilityBeforeRestore(string id)
+	{
+		SetTestIdentifier(id);
+		var name = Path.GetFileName(TestDirectory);
+		var projectDirectory = id == "maui-blazor-web" ? Path.Combine(TestDirectory, name) : TestDirectory;
+		var projectFile = Path.Combine(projectDirectory, $"{name}.csproj");
+		Assert.True(DotnetInternal.New(id, TestDirectory, DotNetCurrent, id == "maui" ? "--no-restore" : null, output: _output),
+			$"Unable to create the {id} template without restoring.");
+		Assert.False(File.Exists(Path.Combine(projectDirectory, "obj", "project.assets.json")));
+
+		var resultFile = Path.Combine(TestDirectory, "capabilities.json");
+		foreach (var frameworkArgs in new[] { "", $"-p:TargetFramework={DotNetCurrent}-windows10.0.19041.0 -p:EnableWindowsTargeting=true " })
+		{
+			var arguments = $"\"{projectFile}\" -nologo -p:DesignTimeBuild=true -p:SkipMauiWorkloadManifest=true " +
+				$"{frameworkArgs}-getItem:ProjectCapability -getResultOutputFile:\"{resultFile}\"";
+			var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+			Assert.True(exitCode == 0, $"MSBuild capability evaluation failed:{Environment.NewLine}{output}");
+
+			using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+			var capabilities = result.RootElement.GetProperty("Items").GetProperty("ProjectCapability").EnumerateArray();
+			Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "Msix");
+		}
+	}
+
+	[Theory]
 	// Parameters: short name, target framework, build config, use pack target, additionalDotNetNewParams, additionalDotNetBuildParams
 	[InlineData("maui", DotNetPrevious, "Debug", false, "", "")]
 	[InlineData("maui", DotNetPrevious, "Release", false, "", "")]
