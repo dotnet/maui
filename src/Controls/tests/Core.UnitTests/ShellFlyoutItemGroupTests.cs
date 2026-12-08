@@ -492,6 +492,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FlyoutCollectionSubscriberSeesNestedVisibilityChangeSynchronously()
+		{
+			var shell = new TestShell();
+			var first = CreateShellItem<FlyoutItem>();
+			var second = CreateShellItem<FlyoutItem>();
+			var third = CreateShellItem<FlyoutItem>();
+			var fourth = CreateShellItem<FlyoutItem>();
+			shell.Items.Add(first);
+			shell.Items.Add(second);
+			shell.Items.Add(third);
+			shell.Items.Add(fourth);
+			Shell.SetFlyoutItemIsVisible(fourth, false);
+
+			var group = (IReadOnlyList<Element>)((IList)shell.FlyoutItems)[0];
+			var expected = new Element[] { first, third, fourth };
+			var observed = false;
+			((INotifyCollectionChanged)group).CollectionChanged += (_, e) =>
+			{
+				if (e.Action != NotifyCollectionChangedAction.Add)
+					return;
+
+				Shell.SetFlyoutItemIsVisible(second, false);
+				Assert.Equal(expected, group);
+				observed = true;
+			};
+
+			Shell.SetFlyoutItemIsVisible(fourth, true);
+
+			Assert.True(observed);
+			Assert.Equal(expected, group);
+		}
+
+		[Fact]
 		public void FlyoutItemsChangedRaisesNestedChangesSynchronously()
 		{
 			var shell = new TestShell();

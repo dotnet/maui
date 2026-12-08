@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Controls
 		void EnsureUpToDate()
 		{
 			_isObserved = true;
-			if (!_notifyingChanges)
+			if (!_notifyingChanges && !_syncingCollection)
 				ProcessPendingChanges(notify: false);
 		}
 
@@ -73,9 +73,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			if (_syncingCollection || !_needsCollectionSync)
-				return;
-
+			var wasSyncing = _syncingCollection;
 			_syncingCollection = true;
 			try
 			{
@@ -98,7 +96,7 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
-				_syncingCollection = false;
+				_syncingCollection = wasSyncing;
 			}
 		}
 
@@ -123,20 +121,32 @@ namespace Microsoft.Maui.Controls
 
 			// sync the number of groups
 			for (var i = flyoutItems.Count; i < grouping.Count; i++)
+			{
 				flyoutItems.Add(new ReadOnlyObservableCollectionWithSource<Element>());
+				if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+					return;
+			}
 
 			for (var i = flyoutItems.Count - 1; i >= grouping.Count; i--)
+			{
 				flyoutItems.RemoveAt(i);
+				if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+					return;
+			}
 
 			for (var i = 0; i < grouping.Count; i++)
-				SyncGroup(grouping[i], ((ReadOnlyObservableCollectionWithSource<Element>)flyoutItems[i]).List);
+			{
+				SyncGroup(grouping, grouping[i], ((ReadOnlyObservableCollectionWithSource<Element>)flyoutItems[i]).List);
+				if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+					return;
+			}
 		}
 
 		// Brings dest in line with source using the fewest collection changes we can find cheaply.
 		// Elements are unique within a group, so the common prefix and suffix are identical on both sides
 		// and only the window between them needs to be diffed. A typical structural change (one item added,
 		// removed or hidden) produces a window of one item, so syncing a group is O(n) with no allocations.
-		void SyncGroup(List<Element> source, ObservableCollection<Element> dest)
+		void SyncGroup(List<List<Element>> grouping, List<Element> source, ObservableCollection<Element> dest)
 		{
 			var min = Math.Min(source.Count, dest.Count);
 			var start = 0;
@@ -152,7 +162,10 @@ namespace Microsoft.Maui.Controls
 
 			var sourceEnd = source.Count - suffix;
 			var useSets = sourceEnd - start > SmallWindow || dest.Count - suffix - start > SmallWindow;
-			var window = useSets ? _window ??= new HashSet<Element>() : null;
+			// Nested collection notifications can synchronize a newer grouping before this pass returns.
+			var window = useSets ? _window ?? new HashSet<Element>() : null;
+			if (window is not null && ReferenceEquals(_window, window))
+				_window = null;
 
 			try
 			{
@@ -166,7 +179,11 @@ namespace Microsoft.Maui.Controls
 				{
 					var item = dest[j];
 					if (window is not null ? !window.Contains(item) : source.IndexOf(item, start, sourceEnd - start) < 0)
+					{
 						dest.RemoveAt(j);
+						if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+							return;
+					}
 				}
 
 				if (window is not null)
@@ -193,11 +210,18 @@ namespace Microsoft.Maui.Controls
 						dest.Insert(j, item);
 					else
 						dest.Add(item);
+
+					if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+						return;
 				}
 			}
 			finally
 			{
-				window?.Clear();
+				if (window is not null)
+				{
+					window.Clear();
+					_window = window;
+				}
 			}
 
 			static int IndexOf(ObservableCollection<Element> list, Element item, int from, int to)
