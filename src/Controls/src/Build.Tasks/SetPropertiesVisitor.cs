@@ -614,6 +614,13 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 				return false;
 			}
 
+			// An inherited x:DataType describes the BindingContext, which a binding with an explicit
+			// Source ({StaticResource}, {x:Static}, a literal, ...) never reads.
+			if (!xDataTypeIsOnBindingNode && HasSource(node) && !HasRelativeOrReferenceSource(node))
+			{
+				return false;
+			}
+
 			TypeReference tSourceRef = null;
 			// True when tSourceRef is inferred from a RelativeSource AncestorType rather than an
 			// explicit x:DataType declared on the binding node itself. AncestorType only identifies
@@ -774,6 +781,10 @@ namespace Microsoft.Maui.Controls.Build.Tasks
 						or "ReferenceExtension"
 						or "Reference";
 			}
+
+			static bool HasSource(ElementNode bindingNode)
+				=> bindingNode.Properties.ContainsKey(new XmlName("", "Source"))
+					|| bindingNode.Properties.ContainsKey(new XmlName(null, "Source"));
 
 			static bool IsRelativeSourceWithoutAncestorType(ElementNode bindingNode, ILContext context, ModuleDefinition module)
 			{

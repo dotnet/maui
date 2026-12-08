@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui40714"
+             x:DataType="local:Maui40714ViewModel">
+    <ContentPage.Resources>
+        <x:String x:Key="AppName">MyApp</x:String>
+    </ContentPage.Resources>
+    <VerticalStackLayout>
+        <Label x:Name="staticResourceSource" Text="{Binding Source={StaticResource AppName}}" />
+        <Label x:Name="staticSource" Text="{Binding Source={x:Static local:Maui40714Texts.Greeting}}" />
+        <Label x:Name="literalSourceInMultiBinding">
+            <Label.Text>
+                <MultiBinding StringFormat="{}{0}: {1}">
+                    <Binding Source="name" />
+                    <Binding Path="Name" />
+                </MultiBinding>
+            </Label.Text>
+        </Label>
+        <Label x:Name="staticResourceSourceWithPath" Text="{Binding Source={StaticResource AppName}, Path=Length}" />
+        <Label x:Name="staticResourceSourceWithOwnDataType">
+            <Label.Text>
+                <Binding Source="{StaticResource AppName}" Path="Length" x:DataType="x:String" />
+            </Label.Text>
+        </Label>
+        <Label x:Name="noSource" Text="{Binding Name}" />
+    </VerticalStackLayout>
+</ContentPage>

@@ -33,6 +33,7 @@ namespace Microsoft.Maui
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
 		const bool IsAndroidScrollableListNestedScrollIsolationEnabledByDefault = true;
+		const bool IsiOSIdleWrapperViewRetentionEnabledByDefault = false;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
 #if NET9_0_OR_GREATER
@@ -184,6 +185,25 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(UseMauiAndroidSystemBarBackgrounds)}", out bool isEnabled)
 				? isEnabled
 				: UseMauiAndroidSystemBarBackgroundsByDefault;
+
+		/// <summary>
+		/// On iOS and Mac Catalyst, keeps the stock <c>WrapperView</c> in place after the last
+		/// <c>Clip</c> or <c>Shadow</c> is cleared instead of removing it, which avoids reparenting
+		/// the platform view when these properties toggle frequently. When enabled,
+		/// <c>IViewHandler.HasContainer</c> and <c>ContainerView</c> stay set until the handler
+		/// disconnects or <c>HasContainer</c> is set to <see langword="false"/> explicitly.
+		/// </summary>
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}")]
+#endif
+		internal static bool IsiOSIdleWrapperViewRetentionEnabled
+		{
+			get => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsiOSIdleWrapperViewRetentionEnabledByDefault;
+			// For testing purposes only.
+			set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}", value);
+		}
 
 #pragma warning restore IL4000
 
