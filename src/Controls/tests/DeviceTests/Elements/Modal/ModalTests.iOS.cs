@@ -194,12 +194,17 @@ namespace Microsoft.Maui.DeviceTests
 			int modalPopped = 0;
 			int disappearing = 0;
 			int navigatedFrom = 0;
+			bool disappearedAfterPromotion = false;
 			window.ModalPopped += (_, e) =>
 			{
 				if (e.Modal == promoted)
 					modalPopped++;
 			};
-			promoted.Disappearing += (_, _) => disappearing++;
+			promoted.Disappearing += (_, _) =>
+			{
+				disappearing++;
+				disappearedAfterPromotion |= ReferenceEquals(window.Page, promoted);
+			};
 			promoted.NavigatedFrom += (_, _) => navigatedFrom++;
 
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
@@ -218,7 +223,8 @@ namespace Microsoft.Maui.DeviceTests
 				await popTask;
 
 				Assert.Equal(0, modalPopped);
-				Assert.Equal(0, disappearing);
+				Assert.Equal(1, disappearing);
+				Assert.False(disappearedAfterPromotion);
 				Assert.Equal(0, navigatedFrom);
 				Assert.Same(promotedHandler, promoted.Handler);
 				Assert.Same(promoted, Assert.Single(((IElementController)window).LogicalChildren));
@@ -231,6 +237,42 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(promotedHandler, promoted.Handler);
 				Assert.Same(window, promoted.Parent);
 				Assert.Empty(window.Navigation.ModalStack);
+			});
+		}
+
+		[Fact]
+		public async Task PopDoesNotCompleteLifecycleWhenPoppedModalBecomesRootDuringNavigatingFrom()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var promoted = new ContentPage();
+			var window = new Window(root);
+			int disappearing = 0;
+			int modalPopped = 0;
+
+			promoted.NavigatingFrom += (_, _) => window.Page = promoted;
+			promoted.Disappearing += (_, _) => disappearing++;
+			window.ModalPopped += (_, e) =>
+			{
+				if (e.Modal == promoted)
+					modalPopped++;
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				await root.Navigation.PushModalAsync(promoted, false);
+				await OnLoadedAsync(promoted);
+				var promotedHandler = promoted.Handler;
+
+				var popped = await root.Navigation.PopModalAsync(false);
+
+				Assert.Same(promoted, popped);
+				Assert.Equal(0, disappearing);
+				Assert.Equal(0, modalPopped);
+				Assert.Same(window, promoted.Parent);
+				Assert.Same(promotedHandler, promoted.Handler);
+				Assert.Same(promoted, Assert.Single(((IElementController)window).LogicalChildren));
 			});
 		}
 

@@ -659,6 +659,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (IsModalOperationInvalidated(operationVersion))
 			{
+				// Root promotion owns the page after OnModalPopping has fired, so do not
+				// complete it as a modal pop or detach the new window root.
 				if (!IsModalRoot(modal))
 				{
 					modal.SendDisappearing();
