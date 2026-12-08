@@ -633,8 +633,10 @@ internal static class ExpressionAnalyzer
 	/// part on one path (e.g. A in "A?.Name ?? B?.Name") must not prevent subscribing to another path.
 	/// So nested parts are read null-safely, and a null intermediate yields a non-null object that
 	/// doesn't implement INotifyPropertyChanged, which TypedBinding skips instead of stopping.
-	/// Patterns are used rather than `?.`/`??` so value-type intermediates compile too.
-	/// e.g. "__source.A.B" becomes "__source.A is { } __p0 &amp;&amp; __p0.B is { } __p1 ? __p1 : (object)\"\"".
+	/// `is var` keeps each member's declared type (a `{ }` pattern would unwrap Nullable&lt;T&gt; and break
+	/// an explicit `.Value` segment), and the `(object)` null check compiles for any type, value types included.
+	/// e.g. "__source.A.B" becomes
+	/// "__source.A is var __p0 &amp;&amp; (object?)__p0 != null &amp;&amp; __p0!.B is var __p1 &amp;&amp; (object?)__p1 != null ? __p1! : (object)\"\"".
 	/// </summary>
 	public static string GetHandlerPartGetterBody(BindingHandler handler, string sourceParameterName = "__source")
 	{
@@ -649,10 +651,11 @@ internal static class ExpressionAnalyzer
 		{
 			if (i > 0)
 				sb.Append(" && ");
-			sb.Append(current).Append('.').Append(members[i]).Append(" is { } __p").Append(i);
+			sb.Append(current).Append(i > 0 ? "!." : ".").Append(members[i]).Append(" is var __p").Append(i);
 			current = "__p" + i;
+			sb.Append(" && (object?)").Append(current).Append(" != null");
 		}
-		sb.Append(" ? ").Append(current).Append(" : (object)\"\"");
+		sb.Append(" ? ").Append(current).Append("! : (object)\"\"");
 		return sb.ToString();
 	}
 

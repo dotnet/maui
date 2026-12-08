@@ -3429,6 +3429,73 @@ namespace Repro.Views
 		Assert.DoesNotContain("global::Repro.Resources.Holder.Gold", output, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void NullableValueSegment_HandlerGettersCompile()
+	{
+		// Issue #41381: handler part getters read the chain null-safely. They must keep each member's
+		// declared type, so an explicit `.Value` on a Nullable<T> member still compiles (no CS1061).
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.NullableValuePage"
+             x:DataType="local:NullableValueViewModel">
+    <VerticalStackLayout>
+        <Label Text="{Timestamp.Value.Year}" />
+        <Label Text="{Child?.Location.X ?? -1}" />
+    </VerticalStackLayout>
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+using Microsoft.Maui.Graphics;
+
+namespace TestApp;
+
+public class NullableValueChild
+{
+	public Point Location { get; set; }
+}
+
+public class NullableValueViewModel : INotifyPropertyChanged
+{
+	public DateTime? Timestamp { get; set; }
+	public NullableValueChild? Child { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class NullableValuePage : ContentPage
+{
+	public NullableValuePage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("__p0!.Value is var __p1", output!, StringComparison.Ordinal);
+
+		var generatedTrees = result.Results.Single().GeneratedSources
+			.Select(gs => CSharpSyntaxTree.ParseText(gs.SourceText.ToString(), path: gs.HintName, cancellationToken: TestContext.Current.CancellationToken))
+			.ToArray();
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, path: "CodeBehind.cs", cancellationToken: TestContext.Current.CancellationToken))
+			.AddSyntaxTrees(generatedTrees);
+		var compileErrors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+			.Where(d => d.Severity == DiagnosticSeverity.Error
+				&& d.Location.SourceTree?.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal) == true)
+			.ToArray();
+		Assert.Empty(compileErrors);
+	}
+
 	static void AssertEachSetBindingContains(string output, int expectedCount, string requiredSnippet, params string[] expectedBindingExpressions)
 	{
 		var matches = System.Text.RegularExpressions.Regex.Matches(output, @"\bSetBinding\s*\(");
