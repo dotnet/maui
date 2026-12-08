@@ -7,7 +7,7 @@ public partial class CollectionViewDynamicPage : ContentPage
 	public CollectionViewDynamicPage()
 	{
 		InitializeComponent();
-		_viewModel = new CollectionViewViewModel
+		_viewModel = new CollectionViewViewModel(useCaptionAsString: true)
 		{
 			ItemsSourceType = ItemsSourceType.ObservableCollection5T
 		};

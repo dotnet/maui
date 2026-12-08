@@ -111,6 +111,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 	private bool _isEmptyViewGridSelected;
 	private bool _isEmptyViewTemplateSelected;
 	private bool _isItemTemplateSelected;
+	private readonly bool _useCaptionAsString;
 
 	public bool ShowAddRemoveButtons => ItemsSourceType == ItemsSourceType.ObservableCollectionT3 || ItemsSourceType == ItemsSourceType.GroupedListT3;
 
@@ -132,8 +133,9 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 
 	public ICommand AddItemCommand { get; }
 
-	public CollectionViewViewModel(bool isScrollingFeatureTest = false)
+	public CollectionViewViewModel(bool isScrollingFeatureTest = false, bool useCaptionAsString = false)
 	{
+		_useCaptionAsString = useCaptionAsString;
 		LoadItems(isScrollingFeatureTest);
 
 		AddItemCommand = new Command(AddItem);
@@ -849,9 +851,12 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 
 		for (int n = 0; n < count; n++)
 		{
-			list.Add(new CollectionViewTestItem(items[n % items.Length], n));
+			list.Add(CreateTestItem(items[n % items.Length], n));
 		}
 	}
+
+	private CollectionViewTestItem CreateTestItem(string caption, int index) =>
+		new(caption, index, _useCaptionAsString);
 
 	private void AddItems(IList<CollectionViewTestModelItem> list, int count, string category)
 	{
@@ -899,7 +904,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 			_addIndex = 0;
 
 		var fruitName = _addSequenceFruits[_addIndex++];
-		var newItem = new CollectionViewTestItem(fruitName, _addIndex - 1);
+		var newItem = CreateTestItem(fruitName, _addIndex - 1);
 
 		if (ItemsSourceType == ItemsSourceType.ObservableCollectionT3)
 		{
@@ -1051,7 +1056,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 		switch (ItemsSourceType)
 		{
 			case ItemsSourceType.ObservableCollectionStringT:
-				_observableCollectionString.Add(new CollectionViewTestItem(nextItem, _observableCollectionString.Count));
+				_observableCollectionString.Add(CreateTestItem(nextItem, _observableCollectionString.Count));
 				changed = true;
 				break;
 
@@ -1061,7 +1066,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 				break;
 
 			case ItemsSourceType.ListT:
-				_list.Add(new CollectionViewTestItem(nextItem, _list.Count));
+				_list.Add(CreateTestItem(nextItem, _list.Count));
 				changed = true;
 				break;
 
@@ -1074,12 +1079,12 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 				if (_groupedListString.Count > 1)
 				{
 					int targetGroupIndex = _groupedListString[0].Count <= _groupedListString[1].Count ? 0 : 1;
-					_groupedListString[targetGroupIndex].Add(new CollectionViewTestItem(nextItem, _groupedListString[targetGroupIndex].Count));
+					_groupedListString[targetGroupIndex].Add(CreateTestItem(nextItem, _groupedListString[targetGroupIndex].Count));
 					changed = true;
 				}
 				else if (_groupedListString.Count > 0)
 				{
-					_groupedListString[0].Add(new CollectionViewTestItem(nextItem, _groupedListString[0].Count));
+					_groupedListString[0].Add(CreateTestItem(nextItem, _groupedListString[0].Count));
 					changed = true;
 				}
 				break;
@@ -1199,7 +1204,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 			case ItemsSourceType.ObservableCollectionStringT:
 				if (index >= 0 && index <= _observableCollectionString.Count)
 				{
-					_observableCollectionString.Insert(index, new CollectionViewTestItem(sequentialItem, index));
+					_observableCollectionString.Insert(index, CreateTestItem(sequentialItem, index));
 					changed = true;
 				}
 				break;
@@ -1215,7 +1220,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 			case ItemsSourceType.ListT:
 				if (index >= 0 && index <= _list.Count)
 				{
-					_list.Insert(index, new CollectionViewTestItem(sequentialItem, index));
+					_list.Insert(index, CreateTestItem(sequentialItem, index));
 					changed = true;
 				}
 				break;
@@ -1231,7 +1236,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 			case ItemsSourceType.GroupedListStringT:
 				if (TryGetGroupedItemLocation(_groupedListString, index, allowEnd: true, out int stringGroupIndex, out int stringItemIndex))
 				{
-					_groupedListString[stringGroupIndex].Insert(stringItemIndex, new CollectionViewTestItem(sequentialItem, index));
+					_groupedListString[stringGroupIndex].Insert(stringItemIndex, CreateTestItem(sequentialItem, index));
 					changed = true;
 				}
 				break;
@@ -1392,10 +1397,10 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 			case ItemsSourceType.ObservableCollectionStringT:
 				_observableCollectionString = new ObservableCollection<CollectionViewTestItem>
 				{
-					new CollectionViewTestItem("Updated Item 1", 0),
-					new CollectionViewTestItem("Updated Item 2", 1),
-					new CollectionViewTestItem("Updated Item 3", 2),
-					new CollectionViewTestItem("Updated Item 4", 3)
+					CreateTestItem("Updated Item 1", 0),
+					CreateTestItem("Updated Item 2", 1),
+					CreateTestItem("Updated Item 3", 2),
+					CreateTestItem("Updated Item 4", 3)
 				};
 				break;
 
@@ -1412,10 +1417,10 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 			case ItemsSourceType.ListT:
 				_list = new List<CollectionViewTestItem>
 				{
-					new CollectionViewTestItem("Updated Item 1", 0),
-					new CollectionViewTestItem("Updated Item 2", 1),
-					new CollectionViewTestItem("Updated Item 3", 2),
-					new CollectionViewTestItem("Updated Item 4", 3)
+					CreateTestItem("Updated Item 1", 0),
+					CreateTestItem("Updated Item 2", 1),
+					CreateTestItem("Updated Item 3", 2),
+					CreateTestItem("Updated Item 4", 3)
 				};
 				break;
 
@@ -1434,13 +1439,13 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 				{
 					new Grouping<string, CollectionViewTestItem>("Updated Fruits", new[]
 					{
-						new CollectionViewTestItem("Updated Item 1", 0),
-						new CollectionViewTestItem("Updated Item 2", 1)
+						CreateTestItem("Updated Item 1", 0),
+						CreateTestItem("Updated Item 2", 1)
 					}),
 					new Grouping<string, CollectionViewTestItem>("Updated Vegetables", new[]
 					{
-						new CollectionViewTestItem("Updated Item 3", 2),
-						new CollectionViewTestItem("Updated Item 4", 3)
+						CreateTestItem("Updated Item 3", 2),
+						CreateTestItem("Updated Item 4", 3)
 					})
 				};
 				break;
@@ -1551,13 +1556,16 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 		public string Caption { get; set; }
 		public int Index { get; set; }
 
-		public CollectionViewTestItem(string caption, int index)
+		public CollectionViewTestItem(string caption, int index, bool useCaptionAsString = true)
 		{
 			Caption = caption;
 			Index = index;
+			UseCaptionAsString = useCaptionAsString;
 		}
 
-		public override string ToString() => Caption;
+		public bool UseCaptionAsString { get; }
+
+		public override string ToString() => UseCaptionAsString ? Caption : base.ToString();
 	}
 
 	public class CollectionViewTestModelItem
