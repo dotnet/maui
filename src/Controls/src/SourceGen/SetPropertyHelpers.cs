@@ -923,11 +923,14 @@ static class SetPropertyHelpers
 			return false;
 		}
 
+		// MemberResolver only understands a leading prefix; analysis needs every original occurrence.
+		var code = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression.Code, keepLeading: true);
+
 		// Analyze the expression for mixed local+binding scenarios
 		var analysis = ExpressionAnalyzer.Analyze(expression.Code, "__source", dataTypeSymbol, context.RootType, context.Compilation);
 
 		// Check for ambiguity first - resolve the expression
-		var resolution = MemberResolver.Resolve(expression.Code, context.RootType, dataTypeSymbol, context.Compilation);
+		var resolution = MemberResolver.Resolve(code, context.RootType, dataTypeSymbol, context.Compilation);
 
 		// Handle ambiguous case - always an error
 		if (resolution.Location == MemberLocation.Both)
@@ -989,7 +992,7 @@ static class SetPropertyHelpers
 		// This covers complex expressions like (Price * TaxRate) where MemberResolver returns Neither
 		if (analysis.HasBindingProperties)
 		{
-			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, dataTypeSymbol, context, vn);
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, code, dataTypeSymbol, context, vn, analysis);
 			return true;
 		}
 
@@ -1004,7 +1007,7 @@ static class SetPropertyHelpers
 			case MemberLocation.DataType:
 			case MemberLocation.ForcedDataType:
 				// Binding expression - generate TypedBinding
-				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, dataTypeSymbol, context, vn);
+				SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, resolution.Expression, dataTypeSymbol, context, vn, analysis);
 				return true;
 
 			case MemberLocation.Neither:
@@ -1024,10 +1027,8 @@ static class SetPropertyHelpers
 	{
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
-		var transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(
-			expression, compilation, dataTypeSymbol, rootType);
-
-		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
+		var analysis = ExpressionAnalyzer.Analyze(expression, "__source", dataTypeSymbol, rootType, compilation);
+		expression = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression, keepLeading: true);
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(expression, dataTypeSymbol, context: null, compilation);
@@ -1094,7 +1095,7 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Generates a TypedBinding for a C# expression that references x:DataType members.
 	/// </summary>
-	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode)
+	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode, ExpressionAnalysisResult analysis)
 	{
 		var bpName = bpFieldSymbol != null
 			? bpFieldSymbol.ToFQDisplayString()
@@ -1102,12 +1103,6 @@ static class SetPropertyHelpers
 
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
-		// Transform quotes with semantic context - char literals stay as char only if target expects char
-		var transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(
-			expression, context.Compilation, dataTypeSymbol, context.RootType);
-
-		// Analyze expression for mixed local+binding scenarios
-		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, context.RootType, context.Compilation);
 		var handlers = analysis.Handlers;
 
 		// Resolve the expression's result type for TProperty.
@@ -1270,7 +1265,16 @@ static class SetPropertyHelpers
 		if (string.IsNullOrEmpty(memberName) || memberName.Contains('(') || memberName.Contains(' ') || memberName.Contains('['))
 			return false;
 
-		var member = currentType.GetAllMembers(memberName, context).FirstOrDefault();
+		var lookupName = memberName;
+		if (memberName.IndexOf('@') >= 0 || memberName.IndexOf('\\') >= 0)
+		{
+			var identifier = SyntaxFactory.ParseToken(memberName);
+			if (!identifier.IsKind(SyntaxKind.IdentifierToken) || identifier.ContainsDiagnostics || identifier.Span.Length != memberName.Length)
+				return false;
+
+			lookupName = identifier.ValueText;
+		}
+		var member = currentType.GetAllMembers(lookupName, context).FirstOrDefault();
 		if (member is IPropertySymbol prop)
 		{
 			memberType = prop.Type;
@@ -1289,7 +1293,7 @@ static class SetPropertyHelpers
 		}
 
 		if (member == null
-			&& currentType.TryGetProperty(memberName, context, compilation, out _, out var inferredType, out var isAssumedWritable)
+			&& currentType.TryGetProperty(lookupName, context, compilation, out _, out var inferredType, out var isAssumedWritable)
 			&& inferredType != null)
 		{
 			memberType = inferredType;

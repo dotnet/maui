@@ -69,6 +69,8 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		App.Tap(itemsLayout);
 		App.WaitForElement(Apply);
 		App.Tap(Apply);
+		// Apply pops the options page; wait for the main page before callers tap its controls.
+		App.WaitForElement(AddItems);
 	}
 
 	private void WaitForItemInItemsLayout(string item, string itemsLayout, bool scrollLeft = false)
@@ -168,6 +170,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		App.WaitForElement(Apply);
 		App.Tap(Apply);
 		App.WaitForElement("Banana");
+		App.WaitForElement(() => App.FindElement("Fruits"));
 		App.WaitForElement(ReplaceItemsSource);
 		App.Tap(ReplaceItemsSource);
 		App.WaitForElement("Updated Fruits");

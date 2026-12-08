@@ -166,6 +166,33 @@ public class CollectionView2MemoryTests : ControlsHandlerTestBase
 		factory.RecycleElement(new Microsoft.UI.Xaml.ElementFactoryRecycleArgs { Element = element });
 		return (factory, new[] { new WeakReference(owner), new WeakReference(label) });
 	}
+
+	[Fact]
+	public async Task RetainedDefaultFactoryDoesNotRetainRecycledTextContainer()
+	{
+		var (factory, references) = await InvokeOnMainThreadAsync(CreateDefaultFactoryWithRecycledTextContainer);
+		await AssertionExtensions.WaitForGC(references);
+		GC.KeepAlive(factory);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (DefaultItemFactory Factory, WeakReference[] References) CreateDefaultFactoryWithRecycledTextContainer()
+	{
+		var owner = new CollectionView();
+		var factory = new DefaultItemFactory(owner);
+		var args = new Microsoft.UI.Xaml.ElementFactoryGetArgs { Data = "Item" };
+		var container = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.ItemContainer>(factory.GetElement(args));
+		var recycleArgs = new Microsoft.UI.Xaml.ElementFactoryRecycleArgs { Element = container };
+		factory.RecycleElement(recycleArgs);
+		var nativeItem = new Microsoft.UI.Xaml.Controls.ItemContainer();
+		Assert.Same(nativeItem, factory.GetElement(new Microsoft.UI.Xaml.ElementFactoryGetArgs { Data = nativeItem }));
+		Assert.Same(container, factory.GetElement(args));
+		factory.RecycleElement(recycleArgs);
+
+		var references = new[] { new WeakReference(owner), new WeakReference(container) };
+		GC.KeepAlive(owner);
+		return (factory, references);
+	}
 }
 
 [Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
