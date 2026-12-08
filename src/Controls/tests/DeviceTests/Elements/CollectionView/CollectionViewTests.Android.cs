@@ -498,6 +498,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(null, null, false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
@@ -507,7 +509,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight)
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -524,7 +526,11 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = bindDescendantHeight ? 20d : null,
 				FooterTemplate = new DataTemplate(() =>
 				{
-					var footer = footerHeight is double height ? new Grid { HeightRequest = height } : new Grid();
+					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(FooterGrid) ? new FooterGrid()
+						: new Grid();
+					if (footerHeight is double height)
+						footer.HeightRequest = height;
 					if (bindDescendantHeight)
 					{
 						var child = new Grid();
@@ -560,6 +566,10 @@ namespace Microsoft.Maui.DeviceTests
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
 			});
+		}
+
+		sealed class FooterGrid : Grid
+		{
 		}
 
 		[Theory]

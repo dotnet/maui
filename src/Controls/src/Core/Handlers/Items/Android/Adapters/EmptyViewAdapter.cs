@@ -600,7 +600,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (element is Grid grid && grid.GetIsBound(VisualElement.IsEnabledProperty) && grid.HasVisualStateGroups())
 				return true;
 
-			// These appearance, input, and metadata bindings don't affect the measure of a plain, childless Grid.
+			// Keep the broader exemptions limited to plain, childless Grid templates.
 			bool hasBindings = element is Grid { Count: 0 } && element.GetType() == typeof(Grid)
 				? element.HasBindingsOtherThan(static (property, binding) => property == VisualElement.OpacityProperty ||
 					property == VisualElement.InputTransparentProperty ||
@@ -612,7 +612,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(property == VisualElement.HeightRequestProperty && binding is
 						Binding { Source: not null and not RelativeBindingSource } or
 						TypedBindingBase { Source: not null and not RelativeBindingSource }))
-				: element.HasBindingsOtherThan();
+				: element is Grid { Count: 0 } or VerticalStackLayout { Count: 0 }
+					? element.HasBindingsOtherThan(static (property, binding) => property == VisualElement.OpacityProperty && binding is
+						Binding { Source: not null and not RelativeBindingSource } or
+						TypedBindingBase { Source: not null and not RelativeBindingSource })
+					: element.HasBindingsOtherThan();
 			if (hasBindings)
 				return true;
 
