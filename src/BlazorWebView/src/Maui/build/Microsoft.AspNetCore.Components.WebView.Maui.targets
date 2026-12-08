@@ -14,7 +14,7 @@
 
   <!-- Honor Content exclusions after evaluation without recreating components removed or updated by the project. -->
   <Target Name="_ResolveMauiRazorComponentInputs"
-      BeforeTargets="AssignTargetPaths;ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
+      BeforeTargets="CheckForDuplicateItems;AssignTargetPaths;ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
       Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
       <!-- Web-content glob exclusions do not opt components out of compilation. -->

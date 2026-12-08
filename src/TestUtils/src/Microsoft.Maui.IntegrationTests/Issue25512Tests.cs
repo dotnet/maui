@@ -161,8 +161,25 @@ public class Issue25512Tests : IDisposable
 			""", targetName: "CheckContentOutput");
 	}
 
+	[Fact]
+	public void ExplicitContentAlongsideImplicitContentPassesDuplicateCheck()
+	{
+		RunProject("""
+			<ItemGroup>
+			  <Content Include="Index.razor" />
+			</ItemGroup>
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Target Name="CheckDuplicateRazorContent" DependsOnTargets="CheckForDuplicateItems;ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != 'Index.razor'"
+			         Text="Implicit and explicit content must resolve to exactly one Razor component." />
+			  <Error Condition="'@(Content->WithMetadataValue('Extension', '.razor'))' != ''"
+			         Text="Razor content must be removed before the SDK duplicate-item check." />
+			</Target>
+			""", targetName: "CheckDuplicateRazorContent", useRazorSdk: true);
+	}
+
 	void RunProject(string projectContents, bool enableDefaultContentItems = true, string? directoryBuildTargets = null,
-		string defaultWebContentItemExcludes = "", string targetName = "ResolveRazorComponentInputs")
+		string defaultWebContentItemExcludes = "", string targetName = "ResolveRazorComponentInputs", bool useRazorSdk = false)
 	{
 		var targetsPath = Path.Combine(TestEnvironment.GetMauiDirectory(),
 			"src", "BlazorWebView", "src", "Maui", "build",
@@ -173,7 +190,7 @@ public class Issue25512Tests : IDisposable
 			File.WriteAllText(Path.Combine(_directory, "Directory.Build.targets"), directoryBuildTargets);
 
 		File.WriteAllText(Path.Combine(_directory, "Issue25512.proj"), $$"""
-			<Project>
+			<Project {{(useRazorSdk ? "Sdk=\"Microsoft.NET.Sdk.Razor\"" : "")}}>
 			  <PropertyGroup>
 			    <TargetFramework>netstandard2.0</TargetFramework>
 			    <EnableDefaultItems>true</EnableDefaultItems>
@@ -181,7 +198,7 @@ public class Issue25512Tests : IDisposable
 			    <EnableDefaultRazorComponentItems>true</EnableDefaultRazorComponentItems>
 			    <DefaultWebContentItemExcludes>{{defaultWebContentItemExcludes}}</DefaultWebContentItemExcludes>
 			  </PropertyGroup>
-			  <ItemGroup Condition="'$(EnableDefaultContentItems)' == 'true'">
+			  <ItemGroup Condition="'$(EnableDefaultContentItems)' == 'true' and '{{useRazorSdk}}' != 'true'">
 			    <Content Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);$(DefaultWebContentItemExcludes)" />
 			  </ItemGroup>
 			  {{projectContents}}
