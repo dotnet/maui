@@ -1858,28 +1858,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	private protected bool TryScrollToProjectedGroupHeader(int? groupIndex, object? group, bool animate)
 	{
 		if (base.PlatformView is not WItemsView { IsLoaded: true } platformView ||
-			_collectionViewSource is not { Source: GroupedItemTemplateCollection2, View: { } view })
+			_collectionViewSource is not { Source: GroupedItemTemplateCollection2 projection, View: { } view })
 			return false;
 
-		int currentGroupIndex = 0;
-		for (int index = 0; index < view.Count; index++)
-		{
-			if (view[index] is not ItemTemplateContext2 { IsHeader: true } header)
-				continue;
+		int index = projection.FindGroupHeaderIndex(groupIndex, group);
+		if (index < 0 || index >= view.Count || view[index] is not ItemTemplateContext2 { IsHeader: true } header)
+			return false;
 
-			if (groupIndex.HasValue ? currentGroupIndex == groupIndex.Value : Equals(header.Item, group))
-			{
-				CancelHeaderAlignment();
-				if (IsLayoutHorizontal)
-					_pendingHorizontalHeaderAlignment = (index, header);
-				PerformScrollTo(platformView, index, AlignToStart, animate);
-				return true;
-			}
-
-			currentGroupIndex++;
-		}
-
-		return false;
+		CancelHeaderAlignment();
+		if (IsLayoutHorizontal)
+			_pendingHorizontalHeaderAlignment = (index, header);
+		PerformScrollTo(platformView, index, AlignToStart, animate);
+		return true;
 	}
 
 	/// <summary>

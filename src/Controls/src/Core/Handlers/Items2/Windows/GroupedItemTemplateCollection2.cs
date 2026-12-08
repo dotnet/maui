@@ -220,6 +220,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 
 	int GroupDecorationCount => (_groupHeaderTemplate is null ? 0 : 1) + (_groupFooterTemplate is null ? 0 : 1);
 
+	internal int FindGroupHeaderIndex(int? groupIndex, object? group) =>
+		_groupHeaderTemplate is null ? -1 : FindItemIndex(groupIndex, null, group, null);
+
 	internal int FindItemIndex(int? groupIndex, int? itemIndex, object? group, object? item)
 	{
 		int start = 0;
