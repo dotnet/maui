@@ -7,7 +7,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		// Flag to indicate that the user has scrolled the view, so we can start snapping
 		// (otherwise, this would start trying to snap the view as soon as we attached it to the RecyclerView)
-		protected bool CanSnap { get; set; }
+		protected bool CanSnap => _hasScrolled && !SuppressSnap;
+
+		bool _hasScrolled;
+		internal bool SuppressSnap { get; set; }
 
 		bool _disposed;
 		RecyclerView _recyclerView;
@@ -69,7 +72,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public override void OnScrolled(RecyclerView recyclerView, int dx, int dy)
 			{
 				base.OnScrolled(recyclerView, dx, dy);
-				_helper.CanSnap = true;
+				_helper._hasScrolled = true;
 				_helper.StopListeningForScroll();
 			}
 		}

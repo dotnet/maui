@@ -59,6 +59,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AnimatedScrollToGroupKeepsHeaderAtStartWithMandatoryCenterSnap()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 12)
+					.Select(group => new[] { $"{group}: 0", $"{group}: 1" }).ToArray(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.Mandatory,
+					SnapPointsAlignment = SnapPointsAlignment.Center
+				},
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Group" })
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var recycler = Assert.IsAssignableFrom<RecyclerView>(collectionView.ToPlatform(MauiContext));
+				using var host = new LinearLayout(recycler.Context);
+				int viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						const int groupIndex = 7;
+						const int headerPosition = groupIndex * 3;
+						await AssertEventually(() => recycler.IsLaidOut && recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+						var layout = recycler.GetLayoutManager();
+						Assert.Equal(viewport, recycler.Height);
+						Assert.Null(layout.FindViewByPosition(headerPosition));
+						var snapHelper = Assert.IsType<CenterSnapHelper>(recycler.GetOnFlingListener());
+
+						collectionView.ScrollToGroup(groupIndex);
+
+						await AssertEventually(() =>
+							recycler.ScrollState == RecyclerView.ScrollStateIdle &&
+							layout.FindViewByPosition(headerPosition) is { } header &&
+							System.Math.Abs(layout.GetDecoratedTop(header) - recycler.PaddingTop) <= 1,
+							timeout: 5_000);
+
+						await AssertEventually(() => snapHelper.FindSnapView(layout) is not null);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ScrollToGroupResetsMandatorySingleFlingTarget()
 		{
 			SetupBuilder();
