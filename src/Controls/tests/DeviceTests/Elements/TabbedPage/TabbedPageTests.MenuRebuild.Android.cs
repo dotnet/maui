@@ -42,11 +42,19 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(4, bottomView.Menu.Size());
 				Assert.Equal(4, addedItemViews);
+				var itemViews = new global::Android.Views.View[menuView.ChildCount];
+				for (int i = 0; i < itemViews.Length; i++)
+					itemViews[i] = menuView.GetChildAt(i);
 
 				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is not null);
 				var firstIcon = bottomView.Menu.GetItem(0).Icon;
 
 				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext);
+
+				Assert.Equal(4, addedItemViews);
+				Assert.Equal(itemViews.Length, menuView.ChildCount);
+				for (int i = 0; i < itemViews.Length; i++)
+					Assert.Same(itemViews[i], menuView.GetChildAt(i));
 
 				// A reload would replace the drawable asynchronously
 				await Task.Delay(500);
