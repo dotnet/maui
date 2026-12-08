@@ -361,11 +361,16 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
 				handlers.AddHandler<Label, LabelHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
 			}));
 
-			const double headerWidth = 110;
+			var headerWidth = reserveWidth ? 110 : 400;
 			const double offsetInsideElement = 20;
+			const double subpixelWidth = 0.25;
 			var items = new ObservableCollection<string>();
+			View emptyView = reserveWidth
+				? new Label { Text = "Empty", WidthRequest = 180 }
+				: new Grid { WidthRequest = subpixelWidth, HeightRequest = 0 };
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 180,
@@ -377,7 +382,7 @@ namespace Microsoft.Maui.DeviceTests
 					SnapPointsAlignment = SnapPointsAlignment.Start
 				},
 				Header = new Label { Text = "Header", WidthRequest = headerWidth },
-				EmptyView = new Label { Text = "Empty", WidthRequest = 180 },
+				EmptyView = emptyView,
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Item", WidthRequest = 260 })
 			};
 			var initialFrame = collectionView.Frame;
@@ -391,7 +396,8 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() =>
 				{
 					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
-					if (header is null || platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is null)
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+					if (header is null || empty is null || Math.Abs((double)empty.Frame.Width - emptyView.WidthRequest) >= 0.01)
 						return false;
 
 					// The header is the only native layout attribute in this viewport, so Mandatory would snap to it.
@@ -403,7 +409,20 @@ namespace Microsoft.Maui.DeviceTests
 					var attributes = layout.LayoutAttributesForElementsInRect(new CGRect(emptyOffset, platformView.Bounds.Size));
 					return attributes.Length == 1 && attributes[0].RepresentedElementKind == UICollectionElementKindSectionKey.Header;
 				});
-				Assert.Equal(emptyOffset, layout.TargetContentOffset(emptyOffset, new CGPoint(1, 0)));
+				var velocity = new CGPoint(1, 0);
+				Assert.Equal(emptyOffset, layout.TargetContentOffset(emptyOffset, velocity));
+
+				if (!reserveWidth)
+				{
+					emptyView.WidthRequest = 0;
+					handler.Controller.LayoutEmptyView();
+					var headerStart = emptyOffset.X - offsetInsideElement;
+					await AssertEventually(() =>
+						platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is { } empty && empty.Frame.Width == 0
+						&& Math.Abs((double)(layout.TargetContentOffset(emptyOffset, velocity).X - headerStart)) < 1,
+						message: "Shrinking the EmptyView from a subpixel reservation to zero should restore header snapping.");
+					return;
+				}
 
 				items.Add("Item");
 				var itemIndexPath = NSIndexPath.FromItemSection(0, 0);

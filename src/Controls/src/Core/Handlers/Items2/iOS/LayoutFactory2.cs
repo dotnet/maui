@@ -751,7 +751,8 @@ internal static class LayoutFactory2
 			attached = attached && Configuration.ScrollDirection == UICollectionViewScrollDirection.Horizontal
 				&& _groupingInfo?.IsGrouped != true;
 			nfloat width = attached ? (nfloat)Math.Max(0, frame.Width) : 0;
-			if (attached == IsEmptyViewAttached && IsClose(width, _emptyViewWidth))
+			bool reservationChanged = (width > 0) != (_emptyViewWidth > 0);
+			if (attached == IsEmptyViewAttached && !reservationChanged && IsClose(width, _emptyViewWidth))
 				return;
 
 			IsEmptyViewAttached = attached;
@@ -957,9 +958,9 @@ internal static class LayoutFactory2
 			var snapPointsType = _snapInfo.SnapType;
 			var alignment = _snapInfo.SnapAligment;
 
-			if (snapPointsType == SnapPointsType.None || IsEmptyViewAttached)
+			// Snapping to supplementary views can make the reserved EmptyView slot unreachable.
+			if (snapPointsType == SnapPointsType.None || _emptyViewWidth > 0)
 			{
-				// Nothing to do here; fall back to the default
 				return base.TargetContentOffset(proposedContentOffset, scrollingVelocity);
 			}
 
