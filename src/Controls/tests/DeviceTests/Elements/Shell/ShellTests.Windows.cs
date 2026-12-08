@@ -687,7 +687,7 @@ namespace Microsoft.Maui.DeviceTests
 					var titleBarBrush = Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(titleBarPanel.Background);
 					Assert.Equal(expected.ToWindowsColor(), titleBarBrush.Color);
 
-					Assert.Null(templateRoot.BackgroundColor);
+					Assert.True(Brush.IsNullOrEmpty(templateRoot.Background));
 					Assert.Null(templateRoot.Background);
 					Assert.True(templatePanel.Background is null ||
 						templatePanel.Background is Microsoft.UI.Xaml.Media.SolidColorBrush { Color.A: 0 },
