@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
+using Android.Content;
 using Android.Graphics.Drawables;
 using Android.Views;
 using Google.Android.Material.BottomNavigation;
@@ -8,6 +11,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Xunit;
 using ABitmap = Android.Graphics.Bitmap;
 using AColor = Android.Graphics.Color;
@@ -20,14 +24,20 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task BottomMenuBuildsEachItemViewOnceAndKeepsUnchangedIcons()
 		{
-			SetupBuilder();
+			var loadCount = 0;
+			var service = new MenuFontIconService(() =>
+			{
+				loadCount++;
+				return Task.FromResult<IImageSourceServiceResult<Drawable>>(new ImageSourceServiceResult(new ColorDrawable(AColor.Black)));
+			});
+			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<IFontImageSource>(_ => service)));
 
 			var tabbedPage = CreateBasicTabbedPage(bottomTabs: true);
 
-			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, handler =>
 			{
 				var mauiContext = handler.MauiContext;
-				var bottomView = new BottomNavigationView(mauiContext.Context);
+				using var bottomView = new BottomNavigationView(mauiContext.Context);
 
 				// The menu view re-creates all of its item views each time the number of menu items changes
 				var menuView = (ViewGroup)bottomView.GetChildAt(0);
@@ -42,28 +52,34 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(4, bottomView.Menu.Size());
 				Assert.Equal(4, addedItemViews);
+				Assert.Equal(4, loadCount);
 				var itemViews = new global::Android.Views.View[menuView.ChildCount];
 				for (int i = 0; i < itemViews.Length; i++)
 					itemViews[i] = menuView.GetChildAt(i);
 
-				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is not null);
 				var firstIcon = bottomView.Menu.GetItem(0).Icon;
+				Assert.NotNull(firstIcon);
 
 				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext);
 
 				Assert.Equal(4, addedItemViews);
+				Assert.Equal(4, loadCount);
 				Assert.Equal(itemViews.Length, menuView.ChildCount);
 				for (int i = 0; i < itemViews.Length; i++)
 					Assert.Same(itemViews[i], menuView.GetChildAt(i));
+				Assert.Same(firstIcon, bottomView.Menu.GetItem(0).Icon);
 
-				// A reload would replace the drawable asynchronously
-				await Task.Delay(500);
+				items.Add(("Fifth", null, true));
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext);
+
+				Assert.Equal(5, bottomView.Menu.Size());
+				Assert.Equal(4, loadCount);
 				Assert.Same(firstIcon, bottomView.Menu.GetItem(0).Icon);
 			});
 		}
 
 		[Fact]
-		public async Task BottomMenuReloadsIconWhenSourceChangesBeforeRebuild()
+		public async Task BottomMenuReloadsMutatedFontIconWithoutChangingItemCount()
 		{
 			SetupBuilder();
 
@@ -85,7 +101,6 @@ namespace Microsoft.Maui.DeviceTests
 				var originalIcon = bottomView.Menu.GetItem(0).Icon;
 
 				icon.Glyph = "B";
-				items.Add(("Third", null, true));
 				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
 
 				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is { } updatedIcon && !ReferenceEquals(originalIcon, updatedIcon));
@@ -131,6 +146,12 @@ namespace Microsoft.Maui.DeviceTests
 				bitmap.Compress(ABitmap.CompressFormat.Png, 100, stream);
 				return stream.ToArray();
 			}
+		}
+
+		sealed class MenuFontIconService(Func<Task<IImageSourceServiceResult<Drawable>>> load) : ImageSourceService, IImageSourceService<IFontImageSource>
+		{
+			public override Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
+				IImageSource imageSource, Context context, CancellationToken cancellationToken = default) => load();
 		}
 	}
 }
