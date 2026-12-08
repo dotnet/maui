@@ -14,15 +14,17 @@
 
   <!-- Honor Content exclusions after evaluation without recreating components removed or updated by the project. -->
   <Target Name="_ResolveMauiRazorComponentInputs"
-      BeforeTargets="ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
+      BeforeTargets="AssignTargetPaths;ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
       Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
       <!-- Web-content glob exclusions do not opt components out of compilation. -->
-      <_MauiExcludedRazorComponent Include="@(RazorComponent)" Exclude="@(Content);$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);$(DefaultWebContentItemExcludes)"
+      <_MauiExcludedRazorComponent Include="@(RazorComponent)" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);$(DefaultWebContentItemExcludes)"
                                   Condition="'$(EnableDefaultItems)' == 'true' and '$(EnableDefaultContentItems)' == 'true' and '%(RazorComponent._MauiDefaultRazorComponent)' == 'true'" />
+      <!-- Retained content can use a different path spelling for the same file. -->
+      <_MauiExcludedRazorComponent Remove="@(Content)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
       <!-- Match provenance too, so explicit items sharing a default component's path survive. -->
       <RazorComponent Remove="@(_MauiExcludedRazorComponent)" MatchOnMetadata="FullPath;_MauiDefaultRazorComponent" />
-      <!-- Keep Razor source files out of platform bundle resources. -->
+      <!-- Keep Razor sources out of content output snapshots and platform bundle resources. -->
       <Content Remove="**\*.razor" />
     </ItemGroup>
   </Target>

@@ -36,6 +36,24 @@ public class Issue25512Tests : IDisposable
 	}
 
 	[Theory]
+	[InlineData("$(MSBuildProjectDirectory)/Index.razor")]
+	[InlineData("./Index.razor")]
+	public void RetainedContentWithEquivalentPathRemainsAComponent(string contentPath)
+	{
+		RunProject($$"""
+			<ItemGroup>
+			  <Content Remove="Index.razor" />
+			  <Content Include="{{contentPath}}" />
+			</ItemGroup>
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Target Name="ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != 'Index.razor'"
+			         Text="Retained content must preserve its component regardless of path spelling." />
+			</Target>
+			""");
+	}
+
+	[Theory]
 	[InlineData("Content")]
 	[InlineData("RazorComponent")]
 	public void DirectoryBuildTargetsCanRemoveRazorComponents(string itemType)
@@ -116,8 +134,35 @@ public class Issue25512Tests : IDisposable
 			""");
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ContentOutputDoesNotExportRazorSources(bool removeContent)
+	{
+		RunProject($$"""
+			<PropertyGroup>
+			  <TargetFrameworkIdentifier>.NETCoreApp</TargetFrameworkIdentifier>
+			</PropertyGroup>
+			<Import Project="$(MSBuildToolsPath)/Microsoft.Common.CurrentVersion.targets" />
+			<ItemGroup>
+			  <Content Remove="Index.razor" Condition="'{{removeContent}}' == 'true'" />
+			</ItemGroup>
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<!-- Exercise the SDK's real content output targets without preparing a compiled application. -->
+			<Target Name="PrepareForBuild" />
+			<Target Name="CheckContentOutput" DependsOnTargets="ContentFilesProjectOutputGroup">
+			  <Error Condition="'@(ContentWithTargetPath)' != '' or '@(ContentFilesProjectOutputGroupOutput)' != ''"
+			         Text="Razor sources must not be exported as project content." />
+			  <Error Condition="'{{removeContent}}' == 'true' and '@(RazorComponent)' != ''"
+			         Text="The content exclusion must still remove the default component." />
+			  <Error Condition="'{{removeContent}}' != 'true' and '@(RazorComponent)' != 'Index.razor'"
+			         Text="The retained Razor component must still be compiled." />
+			</Target>
+			""", targetName: "CheckContentOutput");
+	}
+
 	void RunProject(string projectContents, bool enableDefaultContentItems = true, string? directoryBuildTargets = null,
-		string defaultWebContentItemExcludes = "")
+		string defaultWebContentItemExcludes = "", string targetName = "ResolveRazorComponentInputs")
 	{
 		var targetsPath = Path.Combine(TestEnvironment.GetMauiDirectory(),
 			"src", "BlazorWebView", "src", "Maui", "build",
@@ -153,7 +198,7 @@ public class Issue25512Tests : IDisposable
 		info.ArgumentList.Add("-verbosity:quiet");
 		info.ArgumentList.Add("-nodeReuse:false");
 		info.ArgumentList.Add($"-p:MauiBlazorTargetsPath={targetsPath}");
-		info.ArgumentList.Add("-target:ResolveRazorComponentInputs");
+		info.ArgumentList.Add($"-target:{targetName}");
 
 		var output = ToolRunner.Run(info, out var exitCode, timeoutInSeconds: 60);
 		Assert.True(exitCode == 0, $"Razor exclusion failed:{Environment.NewLine}{output}");
