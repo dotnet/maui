@@ -23,7 +23,9 @@ namespace Microsoft.Maui
 		const bool SupportNamescopesByDefault = true;
 		const bool EnableDiagnosticsByDefault = false;
 		const bool IsMeterSupportedByDefault = true;
-		const bool EnableAspireByDefault = true;
+		// MAUI's build targets set this switch for apps (on unless Optimize=true), so this fallback only
+		// applies to hosts that don't import those targets.
+		const bool EnableAspireByDefault = false;
 		const bool IsMaterial3EnabledByDefault = false;
 		const bool IsCssEnabledByDefault = true;
 		const bool IsWindowsCollectionView2HandlerEnabledByDefault = true;

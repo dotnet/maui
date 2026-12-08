@@ -176,6 +176,7 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 	{
 		if (args is FocusRequest request)
 		{
+			ViewHandler.RememberForFocusTracking(handler);
 			handler.PlatformView.Focus(request);
 		}
 	}
