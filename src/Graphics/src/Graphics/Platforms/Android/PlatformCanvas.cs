@@ -198,7 +198,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_blendRenderer.Draw(canvas => layout.Draw(canvas), CurrentState.BlendMode, canvas =>
 			{
 				var paint = layout.Paint;
-				using var previous = paint.ColorFilter;
+				using var originalPaint = new APaint(paint);
 				using var coverage = new ColorMatrixColorFilter(new float[]
 				{
 					0, 0, 0, 0, 255,
@@ -206,14 +206,15 @@ namespace Microsoft.Maui.Graphics.Platform
 					0, 0, 0, 0, 255,
 					0, 0, 0, 0, 255
 				});
-				paint.SetColorFilter(coverage);
 				try
 				{
+					paint.SetColorFilter(coverage);
+					MakeShadowOpaque(paint);
 					layout.Draw(canvas);
 				}
 				finally
 				{
-					paint.SetColorFilter(previous);
+					paint.Set(originalPaint);
 				}
 			});
 		}
@@ -227,8 +228,19 @@ namespace Microsoft.Maui.Graphics.Platform
 				coveragePaint.SetShader(null);
 				coveragePaint.SetColorFilter(null);
 				PlatformBlendModes.Apply(coveragePaint, BlendMode.Normal);
+				MakeShadowOpaque(coveragePaint);
 				(drawCoverage ?? draw)(canvas, coveragePaint);
 			});
+		}
+
+		static void MakeShadowOpaque(APaint paint)
+		{
+			if (OperatingSystem.IsAndroidVersionAtLeast(29) && paint.ShadowLayerRadius > 0)
+			{
+				// Android uses the paint alpha when the shadow color is opaque.
+				paint.Alpha = 255;
+				paint.SetShadowLayer(paint.ShadowLayerRadius, paint.ShadowLayerDx, paint.ShadowLayerDy, global::Android.Graphics.Color.White);
+			}
 		}
 
 		void ChangeCanvasState(Action<Canvas> change) => _blendRenderer.ChangeState(change);
