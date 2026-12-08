@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		ControlsWithFonts,
 		ControlsWithLogging,
 		ControlsWithAspire,
-		ControlsWithPreferences
+		ControlsWithServiceOverride
 	}
 
 	// Each cold measurement is the first construction in a fresh process, not merely a fresh container.
@@ -69,7 +69,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		readonly ServiceProvider[] _providers = new ServiceProvider[BatchSize];
 		IDispatcherProvider _previousDispatcher;
 
-		[Params(MauiAppStartupScenario.ControlsWithFonts, MauiAppStartupScenario.ControlsWithPreferences)]
+		[Params(MauiAppStartupScenario.ControlsWithFonts, MauiAppStartupScenario.ControlsWithServiceOverride)]
 		public MauiAppStartupScenario Scenario { get; set; }
 
 		[GlobalSetup]
@@ -189,7 +189,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			if (scenario == MauiAppStartupScenario.ControlsWithLogging)
 				builder.Services.AddLogging();
 
-			if (scenario == MauiAppStartupScenario.ControlsWithPreferences)
+			if (scenario == MauiAppStartupScenario.ControlsWithServiceOverride)
 				builder.Services.AddSingleton<IPreferences>(new StartupPreferences());
 		}
 

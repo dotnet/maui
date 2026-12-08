@@ -55,20 +55,10 @@ construction, and `IMauiInitializeService` resolution/execution.
 
 Scenarios are `Empty` (core defaults disabled), `Defaults`, `Controls`,
 `ControlsWithFonts`, `ControlsWithLogging` (logging infrastructure, no output
-provider), `ControlsWithAspire`, and `ControlsWithPreferences` (one custom
-`IPreferences` registration, including the app-owned lazy version-tracking bridge
-and disposal). `Empty` is a diagnostic control, not a
+provider), `ControlsWithAspire`, and `ControlsWithServiceOverride` (one custom
+Essentials service registration). `Empty` is a diagnostic control, not a
 supported replacement for a normally configured application. Fonts and logging
 are separate additions to `Controls`, not cumulative.
-
-The phase benchmarks run both `ControlsWithFonts` (no Essentials overrides) and
-`ControlsWithPreferences`. The Essentials bridge checks registration availability
-before resolving optional services with the built-in DI provider; resolving every
-missing interface would create per-provider DI bookkeeping even when no Essentials
-API is used. Custom and wrapping providers retain normal resolution because they
-can expose services unknown to a forwarded registration checker. Registration
-checks do not replace the real resolution of registered factories or change their
-order, facade ownership, or cleanup.
 
 These are **plain managed `net12.0` benchmarks**, not native launch benchmarks:
 they use an empty `IApplication` stub and a synchronous dispatcher, without app
