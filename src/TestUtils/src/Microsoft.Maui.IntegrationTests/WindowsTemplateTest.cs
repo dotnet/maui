@@ -1,9 +1,40 @@
-﻿namespace Microsoft.Maui.IntegrationTests;
+﻿using System.Text.Json;
+
+namespace Microsoft.Maui.IntegrationTests;
 
 [Trait("Category", "WindowsTemplates")]
 public class WindowsTemplateTest : BaseTemplateTests
 {
 	public WindowsTemplateTest(IntegrationTestFixture fixture, ITestOutputHelper output) : base(fixture, output) { }
+
+	[Theory]
+	[InlineData("samples/Controls.Sample/Maui.Controls.Sample.csproj", "None", "true")]
+	[InlineData("samples/Controls.Sample.Sandbox/Maui.Controls.Sample.Sandbox.csproj", "MSIX", "")]
+	[InlineData("tests/TestCases.HostApp/Controls.TestCases.HostApp.csproj", "None", "true")]
+	public void InTreeWindowsAppsUseGuiDefaults(string projectPath, string packageType, string selfContained)
+	{
+		Assert.SkipUnless(TestEnvironment.IsWindows, "Windows project evaluation requires Windows.");
+		SetTestIdentifier(Path.GetFileNameWithoutExtension(projectPath));
+		var sourceDirectory = Path.Combine(TestEnvironment.GetMauiDirectory(), "src");
+		var projectFile = Path.Combine(sourceDirectory, "Controls", projectPath);
+		var windowsTargets = Path.Combine(sourceDirectory, "Core", "src", "nuget", "buildTransitive", "net-windows", "Microsoft.Maui.Core.Windows.Before.targets");
+		var resultFile = Path.Combine(TestDirectory, "windows-properties.json");
+		// Use the source hook so this evaluation does not depend on staged in-tree build tasks.
+		var arguments = $"\"{projectFile}\" -nologo -p:TargetFramework={DotNetCurrent}-windows10.0.19041.0 " +
+			$"-p:UseWorkload=false -p:EnableMsixTooling=true -p:BeforeMicrosoftNETSdkTargets=\"{windowsTargets}\" " +
+			$"-p:ImportProjectExtensionProps=false -p:ImportProjectExtensionTargets=false " +
+			$"-getProperty:OutputType,WindowsPackageType,WindowsAppSDKSelfContained,WindowsAppSdkBootstrapInitialize " +
+			$"-getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild Windows property evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var properties = result.RootElement.GetProperty("Properties");
+		Assert.Equal("WinExe", properties.GetProperty("OutputType").GetString());
+		Assert.Equal(packageType, properties.GetProperty("WindowsPackageType").GetString(), ignoreCase: true);
+		Assert.Equal(selfContained, properties.GetProperty("WindowsAppSDKSelfContained").GetString(), ignoreCase: true);
+		Assert.NotEqual("false", properties.GetProperty("WindowsAppSdkBootstrapInitialize").GetString(), StringComparer.OrdinalIgnoreCase);
+	}
 
 	[Theory]
 	[InlineData(false, false, "Exe")]

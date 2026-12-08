@@ -18,7 +18,8 @@
     <ProjectCapability Include="MauiBlazor" Condition=" '$(UsingMicrosoftNETSdkRazor)' == 'true' " />
   </ItemGroup>
   <ItemGroup Condition=" '$(SingleProject)' == 'true' ">
-    <ProjectCapability Include="Msix;MauiSingleProject;LaunchProfiles;LaunchProfilesGroupByPlatformFilters" />
+    <ProjectCapability Include="Msix" Exclude="@(ProjectCapability)" />
+    <ProjectCapability Include="MauiSingleProject;LaunchProfiles;LaunchProfilesGroupByPlatformFilters" />
     <ProjectCapability Include="SingleTargetBuildForStartupProjects" Condition=" '$(EnableSingleTargetBuildForStartupProjects)' != 'false' " />
   </ItemGroup>
 
