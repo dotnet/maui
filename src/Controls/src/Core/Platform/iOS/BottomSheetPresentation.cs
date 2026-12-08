@@ -290,6 +290,7 @@ namespace Microsoft.Maui.Controls.Platform
 					// Republish the changed FitContent stop without losing the current native selection.
 					var restingIdentifier = sheet.ValueForKey(SelectedDetentIdentifierKey) as NSString;
 					sheet.Detents = nativeDetents;
+					sheet.InvalidateDetents();
 					if (restingIdentifier is not null)
 						sheet.SetValueForKey(restingIdentifier, SelectedDetentIdentifierKey);
 				}
