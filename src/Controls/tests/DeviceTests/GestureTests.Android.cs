@@ -247,6 +247,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "A Long Press Suppresses Only The Click From Its Release")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LongPressSuppressesOnlyReleaseClick(bool removeRecognizerBeforeRelease)
+		{
+			var (layout, longPressedCounts, clickedCounts) = CreateLongPressOnlyButtonLayout();
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+
+				await Task.Delay(ViewConfiguration.LongPressTimeout + 500);
+
+				Assert.Equal(1, longPressedCounts[0]);
+
+				if (removeRecognizerBeforeRelease)
+				{
+					Assert.IsType<Button>(layout[0]).GestureRecognizers.Clear();
+				}
+
+				DispatchTouchEvent(platformLayout, downTime, global::Android.OS.SystemClock.UptimeMillis(), MotionEventActions.Up, x, y);
+
+				// The native Button can post its click callback instead of invoking it during ACTION_UP.
+				await Task.Yield();
+
+				Assert.Equal(0, clickedCounts[0]);
+
+				long tapDownTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformLayout, tapDownTime, tapDownTime, MotionEventActions.Down, x, y);
+				DispatchTouchEvent(platformLayout, tapDownTime, tapDownTime + 50, MotionEventActions.Up, x, y);
+
+				await Task.Yield();
+
+				Assert.Equal(1, clickedCounts[0]);
+			});
+		}
+
 		(Grid Layout, int[] LongPressedCounts, int[] ClickedCounts) CreateLongPressOnlyButtonLayout()
 		{
 			EnsureHandlerCreated(builder =>
