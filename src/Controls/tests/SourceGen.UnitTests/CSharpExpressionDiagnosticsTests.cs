@@ -3531,6 +3531,9 @@ public partial class NullConditionalPage : ContentPage
 	// https://github.com/dotnet/maui/issues/41390
 	[Theory]
 	[InlineData("<Label IsVisible=\"{Name is null or ''}\" />", " is null or ")]
+	[InlineData("<Label IsVisible=\"{Name is null or ('a' + ('b' + 'cd'))}\" />", " is null or (\"a\" + (\"b\" + \"cd\"))")]
+	[InlineData("<Label IsVisible=\"{Name is null or ('a' + null)}\" />", " is null or (\"a\" + null)")]
+	[InlineData("<Label IsVisible=\"{Name is null or ('a' + 'b' == Name)}\" />", " is null || (\"a\" + \"b\" == __source.Name)")]
 	[InlineData("<Label IsVisible=\"{Count is &gt; 0 and &lt; 10}\" />", " is > 0 and < 10")]
 	[InlineData("<Label IsVisible=\"{Count is GT 0 and LT 10}\" />", " is > 0 and < 10")]
 	[InlineData("<Label IsVisible=\"{Count is not (0 or 1) AND HasData}\" />", " is not (0 or 1) && ")]

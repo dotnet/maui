@@ -549,7 +549,16 @@ static class CSharpExpressionHelpers
 		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression
 			=> CannotBeBoolean(binary.Left) || CannotBeBoolean(binary.Right),
 		_ => expression.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.CharacterLiteralExpression
-			or SyntaxKind.NullLiteralExpression || IsNumericConstantExpression(expression),
+			or SyntaxKind.NullLiteralExpression || IsNumericConstantExpression(expression) || IsQuotedConcatenation(expression),
+	};
+
+	// The alias shadow still sees XAML single quotes as C# character literals.
+	static bool IsQuotedConcatenation(ExpressionSyntax expression) => expression switch
+	{
+		ParenthesizedExpressionSyntax parenthesized => IsQuotedConcatenation(parenthesized.Expression),
+		BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression)
+			=> IsQuotedConcatenation(binary.Left) && IsQuotedConcatenation(binary.Right),
+		_ => expression.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression,
 	};
 
 	static bool IsNumericConstantExpression(ExpressionSyntax expression) => expression switch
