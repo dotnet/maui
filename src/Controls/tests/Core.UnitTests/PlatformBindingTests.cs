@@ -152,6 +152,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public event PropertyChangedEventHandler PropertyChanged;
 	}
 
+	class MockPlatformBindingListener : IPlatformBindingListener
+	{
+		public bool IsDetached { get; private set; }
+
+		public void FireINPC(object sender, string propertyName)
+		{
+			PropertyChanged?.Invoke(sender, new PropertyChangedEventArgs(propertyName));
+		}
+
+		public void Detach() => IsDetached = true;
+
+		public event PropertyChangedEventHandler PropertyChanged;
+	}
+
 	class MockVMForPlatformBinding : INotifyPropertyChanged
 	{
 		string fFoo;
@@ -190,6 +204,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		public event PropertyChangedEventHandler PropertyChanged;
+	}
+
+	class MockVMForNativeBindingReplacement
+	{
+		public string First { get; set; }
+		public string Second { get; set; }
 	}
 
 
@@ -248,6 +268,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal("foo", vm.FFoo);
 			Assert.Equal(42, vm.BBar);
+		}
+
+		[Fact]
+		public void RebindingTwoWayBindingReleasesPreviousSourceAndListener()
+		{
+			var platformView = new MockPlatformView();
+			var vm = new MockVMForNativeBindingReplacement();
+			platformView.SetBindingContext(vm);
+
+			var firstListener = new MockPlatformBindingListener();
+			platformView.SetBinding("Foo", new Binding(nameof(vm.First), BindingMode.TwoWay), firstListener);
+			var secondListener = new MockPlatformBindingListener();
+			platformView.SetBinding("Foo", new Binding(nameof(vm.Second), BindingMode.TwoWay), secondListener);
+
+			Assert.True(firstListener.IsDetached);
+
+			platformView.Foo = "updated";
+			firstListener.FireINPC(platformView, "Foo");
+			secondListener.FireINPC(platformView, "Foo");
+
+			Assert.Null(vm.First);
+			Assert.Equal("updated", vm.Second);
 		}
 
 		[Fact]

@@ -12,6 +12,11 @@ using static System.String;
 
 namespace Microsoft.Maui.Controls.Internals
 {
+	internal interface IPlatformBindingListener : INotifyPropertyChanged
+	{
+		void Detach();
+	}
+
 	/// <summary>Internal API for Microsoft.Maui.Controls platform use.</summary>
 	/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>	
 	internal static class PlatformBindingHelpers
@@ -40,28 +45,41 @@ namespace Microsoft.Maui.Controls.Internals
 
 			var binding = bindingBase as Binding;
 			var proxy = BindableObjectProxy<TPlatformView>.BindableObjectProxies.GetValue(target, (TPlatformView key) => new BindableObjectProxy<TPlatformView>(key));
-			BindableProperty bindableProperty = null;
+			BindableProperty bindableProperty;
+			if (proxy.StringBindings.TryGetValue(targetProperty, out var previousBinding))
+			{
+				previousBinding.Detach();
+				proxy.RemoveBinding(previousBinding.BindableProperty);
+				bindableProperty = previousBinding.BindableProperty;
+				proxy.StringBindings.Remove(targetProperty);
+			}
+			else
+			{
+				var targetPropertyInfo = target.GetType().GetProperty(targetProperty);
+				var propertyType = targetPropertyInfo?.PropertyType;
+				var defaultValue = targetPropertyInfo?.GetMethod.Invoke(target, Array.Empty<object>());
+				bindableProperty = CreateBindableProperty(targetProperty, propertyType, defaultValue);
+			}
+
 			propertyChanged = propertyChanged ?? target as INotifyPropertyChanged;
-			var targetPropertyInfo = target.GetType().GetProperty(targetProperty);
-			var propertyType = targetPropertyInfo?.PropertyType;
-			var defaultValue = targetPropertyInfo?.GetMethod.Invoke(target, Array.Empty<object>());
-			bindableProperty = CreateBindableProperty(targetProperty, propertyType, defaultValue);
+			PropertyChangedEventHandler propertyChangedHandler = null;
 			if (binding != null && binding.Mode != BindingMode.OneWay && propertyChanged != null)
 			{
 				// Native KVO does not retain its observers, so keep each listener alive with the binding proxy.
-				proxy.NativeINPCListeners.Add(propertyChanged);
-				propertyChanged.PropertyChanged += (sender, e) =>
+				propertyChangedHandler = (sender, e) =>
 				{
 					if (e.PropertyName != targetProperty)
 						return;
 					SetValueFromNative(sender as TPlatformView, targetProperty, bindableProperty);
 				};
+				propertyChanged.PropertyChanged += propertyChangedHandler;
 			}
 
 			if (binding != null && binding.Mode != BindingMode.OneWay)
 				SetValueFromNative(target, targetProperty, bindableProperty);
 
 			proxy.SetBinding(bindableProperty, bindingBase);
+			proxy.StringBindings[targetProperty] = new BindableObjectProxy<TPlatformView>.NativeBindingRegistration(bindableProperty, propertyChanged, propertyChangedHandler);
 
 			static BindableProperty CreateBindableProperty(string targetProperty, Type propertyType = null, object defaultValue = null)
 			{
@@ -155,26 +173,39 @@ namespace Microsoft.Maui.Controls.Internals
 			proxy.TransferAttachedPropertiesTo(wrapper);
 		}
 
-		class EventWrapper<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicEvents)] TTarget> : INotifyPropertyChanged
+		class EventWrapper<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicEvents)] TTarget> : IPlatformBindingListener where TTarget : class
 		{
+			readonly WeakReference<TTarget> _target;
+			EventInfo _updateSourceEvent;
+			Delegate _handlerDelegate;
+
 			string TargetProperty { get; set; }
 
 			public EventWrapper(TTarget target, string targetProperty, string updateSourceEventName)
 			{
+				_target = new WeakReference<TTarget>(target);
 				TargetProperty = targetProperty;
-				Delegate handlerDelegate = null;
-				EventInfo updateSourceEvent = null;
 				try
 				{
-					updateSourceEvent = typeof(TTarget).GetRuntimeEvent(updateSourceEventName);
-					handlerDelegate = ((EventHandler)OnPropertyChanged).Method.CreateDelegate(updateSourceEvent.EventHandlerType, this);
+					_updateSourceEvent = typeof(TTarget).GetRuntimeEvent(updateSourceEventName);
+					_handlerDelegate = ((EventHandler)OnPropertyChanged).Method.CreateDelegate(_updateSourceEvent.EventHandlerType, this);
 				}
 				catch (Exception)
 				{
 					throw new ArgumentException(Format("No declared or accessible event {0} on {1}", updateSourceEventName, target.GetType()), nameof(updateSourceEventName));
 				}
-				if (updateSourceEvent != null && handlerDelegate != null)
-					updateSourceEvent.AddEventHandler(target, handlerDelegate);
+				if (_updateSourceEvent != null && _handlerDelegate != null)
+					_updateSourceEvent.AddEventHandler(target, _handlerDelegate);
+			}
+
+			public void Detach()
+			{
+				if (_target.TryGetTarget(out var target) && _updateSourceEvent != null && _handlerDelegate != null)
+				{
+					_updateSourceEvent.RemoveEventHandler(target, _handlerDelegate);
+				}
+
+				PropertyChanged = null;
 			}
 
 			[Preserve]
@@ -193,11 +224,39 @@ namespace Microsoft.Maui.Controls.Internals
 			public WeakReference<TPlatformView> TargetReference { get; set; }
 			public IList<KeyValuePair<BindableProperty, BindingBase>> BindingsBackpack { get; } = new List<KeyValuePair<BindableProperty, BindingBase>>();
 			public IList<KeyValuePair<BindableProperty, object>> ValuesBackpack { get; } = new List<KeyValuePair<BindableProperty, object>>();
-			public IList<INotifyPropertyChanged> NativeINPCListeners { get; } = new List<INotifyPropertyChanged>();
+			public Dictionary<string, NativeBindingRegistration> StringBindings { get; } = new Dictionary<string, NativeBindingRegistration>(StringComparer.Ordinal);
 
 			public BindableObjectProxy(TPlatformView target)
 			{
 				TargetReference = new WeakReference<TPlatformView>(target);
+			}
+
+			public sealed class NativeBindingRegistration
+			{
+				readonly INotifyPropertyChanged _propertyChanged;
+				readonly PropertyChangedEventHandler _propertyChangedHandler;
+
+				public BindableProperty BindableProperty { get; }
+
+				public NativeBindingRegistration(BindableProperty bindableProperty, INotifyPropertyChanged propertyChanged, PropertyChangedEventHandler propertyChangedHandler)
+				{
+					BindableProperty = bindableProperty;
+					_propertyChanged = propertyChanged;
+					_propertyChangedHandler = propertyChangedHandler;
+				}
+
+				public void Detach()
+				{
+					if (_propertyChanged != null && _propertyChangedHandler != null)
+					{
+						_propertyChanged.PropertyChanged -= _propertyChangedHandler;
+					}
+
+					if (_propertyChanged is IPlatformBindingListener listener)
+					{
+						listener.Detach();
+					}
+				}
 			}
 
 			public void TransferAttachedPropertiesTo(View wrapper)
