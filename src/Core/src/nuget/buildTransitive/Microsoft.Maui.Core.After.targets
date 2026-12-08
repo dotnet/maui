@@ -1,5 +1,9 @@
 <Project>
 
+  <ItemGroup>
+    <ProjectCapability Include="MauiCore" />
+  </ItemGroup>
+
   <PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'android' and ('$(PublishAot)' == 'true' or ('$(PublishTrimmed)' == 'true' and '$(TrimMode)' == 'full'))">
     <!-- Root Java peers from the retained typemap (NativeAOT or CoreCLR) instead of keeping every ACW.
          Preserve an explicit false so apps can opt out of the Android SDK's private pipeline. -->

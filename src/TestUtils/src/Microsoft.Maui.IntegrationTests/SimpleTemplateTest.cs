@@ -537,6 +537,19 @@ public class SimpleTemplateTest : BaseTemplateTests
 
 		Assert.True(DotnetInternal.Build(projectFile, config, properties: BuildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+
+		if (framework == DotNetCurrent)
+		{
+			var resultFile = Path.Combine(projectDir, "core-capabilities.json");
+			var arguments = $"\"{projectFile}\" -nologo -p:TargetFramework={framework}-android -p:Configuration={config} " +
+				$"-p:SkipMauiWorkloadManifest=true -getItem:ProjectCapability -getResultOutputFile:\"{resultFile}\"";
+			var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+			Assert.True(exitCode == 0, $"MSBuild capability evaluation failed:{Environment.NewLine}{output}");
+
+			using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+			var capabilities = result.RootElement.GetProperty("Items").GetProperty("ProjectCapability").EnumerateArray();
+			Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "MauiCore");
+		}
 	}
 
 	/// <summary>
