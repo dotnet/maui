@@ -129,8 +129,13 @@ public class WindowsTemplateTest : BaseTemplateTests
 		Assert.True(DotnetInternal.Publish(projectFile, config, framework: $"{framework}-windows10.0.19041.0", properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 
-		var rid = usesRidGraph ? "win10-x64" : "win-x64";
-		var assetsRoot = Path.Combine(projectDir, $"bin/{config}/{framework}-windows10.0.19041.0/{rid}/publish");
+		var publishRoot = Path.Combine(projectDir, $"bin/{config}/{framework}-windows10.0.19041.0");
+		if (framework == DotNetPrevious)
+		{
+			var rid = usesRidGraph ? "win10-x64" : "win-x64";
+			publishRoot = Path.Combine(publishRoot, rid);
+		}
+		var assetsRoot = Path.Combine(publishRoot, "publish");
 
 		if (id == "maui")
 		{
@@ -181,14 +186,22 @@ public class WindowsTemplateTest : BaseTemplateTests
 		// MSIX packaging uses the project-root AppPackages directory for both target frameworks.
 		var assetsRoot = Path.Combine(projectDir, "AppPackages", $"{name}_1.0.0.1_Test");
 
-		AssetExists($"{name}_1.0.0.1_x64.msix");
-
-		void AssetExists(string filename)
+		var msixFiles = Directory.GetFiles(assetsRoot, "*.msix");
+		Assert.Single(msixFiles);
+		using var package = System.IO.Compression.ZipFile.OpenRead(msixFiles[0]);
+		var manifest = package.GetEntry("AppxManifest.xml");
+		Assert.NotNull(manifest);
+		using var manifestStream = manifest.Open();
+		var document = System.Xml.Linq.XDocument.Load(manifestStream);
+		var manifestNamespace = document.Root!.Name.Namespace;
+		var expectedArchitecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
 		{
-			var fullpath = Path.Combine(assetsRoot!, filename);
-			Assert.True(File.Exists(fullpath),
-				$"Unable to find expected asset: {fullpath}");
-		}
+			System.Runtime.InteropServices.Architecture.X86 => "x86",
+			System.Runtime.InteropServices.Architecture.X64 => "x64",
+			System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+			_ => throw new PlatformNotSupportedException("Unsupported Windows process architecture.")
+		};
+		Assert.Equal(expectedArchitecture, (string?)document.Root.Element(manifestNamespace + "Identity")?.Attribute("ProcessorArchitecture"));
 	}
 
 	[Fact]
