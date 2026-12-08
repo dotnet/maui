@@ -1,3 +1,4 @@
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -50,6 +51,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.Resources["Accent"] = "FromResource";
 
 			Assert.Equal("FromResource", label.GetValue(property));
+		}
+
+		[Fact]
+		public void RemovingStyleWithMissingDynamicResourceCreatesDefault()
+		{
+			var label = new Label();
+			var property = BindableProperty.Create("AccentText", typeof(string), typeof(Label),
+				defaultValueCreator: _ => "Default");
+			label.Style = new Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = property, Value = new DynamicResource("Accent") } }
+			};
+			Assert.False(label.IsSet(property));
+
+			label.Style = null;
+
+			Assert.True(label.IsSet(property));
+			Assert.Equal("Default", label.GetValue(property));
 		}
 
 		[Fact]

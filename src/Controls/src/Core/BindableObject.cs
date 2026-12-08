@@ -587,7 +587,9 @@ namespace Microsoft.Maui.Controls
 			// under a visual state's); only clear the flag once the last one is gone.
 			if (OnRemoveDynamicResource(property, specificity))
 			{
-				BindablePropertyContext context = TracksDynamicResources ? GetContext(property) : GetOrCreateContext(property);
+				BindablePropertyContext context = TracksDynamicResources && property.DefaultValueCreator == null
+					? GetContext(property)
+					: GetOrCreateContext(property);
 				if (context != null)
 					context.Attributes &= ~BindableContextAttributes.IsDynamicResource;
 			}
