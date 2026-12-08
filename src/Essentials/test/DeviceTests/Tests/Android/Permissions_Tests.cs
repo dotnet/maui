@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -41,6 +42,17 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.Equal(1, permission.RequestCount);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LocationPermissionWithoutRequirementsRemainsGranted(bool nullRequirements)
+		{
+			var permission = new LocationPermissionWithoutRequirements(nullRequirements);
+
+			Assert.Equal(PermissionStatus.Granted, await permission.CheckStatusAsync());
+			Assert.Equal(PermissionStatus.Granted, await permission.RequestAsync());
+		}
+
 		static int GetPendingRequestCount()
 		{
 			var permissionType = typeof(Permissions.BasePlatformPermission);
@@ -60,6 +72,15 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			{
 				return requests.Count;
 			}
+		}
+
+		class LocationPermissionWithoutRequirements(bool nullRequirements) : Permissions.LocationWhenInUse
+		{
+			public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
+				nullRequirements ? null! : [];
+
+			protected override Task<Permissions.PermissionResult> DoRequest(string[] permissions) =>
+				throw new InvalidOperationException("No runtime permission request was expected.");
 		}
 
 		public class TestRuntimePermission : Permissions.BasePlatformPermission

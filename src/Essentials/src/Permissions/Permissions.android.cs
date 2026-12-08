@@ -340,7 +340,8 @@ namespace Microsoft.Maui.ApplicationModel
 			{
 				var status = await base.CheckStatusAsync();
 				if (status == PermissionStatus.Granted &&
-					!RequiredPermissions.Any(p => p.androidPermission == Manifest.Permission.AccessFineLocation))
+					RequiredPermissions is { Length: > 0 } requiredPermissions &&
+					!requiredPermissions.Any(p => p.androidPermission == Manifest.Permission.AccessFineLocation))
 					return PermissionStatus.Restricted;
 
 				return status;
