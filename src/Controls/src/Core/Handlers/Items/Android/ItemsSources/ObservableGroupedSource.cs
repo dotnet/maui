@@ -14,22 +14,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
+		readonly GroupOffsetTable _groupOffsets = new GroupOffsetTable();
 		bool _disposed;
 
 		public int Count
 		{
 			get
 			{
-				var groupContents = 0;
-
-				for (int n = 0; n < _groups.Count; n++)
-				{
-					groupContents += _groups[n].Count;
-				}
-
 				return (HasHeader ? 1 : 0)
 					 + (HasFooter ? 1 : 0)
-					 + groupContents;
+					 + GetGroupOffsets().TotalCount;
 			}
 		}
 
@@ -147,7 +141,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public IItemsViewSource GetGroupItemsViewSource(int groupIndex)
 		{
 			// The uint cast is being used as an optimization to handle both negative numbers and out-of-bounds indices in a single comparison
-			if ((uint) groupIndex >= (uint) _groups.Count)
+			if ((uint)groupIndex >= (uint)_groups.Count)
 			{
 				System.Diagnostics.Debug.WriteLine($"Invalid Group index: {groupIndex}, Group count: {_groups.Count}");
 				return null;
@@ -167,18 +161,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
 		{
+			_groupOffsets.Invalidate();
 			localIndex = GetAbsolutePosition(group, localIndex);
 			_notifier.NotifyItemChanged(this, localIndex);
 		}
 
 		public void NotifyItemInserted(IItemsViewSource group, int localIndex)
 		{
+			_groupOffsets.Invalidate();
 			localIndex = GetAbsolutePosition(group, localIndex);
 			_notifier.NotifyItemInserted(this, localIndex);
 		}
 
 		public void NotifyItemMoved(IItemsViewSource group, int localFromIndex, int localToIndex)
 		{
+			_groupOffsets.Invalidate();
 			localFromIndex = GetAbsolutePosition(group, localFromIndex);
 			localToIndex = GetAbsolutePosition(group, localToIndex);
 			_notifier.NotifyItemMoved(this, localFromIndex, localToIndex);
@@ -186,6 +183,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
 		{
+			_groupOffsets.Invalidate();
 			localStartIndex = GetAbsolutePosition(group, localStartIndex);
 			localEndIndex = GetAbsolutePosition(group, localEndIndex);
 			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
@@ -193,18 +191,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
 		{
+			_groupOffsets.Invalidate();
 			localIndex = GetAbsolutePosition(group, localIndex);
 			_notifier.NotifyItemRangeInserted(this, localIndex, count);
 		}
 
 		public void NotifyItemRangeRemoved(IItemsViewSource group, int localIndex, int count)
 		{
+			_groupOffsets.Invalidate();
 			localIndex = GetAbsolutePosition(group, localIndex);
 			_notifier.NotifyItemRangeRemoved(this, localIndex, count);
 		}
 
 		public void NotifyItemRemoved(IItemsViewSource group, int localIndex)
 		{
+			_groupOffsets.Invalidate();
 			localIndex = GetAbsolutePosition(group, localIndex);
 			_notifier.NotifyItemRemoved(this, localIndex);
 		}
@@ -229,6 +230,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		/// <summary>
+		/// Drops the cached group offsets. Call this after changing the item count of a group while change
+		/// observation is disabled (as <see cref="ReorderableItemsViewAdapter{TItemsView, TItemsViewSource}"/> does),
+		/// since no notification will reach this source in that case.
+		/// </summary>
+		internal void InvalidateGroupOffsets()
+		{
+			_groupOffsets.Invalidate();
+		}
+
+		GroupOffsetTable GetGroupOffsets()
+		{
+			if (!_groupOffsets.IsValid)
+			{
+				_groupOffsets.Reset(_groups.Count);
+
+				for (int n = 0; n < _groups.Count; n++)
+				{
+					_groupOffsets.Append(_groups[n].Count);
+				}
+
+				_groupOffsets.Complete();
+			}
+
+			return _groupOffsets;
+		}
+
 		void UpdateGroupTracking()
 		{
 			ClearGroupTracking();
@@ -249,6 +277,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
+			_groupOffsets.Invalidate();
+
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
@@ -464,13 +494,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)
 		{
 			var groupIndex = _groups.IndexOf(group);
-
-			var runningIndex = 0;
-
-			for (int n = 0; n < groupIndex; n++)
-			{
-				runningIndex += _groups[n].Count;
-			}
+			var runningIndex = groupIndex > 0 ? GetGroupOffsets().GetGroupStart(groupIndex) : 0;
 
 			return AdjustPositionForHeader(runningIndex + indexInGroup);
 		}
@@ -485,26 +509,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return (0, 0);
 			}
 
-			// Walk group by group rather than position by position: this is called for every span-size
-			// lookup, so an O(position) walk here makes large grouped grids O(n²) to lay out.
-			// Counts are read live on purpose; ReorderableItemsViewAdapter mutates groups with
-			// ObserveChanges disabled, so a cached prefix table could not be kept in sync.
-			var lastGroup = _groups.Count - 1;
-
-			for (int group = 0; group < lastGroup; group++)
-			{
-				var groupCount = _groups[group].Count;
-
-				if (absolutePosition < groupCount)
-				{
-					return (group, absolutePosition);
-				}
-
-				absolutePosition -= groupCount;
-			}
-
+			// This runs for every bind, view-type and span-size query, so it binary-searches cached group
+			// offsets instead of walking the groups. The cache is dropped whenever a group or its items
+			// change, including reorders made with ObserveChanges disabled (see InvalidateGroupOffsets).
 			// Positions past the end resolve into the final group instead of indexing outside _groups.
-			return (Math.Max(lastGroup, 0), absolutePosition);
+			return GetGroupOffsets().GetGroupAndIndex(absolutePosition);
 		}
 
 		int AdjustIndexForHeader(int index)
