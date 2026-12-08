@@ -1,6 +1,5 @@
 ﻿using System;
 using Android.Animation;
-using Android.Database;
 using Java.Interop;
 using AApplication = Android.App.Application;
 using GlobalSettings = Android.Provider.Settings.Global;
@@ -12,7 +11,7 @@ namespace Microsoft.Maui.Animations
 	{
 		readonly IEnergySaverListenerManager _manager;
 		readonly ValueAnimator _val;
-		readonly DurationScaleObserver? _durationScaleObserver;
+		readonly bool _animationsDisabledAtStartup;
 		bool _disposedValue;
 		readonly DurationScaleListener? _durationScaleListener;
 
@@ -28,16 +27,10 @@ namespace Microsoft.Maui.Animations
 			_val.RepeatCount = ValueAnimator.Infinite;
 			_val.Update += (s, e) => Fire?.Invoke();
 
-			if (!OperatingSystem.IsAndroidVersionAtLeast(26))
+			if (OperatingSystem.IsAndroidVersionAtLeast(24) && !OperatingSystem.IsAndroidVersionAtLeast(26))
 			{
 				var resolver = AApplication.Context.ContentResolver;
-				var uri = GlobalSettings.GetUriFor(GlobalSettings.AnimatorDurationScale);
-
-				if (resolver != null && uri != null)
-				{
-					_durationScaleObserver = new DurationScaleObserver(CheckAnimationEnabledStatus);
-					resolver.RegisterContentObserver(uri, false, _durationScaleObserver);
-				}
+				_animationsDisabledAtStartup = GlobalSettings.GetFloat(resolver, GlobalSettings.AnimatorDurationScale, 1f) == 0;
 			}
 
 			CheckAnimationEnabledStatus();
@@ -65,8 +58,6 @@ namespace Microsoft.Maui.Animations
 		{
 			if (!_disposedValue)
 			{
-				_disposedValue = true;
-
 				if (disposing)
 				{
 					_manager.Remove(this);
@@ -75,13 +66,9 @@ namespace Microsoft.Maui.Animations
 					{
 						ValueAnimator.UnregisterDurationScaleChangeListener(_durationScaleListener);
 					}
-
-					if (_durationScaleObserver != null)
-					{
-						AApplication.Context.ContentResolver?.UnregisterContentObserver(_durationScaleObserver);
-						_durationScaleObserver.Dispose();
-					}
 				}
+
+				_disposedValue = true;
 			}
 		}
 
@@ -101,14 +88,7 @@ namespace Microsoft.Maui.Animations
 
 		internal void CheckAnimationEnabledStatus()
 		{
-			if (_disposedValue)
-				return;
-
-			var notifyWhenStopped = !OperatingSystem.IsAndroidVersionAtLeast(26) && base.SystemEnabled && !IsRunning;
-			SystemEnabled = AreAnimationsEnabled();
-
-			if (notifyWhenStopped && !base.SystemEnabled)
-				Fire?.Invoke();
+			SystemEnabled = !_animationsDisabledAtStartup && AreAnimationsEnabled();
 		}
 
 		static bool AreAnimationsEnabled()
@@ -122,26 +102,11 @@ namespace Microsoft.Maui.Animations
 
 			// For API levels which support power saving but not AreAnimatorsEnabled, we can check the
 			// power save mode; for these API levels, power saving == ON will mean that animations are disabled
-			if (Devices.Battery.EnergySaverStatus == Devices.EnergySaverStatus.On)
-				return false;
-
-			// Android 7.x ends the ticker's ValueAnimator after one frame at duration scale 0, despite
-			// RepeatCount Infinite, so awaited animations would never finish.
-			var contentResolver = AApplication.Context.ContentResolver;
-			return GlobalSettings.GetFloat(contentResolver, GlobalSettings.AnimatorDurationScale, 1f) > 0;
-		}
-
-		class DurationScaleObserver : ContentObserver
-		{
-			readonly Action _check;
-
-			public DurationScaleObserver(Action check)
-				: base(new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!))
+			return Devices.Battery.EnergySaverStatus switch
 			{
-				_check = check;
-			}
-
-			public override void OnChange(bool selfChange) => _check.Invoke();
+				Devices.EnergySaverStatus.On => false,
+				_ => true,
+			};
 		}
 
 		class DurationScaleListener : Java.Lang.Object, ValueAnimator.IDurationScaleChangeListener
