@@ -736,6 +736,8 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			_hasAppeared = false;
+			// Disappearing callbacks can detach the page before the application is notified.
+			var application = FindApplication(this);
 
 #pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
 			if (IsBusy)
@@ -748,7 +750,7 @@ namespace Microsoft.Maui.Controls
 			OnDisappearing();
 			Disappearing?.Invoke(this, EventArgs.Empty);
 
-			FindApplication(this)?.OnPageDisappearing(this);
+			application?.OnPageDisappearing(this);
 		}
 
 		Application FindApplication(Element element)

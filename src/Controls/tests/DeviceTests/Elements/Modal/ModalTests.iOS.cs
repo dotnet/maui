@@ -416,9 +416,20 @@ namespace Microsoft.Maui.DeviceTests
 				upperModal.IsBusy = isBusy;
 #pragma warning restore CS0618
 
-				var popped = await root.Navigation.PopModalAsync(false);
+				var application = Assert.IsAssignableFrom<Application>(window.Parent);
+				int applicationDisappearing = 0;
+				application.PageDisappearing += OnPageDisappearing;
+				try
+				{
+					var popped = await root.Navigation.PopModalAsync(false);
+					Assert.Same(upperModal, popped);
+					Assert.Equal(1, applicationDisappearing);
+				}
+				finally
+				{
+					application.PageDisappearing -= OnPageDisappearing;
+				}
 
-				Assert.Same(upperModal, popped);
 				Assert.Equal(1, disappearing);
 				Assert.Same(window, disappearingWindow);
 				Assert.Equal(1, modalPopped);
@@ -427,6 +438,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(lowerModal, window.Page);
 				Assert.Same(window, lowerModal.Parent);
 				Assert.Null(upperModal.Parent);
+
+				void OnPageDisappearing(object sender, Page page)
+				{
+					if (page == upperModal)
+						applicationDisappearing++;
+				}
 			});
 		}
 
