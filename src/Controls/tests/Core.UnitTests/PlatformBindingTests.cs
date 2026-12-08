@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Dispatching;
@@ -19,7 +20,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public IList<MockPlatformView> SubViews { get; set; }
 		public string Foo
 		{
-			get => _foo;
+			get
+			{
+				if (FooGetException != null)
+				{
+					throw FooGetException;
+				}
+				return _foo;
+			}
 			set
 			{
 				_foo = value;
@@ -27,6 +35,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		internal Exception FooGetException { get; set; }
 		internal event Action<string> FooSet;
 
 		public int Bar { get; set; }
@@ -167,16 +176,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	class MockPlatformBindingListener : IPlatformBindingListener
 	{
+		PropertyChangedEventHandler _propertyChanged;
+
 		public bool IsDetached { get; private set; }
+		public int SubscriberCount { get; private set; }
 
 		public void FireINPC(object sender, string propertyName)
 		{
-			PropertyChanged?.Invoke(sender, new PropertyChangedEventArgs(propertyName));
+			_propertyChanged?.Invoke(sender, new PropertyChangedEventArgs(propertyName));
 		}
 
 		public void Detach() => IsDetached = true;
 
-		public event PropertyChangedEventHandler PropertyChanged;
+		public event PropertyChangedEventHandler PropertyChanged
+		{
+			add
+			{
+				_propertyChanged += value;
+				SubscriberCount++;
+			}
+			remove
+			{
+				_propertyChanged -= value;
+				SubscriberCount--;
+			}
+		}
+	}
+
+	class ThrowingPlatformBindingConverter : IValueConverter
+	{
+		readonly Exception _exception;
+
+		public ThrowingPlatformBindingConverter(Exception exception)
+		{
+			_exception = exception;
+		}
+
+		public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => throw _exception;
+
+		public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw _exception;
 	}
 
 	class MockVMForPlatformBinding : INotifyPropertyChanged
@@ -324,6 +362,66 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("A", platformView.Foo);
 			Assert.Equal(expectedWrites, writes.Count);
 			Assert.All(writes, value => Assert.Equal("A", value));
+		}
+
+		[Fact]
+		public void RebindingToUnresolvedPathUsesCurrentNativeValueAsFallback()
+		{
+			var platformView = new MockPlatformView { Foo = "A" };
+			platformView.SetBindingContext(new { First = "B" });
+			platformView.SetBinding("Foo", new Binding("First", BindingMode.OneWay));
+			Assert.Equal("B", platformView.Foo);
+
+			platformView.SetBinding("Foo", new Binding("Missing", BindingMode.OneWay));
+
+			Assert.Equal("B", platformView.Foo);
+		}
+
+		[Fact]
+		public void BindingSetupFailureDetachesNativeListenerAndRethrowsOriginalException()
+		{
+			var platformView = new MockPlatformView();
+			platformView.SetBindingContext(new { First = "value" });
+			var listener = new MockPlatformBindingListener();
+			var expectedException = new InvalidOperationException("Converter failed.");
+			var binding = new Binding("First", BindingMode.TwoWay, new ThrowingPlatformBindingConverter(expectedException));
+
+			var actualException = Assert.Throws<InvalidOperationException>(() =>
+				platformView.SetBinding("Foo", binding, listener));
+
+			Assert.Same(expectedException, actualException);
+			Assert.True(listener.IsDetached);
+			Assert.Equal(0, listener.SubscriberCount);
+		}
+
+		[Fact]
+		public void ThrowingNativePropertyGetterDetachesNewListenerAndPreservesPreviousBinding()
+		{
+			var platformView = new MockPlatformView { Foo = "original" };
+			var vm = new MockVMForNativeBindingReplacement { First = "first", Second = "second" };
+			platformView.SetBindingContext(vm);
+			var existingListener = new MockPlatformBindingListener();
+			platformView.SetBinding("Foo", new Binding(nameof(vm.First), BindingMode.TwoWay), existingListener);
+
+			var newListener = new MockPlatformBindingListener();
+			var expectedException = new InvalidOperationException("Native getter failed.");
+			platformView.FooGetException = expectedException;
+
+			var actualException = Assert.Throws<TargetInvocationException>(() =>
+				platformView.SetBinding("Foo", new Binding(nameof(vm.Second), BindingMode.TwoWay), newListener));
+
+			Assert.Same(expectedException, actualException.InnerException);
+			Assert.True(newListener.IsDetached);
+			Assert.Equal(0, newListener.SubscriberCount);
+			Assert.False(existingListener.IsDetached);
+			Assert.Equal(1, existingListener.SubscriberCount);
+
+			platformView.FooGetException = null;
+			platformView.Foo = "updated";
+			existingListener.FireINPC(platformView, "Foo");
+
+			Assert.Equal("updated", vm.First);
+			Assert.Equal("second", vm.Second);
 		}
 
 		[Fact]
