@@ -253,10 +253,8 @@ namespace Microsoft.Maui.Controls
 								? CanProbeMoreRoute(currentStack, routes, nextRouteIndex)
 								: BuildFlattenedNavigationStack(currentStack, currentModalStack).SequenceEqual(stack, ReferenceEqualityComparer.Instance));
 						bool isModal = ShellSection.IsModal(page);
-						// A populated prefix can be extended or have its top replaced on its owning controller.
-						extendsRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0 &&
-							(nextRouteIndex == nonModalCount - 1 ||
-								(nextRouteIndex == nonModalCount - 2 && nextRouteIndex == routes.Count - 1));
+						// A populated prefix can reconcile its trailing pages on its owning controller.
+						extendsRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0;
 						deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !extendsRetainedMoreStack);
 					}
 				}
