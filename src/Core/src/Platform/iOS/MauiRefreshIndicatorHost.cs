@@ -218,7 +218,7 @@ namespace Microsoft.Maui.Platform
 		static double GetOverscroll(UIScrollView? scrollView) =>
 			scrollView is null ? 0d : Math.Max(0d, -(double)(scrollView.ContentOffset.Y + scrollView.AdjustedContentInset.Top));
 
-		// UIKit does not expose the pull distance at which UIRefreshControl starts refreshing. On an iOS 27 simulator it
+		// UIKit does not expose the pull distance at which UIRefreshControl starts refreshing. On an iOS 26.5 simulator it
 		// started as soon as the overscroll passed about 127 points, while the finger was still down, with held, slow and
 		// fast pulls. Other versions and Mac Catalyst may differ, so treat it as an estimate.
 		const double RefreshThreshold = 127;
