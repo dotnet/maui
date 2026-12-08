@@ -5,6 +5,8 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 
@@ -69,6 +71,83 @@ namespace Microsoft.Maui.DeviceTests
 				await promoted.Navigation.PopModalAsync(false);
 				Assert.Same(promotedHandler, promoted.Handler);
 				Assert.Empty(window.Navigation.ModalStack);
+			});
+		}
+
+		[Fact]
+		public async Task PresentedModalCanBecomeNativeWindowRoot()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Window, WindowHandler>()));
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var previousWindow = Assert.IsAssignableFrom<UIWindow>(UIApplication.SharedApplication.GetKeyWindow());
+				var scene = previousWindow.WindowScene;
+#pragma warning disable CA1422 // Device hosts without a scene use the same fallback as MAUI window creation.
+				using var nativeWindow = scene is not null ? new UIWindow(scene) : new UIWindow(previousWindow.Bounds);
+#pragma warning restore CA1422
+				var context = MauiContext.MakeWindowScope(nativeWindow, out var scope);
+				using var windowScope = scope;
+				var root = new ContentPage();
+				var promoted = new ContentPage();
+				var window = new Window(root);
+				UIViewController originalController = null;
+
+				try
+				{
+					nativeWindow.SetWindowHandler(window, context);
+					Assert.IsType<WindowHandler>(window.Handler);
+					originalController = nativeWindow.RootViewController;
+					nativeWindow.MakeKeyAndVisible();
+					((IWindow)window).Activated();
+					await OnLoadedAsync(root);
+
+					await root.Navigation.PushModalAsync(promoted, false);
+					await OnLoadedAsync(promoted);
+					var handler = (IPlatformViewHandler)promoted.Handler;
+					var controller = handler.ViewController;
+					var wrapper = GetModalWrapper(promoted);
+					Assert.NotNull(wrapper.PresentingViewController);
+
+					window.Page = promoted;
+
+					Assert.Empty(window.Navigation.ModalStack);
+					Assert.Same(handler, promoted.Handler);
+					Assert.NotSame(originalController, nativeWindow.RootViewController);
+#if MACCATALYST
+					Assert.Same(nativeWindow.RootViewController, controller.ParentViewController);
+#else
+					Assert.Same(controller, nativeWindow.RootViewController);
+#endif
+					await OnLoadedAsync(promoted);
+					Assert.Same(nativeWindow, controller.ViewIfLoaded?.Window);
+					await AssertHelpers.AssertEventually(() => wrapper.Handle == IntPtr.Zero);
+
+					var nextModal = new ContentPage();
+					await promoted.Navigation.PushModalAsync(nextModal, false).WaitAsync(TimeSpan.FromSeconds(5));
+					await OnLoadedAsync(nextModal);
+					await promoted.Navigation.PopModalAsync(false);
+					Assert.Same(handler, promoted.Handler);
+					Assert.Empty(window.Navigation.ModalStack);
+				}
+				finally
+				{
+					try
+					{
+						if (nativeWindow.RootViewController is { PresentedViewController: not null } presenter)
+							await presenter.DismissViewControllerAsync(false);
+						if (originalController?.PresentedViewController is not null)
+							await originalController.DismissViewControllerAsync(false);
+					}
+					finally
+					{
+						nativeWindow.Hidden = true;
+						previousWindow.MakeKeyWindow();
+						window.Handler?.DisconnectHandler();
+						nativeWindow.RootViewController = null;
+					}
+				}
 			});
 		}
 
