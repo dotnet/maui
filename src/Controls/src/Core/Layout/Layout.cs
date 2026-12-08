@@ -9,8 +9,8 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Layouts;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Controls
 {

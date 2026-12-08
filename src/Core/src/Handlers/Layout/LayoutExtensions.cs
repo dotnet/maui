@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -27,22 +28,30 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			// The low 32 bits hold the child index, so keys are unique and the sort is stable.
-			var keys = new long[count];
-			var sorted = true;
-			for (int i = 0; i < count; i++)
+			// The keys buffer is pooled so that ordering does not allocate per child.
+			var keys = ArrayPool<long>.Shared.Rent(count);
+			try
 			{
-				var view = layout[i];
-				views[i] = view;
-				keys[i] = ((long)view.ZIndex << 32) | (uint)i;
-				if (sorted && i > 0 && keys[i] < keys[i - 1])
+				var sorted = true;
+				for (int i = 0; i < count; i++)
 				{
-					sorted = false;
+					var view = layout[i];
+					views[i] = view;
+					keys[i] = ((long)view.ZIndex << 32) | (uint)i;
+					if (sorted && i > 0 && keys[i] < keys[i - 1])
+					{
+						sorted = false;
+					}
+				}
+
+				if (!sorted)
+				{
+					Array.Sort(keys, views, 0, count);
 				}
 			}
-
-			if (!sorted)
+			finally
 			{
-				Array.Sort(keys, views);
+				ArrayPool<long>.Shared.Return(keys);
 			}
 
 			return views;
