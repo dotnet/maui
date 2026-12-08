@@ -6,8 +6,8 @@
   -->
 
   <PropertyGroup Condition=" '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'windows' ">
-    <!-- All Windows apps require WinExe -->
-    <OutputType Condition=" '$(OutputType)' == 'Exe' ">WinExe</OutputType>
+    <!-- Keep the Windows subsystem default for MAUI apps without changing ordinary console hosts. -->
+    <OutputType Condition=" '$(OutputType)' == 'Exe' and ('$(UseMaui)' == 'true' or '$(UseMauiCore)' == 'true') ">WinExe</OutputType>
     <!-- Make sure the $(WindowsPackageType) is set because the default logic uses the existance of 'Package.appxmanifest' -->
     <WindowsPackageType Condition=" '$(WindowsPackageType)' == '' and '$(EnableMsixTooling)' == 'true' and '$(OutputType)' == 'WinExe' ">MSIX</WindowsPackageType>
     <!-- By default, unpackaged .NET MAUI apps are fully self-contained -->
