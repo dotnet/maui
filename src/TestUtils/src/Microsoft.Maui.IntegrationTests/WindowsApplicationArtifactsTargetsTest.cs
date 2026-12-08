@@ -384,6 +384,164 @@ public class WindowsApplicationArtifactsTargetsTest : BaseBuildTest
 	}
 
 	[Theory]
+	[InlineData(true, false)]
+	[InlineData(false, false)]
+	[InlineData(true, true)]
+	public void PackagedBuildUsesCachedManifestMetadataAndFallsBackWhenTokensApply(bool inMemoryLoaded, bool hasAdditionalTokens)
+	{
+		SetTestIdentifier(inMemoryLoaded, hasAdditionalTokens);
+		var packageDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "AppPackages")).FullName;
+		var intermediateDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "obj")).FullName;
+		var intermediateManifestDir = Directory.CreateDirectory(Path.Combine(intermediateDir, "resizetizer", "m")).FullName;
+		var primary = CreateFile(packageDir, "CachedApp_3.4.5.6_x64.msix");
+		var generatedManifest = CreateFile(intermediateManifestDir, "Package.appxmanifest");
+		var metadataFile = Path.Combine(intermediateDir, "mauimanifest.metadata");
+		if (!inMemoryLoaded)
+		{
+			File.WriteAllLines(metadataFile,
+			[
+				"Identity=com.example.cached",
+				"Version=3.4.5.6",
+				"Publisher=CN=Cached",
+				"DisplayName=Cached Title",
+				"Executable=$targetnametoken$.exe",
+			]);
+		}
+
+		var finalManifest = Path.Combine(TestDirectory, "bin", "AppxManifest.xml");
+		if (hasAdditionalTokens)
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(finalManifest)!);
+			File.WriteAllText(finalManifest, """
+				<?xml version="1.0" encoding="utf-8"?>
+				<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">
+				  <Identity Name="com.example.tokenized" Publisher="CN=Test" Version="7.8.9.10" />
+				  <Properties>
+				    <DisplayName>Tokenized Title</DisplayName>
+				  </Properties>
+				  <Applications>
+				    <Application Id="App" Executable="TokenizedApp.exe" EntryPoint="CachedApp.App" />
+				  </Applications>
+				</Package>
+				""");
+		}
+
+		var artifactsFile = Path.Combine(TestDirectory, "application-artifacts.txt");
+		var projectFile = Path.Combine(TestDirectory, "CachedManifest.proj");
+
+		File.WriteAllText(projectFile, $"""
+			<Project>
+			  <PropertyGroup>
+			    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+			    <OutputType>WinExe</OutputType>
+			    <BuildingProject>true</BuildingProject>
+			    <MicrosoftWindowsAppSDKPackageDir>{Escape(packageDir)}</MicrosoftWindowsAppSDKPackageDir>
+			    <WindowsPackageType>MSIX</WindowsPackageType>
+			    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+			    <AppxPackageOutput>{Escape(primary)}</AppxPackageOutput>
+			    <FinalAppxManifestName>{Escape(finalManifest)}</FinalAppxManifestName>
+			    <TargetName>CachedApp</TargetName>
+			    <AssemblyName>CachedApp</AssemblyName>
+			    <_MauiIntermediateManifest>{Escape(WithDirectorySeparator(intermediateManifestDir))}</_MauiIntermediateManifest>
+			    <_MauiManifestMetadataFile>{Escape(metadataFile)}</_MauiManifestMetadataFile>
+			    <_MauiAppxManifestMetadataLoadedFrom>{(inMemoryLoaded ? Escape(generatedManifest) : string.Empty)}</_MauiAppxManifestMetadataLoadedFrom>
+			    <_MauiAppxManifestIdentityValue>{(inMemoryLoaded ? "com.example.cached" : string.Empty)}</_MauiAppxManifestIdentityValue>
+			    <_MauiAppxManifestVersionValue>{(inMemoryLoaded ? "3.4.5.6" : string.Empty)}</_MauiAppxManifestVersionValue>
+			    <_MauiAppxManifestDisplayNameValue>{(inMemoryLoaded ? "Cached Title" : string.Empty)}</_MauiAppxManifestDisplayNameValue>
+			    <_MauiAppxManifestExecutableValue>{(inMemoryLoaded ? "$targetnametoken$.exe" : string.Empty)}</_MauiAppxManifestExecutableValue>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <AppxManifest Include="{Escape(generatedManifest)}" />
+			    <AdditionalAppxManifestToken Include="CustomToken" Value="Tokenized" Condition="'{hasAdditionalTokens}' == 'true'" />
+			  </ItemGroup>
+			  <Target Name="Build" />
+			  <Target Name="_ComputeAppxPackageOutput" />
+			  <Import Project="{Escape(TargetsFile)}" />
+			  <Target Name="WriteApplicationArtifacts" DependsOnTargets="GetApplicationArtifacts">
+			    <WriteLinesToFile File="{Escape(artifactsFile)}" Lines="@(ApplicationArtifact->'{ArtifactFormat}')" Overwrite="true" />
+			  </Target>
+			</Project>
+			""");
+
+		Assert.True(
+			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:WriteApplicationArtifacts -v:minimal", output: _output),
+			"Unable to execute the cached manifest metadata fixture.");
+
+		var artifact = ArtifactRecord.Parse(Assert.Single(File.ReadAllLines(artifactsFile)));
+		Assert.True(SamePath(primary, artifact.Path));
+		Assert.Equal(hasAdditionalTokens ? "TokenizedApp.exe" : "CachedApp.exe", artifact.EntryPoint);
+		Assert.Equal(hasAdditionalTokens ? "com.example.tokenized" : "com.example.cached", artifact.ApplicationId);
+		Assert.Equal(hasAdditionalTokens ? "Tokenized Title" : "Cached Title", artifact.ApplicationTitle);
+		Assert.Equal(hasAdditionalTokens ? "Tokenized Title" : "Cached Title", artifact.ApplicationName);
+		Assert.Equal(hasAdditionalTokens ? "7.8.9" : "3.4.5", artifact.ApplicationDisplayVersion);
+		Assert.Equal(hasAdditionalTokens ? "10" : "6", artifact.ApplicationVersion);
+	}
+
+	[Fact]
+	public void BundleBuildExcludesIntermediateMainPackageAndStaleStoreContainer()
+	{
+		SetTestIdentifier(nameof(BundleBuildExcludesIntermediateMainPackageAndStaleStoreContainer));
+		var packageDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "AppPackages")).FullName;
+		var packageTestDir = Directory.CreateDirectory(Path.Combine(packageDir, "BundleApp_1.0.0.1_Test")).FullName;
+		var targetDir = Directory.CreateDirectory(Path.Combine(TestDirectory, "bin", "Debug", "net11.0-windows")).FullName;
+
+		var intermediateMainPackage = CreateFile(targetDir, "BundleApp_1.0.0.1_x64_Debug.msix");
+		var staleStoreContainer = CreateFile(packageDir, "BundleApp_1.0.0.1_x64_Debug.msixupload");
+		var bundlePath = Path.Combine(packageTestDir, "BundleApp_1.0.0.1_x64_Debug.msixbundle");
+		var layoutDll = CreateFile(targetDir, "BundleApp.dll");
+		var artifactsFile = Path.Combine(TestDirectory, "application-artifacts.txt");
+		var projectFile = Path.Combine(TestDirectory, "BundleBuild.proj");
+
+		File.WriteAllText(projectFile, $"""
+			<Project>
+			  <PropertyGroup>
+			    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+			    <OutputType>WinExe</OutputType>
+			    <BuildingProject>true</BuildingProject>
+			    <MicrosoftWindowsAppSDKPackageDir>{Escape(packageDir)}</MicrosoftWindowsAppSDKPackageDir>
+			    <WindowsPackageType>MSIX</WindowsPackageType>
+			    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+			    <ProduceAppxBundle>true</ProduceAppxBundle>
+			    <BuildAppxUploadPackageForUap>false</BuildAppxUploadPackageForUap>
+			    <AppxMainPackageOutput>{Escape(intermediateMainPackage)}</AppxMainPackageOutput>
+			    <AppxBundleOutput>{Escape(bundlePath)}</AppxBundleOutput>
+			    <AppxStoreContainer>{Escape(staleStoreContainer)}</AppxStoreContainer>
+			    <AppxManifestIdentityName>com.example.bundleapp</AppxManifestIdentityName>
+			    <AppxManifestIdentityVersion>1.0.0.1</AppxManifestIdentityVersion>
+			    <TargetName>BundleApp</TargetName>
+			    <AssemblyName>BundleApp</AssemblyName>
+			  </PropertyGroup>
+			  <Target Name="GenerateMsixPackage" />
+			  <Target Name="_GenerateAppxPackage">
+			    <WriteLinesToFile File="{Escape(bundlePath)}" Lines="bundle" Overwrite="true" />
+			    <ItemGroup>
+			      <InstallerFileWrites Include="{Escape(intermediateMainPackage)};{Escape(bundlePath)};{Escape(layoutDll)}" />
+			      <PackagingFileWrites Include="{Escape(bundlePath)};{Escape(layoutDll)}" />
+			    </ItemGroup>
+			  </Target>
+			  <Target Name="Build" DependsOnTargets="GenerateMsixPackage;_GenerateAppxPackage" />
+			  <Target Name="_ComputeAppxPackageOutput" />
+			  <Import Project="{Escape(TargetsFile)}" />
+			  <Target Name="WriteApplicationArtifacts" DependsOnTargets="GetApplicationArtifacts">
+			    <WriteLinesToFile File="{Escape(artifactsFile)}" Lines="@(ApplicationArtifact->'{ArtifactFormat}')" Overwrite="true" />
+			  </Target>
+			</Project>
+			""");
+
+		Assert.True(
+			DotnetInternal.Run("msbuild", $"\"{projectFile}\" -t:WriteApplicationArtifacts -v:minimal", output: _output),
+			"Unable to execute the Windows bundle artifact fixture.");
+
+		var artifact = ArtifactRecord.Parse(Assert.Single(File.ReadAllLines(artifactsFile)));
+		Assert.True(SamePath(bundlePath, artifact.Path));
+		Assert.Equal("msixbundle", artifact.PackageFormat);
+		Assert.Equal("BundleApp.exe", artifact.EntryPoint);
+		Assert.Equal("com.example.bundleapp", artifact.ApplicationId);
+		Assert.Equal("1.0.0", artifact.ApplicationDisplayVersion);
+		Assert.Equal("1", artifact.ApplicationVersion);
+	}
+
+	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(true, false, false)]
 	[InlineData(true, true, false)]

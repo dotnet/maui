@@ -275,6 +275,7 @@ public class WindowsTemplateTest : BaseTemplateTests
 			<PackageCertificateKeyFile>{Escape(certificatePath)}</PackageCertificateKeyFile>
 			<PackageCertificatePassword>{certificatePassword}</PackageCertificatePassword>
 			<UapAppxPackageBuildMode>StoreAndSideload</UapAppxPackageBuildMode>
+			<AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
 			<AppxBundle>Always</AppxBundle>
 			<AppxBundlePlatforms>x64</AppxBundlePlatforms>
 			<GenerateAppInstallerFile>true</GenerateAppInstallerFile>
@@ -353,10 +354,13 @@ public class WindowsTemplateTest : BaseTemplateTests
 		}
 		else
 		{
-			var package = Assert.Single(artifacts, artifact => artifact.Format == "msix");
-			Assert.Equal("false", package.IsDirectory, ignoreCase: true);
-			Assert.Equal("true", package.Signed, ignoreCase: true);
-			Assert.All(artifacts, artifact => Assert.Contains(artifact.Format, new[] { "msix", "msixbundle", "msixupload", "appinstaller" }));
+			Assert.Contains(artifacts, artifact => artifact.Format is "msix" or "msixbundle");
+			Assert.All(artifacts, artifact =>
+			{
+				Assert.Contains(artifact.Format, new[] { "msix", "msixbundle", "msixupload", "appinstaller" });
+				Assert.Equal("false", artifact.IsDirectory, ignoreCase: true);
+				Assert.Equal(artifact.Format == "appinstaller" ? "false" : "true", artifact.Signed, ignoreCase: true);
+			});
 		}
 	}
 
