@@ -424,9 +424,8 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 	// GeneratorDriver/generator instance across edits via RunGeneratorWithChanges, exactly like a live
 	// Hot Reload sequence does - this test makes two independent RunGenerator<T> calls (each creating
 	// its own fresh XamlGenerator/driver, like two unrelated `dotnet build` invocations) against the
-	// SAME file path, and deliberately does NOT call XamlHotReloadState.Reset() in between. A fresh,
-	// unrelated build reusing an x:Name for an incompatible type must treat it as a normal field
-	// declaration/assignment - not as a continuation of a previous, unrelated build's field history.
+	// SAME file path, and deliberately does NOT call XamlHotReloadState.Reset() in between. A field
+	// unique to the first build must not survive as a ghost field in the unrelated second build.
 	[Fact]
 	public void FreshGeneratorSession_DoesNotReuseAccumulatedFieldsFromPreviousSession()
 	{
@@ -434,7 +433,10 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			             x:Class="Test.FreshGeneratorSession">
-				<Label x:Name="NamedElement" />
+				<VerticalStackLayout>
+					<Label x:Name="NamedElement" />
+					<Label x:Name="FirstBuildOnly" />
+				</VerticalStackLayout>
 			</ContentPage>
 			""";
 		const string xamlV2 = """
@@ -447,9 +449,10 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 
 		var compilation = CreateMauiCompilation();
 
-		// "Build 1": establishes NamedElement as an accumulated Label field in the static cache.
+		// "Build 1": establishes the accumulated fields in the static cache.
 		var file1 = new AdditionalXamlFile("FreshGeneratorSession.xaml", xamlV1);
-		RunGenerator<XamlGenerator>(compilation, file1);
+		var result1 = RunGenerator<XamlGenerator>(compilation, file1);
+		Assert.Contains("Microsoft.Maui.Controls.Label FirstBuildOnly", GetCbOutput(result1), StringComparison.Ordinal);
 
 		// "Build 2": a brand-new generator/driver for the SAME file path - not a continuation of
 		// build 1 (no Reset() either, so the static cache is still populated from build 1, exactly
@@ -458,10 +461,9 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		var result2 = RunGenerator<XamlGenerator>(compilation, file2);
 
 		var cbOutput2 = GetCbOutput(result2);
-		// The field must be declared as Button (the type in THIS build), not ghosted as a leftover
-		// Label from the unrelated previous build.
 		Assert.Contains("Microsoft.Maui.Controls.Button NamedElement", cbOutput2, StringComparison.Ordinal);
 		Assert.DoesNotContain("Microsoft.Maui.Controls.Label NamedElement", cbOutput2, StringComparison.Ordinal);
+		Assert.DoesNotContain("FirstBuildOnly", cbOutput2, StringComparison.Ordinal);
 
 		var icOutput2 = GetIcOutputFromResult(result2);
 		Assert.Contains("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
