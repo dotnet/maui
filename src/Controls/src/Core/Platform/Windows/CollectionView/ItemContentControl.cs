@@ -381,6 +381,11 @@ namespace Microsoft.Maui.Controls.Platform
 			return desiredSize;
 		}
 
+		internal static void ClearEstimatedItemSize(ListViewBase owner)
+		{
+			EstimatedItemSizes.Remove(owner);
+		}
+
 		WSize? GetEstimatedItemSize()
 		{
 			if (GetOwner() is ListViewBase owner && EstimatedItemSizes.TryGetValue(owner, out var estimate))

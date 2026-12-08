@@ -85,6 +85,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(88)]
+		[InlineData(140)]
+		public async Task LegacyHorizontalListClearsEstimateWhenItemTemplateChanges(int replacementWidth)
+		{
+			SetupBuilder();
+
+			var originalTemplate = new Controls.DataTemplate(() => new Grid
+			{
+				WidthRequest = 600,
+				HeightRequest = 60
+			});
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 100,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				ItemsSource = Enumerable.Range(0, 20).ToArray(),
+				ItemTemplate = originalTemplate
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var listView = Assert.IsType<FormsListView>(handler.PlatformView);
+				await AssertEventually(() => listView.GetChildren<ItemContentControl>().Any(item =>
+					ReferenceEquals(item.FormsDataTemplate, originalTemplate) &&
+					item.Content is not null && Math.Abs(item.DesiredSize.Width - 600) <= 1));
+
+				var placeholder = new ItemContentControl();
+				listView.Header = placeholder;
+				try
+				{
+					await AssertEventually(() => placeholder.IsLoaded);
+					Assert.Null(placeholder.Content);
+					var availableSize = new global::Windows.Foundation.Size(double.PositiveInfinity, 100);
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(availableSize);
+					Assert.InRange(placeholder.DesiredSize.Width, 599, 601);
+
+					var replacementTemplate = new Controls.DataTemplate(() => new Grid
+					{
+						WidthRequest = replacementWidth,
+						HeightRequest = 60
+					});
+					collectionView.ItemTemplate = replacementTemplate;
+					Assert.Same(listView, handler.PlatformView);
+
+					// Measure before yielding to the layout pass that realizes the replacement rows.
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(availableSize);
+					Assert.InRange(placeholder.DesiredSize.Width, 87, 89);
+
+					await AssertEventually(() => listView.GetChildren<ItemContentControl>().Any(item =>
+						ReferenceEquals(item.FormsDataTemplate, replacementTemplate) &&
+						item.Content is not null && Math.Abs(item.DesiredSize.Width - replacementWidth) <= 1));
+
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(availableSize);
+					Assert.InRange(placeholder.DesiredSize.Width, replacementWidth - 1, replacementWidth + 1);
+				}
+				finally
+				{
+					listView.Header = null;
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacyHeaderAndFooterTemplatesAreCleanedUpOnDisconnect()
 		{
