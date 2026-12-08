@@ -97,6 +97,37 @@ public partial class CollectionViewTests
 	}
 
 	[Fact]
+	public async Task PositionIsLiveInSubscriberBeforeSourceProxy()
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var items = new NonListObservableSource();
+			items.Items.Add("a");
+			items.Items.Add("b");
+			ObservableItemsSource source = null;
+			int position = -1;
+			int count = -1;
+			items.CollectionChanged += (_, e) =>
+			{
+				if (e.Action == NotifyCollectionChangedAction.Add)
+				{
+					position = source.GetPosition("c");
+					count = source.Count;
+				}
+			};
+			source = new ObservableItemsSource(items, Application.Current, new MockCollectionChangedNotifier()) { HasHeader = true };
+			Assert.Equal(3, source.Count);
+
+			items.Items.Add("c");
+
+			Assert.Equal(3, position);
+			Assert.Equal(4, count);
+			source.Dispose();
+		});
+	}
+
+	[Fact]
 	public async Task GroupedCountIsInvalidatedWhenGroupChangesDuringEnumeration()
 	{
 		SetupBuilder();

@@ -57,6 +57,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
+			// A subscriber registered before this proxy observes a mutation before our version
+			// changes. Search the live sequence instead of a cached count in that callback.
+			if (_itemsSource is not IList)
+			{
+				int version = Volatile.Read(ref _collectionVersion);
+				int position = 0;
+				int foundPosition = -1;
+				foreach (object candidate in _itemsSource)
+				{
+					if (foundPosition < 0 && (candidate == item || (candidate != null && item != null && candidate.Equals(item))))
+						foundPosition = position;
+					position++;
+				}
+
+				// Only cache this result if no proxy-observed mutation occurred during enumeration.
+				// This is still useful in an earlier subscriber, because the proxy has not incremented
+				// its version yet and the caller's immediate ItemCount gate must see the live count.
+				if (Volatile.Read(ref _collectionVersion) == version)
+					Interlocked.Exchange(ref _itemsCount, ((long)version << 32) | (uint)position);
+				return foundPosition < 0 ? -1 : AdjustPositionForHeader(foundPosition);
+			}
+
 			for (int n = 0; n < ItemsCount(); n++)
 			{
 				var elementByIndex = ElementAt(n);
