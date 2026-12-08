@@ -277,6 +277,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true, 120)]
+		[InlineData(false, 160)]
+		public async Task LegacyListIgnoresHeaderAndFooterTemplatesWhenEstimatingRowHeight(bool testHeader, int decorationHeight)
+		{
+			SetupBuilder();
+
+			var rowTemplate = new Controls.DataTemplate(() => new Grid { HeightRequest = 40 });
+			var decorationTemplate = new Controls.DataTemplate(() => new Grid { HeightRequest = decorationHeight });
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 200,
+				HeightRequest = 400,
+				ItemsLayout = LinearItemsLayout.Vertical,
+				ItemsSource = new[] { "Row" },
+				ItemTemplate = rowTemplate,
+				Header = testHeader ? "Header" : null,
+				HeaderTemplate = testHeader ? decorationTemplate : null,
+				Footer = testHeader ? null : "Footer",
+				FooterTemplate = testHeader ? null : decorationTemplate
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var list = Assert.IsType<FormsListView>(handler.PlatformView);
+				var placeholder = new ItemContentControl();
+				// Put the probe on the same list without replacing the template under test.
+				if (testHeader)
+					list.Footer = placeholder;
+				else
+					list.Header = placeholder;
+
+				try
+				{
+					ItemContentControl FindPart(Controls.DataTemplate template) => list.GetChildren<ItemContentControl>()
+						.FirstOrDefault(item => item.IsLoaded && item.Content is not null &&
+							ReferenceEquals(item.FormsDataTemplate, template));
+
+					await AssertEventually(() => placeholder.IsLoaded && FindPart(rowTemplate) is not null &&
+						FindPart(decorationTemplate) is not null);
+					Assert.Null(placeholder.Content);
+
+					var availableSize = new global::Windows.Foundation.Size(200, double.PositiveInfinity);
+					double MeasureHeight(ItemContentControl item)
+					{
+						item.InvalidateMeasure();
+						item.Measure(availableSize);
+						return item.DesiredSize.Height;
+					}
+
+					Assert.InRange(MeasureHeight(FindPart(rowTemplate)), 39, 41);
+					Assert.InRange(MeasureHeight(placeholder), 39, 41);
+
+					// Measure the probe before another layout pass can remeasure the row.
+					Assert.InRange(MeasureHeight(FindPart(decorationTemplate)), decorationHeight - 1, decorationHeight + 1);
+					Assert.InRange(MeasureHeight(placeholder), 39, 41);
+				}
+				finally
+				{
+					if (testHeader)
+						list.Footer = null;
+					else
+						list.Header = null;
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacyHorizontalListIsScrollableDuringInitialLayoutIssue32579()
 		{
