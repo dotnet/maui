@@ -93,7 +93,8 @@ namespace Microsoft.Maui.Devices.Sensors
 			var providers = GetProviders(availableProviders, providerInfo.Provider, useExplicitProvider);
 
 			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers,
-				reducedAccuracy: permissionStatus == PermissionStatus.Restricted);
+				acceptApproximateFix: ShouldAcceptApproximateFix(permissionStatus, request.Timeout,
+					AppContext.TryGetSwitch("Microsoft.Maui.Essentials.Android.AcceptApproximateLocationBeforeTimeout", out var enabled) && enabled));
 			listener.LocationHandler = HandleLocation;
 
 			cancellationToken = Utils.TimeoutToken(cancellationToken, request.Timeout);
@@ -134,6 +135,9 @@ namespace Microsoft.Maui.Devices.Sensors
 					LocationManager.RemoveUpdates(listener);
 			}
 		}
+
+		internal static bool ShouldAcceptApproximateFix(PermissionStatus permissionStatus, TimeSpan timeout, bool acceptBeforeTimeout) =>
+			permissionStatus == PermissionStatus.Restricted && (timeout <= TimeSpan.Zero || acceptBeforeTimeout);
 
 		/// <summary>
 		/// Starts listening to location updates using the <see cref="Geolocation.LocationChanged"/>
@@ -404,7 +408,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		float desiredAccuracy;
 
-		readonly bool reducedAccuracy;
+		readonly bool acceptApproximateFix;
 
 		internal AndroidLocation? BestLocation { get; set; }
 
@@ -414,10 +418,10 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		internal Action<AndroidLocation>? LocationHandler { get; set; }
 
-		internal SingleLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> activeProviders, bool reducedAccuracy)
+		internal SingleLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> activeProviders, bool acceptApproximateFix)
 		{
 			this.desiredAccuracy = desiredAccuracy;
-			this.reducedAccuracy = reducedAccuracy;
+			this.acceptApproximateFix = acceptApproximateFix;
 
 			this.activeProviders = new HashSet<string>(activeProviders);
 
@@ -432,7 +436,7 @@ namespace Microsoft.Maui.Devices.Sensors
 		void ILocationListener.OnLocationChanged(AndroidLocation location)
 		{
 			// Approximate locations may never meet the requested accuracy.
-			if (reducedAccuracy || location.Accuracy <= desiredAccuracy)
+			if (acceptApproximateFix || location.Accuracy <= desiredAccuracy)
 			{
 				if (wasRaised)
 					return;

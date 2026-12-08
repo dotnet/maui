@@ -81,6 +81,12 @@ namespace Microsoft.Maui.Devices.Sensors
 		/// <summary>
 		/// Gets or sets the location request timeout.
 		/// </summary>
+		/// <remarks>
+		/// On Android, if only approximate location access is granted and a positive timeout is set,
+		/// the request can keep looking for a better fix until that timeout. Set the
+		/// <c>Microsoft.Maui.Essentials.Android.AcceptApproximateLocationBeforeTimeout</c>
+		/// AppContext switch to <see langword="true"/> to return the first approximate fix instead.
+		/// </remarks>
 		public TimeSpan Timeout { get; set; }
 
 		/// <summary>
