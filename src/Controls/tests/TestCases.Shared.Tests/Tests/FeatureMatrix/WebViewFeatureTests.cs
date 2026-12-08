@@ -540,15 +540,24 @@ public class WebViewFeatureTests : _GalleryUITest
 	[Test, Order(22)]
 	public void WebView_LoadMultiplePages_VerifyLinkNavigation()
 	{
+		// Android keeps the native cookie when reopening Options clears the managed container.
+		if (Device == TestDevice.Android)
+			LoadExamplePageWithTestCookie();
+
 		App.WaitForElement(Options);
 		App.Tap(Options);
 		App.WaitForElement("LoadMultiplePagesButton");
 		App.Tap("LoadMultiplePagesButton");
 		TapApplyAndWaitForMainPage();
 		VerifyJavaScriptTitle("Multiple Pages Navigation");
+		if (Device == TestDevice.Android)
+			WaitForText("BrowserCookiesLabel", "Browser cookies: []");
+
 		// Mac2 reports incorrect WebKit link bounds; activate the DOM link through diagnostics.
 		NavigateAndWait(Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
 		VerifyJavaScriptTitle("Example Domain");
+		if (Device == TestDevice.Android)
+			WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
 	}
 
 #if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/29812	

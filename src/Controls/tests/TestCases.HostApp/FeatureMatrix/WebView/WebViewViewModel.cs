@@ -358,9 +358,8 @@ public class WebViewViewModel : INotifyPropertyChanged
 			try
 			{
 				var title = await WebViewReference.EvaluateJavaScriptAsync("document.title");
-				var cookies = Source is UrlWebViewSource
-					? await WebViewReference.EvaluateJavaScriptAsync("document.cookie")
-					: string.Empty;
+				var cookies = await WebViewReference.EvaluateJavaScriptAsync(
+					"location.protocol === 'https:' || location.protocol === 'http:' ? document.cookie : ''");
 				string result;
 				if (string.IsNullOrEmpty(title))
 				{
