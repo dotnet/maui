@@ -71,6 +71,40 @@ public class SimpleTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void WorkloadPreservesMsixCapabilityBeforeRestore(bool declaresCapability)
+	{
+		SetTestIdentifier(declaresCapability);
+		var projectFile = Path.Combine(TestDirectory, "ExistingApp.csproj");
+		var capability = declaresCapability ? """<ProjectCapability Include="Msix" />""" : "";
+		File.WriteAllText(projectFile, $"""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup>
+			    <TargetFramework>{DotNetCurrent}-windows10.0.19041.0</TargetFramework>
+			    <UseMaui>true</UseMaui>
+			    <SingleProject>true</SingleProject>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <PackageReference Include="Microsoft.Maui.Controls" Version="{MauiPackageVersion}" />
+			    {capability}
+			  </ItemGroup>
+			</Project>
+			""");
+
+		var resultFile = Path.Combine(TestDirectory, "capabilities.json");
+		var arguments = $"\"{projectFile}\" -nologo -p:DesignTimeBuild=true -p:EnableWindowsTargeting=true " +
+			$"-getProperty:MauiWorkloadTargetFramework -getItem:ProjectCapability -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild capability evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		Assert.Equal(DotNetCurrent, result.RootElement.GetProperty("Properties").GetProperty("MauiWorkloadTargetFramework").GetString());
+		var capabilities = result.RootElement.GetProperty("Items").GetProperty("ProjectCapability").EnumerateArray();
+		Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "Msix");
+	}
+
+	[Theory]
 	// Parameters: short name, target framework, build config, use pack target, additionalDotNetNewParams, additionalDotNetBuildParams
 	[InlineData("maui", DotNetPrevious, "Debug", false, "", "")]
 	[InlineData("maui", DotNetPrevious, "Release", false, "", "")]

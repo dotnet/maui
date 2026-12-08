@@ -2,6 +2,11 @@
 
   <Import Project="BundledVersions.targets" />
 
+  <!-- Preserve the IDE capability for existing apps before the Controls NuGet targets are available. -->
+  <ItemGroup Condition=" '$(SingleProject)' == 'true' and ('$(UseMaui)' == 'true' or '$(UseMauiCore)' == 'true') ">
+    <ProjectCapability Include="Msix" Exclude="@(ProjectCapability)" />
+  </ItemGroup>
+
   <!-- Fix Android design-time builds before the Single Project NuGet targets are available (dotnet/maui#22559). -->
   <PropertyGroup Condition=" '$(DesignTimeBuild)' == 'true' and ('$(UseMaui)' == 'true' or '$(UseMauiCore)' == 'true') and '$(SingleProject)' == 'true' and '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android' ">
     <AndroidManifest Condition="
