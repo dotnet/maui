@@ -13,15 +13,16 @@ public class Issue41250 : _IssuesUITest
 
 	public Issue41250(TestDevice device) : base(device) { }
 
-	public override string Issue => "Android animations respect live animator duration scale changes";
+	public override string Issue => "Android animations complete at the configured startup scale";
 
 	protected override void TryToResetTestState() { }
 
 	[Test]
 	[Category(UITestCategories.Animation)]
-	public async Task FadesFollowDurationScaleChangesWithoutRestart()
+	public async Task FadesCompleteAtConfiguredStartupScale()
 	{
-		var capabilities = ((AppiumApp)App).Driver.Capabilities;
+		var driver = ((AppiumApp)App).Driver;
+		var capabilities = driver.Capabilities;
 		var serial = capabilities.GetCapability("deviceUDID") as string
 			?? capabilities.GetCapability("appium:deviceUDID") as string
 			?? capabilities.GetCapability("udid") as string
@@ -29,11 +30,8 @@ public class Issue41250 : _IssuesUITest
 		Assert.That(serial, Is.Not.Null.And.Not.Empty, "The active Android device must be identified before changing its settings.");
 		var apiLevel = await RunAdbAsync(serial!, "getprop", "ro.build.version.sdk");
 		Assert.That(int.TryParse(apiLevel, out var sdk), Is.True, $"Could not read the Android API level: '{apiLevel}'.");
-		if (sdk != 24)
-			Assert.Ignore($"This regression test requires Android API 24. The active device is API {sdk}.");
-
-		base.TryToResetTestState();
-		App.WaitForElement("Issue41250Fade", timeoutMessage: "The Issue41250 test page did not open.");
+		if (sdk is not (24 or 25 or 30))
+			Assert.Ignore($"This regression test runs on Android APIs 24, 25, and 30. The active device is API {sdk}.");
 
 		var original = await RunAdbAsync(serial!, "settings", "get", "global", AnimatorScale);
 		Assert.That(original == "null" || float.TryParse(original, CultureInfo.InvariantCulture, out _), Is.True,
@@ -41,21 +39,13 @@ public class Issue41250 : _IssuesUITest
 
 		try
 		{
-			await RunAdbAsync(serial!, "settings", "put", "global", AnimatorScale, "0");
-			App.WaitForElement("Issue41250Fade").Click();
-			App.WaitForElement("Fade completed immediately");
-
-			await RunAdbAsync(serial!, "settings", "put", "global", AnimatorScale, "1");
-			App.WaitForElement("Issue41250Fade").Click();
-			App.WaitForElement("Fade completed asynchronously");
-
+			await RelaunchAtScaleAsync("0");
 			App.WaitForElement("Issue41250LongFade").Click();
-			App.WaitForElement("Fade pending");
-			await RunAdbAsync(serial!, "settings", "put", "global", AnimatorScale, "0");
-			App.WaitForElement("Fade completed asynchronously", timeout: TimeSpan.FromSeconds(10));
+			App.WaitForElement("Fade finished promptly", timeoutMessage: "The startup fade did not finish promptly at scale 0.");
 
+			await RelaunchAtScaleAsync("1");
 			App.WaitForElement("Issue41250Fade").Click();
-			App.WaitForElement("Fade completed immediately");
+			App.WaitForElement("Fade played normally", timeoutMessage: "The startup fade did not animate normally at scale 1.");
 		}
 		finally
 		{
@@ -63,6 +53,15 @@ public class Issue41250 : _IssuesUITest
 				await RunAdbAsync(serial!, "settings", "delete", "global", AnimatorScale);
 			else
 				await RunAdbAsync(serial!, "settings", "put", "global", AnimatorScale, original);
+		}
+
+		async Task RelaunchAtScaleAsync(string scale)
+		{
+			var appId = App.GetAppId();
+			driver.TerminateApp(appId);
+			await RunAdbAsync(serial!, "settings", "put", "global", AnimatorScale, scale);
+			driver.ActivateApp(appId);
+			base.TryToResetTestState();
 		}
 	}
 

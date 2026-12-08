@@ -11,7 +11,6 @@ namespace Microsoft.Maui.Animations
 	{
 		readonly IEnergySaverListenerManager _manager;
 		readonly ValueAnimator _val;
-		readonly bool _animationsDisabledAtStartup;
 		bool _disposedValue;
 		readonly DurationScaleListener? _durationScaleListener;
 
@@ -26,12 +25,6 @@ namespace Microsoft.Maui.Animations
 			_val.SetIntValues(0, 100); // avoid crash
 			_val.RepeatCount = ValueAnimator.Infinite;
 			_val.Update += (s, e) => Fire?.Invoke();
-
-			if (OperatingSystem.IsAndroidVersionAtLeast(24) && !OperatingSystem.IsAndroidVersionAtLeast(26))
-			{
-				var resolver = AApplication.Context.ContentResolver;
-				_animationsDisabledAtStartup = GlobalSettings.GetFloat(resolver, GlobalSettings.AnimatorDurationScale, 1f) == 0;
-			}
 
 			CheckAnimationEnabledStatus();
 
@@ -83,12 +76,12 @@ namespace Microsoft.Maui.Animations
 		{
 			// Moving in and out of power saving mode may enable/disable animations, depending on
 			// some other settings; we should check 
-			CheckAnimationEnabledStatus();
+			SystemEnabled = AreAnimationsEnabled();
 		}
 
 		internal void CheckAnimationEnabledStatus()
 		{
-			SystemEnabled = !_animationsDisabledAtStartup && AreAnimationsEnabled();
+			SystemEnabled = AreAnimationsEnabled();
 		}
 
 		static bool AreAnimationsEnabled()
@@ -102,11 +95,11 @@ namespace Microsoft.Maui.Animations
 
 			// For API levels which support power saving but not AreAnimatorsEnabled, we can check the
 			// power save mode; for these API levels, power saving == ON will mean that animations are disabled
-			return Devices.Battery.EnergySaverStatus switch
-			{
-				Devices.EnergySaverStatus.On => false,
-				_ => true,
-			};
+			if (Devices.Battery.EnergySaverStatus == Devices.EnergySaverStatus.On)
+				return false;
+
+			var resolver = AApplication.Context.ContentResolver;
+			return GlobalSettings.GetFloat(resolver, GlobalSettings.AnimatorDurationScale, 1f) > 0;
 		}
 
 		class DurationScaleListener : Java.Lang.Object, ValueAnimator.IDurationScaleChangeListener
