@@ -43,6 +43,7 @@ namespace Microsoft.Maui.Controls
 
 		// Children whose ZIndex is not 0 (or cannot be observed), so handlers can skip z-ordering when it is 0.
 		int _childrenWithZIndexCount;
+		Dictionary<VisualElement, int> _zIndexMembership;
 
 		/// <summary>
 		/// Gets the child objects contained in this layout.
@@ -478,6 +479,18 @@ namespace Microsoft.Maui.Controls
 			{
 				_childrenWithZIndexCount++;
 			}
+
+			if (_zIndexMembership is not null)
+			{
+				AddZIndexMembership(_zIndexMembership, child);
+			}
+			else if (_children.Count == 2)
+			{
+				// Zero or one child needs no dictionary, and promoting to indexed membership is constant work.
+				_zIndexMembership = new Dictionary<VisualElement, int>(ReferenceEqualityComparer.Instance);
+				AddZIndexMembership(_zIndexMembership, _children[0]);
+				AddZIndexMembership(_zIndexMembership, _children[1]);
+			}
 		}
 
 		void UntrackChildZIndex(IView child)
@@ -486,22 +499,41 @@ namespace Microsoft.Maui.Controls
 			{
 				_childrenWithZIndexCount--;
 			}
+
+			if (_zIndexMembership is not null && child is VisualElement element
+				&& _zIndexMembership.TryGetValue(element, out var count))
+			{
+				if (count == 1)
+					_zIndexMembership.Remove(element);
+				else
+					_zIndexMembership[element] = count - 1;
+			}
 		}
 
 		internal void OnChildZIndexChanged(VisualElement child, int oldValue, int newValue)
 		{
-			if ((oldValue == 0) == (newValue == 0) || !_children.Contains(child))
-			{
+			if ((oldValue == 0) == (newValue == 0))
 				return;
+
+			int count;
+			if (_zIndexMembership is not null)
+			{
+				_zIndexMembership.TryGetValue(child, out count);
+			}
+			else
+			{
+				count = _children.Count == 1 && ReferenceEquals(_children[0], child) ? 1 : 0;
 			}
 
-			if (newValue != 0)
+			_childrenWithZIndexCount += newValue != 0 ? count : -count;
+		}
+
+		static void AddZIndexMembership(Dictionary<VisualElement, int> membership, IView child)
+		{
+			if (child is VisualElement element)
 			{
-				_childrenWithZIndexCount++;
-			}
-			else if (_childrenWithZIndexCount > 0)
-			{
-				_childrenWithZIndexCount--;
+				membership.TryGetValue(element, out var count);
+				membership[element] = count + 1;
 			}
 		}
 

@@ -70,6 +70,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void ZIndexUpdatesDoNotSearchForEachChild()
+		{
+			const int count = 100;
+			var layout = new VerticalStackLayout();
+			var comparisons = new int[1];
+			var children = new EqualityCountingBox[count];
+			for (int i = 0; i < count; i++)
+			{
+				children[i] = new EqualityCountingBox(comparisons);
+				layout.Add(children[i]);
+			}
+
+			comparisons[0] = 0;
+			foreach (var child in children)
+				child.ZIndex = 1;
+			Assert.False(AllDefault(layout));
+			foreach (var child in children)
+				child.ZIndex = 0;
+			Assert.True(AllDefault(layout));
+			Assert.True(comparisons[0] <= 2 * count, $"Equals was called {comparisons[0]} times");
+		}
+
+		sealed class EqualityCountingBox(int[] comparisons) : BoxView
+		{
+			public override bool Equals(object? obj)
+			{
+				comparisons[0]++;
+				return ReferenceEquals(this, obj);
+			}
+
+			public override int GetHashCode() => base.GetHashCode();
+		}
+
+		[Fact]
+		public void ChangesOnLogicalOnlyChildDoNotAffectLayoutZOrder()
+		{
+			var layout = new VerticalStackLayout();
+			layout.Add(new BoxView { ZIndex = 1 });
+			var logicalOnly = new BoxView { ZIndex = 1 };
+			layout.AddLogicalChild(logicalOnly);
+
+			logicalOnly.ZIndex = 0;
+
+			Assert.Same(layout, logicalOnly.Parent);
+			Assert.False(AllDefault(layout));
+		}
+
+		[Fact]
 		public void NonVisualElementChildrenDisableFastPath()
 		{
 			var layout = new VerticalStackLayout();
