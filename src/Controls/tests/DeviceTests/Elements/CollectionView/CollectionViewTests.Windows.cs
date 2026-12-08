@@ -103,8 +103,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task CollectionView2ScrollToGroupRealizesNeighborsAfterDistantGridJumps()
+		[Theory]
+		[InlineData(SnapPointsType.None, false)]
+		[InlineData(SnapPointsType.MandatorySingle, false)]
+		[InlineData(SnapPointsType.MandatorySingle, true)]
+		public async Task CollectionView2ScrollToGroupRealizesNeighborsAfterDistantGridJumps(SnapPointsType snapPoints, bool animate)
 		{
 			SetupBuilderCollectionView2();
 
@@ -119,7 +122,7 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 240,
 				IsGrouped = true,
 				ItemsSource = groups,
-				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical),
+				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical) { SnapPointsType = snapPoints },
 				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 50, Text = "Item" }),
 				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" })
 			};
@@ -134,7 +137,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				foreach (var (sourceIndex, headerIndex) in new[] { (distantGroup + 1, distantHeader), (0, 0) })
 				{
-					collectionView.ScrollToGroup(sourceIndex, animate: false);
+					collectionView.ScrollToGroup(sourceIndex, animate);
 					await AssertEventually(() =>
 					{
 						var repeater = native.ItemsRepeaterControl;

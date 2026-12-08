@@ -65,6 +65,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	(int Index, ItemTemplateContext2 Header)? _pendingHorizontalHeaderAlignment;
 	int _headerScrollRequest;
 	PointerEventHandler? _cancelHeaderAlignmentOnPointer;
+	bool _isGroupHeaderScrolling;
 
 	int _lastRemainingItemsThresholdIndex = -1;
 
@@ -980,7 +981,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	void OnScrollViewerViewChanging(object? sender, ScrollViewerViewChangingEventArgs e)
 	{
 		if (_scrollViewer is null || PlatformView is null ||
-			_snapPointsType == SnapPointsType.None || _isSnapping)
+			_snapPointsType == SnapPointsType.None || _isSnapping || _isGroupHeaderScrolling)
 		{
 			return;
 		}
@@ -1517,6 +1518,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		if (!e.IsIntermediate)
 		{
 			_isSnapping = false;
+			_isGroupHeaderScrolling = false;
 			FinishHorizontalHeaderAlignment(_scrollViewer);
 		}
 
@@ -1535,6 +1537,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	void CancelHeaderAlignment()
 	{
 		_pendingHorizontalHeaderAlignment = null;
+		_isGroupHeaderScrolling = false;
 		_headerScrollRequest++;
 	}
 
@@ -1568,7 +1571,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			var origin = header.TransformToVisual(content).TransformPoint(default);
 			double offset = Math.Clamp(origin.X, 0, scrollViewer.ScrollableWidth);
 			if (Math.Abs(offset - scrollViewer.HorizontalOffset) > 0.5)
-				scrollViewer.ChangeView(offset, null, null, disableAnimation: true);
+			{
+				_isGroupHeaderScrolling = true;
+				if (!scrollViewer.ChangeView(offset, null, null, disableAnimation: true) && request == _headerScrollRequest)
+					_isGroupHeaderScrolling = false;
+			}
 		}))
 		{
 			Debug.WriteLine("Unable to schedule horizontal group header alignment.");
@@ -1866,6 +1873,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return false;
 
 		CancelHeaderAlignment();
+		_isGroupHeaderScrolling = _scrollViewer is not null;
 		if (IsLayoutHorizontal)
 			_pendingHorizontalHeaderAlignment = (index, header);
 		PerformScrollTo(platformView, index, AlignToStart, animate);
