@@ -9,7 +9,7 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Fact]
-		public async Task ItemBoundAgainWithoutRecycleIsSelectedByOneTap()
+		public async Task ReboundHolderSelectsOnceAndIsUntrackedWhenRecycled()
 		{
 			SetupBuilder();
 
@@ -32,12 +32,29 @@ namespace Microsoft.Maui.DeviceTests
 				await WaitForUIUpdate(frame, collectionView);
 
 				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter()!;
 				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
-				recyclerView.GetAdapter()!.BindViewHolder(holder, 0);
+				adapter.BindViewHolder(holder, 0);
 
 				holder.ItemView.PerformClick();
 
 				Assert.Equal(new object[] { "Item 0" }, collectionView.SelectedItems);
+				Assert.True(holder.IsSelected);
+
+				adapter.OnViewRecycled(holder);
+				Assert.False(holder.IsSelected);
+
+				// Clearing selection must not touch a holder the adapter no longer tracks.
+				holder.IsSelected = true;
+				collectionView.UpdateSelectedItems([]);
+				Assert.True(holder.IsSelected);
+
+				adapter.BindViewHolder(holder, 0);
+				Assert.False(holder.IsSelected);
+				holder.ItemView.PerformClick();
+
+				Assert.Equal(new object[] { "Item 0" }, collectionView.SelectedItems);
+				Assert.True(holder.IsSelected);
 			});
 		}
 	}
