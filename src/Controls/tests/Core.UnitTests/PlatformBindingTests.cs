@@ -14,8 +14,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class MockPlatformView
 	{
+		string _foo;
+
 		public IList<MockPlatformView> SubViews { get; set; }
-		public string Foo { get; set; }
+		public string Foo
+		{
+			get => _foo;
+			set
+			{
+				_foo = value;
+				FooSet?.Invoke(value);
+			}
+		}
+
+		internal event Action<string> FooSet;
+
 		public int Bar { get; set; }
 		public string Baz { get; set; }
 
@@ -292,19 +305,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("updated", vm.Second);
 		}
 
-		[Fact]
-		public void RebindingOneWayBindingRefreshesProxyFromNativeValue()
+		[Theory]
+		[InlineData("A", 0)]
+		[InlineData("B", 1)]
+		public void RebindingOneWayBindingOnlyWritesTheReplacementValue(string nativeValue, int expectedWrites)
 		{
-			var platformView = new MockPlatformView();
+			var platformView = new MockPlatformView { Foo = "initial" };
 			var vm = new MockVMForNativeBindingReplacement { First = "A", Second = "A" };
 			platformView.SetBindingContext(vm);
 			platformView.SetBinding("Foo", new Binding(nameof(vm.First), BindingMode.OneWay));
 			Assert.Equal("A", platformView.Foo);
 
-			platformView.Foo = "B";
+			platformView.Foo = nativeValue;
+			var writes = new List<string>();
+			platformView.FooSet += writes.Add;
 			platformView.SetBinding("Foo", new Binding(nameof(vm.Second), BindingMode.OneWay));
 
 			Assert.Equal("A", platformView.Foo);
+			Assert.Equal(expectedWrites, writes.Count);
+			Assert.All(writes, value => Assert.Equal("A", value));
 		}
 
 		[Fact]

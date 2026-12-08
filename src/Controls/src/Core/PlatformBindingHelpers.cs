@@ -56,6 +56,11 @@ namespace Microsoft.Maui.Controls.Internals
 				proxy.RemoveBinding(previousBinding.BindableProperty);
 				bindableProperty = previousBinding.BindableProperty;
 				proxy.StringBindings.Remove(targetProperty);
+
+				// Reset only the proxy cache; property-change callbacks would write intermediate values to the native view.
+				var context = proxy.GetContext(bindableProperty);
+				context.Values = default;
+				context.Values.SetValue(SetterSpecificity.DefaultValue, currentNativeValue);
 			}
 			else
 			{
@@ -67,15 +72,6 @@ namespace Microsoft.Maui.Controls.Internals
 
 			propertyChanged = propertyChanged ?? target as INotifyPropertyChanged;
 			PropertyChangedEventHandler propertyChangedHandler = null;
-			if (isRebinding)
-			{
-				// Clear values from the old binding so their specificity cannot mask the native value or replacement binding.
-				proxy.ClearValue(bindableProperty, SetterSpecificity.FromHandler);
-				proxy.ClearValue(bindableProperty, SetterSpecificity.ManualValueSetter);
-				proxy.ClearValue(bindableProperty, SetterSpecificity.FromBinding);
-				proxy.SetValue(bindableProperty, currentNativeValue, SetterSpecificity.DefaultValue);
-			}
-
 			if (binding != null && binding.Mode != BindingMode.OneWay && propertyChanged != null)
 			{
 				// Native KVO does not retain its observers, so keep each listener alive with the binding proxy.
