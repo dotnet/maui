@@ -1875,15 +1875,20 @@ namespace Microsoft.Maui.Controls.Handlers
 
         UIViewController[] MoreNavigationViewControllers(UINavigationController navigationController)
         {
+            var nativeStack = navigationController.ViewControllers ?? Array.Empty<UIViewController>();
+            // UIKit can switch the section shown in More without replacing its controller.
             if (ReferenceEquals(_pendingMoreNavigationController, navigationController) &&
-                _pendingMoreNavigationViewControllers is not null)
+                _pendingMoreNavigationViewControllers is not null &&
+                _rootViewController is { } root &&
+                nativeStack.Contains(root) &&
+                _pendingMoreNavigationViewControllers.Contains(root))
             {
                 return _pendingMoreNavigationViewControllers;
             }
 
-            _pendingMoreNavigationController = navigationController;
-            _pendingMoreNavigationViewControllers = navigationController.ViewControllers ?? Array.Empty<UIViewController>();
-            return _pendingMoreNavigationViewControllers;
+            _pendingMoreNavigationController = null;
+            _pendingMoreNavigationViewControllers = null;
+            return nativeStack;
         }
 
         void SetMoreNavigationViewControllers(UINavigationController navigationController, UIViewController[] viewControllers)
