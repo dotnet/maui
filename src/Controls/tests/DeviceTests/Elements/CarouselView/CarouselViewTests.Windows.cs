@@ -23,6 +23,42 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		public async Task LoopingCarouselUsesDefaultSizeForUnrealizedItems(ItemsLayoutOrientation orientation)
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.Mandatory, loop: true, orientation: orientation);
+			var horizontal = orientation == ItemsLayoutOrientation.Horizontal;
+			var expected = horizontal ? 88 : 32;
+			var availableSize = horizontal ? new WSize(double.PositiveInfinity, 100) : new WSize(100, double.PositiveInfinity);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var list = handler.PlatformView;
+				await AssertEventually(() => list.GetChildren<ItemContentControl>().Any(item =>
+					item.Content is not null && item.DesiredSize.Width > 0 && item.DesiredSize.Height > 0 &&
+					Math.Abs((horizontal ? item.DesiredSize.Width : item.DesiredSize.Height) - expected) > 1));
+
+				var placeholder = new ItemContentControl();
+				list.Header = placeholder;
+				try
+				{
+					await AssertEventually(() => placeholder.IsLoaded);
+					Assert.Null(placeholder.Content);
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(availableSize);
+					var size = horizontal ? placeholder.DesiredSize.Width : placeholder.DesiredSize.Height;
+					Assert.InRange(size, expected - 1, expected + 1);
+				}
+				finally
+				{
+					list.Header = null;
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(SnapPointsType.Mandatory)]
 		[InlineData(SnapPointsType.MandatorySingle)]
 		public async Task NativeScrollUpdatesSelectionWithoutProgrammaticFeedbackAndSettlesCentered(SnapPointsType snapPointsType)
