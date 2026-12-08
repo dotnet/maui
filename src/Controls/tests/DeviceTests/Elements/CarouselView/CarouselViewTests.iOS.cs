@@ -69,11 +69,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1, false)]
-		[InlineData(1, true)]
-		[InlineData(2, false)]
-		[InlineData(2, true)]
-		public async Task ReplacingSourceWithLoopSingletonDefersSelection(int initialItemCount, bool assignCurrentItem)
+		[InlineData(1, false, 0)]
+		[InlineData(1, true, 0)]
+		[InlineData(2, false, 0)]
+		[InlineData(2, true, 0)]
+		[InlineData(1, false, 20)]
+		[InlineData(1, true, 20)]
+		[InlineData(2, false, 20)]
+		[InlineData(2, true, 20)]
+		public async Task ReplacingSourceWithLoopSingletonDefersSelection(int initialItemCount, bool assignCurrentItem, int horizontalPeek)
 		{
 			SetupBuilder();
 			var items = initialItemCount == 1 ? new[] { "First" } : new[] { "First", "Second" };
@@ -81,6 +85,7 @@ namespace Microsoft.Maui.DeviceTests
 			var carousel = new CarouselView
 			{
 				Loop = true,
+				PeekAreaInsets = new Thickness(horizontalPeek, 0),
 				WidthRequest = 300,
 				HeightRequest = 200,
 				ItemsSource = items,
@@ -110,7 +115,21 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(new object[] { null, replacement[0] }, commandItems);
 				}
 
-				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]));
+				var collectionView = controller.CollectionView;
+				using var firstIndexPath = controller.GetScrollToIndexPath(0);
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != 0 || !ReferenceEquals(carousel.CurrentItem, replacement[0]) ||
+						collectionView.CellForItem(firstIndexPath) is not TemplatedCell2 cell || cell.Hidden ||
+						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, replacement[0]))
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					var bounds = collectionView.Bounds;
+					return Math.Abs((double)(frame.X + frame.Width / 2 - (bounds.X + bounds.Width / 2))) <= 1;
+				});
 				Assert.Equal(new object[] { null, replacement[0] }, changes);
 				Assert.Equal(new object[] { null, replacement[0] }, commandItems);
 			});

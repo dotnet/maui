@@ -370,12 +370,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void UpdateItemsSource()
 		{
-			// Only peek along the paging axis changes the first page's native offset.
-			bool resetNativeOffset = ItemsView is CarouselView current &&
+			var current = ItemsView;
+			bool needsResetForSelection = current is not null &&
 				(current.Position != 0 ||
-					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0 ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
 					(InitialPositionSet && IsScrollInteractionActive()));
+			// Only peek along the paging axis changes the first page's native offset.
+			bool resetNativeOffset = needsResetForSelection || (current is not null &&
+				(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0);
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.
@@ -383,7 +385,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CancelBoundsChangeRestoration();
 			_gotoPosition = -1;
 			ClearScrollToRange();
-			bool settledLoopReset = ItemsView?.Loop == true && !resetNativeOffset;
+			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
 			bool wasResettingSourceOffset = _isResettingSourceOffset;
 			bool wasReloadingSettledLoopSource = _isReloadingSettledLoopSource;
 			_isResettingSourceOffset |= settledLoopReset && ItemsSource?.ItemCount == 1;
@@ -442,7 +444,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				bool deferSelection = !resetNativeOffset && (!carousel.Loop || resetSource.ItemCount == 1);
+				// A settled looping singleton does not need to publish selection to repair its native offset.
+				bool deferSelection = carousel.Loop
+					? settledLoopReset && resetSource.ItemCount == 1
+					: !resetNativeOffset;
 				if (resetNativeOffset || carousel.Loop)
 				{
 					ScrollToFirstItemAfterSourceReset(publishSelection: !deferSelection);
