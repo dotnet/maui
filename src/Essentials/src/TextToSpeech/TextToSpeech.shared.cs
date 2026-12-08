@@ -226,10 +226,15 @@ namespace Microsoft.Maui.Media
 					throw new ArgumentOutOfRangeException(nameof(options), $"Rate must be >= {RateMin} and <= {RateMax}");
 			}
 
+			await QueueSpeechAsync(() => PlatformSpeakAsync(text, options, cancelToken), cancelToken);
+		}
+
+		internal async Task QueueSpeechAsync(Func<Task> speak, CancellationToken cancelToken)
+		{
 			await semaphore.WaitAsync(cancelToken);
 			try
 			{
-				await PlatformSpeakAsync(text, options, cancelToken);
+				await speak();
 			}
 			finally
 			{
