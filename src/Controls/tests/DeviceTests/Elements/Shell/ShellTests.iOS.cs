@@ -1993,6 +1993,69 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShellFallbackInsertionBackActionDoesNotRetainOwner(bool useShellHandler)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(16))
+				return;
+
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var tabs = shell.CurrentItem;
+			var section = tabs.Items[5];
+			var detail = new ContentPage();
+			await InvokeOnMainThreadAsync(() => section.Navigation.PushAsync(detail, false));
+
+			if (useShellHandler)
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+			else
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+			async Task VerifyAsync(IShellContext context)
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var (owner, action) = RemoveMoreSectionWithInsertedPage(context, tabs, section, detail, useShellHandler);
+
+				await AssertionExtensions.WaitForGC(owner);
+
+				GC.KeepAlive(action);
+				GC.KeepAlive(shell);
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference Owner, UIAction Action) RemoveMoreSectionWithInsertedPage(
+			IShellContext context, ShellItem tabs, ShellSection section, Page detail, bool useShellHandler)
+		{
+			var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+			var sectionController = Assert.IsAssignableFrom<UINavigationController>(tabBar.ViewControllers[5]);
+			object owner = useShellHandler
+				? Assert.IsType<Controls.Handlers.ShellSectionHandler>(section.Handler)
+				: Assert.IsAssignableFrom<ShellSectionRenderer>(sectionController);
+			Assert.Same(tabs.Items[0], tabs.CurrentItem);
+			Assert.DoesNotContain(sectionController.ViewControllers[0], tabBar.MoreNavigationController.ViewControllers);
+
+			var inserted = new ContentPage();
+			section.Navigation.InsertPageBefore(inserted, detail);
+			var controller = ((IPlatformViewHandler)inserted.Handler).ViewController;
+			Assert.Contains(controller, sectionController.ViewControllers);
+			var action = Assert.IsAssignableFrom<UIAction>(controller.NavigationItem.BackAction);
+			var reference = new WeakReference(owner);
+
+			Assert.True(tabs.Items.Remove(section));
+			if (owner is IElementHandler handler)
+				Assert.Null(handler.VirtualView);
+			else
+				Assert.Null(((ShellSectionRenderer)owner).ShellSection);
+			return (reference, action);
+		}
+
 		[Fact]
 		public async Task ShellHandlerCompletesInactiveMoreTabPopAfterDisconnectDuringRequest()
 		{

@@ -615,11 +615,16 @@ namespace Microsoft.Maui.Controls.Handlers
             }
         }
 
-        void SetMoreNavigationBackAction(UIViewController viewController, UINavigationController moreNavigationController)
+        void SetMoreNavigationBackAction(UIViewController viewController)
         {
             if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
             {
-                viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(moreNavigationController.TopViewController));
+                var owner = new WeakReference<ShellSectionHandler>(this);
+                viewController.NavigationItem.BackAction = UIAction.Create(_ =>
+                {
+                    if (owner.TryGetTarget(out var handler))
+                        handler.SendPop();
+                });
             }
         }
 
@@ -1043,14 +1048,14 @@ namespace Microsoft.Maui.Controls.Handlers
                 SetMoreNavigationViewControllers(
                     moreNavigationController,
                     viewControllers.Contains(pageViewController) ? viewControllers : viewControllers.Append(pageViewController).ToArray());
-                SetMoreNavigationBackAction(pageViewController, moreNavigationController);
+                SetMoreNavigationBackAction(pageViewController);
                 completionSource?.TrySetResult(true);
             }
             else
             {
                 var managerTcs = PushViewController(pageViewController, animated);
                 if (moreNavigationController is not null)
-                    SetMoreNavigationBackAction(pageViewController, moreNavigationController);
+                    SetMoreNavigationBackAction(pageViewController);
 
                 if (completionSource is not null)
                 {
@@ -1812,7 +1817,7 @@ namespace Microsoft.Maui.Controls.Handlers
                     var updatedViewControllers = viewControllers.Insert(indexInNavigationStack, viewController);
                     SetMoreNavigationViewControllers(navigationController, updatedViewControllers);
                     navigationController.ViewControllers = updatedViewControllers;
-                    SetMoreNavigationBackAction(viewController, navigationController);
+                    SetMoreNavigationBackAction(viewController);
                     return;
                 }
             }
@@ -1825,7 +1830,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _navManager?.InsertViewController(index, viewController);
             if (!ReferenceEquals(navigationController, _navigationController))
-                SetMoreNavigationBackAction(viewController, navigationController);
+                SetMoreNavigationBackAction(viewController);
         }
 
         void RemoveViewController(UIViewController viewController)
