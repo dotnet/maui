@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -445,6 +446,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var recovered = (IList)((IList)shell.FlyoutItems)[0];
 			Assert.Equal(item.Items.Cast<Element>(), recovered.Cast<Element>());
+		}
+
+		[Fact]
+		public void FlyoutGroupSyncDoesNotRetainTabsAfterCollectionSubscriberThrows()
+		{
+			var shell = new TestShell();
+			var tabs = ExpandAndRemoveFlyoutGroup(shell);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.All(tabs, tab => Assert.False(tab.IsAlive));
+			GC.KeepAlive(shell);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		WeakReference[] ExpandAndRemoveFlyoutGroup(TestShell shell)
+		{
+			var first = CreateShellItem<FlyoutItem>();
+			first.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems;
+			shell.Items.Add(first);
+			var item = CreateShellItem<FlyoutItem>();
+			for (int i = 1; i < 10; i++)
+				item.Items.Add(CreateShellSection<Tab>());
+			shell.Items.Add(item);
+			var groups = (IList)shell.FlyoutItems;
+			var group = (INotifyCollectionChanged)groups[1];
+			var tabs = item.Items.Select(tab => new WeakReference(tab)).ToArray();
+			var error = new InvalidOperationException("Collection subscriber failed");
+			NotifyCollectionChangedEventHandler throwsOnRemove = (_, e) =>
+			{
+				if (e.Action == NotifyCollectionChangedAction.Remove)
+					throw error;
+			};
+			group.CollectionChanged += throwsOnRemove;
+			Assert.Same(error, Assert.Throws<InvalidOperationException>(
+				() => item.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems));
+			group.CollectionChanged -= throwsOnRemove;
+			Assert.True(shell.Items.Remove(item));
+			Assert.Single(groups);
+			return tabs;
 		}
 
 		[Fact]

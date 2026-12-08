@@ -24,8 +24,7 @@ namespace Microsoft.Maui.Controls
 		bool _needsCollectionSync;
 
 		const int SmallWindow = 8;
-		HashSet<Element> _sourceWindow;
-		HashSet<Element> _destWindow;
+		HashSet<Element> _window;
 
 		public event EventHandler FlyoutItemsChanged
 		{
@@ -135,50 +134,53 @@ namespace Microsoft.Maui.Controls
 
 			var sourceEnd = source.Count - suffix;
 			var useSets = sourceEnd - start > SmallWindow || dest.Count - suffix - start > SmallWindow;
+			var window = useSets ? _window ??= new HashSet<Element>() : null;
 
-			if (useSets)
+			try
 			{
-				_sourceWindow ??= new HashSet<Element>();
+				if (window is not null)
+				{
+					for (var j = start; j < sourceEnd; j++)
+						window.Add(source[j]);
+				}
+
+				for (var j = dest.Count - suffix - 1; j >= start; j--)
+				{
+					var item = dest[j];
+					if (window is not null ? !window.Contains(item) : source.IndexOf(item, start, sourceEnd - start) < 0)
+						dest.RemoveAt(j);
+				}
+
+				if (window is not null)
+				{
+					window.Clear();
+					for (var j = start; j < dest.Count - suffix; j++)
+						window.Add(dest[j]);
+				}
+
 				for (var j = start; j < sourceEnd; j++)
-					_sourceWindow.Add(source[j]);
-			}
+				{
+					var item = source[j];
 
-			for (var j = dest.Count - suffix - 1; j >= start; j--)
+					if (j < dest.Count && Equals(dest[j], item))
+						continue;
+
+					var destIndex = window is null || window.Contains(item)
+						? IndexOf(dest, item, j + 1, dest.Count - suffix)
+						: -1;
+
+					if (destIndex >= 0)
+						dest.Move(destIndex, j);
+					else if (j < dest.Count)
+						dest.Insert(j, item);
+					else
+						dest.Add(item);
+				}
+			}
+			finally
 			{
-				var item = dest[j];
-				if (useSets ? !_sourceWindow.Contains(item) : source.IndexOf(item, start, sourceEnd - start) < 0)
-					dest.RemoveAt(j);
+				window?.Clear();
 			}
-
-			if (useSets)
-			{
-				_sourceWindow.Clear();
-				_destWindow ??= new HashSet<Element>();
-				for (var j = start; j < dest.Count - suffix; j++)
-					_destWindow.Add(dest[j]);
-			}
-
-			for (var j = start; j < sourceEnd; j++)
-			{
-				var item = source[j];
-
-				if (j < dest.Count && Equals(dest[j], item))
-					continue;
-
-				var destIndex = useSets
-					? (_destWindow.Contains(item) ? IndexOf(dest, item, j + 1, dest.Count - suffix) : -1)
-					: IndexOf(dest, item, j + 1, dest.Count - suffix);
-
-				if (destIndex >= 0)
-					dest.Move(destIndex, j);
-				else if (j < dest.Count)
-					dest.Insert(j, item);
-				else
-					dest.Add(item);
-			}
-
-			if (useSets)
-				_destWindow.Clear();
 
 			static int IndexOf(ObservableCollection<Element> list, Element item, int from, int to)
 			{
