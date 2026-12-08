@@ -745,8 +745,8 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Grouped source positions track group, item and reorder changes")]
-		public async Task GroupedSourcePositionsTrackGroupItemAndReorderChanges()
+		[Fact(DisplayName = "Grouped source positions track group and item changes")]
+		public async Task GroupedSourcePositionsTrackGroupAndItemChanges()
 		{
 			SetupBuilder();
 
@@ -798,22 +798,6 @@ namespace Microsoft.Maui.DeviceTests
 				groups[0] = new() { "j", "k", "l", "m" };
 				AssertPositionsMatchGroups(source, groups);
 
-				// Reordering moves an item between groups with change observation disabled, then invalidates
-				// the grouped source explicitly (as ReorderableItemsViewAdapter.OnItemMove does).
-				var fromSource = (IObservableItemsViewSource)source.GetGroupItemsViewSource(0);
-				var toSource = (IObservableItemsViewSource)source.GetGroupItemsViewSource(2);
-				// Populate the cached offsets so the reorder has to invalidate them.
-				Assert.Equal((3, groups[3].Count + 1), source.GetGroupAndIndex(source.Count - 2));
-				fromSource.ObserveChanges = false;
-				toSource.ObserveChanges = false;
-				var item = groups[0][0];
-				groups[0].RemoveAt(0);
-				groups[2].Insert(0, item);
-				source.InvalidateGroupOffsets();
-				fromSource.ObserveChanges = true;
-				toSource.ObserveChanges = true;
-				AssertPositionsMatchGroups(source, groups);
-
 				groups.Clear();
 				AssertPositionsMatchGroups(source, groups);
 			});
@@ -848,6 +832,35 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(source.IsFooter(position));
 			}
+		}
+
+		[Fact]
+		public async Task ReorderingAcrossGroupsUpdatesWarmedGroupOffsets()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new ObservableCollection<string> { "a", "b" };
+				var second = new ObservableCollection<string> { "c" };
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					CanMixGroups = true,
+					ItemsSource = new[] { first, second },
+				};
+				using var adapter = new ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource>(view);
+				var source = adapter.ItemsSource;
+				Assert.Equal(3, adapter.ItemCount);
+				Assert.Equal((0, 1), source.GetGroupAndIndex(1));
+
+				Assert.True(adapter.OnItemMove(0, 2));
+
+				Assert.Equal(new[] { "b" }, first);
+				Assert.Equal(new[] { "c", "a" }, second);
+				Assert.Equal((1, 0), source.GetGroupAndIndex(1));
+				Assert.Equal("c", source.GetItem(1));
+				Assert.Equal("a", source.GetItem(2));
+			});
 		}
 
 		//src/Compatibility/Core/tests/Android/RendererTests.cs
