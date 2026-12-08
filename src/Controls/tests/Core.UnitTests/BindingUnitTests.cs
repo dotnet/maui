@@ -3018,6 +3018,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public void BindingFailedWithoutTargetPreservesSubscriberTargetInvocationException()
+		{
+			var expected = new TargetInvocationException(new InvalidOperationException("subscriber failure"));
+			EventHandler<BindingBaseErrorEventArgs> handler = (sender, args) => throw expected;
+			BindingDiagnostics.BindingFailed += handler;
+			try
+			{
+				Assert.Same(expected, Assert.Throws<TargetInvocationException>(
+					() => BindingDiagnostics.SendBindingFailure(new Binding("Path"), "Binding", "failure")));
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= handler;
+			}
+		}
+
 		// Regression tests for https://github.com/dotnet/maui/issues/37245.
 		// A plain static event would pin instance subscribers that never
 		// unsubscribe for the process lifetime.

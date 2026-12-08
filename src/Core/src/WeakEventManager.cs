@@ -56,11 +56,17 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
 		/// </summary>
-		/// <remarks>Exceptions thrown by handlers propagate to the caller without reflection wrapping.</remarks>
+		/// <remarks>Exceptions thrown by handlers are wrapped in a <see cref="TargetInvocationException"/>.</remarks>
 		/// <param name="sender">The source of the event.</param>
 		/// <param name="args">The event arguments.</param>
 		/// <param name="eventName">The name of the event to raise.</param>
 		public void HandleEvent(object? sender, object? args, string eventName)
+			=> HandleEventCore(sender, args, eventName, false);
+
+		internal void HandleEventWithoutWrapping(object? sender, object? args, string eventName)
+			=> HandleEventCore(sender, args, eventName, true);
+
+		void HandleEventCore(object? sender, object? args, string eventName, bool doNotWrapExceptions)
 		{
 			var toRaise = new List<(object? subscriber, MethodInfo handler)>();
 			var toRemove = new List<Subscription>();
@@ -97,6 +103,12 @@ namespace Microsoft.Maui
 			for (int i = 0; i < toRaise.Count; i++)
 			{
 				(var subscriber, var handler) = toRaise[i];
+				if (!doNotWrapExceptions)
+				{
+					handler.Invoke(subscriber, new[] { sender, args });
+					continue;
+				}
+
 #if NETSTANDARD2_0
 				try
 				{

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -108,7 +109,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ChangeCanExecutePropagatesSubscriberException()
+		public void ChangeCanExecuteWrapsSubscriberException()
 		{
 			var cmd = new Command(() => { });
 			var expected = new InvalidOperationException("subscriber failure");
@@ -121,7 +122,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			cmd.CanExecuteChanged += handler;
 			try
 			{
-				Assert.Same(expected, Assert.Throws<InvalidOperationException>(cmd.ChangeCanExecute));
+				var wrapper = Assert.Throws<TargetInvocationException>(cmd.ChangeCanExecute);
+				Assert.Same(expected, wrapper.InnerException);
 				Assert.Equal(1, calls);
 			}
 			finally

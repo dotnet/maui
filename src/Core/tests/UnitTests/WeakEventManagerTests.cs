@@ -48,10 +48,12 @@ namespace Microsoft.Maui.UnitTests
 		internal class TestEventSource
 		{
 			readonly WeakEventManager _weakEventManager;
+			readonly bool _unwrapExceptions;
 
-			public TestEventSource()
+			public TestEventSource(bool unwrapExceptions = false)
 			{
 				_weakEventManager = new WeakEventManager();
+				_unwrapExceptions = unwrapExceptions;
 			}
 
 			public void FireTestEvent()
@@ -67,7 +69,10 @@ namespace Microsoft.Maui.UnitTests
 
 			void OnTestEvent()
 			{
-				_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(TestEvent));
+				if (_unwrapExceptions)
+					_weakEventManager.HandleEventWithoutWrapping(this, EventArgs.Empty, nameof(TestEvent));
+				else
+					_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(TestEvent));
 			}
 
 			public int EventHandlerCount
@@ -296,10 +301,27 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Equal(0, source.EventHandlerCount);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PublicHandleEventWrapsSubscriberException(bool handlerThrowsTargetInvocationException)
+		{
+			var source = new TestEventSource();
+			var inner = new InvalidOperationException(ThrowingSubscriber.Message);
+			Exception expected = handlerThrowsTargetInvocationException ? new TargetInvocationException(inner) : inner;
+			EventHandler handler = (sender, args) => throw expected;
+			source.TestEvent += handler;
+
+			var wrapper = Assert.Throws<TargetInvocationException>(source.FireTestEvent);
+
+			Assert.Same(expected, wrapper.InnerException);
+			GC.KeepAlive(handler);
+		}
+
 		[Fact]
 		public void HandlerExceptionIsNotWrapped()
 		{
-			var source = new TestEventSource();
+			var source = new TestEventSource(unwrapExceptions: true);
 			var subscriber = new ThrowingSubscriber();
 			source.TestEvent += subscriber.OnEvent;
 
@@ -313,7 +335,7 @@ namespace Microsoft.Maui.UnitTests
 		[Fact]
 		public void StaticHandlerExceptionIsNotWrapped()
 		{
-			var source = new TestEventSource();
+			var source = new TestEventSource(unwrapExceptions: true);
 			source.TestEvent += ThrowingSubscriber.OnStaticEvent;
 
 			var exception = Assert.Throws<InvalidOperationException>(source.FireTestEvent);
@@ -324,7 +346,7 @@ namespace Microsoft.Maui.UnitTests
 		[Fact]
 		public void ThrowingHandlerStopsDispatchUntilRemoved()
 		{
-			var source = new TestEventSource();
+			var source = new TestEventSource(unwrapExceptions: true);
 			var subscriber = new ThrowingSubscriber();
 			var laterCalls = 0;
 			EventHandler laterHandler = (sender, args) => laterCalls++;
@@ -345,7 +367,7 @@ namespace Microsoft.Maui.UnitTests
 		[InlineData(false)]
 		public void HandlerTargetInvocationExceptionIsNotUnwrapped(bool hasInnerException)
 		{
-			var source = new TestEventSource();
+			var source = new TestEventSource(unwrapExceptions: true);
 			var thrown = new TargetInvocationException(hasInnerException ? new InvalidOperationException(ThrowingSubscriber.Message) : null);
 			EventHandler handler = (sender, args) => throw thrown;
 			source.TestEvent += handler;
@@ -357,7 +379,7 @@ namespace Microsoft.Maui.UnitTests
 		[Fact]
 		public void ThrowingHandlerCanBeCollected()
 		{
-			var source = new TestEventSource();
+			var source = new TestEventSource(unwrapExceptions: true);
 			var reference = SubscribeAndThrow(source);
 
 			GC.Collect();
