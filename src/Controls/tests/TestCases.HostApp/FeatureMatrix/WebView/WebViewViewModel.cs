@@ -112,8 +112,8 @@ public class WebViewViewModel : INotifyPropertyChanged
 		EvaluateJavaScriptCommand = new Command(OnEvaluateJavaScript, () => IsPageLoaded);
 		ClearCookiesCommand = new Command(ClearCookiesForCurrentSource);
 		HoldJavaScriptCommand = new Command(() => _jsGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
-		ReleaseJavaScriptCommand = new Command(() => CompleteJsGate(null));
-		FailJavaScriptCommand = new Command(() => CompleteJsGate(new InvalidOperationException("Simulated JavaScript failure")));
+		ReleaseJavaScriptCommand = new Command(() => CompleteJsGate(null), () => _pendingJsGate != null);
+		FailJavaScriptCommand = new Command(() => CompleteJsGate(new InvalidOperationException("Simulated JavaScript failure")), () => _pendingJsGate != null);
 		HoldNavigationCommand = new Command(() => _isNavigationHeld = true);
 		ReleaseNavigationCommand = new Command(ReleaseNavigation);
 	}
@@ -142,11 +142,17 @@ public class WebViewViewModel : INotifyPropertyChanged
 	private void CompleteJsGate(Exception error)
 	{
 		var gate = _pendingJsGate;
-		_pendingJsGate = null;
+		SetPendingJsGate(null);
 		if (error is null)
 			gate?.TrySetResult(true);
 		else
 			gate?.TrySetException(error);
+	}
+	private void SetPendingJsGate(TaskCompletionSource<bool> gate)
+	{
+		_pendingJsGate = gate;
+		((Command)ReleaseJavaScriptCommand).ChangeCanExecute();
+		((Command)FailJavaScriptCommand).ChangeCanExecute();
 	}
 	public int JsCompletionCount
 	{
@@ -353,8 +359,6 @@ public class WebViewViewModel : INotifyPropertyChanged
 			var sourceVersion = _sourceVersion;
 			var gate = _jsGate;
 			_jsGate = null;
-			if (gate != null)
-				_pendingJsGate = gate;
 			try
 			{
 				var title = await WebViewReference.EvaluateJavaScriptAsync("document.title");
@@ -372,7 +376,10 @@ public class WebViewViewModel : INotifyPropertyChanged
 				}
 				// Hold after reading the old page, so an unguarded result would differ from the new page's title.
 				if (gate != null)
+				{
+					SetPendingJsGate(gate);
 					await gate.Task;
+				}
 				if (sourceVersion != _sourceVersion)
 					return;
 

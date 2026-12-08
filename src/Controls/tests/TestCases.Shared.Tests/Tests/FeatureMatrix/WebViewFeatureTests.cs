@@ -78,13 +78,16 @@ public class WebViewFeatureTests : _GalleryUITest
 
 	void WaitForSuccessfulNavigation() => WaitForText(NavigatedStatusLabel, "Navigated: Success");
 
-	void VerifyJavaScriptTitle(string title)
-	{
+	void WaitForEnabledButton(string automationId) =>
 		App.WaitForElement(() =>
 			{
-				var button = App.FindElements(EvaluateJSButton).FirstOrDefault();
+				var button = App.FindElements(automationId).FirstOrDefault();
 				return button?.IsEnabled() == true ? button : null;
 			});
+
+	void VerifyJavaScriptTitle(string title)
+	{
+		WaitForEnabledButton(EvaluateJSButton);
 		App.Tap(EvaluateJSButton);
 		WaitForText(JSResultLabel, $"JS Result: {title}");
 	}
@@ -255,6 +258,22 @@ public class WebViewFeatureTests : _GalleryUITest
 		WaitForText(JSResultLabel, "JS Error: Simulated JavaScript failure");
 	}
 
+	[TestCase("ReleaseJsButton"), TestCase("FailJsButton"), Order(29)]
+	public void WebView_JavaScriptFinishesAfterFollowingLink_VerifyStaleOutcomeIgnored(string finishButton)
+	{
+		App.Tap(Options);
+		App.WaitForElement("LoadMultiplePagesButton");
+		App.Tap("LoadMultiplePagesButton");
+		TapApplyAndWaitForMainPage();
+		VerifyJavaScriptTitle("Multiple Pages Navigation");
+		HoldCurrentPageEvaluation();
+
+		FollowExampleLink();
+		VerifyJavaScriptTitle("Example Domain");
+		FinishHeldJavaScriptEvaluation(finishButton);
+		WaitForText(JSResultLabel, "JS Result: Example Domain");
+	}
+
 	[Test, Order(27)]
 	public void WebView_SourceChangeWhileLoading_VerifyEvaluateJavaScriptDisabledUntilNavigated()
 	{
@@ -287,10 +306,16 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.Tap(Options);
 		TapApplyAndWaitForMainPage(waitForNavigation: false);
 		WaitForText(NavigatedStatusLabel, "Navigated: Success");
+		HoldCurrentPageEvaluation();
+	}
+
+	void HoldCurrentPageEvaluation()
+	{
 		App.WaitForElement("HoldJsButton");
 		App.Tap("HoldJsButton");
-		App.WaitForElement(EvaluateJSButton);
+		WaitForEnabledButton(EvaluateJSButton);
 		App.Tap(EvaluateJSButton);
+		WaitForEnabledButton("ReleaseJsButton");
 	}
 
 	void VerifyJavaScriptEvaluationAfterSourceChange(string finishButton)
@@ -301,10 +326,15 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.Tap("LoadPage1Button");
 		TapApplyAndWaitForMainPage();
 		VerifyJavaScriptTitle("Navigation Test - Page 1");
-		App.WaitForElement("JsCompletionCountLabel");
+		FinishHeldJavaScriptEvaluation(finishButton);
+		WaitForText(JSResultLabel, "JS Result: Navigation Test - Page 1");
+	}
+
+	void FinishHeldJavaScriptEvaluation(string finishButton)
+	{
 		var completionsBefore = int.Parse(App.WaitForElement("JsCompletionCountLabel").GetText()!);
 
-		// The held evaluation targets the previous source, so its outcome must be discarded.
+		// The held evaluation targets the previous document, so its outcome must be discarded.
 		App.WaitForElement(finishButton);
 		App.Tap(finishButton);
 		App.WaitForElement(() =>
@@ -313,8 +343,6 @@ public class WebViewFeatureTests : _GalleryUITest
 				return int.TryParse(label?.GetText(), out var count) && count > completionsBefore ? label : null;
 			},
 			timeoutMessage: "The held JavaScript evaluation did not finish.");
-		App.WaitForElement(JSResultLabel);
-		WaitForText(JSResultLabel, "JS Result: Navigation Test - Page 1");
 	}
 
 	[Test, Order(7)]
@@ -538,12 +566,15 @@ public class WebViewFeatureTests : _GalleryUITest
 		if (Device == TestDevice.Android)
 			WaitForText("BrowserCookiesLabel", "Browser cookies: []");
 
-		// Mac2 reports incorrect WebKit link bounds; activate the DOM link through diagnostics.
-		NavigateAndWait(Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
+		FollowExampleLink();
 		VerifyJavaScriptTitle("Example Domain");
 		if (Device == TestDevice.Android)
 			WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
 	}
+
+	// Mac2 reports incorrect WebKit link bounds; activate the DOM link through diagnostics.
+	void FollowExampleLink() =>
+		NavigateAndWait(Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
 
 #if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/29812	
 	[Test, Order(23)]
