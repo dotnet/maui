@@ -278,6 +278,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     {
         if (args is FocusRequest request)
         {
+            ViewHandler.RememberForFocusTracking(handler);
             handler.PlatformView?.EditText?.Focus(request);
         }
     }

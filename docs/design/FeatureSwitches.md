@@ -294,11 +294,13 @@ Elements without a context flyout aren't affected either way. Disable it to keep
 
 Controls whether MAUI Aspire integration features are enabled at runtime.
 
-**Default Value**: `true`
+**Default Value**: `true` in non-optimized builds, `false` in optimized builds. Hosts that don't import MAUI's build targets (and therefore have no switch value) default to `false`.
 
 **Automatic Configuration**: This feature switch is automatically configured by the MAUI build system based on optimization settings:
 - **Non-optimized builds (Debug)**: Enabled (`true`)
 - **Optimized builds (Release)**: Disabled (`false`)
+
+When enabled, MAUI only adds a configuration source when the app was launched with Aspire-provided environment variables (`ASPNETCORE_*`/`DOTNET_*` environment and launch profile, `OTEL_*`, `LOGGING__CONSOLE*`, `services__*`). Debug apps that are not launched by Aspire don't get an extra configuration source.
 
 The switch is configured for all MAUI Core and Controls apps, including regular builds without AOT or full trimming. When trimming is enabled, this value is also passed to the trimmer so unreachable Aspire integration code can be removed.
 

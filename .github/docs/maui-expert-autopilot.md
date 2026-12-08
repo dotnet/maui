@@ -44,8 +44,9 @@ head and does the next step:
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. If it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
-| Test run could not complete (before this `/review autopilot`) | Request the tests again |
-| Test run could not complete (again) | Done: comment, remove the label; the result notes the tests could not run |
+| Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
+| Test run still could not complete after 3 hours | Stop for a maintainer decision |
+| Tests on the current head fail after the loop finished as ready (for example a later `/review run-tests` after new commits) | The loop reopens: `s/autopilot-running` comes back and it fixes the failures |
 
 Each step starts `maui-expert-autopilot` again when it finishes, while the PR has `s/autopilot-running`:
 
@@ -77,7 +78,7 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   `noop`, it reads the round's own comment instead, so a comment reporting an incomplete attempt also gets the retry.
   If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
-- **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
+- **Waiting for the Copilot API rate limit**: a 429 (`429 Too Many Requests` or `429 quota exceeded`). Later waits update this comment instead of pinging again.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
@@ -178,12 +179,14 @@ How the fixes are published:
 - **Findings without an inline anchor:** the expert review lists them in its body (under "findings without an
   inline anchor") instead of only in run artifacts. The fix round reads the latest review body and fixes them too.
   For older reviews that only link the run, setup appends them from that run's `expert-publication-<run>` artifact.
+- **Failed test evidence:** for a tests fix round, setup lists every failed test of each linked build (Azure DevOps
+  `resultsbybuild`, then each result's own record) with its message and the top of its stack trace.
 - **One NuGet package root:** setup and the agent share `NUGET_PACKAGES` under `$DOTNET_CLI_HOME`, so the
   agent reuses the packages setup restored and MSBuild can't read a different root than restore wrote.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
-- **Behind the base:** before an expert review, a test run, or a round fixing failing tests (results from an
-  older base say little about the PR), a PR branch that is behind its base (and has no
+- **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
+  about the PR, and a fix round on an old base rediscovers base breaks already fixed upstream), a PR branch that is behind its base (and has no
   conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
   twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
