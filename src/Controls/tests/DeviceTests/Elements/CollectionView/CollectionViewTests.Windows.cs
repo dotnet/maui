@@ -154,6 +154,66 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacyGroupedListIgnoresDecorationsWhenEstimatingRowHeight()
+		{
+			SetupBuilder();
+
+			static Controls.DataTemplate SizedTemplate(double height) =>
+				new(() => new Grid { HeightRequest = height });
+
+			var rowTemplate = SizedTemplate(40);
+			var headerTemplate = SizedTemplate(120);
+			var footerTemplate = SizedTemplate(160);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 200,
+				HeightRequest = 400,
+				ItemsLayout = LinearItemsLayout.Vertical,
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "Row" } },
+				ItemTemplate = rowTemplate,
+				GroupHeaderTemplate = headerTemplate,
+				GroupFooterTemplate = footerTemplate
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var list = Assert.IsType<FormsListView>(handler.PlatformView);
+				var placeholder = new ItemContentControl();
+				list.Header = placeholder;
+				try
+				{
+					ItemContentControl FindPart(Controls.DataTemplate template) => list.GetChildren<ItemContentControl>()
+						.FirstOrDefault(item => ReferenceEquals(item.FormsDataTemplate, template) && item.Content is not null);
+
+					await AssertEventually(() => placeholder.IsLoaded && FindPart(rowTemplate) is not null &&
+						FindPart(headerTemplate) is not null && FindPart(footerTemplate) is not null);
+					Assert.Null(placeholder.Content);
+					var availableSize = new global::Windows.Foundation.Size(200, double.PositiveInfinity);
+					double MeasureHeight(ItemContentControl item)
+					{
+						item.InvalidateMeasure();
+						item.Measure(availableSize);
+						return item.DesiredSize.Height;
+					}
+
+					Assert.InRange(MeasureHeight(FindPart(rowTemplate)), 39, 41);
+					Assert.InRange(MeasureHeight(placeholder), 39, 41);
+
+					Assert.InRange(MeasureHeight(FindPart(headerTemplate)), 119, 121);
+					Assert.InRange(MeasureHeight(placeholder), 39, 41);
+
+					Assert.InRange(MeasureHeight(FindPart(footerTemplate)), 159, 161);
+					Assert.InRange(MeasureHeight(placeholder), 39, 41);
+				}
+				finally
+				{
+					list.Header = null;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task LegacyHorizontalListIsScrollableDuringInitialLayoutIssue32579()
 		{
 			SetupBuilder();

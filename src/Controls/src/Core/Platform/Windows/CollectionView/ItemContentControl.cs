@@ -398,7 +398,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateEstimatedItemSize(WSize desiredSize)
 		{
-			if (FormsContainer is not CollectionView || IsHeaderOrFooter || desiredSize.Width <= 0 || desiredSize.Height <= 0
+			if (FormsContainer is not CollectionView || desiredSize.Width <= 0 || desiredSize.Height <= 0
+				|| DataContext is ItemTemplateContext { IsHeaderOrFooter: true } or GroupHeaderItemTemplateContext or GroupFooterItemTemplateContext
 				|| !double.IsFinite(desiredSize.Width) || !double.IsFinite(desiredSize.Height))
 			{
 				return;
