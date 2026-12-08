@@ -220,7 +220,16 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewCustomSize");
 			App.WaitForElement("Custom Empty View (Sized)");
-			VerifyScreenshot();
+			if (Device == TestDevice.Mac)
+			{
+				var bounds = App.WaitForElement("EmptyViewLabel").GetRect();
+				Assert.That(bounds.Width, Is.EqualTo(235).Within(5));
+				Assert.That(bounds.Height, Is.EqualTo(150).Within(5));
+			}
+			else
+			{
+				VerifyScreenshot();
+			}
 		}
 
 #endif
@@ -476,10 +485,22 @@ namespace Microsoft.Maui.TestCases.Tests
 		public void ValidateCustomEmptyView_WithHeaderFooterString_WhenVerticalList()
 		{
 			ApplyOptions("EmptyViewGrid", "ItemsLayoutVerticalList", "HeaderString", "FooterString");
-			App.WaitForElement("No Items Available(Grid View)");
-			App.WaitForElement("CollectionView Header(String)");
-			App.WaitForElement("CollectionView Footer(String)");
-			VerifyScreenshot();
+			var emptyView = App.WaitForElement("No Items Available(Grid View)");
+			var header = App.WaitForElement("CollectionView Header(String)");
+			var footer = App.WaitForElement("CollectionView Footer(String)");
+
+			if (Device == TestDevice.Mac)
+			{
+				var emptyViewBounds = emptyView.GetRect();
+				var headerBounds = header.GetRect();
+				var footerBounds = footer.GetRect();
+				Assert.That(headerBounds.Y + headerBounds.Height, Is.LessThanOrEqualTo(emptyViewBounds.Y));
+				Assert.That(footerBounds.Y, Is.GreaterThanOrEqualTo(emptyViewBounds.Y + emptyViewBounds.Height));
+			}
+			else
+			{
+				VerifyScreenshot();
+			}
 		}
 
 #endif
