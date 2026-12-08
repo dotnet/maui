@@ -1670,7 +1670,16 @@ namespace Microsoft.Maui.Controls
 			if (values == null)
 				return;
 
-			if (!((IResourcesProvider)this).IsResourcesCreated || Resources.GetMergedResourceKeyCountEstimate() == 0)
+			if (!((IResourcesProvider)this).IsResourcesCreated)
+			{
+				base.OnParentResourcesChanged(values);
+				return;
+			}
+
+			// Collect keys once without resolving lazy resources (issue #35500).
+			var localKeys = new HashSet<string>(StringComparer.Ordinal);
+			Resources.AddMergedResourceKeysTo(localKeys);
+			if (localKeys.Count == 0)
 			{
 				base.OnParentResourcesChanged(values);
 				return;
@@ -1682,8 +1691,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!seenKeys.Add(value.Key))
 					continue;
-				// Check keys only to avoid resolving lazy resources (issue #35500); merged dictionaries shadow too.
-				if (!Resources.MergedKeysContains(value.Key))
+				if (!localKeys.Contains(value.Key))
 					changedResources.Add(value);
 				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
 				{
