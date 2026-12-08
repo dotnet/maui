@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen;
@@ -20,6 +22,72 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: null, ManifestResourceName: null, TargetFramework: null, NoWarn: null, EnableIncrementalHotReload: EnableIncrementalHotReload);
 
 	public CodeBehindFieldStabilityTests() => XamlHotReloadState.Reset();
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void DiscardedRun_DoesNotDetermineNewFieldType(bool discardLabelRun)
+	{
+		const string codeBehind = """
+			namespace Test;
+
+			public partial class DiscardedField : Microsoft.Maui.Controls.ContentPage
+			{
+				public DiscardedField() => InitializeComponent();
+			}
+			""";
+		const string baselineXaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.DiscardedField">
+				<VerticalStackLayout />
+			</ContentPage>
+			""";
+		var baselineFile = new AdditionalXamlFile("DiscardedField.xaml", baselineXaml);
+		var discardedFile = new AdditionalXamlFile(baselineFile.Path,
+			baselineXaml.Replace("<VerticalStackLayout />", """<Label x:Name="choice" />""", StringComparison.Ordinal));
+		var appliedFile = new AdditionalXamlFile(baselineFile.Path,
+			baselineXaml.Replace("<VerticalStackLayout />", """<Button x:Name="choice" />""", StringComparison.Ordinal));
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(
+			CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
+
+		RunGeneratorWithChanges<XamlGenerator>(compilation, ApplyChanges, baselineFile);
+
+		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation currentCompilation)
+		{
+			if (discardLabelRun)
+			{
+				_ = driver.ReplaceAdditionalText(baselineFile.Text, discardedFile.Text)
+					.RunGeneratorsAndUpdateCompilation(currentCompilation, out var discardedCompilation, out var discardedDiagnostics,
+						cancellationToken: TestContext.Current.CancellationToken);
+				AssertNoErrors(discardedDiagnostics, discardedCompilation);
+				Assert.DoesNotContain(discardedCompilation.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+			}
+
+			var appliedCompilation = currentCompilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+				namespace Test;
+				public partial class DiscardedField
+				{
+					public Microsoft.Maui.Controls.Button Choice => choice;
+				}
+				""", cancellationToken: TestContext.Current.CancellationToken));
+			driver = driver.ReplaceAdditionalText(baselineFile.Text, appliedFile.Text)
+				.RunGeneratorsAndUpdateCompilation(appliedCompilation, out var outputCompilation, out var diagnostics,
+					cancellationToken: TestContext.Current.CancellationToken);
+
+			AssertNoErrors(diagnostics, outputCompilation);
+			using var stream = new MemoryStream();
+			var emit = outputCompilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+			Assert.True(emit.Success, string.Join("\n", emit.Diagnostics.Select(diagnostic => diagnostic.ToString())));
+			Assert.Contains("Microsoft.Maui.Controls.Button choice", GetCbOutput(driver.GetRunResult()), StringComparison.Ordinal);
+
+			var pageType = Assembly.Load(stream.ToArray()).GetType("Test.DiscardedField", throwOnError: true)!;
+			var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType));
+			var button = Assert.IsType<Button>(page.Content);
+			Assert.Same(button, pageType.GetProperty("Choice")!.GetValue(page));
+			return (driver, appliedCompilation);
+		}
+	}
 
 	// Regression test for https://github.com/dotnet/maui/issues/38993:
 	// renaming x:Name during a live Hot Reload session must not remove the previously generated
