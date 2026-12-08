@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -105,6 +106,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			cmd.ChangeCanExecute();
 			Assert.True(signaled);
+		}
+
+		[Fact]
+		public void ChangeCanExecuteWrapsSubscriberException()
+		{
+			var cmd = new Command(() => { });
+			var expected = new InvalidOperationException("subscriber failure");
+			var calls = 0;
+			EventHandler handler = (sender, args) =>
+			{
+				calls++;
+				throw expected;
+			};
+			cmd.CanExecuteChanged += handler;
+			try
+			{
+				var wrapper = Assert.Throws<TargetInvocationException>(cmd.ChangeCanExecute);
+				Assert.Same(expected, wrapper.InnerException);
+				Assert.Equal(1, calls);
+			}
+			finally
+			{
+				cmd.CanExecuteChanged -= handler;
+			}
 		}
 
 		[Fact]
