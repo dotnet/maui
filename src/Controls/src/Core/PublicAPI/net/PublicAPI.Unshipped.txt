@@ -470,3 +470,16 @@ static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Co
 *REMOVED*Microsoft.Maui.Controls.ShellContent.~ShellContent() -> void
 *REMOVED*Microsoft.Maui.Controls.SwipeView.~SwipeView() -> void
 *REMOVED*Microsoft.Maui.Controls.VisualElement.~VisualElement() -> void
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.Progress.get -> double
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.PropertyChanged -> System.ComponentModel.PropertyChangedEventHandler?
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorContext.State.get -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Armed = 2 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Completing = 4 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Idle = 0 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Pulling = 1 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Refreshing = 3 -> Microsoft.Maui.Controls.RefreshIndicatorState
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.get -> Microsoft.Maui.Controls.DataTemplate?
+[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.set -> void
+[MAUIREFRESH0001]static readonly Microsoft.Maui.Controls.RefreshView.IndicatorTemplateProperty -> Microsoft.Maui.Controls.BindableProperty!

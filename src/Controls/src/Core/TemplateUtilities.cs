@@ -108,6 +108,15 @@ namespace Microsoft.Maui.Controls
 							self.RemoveAt(i);
 					}
 				}
+				else if (bindable is RefreshView { IndicatorView: { } indicator })
+				{
+					// Keep the custom refresh indicator in the logical tree
+					for (int i = self.InternalChildren.Count - 1; i >= 0; i--)
+					{
+						if (self.InternalChildren[i] != indicator)
+							self.RemoveAt(i);
+					}
+				}
 				else
 				{
 					// For other controls, remove all children
@@ -158,9 +167,21 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// Now remove all remnants of any other children just to be sure
-			while (self.InternalChildren.Count > 0)
+			if (bindable is RefreshView { IndicatorView: { } indicator })
 			{
-				self.RemoveAt(self.InternalChildren.Count - 1);
+				// Keep the custom refresh indicator in the logical tree
+				for (int i = self.InternalChildren.Count - 1; i >= 0; i--)
+				{
+					if (self.InternalChildren[i] != indicator)
+						self.RemoveAt(i);
+				}
+			}
+			else
+			{
+				while (self.InternalChildren.Count > 0)
+				{
+					self.RemoveAt(self.InternalChildren.Count - 1);
+				}
 			}
 
 			ControlTemplate template = self.ControlTemplate;

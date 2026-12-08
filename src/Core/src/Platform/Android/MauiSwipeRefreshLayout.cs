@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Platform
 		RefreshViewWebViewScrollCapture.ScrollCaptureState? _activeTouchScrollState;
 		bool _webViewOwnsGesture;
 		bool _touchStartedInWebView;
+		MauiRefreshIndicatorHost? _indicatorHost;
 
 		public MauiSwipeRefreshLayout(Context context) : base(context)
 		{
@@ -49,6 +50,8 @@ namespace Microsoft.Maui.Platform
 			// SwipeRefreshLayout.onMeasure internally measures its spinner indicator
 			// (mCircleView). Skipping this leaves the spinner at 0x0, making it invisible.
 			base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+
+			_indicatorHost?.MeasureIndicator(MeasureSpec.MakeMeasureSpec(MeasuredWidth, MeasureSpecMode.Exactly));
 
 			if (CrossPlatformLayout is null)
 			{
@@ -86,6 +89,7 @@ namespace Microsoft.Maui.Platform
 			// spinner indicator (mCircleView) centered horizontally. Without this,
 			// the spinner won't appear or will be mispositioned.
 			base.OnLayout(changed, left, top, right, bottom);
+			_indicatorHost?.LayoutIndicator(right - left);
 			if (CrossPlatformLayout is null)
 			{
 				return;
@@ -117,6 +121,32 @@ namespace Microsoft.Maui.Platform
 				var layoutParams = new LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent);
 				AddView(_contentView, layoutParams);
 			}
+		}
+
+		internal MauiRefreshIndicatorHost? IndicatorHost => _indicatorHost;
+
+		/// <summary>
+		/// Shows <paramref name="indicator"/> instead of the native spinner, or restores the native spinner when null.
+		/// </summary>
+		/// <param name="onChanged">Receives the pull progress (1 = refresh threshold), whether the native layout is refreshing and whether the indicator is active.</param>
+		internal void SetCustomIndicator(IView? indicator, IMauiContext? mauiContext, Action<double, bool, bool>? onChanged)
+		{
+			if (indicator is null || mauiContext is null || onChanged is null)
+			{
+				_indicatorHost?.Detach();
+				_indicatorHost = null;
+				return;
+			}
+
+			if (_indicatorHost is null)
+			{
+				if (CircleImageView is not ImageView circle)
+					return;
+
+				_indicatorHost = new MauiRefreshIndicatorHost(_context, this, circle);
+			}
+
+			_indicatorHost.Attach(indicator, mauiContext, onChanged);
 		}
 
 		internal ImageView? CircleImageView
