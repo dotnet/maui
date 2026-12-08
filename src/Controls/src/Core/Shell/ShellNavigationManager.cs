@@ -246,12 +246,23 @@ namespace Microsoft.Maui.Controls
 
 				if (shellItem != null)
 				{
+					var dismissalSelectionStillApplies = modalStackPreBuilt
+						? shellNavigationParameters.DismissalDestinationStillApplies
+						: shellNavigationParameters.DismissalStillApplies;
+
+					// Query callbacks can navigate, invalidating the selections captured by the dismissal.
 					ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
+					if (dismissalSelectionStillApplies?.Invoke() == false)
+						goto UpdateNavigationState;
+
 					bool navigatedToNewShellElement = false;
 
 					if (shellSection != null && shellContent != null)
 					{
 						ApplyQueryAttributes(shellContent, parameters, navigationRequest.Request.GlobalRoutes.Count == 0, isPopping);
+						if (dismissalSelectionStillApplies?.Invoke() == false)
+							goto UpdateNavigationState;
+
 						if (shellSection.CurrentItem != shellContent)
 						{
 							shellSection.SetValueFromRenderer(ShellSection.CurrentItemProperty, shellContent);
@@ -262,6 +273,9 @@ namespace Microsoft.Maui.Controls
 					if (shellSection != null)
 					{
 						ApplyQueryAttributes(shellSection, parameters, navigationRequest.Request.Content == null, false);
+						if (dismissalSelectionStillApplies?.Invoke() == false)
+							goto UpdateNavigationState;
+
 						if (shellItem.CurrentItem != shellSection)
 						{
 							shellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, shellSection);

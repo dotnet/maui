@@ -745,6 +745,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public string Id { get; private set; }
 			public int QueryApplications { get; private set; }
+			public Action QueryApplied { get; set; }
 
 			public void ApplyQueryAttributes(IDictionary<string, object> query)
 			{
@@ -758,6 +759,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				{
 					Title = "Default";
 				}
+				QueryApplied?.Invoke();
 			}
 		}
 
@@ -881,6 +883,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			deferral.Complete();
 			await dismissal.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Same(second, tabs.CurrentItem);
+			Assert.Equal(switchedLocation, shell.CurrentState.Location);
+			Assert.Same(sheet, Assert.Single(window.Navigation.ModalStack));
+		}
+
+		[Fact]
+		public async Task TabSelectedByDestinationQueryDuringPlatformDismissalIsKept()
+		{
+			var shell = new TestShell();
+			var root = new ResettingQueryPage();
+			var first = new Tab { Route = "First", Items = { new ShellContent { Route = "One", Content = root } } };
+			var second = new Tab { Route = "Second", Items = { new ShellContent { Route = "Two", Content = new ContentPage() } } };
+			var tabs = new TabBar { Route = "Tabs", Items = { first, second } };
+			shell.Items.Add(tabs);
+			var window = new TestWindow(shell);
+			await shell.GoToAsync("//Tabs/First/One?id=42");
+			Assert.Equal("42", root.Id);
+
+			var sheet = new BottomSheetTestPage();
+			await shell.Navigation.PushModalAsync(sheet, false);
+			Uri switchedLocation = null;
+			root.QueryApplied = () =>
+			{
+				tabs.CurrentItem = second;
+				switchedLocation = shell.CurrentState.Location;
+			};
+
+			await window.ModalNavigationManager.OnPlatformModalDismissedAsync(sheet);
 
 			Assert.Same(second, tabs.CurrentItem);
 			Assert.Equal(switchedLocation, shell.CurrentState.Location);
