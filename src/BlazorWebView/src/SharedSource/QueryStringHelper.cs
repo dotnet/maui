@@ -16,9 +16,13 @@ namespace Microsoft.AspNetCore.Components.WebView
 				return string.Empty;
 			}
 			var indexOfQueryString = url.IndexOf('?', StringComparison.Ordinal);
-			return (indexOfQueryString == -1)
+			var indexOfFragment = url.IndexOf('#', StringComparison.Ordinal);
+			var indexOfSuffix = indexOfQueryString == -1
+				? indexOfFragment
+				: indexOfFragment == -1 ? indexOfQueryString : Math.Min(indexOfQueryString, indexOfFragment);
+			return (indexOfSuffix == -1)
 				? url
-				: url.Substring(0, indexOfQueryString);
+				: url.Substring(0, indexOfSuffix);
 		}
 	}
 }
