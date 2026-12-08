@@ -154,6 +154,70 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacyHorizontalListClearsEstimateWhenItemsSourceChanges()
+		{
+			SetupBuilder();
+
+			var template = new Controls.DataTemplate(() =>
+			{
+				var grid = new Grid { HeightRequest = 60 };
+				grid.SetBinding(VisualElement.WidthRequestProperty, nameof(ItemWithWidth.Width));
+				return grid;
+			});
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 100,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				ItemsSource = Enumerable.Range(0, 20).Select(_ => new ItemWithWidth(600)).ToArray(),
+				ItemTemplate = template
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var list = Assert.IsType<FormsListView>(handler.PlatformView);
+				var placeholder = new ItemContentControl();
+				list.Header = placeholder;
+				try
+				{
+					var availableSize = new global::Windows.Foundation.Size(double.PositiveInfinity, 100);
+					double MeasurePlaceholder()
+					{
+						placeholder.InvalidateMeasure();
+						placeholder.Measure(availableSize);
+						return placeholder.DesiredSize.Width;
+					}
+
+					bool HasMeasuredRow(double width) => list.GetChildren<ItemContentControl>().Any(item =>
+						item.Content is not null && item.FormsDataContext is ItemWithWidth data && data.Width == width &&
+						Math.Abs(item.DesiredSize.Width - width) <= 1);
+
+					await AssertEventually(() => placeholder.IsLoaded && HasMeasuredRow(600));
+					Assert.Null(placeholder.Content);
+					Assert.InRange(MeasurePlaceholder(), 599, 601);
+
+					collectionView.ItemsSource = Enumerable.Range(0, 20).Select(_ => new ItemWithWidth(140)).ToArray();
+					Assert.Same(list, handler.PlatformView);
+					Assert.Same(template, collectionView.ItemTemplate);
+					// Measure before yielding to the layout pass that realizes the replacement rows.
+					Assert.InRange(MeasurePlaceholder(), 87, 89);
+
+					await AssertEventually(() => HasMeasuredRow(140));
+					Assert.InRange(MeasurePlaceholder(), 139, 141);
+				}
+				finally
+				{
+					list.Header = null;
+				}
+			});
+		}
+
+		sealed class ItemWithWidth(double width)
+		{
+			public double Width { get; } = width;
+		}
+
+		[Fact]
 		public async Task LegacyGroupedListIgnoresDecorationsWhenEstimatingRowHeight()
 		{
 			SetupBuilder();
