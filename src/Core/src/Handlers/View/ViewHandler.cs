@@ -704,8 +704,12 @@ namespace Microsoft.Maui.Handlers
 #if IOS || MACCATALYST
 				// Swapping the wrapper in and out reparents the platform view and invalidates layout,
 				// which is expensive when Clip/Shadow toggle frequently (for example while scrolling).
-				// An idle WrapperView is visually inert, so keep it until the handler disconnects.
-				if (!needsContainer && hasContainerOldValue && viewHandler.CanRetainUnneededContainer)
+				// An idle WrapperView is visually inert, so apps can opt in to keeping it until the
+				// handler disconnects. This is off by default because it changes the observable
+				// HasContainer/ContainerView/ToPlatform() values after Clip/Shadow are cleared.
+				if (!needsContainer && hasContainerOldValue &&
+					RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled &&
+					viewHandler.CanRetainUnneededContainer)
 					needsContainer = true;
 #endif
 
