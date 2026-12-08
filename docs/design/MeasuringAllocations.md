@@ -26,6 +26,87 @@ fixes (e.g. #41152, #41153, #41161, #41181, #41200). Coding rules:
 
 Counts are stable across runs; timing isn't. On a shared device, report counts only.
 
+## Isolating managed app construction
+
+`src/Core/tests/Benchmarks` contains `MauiAppStartupBenchmarker` and
+`MauiAppStartupPhaseBenchmarker`. Build with the repository SDK after following
+[the fresh-worktree recipe](../testing/LocalBuildAndTest.md):
+
+```bash
+./.dotnet/dotnet build src/Core/tests/Benchmarks/Core.Benchmarks.csproj -c Release
+PATH="$PWD/.dotnet:$PATH" DOTNET_ROOT="$PWD/.dotnet" \
+  ./.dotnet/dotnet artifacts/bin/Core.Benchmarks/Release/net12.0/Core.Benchmarks.dll \
+  --filter '*MauiAppStartup*' --artifacts artifacts/startup/bdn --exporters json
+```
+
+The end-to-end benchmark measures builder creation, configuration, `Build()`, and
+the first `IApplication` resolution. Disposal is outside the timed operation.
+`FirstConstruction` uses one invocation in each of ten fresh processes with no
+warmup; `WarmedConstruction` reuses a process but creates a fresh app each time.
+Do not treat the cold job's `MemoryDiagnoser` column as first-call allocations:
+BDN collects allocation statistics in a separate diagnostic invocation.
+
+The phase benchmarks prepare fresh inputs outside measurement and batch 64
+operations to reduce harness overhead; built apps coexist until iteration
+cleanup, which disposes them in reverse order. Use the serial probe below to
+cross-check allocations without that batching. `BuildServiceProvider` is a lower bound,
+not equivalent to `Build()`: it omits MAUI's default logging setup, `MauiApp`
+construction, and `IMauiInitializeService` resolution/execution.
+
+Scenarios are `Empty` (core defaults disabled), `Defaults`, `Controls`,
+`ControlsWithFonts`, `ControlsWithLogging` (logging infrastructure, no output
+provider), and `ControlsWithAspire`. `Empty` is a diagnostic control, not a
+supported replacement for a normally configured application. Fonts and logging
+are separate additions to `Controls`, not cumulative.
+
+These are **plain managed `net12.0` benchmarks**, not native launch benchmarks:
+they use an empty `IApplication` stub and a synchronous dispatcher, without app
+XAML, platform handlers, a window, or first draw. Font aliases are registered but
+native fonts are not loaded. The project disables ReadyToRun. Hot Reload is
+disabled and Aspire environment propagation is disabled except in
+`ControlsWithAspire`, matching optimized app defaults; an ordinary console host
+does not import the MAUI targets that set those switches.
+
+### Traces and exact phase allocation probes
+
+The same executable has a profiler mode that bypasses BDN:
+
+```bash
+# scenario, construction count, seconds to retain the final app before disposal
+./.dotnet/dotnet artifacts/bin/Core.Benchmarks/Release/net12.0/Core.Benchmarks.dll \
+  --startup-profile ControlsWithFonts 1000 0
+
+dotnet-trace collect --profile dotnet-sampled-thread-time \
+  --providers 'Microsoft-Windows-DotNETRuntime:0x100043A801D:5,Microsoft-Maui-Startup-Profiling:0xffffffffffffffff:4' \
+  -o artifacts/startup/construction.nettrace -- \
+  ./.dotnet/dotnet artifacts/bin/Core.Benchmarks/Release/net12.0/Core.Benchmarks.dll \
+  --startup-profile ControlsWithFonts 1 0
+```
+
+Run the probe **without a trace** for allocation counts. Its CSV reports elapsed
+microseconds and `GC.GetAllocatedBytesForCurrentThread()` deltas for
+`CreateBuilder`, `Configure`, `Build`, `ResolveApplication`, and `Dispose`.
+Iteration zero is cold; later iterations reuse JIT code and process-wide caches,
+but not the service provider. These counts exclude background-thread allocation.
+EventSource phase boundaries are outside the measured regions and automatic
+activity tracking is disabled. Collect a separate repeated-construction trace
+when one startup is too short to sample; do not call its percentages cold-start
+percentages. The managed stack-sampling profile estimates thread time, not
+kernel-measured CPU time.
+
+For retained objects, launch `--startup-profile ControlsWithFonts 1 60`, wait for
+`READY pid=...`, then use `dotnet-gcdump collect -p <pid> -o ...` and, separately,
+`dotnet-counters collect -p <pid> --counters System.Runtime --duration 00:00:05`.
+One app stays alive until the hold ends. Dumps/counters also include the runtime,
+profiling harness, and diagnostic infrastructure; they are not app-only totals.
+Counters attached after construction cannot identify sub-millisecond startup
+phases. Logging and CSV formatting happen outside the measured startup regions.
+
+For native corroboration, use `src/Controls/samples/Controls.Sample.Profiling`,
+which uses the default XAML source generator. Capture from suspended runtime
+startup using the Android workflow below. Keep its native/ReadyToRun results
+separate from the untrimmed managed benchmark.
+
 ## Pitfalls that produced wrong conclusions
 
 - **`EnableDiagnostics=true` also enables MAUI XAML diagnostics.** `EnableMauiDiagnostics`
