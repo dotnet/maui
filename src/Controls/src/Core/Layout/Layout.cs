@@ -484,13 +484,6 @@ namespace Microsoft.Maui.Controls
 			{
 				AddZIndexMembership(_zIndexMembership, child);
 			}
-			else if (_children.Count == 2)
-			{
-				// Zero or one child needs no dictionary, and promoting to indexed membership is constant work.
-				_zIndexMembership = new Dictionary<VisualElement, int>(ReferenceEqualityComparer.Instance);
-				AddZIndexMembership(_zIndexMembership, _children[0]);
-				AddZIndexMembership(_zIndexMembership, _children[1]);
-			}
 		}
 
 		void UntrackChildZIndex(IView child)
@@ -514,6 +507,13 @@ namespace Microsoft.Maui.Controls
 		{
 			if ((oldValue == 0) == (newValue == 0))
 				return;
+
+			if (_zIndexMembership is null && _children.Count > 1)
+			{
+				_zIndexMembership = new Dictionary<VisualElement, int>(_children.Count, ReferenceEqualityComparer.Instance);
+				foreach (var view in _children)
+					AddZIndexMembership(_zIndexMembership, view);
+			}
 
 			int count;
 			if (_zIndexMembership is not null)

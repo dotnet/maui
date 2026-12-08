@@ -70,6 +70,73 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void DefaultZIndexChildrenDoNotAllocateMembership()
+		{
+			var layout = new Grid { new BoxView(), new BoxView(), new BoxView() };
+			var membership = typeof(Layout).GetField("_zIndexMembership",
+				System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+			Assert.Null(membership.GetValue(layout));
+			((BoxView)layout[1]).ZIndex = 1;
+			Assert.NotNull(membership.GetValue(layout));
+		}
+
+		[Theory]
+		[InlineData("Add")]
+		[InlineData("Insert")]
+		[InlineData("Replace")]
+		public void TracksZIndexChangedDuringParenting(string operation)
+		{
+			var layout = new Grid();
+			var child = new BoxView();
+			var sibling = new BoxView();
+			child.ParentChanging += (_, args) =>
+			{
+				if (args.NewParent == layout)
+					child.ZIndex = 1;
+			};
+
+			switch (operation)
+			{
+				case "Add":
+					layout.Add(child);
+					layout.Add(sibling);
+					break;
+				case "Insert":
+					layout.Add(sibling);
+					layout.Insert(0, child);
+					break;
+				default:
+					layout.Add(new BoxView());
+					layout.Add(sibling);
+					layout[0] = child;
+					break;
+			}
+
+			Assert.Equal(new IView[] { sibling, child }, layout.OrderByZIndex());
+			child.ZIndex = 0;
+			Assert.True(AllDefault(layout));
+		}
+
+		[Fact]
+		public void DoesNotDoubleCountChangesReportedThroughParentOverride()
+		{
+			var layout = new Grid { new BoxView() };
+			var child = new BoxView { ParentOverride = layout };
+			child.PropertyChanging += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Element.Parent))
+					child.ZIndex = 1;
+			};
+
+			layout.Add(child);
+			Assert.False(AllDefault(layout));
+
+			child.ZIndex = 0;
+			Assert.True(AllDefault(layout));
+		}
+
+		[Fact]
 		public void ZIndexUpdatesDoNotSearchForEachChild()
 		{
 			const int count = 100;

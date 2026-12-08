@@ -437,12 +437,19 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			var newLayout = value as Layout;
+			var zIndexChild = newLayout is not null && !ReferenceEquals(ParentOverride, newLayout) ? this as VisualElement : null;
+			var oldZIndex = zIndexChild?.ZIndex ?? 0;
 			OnPropertyChanging(nameof(Parent));
 
 			if (_parentOverride == null)
 			{
 				OnParentChangingCore(Parent, value);
 			}
+
+			// The new layout already contains the child, but has not received its ZIndex changes yet.
+			if (zIndexChild is not null)
+				newLayout.OnChildZIndexChanged(zIndexChild, oldZIndex, zIndexChild.ZIndex);
 
 			if (realParent is Element element)
 			{
