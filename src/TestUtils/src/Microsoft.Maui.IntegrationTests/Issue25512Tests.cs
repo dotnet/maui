@@ -8,29 +8,97 @@ public class Issue25512Tests : IDisposable
 	readonly string _directory = Directory.CreateTempSubdirectory("maui-issue25512-").FullName;
 
 	[Fact]
-	public void RemovedRazorContentIsNotCompiled()
+	public void RemovedRazorContentIsNotAComponent()
+	{
+		RunProject("""
+			<ItemGroup>
+			  <Content Remove="Index.razor" />
+			  <None Include="Index.razor" />
+			</ItemGroup>
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Target Name="ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != ''"
+			         Text="Excluded Index.razor was included as a Razor component." />
+			</Target>
+			""");
+	}
+
+	[Fact]
+	public void DisabledDefaultContentStillDiscoversRazorComponents()
+	{
+		RunProject("""
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Target Name="ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != 'Index.razor'"
+			         Text="Index.razor must remain a component when default content is disabled." />
+			</Target>
+			""", enableDefaultContentItems: false);
+	}
+
+	[Theory]
+	[InlineData("Content")]
+	[InlineData("RazorComponent")]
+	public void DirectoryBuildTargetsCanRemoveRazorComponents(string itemType)
+	{
+		RunProject("""
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Import Project="Directory.Build.targets" />
+			<Target Name="ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != ''"
+			         Text="Index.razor removed by Directory.Build.targets was re-added." />
+			</Target>
+			""", directoryBuildTargets: $$"""
+			<Project>
+			  <ItemGroup>
+			    <{{itemType}} Remove="Index.razor" />
+			  </ItemGroup>
+			</Project>
+			""");
+	}
+
+	[Fact]
+	public void DirectoryBuildTargetsCanUpdateRazorComponentMetadata()
+	{
+		RunProject("""
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Import Project="Directory.Build.targets" />
+			<Target Name="ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != 'Index.razor'"
+			         Text="Index.razor must remain a component." />
+			  <Error Condition="'@(RazorComponent->'%(CssScope)')' != 'issue25512'"
+			         Text="RazorComponent metadata from Directory.Build.targets was lost." />
+			</Target>
+			""", directoryBuildTargets: """
+			<Project>
+			  <ItemGroup>
+			    <RazorComponent Update="Index.razor" CssScope="issue25512" />
+			  </ItemGroup>
+			</Project>
+			""");
+	}
+
+	void RunProject(string projectContents, bool enableDefaultContentItems = true, string? directoryBuildTargets = null)
 	{
 		var targetsPath = Path.Combine(TestEnvironment.GetMauiDirectory(),
 			"src", "BlazorWebView", "src", "Maui", "build",
 			"Microsoft.AspNetCore.Components.WebView.Maui.targets");
 
 		File.WriteAllText(Path.Combine(_directory, "Index.razor"), "<h1>Excluded</h1>");
-		File.WriteAllText(Path.Combine(_directory, "Issue25512.proj"), """
+		if (directoryBuildTargets is not null)
+			File.WriteAllText(Path.Combine(_directory, "Directory.Build.targets"), directoryBuildTargets);
+
+		File.WriteAllText(Path.Combine(_directory, "Issue25512.proj"), $$"""
 			<Project>
 			  <PropertyGroup>
 			    <TargetFramework>netstandard2.0</TargetFramework>
+			    <EnableDefaultItems>true</EnableDefaultItems>
+			    <EnableDefaultContentItems>{{enableDefaultContentItems}}</EnableDefaultContentItems>
 			    <EnableDefaultRazorComponentItems>true</EnableDefaultRazorComponentItems>
 			  </PropertyGroup>
-			  <ItemGroup>
+			  <ItemGroup Condition="'$(EnableDefaultContentItems)' == 'true'">
 			    <Content Include="**\*.razor" />
-			    <Content Remove="Index.razor" />
-			    <None Include="Index.razor" />
 			  </ItemGroup>
-			  <Import Project="$(MauiBlazorTargetsPath)" />
-			  <Target Name="ResolveRazorComponentInputs">
-			    <Error Condition="'@(RazorComponent)' != ''"
-			           Text="Excluded Index.razor was included as a Razor component." />
-			  </Target>
+			  {{projectContents}}
 			</Project>
 			""");
 

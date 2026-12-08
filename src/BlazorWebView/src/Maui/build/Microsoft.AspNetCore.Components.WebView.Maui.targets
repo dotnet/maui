@@ -5,13 +5,21 @@
     <AvailableItemName Include="RazorComponent"/>
   </ItemGroup>
 
-  <!-- Prevent Razor files from being packaged as bundle resources in iOS/MacCatalyst targets by declaring them
-       as RazorComponent instead of Content after project-level Content exclusions have been evaluated. -->
+  <!-- Discover default components during evaluation so later RazorComponent Remove/Update items still apply. -->
+  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
+    <_MauiDefaultRazorComponent Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);@(RazorComponent)" />
+    <RazorComponent Include="@(_MauiDefaultRazorComponent)" />
+  </ItemGroup>
+
+  <!-- Honor Content exclusions after evaluation without recreating components removed or updated by the project. -->
   <Target Name="_ResolveMauiRazorComponentInputs"
       BeforeTargets="ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
       Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
-      <RazorComponent Include="@(Content)" Condition="'$(EnableDefaultRazorComponentItems)' == 'true' and '%(Content.Extension)' == '.razor'" />
+      <_MauiExcludedRazorComponent Include="@(_MauiDefaultRazorComponent)" Exclude="@(Content)"
+                                  Condition="'$(EnableDefaultItems)' == 'true' and '$(EnableDefaultContentItems)' == 'true'" />
+      <RazorComponent Remove="@(_MauiExcludedRazorComponent)" />
+      <!-- Keep Razor source files out of platform bundle resources. -->
       <Content Remove="**\*.razor" />
     </ItemGroup>
   </Target>
