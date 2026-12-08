@@ -21,6 +21,59 @@ namespace Microsoft.Maui.DeviceTests
 		public Task NullSourceIsNotReplacedByTheLoadItInterrupted() =>
 			ReplacePendingGlideLoad(null);
 
+		[Theory]
+		[InlineData("blue.png")]
+		[InlineData(null)]
+		public async Task SourceCanBeReplacedFromGlideCompletion(string replacement)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Image, PendingLoadImageHandler>()));
+			var image = new Image { Source = "green.png", WidthRequest = 50, HeightRequest = 50 };
+
+			await CreateHandlerAndAddToWindow<PendingLoadImageHandler>(image, async handler =>
+			{
+				var view = handler.PlatformView;
+				var context = view.Context;
+				var callbackTagId = context.Resources.GetIdentifier("maui_custom_view_target_running_callbacks_tag", "id", context.PackageName);
+				Assert.NotEqual(0, callbackTagId);
+				var glide = Glide.With(view);
+				var service = new UriImageSourceService();
+				var source = new UriImageSource { Uri = new Uri($"android.resource://{context.PackageName}/drawable/red") };
+				Task replacementLoad;
+
+				glide.OnStop();
+				try
+				{
+					var load = service.LoadDrawableAsync(source, view);
+					Assert.False(load.IsCompleted);
+
+					// Do not let the UI synchronization context post the replacement after the callback.
+					replacementLoad = load.ContinueWith(async completed =>
+					{
+						using var result = completed.GetAwaiter().GetResult();
+						Assert.NotNull(result);
+						var callbackTag = view.GetTag(callbackTagId);
+						Assert.NotNull(callbackTag);
+						Assert.True(callbackTag.JavaCast<Java.Lang.Boolean>().BooleanValue());
+
+						image.Source = replacement is null ? null : ImageSource.FromFile(replacement);
+						await handler.SourceLoad;
+					}, default, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
+				}
+				finally
+				{
+					glide.OnStart();
+				}
+
+				await replacementLoad.WaitAsync(TimeSpan.FromSeconds(5));
+
+				if (replacement is null)
+					Assert.Null(view.Drawable);
+				else
+					await view.AssertContainsColor(Colors.Blue, MauiContext);
+			});
+		}
+
 		async Task ReplacePendingGlideLoad(string replacement)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
