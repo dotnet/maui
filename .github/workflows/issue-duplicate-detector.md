@@ -374,6 +374,11 @@ the trusted target. Never label, close, reopen, or modify issues.
    their actual title/body, state, `updated_at`, and relevant comment chronology
    with `issue_read`, within the **30-call** limit. Never score search snippets
    alone or invent issue numbers. Read later corrections and fix/version details.
+   Request comments with `method: "get_comments"` and `perPage` of at most **20**,
+   paging only as far as needed. Larger responses are saved to files that no
+   available tool can read. If a response is still too large, request a smaller page or
+   continue with the evidence you have. Never call `missing_tool` for shell or file
+   access; those tools are intentionally unavailable.
    If required chronology cannot be read within the budget, use `report_incomplete`;
    do not present incomplete investigation as a completed no-match search.
 4. Compare behavior and likely root cause. Distinguish shared controls from shared
