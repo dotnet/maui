@@ -757,15 +757,20 @@ namespace Microsoft.Maui.Controls
 		internal static List<RouteRequestBuilder> GetBestMatches(List<RouteRequestBuilder> possibleRoutePaths)
 		{
 			List<RouteRequestBuilder> bestMatches = new List<RouteRequestBuilder>();
+			bool hasRepeatedBuilder = false;
 			foreach (var match in possibleRoutePaths)
 			{
 				if (match.IsFullMatch)
 				{
 					bool matchFound = false;
+					bool alreadyAdded = false;
 
 					// remove duplicates
 					foreach (var bestMatch in bestMatches)
 					{
+						if (ReferenceEquals(bestMatch, match))
+							alreadyAdded = true;
+
 						if (bestMatch.Item == match.Item &&
 							bestMatch.Section == match.Section &&
 							bestMatch.Content == match.Content &&
@@ -786,7 +791,31 @@ namespace Microsoft.Maui.Controls
 					}
 
 					if (!matchFound)
+					{
+						hasRepeatedBuilder |= alreadyAdded;
 						bestMatches.Add(match);
+					}
+				}
+			}
+
+			if (bestMatches.Count > 1 && !hasRepeatedBuilder)
+			{
+				bool equalSpecificity = true;
+				int matchedParts = bestMatches[0].MatchedParts;
+				for (int i = 1; i < bestMatches.Count; i++)
+				{
+					if (bestMatches[i].MatchedParts != matchedParts)
+					{
+						equalSpecificity = false;
+						break;
+					}
+				}
+
+				if (equalSpecificity)
+				{
+					// Every pair ties; keep the reverse order produced by the pairwise pass.
+					bestMatches.Reverse();
+					return bestMatches;
 				}
 			}
 
@@ -987,7 +1016,7 @@ namespace Microsoft.Maui.Controls
 			IEnumerable items = null;
 			if (depthToStart > myDepth)
 			{
-				items = GetItems(node);
+				items = GetItems(node, ignoreGlobalRoutes);
 				if (items == null)
 					return;
 
@@ -1028,7 +1057,7 @@ namespace Microsoft.Maui.Controls
 					possibleRoutePaths.Add(builder);
 			}
 
-			items = GetItems(node);
+			items = GetItems(node, ignoreGlobalRoutes);
 			if (items == null)
 				return;
 
@@ -1058,7 +1087,7 @@ namespace Microsoft.Maui.Controls
 			throw new ArgumentException($"{node}", nameof(node));
 		}
 
-		static IEnumerable GetItems(object node)
+		static IEnumerable GetItems(object node, bool ignoreGlobalRoutes)
 		{
 			IEnumerable results = null;
 			switch (node)
@@ -1086,7 +1115,7 @@ namespace Microsoft.Maui.Controls
 			foreach (var result in results)
 				yield return result;
 
-			if (node is GlobalRouteItem)
+			if (ignoreGlobalRoutes || node is GlobalRouteItem)
 				yield break;
 
 			var keys = Routing.GetRouteKeys();
