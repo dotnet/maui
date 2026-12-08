@@ -453,33 +453,38 @@ static class CSharpExpressionHelpers
 			var legacyCode = shadow.ToString();
 			shadow.Remove(position, alias.Keyword.Length).Insert(position, alias.Keyword);
 			var codeWithPattern = shadow.ToString();
-			var patternExpression = SyntaxFactory.ParseExpression(codeWithPattern);
-			var token = patternExpression.FindToken(position);
-			if (token.Parent is not BinaryPatternSyntax || patternExpression.ContainsDiagnostics)
+			var token = FindPatternToken(codeWithPattern, position, out var normalized);
+			if (token.Parent is BinaryPatternSyntax incomplete &&
+				UnwrapPattern(incomplete.Right) is RecursivePatternSyntax { ContainsDiagnostics: true })
 			{
-				var withPrefixes = NormalizePatternXmlnsPrefixes(codeWithPattern);
-				if (withPrefixes != codeWithPattern)
+				// Legacy operators can interrupt an enclosing recursive pattern.
+				// Retry with the later lowercase words in pattern form.
+				var nestedShadow = new StringBuilder(codeWithPattern);
+				foreach (var later in aliases)
 				{
-					var normalizedToken = SyntaxFactory.ParseExpression(withPrefixes).FindToken(position);
-					// An xmlns colon can truncate a recognized pattern. Only replace it
-					// when recovery extends it into a typed recursive pattern.
-					if (normalizedToken.SpanStart == position && normalizedToken.Parent is BinaryPatternSyntax normalizedPattern &&
-						(token.Parent is not BinaryPatternSyntax rawPattern ||
-						 normalizedPattern.Right is RecursivePatternSyntax { Type: not null } recursive &&
-						 (recursive.PropertyPatternClause is not null || recursive.PositionalPatternClause is not null) &&
-						 normalizedPattern.Right.Span.End > rawPattern.Right.Span.End))
-					{
-						if (SyntaxFactory.ParseExpression(legacyCode).ContainsDiagnostics)
-							legacyCode = NormalizePatternXmlnsPrefixes(legacyCode);
-						token = normalizedToken;
-					}
+					var keyword = later.Value.Keyword;
+					if (later.Key > position && string.CompareOrdinal(result, later.Key, keyword, 0, keyword.Length) == 0)
+						nestedShadow.Remove(later.Key, keyword.Length).Insert(later.Key, keyword);
+				}
+
+				var nestedToken = FindPatternToken(nestedShadow.ToString(), position, out var normalizedNested);
+				if (nestedToken.SpanStart == position && nestedToken.Parent is BinaryPatternSyntax nested &&
+					nested.Right.SpanStart == incomplete.Right.SpanStart &&
+					UnwrapPattern(nested.Right) is RecursivePatternSyntax { ContainsDiagnostics: false })
+				{
+					token = nestedToken;
+					normalized = normalizedNested;
 				}
 			}
+
+			if (normalized && SyntaxFactory.ParseExpression(legacyCode).ContainsDiagnostics)
+				legacyCode = NormalizePatternXmlnsPrefixes(legacyCode);
 
 			// Keep the legacy logical operator whenever its right operand could be Boolean.
 			// In particular, an identifier or even 'false' may be valid in both interpretations.
 			if (token.SpanStart == position && token.Parent is BinaryPatternSyntax pattern &&
-				IsUnambiguousPatternCombinator(pattern.Right, legacyCode, position))
+				(pattern.Ancestors().Any(static node => node is PropertyPatternClauseSyntax or PositionalPatternClauseSyntax) ||
+				 IsUnambiguousPatternCombinator(pattern.Right, legacyCode, position)))
 			{
 				preserved.Add(position);
 			}
@@ -502,8 +507,42 @@ static class CSharpExpressionHelpers
 		}
 	}
 
+	static SyntaxToken FindPatternToken(string code, int position, out bool normalized)
+	{
+		normalized = false;
+		var expression = SyntaxFactory.ParseExpression(code);
+		var token = expression.FindToken(position);
+		if (token.Parent is BinaryPatternSyntax && !expression.ContainsDiagnostics)
+			return token;
+
+		var withPrefixes = NormalizePatternXmlnsPrefixes(code);
+		if (withPrefixes == code)
+			return token;
+
+		var withPrefixesToken = SyntaxFactory.ParseExpression(withPrefixes).FindToken(position);
+		// Don't mistake an adjacent property name and subpattern for an xmlns prefix.
+		if (withPrefixesToken.SpanStart == position && withPrefixesToken.Parent is BinaryPatternSyntax normalizedPattern &&
+			(token.Parent is not BinaryPatternSyntax rawPattern ||
+			 normalizedPattern.Right is RecursivePatternSyntax { Type: not null } recursive &&
+			 (recursive.PropertyPatternClause is not null || recursive.PositionalPatternClause is not null) &&
+			 normalizedPattern.Right.Span.End > rawPattern.Right.Span.End))
+		{
+			normalized = true;
+			return withPrefixesToken;
+		}
+
+		return token;
+	}
+
 	static string NormalizePatternXmlnsPrefixes(string code)
 		=> ReplaceOutsideLiteralSegments(code, XmlnsPrefixPattern, match => match.Value.Replace(':', '.'));
+
+	static PatternSyntax UnwrapPattern(PatternSyntax pattern)
+	{
+		while (pattern is ParenthesizedPatternSyntax parenthesized)
+			pattern = parenthesized.Pattern;
+		return pattern;
+	}
 
 	static bool IsUnambiguousPatternCombinator(PatternSyntax right, string legacyCode, int position)
 	{
@@ -512,9 +551,7 @@ static class CSharpExpressionHelpers
 
 		// Later aliases still look like logical operators in the shadow. The opening
 		// subpattern can identify a parenthesized pattern even if its end did not parse.
-		var innerPattern = right;
-		while (innerPattern is ParenthesizedPatternSyntax parenthesizedPattern)
-			innerPattern = parenthesizedPattern.Pattern;
+		var innerPattern = UnwrapPattern(right);
 
 		var token = SyntaxFactory.ParseExpression(legacyCode).FindToken(position);
 		if (token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token)
