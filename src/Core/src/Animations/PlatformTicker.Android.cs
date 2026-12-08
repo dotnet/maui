@@ -11,6 +11,9 @@ namespace Microsoft.Maui.Animations
 	{
 		readonly IEnergySaverListenerManager _manager;
 		readonly ValueAnimator _val;
+		readonly bool _usesLegacyAnimator = OperatingSystem.IsAndroidVersionAtLeast(24) && !OperatingSystem.IsAndroidVersionAtLeast(26);
+		bool _animatorCanceled;
+		bool _finishingLegacyAnimations;
 		bool _disposedValue;
 		readonly DurationScaleListener? _durationScaleListener;
 
@@ -25,6 +28,11 @@ namespace Microsoft.Maui.Animations
 			_val.SetIntValues(0, 100); // avoid crash
 			_val.RepeatCount = ValueAnimator.Infinite;
 			_val.Update += (s, e) => Fire?.Invoke();
+			if (_usesLegacyAnimator)
+			{
+				_val.AnimationCancel += (_, _) => _animatorCanceled = true;
+				_val.AnimationEnd += OnLegacyAnimatorEnd;
+			}
 
 			CheckAnimationEnabledStatus();
 
@@ -41,10 +49,36 @@ namespace Microsoft.Maui.Animations
 		public override bool IsRunning => _val.IsStarted;
 
 		/// <inheritdoc/>
+		public override bool SystemEnabled
+		{
+			get => base.SystemEnabled && (!_usesLegacyAnimator || (!_finishingLegacyAnimations && (IsRunning || HasNonzeroAnimatorDurationScale())));
+			protected set => base.SystemEnabled = value;
+		}
+
+		/// <inheritdoc/>
 		public override void Start() => _val.Start();
 
 		/// <inheritdoc/>
 		public override void Stop() => _val.Cancel();
+
+		void OnLegacyAnimatorEnd(object? sender, EventArgs args)
+		{
+			if (_animatorCanceled)
+			{
+				_animatorCanceled = false;
+				return;
+			}
+
+			_finishingLegacyAnimations = true;
+			try
+			{
+				Fire?.Invoke();
+			}
+			finally
+			{
+				_finishingLegacyAnimations = false;
+			}
+		}
 
 		/// <inheritdoc/>
 		protected virtual void Dispose(bool disposing)
@@ -84,7 +118,7 @@ namespace Microsoft.Maui.Animations
 			SystemEnabled = AreAnimationsEnabled();
 		}
 
-		static bool AreAnimationsEnabled()
+		bool AreAnimationsEnabled()
 		{
 			if (OperatingSystem.IsAndroidVersionAtLeast(26))
 			{
@@ -98,6 +132,11 @@ namespace Microsoft.Maui.Animations
 			if (Devices.Battery.EnergySaverStatus == Devices.EnergySaverStatus.On)
 				return false;
 
+			return _usesLegacyAnimator || HasNonzeroAnimatorDurationScale();
+		}
+
+		static bool HasNonzeroAnimatorDurationScale()
+		{
 			var resolver = AApplication.Context.ContentResolver;
 			return GlobalSettings.GetFloat(resolver, GlobalSettings.AnimatorDurationScale, 1f) > 0;
 		}

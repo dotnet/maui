@@ -19,7 +19,7 @@ public class Issue41250 : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.Animation)]
-	public async Task FadesCompleteAtConfiguredStartupScale()
+	public async Task FadesCompleteAtScaleZeroAndAnimateAfterRestoringScale()
 	{
 		var driver = ((AppiumApp)App).Driver;
 		var capabilities = driver.Capabilities;
@@ -43,9 +43,13 @@ public class Issue41250 : _IssuesUITest
 			App.WaitForElement("Issue41250LongFade").Click();
 			App.WaitForElement("Fade finished promptly", timeoutMessage: "The startup fade did not finish promptly at scale 0.");
 
-			await RelaunchAtScaleAsync("1");
+			if (sdk is 24 or 25)
+				await RunAdbAsync(serial!, "settings", "put", "global", AnimatorScale, "1");
+			else
+				await RelaunchAtScaleAsync("1");
+
 			App.WaitForElement("Issue41250Fade").Click();
-			App.WaitForElement("Fade played normally", timeoutMessage: "The startup fade did not animate normally at scale 1.");
+			App.WaitForElement("Fade played normally", timeoutMessage: "A new fade did not animate normally after restoring scale 1.");
 		}
 		finally
 		{
