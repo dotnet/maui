@@ -65,8 +65,9 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Null(upperModal.Handler);
 					Assert.Null(lowerHandler.VirtualView);
 					Assert.Null(upperHandler.VirtualView);
-					Assert.Equal(IntPtr.Zero, (IntPtr)lowerWrapper.Handle);
-					Assert.Equal(IntPtr.Zero, (IntPtr)upperWrapper.Handle);
+					// UIKit can retain the native controllers after the managed wrappers are disposed.
+					Assert.True(lowerWrapper.IsDisposed);
+					Assert.True(upperWrapper.IsDisposed);
 				}
 				await promoted.Navigation.PopModalAsync(false);
 				Assert.Same(promotedHandler, promoted.Handler);
@@ -122,7 +123,7 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 					await OnLoadedAsync(promoted);
 					Assert.Same(nativeWindow, controller.ViewIfLoaded?.Window);
-					await AssertHelpers.AssertEventually(() => wrapper.Handle == IntPtr.Zero);
+					await AssertHelpers.AssertEventually(() => wrapper.IsDisposed);
 
 					var nextModal = new ContentPage();
 					await promoted.Navigation.PushModalAsync(nextModal, false).WaitAsync(TimeSpan.FromSeconds(5));

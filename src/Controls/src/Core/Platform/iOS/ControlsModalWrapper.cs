@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Controls.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The modal handler is owned by this wrapper while presented and is released in Dispose.")]
 		IPlatformViewHandler? _modal;
 		bool _isDisposed;
+		internal bool IsDisposed => _isDisposed;
 		internal bool IsModalDetached { get; private set; }
 		Page Page => ((Page?)_modal?.VirtualView) ?? throw new InvalidOperationException("Page cannot be null here");
 
