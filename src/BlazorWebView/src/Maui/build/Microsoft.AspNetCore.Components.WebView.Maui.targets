@@ -7,8 +7,9 @@
 
   <!-- Discover default components during evaluation so later RazorComponent Remove/Update items still apply. -->
   <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
-    <_MauiDefaultRazorComponent Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);@(RazorComponent)" />
-    <RazorComponent Include="@(_MauiDefaultRazorComponent)" />
+    <RazorComponent Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);@(RazorComponent)">
+      <_MauiDefaultRazorComponent>true</_MauiDefaultRazorComponent>
+    </RazorComponent>
   </ItemGroup>
 
   <!-- Honor Content exclusions after evaluation without recreating components removed or updated by the project. -->
@@ -16,9 +17,11 @@
       BeforeTargets="ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
       Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
-      <_MauiExcludedRazorComponent Include="@(_MauiDefaultRazorComponent)" Exclude="@(Content)"
-                                  Condition="'$(EnableDefaultItems)' == 'true' and '$(EnableDefaultContentItems)' == 'true'" />
-      <RazorComponent Remove="@(_MauiExcludedRazorComponent)" />
+      <!-- Web-content glob exclusions do not opt components out of compilation. -->
+      <_MauiExcludedRazorComponent Include="@(RazorComponent)" Exclude="@(Content);$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);$(DefaultWebContentItemExcludes)"
+                                  Condition="'$(EnableDefaultItems)' == 'true' and '$(EnableDefaultContentItems)' == 'true' and '%(RazorComponent._MauiDefaultRazorComponent)' == 'true'" />
+      <!-- Match provenance too, so explicit items sharing a default component's path survive. -->
+      <RazorComponent Remove="@(_MauiExcludedRazorComponent)" MatchOnMetadata="FullPath;_MauiDefaultRazorComponent" />
       <!-- Keep Razor source files out of platform bundle resources. -->
       <Content Remove="**\*.razor" />
     </ItemGroup>

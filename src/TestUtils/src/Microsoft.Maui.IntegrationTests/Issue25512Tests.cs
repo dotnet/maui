@@ -77,7 +77,47 @@ public class Issue25512Tests : IDisposable
 			""");
 	}
 
-	void RunProject(string projectContents, bool enableDefaultContentItems = true, string? directoryBuildTargets = null)
+	[Fact]
+	public void WebContentExclusionsDoNotExcludeRazorComponents()
+	{
+		RunProject("""
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Target Name="ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != 'Index.razor'"
+			         Text="Web-content exclusions must not exclude Razor components." />
+			</Target>
+			""", defaultWebContentItemExcludes: "**/*.razor");
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ExplicitRazorComponentSurvivesContentExclusion(bool removeDefaultComponent)
+	{
+		RunProject("""
+			<ItemGroup>
+			  <Content Remove="Index.razor" />
+			</ItemGroup>
+			<Import Project="$(MauiBlazorTargetsPath)" />
+			<Import Project="Directory.Build.targets" />
+			<Target Name="ResolveRazorComponentInputs">
+			  <Error Condition="'@(RazorComponent)' != 'Index.razor'"
+			         Text="Only the explicitly included Index.razor should remain." />
+			  <Error Condition="'@(RazorComponent->'%(CssScope)')' != 'explicit'"
+			         Text="The explicit component's metadata must be preserved." />
+			</Target>
+			""", directoryBuildTargets: $$"""
+			<Project>
+			  <ItemGroup>
+			    <RazorComponent Remove="Index.razor" Condition="'{{removeDefaultComponent}}' == 'true'" />
+			    <RazorComponent Include="Index.razor" CssScope="explicit" />
+			  </ItemGroup>
+			</Project>
+			""");
+	}
+
+	void RunProject(string projectContents, bool enableDefaultContentItems = true, string? directoryBuildTargets = null,
+		string defaultWebContentItemExcludes = "")
 	{
 		var targetsPath = Path.Combine(TestEnvironment.GetMauiDirectory(),
 			"src", "BlazorWebView", "src", "Maui", "build",
@@ -94,9 +134,10 @@ public class Issue25512Tests : IDisposable
 			    <EnableDefaultItems>true</EnableDefaultItems>
 			    <EnableDefaultContentItems>{{enableDefaultContentItems}}</EnableDefaultContentItems>
 			    <EnableDefaultRazorComponentItems>true</EnableDefaultRazorComponentItems>
+			    <DefaultWebContentItemExcludes>{{defaultWebContentItemExcludes}}</DefaultWebContentItemExcludes>
 			  </PropertyGroup>
 			  <ItemGroup Condition="'$(EnableDefaultContentItems)' == 'true'">
-			    <Content Include="**\*.razor" />
+			    <Content Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);$(DefaultWebContentItemExcludes)" />
 			  </ItemGroup>
 			  {{projectContents}}
 			</Project>
