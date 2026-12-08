@@ -1533,6 +1533,9 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(previousDetail, Assert.Single(previous.Stack.Skip(1)));
 						var controller = ((IPlatformViewHandler)shell.CurrentPage.Handler).ViewController;
 						await AssertEventually(() => more.TopViewController == controller && controller.View.Window is not null);
+						var detailController = ((IPlatformViewHandler)destination.Stack[1].Handler).ViewController;
+						Assert.Equal(new[] { detailController, controller }, more.ViewControllers.TakeLast(2));
+						Assert.DoesNotContain(previousController, more.ViewControllers);
 						tabs.CurrentItem = previous;
 						await AssertEventually(() => more.TopViewController == previousController);
 					}

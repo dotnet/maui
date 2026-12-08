@@ -1011,15 +1011,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		UIViewController[] PendingMoreViewControllers(UINavigationController navigationController)
 		{
+			var nativeStack = navigationController.ViewControllers;
+			// UIKit can switch the section shown in More without replacing its controller.
 			if (ReferenceEquals(_pendingMoreNavigationController, navigationController) &&
-				_pendingMoreViewControllers != null)
+				_pendingMoreViewControllers != null &&
+				_renderer?.ViewController is { } root &&
+				nativeStack.Contains(root) &&
+				_pendingMoreViewControllers.Contains(root))
 			{
 				return _pendingMoreViewControllers;
 			}
 
-			_pendingMoreNavigationController = navigationController;
-			_pendingMoreViewControllers = navigationController.ViewControllers;
-			return _pendingMoreViewControllers;
+			_pendingMoreNavigationController = null;
+			_pendingMoreViewControllers = null;
+			return nativeStack;
 		}
 
 		void SetPendingMoreViewControllers(UINavigationController navigationController, UIViewController[] viewControllers)
