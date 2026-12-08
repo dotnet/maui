@@ -1,11 +1,13 @@
 #nullable disable
 using System;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using WSize = Windows.Foundation.Size;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 
@@ -13,6 +15,9 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	public partial class ItemContentControl : ContentControl
 	{
+		static readonly ConditionalWeakTable<ListViewBase, StrongBox<WSize>> EstimatedItemSizes = new();
+
+		ListViewBase _owner;
 		VisualElement _visualElement;
 		IViewHandler _handler;
 		DataTemplate _currentTemplate;
@@ -348,11 +353,13 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			if (_handler is null)
 			{
-				// Make sure we supply a real number for sizes otherwise virtualization won't function
+				// Reuse a realized item's size to reduce changes to the estimated scroll extent.
+				var estimatedSize = GetEstimatedItemSize();
+
 				if (double.IsFinite(availableSize.Width) && !double.IsFinite(availableSize.Height))
-					return new WSize(availableSize.Width, 32);
+					return new WSize(availableSize.Width, estimatedSize?.Height ?? 32);
 				else if (!double.IsFinite(availableSize.Width) && double.IsFinite(availableSize.Height))
-					return new WSize(88, availableSize.Height);
+					return new WSize(estimatedSize?.Width ?? 88, availableSize.Height);
 
 				return base.MeasureOverride(availableSize);
 			}
@@ -367,7 +374,52 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var measureSize = base.MeasureOverride(new WSize(width, height));
 
-			return new WSize(Max(measureSize.Width, width), Max(measureSize.Height, height));
+			var desiredSize = new WSize(Max(measureSize.Width, width), Max(measureSize.Height, height));
+
+			UpdateEstimatedItemSize(desiredSize);
+
+			return desiredSize;
+		}
+
+		WSize? GetEstimatedItemSize()
+		{
+			if (GetOwner() is ListViewBase owner && EstimatedItemSizes.TryGetValue(owner, out var estimate))
+			{
+				return estimate.Value;
+			}
+
+			return null;
+		}
+
+		void UpdateEstimatedItemSize(WSize desiredSize)
+		{
+			if (IsHeaderOrFooter || desiredSize.Width <= 0 || desiredSize.Height <= 0
+				|| !double.IsFinite(desiredSize.Width) || !double.IsFinite(desiredSize.Height))
+			{
+				return;
+			}
+
+			if (GetOwner() is ListViewBase owner)
+			{
+				EstimatedItemSizes.GetOrCreateValue(owner).Value = desiredSize;
+			}
+		}
+
+		ListViewBase GetOwner()
+		{
+			if (_owner is not null)
+			{
+				return _owner;
+			}
+
+			DependencyObject parent = VisualTreeHelper.GetParent(this);
+
+			while (parent is not null and not ListViewBase)
+			{
+				parent = VisualTreeHelper.GetParent(parent);
+			}
+
+			return _owner = parent as ListViewBase;
 		}
 
 		double Max(double requested, double available)

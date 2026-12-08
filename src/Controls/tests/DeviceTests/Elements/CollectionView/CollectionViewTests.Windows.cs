@@ -21,6 +21,71 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Fact]
+		public async Task LegacyHorizontalListKeepsItemWidthWhenRealized()
+		{
+			SetupBuilder();
+
+			var template = new Controls.DataTemplate(() => new Grid
+			{
+				WidthRequest = 230,
+				HeightRequest = 60
+			});
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 400,
+				HeightRequest = 100,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				ItemsSource = Enumerable.Range(0, 20).ToArray(),
+				ItemTemplate = template
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				ItemContentControl realizedItem = null;
+				await AssertEventually(() =>
+				{
+					realizedItem = handler.PlatformView.GetChildren<ItemContentControl>()
+						.FirstOrDefault(item => item.Content is not null && item.DesiredSize.Width > 200);
+					var scrollViewer = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+					return realizedItem is not null && scrollViewer is not null &&
+						scrollViewer.ViewportWidth > 0 && scrollViewer.ExtentWidth > scrollViewer.ViewportWidth;
+				});
+
+				var measuredWidth = realizedItem.DesiredSize.Width;
+				Assert.InRange(measuredWidth, 229, 231);
+
+				// Attach an unrealized item to the same native list before applying its bindings.
+				var placeholder = new ItemContentControl();
+				handler.PlatformView.Header = placeholder;
+				try
+				{
+					await AssertEventually(() => placeholder.IsLoaded);
+					Assert.Null(placeholder.Content);
+					var availableSize = new global::Windows.Foundation.Size(double.PositiveInfinity, 100);
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(availableSize);
+					var unrealizedWidth = placeholder.DesiredSize.Width;
+
+					placeholder.FormsDataTemplate = template;
+					placeholder.FormsContainer = collectionView;
+					placeholder.FormsDataContext = 0;
+					placeholder.MauiContext = handler.MauiContext;
+					Assert.NotNull(placeholder.Content);
+
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(availableSize);
+					Assert.InRange(unrealizedWidth, measuredWidth - 1, measuredWidth + 1);
+					Assert.InRange(placeholder.DesiredSize.Width, measuredWidth - 1, measuredWidth + 1);
+				}
+				finally
+				{
+					placeholder.FormsDataContext = null;
+					handler.PlatformView.Header = null;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task LegacyHeaderAndFooterTemplatesAreCleanedUpOnDisconnect()
 		{
 			SetupBuilder();
