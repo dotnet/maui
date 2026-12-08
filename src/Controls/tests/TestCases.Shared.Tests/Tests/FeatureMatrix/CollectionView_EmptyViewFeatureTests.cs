@@ -33,13 +33,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("Apply");
 		}
 
-		void AssertEmptyViewSize(string automationId, int expectedWidth, int expectedHeight)
-		{
-			var bounds = App.WaitForElementAndGetRect(automationId);
-			Assert.That(bounds.Width, Is.EqualTo(expectedWidth).Within(5));
-			Assert.That(bounds.Height, Is.EqualTo(expectedHeight).Within(5));
-		}
-
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 3)]
 		public void ValidateEmptyViewStringDisplayed()
@@ -227,13 +220,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewCustomSize");
 			App.WaitForElement("Custom Empty View (Sized)");
-			var device = App.GetTestDevice();
-			if (device == TestDevice.iOS)
-				VerifyScreenshot();
-			else if (device == TestDevice.Mac)
-				AssertEmptyViewSize("EmptyViewLabel", 235, 150);
-			else if (device == TestDevice.Windows)
-				AssertEmptyViewSize("EmptyViewLabel", 300, 200);
+			VerifyScreenshot();
 		}
 
 #endif
@@ -397,6 +384,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewCustomSize", "EmptyViewTemplateCustomSize");
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
+			VerifyScreenshot();
 		}
 #endif
 
@@ -491,8 +479,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
-			if (App.GetTestDevice() == TestDevice.iOS)
-				VerifyScreenshot();
+			VerifyScreenshot();
 		}
 
 #endif
@@ -724,7 +711,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		{
 			ApplyOptions("EmptyViewTemplateCustomSize");
 			App.WaitForElement("Custom EmptyViewTemplate (Sized)");
-			AssertEmptyViewSize("EmptyViewTemplateLabel", 300, 200);
+			VerifyScreenshot();
 		}
 #endif
 
@@ -1133,6 +1120,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
+			VerifyScreenshot();
 		}
 
 		[Test]
@@ -1143,6 +1131,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
+			VerifyScreenshot();
 		}
 
 		[Test]
@@ -1153,6 +1142,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(Grid View)");
 			App.WaitForElement("CollectionView Header(String)");
 			App.WaitForElement("CollectionView Footer(String)");
+			VerifyScreenshot();
 		}
 #endif
 
