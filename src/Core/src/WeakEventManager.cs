@@ -11,9 +11,32 @@ namespace Microsoft.Maui
 	/// <summary>
 	/// Manages weak event subscriptions, preventing memory leaks by maintaining weak references to handlers.
 	/// </summary>
+	/// <remarks>
+	/// Collected subscriptions are periodically pruned when handlers are added, even if the event is never raised.
+	/// </remarks>
 	public class WeakEventManager
 	{
-		readonly Dictionary<string, List<Subscription>> _eventHandlers = new(StringComparer.Ordinal);
+		readonly Dictionary<string, SubscriptionList> _eventHandlers = new(StringComparer.Ordinal);
+
+		sealed class SubscriptionList : List<Subscription>
+		{
+			int _additionsUntilCleanup = 16;
+
+			public void AddSubscription(Subscription subscription)
+			{
+				if (--_additionsUntilCleanup == 0)
+				{
+					RemoveAll(static subscription => subscription.Subscriber is { IsAlive: false });
+					// Budget by survivors so quiet sources stay bounded without scanning on every add.
+					_additionsUntilCleanup = Math.Max(16, Count);
+				}
+
+				Add(subscription);
+			}
+
+			public void SubscriptionsRemoved()
+				=> _additionsUntilCleanup = Math.Min(_additionsUntilCleanup, Math.Max(16, Count));
+		}
 
 		/// <summary>
 		/// Adds an event handler for the specified event, storing a weak reference to the handler's target.
@@ -59,7 +82,7 @@ namespace Microsoft.Maui
 		/// pruned still count.
 		/// </summary>
 		internal bool HasSubscriptions(string eventName)
-			=> _eventHandlers.TryGetValue(eventName, out List<Subscription>? target) && target.Count != 0;
+			=> _eventHandlers.TryGetValue(eventName, out SubscriptionList? target) && target.Count != 0;
 
 		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
@@ -69,7 +92,7 @@ namespace Microsoft.Maui
 		/// <param name="eventName">The name of the event to raise.</param>
 		public void HandleEvent(object? sender, object? args, string eventName)
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out List<Subscription>? target) || target.Count == 0)
+			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? target) || target.Count == 0)
 				return;
 
 			int count = target.Count;
@@ -107,7 +130,10 @@ namespace Microsoft.Maui
 				}
 
 				if (write < count)
+				{
 					target.RemoveRange(write, count - write);
+					target.SubscriptionsRemoved();
+				}
 
 				var parameters = new object?[2];
 				for (int i = 0; i < raiseCount; i++)
@@ -166,25 +192,25 @@ namespace Microsoft.Maui
 
 		void AddEventHandler(string eventName, object? handlerTarget, MethodInfo methodInfo)
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out List<Subscription>? targets))
+			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? targets))
 			{
-				targets = new List<Subscription>();
+				targets = new SubscriptionList();
 				_eventHandlers.Add(eventName, targets);
 			}
 
 			if (handlerTarget == null)
 			{
 				// This event handler is a static method
-				targets.Add(new Subscription(null, methodInfo));
+				targets.AddSubscription(new Subscription(null, methodInfo));
 				return;
 			}
 
-			targets.Add(new Subscription(new WeakReference(handlerTarget), methodInfo));
+			targets.AddSubscription(new Subscription(new WeakReference(handlerTarget), methodInfo));
 		}
 
 		void RemoveEventHandler(string eventName, object? handlerTarget, MemberInfo methodInfo)
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out List<Subscription>? subscriptions))
+			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? subscriptions))
 				return;
 
 			for (int n = subscriptions.Count - 1; n >= 0; n--)
@@ -205,6 +231,8 @@ namespace Microsoft.Maui
 					break;
 				}
 			}
+
+			subscriptions.SubscriptionsRemoved();
 		}
 
 		readonly struct Subscription : IEquatable<Subscription>

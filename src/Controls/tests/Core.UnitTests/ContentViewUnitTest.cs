@@ -144,6 +144,71 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new Size(20, 20), crossPlatformLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
 		}
 
+		[Theory]
+		[InlineData("horizontal")]
+		[InlineData("vertical")]
+		[InlineData("grid")]
+		[InlineData("absolute")]
+		[InlineData("flex")]
+		public void HiddenContainerMeasuresOnlyLocallyVisibleChildren(string layoutType)
+		{
+			var visibleHandler = Substitute.For<IViewHandler>();
+			visibleHandler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(40, 20));
+			var hiddenHandler = Substitute.For<IViewHandler>();
+			hiddenHandler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(60, 20));
+
+			var visibleChild = new View { IsPlatformEnabled = true, Handler = visibleHandler };
+			var hiddenChild = new View { IsVisible = false, IsPlatformEnabled = true, Handler = hiddenHandler };
+			Layout layout = layoutType switch
+			{
+				"horizontal" => new HorizontalStackLayout { Spacing = 5 },
+				"vertical" => new VerticalStackLayout { Spacing = 5 },
+				"grid" => new Grid(),
+				"absolute" => new AbsoluteLayout(),
+				"flex" => new FlexLayout(),
+				_ => throw new ArgumentOutOfRangeException(nameof(layoutType)),
+			};
+			layout.Add(visibleChild);
+			layout.Add(hiddenChild);
+
+			var layoutHandler = Substitute.For<IViewHandler>();
+			layoutHandler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(call =>
+				((ICrossPlatformLayout)layout).CrossPlatformMeasure((double)call[0], (double)call[1]));
+			layout.IsPlatformEnabled = true;
+			layout.Handler = layoutHandler;
+
+			var container = new ContentView { IsVisible = false, Content = layout, IsPlatformEnabled = true };
+			var measure = (ICrossPlatformLayout)container;
+
+			Assert.Equal(Visibility.Collapsed, ((IView)layout).Visibility);
+			Assert.Equal(Visibility.Collapsed, ((IView)visibleChild).Visibility);
+			Assert.Equal(new Size(40, 20), measure.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			hiddenHandler.DidNotReceive().GetDesiredSize(Arg.Any<double>(), Arg.Any<double>());
+
+			visibleChild.IsVisible = false;
+			Assert.Equal(Size.Zero, measure.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+
+			visibleChild.IsVisible = true;
+			Assert.Equal(new Size(40, 20), measure.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+
+			if (layoutType == "grid")
+			{
+				((ICrossPlatformLayout)layout).CrossPlatformArrange(new Rect(0, 0, 40, 20));
+				visibleHandler.DidNotReceive().PlatformArrange(Arg.Any<Rect>());
+			}
+
+			container.IsVisible = true;
+			Assert.Equal(Visibility.Visible, ((IView)visibleChild).Visibility);
+			Assert.Equal(Visibility.Collapsed, ((IView)hiddenChild).Visibility);
+
+			if (layoutType == "grid")
+			{
+				((ICrossPlatformLayout)layout).CrossPlatformArrange(new Rect(0, 0, 40, 20));
+				visibleHandler.Received(1).PlatformArrange(Arg.Any<Rect>());
+				hiddenHandler.DidNotReceive().PlatformArrange(Arg.Any<Rect>());
+			}
+		}
+
 		[Fact]
 		public void WidthRequest()
 		{

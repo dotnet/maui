@@ -1,8 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -12,6 +14,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class ImageSourceTests : BaseTestFixture
 	{
+		[Fact]
+		public void SharedFontImageSourceBoundsCollectedSubscriptions()
+		{
+			var source = new FontImageSource { Glyph = "x" };
+			for (int batch = 0; batch < 6; batch++)
+			{
+				var references = CreateImageSubscribers(source);
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.All(references, reference => Assert.False(reference.IsAlive));
+				Assert.InRange(GetSubscriptionCount(source), 1, 64);
+			}
+
+			GC.KeepAlive(source);
+		}
+
+		static int GetSubscriptionCount(ImageSource source)
+		{
+			var managerField = typeof(ImageSource).GetField("_weakEventManager", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(managerField);
+			var manager = Assert.IsType<WeakEventManager>(managerField.GetValue(source));
+			var subscriptionsField = typeof(WeakEventManager).GetField("_eventHandlers", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(subscriptionsField);
+			var subscriptions = Assert.IsAssignableFrom<IDictionary>(subscriptionsField.GetValue(manager));
+			return subscriptions.Values.Cast<IList>().Sum(list => list.Count);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] CreateImageSubscribers(FontImageSource source)
+		{
+			var subscribers = new Element[16];
+			var references = new WeakReference[subscribers.Length];
+			for (int i = 0; i < subscribers.Length; i++)
+			{
+				subscribers[i] = new Image { Source = source };
+				references[i] = new WeakReference(subscribers[i]);
+			}
+
+			GC.KeepAlive(subscribers);
+			return references;
+		}
+
 		[Fact]
 		public void TestConstructors()
 		{

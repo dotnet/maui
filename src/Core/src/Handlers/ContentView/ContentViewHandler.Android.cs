@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (handler.VirtualView.PresentedContent is IView view)
 			{
-				var platformView = view.ToPlatform(handler.MauiContext);
+				var platformView = view.ToPlatformForHandler(handler.MauiContext);
 				// Ensure the view is detached from any existing parent before adding it
 				platformView.RemoveFromParent();
 				handler.PlatformView.AddView(platformView);

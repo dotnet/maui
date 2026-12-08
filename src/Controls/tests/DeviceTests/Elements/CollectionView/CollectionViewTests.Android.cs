@@ -23,6 +23,160 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeFocusTracksCollectionViewItemRoots(bool nativeHost)
+		{
+			SetupBuilder();
+
+			var items = new List<ContentView>();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "First", "Second" },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new ContentView { HeightRequest = 80 };
+					items.Add(item);
+					return item;
+				})
+			};
+			async Task VerifyFocus()
+			{
+				await AssertEventually(() => items.Count >= 2 &&
+					items[0].Handler?.PlatformView is AView { IsAttachedToWindow: true } &&
+					items[1].Handler?.PlatformView is AView { IsAttachedToWindow: true });
+
+				var first = items[0];
+				var second = items[1];
+				var firstPlatformView = first.ToPlatform();
+				var secondPlatformView = second.ToPlatform();
+				Assert.False(PlatformFocusTracker.IsRemembered(firstPlatformView));
+				Assert.False(PlatformFocusTracker.IsRemembered(secondPlatformView));
+				firstPlatformView.Focusable = secondPlatformView.Focusable = true;
+				firstPlatformView.FocusableInTouchMode = secondPlatformView.FocusableInTouchMode = true;
+
+				Assert.True(firstPlatformView.RequestFocus());
+				await AssertEventually(() => first.IsFocused && !second.IsFocused);
+
+				Assert.True(secondPlatformView.RequestFocus());
+				await AssertEventually(() => second.IsFocused && !first.IsFocused);
+
+				Assert.True(firstPlatformView.RequestFocus());
+				await AssertEventually(() => first.IsFocused && !second.IsFocused);
+			}
+
+			if (nativeHost)
+			{
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					var nativeCollection = collectionView.ToPlatform(MauiContext);
+					using var host = new LinearLayout(nativeCollection.Context);
+					var viewport = (int)nativeCollection.Context.ToPixels(200);
+					host.AddView(nativeCollection, viewport, viewport);
+					try
+					{
+						await host.AttachAndRun(VerifyFocus);
+					}
+					finally
+					{
+						host.RemoveAllViews();
+						collectionView.Handler?.DisconnectHandler();
+					}
+				});
+			}
+			else
+			{
+				var page = new ContentPage { Content = collectionView };
+				await CreateHandlerAndAddToWindow<IWindowHandler>(page, _ => VerifyFocus());
+			}
+		}
+
+		[Fact]
+		public async Task NativeFocusTracksNativeHostedPlainLabelItemMadeFocusableByMapper()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ILabel.Text), (handler, label) =>
+				{
+					var focusable = !string.IsNullOrEmpty(label.Text);
+					handler.PlatformView.Focusable = focusable;
+					handler.PlatformView.FocusableInTouchMode = focusable;
+				});
+				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
+				handlers.AddHandler<Entry, EntryHandler>();
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new List<Label>();
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new[] { "Item" },
+					ItemTemplate = new DataTemplate(() =>
+					{
+						var item = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 80 };
+						items.Add(item);
+						return item;
+					})
+				};
+				var entry = new Entry { Text = "Entry" };
+				var nativeEntry = entry.ToPlatform(MauiContext);
+				var nativeCollection = collectionView.ToPlatform(MauiContext);
+				using var host = new LinearLayout(nativeEntry.Context)
+				{
+					Orientation = global::Android.Widget.Orientation.Vertical,
+					FocusableInTouchMode = true
+				};
+				host.AddView(nativeEntry);
+				host.AddView(nativeCollection, 400, 400);
+
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						await AssertEventually(() =>
+							items.Any(item => item.Handler?.PlatformView is AView { IsAttachedToWindow: true }));
+						var item = items.First(item =>
+							item.Handler?.PlatformView is AView { IsAttachedToWindow: true });
+						Assert.NotNull(item);
+						var nativeItem = item.ToPlatform();
+						Assert.False(nativeItem.Focusable);
+						Assert.False(PlatformFocusTracker.IsRemembered(nativeItem));
+						Assert.True(entry.Focus());
+						await AssertEventually(() => nativeEntry.HasFocus && entry.IsFocused);
+
+						var focusedCount = 0;
+						var unfocusedCount = 0;
+						item.Focused += (_, _) => focusedCount++;
+						item.Unfocused += (_, _) => unfocusedCount++;
+						item.Text = "Late collection focus";
+						Assert.True(nativeItem.FocusableInTouchMode);
+						Assert.True(nativeItem.RequestFocus());
+						await AssertEventually(() =>
+							nativeItem.IsFocused && item.IsFocused && !entry.IsFocused);
+						Assert.Equal(1, focusedCount);
+						Assert.False(PlatformFocusTracker.IsRemembered(nativeItem));
+
+						Assert.True(nativeEntry.RequestFocus());
+						await AssertEventually(() => entry.IsFocused && !item.IsFocused);
+						Assert.Equal(1, unfocusedCount);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+					foreach (var item in items)
+						item.Handler?.DisconnectHandler();
+					entry.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
 		[InlineData(ItemsLayoutOrientation.Horizontal, ItemSizingStrategy.MeasureAllItems)]
@@ -1352,6 +1506,83 @@ namespace Microsoft.Maui.DeviceTests
 
 				// Far fewer rows were created than items were shown, so the checks covered recycled rows.
 				Assert.True(rowsBound.Count < 30, $"Expected recycled rows, but {rowsBound.Count} rows were created");
+			});
+		}
+
+		[Fact(DisplayName = "Selected CollectionView item follows changes to its visual state groups")]
+		public async Task SelectedItemFollowsVisualStateGroupChanges()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				static VisualStateGroupList SelectedStateGroups(BindableProperty property, object value)
+				{
+					var selected = new VisualState { Name = VisualStateManager.CommonStates.Selected };
+					selected.Setters.Add(new Setter { Property = property, Value = value });
+					var commonStates = new VisualStateGroup { Name = nameof(VisualStateManager.CommonStates) };
+					commonStates.States.Add(new VisualState { Name = VisualStateManager.CommonStates.Normal });
+					commonStates.States.Add(selected);
+					return new VisualStateGroupList { commonStates };
+				}
+
+				var items = new ObservableCollection<string> { "Item 0", "Item 1", "Item 2" };
+				var collectionView = new CollectionView
+				{
+					SelectionMode = SelectionMode.Single,
+					ItemTemplate = new DataTemplate(() =>
+					{
+						var label = new Label { HeightRequest = 40 };
+						label.SetBinding(Label.TextProperty, ".");
+						VisualStateManager.SetVisualStateGroups(label, SelectedStateGroups(VisualElement.BackgroundColorProperty, Colors.Orange));
+						return label;
+					}),
+					ItemsSource = items
+				};
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var recyclerView = handler.PlatformView;
+				// Without change animations, RecyclerView rebinds a changed item to the holder that shows it.
+				recyclerView.SetItemAnimator(null);
+				int itemSize = (int)recyclerView.Context.ToPixels(40);
+
+				void MeasureAndLayout()
+				{
+					recyclerView.Measure(
+						AView.MeasureSpec.MakeMeasureSpec(4 * itemSize, global::Android.Views.MeasureSpecMode.Exactly),
+						AView.MeasureSpec.MakeMeasureSpec(5 * itemSize, global::Android.Views.MeasureSpecMode.Exactly));
+					recyclerView.Layout(0, 0, 4 * itemSize, 5 * itemSize);
+				}
+
+				MeasureAndLayout();
+				collectionView.SelectedItem = items[1];
+
+				var holder = (TemplatedItemViewHolder)recyclerView.FindViewHolderForAdapterPosition(1);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.View.IsItemSelected);
+				Assert.Equal(Colors.Orange, holder.View.BackgroundColor);
+				// The template colors the selection, so the item view doesn't show the default selection color.
+				Assert.Null(holder.ItemView.Background);
+
+				// New visual state groups apply the Selected state of the item at once.
+				VisualStateManager.SetVisualStateGroups(holder.View, SelectedStateGroups(Label.TextColorProperty, Colors.Red));
+				Assert.Equal(VisualStateManager.CommonStates.Selected, VisualStateManager.GetVisualStateGroups(holder.View)[0].CurrentState?.Name);
+				Assert.Equal(Colors.Red, ((Label)holder.View).TextColor);
+
+				// The new groups don't color the selection, so binding the item again shows the default selection color.
+				recyclerView.GetAdapter().NotifyItemChanged(1);
+				MeasureAndLayout();
+
+				Assert.Same(holder, recyclerView.FindViewHolderForAdapterPosition(1));
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.Activated);
+				Assert.True(holder.View.IsItemSelected);
+				Assert.NotNull(holder.ItemView.Background);
+
+				// Deselecting clears the default selection color.
+				collectionView.SelectedItem = null;
+				Assert.False(holder.IsSelected);
+				Assert.False(holder.ItemView.Activated);
+				Assert.Null(holder.ItemView.Background);
 			});
 		}
 

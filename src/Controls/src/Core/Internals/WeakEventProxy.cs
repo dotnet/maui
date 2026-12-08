@@ -417,6 +417,11 @@ namespace Microsoft.Maui.Controls
 
 	class WeakBrushChangedProxy : WeakEventProxy<Brush, EventHandler>
 	{
+		readonly PropertyChangedEventHandler _propertyChangedHandler;
+		EventHandler? _gradientChangedHandler;
+
+		public WeakBrushChangedProxy() => _propertyChangedHandler = OnBrushChanged;
+
 		void OnBrushChanged(object? sender, EventArgs e)
 		{
 			if (TryGetHandler(out var handler))
@@ -433,15 +438,15 @@ namespace Microsoft.Maui.Controls
 		{
 			if (TryGetSource(out var s))
 			{
-				s.PropertyChanged -= OnBrushChanged;
+				s.PropertyChanged -= _propertyChangedHandler;
 
 				if (s is GradientBrush g)
-					g.InvalidateGradientBrushRequested -= OnBrushChanged;
+					g.InvalidateGradientBrushRequested -= _gradientChangedHandler;
 			}
 
-			source.PropertyChanged += OnBrushChanged;
+			source.PropertyChanged += _propertyChangedHandler;
 			if (source is GradientBrush gradientBrush)
-				gradientBrush.InvalidateGradientBrushRequested += OnBrushChanged;
+				gradientBrush.InvalidateGradientBrushRequested += _gradientChangedHandler ??= OnBrushChanged;
 
 			base.Subscribe(source, handler);
 		}
@@ -450,10 +455,10 @@ namespace Microsoft.Maui.Controls
 		{
 			if (TryGetSource(out var s))
 			{
-				s.PropertyChanged -= OnBrushChanged;
+				s.PropertyChanged -= _propertyChangedHandler;
 
 				if (s is GradientBrush g)
-					g.InvalidateGradientBrushRequested -= OnBrushChanged;
+					g.InvalidateGradientBrushRequested -= _gradientChangedHandler;
 			}
 
 			base.Unsubscribe();

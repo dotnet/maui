@@ -199,12 +199,12 @@ namespace Microsoft.Maui.DeviceTests
 				=> (true, 0, 4, 9);
 		}
 
-		[Theory(DisplayName = "Scrolled finds the visible items only when something uses them")]
+		[Theory(DisplayName = "Scrolled always calls custom visible-item hooks")]
 		[InlineData("nothing")]
 		[InlineData("a Scrolled handler")]
 		[InlineData("an OnScrolled override")]
 		[InlineData("RemainingItemsThreshold")]
-		public async Task ScrolledFindsTheVisibleItemsOnlyWhenSomethingUsesThem(string user)
+		public async Task ScrolledCallsCustomVisibleItemsIndex(string user)
 		{
 			SetupBuilder();
 
@@ -225,7 +225,51 @@ namespace Microsoft.Maui.DeviceTests
 
 				delegator.Scrolled(nativeView);
 
-				Assert.Equal(user == "nothing" ? 0 : 1, delegator.VisibleItemsLookups);
+				Assert.Equal(1, delegator.VisibleItemsLookups);
+			});
+		}
+
+		[Fact]
+		public async Task ScrolledCallsCustomVisibleItemsIndexPath()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				using var delegator = new VisibleIndexPathsCountingDelegator(nativeView.CollectionViewLayout, handler.Controller);
+
+				delegator.Scrolled(nativeView);
+
+				Assert.Equal(1, delegator.VisibleItemsLookups);
+			});
+		}
+
+		[Fact]
+		public async Task ScrolledCallsLegacyVisibleItemsHooks()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+				using var layout = new ListViewLayout(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), ItemSizingStrategy.MeasureAllItems);
+				using var controller = new StructuredItemsViewController<CollectionView>(collectionView, layout);
+#pragma warning restore CS0618
+				using var delegator = new LegacyVisibleItemsCountingDelegator(layout, controller);
+				using var scrollView = new UIScrollView();
+
+				delegator.Scrolled(scrollView);
+
+				Assert.Equal(1, delegator.VisibleItemsLookups);
+				Assert.Equal(1, delegator.VisibleIndexPathLookups);
 			});
 		}
 
@@ -251,6 +295,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
 			{
 				var nativeView = handler.Controller.CollectionView;
+				Assert.True(Assert.IsAssignableFrom<ItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(nativeView.Delegate).CanSkipVisibleItems);
 				Assert.Equal(onlyHeaderVisible, nativeView.IndexPathsForVisibleItems.Length == 0);
 
 				nativeView.SetContentOffset(new CGPoint(0, 500), false);
@@ -265,10 +310,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		class VisibleItemsCountingDelegator : ItemsViewDelegator2<ReorderableItemsView, ItemsViewController2<ReorderableItemsView>>
+		class VisibleItemsCountingDelegator : ReorderableItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>
 		{
 			public VisibleItemsCountingDelegator(UICollectionViewLayout layout, ItemsViewController2<ReorderableItemsView> controller)
-				: base(layout, controller)
+				: base(layout, Assert.IsType<ReorderableItemsViewController2<ReorderableItemsView>>(controller))
 			{
 			}
 
@@ -285,6 +330,47 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			protected override void OnScrolled(ItemsViewScrolledEventArgs e) => base.OnScrolled(e);
 		}
+
+		class VisibleIndexPathsCountingDelegator : ItemsViewDelegator2<ReorderableItemsView, ItemsViewController2<ReorderableItemsView>>
+		{
+			public VisibleIndexPathsCountingDelegator(UICollectionViewLayout layout, ItemsViewController2<ReorderableItemsView> controller)
+				: base(layout, controller)
+			{
+			}
+
+			public int VisibleItemsLookups { get; private set; }
+
+			protected override (bool VisibleItems, NSIndexPath First, NSIndexPath Center, NSIndexPath Last) GetVisibleItemsIndexPath()
+			{
+				VisibleItemsLookups++;
+				return base.GetVisibleItemsIndexPath();
+			}
+		}
+
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+		class LegacyVisibleItemsCountingDelegator : ItemsViewDelegator<CollectionView, StructuredItemsViewController<CollectionView>>
+		{
+			public LegacyVisibleItemsCountingDelegator(ItemsViewLayout layout, StructuredItemsViewController<CollectionView> controller)
+				: base(layout, controller)
+			{
+			}
+
+			public int VisibleItemsLookups { get; private set; }
+			public int VisibleIndexPathLookups { get; private set; }
+
+			protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
+			{
+				VisibleItemsLookups++;
+				return base.GetVisibleItemsIndex();
+			}
+
+			protected override (bool VisibleItems, NSIndexPath First, NSIndexPath Center, NSIndexPath Last) GetVisibleItemsIndexPath()
+			{
+				VisibleIndexPathLookups++;
+				return (false, null, null, null);
+			}
+		}
+#pragma warning restore CS0618
 
 		[Theory]
 		[InlineData(false, true, 0, 0)]

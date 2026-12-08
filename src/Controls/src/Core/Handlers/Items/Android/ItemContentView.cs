@@ -7,13 +7,14 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup
+	public class ItemContentView : ViewGroup, IVisualTreeElementProvidable
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;
 		WeakReference _retrieveStaticSize;
 		int _previousPixelWidth = -1;
 		int _previousPixelHeight = -1;
+		EventHandler _measureInvalidatedHandler;
 
 		Action<Size> ReportMeasure
 		{
@@ -22,6 +23,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected IPlatformViewHandler Content;
 		internal IView View => Content?.VirtualView;
+
+		IVisualTreeElement IVisualTreeElementProvidable.GetElement() => View as IVisualTreeElement;
 
 		public ItemContentView(Context context) : base(context)
 		{
@@ -57,7 +60,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (View is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
+				visualElement.MeasureInvalidated += _measureInvalidatedHandler ??= ElementMeasureInvalidated;
 			}
 		}
 
@@ -65,7 +68,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (View is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
+				visualElement.MeasureInvalidated -= _measureInvalidatedHandler;
 			}
 
 			var platformView = PlatformView;
@@ -225,6 +228,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			SetMeasuredDimension(pixelWidth, pixelHeight);
 		}
 
+		internal bool CanSkipMeasureInvalidation(VisualElement view) =>
+			ReferenceEquals(View, view) && !view.HasMeasureInvalidatedSubscribers(_measureInvalidatedHandler);
+
 		void ElementMeasureInvalidated(object sender, EventArgs e)
 		{
 			if (this.IsAlive())
@@ -233,7 +239,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (sender is VisualElement ve)
 			{
-				ve.MeasureInvalidated -= ElementMeasureInvalidated;
+				ve.MeasureInvalidated -= _measureInvalidatedHandler;
 			}
 		}
 
