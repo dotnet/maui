@@ -168,11 +168,12 @@ internal static class ExpressionAnalyzer
 	/// Finds bare method calls (without 'this.' prefix) that exist on rootType but not on dataType,
 	/// and returns captures for them.
 	/// </summary>
-	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured)
+	private static List<LocalCapture> CaptureLocalMethods(ref string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured, string? bindingContextReceiver)
 	{
 		var captures = new List<LocalCapture>();
 		var capturedInvocations = new HashSet<string>(StringComparer.Ordinal);
 		var methodIndexes = new Dictionary<string, int>(StringComparer.Ordinal);
+		List<int>? liveMethodStarts = null;
 
 		// Parse as an expression and walk the syntax tree
 		var tree = CSharpSyntaxTree.ParseText(expression, new CSharpParseOptions(kind: SourceCodeKind.Script));
@@ -190,13 +191,19 @@ internal static class ExpressionAnalyzer
 				if (alreadyCaptured.Contains(methodName))
 					continue;
 
-				// Skip if this is a method on the DataType (will be transformed to __source.X)
+				// Explicit .Method() calls already have a receiver and never enter this branch.
 				if (dataType != null && HasMethod(dataType, methodName))
 					continue;
 
 				// Check if method exists on rootType (local page/view method)
 				if (HasMethod(rootType, methodName))
 				{
+					if (HasBindingContextArgument(invocation, bindingContextReceiver))
+					{
+						(liveMethodStarts ??= new List<int>()).Add(identifier.SpanStart);
+						continue;
+					}
+
 					// Extract the full invocation text including arguments
 					var invocationText = invocation.ToString();
 
@@ -232,8 +239,25 @@ internal static class ExpressionAnalyzer
 			alreadyCaptured.Add(capture.MemberName);
 		}
 
+		if (liveMethodStarts != null)
+		{
+			for (int i = liveMethodStarts.Count - 1; i >= 0; i--)
+				expression = expression.Insert(liveMethodStarts[i], "this.");
+		}
+
 		return captures;
 	}
+
+	private static bool HasBindingContextArgument(InvocationExpressionSyntax invocation, string? bindingContextReceiver)
+		=> bindingContextReceiver != null && invocation.ArgumentList.Arguments
+			.SelectMany(argument => argument.Expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+			.Any(identifier => identifier.Identifier.Text == bindingContextReceiver);
+
+	private static bool IsUnqualifiedIdentifier(IdentifierNameSyntax identifier)
+		=> !(identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+			&& identifier.Parent is not MemberBindingExpressionSyntax
+			&& identifier.Parent is not AliasQualifiedNameSyntax
+			&& identifier.Parent is not NameColonSyntax;
 
 	/// <summary>
 	/// Checks if a type has a method with the given name.
@@ -282,14 +306,17 @@ internal static class ExpressionAnalyzer
 		if (string.IsNullOrWhiteSpace(expression))
 			return new ExpressionAnalysisResult(new List<BindingHandler>(), captures, expression);
 
-		// Handle special prefixes first
-		// Strip leading dot prefix (e.g., ".Name" -> "Name")
-		if (transformedExpression.TrimStart().StartsWith(".", StringComparison.Ordinal)
-			&& !transformedExpression.TrimStart().StartsWith("..", StringComparison.Ordinal))
+		// Keep explicitly prefixed occurrences distinct from bare identifiers through capture replacement.
+		string? bindingContextReceiver = null;
+		if (dataType != null && expression.IndexOf('.') >= 0)
 		{
-			var trimmed = transformedExpression.TrimStart();
-			transformedExpression = trimmed.Substring(1); // Remove the leading dot
+			bindingContextReceiver = "__bindingContext";
+			while (expression.IndexOf(bindingContextReceiver, StringComparison.Ordinal) >= 0)
+				bindingContextReceiver += "_";
 		}
+		transformedExpression = CSharpExpressionHelpers.StripBindingContextDotPrefixes(transformedExpression, out var forcedMembers, receiver: bindingContextReceiver);
+		if (forcedMembers == null)
+			bindingContextReceiver = null;
 
 		// Strip BindingContext. prefix (e.g., "BindingContext.Name" -> "Name")
 		if (transformedExpression.TrimStart().StartsWith("BindingContext.", StringComparison.Ordinal))
@@ -297,13 +324,29 @@ internal static class ExpressionAnalyzer
 			var trimmed = transformedExpression.TrimStart();
 			transformedExpression = trimmed.Substring("BindingContext.".Length);
 		}
+		if (compilation != null)
+			transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(transformedExpression, compilation, dataType, rootType);
 
 		// Find all this.X patterns and replace with __capture_X
 		var matches = ThisPrefixPattern.Matches(transformedExpression);
 		var seenCaptures = new HashSet<string>();
+		HashSet<int>? liveMethodStarts = null;
+		if (bindingContextReceiver != null && matches.Count != 0)
+		{
+			// Keep calls with explicit BindingContext arguments in the getter, not in initialization-time captures.
+			foreach (var invocation in SyntaxFactory.ParseExpression(transformedExpression).DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+			{
+				if (invocation.Expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access
+					&& HasBindingContextArgument(invocation, bindingContextReceiver))
+					(liveMethodStarts ??= new HashSet<int>()).Add(access.SpanStart);
+			}
+		}
 
 		foreach (Match match in matches)
 		{
+			if (liveMethodStarts?.Contains(match.Index) == true)
+				continue;
+
 			var memberName = match.Groups[1].Value;
 			if (!seenCaptures.Add(memberName))
 				continue;
@@ -331,7 +374,7 @@ internal static class ExpressionAnalyzer
 		// Capture bare local method calls (without 'this.' prefix) that exist on rootType but not on dataType
 		if (rootType != null)
 		{
-			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures);
+			var localMethodCaptures = CaptureLocalMethods(ref transformedExpression, rootType, dataType, seenCaptures, bindingContextReceiver);
 			foreach (var capture in localMethodCaptures)
 			{
 				captures.Add(capture);
@@ -340,7 +383,9 @@ internal static class ExpressionAnalyzer
 		}
 
 		// Extract handlers from the transformed expression (which no longer has this.X)
-		var handlers = ExtractHandlers(transformedExpression, sourceParameterName);
+		var handlerExpression = bindingContextReceiver == null ? transformedExpression
+			: transformedExpression.Replace(bindingContextReceiver + ".", "");
+		var handlers = ExtractHandlers(handlerExpression, sourceParameterName);
 
 		// Filter handlers to only include:
 		// 1. Top-level handlers (parent == __source) where property exists on DataType.
@@ -355,6 +400,9 @@ internal static class ExpressionAnalyzer
 			handlers = handlers.Where(h =>
 			{
 				if (h.PropertyName == ".")
+					return true;
+
+				if (forcedMembers != null && GetHandlerChain(h, sourceParameterName) is { Count: > 0 } chain && forcedMembers.Contains(GetIdentifierValue(chain[0])))
 					return true;
 
 				if (IsStaticTypeHandler(h, sourceParameterName, dataType, rootType, compilation))
@@ -372,15 +420,22 @@ internal static class ExpressionAnalyzer
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOf('.');
 				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
-				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
+				return MemberResolver.HasMember(dataType, GetIdentifierValue(rootIdent), includeMethods: false, compilation);
 			}).ToList();
+
+			// Explicit BindingContext references (e.g. ".GetName()" in a page call) still depend on the source,
+			// even when no property handler survives the filtering.
+			if (handlers.Count == 0 && bindingContextReceiver != null)
+				handlers.Add(new BindingHandler(sourceParameterName, "."));
 		}
 
 		// Transform the expression to prefix root identifiers that are on DataType with __source.
 		// This handles complex expressions like "(Price * __capture_TaxRate).ToString()" -> "(__source.Price * __capture_TaxRate).ToString()"
 		if (dataType != null)
 		{
-			transformedExpression = TransformRootIdentifiers(transformedExpression, sourceParameterName, dataType, seenCaptures, compilation);
+			transformedExpression = TransformRootIdentifiers(transformedExpression, sourceParameterName, dataType, seenCaptures, bindingContextReceiver, compilation);
+			if (bindingContextReceiver != null)
+				transformedExpression = transformedExpression.Replace(bindingContextReceiver + ".", sourceParameterName + ".");
 		}
 
 		// Determine if this is a simple settable property chain (no captures, just member access)
@@ -388,6 +443,9 @@ internal static class ExpressionAnalyzer
 
 		return new ExpressionAnalysisResult(handlers, captures, transformedExpression, isSettable);
 	}
+
+	private static string GetIdentifierValue(string text)
+		=> text.IndexOf('@') >= 0 || text.IndexOf('\\') >= 0 ? SyntaxFactory.ParseToken(text).ValueText : text;
 
 	private static bool IsStaticTypeHandler(BindingHandler handler, string sourceParameterName, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation? compilation)
 	{
@@ -399,7 +457,7 @@ internal static class ExpressionAnalyzer
 			return false;
 
 		var rootIdentifier = chain[0];
-		if (MemberResolver.HasMember(dataType, rootIdentifier, includeMethods: false, compilation))
+		if (MemberResolver.HasMember(dataType, GetIdentifierValue(rootIdentifier), includeMethods: false, compilation))
 			return false;
 
 		for (var i = chain.Count; i >= 1; i--)
@@ -496,7 +554,7 @@ internal static class ExpressionAnalyzer
 	/// <summary>
 	/// Transforms root identifiers that are on the DataType to use the source parameter prefix.
 	/// </summary>
-	private static string TransformRootIdentifiers(string expression, string sourceParameterName, ITypeSymbol dataType, HashSet<string> capturedIdentifiers, Compilation? compilation)
+	private static string TransformRootIdentifiers(string expression, string sourceParameterName, ITypeSymbol dataType, HashSet<string> capturedIdentifiers, string? bindingContextReceiver, Compilation? compilation)
 	{
 		// Parse as an expression and walk the syntax tree
 		var tree = CSharpSyntaxTree.ParseText(expression, new CSharpParseOptions(kind: SourceCodeKind.Script));
@@ -509,26 +567,18 @@ internal static class ExpressionAnalyzer
 		{
 			if (node is IdentifierNameSyntax identifier)
 			{
-				var identifierName = identifier.Identifier.Text;
+				var identifierText = identifier.Identifier.Text;
+				var identifierName = identifier.Identifier.ValueText;
 
 				// Skip if it's a captured variable
-				if (identifierName.StartsWith("__capture_", StringComparison.Ordinal))
+				if (identifierText == bindingContextReceiver || identifierName.StartsWith("__capture_", StringComparison.Ordinal))
+					continue;
+
+				if (!IsUnqualifiedIdentifier(identifier))
 					continue;
 
 				// Skip if it's part of this.X (already handled as capture)
 				if (capturedIdentifiers.Contains(identifierName))
-					continue;
-
-				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
-				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
-					continue;
-
-				// Skip if it's part of a global:: alias-qualified name
-				if (identifier.Parent is AliasQualifiedNameSyntax)
-					continue;
-
-				// Skip if it's a named-argument label (e.g., Format(local:Name) - skip "local")
-				if (identifier.Parent is NameColonSyntax nameColon && nameColon.Name == identifier)
 					continue;
 
 				// Check if this is a root-level invocation (not already prefixed)
@@ -538,7 +588,7 @@ internal static class ExpressionAnalyzer
 					// This is a standalone method call - check if method exists on DataType
 					if (MemberResolver.HasMember(dataType, identifierName, includeMethods: true, compilation))
 					{
-						identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierName}"));
+						identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierText}"));
 					}
 					continue;
 				}
@@ -546,7 +596,7 @@ internal static class ExpressionAnalyzer
 				// Check if this identifier exists on the DataType
 				if (MemberResolver.HasMember(dataType, identifierName, includeMethods: true, compilation))
 				{
-					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierName}"));
+					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, $"{sourceParameterName}.{identifierText}"));
 				}
 			}
 		}
@@ -611,7 +661,7 @@ internal static class ExpressionAnalyzer
 				continue;
 
 			// This is a standalone identifier - add handler for it
-			handlers.Add(new BindingHandler(sourceParameterName, identifier.Identifier.Text));
+			handlers.Add(new BindingHandler(sourceParameterName, identifier.Identifier.ValueText));
 		}
 
 		// If no handlers were found but expression is non-empty, add a "." handler
@@ -675,6 +725,10 @@ internal static class ExpressionAnalyzer
 		{
 			chain.Insert(0, aliasQualified.ToString());
 		}
+		else if (current is ThisExpressionSyntax)
+		{
+			chain.Clear();
+		}
 
 		return chain;
 	}
@@ -698,7 +752,7 @@ internal static class ExpressionAnalyzer
 		for (int i = 0; i < chain.Count; i++)
 		{
 			var propertyName = chain[i];
-			handlers.Add(new BindingHandler(parentPath, propertyName));
+			handlers.Add(new BindingHandler(parentPath, GetIdentifierValue(propertyName)));
 
 			// Build up the parent path for the next level
 			parentPath = parentPath + "." + propertyName;
