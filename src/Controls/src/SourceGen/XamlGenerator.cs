@@ -459,12 +459,27 @@ $"""
 			throw new InvalidOperationException("Project item or target path is null");
 		}
 
-		var prefix = Path.GetDirectoryName(relativePath).Replace(Path.DirectorySeparatorChar, '_').Replace(':', '_');
+		return GetUniqueHintName(relativePath, projectItem.Kind, suffix);
+	}
+
+	static readonly char[] FlattenedPathChars = ['_', ':'];
+
+	// Directory separators are flattened to '_' to keep generated file names readable, which on its
+	// own maps "Views/Foo.xaml" and "Views_Foo.xaml" to the same name, and Roslyn rejects duplicate
+	// hint names (https://github.com/dotnet/maui/issues/41440). Reserve the "__" prefix for hashed
+	// names so that a path containing a literal hash cannot collide with them.
+	internal static string GetUniqueHintName(string? path, string? kind, string suffix)
+	{
+		const string hashedPrefix = "__";
+		var prefix = Path.GetDirectoryName(path)?.Replace(Path.DirectorySeparatorChar, '_').Replace(':', '_');
 		if (!string.IsNullOrEmpty(prefix))
 			prefix += "_";
-		var fileNameNoExtension = Path.GetFileNameWithoutExtension(relativePath);
-		var kind = projectItem.Kind.ToLowerInvariant() ?? "unknown-kind";
-		return $"{prefix}{fileNameNoExtension}.{kind}.{suffix}.cs";
+		var fileNameNoExtension = Path.GetFileNameWithoutExtension(path);
+		var stem = prefix + fileNameNoExtension;
+		var kindSuffix = kind?.ToLowerInvariant() ?? "unknown-kind";
+		if (path is not null && (path.IndexOfAny(FlattenedPathChars) >= 0 || stem.StartsWith(hashedPrefix, StringComparison.Ordinal)))
+			return $"{hashedPrefix}{stem}.{Crc64.ComputeHashString(path.Replace(Path.DirectorySeparatorChar, '/'))}.{kindSuffix}.{suffix}.cs";
+		return $"{stem}.{kindSuffix}.{suffix}.cs";
 	}
 
 	private static string? GenerateGlobalXmlns(SourceProductionContext sourceProductionContext, AssemblyAttributes xmlnsCache)
@@ -725,7 +740,7 @@ $"""
 	static void GenerateCssCodeBehind(ProjectItem projItem, SourceProductionContext sourceProductionContext)
 	{
 		var sb = new StringBuilder();
-		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.{projItem.Kind.ToLowerInvariant()}.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
+		var hintName = GetUniqueHintName(projItem.TargetPath, projItem.Kind, "sg");
 
 		if (projItem.ManifestResourceName != null && projItem.TargetPath != null)
 		{
