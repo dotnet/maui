@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls
 		/// A <see cref="DataTemplateSelector"/> is evaluated once, when the indicator is created.
 		/// The indicator is decorative: it does not receive input and is hidden from accessibility services.
 		/// <see cref="RefreshColor"/> does not apply to custom indicators.
-		/// Supported on Android, iOS and Mac Catalyst. On other platforms, including Windows, the template is ignored and the platform indicator is shown.
+		/// Supported on Android, iOS and Mac Catalyst. On other platforms, including Windows, the template is still created but never displayed, and the platform indicator is shown.
 		/// On iOS and Mac Catalyst, <see cref="RefreshIndicatorState.Armed"/> is not reported and <see cref="RefreshIndicatorContext.Progress"/> is an estimate.
 		/// </remarks>
 		[Experimental(RefreshViewDiagnostics.Experimental)]

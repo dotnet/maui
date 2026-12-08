@@ -149,12 +149,18 @@ namespace Microsoft.Maui.Controls
 				var queue = new Queue<Element>(16);
 				queue.Enqueue((Element)self);
 
+				// The custom refresh indicator survives template changes, so leave its presenters bound.
+				var keptIndicator = (bindable as RefreshView)?.IndicatorView;
+
 				while (queue.Count > 0)
 				{
 					IReadOnlyList<Element> children = queue.Dequeue().LogicalChildrenInternal;
 					for (var i = 0; i < children.Count; i++)
 					{
 						Element child = children[i];
+						if (keptIndicator is not null && ReferenceEquals(child, keptIndicator))
+							continue;
+
 						var controlTemplated = child as IControlTemplated;
 
 						var presenter = child as ContentPresenter;

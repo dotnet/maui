@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Platform
 		double _lastProgress = double.NaN;
 		bool _lastRefreshing;
 		bool _lastActive;
+		bool _isAttached;
 
 		public MauiRefreshIndicatorHost(UIRefreshControl refreshControl)
 		{
@@ -50,6 +51,9 @@ namespace Microsoft.Maui.Platform
 		internal void Attach(IView indicator, IMauiContext mauiContext, Action<double, bool, bool> onChanged)
 		{
 			_onChanged = onChanged;
+			_isAttached = true;
+			// Report the current state to the new callback even if it hasn't changed natively.
+			_lastProgress = double.NaN;
 
 			if (!ReferenceEquals(Indicator, indicator))
 			{
@@ -70,6 +74,8 @@ namespace Microsoft.Maui.Platform
 
 		internal void Detach()
 		{
+			// Cleared first: removing this view triggers MovedToWindow, which must not observe again.
+			_isAttached = false;
 			StopObserving();
 			RestoreNativeContent();
 			IndicatorPlatformView?.RemoveFromSuperview();
@@ -84,10 +90,12 @@ namespace Microsoft.Maui.Platform
 			Sync();
 		}
 
-		/// <summary>Re-targets the content offset observer when the refresh control moves to another scroll view.</summary>
+		/// <summary>Re-targets the content offset observer when the refresh control moves to another scroll view or window.</summary>
 		internal void ScrollViewChanged()
 		{
-			var scrollView = RefreshControl?.Superview as UIScrollView;
+			// The observer references the scroll view, which retains this host through the refresh control,
+			// so only observe while on screen.
+			var scrollView = _isAttached && Window is not null ? RefreshControl?.Superview as UIScrollView : null;
 			UIScrollView? observed = null;
 			_observedScrollView?.TryGetTarget(out observed);
 

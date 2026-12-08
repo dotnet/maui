@@ -54,6 +54,16 @@ namespace Microsoft.Maui.Platform
 			_indicatorHost.Attach(indicator, mauiContext, onChanged);
 		}
 
+		/// <summary>
+		/// Restores the native content if <paramref name="indicator"/> is still the custom indicator, so a
+		/// virtual view leaving a reused handler doesn't remove the indicator of the view that replaced it.
+		/// </summary>
+		internal void ClearCustomIndicator(IView indicator)
+		{
+			if (_indicatorHost is not null && ReferenceEquals(_indicatorHost.Indicator, indicator))
+				SetCustomIndicator(null, null, null);
+		}
+
 		public MauiRefreshView()
 		{
 			_refreshControl = new UIRefreshControl();
@@ -107,8 +117,9 @@ namespace Microsoft.Maui.Platform
 				_contentView = content.ToPlatform(mauiContext);
 				AddSubview(_contentView);
 				TryInsertRefresh(_contentView);
-				_indicatorHost?.ScrollViewChanged();
 			}
+
+			_indicatorHost?.ScrollViewChanged();
 		}
 
 		bool TryOffsetRefresh(UIView view, bool refreshing)

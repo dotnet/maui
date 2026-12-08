@@ -86,6 +86,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ControlTemplateChangeKeepsPresentersInsideIndicator()
+		{
+			var refreshView = new RefreshView { ControlTemplate = new ControlTemplate(() => new Grid { new ContentPresenter() }) };
+			var presented = new Label();
+			refreshView.IndicatorTemplate = new DataTemplate(() => new Grid { new ContentPresenter { Content = presented } });
+			var presenter = (ContentPresenter)((Grid)refreshView.IndicatorView).Children[0];
+
+			refreshView.ControlTemplate = new ControlTemplate(() => new Grid { new ContentPresenter() });
+
+			Assert.Same(presented, presenter.Content);
+		}
+
+		[Fact]
 		public void ControlTemplateWithoutIndicatorRemovesAllPreviousChildren()
 		{
 			var refreshView = new RefreshView();

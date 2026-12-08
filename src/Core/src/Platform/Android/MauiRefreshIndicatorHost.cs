@@ -49,6 +49,8 @@ namespace Microsoft.Maui.Platform
 		internal void Attach(IView indicator, IMauiContext mauiContext, Action<double, bool, bool> onChanged)
 		{
 			_onChanged = onChanged;
+			// Report the current state to the new callback even if it hasn't changed natively.
+			_lastProgress = double.NaN;
 
 			if (!ReferenceEquals(_indicator, indicator))
 			{
@@ -59,10 +61,10 @@ namespace Microsoft.Maui.Platform
 				AddView(platformView);
 			}
 
-			if (!_isAttachedToOverlay)
+			if (!_isAttachedToOverlay && _refreshLayout.Overlay is ViewGroupOverlay overlay)
 			{
 				_circle.Alpha = 0;
-				(_refreshLayout.Overlay as ViewGroupOverlay)?.Add(this);
+				overlay.Add(this);
 				_refreshLayout.AddOnAttachStateChangeListener(_listener);
 				if (_refreshLayout.IsAttachedToWindow)
 					RegisterPreDraw();
