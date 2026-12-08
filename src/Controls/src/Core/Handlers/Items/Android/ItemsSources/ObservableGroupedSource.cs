@@ -12,6 +12,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
+		// A non-observable group can change before its removal is reported to RecyclerView.
+		readonly List<int> _groupCounts = new List<int>();
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		bool _disposed;
@@ -174,6 +176,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public void NotifyItemInserted(IItemsViewSource group, int localIndex)
 		{
 			localIndex = GetAbsolutePosition(group, localIndex);
+			AdjustGroupCount(group, 1);
 			_notifier.NotifyItemInserted(this, localIndex);
 		}
 
@@ -194,19 +197,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
 		{
 			localIndex = GetAbsolutePosition(group, localIndex);
+			AdjustGroupCount(group, count);
 			_notifier.NotifyItemRangeInserted(this, localIndex, count);
 		}
 
 		public void NotifyItemRangeRemoved(IItemsViewSource group, int localIndex, int count)
 		{
 			localIndex = GetAbsolutePosition(group, localIndex);
+			AdjustGroupCount(group, -count);
 			_notifier.NotifyItemRangeRemoved(this, localIndex, count);
 		}
 
 		public void NotifyItemRemoved(IItemsViewSource group, int localIndex)
 		{
 			localIndex = GetAbsolutePosition(group, localIndex);
+			AdjustGroupCount(group, -1);
 			_notifier.NotifyItemRemoved(this, localIndex);
+		}
+
+		internal void OnItemMovedBetweenGroups(IItemsViewSource fromGroup, IItemsViewSource toGroup)
+		{
+			AdjustGroupCount(fromGroup, -1);
+			AdjustGroupCount(toGroup, 1);
+		}
+
+		void AdjustGroupCount(IItemsViewSource group, int change)
+		{
+			var groupIndex = _groups.IndexOf(group);
+			if (groupIndex >= 0)
+			{
+				_groupCounts[groupIndex] += change;
+			}
 		}
 
 		protected virtual void Dispose(bool disposing)
@@ -243,6 +264,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					source.HasFooter = _hasGroupFooters;
 					source.HasHeader = _hasGroupHeaders;
 					_groups.Add(source);
+					_groupCounts.Add(source.Count);
 				}
 			}
 		}
@@ -254,6 +276,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_groups[n].Dispose();
 				_groups.RemoveAt(n);
 			}
+
+			_groupCounts.Clear();
 		}
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
@@ -469,7 +493,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			for (int n = 0; n < groupIndex; n++)
 			{
-				runningIndex += _groups[n].Count;
+				runningIndex += _groupCounts[n];
 			}
 
 			return AdjustPositionForHeader(runningIndex + indexInGroup);
@@ -522,7 +546,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = 0;
 			for (int n = 0; n < groupCount; n++)
 			{
-				itemCount += _groups[groupStartIndex + n].Count;
+				itemCount += _groupCounts[groupStartIndex + n];
 			}
 			return itemCount;
 		}

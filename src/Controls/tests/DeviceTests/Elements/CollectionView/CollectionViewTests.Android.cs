@@ -1195,9 +1195,11 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public int InsertCount;
 			public int RemoveCount;
+			public readonly List<(string Action, int Index, int Count)> Changes = new();
 
 			public void NotifyDataSetChanged()
 			{
+				Changes.Add(("Reset", -1, 0));
 			}
 
 			public void NotifyItemChanged(IItemsViewSource source, int startIndex)
@@ -1207,6 +1209,7 @@ namespace Microsoft.Maui.DeviceTests
 			public void NotifyItemInserted(IItemsViewSource source, int startIndex)
 			{
 				InsertCount += 1;
+				Changes.Add(("Insert", startIndex, 1));
 			}
 
 			public void NotifyItemMoved(IItemsViewSource source, int fromPosition, int toPosition)
@@ -1219,15 +1222,28 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count)
 			{
+				Changes.Add(("Insert", startIndex, count));
 			}
 
 			public void NotifyItemRangeRemoved(IItemsViewSource source, int startIndex, int count)
 			{
+				Changes.Add(("Remove", startIndex, count));
 			}
 
 			public void NotifyItemRemoved(IItemsViewSource source, int startIndex)
 			{
 				RemoveCount += 1;
+				Changes.Add(("Remove", startIndex, 1));
+			}
+		}
+
+		class RemovalObserver : RecyclerView.AdapterDataObserver
+		{
+			public readonly List<(int Index, int Count)> Removals = new();
+
+			public override void OnItemRangeRemoved(int positionStart, int itemCount)
+			{
+				Removals.Add((positionStart, itemCount));
 			}
 		}
 
@@ -1418,6 +1434,143 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(isGroupHeader, source.IsGroupHeader(position));
 					Assert.Equal(isGroupFooter, source.IsGroupFooter(position));
 					Assert.Same(expectedItem, source.GetItem(position));
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingMutatedGroupUsesPreviouslyReportedItemCount(bool hasGroupHeader, bool hasGroupFooter)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First 1", "First 2" };
+				var changing = new List<string>();
+				var last = new List<string> { "Last" };
+				var groups = new ObservableCollection<IList<string>> { first, changing, last };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = hasGroupHeader ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = hasGroupFooter ? new DataTemplate(() => new Label()) : null
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier)
+				{
+					HasHeader = true,
+					HasFooter = true
+				};
+
+				var groupDecorationCount = (hasGroupHeader ? 1 : 0) + (hasGroupFooter ? 1 : 0);
+				var startIndex = 1 + groupDecorationCount + first.Count;
+
+				void AssertChange(string action, int count)
+				{
+					if (count == 0)
+						Assert.Empty(notifier.Changes);
+					else
+						Assert.Equal((action, startIndex, count), Assert.Single(notifier.Changes));
+
+					notifier.Changes.Clear();
+				}
+
+				for (int i = 0; i < 2; i++)
+				{
+					changing.AddRange(new[] { "One", "Two", "Three", "Four" });
+					groups.RemoveAt(1);
+					AssertChange("Remove", groupDecorationCount);
+					groups.Insert(1, changing);
+					AssertChange("Insert", groupDecorationCount + 4);
+
+					changing.Clear();
+					groups.RemoveAt(1);
+					AssertChange("Remove", groupDecorationCount + 4);
+					groups.Insert(1, changing);
+					AssertChange("Insert", groupDecorationCount);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task RemovingMutatedGroupUsesUpdatedSizesOfObservableGroups()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new ObservableCollection<string> { "First" };
+				var changing = new List<string> { "Original" };
+				var groups = new ObservableCollection<IList<string>> { first, changing };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label())
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier) { HasHeader = true };
+
+				first.Add("Another");
+				notifier.Changes.Clear();
+
+				changing.Add("New");
+				groups.RemoveAt(1);
+				Assert.Equal(("Remove", 4, 2), Assert.Single(notifier.Changes));
+
+				notifier.Changes.Clear();
+				groups.Insert(1, changing);
+				Assert.Equal(("Insert", 4, 3), Assert.Single(notifier.Changes));
+
+				first.RemoveAt(0);
+				notifier.Changes.Clear();
+				changing.Clear();
+				groups.RemoveAt(1);
+				Assert.Equal(("Remove", 3, 3), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Fact]
+		public async Task RemovingGroupAfterReorderUsesCurrentItemCount()
+		{
+			SetupBuilder();
+
+			var first = new ObservableCollection<string> { "Item" };
+			var second = new ObservableCollection<string>();
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				CanReorderItems = true,
+				CanMixGroups = true,
+				GroupHeaderTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var adapter = handler.PlatformView.GetAdapter();
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					Assert.True(Assert.IsAssignableFrom<IItemTouchHelperAdapter>(adapter).OnItemMove(1, 2));
+					Assert.Empty(first);
+					Assert.Equal(new[] { "Item" }, second);
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 1), Assert.Single(observer.Removals));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					collectionView.Handler = null;
 				}
 			});
 		}

@@ -1534,6 +1534,134 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.False(reference.IsAlive, "Subscriber should not be alive!");
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyGroupedProjectionKeepsNonObservableGroupStable(bool hasFooter)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var changing = new List<string> { "Original" };
+				var observable = new ObservableCollection<string> { "Live" };
+				var groups = new ObservableCollection<IList<string>> { changing, observable };
+				var template = new Controls.DataTemplate(() => new Label());
+				using var projection = new GroupedItemTemplateCollection(groups, template, template,
+					hasFooter ? template : null, new CollectionView());
+
+				static string[] Items(object source) =>
+					((System.Collections.IEnumerable)source).Cast<ItemTemplateContext>()
+						.Where(item => item is not GroupFooterItemTemplateContext)
+						.Select(item => Assert.IsType<string>(item.Item)).ToArray();
+
+				var oldItems = projection[0].Items;
+				changing.Clear();
+				changing.Add("Replacement");
+				Assert.Equal(new[] { "Original" }, Items(oldItems));
+
+				observable.Add("Added");
+				Assert.Equal(new[] { "Live", "Added" }, Items(projection[1].Items));
+
+				groups.RemoveAt(0);
+				groups.Insert(0, changing);
+				Assert.Equal(new[] { "Replacement" }, Items(projection[0].Items));
+
+				if (!hasFooter)
+				{
+					var unobservedGroup = new List<string> { "Initial" };
+					using var unobservedProjection = new GroupedItemTemplateCollection(
+						new List<IList<string>> { unobservedGroup }, template, template, null, new CollectionView());
+					unobservedGroup.Add("Later");
+					Assert.Equal(new[] { "Initial", "Later" }, Items(unobservedProjection[0].Items));
+				}
+			});
+		}
+
+		[Fact]
+		public async Task LegacyGroupedCollectionRefreshesAfterItemsMutate()
+		{
+			SetupBuilder();
+
+			var first = new MutableGroup("Group 1");
+			var second = new MutableGroup("Group 2");
+			var groups = new ObservableCollection<MutableGroup> { first, second };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				HeightRequest = 300,
+				WidthRequest = 300,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				}),
+				GroupHeaderTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, nameof(MutableGroup.Name));
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				bool HasText(string text) => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(label => label.IsLoaded && label.Text == text);
+
+				void Refresh(MutableGroup group)
+				{
+					var index = groups.IndexOf(group);
+					groups.RemoveAt(index);
+					groups.Insert(index, group);
+				}
+
+				await AssertEventually(() => HasText("Group 1") && HasText("Group 2"));
+
+				for (int i = 0; i < 2; i++)
+				{
+					first.AddRange(new[] { "First 1", "First 2" });
+					Refresh(first);
+					await AssertEventually(() => HasText("First 1") && HasText("First 2"));
+
+					first.Clear();
+					first.Name = "Success";
+					Refresh(first);
+					second.AddRange(new[] { "Second 1", "Second 2" });
+					Refresh(second);
+					await AssertEventually(() => HasText("Success") && HasText("Second 1") && !HasText("First 1"));
+
+					second.Clear();
+					Refresh(second);
+					await AssertEventually(() => !HasText("Second 1"));
+				}
+			});
+		}
+
+		class MutableGroup : List<string>, System.ComponentModel.INotifyPropertyChanged
+		{
+			string _name;
+
+			public MutableGroup(string name) => _name = name;
+
+			public string Name
+			{
+				get => _name;
+				set
+				{
+					if (_name == value)
+						return;
+
+					_name = value;
+					PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Name)));
+				}
+			}
+
+			public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+		}
+
 		[Fact]
 		public async Task CollectionViewContentHeightChanged()
 		{
