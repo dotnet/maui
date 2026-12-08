@@ -6,11 +6,15 @@
   </ItemGroup>
 
   <!-- Prevent Razor files from being packaged as bundle resources in iOS/MacCatalyst targets by declaring them
-       as RazorComponent instead of Content. -->
-  <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
-    <Content Remove="**\*.razor" />
-    <RazorComponent Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
-  </ItemGroup>
+       as RazorComponent instead of Content after project-level Content exclusions have been evaluated. -->
+  <Target Name="_ResolveMauiRazorComponentInputs"
+      BeforeTargets="ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
+      Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <RazorComponent Include="@(Content)" Condition="'$(EnableDefaultRazorComponentItems)' == 'true' and '%(Content.Extension)' == '.razor'" />
+      <Content Remove="**\*.razor" />
+    </ItemGroup>
+  </Target>
   
   <!-- Ensure global.json isn't published with the app. -->
   <ItemGroup>
