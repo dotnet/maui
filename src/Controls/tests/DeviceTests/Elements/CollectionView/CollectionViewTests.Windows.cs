@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -161,17 +162,21 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				UI.Xaml.Controls.ScrollViewer scrollViewer = null;
 				var subscriptions = new List<(DependencyProperty Property, long Token)>();
-				var samples = new List<(string Source, bool ItemMeasured, double Extent, double Viewport, UI.Xaml.Visibility Bar)>();
+				var samples = new List<(TimeSpan Time, string Source, bool ItemMeasured, double Extent, double Viewport, UI.Xaml.Visibility Bar)>();
+				var clock = Stopwatch.StartNew();
+				var settlementWindow = TimeSpan.FromMilliseconds(500);
+				var observationWindow = settlementWindow + TimeSpan.FromSeconds(2);
 				var firstItemMeasured = false;
 				var observing = true;
-				var scrollableFrames = 0;
+				TimeSpan? firstViewportFrame = null;
+				var measuredViewportFrames = 0;
 				var startupComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 				void Capture(string source)
 				{
 					if (observing && scrollViewer is not null)
 					{
-						samples.Add((source, firstItemMeasured, scrollViewer.ExtentWidth,
+						samples.Add((clock.Elapsed, source, firstItemMeasured, scrollViewer.ExtentWidth,
 							scrollViewer.ViewportWidth, scrollViewer.ComputedHorizontalScrollBarVisibility));
 					}
 				}
@@ -190,18 +195,13 @@ namespace Microsoft.Maui.DeviceTests
 				void OnRendering(object sender, object args)
 				{
 					Capture("Rendering");
-					if (scrollViewer is not null && firstItemMeasured &&
-						scrollViewer.ViewportWidth > 0 && scrollViewer.ExtentWidth > scrollViewer.ViewportWidth &&
-						scrollViewer.ComputedHorizontalScrollBarVisibility == UI.Xaml.Visibility.Visible)
-					{
-						// Keep observing beyond realization to catch a collapse/reappearance, too.
-						if (++scrollableFrames == 3)
-							startupComplete.TrySetResult();
-					}
-					else
-					{
-						scrollableFrames = 0;
-					}
+					if (!observing || scrollViewer is null || !(scrollViewer.ViewportWidth > 0))
+						return;
+
+					var now = clock.Elapsed;
+					firstViewportFrame ??= now;
+					if (firstItemMeasured && ++measuredViewportFrames >= 3 && now - firstViewportFrame.Value >= observationWindow)
+						startupComplete.TrySetResult();
 				}
 
 				var collectionView = new CollectionView
@@ -210,13 +210,34 @@ namespace Microsoft.Maui.DeviceTests
 					HeightRequest = 100,
 					HorizontalScrollBarVisibility = ScrollBarVisibility.Default,
 					ItemsLayout = LinearItemsLayout.Horizontal,
-					ItemsSource = Enumerable.Range(0, 20).ToArray(),
-					ItemTemplate = new Controls.DataTemplate(() => new InitialLayoutMeasuredGrid(OnFirstItemMeasured)
-					{
-						WidthRequest = 230,
-						HeightRequest = 60
-					})
+					ItemsSource = Enumerable.Range(1, 20).Select(i => $"Monkey {i}").ToArray(),
+					ItemTemplate = new Controls.DataTemplate(CreateItem)
 				};
+
+				// Match the content-sized HorizontalListPage template without a network image.
+				Grid CreateItem()
+				{
+					var grid = new InitialLayoutMeasuredGrid(OnFirstItemMeasured)
+					{
+						Padding = 10,
+						RowDefinitions = new RowDefinitionCollection { new(35), new(35) },
+						ColumnDefinitions = new ColumnDefinitionCollection { new(70), new(140) }
+					};
+					var image = new Image { Source = "white.png", Aspect = Aspect.AspectFill, HeightRequest = 60, WidthRequest = 60 };
+					Grid.SetRowSpan(image, 2);
+					grid.Add(image);
+					var name = new Label { FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation };
+					name.SetBinding(Label.TextProperty, ".");
+					grid.Add(name, 1, 0);
+					grid.Add(new Label
+					{
+						Text = "Location",
+						FontAttributes = FontAttributes.Italic,
+						LineBreakMode = LineBreakMode.TailTruncation,
+						VerticalOptions = LayoutOptions.End
+					}, 1, 1);
+					return grid;
+				}
 
 				void OnHandlerChanged(object sender, EventArgs args)
 				{
@@ -264,7 +285,7 @@ namespace Microsoft.Maui.DeviceTests
 						}
 						catch (TimeoutException)
 						{
-							Assert.Fail($"Startup never reached three scrollable frames. {DescribeSamples()}");
+							Assert.Fail($"Startup did not render through the {observationWindow.TotalSeconds:F1}-second observation window. {DescribeSamples()}");
 						}
 
 						observing = false;
@@ -279,11 +300,45 @@ namespace Microsoft.Maui.DeviceTests
 							(sample.Source == "Layout" || sample.Source == "Rendering")).ToArray();
 						// WinUI can measure items before arranging the first nonempty viewport.
 						Assert.NotEmpty(layouts);
-						Assert.All(layouts, sample =>
+						foreach (var sample in layouts)
 						{
-							Assert.True(sample.Extent > sample.Viewport && sample.Bar == UI.Xaml.Visibility.Visible,
-								$"Horizontal scrolling collapsed during startup (issue #32579). {DescribeSamples()}");
-						});
+							if (!double.IsFinite(sample.Extent) || !(sample.Extent > sample.Viewport) || sample.Bar != UI.Xaml.Visibility.Visible)
+								Assert.Fail($"Horizontal scrolling collapsed during startup (issue #32579): {DescribeSample(sample)}. {DescribeSamples()}");
+						}
+
+						// Allow estimates to converge in one direction during initial settlement,
+						// but catch reversals even then and repeated resizing after settlement.
+						const double tolerance = 1;
+						var renderedFrames = layouts.Where(sample => sample.Source == "Rendering").ToArray();
+						var previous = renderedFrames[0];
+						var settlementDirection = 0;
+						var postSettlementChanges = 0;
+						foreach (var sample in renderedFrames.Skip(1))
+						{
+							if (Math.Abs(sample.Viewport - previous.Viewport) > tolerance)
+							{
+								previous = sample;
+								settlementDirection = 0;
+								continue;
+							}
+
+							var delta = sample.Extent - previous.Extent;
+							if (Math.Abs(delta) <= tolerance)
+								continue;
+
+							var direction = Math.Sign(delta);
+							var isSettling = sample.Time - renderedFrames[0].Time < settlementWindow;
+							if (isSettling)
+							{
+								if (settlementDirection != 0 && settlementDirection != direction)
+									Assert.Fail($"Horizontal extent reversed during startup settlement (issue #32579): {DescribeSample(previous)} -> {DescribeSample(sample)}. {DescribeSamples()}");
+								settlementDirection = direction;
+							}
+							else if (++postSettlementChanges > 1)
+								Assert.Fail($"Horizontal extent changed repeatedly at a stable viewport (issue #32579): {DescribeSample(previous)} -> {DescribeSample(sample)}. {DescribeSamples()}");
+
+							previous = sample;
+						}
 					});
 				}
 				finally
@@ -299,8 +354,11 @@ namespace Microsoft.Maui.DeviceTests
 					}
 				}
 
-				string DescribeSamples() => string.Join("; ", samples.Take(80).Select((sample, index) =>
-					$"{index}:{sample.Source}, measured={sample.ItemMeasured}, extent={sample.Extent:F1}, viewport={sample.Viewport:F1}, bar={sample.Bar}"));
+				string DescribeSamples() => string.Join("; ", samples.Take(40)
+					.Concat(samples.Skip(Math.Max(40, samples.Count - 40))).Select(DescribeSample));
+
+				static string DescribeSample((TimeSpan Time, string Source, bool ItemMeasured, double Extent, double Viewport, UI.Xaml.Visibility Bar) sample) =>
+					$"{sample.Source}@{sample.Time.TotalMilliseconds:F0}ms, measured={sample.ItemMeasured}, extent={sample.Extent:F1}, viewport={sample.Viewport:F1}, bar={sample.Bar}";
 			});
 		}
 
