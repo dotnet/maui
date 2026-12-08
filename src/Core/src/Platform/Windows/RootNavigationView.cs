@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Platform
 		bool _useCustomAppTitleBar;
 		bool _clipSplitViewForTitleBar;
 		SplitView? _titleBarSplitView;
-		RectangleGeometry? _originalSplitViewClip;
+		object? _originalSplitViewClipLocalValue;
 		RectangleGeometry? _titleBarClip;
 		readonly FlyoutPanel _flyoutPanel = new FlyoutPanel();
 
@@ -221,12 +221,10 @@ namespace Microsoft.Maui.Platform
 			if (_titleBarSplitView is not null)
 			{
 				_titleBarSplitView.SizeChanged -= OnSplitViewSizeChanged;
-				if (_titleBarClip is not null && _titleBarSplitView.Clip == _titleBarClip)
-					_titleBarSplitView.Clip = _originalSplitViewClip;
+				RestoreSplitViewClip();
 			}
 
 			_titleBarSplitView = RootSplitView;
-			_originalSplitViewClip = _titleBarSplitView?.Clip;
 			if (_titleBarSplitView is not null)
 			{
 				_titleBarSplitView.SizeChanged += OnSplitViewSizeChanged;
@@ -423,10 +421,19 @@ namespace Microsoft.Maui.Platform
 			if (!_clipSplitViewForTitleBar || AppBarTitleHeight == 0 ||
 				PaneDisplayMode == NavigationViewPaneDisplayMode.Top)
 			{
-				// Only restore when MAUI installed its own clip; otherwise leave native values and bindings untouched.
-				if (_titleBarClip is not null && _titleBarSplitView.Clip == _titleBarClip)
-					_titleBarSplitView.Clip = _originalSplitViewClip;
+				RestoreSplitViewClip();
 				return;
+			}
+
+			if (_titleBarSplitView.GetBindingExpression(UIElement.ClipProperty) is not null)
+				return;
+
+			if (_titleBarClip is null || _titleBarSplitView.Clip != _titleBarClip)
+			{
+				if (_titleBarSplitView.Clip is not null)
+					return;
+
+				_originalSplitViewClipLocalValue = _titleBarSplitView.ReadLocalValue(UIElement.ClipProperty);
 			}
 
 			// Exclude both native and custom pane backgrounds from the title bar.
@@ -438,6 +445,18 @@ namespace Microsoft.Maui.Platform
 				_titleBarClip.Rect = bounds;
 			if (_titleBarSplitView.Clip != _titleBarClip)
 				_titleBarSplitView.Clip = _titleBarClip;
+		}
+
+		void RestoreSplitViewClip()
+		{
+			if (_titleBarSplitView is null || _titleBarClip is null || _titleBarSplitView.Clip != _titleBarClip ||
+				_titleBarSplitView.GetBindingExpression(UIElement.ClipProperty) is not null)
+				return;
+
+			if (_originalSplitViewClipLocalValue == DependencyProperty.UnsetValue)
+				_titleBarSplitView.ClearValue(UIElement.ClipProperty);
+			else
+				_titleBarSplitView.SetValue(UIElement.ClipProperty, _originalSplitViewClipLocalValue);
 		}
 
 		void OnPaneContentGridSizeChanged(object sender, SizeChangedEventArgs e)

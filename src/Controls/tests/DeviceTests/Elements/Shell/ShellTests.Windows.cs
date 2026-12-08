@@ -348,11 +348,17 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<IContentView, ContentViewHandler>()));
 
 			var backgroundColor = Color.FromArgb("#85FFFFFF");
+			var sentinel = new Label
+			{
+				Text = "Page content",
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center
+			};
 			var shell = await CreateShellAsync(shell =>
 			{
 				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
 				shell.FlyoutBackgroundColor = backgroundColor;
-				shell.Items.Add(new ContentPage());
+				shell.Items.Add(new ContentPage { Content = sentinel });
 			});
 			var titleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = backgroundColor };
 			var window = new Microsoft.Maui.Controls.Window(shell)
@@ -372,10 +378,186 @@ namespace Microsoft.Maui.DeviceTests
 				var flyoutBackground = Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(navigationView.PaneContentGrid.Background);
 				Assert.Equal(backgroundColor.ToWindowsColor(), flyoutBackground.Color);
 
-				var titleBarHeight = rootView.AppTitleBarActualHeight;
-				var clip = Assert.IsType<WRectangleGeometry>(navigationView.RootSplitView.Clip);
-				Assert.True(titleBarHeight > 0);
-				Assert.True(Math.Abs(clip.Rect.Y - titleBarHeight) < 1);
+				var splitView = navigationView.RootSplitView;
+				await OnLoadedAsync(sentinel);
+
+				void AssertClipBounds()
+				{
+					var titleBarHeight = rootView.AppTitleBarActualHeight;
+					var clip = Assert.IsType<WRectangleGeometry>(splitView.Clip);
+					Assert.True(titleBarHeight > 0);
+					Assert.True(Math.Abs(clip.Rect.X) < 1);
+					Assert.True(Math.Abs(clip.Rect.Y - titleBarHeight) < 1);
+					Assert.True(clip.Rect.Width > 0 && clip.Rect.Height > 0);
+					Assert.True(Math.Abs(clip.Rect.Width - splitView.ActualWidth) < 1);
+					Assert.True(Math.Abs(clip.Rect.Height - Math.Max(0, splitView.ActualHeight - titleBarHeight)) < 1);
+
+					var platformSentinel = Assert.IsAssignableFrom<WFrameworkElement>(sentinel.Handler.PlatformView);
+					var center = platformSentinel.TransformToVisual(splitView).TransformPoint(
+						new global::Windows.Foundation.Point(platformSentinel.ActualWidth / 2, platformSentinel.ActualHeight / 2));
+					Assert.True(platformSentinel.ActualWidth > 0 && platformSentinel.ActualHeight > 0);
+					Assert.True(center.X >= clip.Rect.X && center.X <= clip.Rect.Right &&
+						center.Y >= clip.Rect.Y && center.Y <= clip.Rect.Bottom);
+				}
+
+				AssertClipBounds();
+
+				var appWindow = handler.PlatformView.GetAppWindow();
+				Assert.NotNull(appWindow);
+				var originalSize = appWindow.Size;
+				var originalWidth = splitView.ActualWidth;
+				try
+				{
+					appWindow.Resize(new global::Windows.Graphics.SizeInt32(
+						Math.Max(1, originalSize.Width - 100), Math.Max(1, originalSize.Height - 100)));
+					await AssertEventually(() => Math.Abs(splitView.ActualWidth - originalWidth) > 10 &&
+						splitView.Clip is WRectangleGeometry clip &&
+						Math.Abs(clip.Rect.Width - splitView.ActualWidth) < 1 &&
+						Math.Abs(clip.Rect.Height - Math.Max(0, splitView.ActualHeight - rootView.AppTitleBarActualHeight)) < 1);
+					AssertClipBounds();
+
+					appWindow.Resize(originalSize);
+					await AssertEventually(() => Math.Abs(splitView.ActualWidth - originalWidth) < 1 &&
+						splitView.Clip is WRectangleGeometry clip &&
+						Math.Abs(clip.Rect.Width - splitView.ActualWidth) < 1 &&
+						Math.Abs(clip.Rect.Height - Math.Max(0, splitView.ActualHeight - rootView.AppTitleBarActualHeight)) < 1);
+					AssertClipBounds();
+				}
+				finally
+				{
+					appWindow.Resize(originalSize);
+				}
+			});
+		}
+
+		[Theory(DisplayName = "Custom title bar restores the Shell flyout clip value source")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CustomTitleBarRestoresShellFlyoutClipValueSource(bool localNull)
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<IContentView, ContentViewHandler>()));
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var titleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = Colors.Red };
+			var window = new Microsoft.Maui.Controls.Window(shell);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				var rootView = GetWindowRootView(handler);
+				var navigationView = Assert.IsAssignableFrom<RootNavigationView>(rootView.NavigationViewControl);
+				await AssertEventually(() => navigationView.RootSplitView is { ActualHeight: > 0 });
+				var splitView = navigationView.RootSplitView;
+				if (localNull)
+					splitView.Clip = null;
+				else
+					splitView.ClearValue(UIElement.ClipProperty);
+
+				window.TitleBar = titleBar;
+				await AssertEventually(() => splitView.Clip is WRectangleGeometry && rootView.AppTitleBarActualHeight > 0);
+				titleBar.BackgroundColor = Colors.Transparent;
+				await AssertEventually(() => splitView.Clip is null);
+
+				var localValue = splitView.ReadLocalValue(UIElement.ClipProperty);
+				if (localNull)
+					Assert.Null(localValue);
+				else
+					Assert.Same(DependencyProperty.UnsetValue, localValue);
+
+				titleBar.BackgroundColor = Colors.Red;
+				await AssertEventually(() => splitView.Clip is WRectangleGeometry);
+				var replacementClip = new WRectangleGeometry { Rect = new global::Windows.Foundation.Rect(10, 20, 100, 150) };
+				splitView.Clip = replacementClip;
+				titleBar.BackgroundColor = Colors.Transparent;
+				Assert.Same(replacementClip, splitView.Clip);
+
+				splitView.Clip = null;
+				titleBar.BackgroundColor = Colors.Red;
+				await AssertEventually(() => splitView.Clip is WRectangleGeometry);
+				var source = new Microsoft.UI.Xaml.Controls.Grid { Tag = splitView.Clip };
+				splitView.SetBinding(UIElement.ClipProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(source.Tag))
+				});
+				var binding = splitView.GetBindingExpression(UIElement.ClipProperty);
+				Assert.NotNull(binding);
+				titleBar.BackgroundColor = Colors.Transparent;
+				Assert.Same(binding, splitView.GetBindingExpression(UIElement.ClipProperty));
+				Assert.Same(source.Tag, splitView.Clip);
+			});
+		}
+
+		[Fact(DisplayName = "Custom title bar preserves an existing Shell flyout clip")]
+		public async Task CustomTitleBarPreservesExistingShellFlyoutClip()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<IContentView, ContentViewHandler>()));
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var titleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = Colors.Red };
+			var window = new Microsoft.Maui.Controls.Window(shell);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				var rootView = GetWindowRootView(handler);
+				var navigationView = Assert.IsAssignableFrom<RootNavigationView>(rootView.NavigationViewControl);
+				await AssertEventually(() => navigationView.RootSplitView is { ActualHeight: > 0 });
+				var splitView = navigationView.RootSplitView;
+				var existingClip = new WRectangleGeometry { Rect = new global::Windows.Foundation.Rect(10, 20, 100, 150) };
+				splitView.Clip = existingClip;
+
+				window.TitleBar = titleBar;
+				await AssertEventually(() => rootView.AppTitleBarActualHeight > 0);
+				Assert.Same(existingClip, splitView.Clip);
+				Assert.Equal(new global::Windows.Foundation.Rect(10, 20, 100, 150), existingClip.Rect);
+
+				titleBar.BackgroundColor = Colors.Transparent;
+				Assert.Same(existingClip, splitView.Clip);
+				titleBar.BackgroundColor = Colors.Red;
+				Assert.Same(existingClip, splitView.Clip);
+			});
+		}
+
+		[Theory(DisplayName = "Custom title bar preserves a live Shell flyout clip binding")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CustomTitleBarPreservesShellFlyoutClipBinding(bool initiallyNull)
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<IContentView, ContentViewHandler>()));
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var titleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = Colors.Red };
+			var window = new Microsoft.Maui.Controls.Window(shell);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				var rootView = GetWindowRootView(handler);
+				var navigationView = Assert.IsAssignableFrom<RootNavigationView>(rootView.NavigationViewControl);
+				await AssertEventually(() => navigationView.RootSplitView is { ActualHeight: > 0 });
+				var splitView = navigationView.RootSplitView;
+				var existingClip = new WRectangleGeometry { Rect = new global::Windows.Foundation.Rect(10, 20, 100, 150) };
+				var source = new Microsoft.UI.Xaml.Controls.Grid { Tag = initiallyNull ? null : existingClip };
+				splitView.SetBinding(UIElement.ClipProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new PropertyPath(nameof(source.Tag))
+				});
+				var binding = splitView.GetBindingExpression(UIElement.ClipProperty);
+				Assert.NotNull(binding);
+
+				window.TitleBar = titleBar;
+				await AssertEventually(() => rootView.AppTitleBarActualHeight > 0);
+				Assert.Same(binding, splitView.GetBindingExpression(UIElement.ClipProperty));
+				Assert.Same(source.Tag, splitView.Clip);
+
+				var updatedClip = new WRectangleGeometry { Rect = new global::Windows.Foundation.Rect(5, 15, 80, 120) };
+				source.Tag = updatedClip;
+				await AssertEventually(() => ReferenceEquals(updatedClip, splitView.Clip));
+				titleBar.BackgroundColor = Colors.Transparent;
+				Assert.Same(binding, splitView.GetBindingExpression(UIElement.ClipProperty));
+				Assert.Same(updatedClip, splitView.Clip);
 			});
 		}
 
