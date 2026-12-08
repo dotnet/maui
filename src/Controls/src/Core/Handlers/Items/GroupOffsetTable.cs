@@ -30,7 +30,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_offsets.Length < groupCount + 1)
 			{
-				_offsets = new int[groupCount + 1];
+				// Grow geometrically so that adding groups one at a time doesn't reallocate on every rebuild.
+				_offsets = new int[Math.Max(groupCount + 1, _offsets.Length * 2)];
 			}
 
 			_offsets[0] = 0;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Xunit;
 
@@ -61,6 +62,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				Assert.Equal(LinearGroupAndIndex(counts, position), table.GetGroupAndIndex(position));
 			}
+		}
+
+		[Fact]
+		public void ReusedTableIgnoresSpareCapacity()
+		{
+			var table = new GroupOffsetTable();
+			var counts = new List<int>();
+
+			// Groups added one at a time, then removed: the array keeps spare (stale) entries past the last group.
+			for (int g = 0; g < 37; g++)
+			{
+				counts.Add(g % 4);
+				Rebuild(table, counts);
+			}
+
+			counts.RemoveRange(5, counts.Count - 5);
+			Rebuild(table, counts);
+
+			Assert.Equal(5, table.GroupCount);
+			Assert.Equal(6, table.TotalCount);
+
+			for (int position = 0; position < 9; position++)
+			{
+				Assert.Equal(LinearGroupAndIndex(counts.ToArray(), position), table.GetGroupAndIndex(position));
+			}
+		}
+
+		static void Rebuild(GroupOffsetTable table, List<int> groupCounts)
+		{
+			table.Invalidate();
+			table.Reset(groupCounts.Count);
+
+			foreach (var count in groupCounts)
+			{
+				table.Append(count);
+			}
+
+			table.Complete();
 		}
 
 		static GroupOffsetTable Build(int[] groupCounts)
