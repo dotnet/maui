@@ -639,6 +639,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DismissingCoveredSheetRemovesItWithoutPoppingUpperModal()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium);
+			var upper = new ContentPage { Content = new Label { Text = "Upper modal" } };
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, false);
+				await OnLoadedAsync(sheet.Content);
+				var dialog = RequireSheetDialog(sheet);
+
+				await page.Navigation.PushModalAsync(upper, false);
+				await OnLoadedAsync(upper.Content);
+				Assert.NotNull(sheet.Handler);
+				Assert.Collection(page.Navigation.ModalStack,
+					modal => Assert.Same(sheet, modal),
+					modal => Assert.Same(upper, modal));
+				Assert.True(dialog.IsShowing);
+
+				// Deliver the lower dialog's native cancellation with the upper modal already in place.
+				dialog.Cancel();
+				await AssertEventually(() => !dialog.IsShowing && page.Navigation.ModalStack.Count == 1);
+
+				Assert.Same(upper, Assert.Single(page.Navigation.ModalStack));
+				Assert.Null(sheet.Handler);
+				Assert.Null(sheet.Parent);
+				Assert.Same(upper, await page.Navigation.PopModalAsync(false));
+				Assert.Empty(page.Navigation.ModalStack);
+				Assert.False(IsBottomSheetOnScreen(window));
+			});
+		}
+
+		[Fact]
 		public async Task SheetRestoredWhileItsDismissalIsDeferredIsPresentedOnce()
 		{
 			SetupBuilder();
