@@ -281,7 +281,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return false;
 
 				using var path = NSIndexPath.FromItemSection(0, section);
-				if (!ReferenceEquals(source.Group(path), targetGroup))
+				var currentGroup = source.Group(path);
+				if (!(targetGroup is ValueType ? Equals(targetGroup, currentGroup) : ReferenceEquals(targetGroup, currentGroup)))
 					return false;
 
 				var kind = UICollectionElementKindSectionKey.Header;

@@ -36,7 +36,13 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ScrollToStartSupersedesPendingGroupHeaderCorrection() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: true);
 
-		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart)
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ScrollToGroupAlignsHeaderOfValueTypeGroup(bool animate) =>
+			CheckFirstScrollToGroup(animate, emptyTarget: false, scrollToStart: false, useValueTypeGroups: true);
+
+		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool useValueTypeGroups = false)
 		{
 			SetupBuilder();
 
@@ -50,7 +56,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				HeightRequest = 320,
 				IsGrouped = true,
-				ItemsSource = groups,
+				ItemsSource = useValueTypeGroups ? groups.Select(group => new ArraySegment<double>(group)).ToList() : groups,
 				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
 				ItemTemplate = new DataTemplate(() =>
 				{
@@ -72,7 +78,7 @@ namespace Microsoft.Maui.DeviceTests
 				double initialOffset = nativeView.ContentOffset.Y;
 
 				if (animate)
-					collectionView.ScrollToGroup(groups[targetIndex], animate: true);
+					collectionView.ScrollToGroup(((System.Collections.IList)collectionView.ItemsSource)[targetIndex], animate: true);
 				else
 					collectionView.ScrollToGroup(targetIndex, animate: false);
 
