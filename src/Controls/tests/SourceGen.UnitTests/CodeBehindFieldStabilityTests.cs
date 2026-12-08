@@ -264,11 +264,11 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		}
 	}
 
-	// Reusing a previously-generated field name for an incompatible element type must not change
-	// the declared type of the existing field (a type change is itself an EnC rude edit); the
-	// original field must be kept as-is and simply left unassigned.
+	// Reusing a previously-generated field name for an incompatible element type uses the current
+	// element type: the previous type may come from a run that never reached the app (#41442), and if
+	// it did, the type change is reported as a regular EnC rude edit.
 	[Fact]
-	public void ReusingXNameWithIncompatibleType_KeepsOriginalFieldTypeAndDoesNotCrashOnReplace()
+	public void ReusingXNameWithIncompatibleType_UsesCurrentFieldType()
 	{
 		const string xamlV1 = """
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -291,9 +291,8 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 
 		var output2 = GetCbOutput(result.result2);
 
-		// The originally-declared type (Label) must be preserved - not replaced with Button.
-		Assert.Contains("Microsoft.Maui.Controls.Label NamedElement", output2, StringComparison.Ordinal);
-		Assert.DoesNotContain("Microsoft.Maui.Controls.Button NamedElement", output2, StringComparison.Ordinal);
+		Assert.Contains("Microsoft.Maui.Controls.Button NamedElement", output2, StringComparison.Ordinal);
+		Assert.DoesNotContain("Microsoft.Maui.Controls.Label NamedElement", output2, StringComparison.Ordinal);
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
 		{
@@ -356,8 +355,6 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		AssertNoErrors(diagnostics2, updatedCompilation2);
 
 		var icOutput2 = GetIcOutput(updatedCompilation2);
-		// The field must still be declared as the preserved type (Label), but assigned - the
-		// assignability check allows reusing it for a derived (assignable) type.
 		Assert.Contains("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
@@ -368,12 +365,10 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		}
 	}
 
-	// Strengthens ReusingXNameWithIncompatibleType_KeepsOriginalFieldTypeAndDoesNotCrashOnReplace:
-	// beyond string-matching the generated .sg.cs text, this validates the regenerated code
-	// (including the IC assignment-skip guard) against a real Compilation, proving the skipped
-	// assignment doesn't just avoid a crash in this test harness but actually compiles cleanly.
+	// Strengthens ReusingXNameWithIncompatibleType_UsesCurrentFieldType: validates the regenerated
+	// code against a real Compilation, with the retyped field assigned.
 	[Fact]
-	public void ReusingXNameWithIncompatibleType_SkipsAssignment_AndGeneratedCodeCompiles()
+	public void ReusingXNameWithIncompatibleType_AssignsField_AndGeneratedCodeCompiles()
 	{
 		const string codeBehind = """
 			using Microsoft.Maui.Controls;
@@ -413,9 +408,7 @@ public class CodeBehindFieldStabilityTests : SourceGenTestsBase
 		AssertNoErrors(diagnostics2, updatedCompilation2);
 
 		var icOutput2 = GetIcOutput(updatedCompilation2);
-		// The ghosted field must be left unassigned - assigning a Button to a Label-typed field
-		// would be a compile error, which AssertNoErrors above would have caught.
-		Assert.DoesNotContain("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
+		Assert.Contains("this.NamedElement = ", icOutput2, StringComparison.Ordinal);
 
 		(GeneratorDriver, Compilation) ApplyChanges(GeneratorDriver driver, Compilation compilation)
 		{
