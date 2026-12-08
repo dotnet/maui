@@ -103,6 +103,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CollectionView2AlignedGroupHeaderDoesNotOverrideLaterNativeScroll()
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 120,
+				IsGrouped = true,
+				ItemsSource = new[] { Enumerable.Range(0, 20).ToArray() },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				ItemTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 80, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableWidth: > 30 } &&
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { ActualWidth: > 30 });
+				var scroll = native.ScrollViewerControl;
+				Assert.Equal(0, scroll.HorizontalOffset);
+
+				collectionView.ScrollToGroup(0, animate: false);
+				await DrainDispatcher();
+				var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				scroll.ViewChanged += OnScrollCompleted;
+				try
+				{
+					Assert.True(scroll.ChangeView(30, null, null, disableAnimation: true));
+					await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await DrainDispatcher();
+					var header = Assert.IsAssignableFrom<FrameworkElement>(native.ItemsRepeaterControl.TryGetElement(0));
+					Assert.InRange(header.TransformToVisual(scroll).TransformPoint(default).X, -31, -29);
+					Assert.InRange(scroll.HorizontalOffset, 29, 31);
+				}
+				finally
+				{
+					scroll.ViewChanged -= OnScrollCompleted;
+				}
+
+				void OnScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (!args.IsIntermediate && Math.Abs(scroll.HorizontalOffset - 30) < 1)
+						completed.TrySetResult();
+				}
+
+				Task DrainDispatcher()
+				{
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
+					return idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(SnapPointsType.None, false)]
 		[InlineData(SnapPointsType.MandatorySingle, false)]

@@ -66,6 +66,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	int _headerScrollRequest;
 	PointerEventHandler? _cancelHeaderAlignmentOnPointer;
 	bool _isGroupHeaderScrolling;
+	bool _isScrollInProgress;
 
 	int _lastRemainingItemsThresholdIndex = -1;
 
@@ -233,6 +234,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	protected override void ConnectHandler(WItemsView platformView)
 	{
+		platformView.PreviewKeyDown += OnHeaderScrollPreviewKeyDown;
 		base.ConnectHandler(platformView);
 
 		if (Layout is not null)
@@ -253,6 +255,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	protected override void DisconnectHandler(WItemsView platformView)
 	{
+		platformView.PreviewKeyDown -= OnHeaderScrollPreviewKeyDown;
 		CancelHeaderAlignment();
 		// Phase 1: Unsubscribe ALL events first to prevent callbacks during cleanup
 		if (platformView is MauiItemsView mauiItemsView)
@@ -892,6 +895,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		}
 
 		CancelHeaderAlignment();
+		_isScrollInProgress = false;
 		_scrollViewer = scrollViewer;
 		_scrollViewer.ViewChanged += ScrollViewChanged;
 		_scrollViewer.ViewChanging += OnScrollViewerViewChanging;
@@ -980,7 +984,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	/// </summary>
 	void OnScrollViewerViewChanging(object? sender, ScrollViewerViewChangingEventArgs e)
 	{
-		if (_scrollViewer is null || PlatformView is null ||
+		if (sender != _scrollViewer || _scrollViewer is null)
+			return;
+
+		_isScrollInProgress = true;
+		if (PlatformView is null ||
 			_snapPointsType == SnapPointsType.None || _isSnapping || _isGroupHeaderScrolling)
 		{
 			return;
@@ -1510,7 +1518,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void ScrollViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
 	{
-		if (_scrollViewer is null)
+		if (sender != _scrollViewer || _scrollViewer is null)
 			return;
 
 		// Reset the snapping guard when the scroll animation (including our ChangeView)
@@ -1518,6 +1526,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		if (!e.IsIntermediate)
 		{
 			_isSnapping = false;
+			_isScrollInProgress = false;
 			_isGroupHeaderScrolling = false;
 			FinishHorizontalHeaderAlignment(_scrollViewer);
 		}
@@ -1539,6 +1548,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		_pendingHorizontalHeaderAlignment = null;
 		_isGroupHeaderScrolling = false;
 		_headerScrollRequest++;
+	}
+
+	void OnHeaderScrollPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		if (e.Key is global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or
+			global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down or
+			global::Windows.System.VirtualKey.PageUp or global::Windows.System.VirtualKey.PageDown or
+			global::Windows.System.VirtualKey.Home or global::Windows.System.VirtualKey.End or
+			global::Windows.System.VirtualKey.Tab)
+		{
+			CancelHeaderAlignment();
+		}
 	}
 
 	void FinishHorizontalHeaderAlignment(ScrollViewer scrollViewer)
@@ -1568,8 +1589,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				scrollViewer.Content is not UIElement content)
 				return;
 
-			var origin = header.TransformToVisual(content).TransformPoint(default);
-			double offset = Math.Clamp(origin.X, 0, scrollViewer.ScrollableWidth);
+			double offset = GetHeaderScrollOffset(scrollViewer, content, header, horizontal: true);
 			if (Math.Abs(offset - scrollViewer.HorizontalOffset) > 0.5)
 			{
 				_isGroupHeaderScrolling = true;
@@ -1580,6 +1600,14 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			Debug.WriteLine("Unable to schedule horizontal group header alignment.");
 		}
+	}
+
+	static double GetHeaderScrollOffset(ScrollViewer scrollViewer, UIElement content, FrameworkElement header, bool horizontal)
+	{
+		var origin = header.TransformToVisual(content).TransformPoint(default);
+		return horizontal
+			? Math.Clamp(origin.X, 0, scrollViewer.ScrollableWidth)
+			: Math.Clamp(origin.Y, 0, scrollViewer.ScrollableHeight);
 	}
 
 	void HandleScroll(ScrollViewer scrollViewer)
@@ -1873,9 +1901,20 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return false;
 
 		CancelHeaderAlignment();
-		_isGroupHeaderScrolling = _scrollViewer is not null;
-		if (IsLayoutHorizontal)
-			_pendingHorizontalHeaderAlignment = (index, header);
+		if (_scrollViewer is { Content: UIElement content } scrollViewer)
+		{
+			bool horizontal = IsLayoutHorizontal;
+			if (!_isScrollInProgress &&
+				platformView is MauiItemsView { ItemsRepeaterControl: { } repeater } &&
+				repeater.TryGetElement(index) is FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } realizedHeader &&
+				Math.Abs(GetHeaderScrollOffset(scrollViewer, content, realizedHeader, horizontal) -
+					(horizontal ? scrollViewer.HorizontalOffset : scrollViewer.VerticalOffset)) <= 0.5)
+				return true;
+
+			_isGroupHeaderScrolling = true;
+			if (horizontal)
+				_pendingHorizontalHeaderAlignment = (index, header);
+		}
 		PerformScrollTo(platformView, index, AlignToStart, animate);
 		return true;
 	}
