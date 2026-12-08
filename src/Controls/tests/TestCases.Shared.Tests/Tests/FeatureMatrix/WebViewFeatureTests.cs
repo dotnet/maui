@@ -76,22 +76,7 @@ public class WebViewFeatureTests : _GalleryUITest
 			WaitForSuccessfulNavigation();
 	}
 
-	void WaitForSuccessfulNavigation()
-	{
-		for (var attempt = 0; attempt < 2; attempt++)
-		{
-			try
-			{
-				WaitForText(NavigatedStatusLabel, "Navigated: Success");
-				return;
-			}
-			catch (TimeoutException) when (attempt == 0 && App.FindElements("ReloadButton").Any())
-			{
-				App.Tap("ReloadButton");
-				App.WaitForElementTillPageNavigationSettled(Options);
-			}
-		}
-	}
+	void WaitForSuccessfulNavigation() => WaitForText(NavigatedStatusLabel, "Navigated: Success");
 
 	void VerifyJavaScriptTitle(string title)
 	{
