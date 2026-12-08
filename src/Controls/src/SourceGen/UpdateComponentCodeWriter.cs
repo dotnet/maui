@@ -2459,25 +2459,8 @@ static class UpdateComponentCodeWriter
 		SourceProductionContext sourceProductionContext,
 		ProjectItem? projectItem)
 	{
-		// Find the static getter: Grid.GetRow(BindableObject) → int
-		var getterName = $"Get{attachedPropName}";
-		IMethodSymbol? getter = null;
-		var current = (ITypeSymbol)declaringType;
-		while (current != null)
-		{
-			foreach (var member in current.GetMembers(getterName))
-			{
-				if (member is IMethodSymbol m && m.IsStatic && m.Parameters.Length == 1)
-				{
-					getter = m;
-					break;
-				}
-			}
-			if (getter != null)
-				break;
-			current = current.BaseType!;
-		}
-
+		var getter = ITypeSymbolExtensions.FindAttachedGetter(bpField.ContainingType,
+			GetClassMembers(declaringType, $"Get{attachedPropName}"), sourceProductionContext.CancellationToken, publicOnly: false);
 		if (getter == null)
 			return null;
 
@@ -2502,6 +2485,13 @@ static class UpdateComponentCodeWriter
 
 		// Last resort: TypeDescriptor
 		return BuildTypeDescriptorExpression(rawValue, fqType);
+
+		static IEnumerable<ISymbol> GetClassMembers(INamedTypeSymbol type, string name)
+		{
+			for (INamedTypeSymbol? current = type; current != null; current = current.BaseType)
+				foreach (var member in current.GetMembers(name))
+					yield return member;
+		}
 	}
 
 	/// <summary>

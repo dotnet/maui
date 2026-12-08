@@ -1,4 +1,6 @@
-﻿using Microsoft.Maui.IntegrationTests.Apple;
+﻿using System.Text.Json;
+using System.Xml.Linq;
+using Microsoft.Maui.IntegrationTests.Apple;
 
 namespace Microsoft.Maui.IntegrationTests;
 
@@ -37,6 +39,89 @@ public class MacTemplateTest : BaseTemplateTests
 
 		Assert.True(DotnetInternal.Build(projectFile, "Debug", properties: extendedBuildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+	}
+
+	[Fact]
+	[Trait("Category", Categories.Build)]
+	public void DefaultRestoreSupportsMacCatalystReleaseBuildWithoutRestore()
+	{
+		Assert.SkipUnless(TestEnvironment.IsMacOS, "Running Mac Catalyst templates is only supported on macOS.");
+
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+		var framework = $"{DotNetCurrent}-maccatalyst";
+		var buildProps = BuildProps;
+		buildProps.Add("EnableCodeSigning=false");
+		buildProps.Add("_RequireCodeSigning=false");
+		var propertyArgs = string.Join(" ", buildProps.Select(property => $"\"-p:{property}\""));
+
+		Assert.True(DotnetInternal.New("maui", projectDir, DotNetCurrent, "--no-restore", output: _output),
+			"Unable to create the MAUI template. Check test output for errors.");
+
+		var restoreLog = Path.Combine(projectDir, "restore.binlog");
+		Assert.True(DotnetInternal.Run("restore", $"\"{projectFile}\" {propertyArgs} -bl:\"{restoreLog}\"", output: _output),
+			"Default restore failed. Check test output for errors.");
+
+		using var assets = JsonDocument.Parse(File.ReadAllText(Path.Combine(projectDir, "obj", "project.assets.json")));
+		var root = assets.RootElement;
+		var resolvedFramework = Assert.Single(
+			root.GetProperty("project").GetProperty("frameworks").EnumerateObject(),
+			entry => entry.Value.TryGetProperty("targetAlias", out var alias) &&
+				alias.GetString() == framework).Name;
+		var targets = root.GetProperty("targets");
+		foreach (var rid in new[] { "maccatalyst-arm64", "maccatalyst-x64" })
+		{
+			Assert.True(targets.TryGetProperty($"{resolvedFramework}/{rid}", out _),
+				$"Default restore did not include {resolvedFramework}/{rid}.");
+		}
+
+		var buildLog = Path.Combine(projectDir, "release-build.binlog");
+		Assert.True(DotnetInternal.Run("build", $"\"{projectFile}\" -c Release -f {framework} --no-restore {propertyArgs} -bl:\"{buildLog}\"", output: _output),
+			"Mac Catalyst Release build failed without restoring again. Check test output for errors.");
+	}
+
+	[Theory]
+	[Trait("Category", Categories.Build)]
+	[InlineData("RuntimeIdentifier", "maccatalyst-x64")]
+	[InlineData("RuntimeIdentifiers", "maccatalyst-x64")]
+	[InlineData("_MacCatalystRuntimeIdentifier", "maccatalyst-x64")]
+	[InlineData("SupportedOSPlatformVersion", "27.0")]
+	[InlineData(null, null)]
+	public void MacCatalystTemplateDoesNotInjectDualRidsInExcludedEvaluations(string? property, string? value)
+	{
+		Assert.SkipUnless(TestEnvironment.IsMacOS, "Running Mac Catalyst templates is only supported on macOS.");
+		SetTestIdentifier(property ?? "Debug");
+
+		var projectDir = TestDirectory;
+		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
+		Assert.True(DotnetInternal.New("maui", projectDir, DotNetCurrent, "--no-restore", output: _output),
+			"Unable to create the MAUI template. Check test output for errors.");
+
+		var project = XDocument.Load(projectFile);
+		if (property is not null)
+			project.Root!.Elements("PropertyGroup").First().Add(new XElement(property, value));
+
+		// Capture the template's value before the SDK targets apply their own RID defaults.
+		project.Root!.Add(new XElement("PropertyGroup",
+			new XElement("_TestTemplateRuntimeIdentifiers", "$(RuntimeIdentifiers)")));
+		project.Save(projectFile);
+
+		var resultFile = Path.Combine(projectDir, "rid-properties.json");
+		var restoreArgument = property is null ? "" : " -p:MSBuildIsRestoring=true";
+		var propertyArgs = string.Join(" ", BuildProps.Select(p => $"\"-p:{p}\""));
+		var output = DotnetInternal.RunForOutput("msbuild",
+			$"\"{projectFile}\" -p:TargetFramework={DotNetCurrent}-maccatalyst -p:Configuration=Debug{restoreArgument} " +
+			$"{propertyArgs} -getProperty:RuntimeIdentifier,_MacCatalystRuntimeIdentifier,_TestTemplateRuntimeIdentifiers " +
+			$"-getResultOutputFile:\"{resultFile}\"",
+			out var exitCode, timeoutInSeconds: 60, output: _output);
+		Assert.True(exitCode == 0, $"Mac Catalyst property evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var properties = result.RootElement.GetProperty("Properties");
+		Assert.Equal(property == "RuntimeIdentifiers" ? value : "",
+			properties.GetProperty("_TestTemplateRuntimeIdentifiers").GetString());
+		if (property is "RuntimeIdentifier" or "_MacCatalystRuntimeIdentifier")
+			Assert.Equal(value, properties.GetProperty(property).GetString());
 	}
 
 	//[Theory]
