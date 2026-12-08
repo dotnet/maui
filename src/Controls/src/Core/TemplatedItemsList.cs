@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		bool _disposed;
 		BindingBase _groupDisplayBinding;
-		Cadenza.Collections.OrderedDictionary<object, TemplatedItemsList<TView, TItem>> _groupedItems;
+		GroupedItems _groupedItems;
 		DataTemplate _groupHeaderTemplate;
 		BindingBase _groupShortNameBinding;
 		ShortNamesProxy _shortNames;
@@ -357,6 +357,10 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_groupedItems == null)
 				return 0;
 
+			GroupLayout layout = GetGroupLayout();
+			if (layout != null)
+				return Count + layout.ChildRowCount;
+
 			int count = Count;
 			foreach (TemplatedItemsList<TView, TItem> group in _groupedItems.Values)
 				count += group.GetDescendantCount();
@@ -368,6 +372,13 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			if (group == null)
 				throw new ArgumentNullException(nameof(group));
+
+			GroupLayout layout = GetGroupLayout();
+			if (layout != null)
+			{
+				int cachedIndex = layout.IndexOfList(group);
+				return cachedIndex > 0 ? layout.Offsets[cachedIndex] : 0;
+			}
 
 			int groupIndex = _groupedItems.Values.IndexOf(group);
 
@@ -399,6 +410,20 @@ namespace Microsoft.Maui.Controls.Internals
 			if (!IsGroupingEnabled)
 				return ListProxy.IndexOf(item);
 
+			GroupLayout layout = GetGroupLayout();
+			if (layout != null)
+			{
+				TemplatedItemsList<TView, TItem>[] groups = layout.Groups;
+				for (var i = 0; i < groups.Length; i++)
+				{
+					int index = groups[i].GetGlobalIndexOfItem(item);
+					if (index != -1)
+						return layout.Offsets[i] + 1 + index;
+				}
+
+				return -1;
+			}
+
 			var count = 0;
 			if (_groupedItems != null)
 			{
@@ -421,6 +446,17 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			if (!IsGroupingEnabled)
 				return ListProxy.IndexOf(item);
+
+			GroupLayout layout = GetGroupLayout();
+			if (layout != null)
+			{
+				int groupIndex = layout.IndexOfKey(group);
+				if (groupIndex == -1)
+					return -1;
+
+				int index = layout.Groups[groupIndex].GetGlobalIndexOfItem(item);
+				return index == -1 ? -1 : layout.Offsets[groupIndex] + 1 + index;
+			}
 
 			var count = 0;
 			if (_groupedItems != null)
@@ -498,6 +534,10 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			leftOver = 0;
 
+			GroupLayout layout = GetGroupLayout();
+			if (layout != null)
+				return layout.GetGroupIndexFromGlobal(globalIndex, out leftOver);
+
 			var index = 0;
 			for (var i = 0; i < _groupedItems.Count; i++)
 			{
@@ -517,6 +557,80 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			return -1;
+		}
+
+		/// <summary>
+		/// Returns the cached group layout, building it if needed, or <see langword="null"/> when it cannot be cached
+		/// because a group's item count can change without a collection-changed notification.
+		/// </summary>
+		GroupLayout GetGroupLayout()
+		{
+			GroupLayout layout = _groupedItems?.Layout;
+			if (layout == GroupLayout.Unavailable)
+				return null;
+			if (layout != null || _groupedItems == null)
+				return layout;
+
+			int groupCount = _groupedItems.Count;
+			for (var g = 0; g < groupCount; g++)
+			{
+				if (_groupedItems[g].ListProxy is not Controls.ListProxy { HasObservableCount: true })
+				{
+					_groupedItems.Layout = GroupLayout.Unavailable;
+					return null;
+				}
+			}
+
+			var keys = new object[groupCount];
+			var groups = new TemplatedItemsList<TView, TItem>[groupCount];
+			var offsets = new int[groupCount + 1];
+			var i = 0;
+			var index = 0;
+			foreach (KeyValuePair<object, TemplatedItemsList<TView, TItem>> kvp in _groupedItems)
+			{
+				TemplatedItemsList<TView, TItem> group = kvp.Value;
+				keys[i] = kvp.Key;
+				groups[i] = group;
+				offsets[i] = index;
+				index += group.GetDescendantCount() + 1;
+				i++;
+			}
+
+			offsets[groupCount] = index;
+			return _groupedItems.Layout = new GroupLayout(keys, groups, offsets);
+		}
+
+		void InvalidateGroupLayout()
+		{
+			_groupedItems?.Layout = null;
+		}
+
+		/// <summary>
+		/// Shifts the cached offsets of the groups after <paramref name="group"/> when only its item count changed,
+		/// so that item changes inside a group don't force the whole layout to be rebuilt.
+		/// </summary>
+		void OnGroupCountChanged(TemplatedItemsList<TView, TItem> group)
+		{
+			GroupLayout layout = _groupedItems?.Layout;
+			if (layout == GroupLayout.Unavailable)
+			{
+				InvalidateGroupLayout();
+				return;
+			}
+			if (layout == null)
+				return;
+
+			if (group.ListProxy is not Controls.ListProxy { HasObservableCount: true })
+			{
+				InvalidateGroupLayout();
+				return;
+			}
+
+			int groupIndex = layout.IndexOfList(group);
+			if (groupIndex == -1)
+				return;
+
+			layout.UpdateGroupCount(groupIndex, group.GetDescendantCount());
 		}
 
 		public event NotifyCollectionChangedEventHandler GroupedCollectionChanged;
@@ -722,6 +836,7 @@ namespace Microsoft.Maui.Controls.Internals
 					group.Value.Dispose();
 				}
 				_groupedItems.Clear();
+				InvalidateGroupLayout();
 			}
 
 			_templatedObjects.Clear();
@@ -781,6 +896,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 			_templatedObjects.Insert(index, groupProxy.HeaderContent);
 			_groupedItems.Insert(index, item, groupProxy);
+			InvalidateGroupLayout();
 
 			groupProxy.CollectionChanged += OnInnerCollectionChanged;
 
@@ -797,7 +913,7 @@ namespace Microsoft.Maui.Controls.Internals
 		void OnCollectionChangedGrouped(NotifyCollectionChangedEventArgs e)
 		{
 			if (_groupedItems == null)
-				_groupedItems = new Cadenza.Collections.OrderedDictionary<object, TemplatedItemsList<TView, TItem>>();
+				_groupedItems = new GroupedItems();
 
 			List<TemplatedItemsList<TView, TItem>> newItems = null, oldItems = null;
 
@@ -838,6 +954,7 @@ namespace Microsoft.Maui.Controls.Internals
 						til.CollectionChanged -= OnInnerCollectionChanged;
 						oldItems.Add(til);
 						_groupedItems.RemoveAt(index);
+						InvalidateGroupLayout();
 						_templatedObjects.RemoveAt(index);
 						til.Dispose();
 					}
@@ -862,6 +979,7 @@ namespace Microsoft.Maui.Controls.Internals
 						oldItems.Add(til);
 
 						_groupedItems.RemoveAt(index);
+						InvalidateGroupLayout();
 						_templatedObjects.RemoveAt(index);
 
 						newItems.Add(InsertGrouped(e.NewItems[i], index));
@@ -901,6 +1019,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 						_templatedObjects.RemoveAt(e.OldStartingIndex);
 						_groupedItems.RemoveAt(e.OldStartingIndex);
+						InvalidateGroupLayout();
 					}
 
 					int insertIndex = e.NewStartingIndex;
@@ -912,6 +1031,7 @@ namespace Microsoft.Maui.Controls.Internals
 						TemplatedItemsList<TView, TItem> til = oldItems[i];
 						_templatedObjects.Insert(insertIndex + i, til.HeaderContent);
 						_groupedItems.Insert(insertIndex + i, til.BindingContext, til);
+						InvalidateGroupLayout();
 						SetIndex(til.HeaderContent, insertIndex + i);
 					}
 
@@ -984,6 +1104,9 @@ namespace Microsoft.Maui.Controls.Internals
 
 		void OnProxyCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			InvalidateGroupLayout();
+			Parent?.OnGroupCountChanged(this);
+
 			if (IsGroupingEnabled)
 			{
 				OnCollectionChangedGrouped(e);
@@ -1227,6 +1350,99 @@ namespace Microsoft.Maui.Controls.Internals
 			if (DeviceInfo.Platform == DevicePlatform.iOS && CachingStrategy == ListViewCachingStrategy.RetainElement)
 				await Task.Delay(100);
 			item.BindingContext = null;
+		}
+
+		/// <summary>Holds the layout cache only on grouped roots, without adding state to each child list.</summary>
+		sealed class GroupedItems : Cadenza.Collections.OrderedDictionary<object, TemplatedItemsList<TView, TItem>>
+		{
+			public GroupLayout Layout;
+		}
+
+		/// <summary>
+		/// Snapshot of the grouped layout: the groups in display order and the global row index of each
+		/// group header, with the total row count of all groups as the final entry.
+		/// </summary>
+		sealed class GroupLayout
+		{
+			public static readonly GroupLayout Unavailable = new GroupLayout(null, null, null);
+
+			Dictionary<object, int> _indexByKey;
+			Dictionary<object, int> _indexByList;
+
+			readonly object[] _keys;
+
+			public GroupLayout(object[] keys, TemplatedItemsList<TView, TItem>[] groups, int[] offsets)
+			{
+				_keys = keys;
+				Groups = groups;
+				Offsets = offsets;
+			}
+
+			public TemplatedItemsList<TView, TItem>[] Groups { get; }
+
+			public int[] Offsets { get; }
+
+			/// <summary>Gets the number of rows contributed by the groups (headers and items).</summary>
+			public int ChildRowCount => Offsets[Groups.Length] - Groups.Length;
+
+			public int IndexOfKey(object key)
+			{
+				if (key == null)
+					return -1;
+
+				if (_indexByKey == null)
+				{
+					_indexByKey = new Dictionary<object, int>(Groups.Length, ReferenceEqualityComparer.Instance);
+					for (var i = 0; i < Groups.Length; i++)
+						_indexByKey[_keys[i]] = i;
+				}
+
+				return _indexByKey.TryGetValue(key, out int index) ? index : -1;
+			}
+
+			public int IndexOfList(object list)
+			{
+				if (_indexByList == null)
+				{
+					_indexByList = new Dictionary<object, int>(Groups.Length, ReferenceEqualityComparer.Instance);
+					for (var i = 0; i < Groups.Length; i++)
+						_indexByList[Groups[i]] = i;
+				}
+
+				return _indexByList.TryGetValue(list, out int index) ? index : -1;
+			}
+
+			public void UpdateGroupCount(int groupIndex, int count)
+			{
+				int delta = count - (Offsets[groupIndex + 1] - Offsets[groupIndex] - 1);
+				if (delta == 0)
+					return;
+
+				for (int i = groupIndex + 1; i < Offsets.Length; i++)
+					Offsets[i] += delta;
+			}
+
+			public int GetGroupIndexFromGlobal(int globalIndex, out int leftOver)
+			{
+				leftOver = 0;
+
+				int groupCount = Groups.Length;
+				if (groupCount == 0 || globalIndex >= Offsets[groupCount])
+					return -1;
+
+				if (globalIndex < 0)
+				{
+					leftOver = globalIndex;
+					return 0;
+				}
+
+				int groupIndex = Array.BinarySearch(Offsets, 0, groupCount, globalIndex);
+				if (groupIndex < 0)
+					groupIndex = ~groupIndex - 1;
+
+				leftOver = globalIndex - Offsets[groupIndex];
+				return groupIndex;
+			}
 		}
 
 		class ShortNamesProxy : IReadOnlyList<string>, INotifyCollectionChanged, IDisposable

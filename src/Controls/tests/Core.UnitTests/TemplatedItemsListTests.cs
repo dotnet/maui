@@ -849,6 +849,218 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void GetGlobalIndexForGroupAfterGroupMutations()
+		{
+			var items = new ObservableCollection<ObservableCollection<string>> {
+				new ObservableCollection<string> { "a0", "a1" },
+				new ObservableCollection<string> { "b0" },
+				new ObservableCollection<string> { "c0", "c1", "c2" },
+			};
+
+			bindable.ItemsSource = items;
+			bindable.IsGroupingEnabled = true;
+
+			AssertGroupIndexesMatchLayout(items);
+
+			items.Insert(0, new ObservableCollection<string> { "d0", "d1", "d2", "d3" });
+			AssertGroupIndexesMatchLayout(items);
+
+			items.RemoveAt(2);
+			items.Add(new ObservableCollection<string> { "e0" });
+			AssertGroupIndexesMatchLayout(items);
+
+			items.Move(3, 0);
+			items[1].Add("d4");
+			AssertGroupIndexesMatchLayout(items);
+
+			items[1].RemoveAt(0);
+			items[2][0] = "b0'";
+			AssertGroupIndexesMatchLayout(items);
+
+			items[0].Clear();
+			items[3] = new ObservableCollection<string> { "f0", "f1" };
+			AssertGroupIndexesMatchLayout(items);
+
+			items.Clear();
+			AssertGroupIndexesMatchLayout(items);
+
+			items.Add(new ObservableCollection<string> { "g0" });
+			AssertGroupIndexesMatchLayout(items);
+		}
+
+		[Fact]
+		public void GroupIndexesFollowItemsSourceAndGroupingChanges()
+		{
+			var first = new ObservableCollection<ObservableCollection<string>> {
+				new ObservableCollection<string> { "a0", "a1" },
+				new ObservableCollection<string> { "b0" },
+			};
+			var second = new ObservableCollection<ObservableCollection<string>> {
+				new ObservableCollection<string> { "c0" },
+				new ObservableCollection<string> { "d0", "d1", "d2" },
+				new ObservableCollection<string> { "e0" },
+			};
+
+			bindable.ItemsSource = first;
+			bindable.IsGroupingEnabled = true;
+			AssertGroupIndexesMatchLayout(first);
+
+			bindable.ItemsSource = second;
+			AssertGroupIndexesMatchLayout(second);
+
+			bindable.IsGroupingEnabled = false;
+			bindable.IsGroupingEnabled = true;
+			second[1].Add("d3");
+			AssertGroupIndexesMatchLayout(second);
+		}
+
+		[Fact]
+		public void GroupIndexesReadLiveCountsOfGroupsWithoutChangeNotifications()
+		{
+			var items = new ObservableCollection<List<string>> {
+				new List<string> { "a0", "a1" },
+				new List<string> { "b0" },
+			};
+
+			bindable.ItemsSource = items;
+			bindable.IsGroupingEnabled = true;
+			AssertGroupIndexesMatchLayout(items);
+
+			// List<T> raises no notifications, so lookups must observe the new count directly.
+			items[0].Add("a2");
+			AssertGroupIndexesMatchLayout(items);
+		}
+
+		[Theory]
+		[InlineData(10)]
+		[InlineData(100)]
+		[InlineData(1000)]
+		[InlineData(10000)]
+		public void GroupIndexLookupsDoNotReadEveryGroupCount(int groupCount)
+		{
+			var items = new ObservableCollection<CountedGroup>();
+			for (int i = 0; i < groupCount; i++)
+				items.Add(new CountedGroup { "item" });
+			bindable.ItemsSource = items;
+			bindable.IsGroupingEnabled = true;
+
+			var templatedItems = bindable.TemplatedItems;
+			int lastRow = groupCount * 2 - 1;
+			foreach (var group in items)
+				group.CountReads = 0;
+			int row = 0;
+			for (int g = 0; g < groupCount; g++)
+			{
+				int count = templatedItems.GetGroup(g).GetDescendantCount();
+				if (row + count >= lastRow)
+					break;
+				row += count + 1;
+			}
+			Assert.Equal(groupCount, items.Sum(group => group.CountReads));
+
+			Assert.Equal(groupCount - 1, templatedItems.GetGroupIndexFromGlobal(lastRow, out _));
+			var lastGroup = templatedItems.GetGroup(groupCount - 1);
+			templatedItems.GetGlobalIndexForGroup(lastGroup);
+			templatedItems.GetGlobalIndexOfItem(items[groupCount - 1], "item");
+
+			foreach (var group in items)
+				group.CountReads = 0;
+
+			Assert.Equal(groupCount - 1, templatedItems.GetGroupIndexFromGlobal(lastRow, out _));
+			Assert.Equal(lastRow - 1, templatedItems.GetGlobalIndexForGroup(lastGroup));
+			Assert.Equal(lastRow, templatedItems.GetGlobalIndexOfItem(items[groupCount - 1], "item"));
+			Assert.Equal(lastRow + 1, templatedItems.GetDescendantCount());
+			Assert.All(items, group => Assert.Equal(0, group.CountReads));
+
+			items[0].Add("new item");
+			foreach (var group in items)
+				group.CountReads = 0;
+
+			Assert.Equal(groupCount - 1, templatedItems.GetGroupIndexFromGlobal(lastRow + 1, out _));
+			Assert.All(items, group => Assert.Equal(0, group.CountReads));
+		}
+
+		[Fact]
+		public void GroupIndexesSupportFixedSizeGroups()
+		{
+			var items = new ObservableCollection<string[]> {
+				Array.Empty<string>(),
+				new[] { "a0", "a1" },
+				new[] { "b0" },
+			};
+			bindable.ItemsSource = items;
+			bindable.IsGroupingEnabled = true;
+			AssertGroupIndexesMatchLayout(items);
+
+			items[1][0] = "changed";
+			AssertGroupIndexesMatchLayout(items);
+		}
+
+		[Fact]
+		public void GroupsWithoutNotificationsDoNotAllocateLayoutArrays()
+		{
+			var items = new ObservableCollection<List<string>>();
+			for (int i = 0; i < 1000; i++)
+				items.Add(new List<string> { "item" });
+			bindable.ItemsSource = items;
+			bindable.IsGroupingEnabled = true;
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			int groupIndex = bindable.TemplatedItems.GetGroupIndexFromGlobal(1999, out _);
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(999, groupIndex);
+			Assert.True(allocated < 1024, $"Ineligible groups allocated {allocated} bytes for a layout.");
+		}
+
+		class CountedGroup : ObservableCollection<string>, System.Collections.ICollection
+		{
+			public int CountReads { get; set; }
+
+			int System.Collections.ICollection.Count
+			{
+				get
+				{
+					CountReads++;
+					return Count;
+				}
+			}
+		}
+
+		void AssertGroupIndexesMatchLayout<TGroup>(IList<TGroup> items)
+			where TGroup : class, IList<string>
+		{
+			var templatedItems = bindable.TemplatedItems;
+			int expected = 0;
+			for (int g = 0; g < items.Count; g++)
+			{
+				Assert.Same(items[g], templatedItems.GetGroup(g).ItemsSource);
+				Assert.Equal(expected, templatedItems.GetGlobalIndexForGroup(templatedItems.GetGroup(g)));
+				Assert.Equal(g, ((System.Collections.IList)templatedItems).IndexOf(templatedItems.GetGroup(g)));
+				Assert.Equal(g, templatedItems.GetGroupIndexFromGlobal(expected, out int headerLeftOver));
+				Assert.Equal(0, headerLeftOver);
+				for (int i = 0; i < items[g].Count; i++)
+				{
+					Assert.Equal(expected + 1 + i, templatedItems.GetGlobalIndexOfItem(items[g][i]));
+					Assert.Equal(expected + 1 + i, templatedItems.GetGlobalIndexOfItem(items[g], items[g][i]));
+					Assert.Equal(g, templatedItems.GetGroupIndexFromGlobal(expected + 1 + i, out int leftOver));
+					Assert.Equal(i + 1, leftOver);
+				}
+				expected += items[g].Count + 1;
+			}
+			Assert.Equal(expected, templatedItems.GetDescendantCount());
+			Assert.Equal(-1, templatedItems.GetGroupIndexFromGlobal(expected, out int pastEndLeftOver));
+			Assert.Equal(0, pastEndLeftOver);
+			Assert.Equal(-1, templatedItems.GetGlobalIndexOfItem("missing"));
+			Assert.Equal(-1, templatedItems.GetGlobalIndexOfItem(new object(), "missing"));
+			if (items.Count > 0)
+			{
+				Assert.Equal(0, templatedItems.GetGroupIndexFromGlobal(-2, out int negativeLeftOver));
+				Assert.Equal(-2, negativeLeftOver);
+			}
+		}
+
+		[Fact]
 		public void GetGlobalIndexOfGroupItemGroupedGroupNotFound()
 		{
 			var items = new ObservableCollection<ObservableCollection<string>> {
