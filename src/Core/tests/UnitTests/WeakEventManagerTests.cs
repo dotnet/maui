@@ -4,6 +4,7 @@ using System.Collections;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Microsoft.Maui.UnitTests
@@ -293,6 +294,104 @@ namespace Microsoft.Maui.UnitTests
 			Assert.NotNull(wr);
 			Assert.False(wr?.IsAlive);
 			Assert.Equal(0, source.EventHandlerCount);
+		}
+
+		[Fact]
+		public void HandlerExceptionIsNotWrapped()
+		{
+			var source = new TestEventSource();
+			var subscriber = new ThrowingSubscriber();
+			source.TestEvent += subscriber.OnEvent;
+
+			var exception = Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+
+			Assert.Equal(ThrowingSubscriber.Message, exception.Message);
+			Assert.Equal(1, subscriber.CallCount);
+			Assert.Contains(nameof(ThrowingSubscriber.OnEvent), exception.StackTrace, StringComparison.Ordinal);
+		}
+
+		[Fact]
+		public void StaticHandlerExceptionIsNotWrapped()
+		{
+			var source = new TestEventSource();
+			source.TestEvent += ThrowingSubscriber.OnStaticEvent;
+
+			var exception = Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+
+			Assert.Equal(ThrowingSubscriber.Message, exception.Message);
+		}
+
+		[Fact]
+		public void ThrowingHandlerStopsDispatchUntilRemoved()
+		{
+			var source = new TestEventSource();
+			var subscriber = new ThrowingSubscriber();
+			var laterCalls = 0;
+			EventHandler laterHandler = (sender, args) => laterCalls++;
+			source.TestEvent += subscriber.OnEvent;
+			source.TestEvent += laterHandler;
+
+			Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+			Assert.Equal(0, laterCalls);
+
+			source.TestEvent -= subscriber.OnEvent;
+			source.FireTestEvent();
+			Assert.Equal(1, laterCalls);
+			GC.KeepAlive(laterHandler);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void HandlerTargetInvocationExceptionIsNotUnwrapped(bool hasInnerException)
+		{
+			var source = new TestEventSource();
+			var thrown = new TargetInvocationException(hasInnerException ? new InvalidOperationException(ThrowingSubscriber.Message) : null);
+			EventHandler handler = (sender, args) => throw thrown;
+			source.TestEvent += handler;
+
+			Assert.Same(thrown, Assert.Throws<TargetInvocationException>(source.FireTestEvent));
+			GC.KeepAlive(handler);
+		}
+
+		[Fact]
+		public void ThrowingHandlerCanBeCollected()
+		{
+			var source = new TestEventSource();
+			var reference = SubscribeAndThrow(source);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(reference.IsAlive);
+			source.FireTestEvent();
+			Assert.Equal(0, source.EventHandlerCount);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SubscribeAndThrow(TestEventSource source)
+		{
+			var subscriber = new ThrowingSubscriber();
+			source.TestEvent += subscriber.OnEvent;
+			Assert.Throws<InvalidOperationException>(source.FireTestEvent);
+			return new WeakReference(subscriber);
+		}
+
+		class ThrowingSubscriber
+		{
+			public const string Message = "thrown by the subscriber";
+
+			public int CallCount { get; private set; }
+
+			public void OnEvent(object? sender, EventArgs args)
+			{
+				CallCount++;
+				throw new InvalidOperationException(Message);
+			}
+
+			public static void OnStaticEvent(object? sender, EventArgs args) =>
+				throw new InvalidOperationException(Message);
 		}
 
 		[Fact]

@@ -108,6 +108,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ChangeCanExecutePropagatesSubscriberException()
+		{
+			var cmd = new Command(() => { });
+			var expected = new InvalidOperationException("subscriber failure");
+			var calls = 0;
+			EventHandler handler = (sender, args) =>
+			{
+				calls++;
+				throw expected;
+			};
+			cmd.CanExecuteChanged += handler;
+			try
+			{
+				Assert.Same(expected, Assert.Throws<InvalidOperationException>(cmd.ChangeCanExecute));
+				Assert.Equal(1, calls);
+			}
+			finally
+			{
+				cmd.CanExecuteChanged -= handler;
+			}
+		}
+
+		[Fact]
 		public void GenericThrowsWithNullExecute()
 		{
 			Assert.Throws<ArgumentNullException>(() => new Command<string>(null));

@@ -2994,6 +2994,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		#endregion
 
+		[Fact]
+		public void BindingFailedPropagatesSubscriberException()
+		{
+			var expected = new InvalidOperationException("subscriber failure");
+			var calls = 0;
+			EventHandler<BindingBaseErrorEventArgs> handler = (sender, args) =>
+			{
+				calls++;
+				throw expected;
+			};
+			BindingDiagnostics.BindingFailed += handler;
+			try
+			{
+				var label = new Label();
+				label.SetBinding(Label.TextProperty, new Binding("DoesNotExist"));
+				Assert.Same(expected, Assert.Throws<InvalidOperationException>(() => label.BindingContext = new object()));
+				Assert.Equal(1, calls);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= handler;
+			}
+		}
+
 		// Regression tests for https://github.com/dotnet/maui/issues/37245.
 		// A plain static event would pin instance subscribers that never
 		// unsubscribe for the process lifetime.
