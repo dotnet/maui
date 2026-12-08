@@ -494,7 +494,7 @@ namespace Microsoft.Maui.Controls.Maps
 
 				foreach (Pin pin in trackedPins)
 				{
-					if (ReferenceEquals(pin.Parent, this))
+					if (!_trackedPins.ContainsKey(pin) && ReferenceEquals(pin.Parent, this))
 					{
 						pin.Parent = null;
 					}
