@@ -66,6 +66,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReusedReadOnlyEntryHandlerKeepsIncomingGesturesEnabled(bool wrapped)
+		{
+			var outgoing = new Entry { IsReadOnly = true };
+			outgoing.GestureRecognizers.Add(new TapGestureRecognizer());
+			var incoming = new Entry { IsReadOnly = true };
+			incoming.GestureRecognizers.Add(new TapGestureRecognizer { NumberOfTapsRequired = 3 });
+			var withoutGestures = new Entry { IsReadOnly = true };
+			if (wrapped)
+			{
+				outgoing.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry();
+				incoming.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry();
+				withoutGestures.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry();
+			}
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<EntryHandler>(outgoing);
+				var platformView = handler.PlatformView;
+				var gestureTarget = handler.ContainerView ?? (UIView)platformView;
+				Assert.Equal(wrapped, handler.HasContainer);
+				Assert.True(platformView.UserInteractionEnabled);
+
+				handler.SetVirtualView(incoming);
+
+				Assert.Null(outgoing.Handler);
+				Assert.Same(handler, incoming.Handler);
+				Assert.Same(platformView, handler.PlatformView);
+				Assert.Same(gestureTarget, handler.ContainerView ?? (UIView)platformView);
+				Assert.True(platformView.UserInteractionEnabled);
+				Assert.True(gestureTarget.UserInteractionEnabled);
+				Assert.Contains((gestureTarget.GestureRecognizers ?? []).OfType<UITapGestureRecognizer>(),
+					recognizer => recognizer.NumberOfTapsRequired == 3);
+				Assert.False(platformView.BecomeFirstResponder());
+
+				handler.SetVirtualView(withoutGestures);
+				Assert.False(platformView.UserInteractionEnabled);
+				Assert.False(gestureTarget.UserInteractionEnabled);
+			});
+		}
+
 		[Fact]
 		public async Task WrappedEntryUpdatesReadOnlyHitTesting()
 		{

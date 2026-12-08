@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Platform
 
 		CGSize _lastFocusHaloBoundsSize;
 		UITextBorderStyle _lastFocusHaloBorderStyle;
+		WeakReference<IEntry>? _mauiGestureEntry;
 
 		public MauiTextField(CGRect frame)
 			: base(frame)
@@ -26,10 +27,23 @@ namespace Microsoft.Maui.Platform
 
 		internal bool IsReadOnly { get; set; }
 
-		internal bool HasMauiGestures { get; set; }
+		// The manager for the incoming Entry can install gestures before the outgoing one is disposed.
+		internal IEntry? MauiGestureEntry
+		{
+			get => _mauiGestureEntry?.TryGetTarget(out var entry) == true ? entry : null;
+			set
+			{
+				if (value is null)
+					_mauiGestureEntry = null;
+				else if (_mauiGestureEntry is null)
+					_mauiGestureEntry = new(value);
+				else
+					_mauiGestureEntry.SetTarget(value);
+			}
+		}
 
 		internal bool IsEntryInteractionEnabled(IEntry entry) =>
-			!entry.InputTransparent && (!entry.IsReadOnly || (entry.IsEnabled && HasMauiGestures));
+			!entry.InputTransparent && (!entry.IsReadOnly || (entry.IsEnabled && ReferenceEquals(MauiGestureEntry, entry)));
 
 		public override bool CanBecomeFirstResponder => !IsReadOnly && base.CanBecomeFirstResponder;
 
