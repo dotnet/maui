@@ -221,6 +221,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			AdjustGroupCount(toGroup, 1);
 		}
 
+		internal void UpdateGroupCounts()
+		{
+			// A full adapter refresh publishes live data, including unobserved group changes.
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				_groupCounts[n] = _groups[n].Count;
+			}
+		}
+
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
 			var groupIndex = _groups.IndexOf(group);
@@ -443,44 +452,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Replace(NotifyCollectionChangedEventArgs args)
 		{
-			var groupCount = args.NewItems.Count;
-
-			if (groupCount != args.OldItems.Count)
-			{
-				// The original and replacement sets are of unequal size; this means that most everything currently in 
-				// view will have to be updated. So just reload the whole thing.
-				Reload();
-				return;
-			}
-
-			var newStartIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
-			var oldStartIndex = args.OldStartingIndex > -1 ? args.OldStartingIndex : _groupSource.IndexOf(args.OldItems[0]);
-
-			var newItemCount = CountItemsInGroups(newStartIndex, groupCount);
-			var oldItemCount = CountItemsInGroups(oldStartIndex, groupCount);
-
-			if (newItemCount != oldItemCount)
-			{
-				// The original and replacement sets are of unequal size; this means that most everything currently in 
-				// view will have to be updated. So just reload the whole thing.
-				Reload();
-				return;
-			}
-
-			// We are replacing one set of items with a set of equal size; we can do a simple item or range notification 
-			var firstGroupIndex = Math.Min(newStartIndex, oldStartIndex);
-			var absolutePosition = GetAbsolutePosition(_groups[firstGroupIndex], 0);
-
-			if (newItemCount == 1)
-			{
-				_notifier.NotifyItemChanged(this, absolutePosition);
-				UpdateGroupTracking();
-			}
-			else
-			{
-				_notifier.NotifyItemRangeChanged(this, absolutePosition, newItemCount * 2);
-				UpdateGroupTracking();
-			}
+			// Rebuilding all groups publishes their live counts, so it requires a full refresh.
+			Reload();
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
@@ -491,9 +464,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = CountItemsInGroups(start, end - start);
 			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
 
-			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
+			var groupCount = args.NewItems.Count;
+			var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);
+			var movedCounts = _groupCounts.GetRange(args.OldStartingIndex, groupCount);
+			_groups.RemoveRange(args.OldStartingIndex, groupCount);
+			_groupCounts.RemoveRange(args.OldStartingIndex, groupCount);
+			_groups.InsertRange(args.NewStartingIndex, movedGroups);
+			_groupCounts.InsertRange(args.NewStartingIndex, movedCounts);
 
-			UpdateGroupTracking();
+			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)

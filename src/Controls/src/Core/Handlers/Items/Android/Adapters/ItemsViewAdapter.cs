@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
+		readonly RecyclerView.AdapterDataObserver _groupCountObserver;
 		protected internal TItemsViewSource ItemsSource;
 
 		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
@@ -38,6 +39,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_createItemContentView = createItemContentView;
 			ItemsSource = CreateItemsSource();
+
+			if (ItemsSource is ObservableGroupedSource groupedSource)
+			{
+				_groupCountObserver = new GroupCountObserver(groupedSource);
+				RegisterAdapterDataObserver(_groupCountObserver);
+			}
 
 			if (_createItemContentView == null)
 			{
@@ -135,6 +142,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (disposing)
 				{
+					if (_groupCountObserver != null)
+					{
+						UnregisterAdapterDataObserver(_groupCountObserver);
+						_groupCountObserver.Dispose();
+					}
+
 					ItemsSource?.Dispose();
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
 				}
@@ -172,6 +185,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_usingItemTemplate = ItemsView.ItemTemplate != null;
 			_itemTemplateSelector = ItemsView.ItemTemplate as DataTemplateSelector;
+		}
+
+		sealed class GroupCountObserver : RecyclerView.AdapterDataObserver
+		{
+			readonly ObservableGroupedSource _source;
+
+			public GroupCountObserver(ObservableGroupedSource source) => _source = source;
+
+			public override void OnChanged() => _source.UpdateGroupCounts();
 		}
 	}
 }

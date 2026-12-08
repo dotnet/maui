@@ -1535,6 +1535,104 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task RemovingMutatedGroupAfterAdapterRefreshUsesPublishedCount(bool updateHeader)
+		{
+			SetupBuilder();
+
+			var first = new List<string> { "First" };
+			var second = new List<string> { "Second" };
+			var groups = new ObservableCollection<IList<string>> { first, second };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var adapter = new GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(collectionView);
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.Add("Added first");
+					if (updateHeader)
+						collectionView.Header = "Header";
+					else
+						collectionView.Footer = "Footer";
+
+					Assert.Equal(4, adapter.ItemCount);
+					groups.RemoveAt(0);
+					Assert.Equal((updateHeader ? 1 : 0, 2), Assert.Single(observer.Removals));
+
+					observer.Removals.Clear();
+					second.Add("Added second");
+					adapter.NotifyDataSetChanged();
+					groups.RemoveAt(0);
+					Assert.Equal((updateHeader ? 1 : 0, 2), Assert.Single(observer.Removals));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(0, 1)]
+		[InlineData(1, 0)]
+		public async Task MovingGroupPreservesUnrelatedMutatedGroupCount(int oldIndex, int newIndex)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new ObservableCollection<string> { "First" };
+				var second = new ObservableCollection<string> { "Second" };
+				var last = new List<string> { "Last" };
+				var groups = new ObservableCollection<IList<string>> { first, second, last };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				last.Clear();
+				groups.Move(oldIndex, newIndex);
+				Assert.Equal("Second", source.GetItem(0));
+				Assert.Equal("First", source.GetItem(1));
+
+				// The moved observable group must still send changes through its new offset.
+				((ObservableCollection<string>)groups[newIndex]).Add("Added");
+				notifier.Changes.Clear();
+				groups.RemoveAt(2);
+				Assert.Equal(("Remove", 3, 1), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingGroupPublishesRebuiltGroupCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var last = new List<string> { "Last" };
+				var groups = new ObservableCollection<IList<string>> { new List<string> { "First" }, last };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				last.Clear();
+				groups[0] = new List<string> { "Replacement", "Added" };
+				Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				Assert.Equal(2, source.Count);
+				Assert.Equal("Added", source.GetItem(1));
+				notifier.Changes.Clear();
+
+				groups.RemoveAt(0);
+				Assert.Equal(("Remove", 0, 2), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
