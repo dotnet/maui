@@ -334,9 +334,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			platformView.SetBinding("Foo", new Binding(nameof(vm.Second), BindingMode.TwoWay), secondListener);
 
 			Assert.True(firstListener.IsDetached);
+			Assert.Equal(0, firstListener.SubscriberCount);
 
 			platformView.Foo = "updated";
 			firstListener.FireINPC(platformView, "Foo");
+			Assert.Null(vm.Second);
+
 			secondListener.FireINPC(platformView, "Foo");
 
 			Assert.Null(vm.First);
