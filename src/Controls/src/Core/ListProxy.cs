@@ -312,9 +312,7 @@ namespace Microsoft.Maui.Controls
 				_items = new Dictionary<int, object>();
 
 			var countChanged = false;
-			int end = _windowIndex + _windowSize;
-
-			for (; _enumeratorIndex < end; _enumeratorIndex++)
+			// Keep the capture below the indexed/cached returns.
 			{
 				var moved = false;
 				Action move = () =>
@@ -339,19 +337,24 @@ namespace Microsoft.Maui.Controls
 					}
 				};
 
-				if (syncContext == null)
-					move();
-				else
-					syncContext.Callback(ProxiedEnumerable, syncContext.Context, move, false);
+				int end = _windowIndex + _windowSize;
+				for (; _enumeratorIndex < end; _enumeratorIndex++)
+				{
+					moved = false;
+					if (syncContext == null)
+						move();
+					else
+						syncContext.Callback(ProxiedEnumerable, syncContext.Context, move, false);
 
-				if (!moved)
-					break;
+					if (!moved)
+						break;
 
-				if (CountIndex(_enumeratorIndex))
-					countChanged = true;
+					if (CountIndex(_enumeratorIndex))
+						countChanged = true;
 
-				if (_enumeratorIndex >= _windowIndex)
-					_items.Add(_enumeratorIndex, _enumerator.Current);
+					if (_enumeratorIndex >= _windowIndex)
+						_items.Add(_enumeratorIndex, _enumerator.Current);
+				}
 			}
 
 			if (countChanged)
