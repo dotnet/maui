@@ -548,7 +548,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		/// <summary>
 		/// Returns the cached group layout, building it if needed, or <see langword="null"/> when it cannot be cached
-		/// because a group's item count can change without a collection-changed notification.
+		/// because a group's item count can change before the collection proxy observes a notification.
 		/// </summary>
 		GroupLayout GetGroupLayout()
 		{
@@ -561,7 +561,7 @@ namespace Microsoft.Maui.Controls.Internals
 			int groupCount = _groupedItems.Count;
 			for (var g = 0; g < groupCount; g++)
 			{
-				if (_groupedItems[g].ListProxy is not Controls.ListProxy { HasObservableCount: true })
+				if (_groupedItems[g].ListProxy is not Controls.ListProxy { ProxiedEnumerable: Array })
 				{
 					_groupedItems.Layout = GroupLayout.Unavailable;
 					return null;
@@ -590,34 +590,6 @@ namespace Microsoft.Maui.Controls.Internals
 		void InvalidateGroupLayout()
 		{
 			_groupedItems?.Layout = null;
-		}
-
-		/// <summary>
-		/// Shifts the cached offsets of the groups after <paramref name="group"/> when only its item count changed,
-		/// so that item changes inside a group don't force the whole layout to be rebuilt.
-		/// </summary>
-		void OnGroupCountChanged(TemplatedItemsList<TView, TItem> group)
-		{
-			GroupLayout layout = _groupedItems?.Layout;
-			if (layout == GroupLayout.Unavailable)
-			{
-				InvalidateGroupLayout();
-				return;
-			}
-			if (layout == null)
-				return;
-
-			if (group.ListProxy is not Controls.ListProxy { HasObservableCount: true })
-			{
-				InvalidateGroupLayout();
-				return;
-			}
-
-			int groupIndex = layout.IndexOfList(group);
-			if (groupIndex == -1)
-				return;
-
-			layout.UpdateGroupCount(groupIndex, group.GetDescendantCount());
 		}
 
 		public event NotifyCollectionChangedEventHandler GroupedCollectionChanged;
@@ -1092,7 +1064,6 @@ namespace Microsoft.Maui.Controls.Internals
 		void OnProxyCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			InvalidateGroupLayout();
-			Parent?.OnGroupCountChanged(this);
 
 			if (IsGroupingEnabled)
 			{
@@ -1397,16 +1368,6 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 
 				return _indexByList.TryGetValue(list, out int index) ? index : -1;
-			}
-
-			public void UpdateGroupCount(int groupIndex, int count)
-			{
-				int delta = count - (Offsets[groupIndex + 1] - Offsets[groupIndex] - 1);
-				if (delta == 0)
-					return;
-
-				for (int i = groupIndex + 1; i < Offsets.Length; i++)
-					Offsets[i] += delta;
 			}
 
 			public int GetGroupIndexFromGlobal(int globalIndex, out int leftOver)

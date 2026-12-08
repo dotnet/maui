@@ -949,53 +949,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			AssertGroupIndexesMatchLayout(items);
 		}
 
-		[Theory]
-		[InlineData(10)]
-		[InlineData(100)]
-		[InlineData(1000)]
-		[InlineData(10000)]
-		public void GroupIndexLookupsDoNotReadEveryGroupCount(int groupCount)
+		[Fact]
+		public void GroupIndexLookupsSeeLiveCountsBeforeProxyNotification()
 		{
-			var items = new ObservableCollection<CountedGroup>();
-			for (int i = 0; i < groupCount; i++)
-				items.Add(new CountedGroup { "item" });
+			var first = new ObservableCollection<string> { "a" };
+			var second = new ObservableCollection<string> { "b" };
+			var items = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var templatedItems = bindable.TemplatedItems;
+			var observed = false;
+			first.CollectionChanged += (_, _) =>
+			{
+				observed = true;
+				Assert.Equal(5, templatedItems.GetDescendantCount());
+				Assert.Equal(3, templatedItems.GetGlobalIndexForGroup(templatedItems.GetGroup(1)));
+				Assert.Equal(4, templatedItems.GetGlobalIndexOfItem(second, "b"));
+				Assert.Equal(0, templatedItems.GetGroupIndexFromGlobal(2, out var offset));
+				Assert.Equal(2, offset);
+			};
 			bindable.ItemsSource = items;
 			bindable.IsGroupingEnabled = true;
 
-			var templatedItems = bindable.TemplatedItems;
-			int lastRow = groupCount * 2 - 1;
-			foreach (var group in items)
-				group.CountReads = 0;
-			int row = 0;
-			for (int g = 0; g < groupCount; g++)
-			{
-				int count = templatedItems.GetGroup(g).GetDescendantCount();
-				if (row + count >= lastRow)
-					break;
-				row += count + 1;
-			}
-			Assert.Equal(groupCount, items.Sum(group => group.CountReads));
-
-			Assert.Equal(groupCount - 1, templatedItems.GetGroupIndexFromGlobal(lastRow, out _));
-			var lastGroup = templatedItems.GetGroup(groupCount - 1);
-			templatedItems.GetGlobalIndexForGroup(lastGroup);
-			templatedItems.GetGlobalIndexOfItem(items[groupCount - 1], "item");
-
-			foreach (var group in items)
-				group.CountReads = 0;
-
-			Assert.Equal(groupCount - 1, templatedItems.GetGroupIndexFromGlobal(lastRow, out _));
-			Assert.Equal(lastRow - 1, templatedItems.GetGlobalIndexForGroup(lastGroup));
-			Assert.Equal(lastRow, templatedItems.GetGlobalIndexOfItem(items[groupCount - 1], "item"));
-			Assert.Equal(lastRow + 1, templatedItems.GetDescendantCount());
-			Assert.All(items, group => Assert.Equal(0, group.CountReads));
-
-			items[0].Add("new item");
-			foreach (var group in items)
-				group.CountReads = 0;
-
-			Assert.Equal(groupCount - 1, templatedItems.GetGroupIndexFromGlobal(lastRow + 1, out _));
-			Assert.All(items, group => Assert.Equal(0, group.CountReads));
+			Assert.Equal(4, templatedItems.GetDescendantCount());
+			first.Add("x");
+			Assert.True(observed);
 		}
 
 		[Fact]
@@ -1029,20 +1005,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(999, groupIndex);
 			Assert.True(allocated < 1024, $"Ineligible groups allocated {allocated} bytes for a layout.");
-		}
-
-		class CountedGroup : ObservableCollection<string>, System.Collections.ICollection
-		{
-			public int CountReads { get; set; }
-
-			int System.Collections.ICollection.Count
-			{
-				get
-				{
-					CountReads++;
-					return Count;
-				}
-			}
 		}
 
 		void AssertGroupIndexesMatchLayout<TGroup>(IList<TGroup> items)

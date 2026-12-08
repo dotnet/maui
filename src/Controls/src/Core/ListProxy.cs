@@ -55,12 +55,6 @@ namespace Microsoft.Maui.Controls
 
 		public IEnumerable ProxiedEnumerable { get; }
 
-		/// <summary>
-		/// Gets whether <see cref="Count"/> can only change together with a <see cref="CollectionChanged"/> notification:
-		/// the source is a collection that raises change notifications, or a fixed-size array.
-		/// </summary>
-		internal bool HasObservableCount => _collection != null && (_proxy != null || _collection is Array);
-
 		IEnumerator IEnumerable.GetEnumerator()
 		{
 			return GetEnumerator();
