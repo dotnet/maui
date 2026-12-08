@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			handler.PlatformView?.UpdateIsReadOnly(entry);
 
-			if (handler.ContainerView is WrapperView)
+			if (handler.PlatformView is MauiTextField { ReadOnlyEntryGesturesEnabled: true } && handler.ContainerView is WrapperView)
 				handler.UpdateValue(nameof(IView.InputTransparent));
 		}
 

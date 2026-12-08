@@ -46,7 +46,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var handler = CreateHandler<EntryHandler>(entry);
+				var handler = CreateReadOnlyGestureEntryHandler(entry);
 				Assert.Equal(gestureAddedBeforeHandler, handler.PlatformView.UserInteractionEnabled);
 
 				if (!gestureAddedBeforeHandler)
@@ -87,7 +87,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var handler = CreateHandler<EntryHandler>(outgoing);
+				var handler = CreateReadOnlyGestureEntryHandler(outgoing);
 				var platformView = handler.PlatformView;
 				var gestureTarget = handler.ContainerView ?? (UIView)platformView;
 				Assert.Equal(wrapped, handler.HasContainer);
@@ -118,7 +118,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var handler = CreateHandler<EntryHandler>(entry);
+				var handler = CreateReadOnlyGestureEntryHandler(entry);
 				handler.HasContainer = true;
 
 				entry.IsReadOnly = true;
@@ -143,7 +143,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var handler = CreateHandler<EntryHandler>(entry);
+				var handler = CreateReadOnlyGestureEntryHandler(entry);
 				handler.HasContainer = wrapped;
 				if (wrapped)
 					handler.UpdateValue(nameof(IView.InputTransparent));
@@ -181,6 +181,51 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(sibling, root.HitTest(point, null));
 				});
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReadOnlyEntryWithSwipePassesThroughTouchesByDefault(bool wrapped)
+		{
+			var entry = new Entry { IsReadOnly = true };
+			entry.GestureRecognizers.Add(new SwipeGestureRecognizer());
+			if (wrapped)
+				entry.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				Assert.Equal(wrapped, handler.HasContainer);
+				UIView foreground = handler.ContainerView ?? (UIView)handler.PlatformView;
+				var bounds = new CGRect(0, 0, 100, 40);
+
+				using var root = new UIView(bounds);
+				using var sibling = new UIView(bounds);
+				root.AddSubview(sibling);
+				root.AddSubview(foreground);
+
+				await root.AttachAndRun(() =>
+				{
+					foreground.Frame = bounds;
+					handler.PlatformView.Frame = bounds;
+					Assert.Same(sibling, root.HitTest(new CGPoint(50, 20), null));
+				});
+			});
+		}
+
+		EntryHandler CreateReadOnlyGestureEntryHandler(Entry entry)
+		{
+			AppContext.TryGetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, out bool previous);
+			AppContext.SetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, true);
+			try
+			{
+				return CreateHandler<EntryHandler>(entry);
+			}
+			finally
+			{
+				AppContext.SetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, previous);
+			}
 		}
 
 		[Fact]

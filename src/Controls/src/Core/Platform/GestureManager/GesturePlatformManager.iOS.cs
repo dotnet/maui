@@ -1215,7 +1215,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void UpdateReadOnlyEntryInteraction()
 		{
 			if (_view is IEntry entry && ReferenceEquals(_handler.VirtualView, entry) &&
-				_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField textField)
+				_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField { ReadOnlyEntryGesturesEnabled: true } textField)
 			{
 				bool hasGestures = _view.GestureRecognizers.Count > 0;
 				if (hasGestures != ReferenceEquals(textField.MauiGestureEntry, entry))

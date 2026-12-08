@@ -480,7 +480,9 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 #if IOS || MACCATALYST
-			if (view is not IEntry { IsReadOnly: true } || handler.PlatformView is not Platform.MauiTextField)
+			bool mapReadOnlyEntryInteraction = view is IEntry { IsReadOnly: true } &&
+				handler.PlatformView is Platform.MauiTextField { ReadOnlyEntryGesturesEnabled: true };
+			if (!mapReadOnlyEntryInteraction)
 			{
 				MapInputTransparentToContainer(handler, view);
 			}
@@ -488,7 +490,7 @@ namespace Microsoft.Maui.Handlers
 			((PlatformView?)handler.PlatformView)?.UpdateIsEnabled(view);
 
 #if IOS || MACCATALYST
-			if (view is IEntry { IsReadOnly: true } && handler.PlatformView is Platform.MauiTextField)
+			if (mapReadOnlyEntryInteraction)
 			{
 				handler.UpdateValue(nameof(IView.InputTransparent));
 			}

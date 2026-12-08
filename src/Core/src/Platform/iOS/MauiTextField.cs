@@ -9,6 +9,8 @@ namespace Microsoft.Maui.Platform
 
 	public class MauiTextField : UITextField, IUIViewLifeCycleEvents
 	{
+		internal const string ReadOnlyEntryGesturesSwitch = "Microsoft.Maui.RuntimeFeature.EnableReadOnlyEntryGestures";
+
 		// UITextField's RoundedRect border uses an approximately 5pt corner radius.
 		const float roundedRectCornerRadius = 5f;
 
@@ -26,6 +28,9 @@ namespace Microsoft.Maui.Platform
 		}
 
 		internal bool IsReadOnly { get; set; }
+
+		internal bool ReadOnlyEntryGesturesEnabled { get; } =
+			AppContext.TryGetSwitch(ReadOnlyEntryGesturesSwitch, out var enabled) && enabled;
 
 		// The manager for the incoming Entry can install gestures before the outgoing one is disposed.
 		internal IEntry? MauiGestureEntry
