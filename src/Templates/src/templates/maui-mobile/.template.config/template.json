@@ -171,6 +171,12 @@
       "07CD65EF-6238-4365-AF5D-F6D433967F48"
     ],
     "symbols": {
+      "mauiPackageVersion": {
+        "type": "generated",
+        "generator": "constant",
+        "replaces": "MAUI_PACKAGE_VERSION",
+        "parameters": { "value": "MAUI_PACKAGE_VERSION_VALUE" }
+      },
       "applicationId": {
         "type": "parameter",
         "description": "Overrides the $(ApplicationId) in the project",
