@@ -512,7 +512,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void RemoveExcessPathsBeforeRoute(List<Page> stack, string route, int routeIndex, int startIndex = 1)
+		void RemoveExcessPathsBeforeRoute(List<Page> stack, string route, int routeIndex, int startIndex = 1, List<Page> removedPages = null)
 		{
 			for (int j = startIndex; j < stack.Count; j++)
 			{
@@ -524,7 +524,10 @@ namespace Microsoft.Maui.Controls
 					if (ReferenceEquals(stack, _navStack))
 						OnRemovePage(stack[k]);
 					else
+					{
+						removedPages?.Add(stack[k]);
 						stack.RemoveAt(k);
+					}
 				}
 
 				break;
@@ -557,6 +560,37 @@ namespace Microsoft.Maui.Controls
 			GetOrCreateFromRoute(request.Request.GlobalRoutes[index],
 				request.Request.ResolvedGlobalRoutes is { } resolved && index < resolved.Count ? resolved[index] : null,
 				queryData, services, index == request.Request.GlobalRoutes.Count - 1, false);
+
+		internal bool TryPruneMoreTabStackForRouteExtension(List<string> routes)
+		{
+			var sourceStack = _navStack;
+			var projectedStack = new List<Page>(sourceStack);
+			var removedPages = new List<Page>();
+			for (int i = 0; i < routes.Count; i++)
+				RemoveExcessPathsBeforeRoute(projectedStack, routes[i], i, removedPages: removedPages);
+
+			// Only commit pruning here when the remaining stack is a complete prefix
+			// and the next route can be created without any other middle edits.
+			if (removedPages.Count == 0 || projectedStack.Count > routes.Count)
+				return false;
+
+			for (int i = 1; i < projectedStack.Count; i++)
+				if (Routing.GetRoute(projectedStack[i]) != routes[i - 1])
+					return false;
+
+			var expectedStack = new List<Page>(sourceStack);
+			foreach (var page in removedPages)
+			{
+				expectedStack.Remove(page);
+				OnRemovePage(page);
+				if (!ReferenceEquals(sourceStack, _navStack) ||
+					!sourceStack.SequenceEqual(expectedStack, ReferenceEqualityComparer.Instance) ||
+					Navigation.ModalStack.Count != 0)
+					return false;
+			}
+
+			return true;
+		}
 
 		internal (Page Page, bool Created)[] PrepareRetainedMoreTabRouteQueries(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, (Page Page, bool Created)[] prepared = null)
 		{

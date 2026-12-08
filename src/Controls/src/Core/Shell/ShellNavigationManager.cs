@@ -211,7 +211,7 @@ namespace Microsoft.Maui.Controls
 				nextActiveSection != currentShellSection &&
 				IsTargetInMoreTab(shellItem, nextActiveSection);
 
-			bool extendsRetainedMoreStack = false;
+			bool preparesRetainedMoreStack = false;
 			(Page Page, bool Created)[] preparedPages = null;
 			if (deferGlobalRouteUntilMoreTabIsSelected &&
 				!isRelativePopping &&
@@ -233,13 +233,20 @@ namespace Microsoft.Maui.Controls
 				{
 					int modalCount = modalStack.Count;
 					int nextRouteIndex = 0;
-					while (nextRouteIndex < routes.Count && nextRouteIndex + 1 < nonModalCount &&
-						Routing.GetRoute(stack[nextRouteIndex + 1]) == routes[nextRouteIndex])
-						nextRouteIndex++;
-
-					if (nextRouteIndex < routes.Count &&
-						(modalCount == 0 ? CanProbeMoreRoute(stack, routes, nextRouteIndex) : nextRouteIndex == nonModalCount - 1))
+					AdvanceRetainedPrefix();
+					bool canProbe = modalCount == 0 ? CanProbeMoreRoute(stack, routes, nextRouteIndex) : nextRouteIndex == nonModalCount - 1;
+					if (!canProbe && modalCount == 0 && nextActiveSection.TryPruneMoreTabStackForRouteExtension(routes))
 					{
+						stack = nextActiveSection.Stack;
+						nonModalCount = stack.Count;
+						nextRouteIndex = 0;
+						AdvanceRetainedPrefix();
+						canProbe = CanProbeMoreRoute(stack, routes, nextRouteIndex);
+					}
+
+					if (nextRouteIndex < routes.Count && canProbe)
+					{
+						var snapshot = modalCount == 0 ? stack.ToArray() : stack;
 						var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, _shell.FindMauiContext()?.Services);
 						preparedPages = new (Page, bool)[routes.Count];
 						preparedPages[nextRouteIndex] = (page, true);
@@ -247,20 +254,26 @@ namespace Microsoft.Maui.Controls
 						var currentStack = nextActiveSection.Stack;
 						var currentModalStack = nextActiveSection.Navigation.ModalStack;
 						bool stackStillMatches = currentModalStack.Count == modalCount &&
-							currentStack.Count == nonModalCount &&
 							StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
-							(modalCount == 0
-								? CanProbeMoreRoute(currentStack, routes, nextRouteIndex)
-								: BuildFlattenedNavigationStack(currentStack, currentModalStack).SequenceEqual(stack, ReferenceEqualityComparer.Instance));
+							(modalCount != 0 || CanProbeMoreRoute(currentStack, routes, nextRouteIndex)) &&
+							(modalCount == 0 ? currentStack : BuildFlattenedNavigationStack(currentStack, currentModalStack))
+								.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance);
 						bool isModal = ShellSection.IsModal(page);
 						// A populated prefix can reconcile its trailing pages on its owning controller.
-						extendsRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0;
-						deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !extendsRetainedMoreStack);
+						preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0;
+						deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !preparesRetainedMoreStack);
+					}
+
+					void AdvanceRetainedPrefix()
+					{
+						while (nextRouteIndex < routes.Count && nextRouteIndex + 1 < nonModalCount &&
+							Routing.GetRoute(stack[nextRouteIndex + 1]) == routes[nextRouteIndex])
+							nextRouteIndex++;
 					}
 				}
 			}
 
-			using var retainedStackAppearance = extendsRetainedMoreStack ? nextActiveSection.DeferMoreTabPageAppearance() : null;
+			using var retainedStackAppearance = preparesRetainedMoreStack ? nextActiveSection.DeferMoreTabPageAppearance() : null;
 
 			// Prebuild replacement stacks before switching sections except when iOS must first select a tab from More.
 			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
