@@ -312,6 +312,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 					CornerRadius = 5,
 					Margin = new Thickness(10, 0),
 					HeightRequest = 60,
+					WidthRequest = 60,
 				} : null;
 			}
 		}
@@ -405,6 +406,34 @@ public class TitleBarViewModel : INotifyPropertyChanged
 				IsRedChecked = false;
 			}
 		}
+	}
+
+	public void ResetToDefaults()
+	{
+		_titleBarContent = null;
+		_title = null;
+		_subtitle = null;
+		_trailingContent = null;
+		_foregroundColor = Colors.Black;
+		_icon = null;
+		_color = Color.FromArgb("#6600ff");
+		_isRedChecked = false;
+		_isOrangeChecked = false;
+		_isVisible = true;
+		_flowDirection = FlowDirection.LeftToRight;
+		_showLeadingContent = false;
+		_leadingContent = null;
+		_showTrailingContent = false;
+		_showTitle = false;
+		_showSubtitle = false;
+		_showForegroundColor = false;
+		_isWhiteForegroundChecked = false;
+		_showIcon = false;
+		_showBackgroundColor = false;
+		_isTitleBarContentVisible = false;
+		_isSearchBarChecked = false;
+		_isHorizontalStackLayoutChecked = false;
+		_isGridWithProgressBarChecked = false;
 	}
 
 	public event PropertyChangedEventHandler PropertyChanged;

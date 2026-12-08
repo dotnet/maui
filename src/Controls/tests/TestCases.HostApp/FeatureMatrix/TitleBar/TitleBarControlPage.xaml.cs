@@ -3,6 +3,7 @@ namespace Maui.Controls.Sample;
 public partial class TitleBarControlPage : ContentPage
 {
 	private TitleBarViewModel _viewModel;
+	private Microsoft.Maui.Controls.TitleBar _titleBar;
 
 	public TitleBarControlPage()
 	{
@@ -28,54 +29,49 @@ public partial class TitleBarControlPage : ContentPage
 
 		try
 		{
-			// Create a new TitleBar with the desired properties
-			var titleBar = new Microsoft.Maui.Controls.TitleBar
+			if (_titleBar is null)
 			{
-				Title = _viewModel.Title,
-				Subtitle = _viewModel.Subtitle,
-				BackgroundColor = _viewModel.Color,
-				ForegroundColor = _viewModel.ForegroundColor,
-				Icon = _viewModel.Icon,
-				IsVisible = _viewModel.IsVisible,
-				HeightRequest = 60
-			};
-
-			// Set content properties conditionally to avoid null reference issues
-			if (_viewModel.TrailingContent != null)
-				titleBar.TrailingContent = _viewModel.TrailingContent;
-
-			if (_viewModel.LeadingContent != null)
-				titleBar.LeadingContent = _viewModel.LeadingContent;
-
-			if (_viewModel.TitleBarContent != null)
-				titleBar.Content = _viewModel.TitleBarContent;
-
-			titleBar.FlowDirection = _viewModel.FlowDirection;
-
-			// Set up visual states for the TitleBar
-			VisualStateManager.SetVisualStateGroups(titleBar, new VisualStateGroupList
-			{
-				new VisualStateGroup
+				_titleBar = new Microsoft.Maui.Controls.TitleBar
 				{
-					Name = "TitleActiveStates",
-					States =
+					HeightRequest = 60
+				};
+
+				// Set up visual states for the TitleBar
+				VisualStateManager.SetVisualStateGroups(_titleBar, new VisualStateGroupList
+				{
+					new VisualStateGroup
 					{
-						new VisualState
+						Name = "TitleActiveStates",
+						States =
 						{
-							Name = "TitleBarTitleActive",
-							Setters = { new Setter { Property = Microsoft.Maui.Controls.TitleBar.ForegroundColorProperty, Value = Colors.White } }
-						},
-						new VisualState
-						{
-							Name = "TitleBarTitleInactive",
-							Setters = { new Setter { Property = Microsoft.Maui.Controls.TitleBar.ForegroundColorProperty, Value = Colors.Black } }
+							new VisualState
+							{
+								Name = "TitleBarTitleActive",
+								Setters = { new Setter { Property = Microsoft.Maui.Controls.TitleBar.ForegroundColorProperty, Value = Colors.White } }
+							},
+							new VisualState
+							{
+								Name = "TitleBarTitleInactive",
+								Setters = { new Setter { Property = Microsoft.Maui.Controls.TitleBar.ForegroundColorProperty, Value = Colors.Black } }
+							}
 						}
 					}
-				}
-			});
+				});
+			}
 
-			// Assign the new TitleBar to the window
-			window.TitleBar = titleBar;
+			_titleBar.Title = _viewModel.Title;
+			_titleBar.Subtitle = _viewModel.Subtitle;
+			_titleBar.BackgroundColor = _viewModel.Color;
+			_titleBar.ForegroundColor = _viewModel.ForegroundColor;
+			_titleBar.Icon = _viewModel.Icon;
+			_titleBar.IsVisible = _viewModel.IsVisible;
+			_titleBar.TrailingContent = _viewModel.TrailingContent;
+			_titleBar.LeadingContent = _viewModel.LeadingContent;
+			_titleBar.Content = _viewModel.TitleBarContent;
+			_titleBar.FlowDirection = _viewModel.FlowDirection;
+
+			if (!ReferenceEquals(window.TitleBar, _titleBar))
+				window.TitleBar = _titleBar;
 		}
 		catch (Exception ex)
 		{
@@ -97,8 +93,9 @@ public partial class TitleBarControlPage : ContentPage
 
 	private void OnResetButtonClicked(object sender, EventArgs e)
 	{
-		_viewModel = new TitleBarViewModel();
-		this.BindingContext = _viewModel;
+		BindingContext = null;
+		_viewModel.ResetToDefaults();
+		BindingContext = _viewModel;
 
 		FlowDirectionRTLCheckBox.IsChecked = false;
 
