@@ -25,6 +25,68 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Theory]
+		[InlineData(FlowDirection.LeftToRight, false)]
+		[InlineData(FlowDirection.LeftToRight, true)]
+		[InlineData(FlowDirection.RightToLeft, false)]
+		[InlineData(FlowDirection.RightToLeft, true)]
+		public async Task ScrollToGroupAlignsOffscreenHorizontalHeaderAtLeadingEdge(FlowDirection direction, bool animate)
+		{
+			SetupBuilder();
+
+			const int targetIndex = 7;
+			var groups = Enumerable.Range(0, 16)
+				.Select(_ => new[] { 56d, 96d, 144d, 56d, 96d }).ToArray();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 120,
+				FlowDirection = direction,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new Label { Text = "Item" };
+					item.SetBinding(VisualElement.WidthRequestProperty, ".");
+					return item;
+				}),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { WidthRequest = 48, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = handler.Controller.CollectionView;
+				bool rtl = direction == FlowDirection.RightToLeft;
+				await AssertEventually(() => native.Window is not null && native.Bounds.Width > 0 &&
+					native.NumberOfSections() == groups.Length && native.ContentSize.Width > 2 * native.Bounds.Width);
+				Assert.Equal(rtl ? UIUserInterfaceLayoutDirection.RightToLeft : UIUserInterfaceLayoutDirection.LeftToRight,
+					native.EffectiveUserInterfaceLayoutDirection);
+
+				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				Assert.Null(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+				collectionView.ScrollToGroup(targetIndex, animate);
+
+				await AssertEventually(() =>
+				{
+					var header = native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
+					if (header is null)
+						return false;
+
+					var bounds = native.Bounds;
+					var inset = native.AdjustedContentInset;
+					var frame = header.Frame;
+					double left = bounds.X + inset.Left;
+					double right = bounds.X + bounds.Width - inset.Right;
+					double edgeError = rtl ? right - (frame.X + frame.Width) : frame.X - left;
+					return frame.Width > 0 && frame.Width < right - left - 1 &&
+						left > 1 && right < native.ContentSize.Width - 1 &&
+						Math.Abs(edgeError) <= 1;
+				}, timeout: 5000, message: "The offscreen group header should align to the logical leading edge without clamping.");
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
