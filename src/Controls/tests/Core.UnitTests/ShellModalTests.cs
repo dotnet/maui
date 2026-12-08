@@ -779,6 +779,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task ModalRouteIsPresentedAboveExistingBottomSheet()
+		{
+			Shell shell = new TestShell();
+			shell.Items.Add(CreateShellItem(shellItemRoute: "NewRoute", shellSectionRoute: "Section", shellContentRoute: "Content"));
+			var navigation = shell.Items[0].Items[0].Navigation;
+
+			await shell.GoToAsync("ModalNavigationTestPage/BottomSheetTestPage");
+
+			Assert.Equal(2, navigation.ModalStack.Count);
+			var modalNavigationPage = Assert.IsType<ModalNavigationTestPage>(navigation.ModalStack[0]);
+			var sheet = Assert.IsType<BottomSheetTestPage>(navigation.ModalStack[1]);
+			var root = Assert.Single(modalNavigationPage.Navigation.NavigationStack);
+
+			await shell.GoToAsync("ModalTestPage");
+
+			Assert.Collection(navigation.ModalStack,
+				page => Assert.Same(modalNavigationPage, page),
+				page => Assert.Same(sheet, page),
+				page => Assert.IsType<ModalTestPage>(page));
+			Assert.Same(root, Assert.Single(modalNavigationPage.Navigation.NavigationStack));
+		}
+
+		[Fact]
 		public async Task PlatformDismissalOfShellModalUpdatesShellLocation()
 		{
 			Shell shell = new TestShell();
