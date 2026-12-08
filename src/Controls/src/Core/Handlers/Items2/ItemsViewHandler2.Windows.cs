@@ -984,7 +984,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	/// </summary>
 	void OnScrollViewerViewChanging(object? sender, ScrollViewerViewChangingEventArgs e)
 	{
-		if (sender != _scrollViewer || _scrollViewer is null)
+		if (_scrollViewer is null || !ReferenceEquals(sender, _scrollViewer))
 			return;
 
 		_isScrollInProgress = true;
@@ -1518,7 +1518,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void ScrollViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
 	{
-		if (sender != _scrollViewer || _scrollViewer is null)
+		if (_scrollViewer is null || !ReferenceEquals(sender, _scrollViewer))
 			return;
 
 		// Reset the snapping guard when the scroll animation (including our ChangeView)
