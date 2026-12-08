@@ -135,6 +135,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task DefaultUriLoaderWaitsForStreamingDownloadSlot()
+		{
+			using var server = new LoopbackHttpServer([9]);
+			using var client = new HttpClient(new TestHttpHandler(() => new ByteArrayContent([1, 2, 3])));
+			using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+			var streams = new Stream[ImageLoadingOptions.DefaultMaxConcurrentDownloads];
+
+			try
+			{
+				for (var i = 0; i < streams.Length; i++)
+					streams[i] = await StreamWrapper.GetStreamAsync(server.Uri, cancellation.Token, client);
+
+				var waiting = UriImageLoader.Shared.LoadAsync(server.Uri, false, TimeSpan.Zero, cancellation.Token);
+				var observation = Task.Delay(TimeSpan.FromSeconds(1), cancellation.Token);
+				Assert.Same(observation, await Task.WhenAny(server.RequestReceived, waiting, observation));
+
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(streams[0]));
+				Assert.Equal([9], await waiting);
+				Assert.Equal(1, server.RequestCount);
+			}
+			finally
+			{
+				cancellation.Cancel();
+				foreach (var stream in streams)
+					stream?.Dispose();
+			}
+		}
+
+		[Fact]
 		public async Task StandaloneStreamingRequestsReuseConnectionWithoutSharingCookies()
 		{
 			using var server = new LoopbackHttpServer([1, 2, 3], keepAlive: true, responseHeaders: "Set-Cookie: image=1\r\n");
