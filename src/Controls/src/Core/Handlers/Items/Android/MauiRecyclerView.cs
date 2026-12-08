@@ -645,6 +645,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (position < 0)
 				return false;
 
+			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
+
 			// The smooth scroller uses physical edges; the immediate path uses the layout's logical start.
 			bool horizontalRtl = animate && GetLayoutManager()?.CanScrollHorizontally() == true &&
 				LayoutDirection == global::Android.Views.LayoutDirection.Rtl;

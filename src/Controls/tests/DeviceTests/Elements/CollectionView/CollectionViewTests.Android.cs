@@ -22,6 +22,46 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task ScrollToGroupResetsMandatorySingleFlingTarget()
+		{
+			SetupBuilder();
+
+			var groups = Enumerable.Range(0, 12)
+				.Select(group => new[] { $"{group}: 0", $"{group}: 1" }).ToArray();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.MandatorySingle,
+					SnapPointsAlignment = SnapPointsAlignment.Start
+				},
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await AssertEventually(() => recycler.IsLaidOut && recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+				var layout = Assert.IsType<LinearLayoutManager>(recycler.GetLayoutManager());
+				var snap = Assert.IsAssignableFrom<SingleSnapHelper>(recycler.GetOnFlingListener());
+				int firstTarget = snap.FindTargetSnapPosition(layout, 0, 1000);
+				Assert.InRange(firstTarget, 0, 3);
+
+				const int groupIndex = 7;
+				const int headerPosition = groupIndex * 3;
+				collectionView.ScrollToGroup(groupIndex, animate: false);
+				await AssertEventually(() => layout.FindViewByPosition(headerPosition) is not null);
+
+				int nextTarget = snap.FindTargetSnapPosition(layout, 0, 1000);
+				Assert.InRange(nextTarget, headerPosition, headerPosition + 2);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
