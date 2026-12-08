@@ -153,6 +153,183 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacyHorizontalListIsScrollableDuringInitialLayoutIssue32579()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				UI.Xaml.Controls.ScrollViewer scrollViewer = null;
+				var subscriptions = new List<(DependencyProperty Property, long Token)>();
+				var samples = new List<(string Source, bool ItemMeasured, double Extent, double Viewport, UI.Xaml.Visibility Bar)>();
+				var firstItemMeasured = false;
+				var observing = true;
+				var scrollableFrames = 0;
+				var startupComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				void Capture(string source)
+				{
+					if (observing && scrollViewer is not null)
+					{
+						samples.Add((source, firstItemMeasured, scrollViewer.ExtentWidth,
+							scrollViewer.ViewportWidth, scrollViewer.ComputedHorizontalScrollBarVisibility));
+					}
+				}
+
+				void OnFirstItemMeasured()
+				{
+					if (!firstItemMeasured)
+					{
+						Capture("FirstItemMeasure");
+						firstItemMeasured = true;
+					}
+				}
+
+				void OnLayoutUpdated(object sender, object args) => Capture("Layout");
+
+				void OnRendering(object sender, object args)
+				{
+					Capture("Rendering");
+					if (scrollViewer is not null && firstItemMeasured &&
+						scrollViewer.ViewportWidth > 0 && scrollViewer.ExtentWidth > scrollViewer.ViewportWidth &&
+						scrollViewer.ComputedHorizontalScrollBarVisibility == UI.Xaml.Visibility.Visible)
+					{
+						// Keep observing beyond realization to catch a collapse/reappearance, too.
+						if (++scrollableFrames == 3)
+							startupComplete.TrySetResult();
+					}
+					else
+					{
+						scrollableFrames = 0;
+					}
+				}
+
+				var collectionView = new CollectionView
+				{
+					WidthRequest = 400,
+					HeightRequest = 100,
+					HorizontalScrollBarVisibility = ScrollBarVisibility.Default,
+					ItemsLayout = LinearItemsLayout.Horizontal,
+					ItemsSource = Enumerable.Range(0, 20).ToArray(),
+					ItemTemplate = new Controls.DataTemplate(() => new InitialLayoutMeasuredGrid(OnFirstItemMeasured)
+					{
+						WidthRequest = 230,
+						HeightRequest = 60
+					})
+				};
+
+				void OnHandlerChanged(object sender, EventArgs args)
+				{
+					if (collectionView.Handler is not CollectionViewHandler handler || scrollViewer is not null)
+						return;
+
+					var list = Assert.IsType<FormsListView>(handler.PlatformView);
+					Assert.False(list.IsLoaded);
+					Assert.False(firstItemMeasured);
+
+					// Expand only the control template, not layout or item realization. Hook the
+					// real viewer before the window helper attaches the list and runs first layout.
+					list.ApplyTemplate();
+					scrollViewer = list.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+					Assert.NotNull(scrollViewer);
+					Assert.Equal(0, scrollViewer.ViewportWidth);
+					Assert.False(firstItemMeasured);
+
+					foreach (var property in new[]
+					{
+						UI.Xaml.Controls.ScrollViewer.ExtentWidthProperty,
+						UI.Xaml.Controls.ScrollViewer.ViewportWidthProperty,
+						UI.Xaml.Controls.ScrollViewer.ComputedHorizontalScrollBarVisibilityProperty
+					})
+					{
+						var token = scrollViewer.RegisterPropertyChangedCallback(property,
+							(_, changed) => Capture(changed == UI.Xaml.Controls.ScrollViewer.ExtentWidthProperty
+								? "Extent" : changed == UI.Xaml.Controls.ScrollViewer.ViewportWidthProperty ? "Viewport" : "Bar"));
+						subscriptions.Add((property, token));
+					}
+
+					scrollViewer.LayoutUpdated += OnLayoutUpdated;
+					Capture("BeforeAttachment");
+				}
+
+				collectionView.HandlerChanged += OnHandlerChanged;
+				UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
+				try
+				{
+					await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+					{
+						try
+						{
+							await startupComplete.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						}
+						catch (TimeoutException)
+						{
+							Assert.Fail($"Startup never reached three scrollable frames. {DescribeSamples()}");
+						}
+
+						observing = false;
+						Assert.Same(scrollViewer, handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>());
+						Assert.Contains(samples, sample => sample.Source == "BeforeAttachment" && !sample.ItemMeasured);
+						Assert.Contains(samples, sample => sample.Source == "FirstItemMeasure" && !sample.ItemMeasured);
+
+						// Property notifications can contain intermediate, inconsistent extent/viewport
+						// pairs within one layout pass. Assert completed layouts/rendered frames instead,
+						// while retaining all notifications in the diagnostic history.
+						var layouts = samples.Where(sample => sample.Viewport > 0 &&
+							(sample.Source == "Layout" || sample.Source == "Rendering")).ToArray();
+						// WinUI can measure items before arranging the first nonempty viewport.
+						Assert.NotEmpty(layouts);
+						Assert.All(layouts, sample =>
+						{
+							Assert.True(sample.Extent > sample.Viewport && sample.Bar == UI.Xaml.Visibility.Visible,
+								$"Horizontal scrolling collapsed during startup (issue #32579). {DescribeSamples()}");
+						});
+					});
+				}
+				finally
+				{
+					observing = false;
+					collectionView.HandlerChanged -= OnHandlerChanged;
+					UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
+					if (scrollViewer is not null)
+					{
+						scrollViewer.LayoutUpdated -= OnLayoutUpdated;
+						foreach (var subscription in subscriptions)
+							scrollViewer.UnregisterPropertyChangedCallback(subscription.Property, subscription.Token);
+					}
+				}
+
+				string DescribeSamples() => string.Join("; ", samples.Take(80).Select((sample, index) =>
+					$"{index}:{sample.Source}, measured={sample.ItemMeasured}, extent={sample.Extent:F1}, viewport={sample.Viewport:F1}, bar={sample.Bar}"));
+			});
+		}
+
+		sealed class InitialLayoutMeasuredGrid : Grid
+		{
+			readonly Action _onMeasured;
+
+			public InitialLayoutMeasuredGrid(Action onMeasured) => _onMeasured = onMeasured;
+
+			protected override Microsoft.Maui.Layouts.ILayoutManager CreateLayoutManager() =>
+				new InitialLayoutMeasurementManager(this, _onMeasured);
+
+			sealed class InitialLayoutMeasurementManager : Microsoft.Maui.Layouts.GridLayoutManager
+			{
+				readonly Action _onMeasured;
+
+				public InitialLayoutMeasurementManager(IGridLayout grid, Action onMeasured) : base(grid) =>
+					_onMeasured = onMeasured;
+
+				public override Size Measure(double widthConstraint, double heightConstraint)
+				{
+					var size = base.Measure(widthConstraint, heightConstraint);
+					_onMeasured();
+					return size;
+				}
+			}
+		}
+
+		[Fact]
 		public async Task LegacyHeaderAndFooterTemplatesAreCleanedUpOnDisconnect()
 		{
 			SetupBuilder();
