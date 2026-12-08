@@ -183,6 +183,10 @@ How the fixes are published:
   `resultsbybuild`, then each result's own record) with its message and the top of its stack trace.
 - **One NuGet package root:** setup and the agent share `NUGET_PACKAGES` under `$DOTNET_CLI_HOME`, so the
   agent reuses the packages setup restored and MSBuild can't read a different root than restore wrote.
+- **Stalled loops:** each step starts the next with one `workflow_dispatch`. When GitHub loses that run (left queued, or
+  `startup_failure`), [`maui-expert-autopilot-watchdog`](../workflows/maui-expert-autopilot-watchdog.yml) resumes it: every 30 minutes
+  it dispatches the loop again for PRs with `s/autopilot-running` and no Autopilot activity for 2.5 hours. A selected
+  test run still in Azure DevOps is not a stall.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
 - **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
