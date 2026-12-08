@@ -740,6 +740,7 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 				FontSize = 24,
 			};
 			label.SetBinding(Label.TextProperty, "Key");
+			label.SetBinding(Label.AutomationIdProperty, "Key");
 			stackLayout.Children.Add(label);
 			return stackLayout;
 		});
