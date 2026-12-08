@@ -256,6 +256,7 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 	{
 		if (args is FocusRequest request)
 		{
+			ViewHandler.RememberForFocusTracking(handler);
 			// Focus the EditText directly, not the TextInputLayout container
 			handler.PlatformView.EditText?.Focus(request);
 		}
