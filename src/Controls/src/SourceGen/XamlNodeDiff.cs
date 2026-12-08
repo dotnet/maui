@@ -1560,10 +1560,14 @@ static class XamlNodeDiff
 
 		int Cost(int p, int s) => rowsArePrimary ? cost[p, s] : cost[s, p];
 
+		// Scratch buffers are sized for k = 8 and reused per thread; nothing below is per-call.
+		var buffers = t_assignmentBuffers ??= new AssignmentBuffers();
+		var best = buffers.Best;
+		var candidates = buffers.Candidates;
+		int candidateCount = 0;
+
 		// Each primary's k best larger-side candidates by (cost, index); ties keep the lower index
 		// because indices are scanned in ascending order and insertion is strict.
-		var candidateSet = new SortedSet<int>();
-		var best = new int[k];
 		for (int p = 0; p < k; p++)
 		{
 			int count = 0;
@@ -1580,8 +1584,16 @@ static class XamlNodeDiff
 				}
 				best[pos] = s;
 			}
-			for (int i = 0; i < count; i++)
-				candidateSet.Add(best[i]);
+			Array.Copy(best, 0, candidates, candidateCount, count);
+			candidateCount += count;
+		}
+
+		Array.Sort(candidates, 0, candidateCount);
+		int distinctCount = 0;
+		for (int i = 0; i < candidateCount; i++)
+		{
+			if (distinctCount == 0 || candidates[distinctCount - 1] != candidates[i])
+				candidates[distinctCount++] = candidates[i];
 		}
 
 		// dp[mask] = cheapest, then lexicographically smallest, assignment of the primaries in mask
@@ -1589,13 +1601,15 @@ static class XamlNodeDiff
 		// in descending order so each candidate is used at most once. Comparing only positions in
 		// the mask is sound: extensions assign the same remaining positions in both solutions.
 		int full = (1 << k) - 1;
-		var dpCost = new int[full + 1];
-		var dpVec = new int[(full + 1) * k];
+		var dpCost = buffers.DpCost;
+		var dpVec = buffers.DpVec;
+		dpCost[0] = 0;
 		for (int mask = 1; mask <= full; mask++)
 			dpCost[mask] = int.MaxValue;
 
-		foreach (int s in candidateSet)
+		for (int c = 0; c < distinctCount; c++)
 		{
+			int s = candidates[c];
 			for (int mask = full - 1; mask >= 0; mask--)
 			{
 				if (dpCost[mask] == int.MaxValue)
@@ -1625,6 +1639,17 @@ static class XamlNodeDiff
 			result.Add(rowsArePrimary ? (p, s) : (s, p));
 		}
 		return result;
+	}
+
+	[ThreadStatic]
+	static AssignmentBuffers? t_assignmentBuffers;
+
+	sealed class AssignmentBuffers
+	{
+		public readonly int[] Best = new int[8];
+		public readonly int[] Candidates = new int[8 * 8];
+		public readonly int[] DpCost = new int[1 << 8];
+		public readonly int[] DpVec = new int[(1 << 8) * 8];
 	}
 
 	/// <summary>
