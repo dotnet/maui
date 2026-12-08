@@ -608,7 +608,10 @@ namespace Microsoft.Maui.Controls
 
 			if (specificity == SetterSpecificity.DynamicResourceSetter)
 			{
-				BindablePropertyContext context = TracksDynamicResources ? GetContext(property) : GetOrCreateContext(property);
+				// A default creator can update the resource. Registering it first would re-enter context creation.
+				BindablePropertyContext context = TracksDynamicResources && property.DefaultValueCreator == null
+					? GetContext(property)
+					: GetOrCreateContext(property);
 				if (context != null)
 					context.Attributes |= BindableContextAttributes.IsDynamicResource;
 			}

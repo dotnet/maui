@@ -17,6 +17,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DefaultValueCreatorCanUpdateResourceWithoutReentering()
+		{
+			var label = new Label();
+			label.Resources["Accent"] = "Initial";
+			var calls = 0;
+			var property = BindableProperty.Create("AccentText", typeof(string), typeof(Label),
+				defaultValueCreator: bindable =>
+				{
+					Assert.Equal(1, ++calls);
+					((Label)bindable).Resources["Accent"] = "FromCreator";
+					return "Default";
+				});
+
+			label.SetDynamicResource(property, "Accent");
+
+			Assert.Equal(1, calls);
+			Assert.Equal("FromCreator", label.GetValue(property));
+		}
+
+		[Fact]
+		public void MissingDynamicResourceWithDefaultValueCreatorCountsAsSet()
+		{
+			var label = new Label();
+			var property = BindableProperty.Create("AccentText", typeof(string), typeof(Label),
+				defaultValueCreator: _ => "Default");
+
+			label.SetDynamicResource(property, "Accent");
+			if (!label.IsSet(property))
+				label.SetValue(property, "Fallback");
+
+			label.Resources["Accent"] = "FromResource";
+
+			Assert.Equal("FromResource", label.GetValue(property));
+		}
+
+		[Fact]
 		public void StorageCreatedAfterTheRegistrationLetsAManualValueEndIt()
 		{
 			var label = new Label();
