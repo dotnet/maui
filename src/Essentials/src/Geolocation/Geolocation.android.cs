@@ -274,13 +274,16 @@ namespace Microsoft.Maui.Devices.Sensors
 			return (provider, accuracyDistance);
 		}
 
+		// Some devices expose the fused provider before Android added the public API 31 constant.
+		const string FusedProvider = "fused";
+
 		internal static string? SelectProvider(IList<string>? enabledProviders, GeolocationAccuracy accuracy)
 		{
 			if (enabledProviders is null)
 				return null;
 
-			if (enabledProviders.Contains(LocationManager.FusedProvider))
-				return LocationManager.FusedProvider;
+			if (enabledProviders.Contains(FusedProvider))
+				return FusedProvider;
 
 			var preferredProvider = accuracy switch
 			{

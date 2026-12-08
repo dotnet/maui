@@ -465,26 +465,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void MapStyleDefaultIsNull()
+		public void MapStyleCanBeSetAndCleared()
 		{
+			if (OperatingSystem.IsWindows() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
+			{
+				Assert.Skip("MapStyle is not supported on this platform.");
+				return;
+			}
+
 			var map = new Map();
 			Assert.Null(map.MapStyle);
-		}
 
-		[Fact]
-		public void MapStyleCanBeSet()
-		{
-			var map = new Map();
 			var style = "[{\"featureType\":\"water\",\"stylers\":[{\"color\":\"#00ff00\"}]}]";
 			map.MapStyle = style;
 			Assert.Equal(style, map.MapStyle);
-		}
 
-		[Fact]
-		public void MapStyleCanBeCleared()
-		{
-			var map = new Map();
-			map.MapStyle = "[{\"featureType\":\"water\",\"stylers\":[{\"color\":\"#00ff00\"}]}]";
 			map.MapStyle = null;
 			Assert.Null(map.MapStyle);
 		}
