@@ -791,15 +791,15 @@ namespace Microsoft.Maui.Graphics.Platform
 			_blendRenderer ??= new PlatformBlendRenderer(_session, BlendSurfaceSize ?? _canvasSize);
 			_blendRenderer.Draw(
 				session => DrawWithEffects(drawingAction, session),
-				(session, brush) => DrawWithEffects(s => coverageAction(s, brush), session),
+				(session, brush) => DrawWithEffects(s => coverageAction(s, brush), session, coverage: true),
 				CurrentState);
 		}
 
-		private void DrawWithEffects(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session)
+		private void DrawWithEffects(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session, bool coverage = false)
 		{
 			if (CurrentState.IsShadowed)
 			{
-				DrawShadow(drawingAction, session);
+				DrawShadow(drawingAction, session, coverage && CurrentState.BlendMode == BlendMode.PlusDarker);
 			}
 
 			if (CurrentState.IsBlurred)
@@ -860,7 +860,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			return _effectContext;
 		}
 
-		private void DrawShadow(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session)
+		private void DrawShadow(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session, bool opaqueShadow)
 		{
 			var context = GetOrCreateEffectContext();
 			if (context != null)
@@ -877,7 +877,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 				_shadowEffect.Source = context;
 				_shadowEffect.BlurAmount = CurrentState.ActualShadowBlur / 3;
-				_shadowEffect.ShadowColor = CurrentState.ShadowColor;
+				_shadowEffect.ShadowColor = opaqueShadow ? WColors.White : CurrentState.ShadowColor;
 
 				var transform = session.Transform;
 				try
