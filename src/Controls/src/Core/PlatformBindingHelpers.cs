@@ -47,14 +47,16 @@ namespace Microsoft.Maui.Controls.Internals
 			var defaultValue = targetPropertyInfo?.GetMethod.Invoke(target, Array.Empty<object>());
 			bindableProperty = CreateBindableProperty(targetProperty, propertyType, defaultValue);
 			if (binding != null && binding.Mode != BindingMode.OneWay && propertyChanged != null)
+			{
+				// Native KVO does not retain its observers, so keep each listener alive with the binding proxy.
+				proxy.NativeINPCListeners.Add(propertyChanged);
 				propertyChanged.PropertyChanged += (sender, e) =>
 				{
 					if (e.PropertyName != targetProperty)
 						return;
 					SetValueFromNative(sender as TPlatformView, targetProperty, bindableProperty);
-					//we need to keep the listener around he same time we have the proxy
-					proxy.NativeINPCListener = propertyChanged;
 				};
+			}
 
 			if (binding != null && binding.Mode != BindingMode.OneWay)
 				SetValueFromNative(target, targetProperty, bindableProperty);
@@ -191,7 +193,7 @@ namespace Microsoft.Maui.Controls.Internals
 			public WeakReference<TPlatformView> TargetReference { get; set; }
 			public IList<KeyValuePair<BindableProperty, BindingBase>> BindingsBackpack { get; } = new List<KeyValuePair<BindableProperty, BindingBase>>();
 			public IList<KeyValuePair<BindableProperty, object>> ValuesBackpack { get; } = new List<KeyValuePair<BindableProperty, object>>();
-			public INotifyPropertyChanged NativeINPCListener;
+			public IList<INotifyPropertyChanged> NativeINPCListeners { get; } = new List<INotifyPropertyChanged>();
 
 			public BindableObjectProxy(TPlatformView target)
 			{

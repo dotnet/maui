@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
@@ -221,6 +222,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			platformView.SetBindingContext(new { FFoo = "Foo", BBar = 42 });
 			Assert.Equal("Foo", platformView.Foo);
 			Assert.Equal(42, platformView.Bar);
+		}
+
+		[Fact]
+		public void TwoWayBindingsKeepListenersAliveBeforeFirstNotification()
+		{
+			var platformView = new MockPlatformView();
+			var vm = new MockVMForPlatformBinding();
+			platformView.SetBindingContext(vm);
+
+			var fooListener = SetTwoWayBindingAndReturnListener(platformView, "Foo", "FFoo");
+			var barListener = SetTwoWayBindingAndReturnListener(platformView, "Bar", "BBar");
+
+			GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+			GC.WaitForPendingFinalizers();
+			GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+
+			Assert.True(fooListener.IsAlive);
+			Assert.True(barListener.IsAlive);
+
+			platformView.Foo = "foo";
+			((MockINPC)fooListener.Target).FireINPC(platformView, "Foo");
+			platformView.Bar = 42;
+			((MockINPC)barListener.Target).FireINPC(platformView, "Bar");
+
+			Assert.Equal("foo", vm.FFoo);
+			Assert.Equal(42, vm.BBar);
+		}
+
+		[Fact]
+		public void TwoWayBindingListenersAreCollectedWithPlatformView()
+		{
+			var references = CreatePlatformViewAndListenerReferences();
+
+			GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+			GC.WaitForPendingFinalizers();
+			GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
+
+			Assert.False(references[0].IsAlive);
+			Assert.False(references[1].IsAlive);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SetTwoWayBindingAndReturnListener(MockPlatformView platformView, string targetProperty, string sourceProperty)
+		{
+			var listener = new MockINPC();
+			platformView.SetBinding(targetProperty, new Binding(sourceProperty, BindingMode.TwoWay), listener);
+			return new WeakReference(listener);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] CreatePlatformViewAndListenerReferences()
+		{
+			var platformView = new MockPlatformView();
+			var listener = new MockINPC();
+			platformView.SetBinding("Foo", new Binding("FFoo", BindingMode.TwoWay), listener);
+			return new[] { new WeakReference(platformView), new WeakReference(listener) };
 		}
 
 		[Fact]
