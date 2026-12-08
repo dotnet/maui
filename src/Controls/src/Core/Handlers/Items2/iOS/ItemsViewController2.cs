@@ -825,7 +825,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_emptyViewSlotSize = CGSize.Empty;
 		}
 
-		virtual internal CGRect LayoutEmptyView()
+		virtual internal CGRect LayoutEmptyView() => LayoutEmptyView(frameIsCollectionLocal: false);
+
+		private protected CGRect LayoutEmptyView(bool frameIsCollectionLocal)
 		{
 			if (!_initialized || _emptyUIView == null || _emptyUIView.Superview == null)
 			{
@@ -837,8 +839,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var isWrapped = _emptyUIView is GeneralWrapperView;
 			var nativeFrame = frame;
 
-			// Direct templates use collection-local coordinates, retaining the header offset.
-			if (!isWrapped && _emptyViewFormsElement != null)
+			// The legacy slot needs converting for direct templates; the horizontal slot is already local.
+			if (!frameIsCollectionLocal && !isWrapped && _emptyViewFormsElement != null)
 			{
 				nativeFrame.X = CollectionView.Bounds.X;
 				nativeFrame.Y -= CollectionView.Frame.Y;

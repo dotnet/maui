@@ -294,10 +294,12 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
 				handlers.AddHandler<Label, LabelHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
 			}));
 
 			const double emptyWidth = 200;
 			const double supplementaryWidth = 200;
+			var templateContent = new Label { Text = "Empty", WidthRequest = emptyWidth };
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 320,
@@ -306,20 +308,25 @@ namespace Microsoft.Maui.DeviceTests
 				Header = new Label { Text = "Header", WidthRequest = supplementaryWidth },
 				Footer = new Label { Text = "Footer", WidthRequest = supplementaryWidth },
 				EmptyView = "Empty",
-				EmptyViewTemplate = new DataTemplate(() => new Label { Text = "Empty", WidthRequest = emptyWidth })
+				EmptyViewTemplate = new DataTemplate(() => templateContent)
 			};
-			var initialFrame = collectionView.Frame;
+			var container = new Grid { Padding = new Thickness(0, 60, 0, 0), Children = { collectionView } };
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async _ =>
 			{
-				await WaitForUIUpdate(initialFrame, collectionView);
+				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
 				var platformView = handler.Controller.CollectionView;
 
 				await AssertEventually(() =>
 				{
 					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
-					return header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1;
-				}, message: "The visible header should self-size before scrolling to the footer.");
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+					return platformView.Frame.Y > 0 && header is not null && empty is not null
+						&& ReferenceEquals(empty, templateContent.Handler?.PlatformView)
+						&& Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
+						&& Math.Abs((double)(empty.Frame.X - header.Frame.Right)) < 1
+						&& Math.Abs((double)empty.Frame.Y) < 1;
+				}, message: "In an offset parent the template should start after the visible header at collection-local Y=0.");
 
 				await AssertEventually(() =>
 				{
@@ -337,14 +344,18 @@ namespace Microsoft.Maui.DeviceTests
 						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
 						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
 						&& Math.Abs((double)empty.Frame.Width - emptyWidth) < 1
+						&& Math.Abs((double)(empty.Frame.X - header.Frame.Right)) < 1
+						&& Math.Abs((double)empty.Frame.Y) < 1
 						&& Math.Abs((double)(footer.Frame.X - empty.Frame.Right)) < 1
 						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
 				}, message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
 			});
 		}
 
-		[Fact]
-		public async Task HorizontalEmptyViewBypassesMandatorySnappingUntilItemsAppear()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewBypassesMandatorySnappingOnlyWhenReservingWidth(bool reserveWidth)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{

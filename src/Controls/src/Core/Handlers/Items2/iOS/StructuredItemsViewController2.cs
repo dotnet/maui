@@ -214,12 +214,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal override CGRect LayoutEmptyView()
 		{
-			var emptyViewFrame = base.LayoutEmptyView();
+			var horizontalLayout = HorizontalEmptyViewLayout;
+			var emptyViewFrame = base.LayoutEmptyView(frameIsCollectionLocal: horizontalLayout is not null);
 
-			if (HorizontalEmptyViewLayout is { } layout)
+			if (horizontalLayout is not null)
 			{
-				layout.SetEmptyView(emptyViewFrame, IsEmptyViewAttached);
-				if (layout.IsEmptyViewAttached)
+				horizontalLayout.SetEmptyView(emptyViewFrame, IsEmptyViewAttached);
+				if (horizontalLayout.IsEmptyViewAttached)
 				{
 					return emptyViewFrame;
 				}
