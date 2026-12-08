@@ -460,7 +460,7 @@ concurrency:
   queue: max
 
 timeout-minutes: 90
-max-daily-ai-credits: 10000
+max-daily-ai-credits: 15000
 
 steps:
   - name: Checkout trusted reviewer, rules, and history
