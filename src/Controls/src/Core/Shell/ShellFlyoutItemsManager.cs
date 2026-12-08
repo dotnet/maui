@@ -62,42 +62,44 @@ namespace Microsoft.Maui.Controls
 
 		void ProcessPendingChanges(bool notify)
 		{
-			if (_syncingCollection)
+			if (_isDirty)
+			{
+				_isDirty = false;
+				if (UpdateFlyoutGroupings())
+				{
+					_needsCollectionSync = true;
+					if (notify)
+						NotifyFlyoutItemsChanged();
+				}
+			}
+
+			if (_syncingCollection || !_needsCollectionSync)
 				return;
 
-			do
+			_syncingCollection = true;
+			try
 			{
-				if (_isDirty)
+				while (_needsCollectionSync)
 				{
-					_isDirty = false;
-					if (UpdateFlyoutGroupings())
-					{
-						_needsCollectionSync = true;
-						if (notify)
-						{
-							NotifyFlyoutItemsChanged();
-						}
-					}
-				}
-
-				if (_needsCollectionSync)
-				{
-					_syncingCollection = true;
+					var grouping = _lastGeneratedFlyoutItems;
+					_needsCollectionSync = false;
+					var succeeded = false;
 					try
 					{
-						SyncFlyoutItemsToReadOnlyCollection();
-						_needsCollectionSync = false;
+						SyncFlyoutItemsToReadOnlyCollection(grouping);
+						succeeded = true;
 					}
 					finally
 					{
-						_syncingCollection = false;
+						if (!succeeded)
+							_needsCollectionSync = true;
 					}
 				}
-
-				// A collection notification can change the model during sync.
-				notify = true;
 			}
-			while (_isDirty);
+			finally
+			{
+				_syncingCollection = false;
+			}
 		}
 
 		void NotifyFlyoutItemsChanged()
@@ -115,19 +117,19 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SyncFlyoutItemsToReadOnlyCollection()
+		void SyncFlyoutItemsToReadOnlyCollection(List<List<Element>> grouping)
 		{
 			var flyoutItems = _flyoutItemsReadonly.List;
 
 			// sync the number of groups
-			for (var i = flyoutItems.Count; i < _lastGeneratedFlyoutItems.Count; i++)
+			for (var i = flyoutItems.Count; i < grouping.Count; i++)
 				flyoutItems.Add(new ReadOnlyObservableCollectionWithSource<Element>());
 
-			for (var i = flyoutItems.Count - 1; i >= _lastGeneratedFlyoutItems.Count; i--)
+			for (var i = flyoutItems.Count - 1; i >= grouping.Count; i--)
 				flyoutItems.RemoveAt(i);
 
-			for (var i = 0; i < _lastGeneratedFlyoutItems.Count; i++)
-				SyncGroup(_lastGeneratedFlyoutItems[i], ((ReadOnlyObservableCollectionWithSource<Element>)flyoutItems[i]).List);
+			for (var i = 0; i < grouping.Count; i++)
+				SyncGroup(grouping[i], ((ReadOnlyObservableCollectionWithSource<Element>)flyoutItems[i]).List);
 		}
 
 		// Brings dest in line with source using the fewest collection changes we can find cheaply.

@@ -431,6 +431,67 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FlyoutCollectionCallbackSeesSynchronousGroupingAndRecoversAfterThrowing()
+		{
+			var shell = new TestShell();
+			var items = Enumerable.Range(0, 4).Select(_ => CreateShellItem<FlyoutItem>()).ToArray();
+			foreach (var item in items)
+				shell.Items.Add(item);
+			Shell.SetFlyoutItemIsVisible(items[3], false);
+
+			var group = (IList)((IList)shell.FlyoutItems)[0];
+			var groupChanges = new List<Element[]>();
+			shell.Controller.FlyoutItemsChanged += (_, _) =>
+				groupChanges.Add(shell.Controller.GenerateFlyoutGrouping()[0].ToArray());
+			var expected = new Element[] { items[0], items[2], items[3] };
+			var error = new InvalidOperationException("Collection subscriber failed");
+			NotifyCollectionChangedEventHandler changeModel = (_, e) =>
+			{
+				if (e.Action == NotifyCollectionChangedAction.Add)
+				{
+					Shell.SetFlyoutItemIsVisible(items[1], false);
+					Assert.Equal(expected, shell.Controller.GenerateFlyoutGrouping()[0]);
+					Assert.Equal(2, groupChanges.Count);
+					throw error;
+				}
+			};
+			((INotifyCollectionChanged)group).CollectionChanged += changeModel;
+
+			Assert.Same(error, Assert.Throws<InvalidOperationException>(() => Shell.SetFlyoutItemIsVisible(items[3], true)));
+			((INotifyCollectionChanged)group).CollectionChanged -= changeModel;
+
+			Assert.Equal(expected, groupChanges[1]);
+			Assert.Same(group, ((IList)shell.FlyoutItems)[0]);
+			Assert.Equal(expected, group.Cast<Element>());
+			Assert.Equal(2, groupChanges.Count);
+		}
+
+		[Fact]
+		public void FlyoutCollectionCallbackCanIncreaseGroupCount()
+		{
+			var shell = new TestShell();
+			var first = CreateShellItem<FlyoutItem>();
+			var second = CreateShellItem<FlyoutItem>();
+			shell.Items.Add(first);
+			shell.Items.Add(second);
+			Shell.SetFlyoutItemIsVisible(second, false);
+
+			var groups = (IList)shell.FlyoutItems;
+			var firstGroup = (INotifyCollectionChanged)groups[0];
+			firstGroup.CollectionChanged += (_, e) =>
+			{
+				if (e.Action == NotifyCollectionChangedAction.Add)
+					second.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems;
+			};
+
+			Shell.SetFlyoutItemIsVisible(second, true);
+
+			Assert.Collection(groups.Cast<IReadOnlyList<Element>>(),
+				group => Assert.Same(first, Assert.Single(group)),
+				group => Assert.Same(second.Items[0], Assert.Single(group)));
+		}
+
+		[Fact]
 		public void FlyoutItemsChangedRaisesNestedChangesSynchronously()
 		{
 			var shell = new TestShell();
