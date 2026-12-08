@@ -44,6 +44,7 @@ namespace Microsoft.Maui.Controls
 		// Children whose ZIndex is not 0 (or cannot be observed), so handlers can skip z-ordering when it is 0.
 		int _childrenWithZIndexCount;
 		Dictionary<VisualElement, int> _zIndexMembership;
+		bool _mayContainDuplicateZIndexChildren;
 
 		/// <summary>
 		/// Gets the child objects contained in this layout.
@@ -467,7 +468,8 @@ namespace Microsoft.Maui.Controls
 			NotifyHandler(nameof(ILayoutHandler.Update), index, view);
 		}
 
-		bool IZIndexTrackingLayout.AllChildrenHaveDefaultZIndex => _childrenWithZIndexCount == 0;
+		bool IZIndexTrackingLayout.AllChildrenHaveDefaultZIndex =>
+			!_mayContainDuplicateZIndexChildren && _childrenWithZIndexCount == 0;
 
 		// Only VisualElement children report ZIndex changes (see OnChildZIndexChanged), so any other
 		// child is conservatively treated as having a z-index.
@@ -475,6 +477,10 @@ namespace Microsoft.Maui.Controls
 
 		void TrackChildZIndex(IView child)
 		{
+			// Removing one occurrence can unparent the surviving occurrence, stopping ZIndex notifications.
+			if (_children.Count > 1 && child is VisualElement element && ReferenceEquals(element.RealParent, this))
+				_mayContainDuplicateZIndexChildren = true;
+
 			if (MayHaveZIndex(child))
 			{
 				_childrenWithZIndexCount++;
@@ -488,6 +494,12 @@ namespace Microsoft.Maui.Controls
 
 		void UntrackChildZIndex(IView child)
 		{
+			if (_children.Count == 0)
+			{
+				_mayContainDuplicateZIndexChildren = false;
+				_childrenWithZIndexCount = 0;
+			}
+
 			if (MayHaveZIndex(child) && _childrenWithZIndexCount > 0)
 			{
 				_childrenWithZIndexCount--;

@@ -70,6 +70,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void OrdersSurvivingDuplicateAfterRemovingOneOccurrence()
+		{
+			var raised = new BoxView();
+			var other = new BoxView();
+			var layout = new Grid { raised, raised };
+
+			layout.RemoveAt(0);
+			raised.ZIndex = 1;
+			layout.Add(other);
+
+			Assert.Equal(new IView[] { other, raised }, layout.OrderByZIndex());
+			layout.Clear();
+			Assert.True(AllDefault(layout));
+		}
+
+		[Fact]
 		public void DefaultZIndexChildrenDoNotAllocateMembership()
 		{
 			var layout = new Grid { new BoxView(), new BoxView(), new BoxView() };
