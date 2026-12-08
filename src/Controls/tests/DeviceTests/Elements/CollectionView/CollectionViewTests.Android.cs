@@ -967,19 +967,33 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task HorizontalEmptyViewRecoversCustomHeaderWidthAfterSameWidthRebind()
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true)]
+		public async Task EmptyViewRecoversCustomSideSizeAfterSameSizeRebind(ItemsLayoutOrientation orientation, bool useFooter)
 		{
 			SetupBuilder();
+			bool vertical = orientation == ItemsLayoutOrientation.Vertical;
+			var side = new HeaderFooterSize(45);
+			var sideTemplate = new DataTemplate(() =>
+			{
+				var view = new Grid();
+				view.SetBinding(vertical ? VisualElement.HeightRequestProperty : VisualElement.WidthRequestProperty,
+					new Binding(nameof(HeaderFooterSize.Size)) { FallbackValue = 0d });
+				return view;
+			});
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 300,
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Start,
 				VerticalOptions = LayoutOptions.Start,
-				ItemsLayout = LinearItemsLayout.Horizontal,
-				Header = new HeaderFooterWidth(45),
-				HeaderTemplate = CreateWidthRequestTemplate(nameof(HeaderFooterWidth.Width)),
+				ItemsLayout = new LinearItemsLayout(orientation),
+				Header = useFooter ? null : side,
+				HeaderTemplate = useFooter ? null : sideTemplate,
+				Footer = useFooter ? side : null,
+				FooterTemplate = useFooter ? sideTemplate : null,
 				EmptyView = new Grid()
 			};
 
@@ -988,31 +1002,58 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				var originalAdapter = recyclerView.GetAdapter();
 				var originalAnimator = recyclerView.GetItemAnimator();
-				using var adapter = new ReusableCustomHeaderAdapter(collectionView)
+				using var adapter = new ReusableCustomSideAdapter(collectionView)
 				{
 					Header = collectionView.Header,
 					HeaderTemplate = collectionView.HeaderTemplate,
+					Footer = collectionView.Footer,
+					FooterTemplate = collectionView.FooterTemplate,
 					EmptyView = collectionView.EmptyView
 				};
 				recyclerView.SetItemAnimator(null);
 				recyclerView.SetAdapter(adapter);
 				try
 				{
-					await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
-					var header = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
-					int headerWidth = (int)recyclerView.Context.ToPixels(45);
-					Assert.Equal(headerWidth, header.ItemView.Width);
+					int sideSize = (int)recyclerView.Context.ToPixels(45);
+					int sidePosition = useFooter ? 1 : 0;
+					int emptyPosition = useFooter ? 0 : 1;
+					int SideSize(global::Android.Views.View view) => vertical ? view.Height : view.Width;
+					async Task AssertLayout()
+					{
+						if (vertical)
+						{
+							await AssertEventually(() =>
+								recyclerView.FindViewHolderForAdapterPosition(emptyPosition)?.ItemView is { } empty &&
+								empty.Height > 0 && empty.Height + sideSize == recyclerView.Height &&
+								!recyclerView.CanScrollVertically(-1) && !recyclerView.CanScrollVertically(1));
+						}
+						else
+						{
+							await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+						}
+					}
 
-					var replacement = new HeaderFooterWidth(45);
-					adapter.Header = replacement;
-					adapter.NotifyItemChanged(0);
-					await AssertEventually(() => ReferenceEquals(header.View.BindingContext, replacement));
-					Assert.Same(header, recyclerView.FindViewHolderForAdapterPosition(0));
-					Assert.Equal(headerWidth, header.ItemView.Width);
+					await AssertLayout();
+					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(sidePosition));
+					Assert.Equal(sideSize, SideSize(holder.ItemView));
 
-					collectionView.WidthRequest = 250;
-					await AssertEventually(() => Math.Abs(collectionView.Width - 250) <= 1);
-					await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+					var replacement = new HeaderFooterSize(45);
+					if (useFooter)
+						adapter.Footer = replacement;
+					else
+						adapter.Header = replacement;
+					adapter.NotifyItemChanged(sidePosition);
+					await AssertEventually(() => ReferenceEquals(holder.View.BindingContext, replacement));
+					Assert.Same(holder, recyclerView.FindViewHolderForAdapterPosition(sidePosition));
+					Assert.Equal(sideSize, SideSize(holder.ItemView));
+
+					if (vertical)
+						collectionView.HeightRequest = 250;
+					else
+						collectionView.WidthRequest = 250;
+					int resizedSize = (int)recyclerView.Context.ToPixels(250);
+					await AssertEventually(() => Math.Abs(SideSize(recyclerView) - resizedSize) <= 1);
+					await AssertLayout();
 				}
 				finally
 				{
@@ -1022,25 +1063,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ReusableCustomHeaderAdapter(CollectionView collectionView) : EmptyViewAdapter(collectionView)
+		sealed class ReusableCustomSideAdapter(CollectionView collectionView) : EmptyViewAdapter(collectionView)
 		{
-			const int HeaderViewType = -1000;
+			const int SideViewType = -1000;
 
-			public override int GetItemViewType(int position) => position == 0 ? HeaderViewType : base.GetItemViewType(position);
+			int SidePosition => HeaderTemplate is not null ? 0 : ItemCount - 1;
+
+			public override int GetItemViewType(int position) => position == SidePosition ? SideViewType : base.GetItemViewType(position);
 
 			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
-				viewType == HeaderViewType
-					? new TemplatedItemViewHolder(new ItemContentView(parent.Context), HeaderTemplate, isSelectionEnabled: false)
+				viewType == SideViewType
+					? new TemplatedItemViewHolder(new ItemContentView(parent.Context), HeaderTemplate ?? FooterTemplate, isSelectionEnabled: false)
 					: base.OnCreateViewHolder(parent, viewType);
 
 			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
 			{
-				if (position == 0 && holder is TemplatedItemViewHolder templated)
-					BindTemplatedItemViewHolder(templated, Header);
+				if (position == SidePosition && holder is TemplatedItemViewHolder templated)
+					BindTemplatedItemViewHolder(templated, HeaderTemplate is not null ? Header : Footer);
 				else
 					base.OnBindViewHolder(holder, position);
 			}
 		}
+
+		sealed record HeaderFooterSize(double Size);
 
 		[Theory]
 		[InlineData(false)]

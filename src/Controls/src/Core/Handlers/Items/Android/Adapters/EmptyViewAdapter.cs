@@ -377,6 +377,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return height;
 			}
 
+			if ((HeaderTemplate is not null && !_headerTemplateHeight.HasValue) ||
+				(FooterTemplate is not null && !_footerTemplateHeight.HasValue))
+			{
+				TryScheduleCustomSideSizeReport(parent);
+			}
+
 			// Selectors need the actual item and container; use only their realized measurement.
 			if ((HeaderTemplate is DataTemplateSelector && !_headerTemplateHeight.HasValue) ||
 				(FooterTemplate is DataTemplateSelector && !_footerTemplateHeight.HasValue))
@@ -414,9 +420,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Leave room for the layout manager to realize an unmeasured side item, even if it comes after the EmptyView.
 			if ((IsHeader(0) && !_headerWidth.HasValue) || (IsFooter(ItemCount - 1) && !_footerWidth.HasValue))
 			{
-				if (!_customSideReportPending && GetType() != typeof(EmptyViewAdapter) && parent is RecyclerView recycler)
-					ScheduleCustomSideSizeReport(recycler);
-
+				TryScheduleCustomSideSizeReport(parent);
 				return 0;
 			}
 
@@ -426,8 +430,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return Math.Max(0, width - consumed);
 		}
 
-		void ScheduleCustomSideSizeReport(RecyclerView parent)
+		void TryScheduleCustomSideSizeReport(ViewGroup viewGroup)
 		{
+			if (_customSideReportPending || GetType() == typeof(EmptyViewAdapter) || viewGroup is not RecyclerView parent)
+				return;
+
 			// A rebind can leave a custom holder's bounds unchanged. Look for it after the current layout pass.
 			_customSideReportPending = true;
 			parent.Post(() =>
