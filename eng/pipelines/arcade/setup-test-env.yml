@@ -9,6 +9,7 @@ parameters:
   installXcodePackage: false
   requirePinnedXcodeVersion: false
   validateWorkloadFreeWindows: false
+  validateWorkloadFreePlatforms: false
 
 steps:
 - checkout: self
@@ -50,11 +51,11 @@ steps:
       targetPath: ${{ parameters.mauiSourcePath }}/artifacts
 
   - task: DotNetCoreCLI@2
-    displayName: Install dotnet preview without workloads
+    displayName: Install dotnet preview without the MAUI workload
     retryCountOnTaskFailure: 4
     inputs:
       projects: ${{ parameters.mauiSourcePath }}/src/DotNet/DotNet.csproj
-      arguments: '-p:InstallWorkloadPacks=false -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet.binlog'
+      arguments: '-p:InstallWorkloadPacks=${{ parameters.validateWorkloadFreePlatforms }} -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet.binlog'
 
   - ${{ if eq(parameters.validateWorkloadFreeWindows, true) }}:
     - pwsh: |
@@ -74,6 +75,28 @@ steps:
           -WorkingDirectory (Join-Path $env:AGENT_TEMPDIRECTORY "maui-no-workload-$env:SYSTEM_JOBATTEMPT")
         if (-not $?) { exit 1 }
       displayName: Build a Windows template without the MAUI workload
+
+  - ${{ if eq(parameters.validateWorkloadFreePlatforms, true) }}:
+    - pwsh: |
+        $artifacts = Join-Path "${{ parameters.mauiSourcePath }}" 'artifacts'
+        $dotnet = Join-Path "${{ parameters.mauiSourcePath }}" '.dotnet/dotnet'
+        if ($IsWindows) { $dotnet += '.exe' }
+        $packages = @(Get-ChildItem $artifacts -Filter 'Microsoft.Maui.Controls.*.nupkg' |
+          Where-Object { $_.Name -match '^Microsoft\.Maui\.Controls\.([\d\.]+.*)\.nupkg$' })
+        if ($packages.Count -ne 1 -or $packages[0].Name -notmatch '^Microsoft\.Maui\.Controls\.([\d\.]+.*)\.nupkg$') {
+          throw "Expected one MAUI Controls package; found $($packages.Count)."
+        }
+        $version = $Matches[1]
+        & "${{ parameters.mauiSourcePath }}/eng/scripts/Test-WithoutMauiWorkload.ps1" `
+          -DotNet $dotnet `
+          -TemplatePackage (Join-Path $artifacts "Microsoft.Maui.Templates.net12.$version.nupkg") `
+          -PackageDirectory $artifacts `
+          -PackageVersion $version `
+          -NuGetConfig "${{ parameters.mauiSourcePath }}/NuGet.config" `
+          -LogDirectory "${{ parameters.repoLogPath }}/workload-free" `
+          -WorkingDirectory (Join-Path $env:AGENT_TEMPDIRECTORY "maui-platforms-no-workload-$env:SYSTEM_JOBATTEMPT")
+        if (-not $?) { exit 1 }
+      displayName: Build platform templates without the MAUI workload
 
   - template: /eng/pipelines/common/run-dotnet-preview.yml
     parameters:
