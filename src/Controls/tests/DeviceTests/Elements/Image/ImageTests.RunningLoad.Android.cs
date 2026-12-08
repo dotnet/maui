@@ -74,6 +74,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ClearedGlideLoadDoesNotTakeOwnershipOfNewerLoad()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<Image, PendingLoadImageHandler>()));
+			var image = new Image { Source = "green.png" };
+
+			await CreateHandlerAndAddToWindow<PendingLoadImageHandler>(image, async handler =>
+			{
+				var view = handler.PlatformView;
+				var context = view.Context;
+				var tagId = context.Resources.GetIdentifier("glide_custom_view_target_tag", "id", context.PackageName);
+				Assert.NotEqual(0, tagId);
+				var glide = Glide.With(view);
+				var manager = handler.SourceLoader.SourceManager;
+
+				glide.OnStop();
+				try
+				{
+					image.Source = new UriImageSource { Uri = new Uri($"android.resource://{context.PackageName}/drawable/red") };
+					var oldLoad = handler.SourceLoad;
+					var oldRequestTag = view.GetTag(tagId);
+					Assert.NotNull(oldRequestTag);
+					var oldRequest = oldRequestTag.JavaCast<IRequest>();
+					Assert.False(oldRequest.IsRunning);
+					Assert.False(oldLoad.IsCompleted);
+
+					image.Source = null;
+					Assert.True(oldRequest.IsCleared);
+					Assert.Null(view.GetTag(tagId));
+					image.Source = new UriImageSource { Uri = new Uri($"android.resource://{context.PackageName}/drawable/blue") };
+					var newLoad = handler.SourceLoad;
+					var newToken = manager.Token;
+					var newRequestTag = view.GetTag(tagId);
+					Assert.NotNull(newRequestTag);
+					var newRequest = newRequestTag.JavaCast<IRequest>();
+					Assert.False(newRequest.IsRunning);
+					Assert.True(newToken.CanBeCanceled);
+					Assert.False(oldLoad.IsCompleted);
+					Assert.False(newLoad.IsCompleted);
+
+					await oldLoad.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.False(newLoad.IsCompleted);
+					Assert.False(newToken.IsCancellationRequested);
+
+					image.Source = null;
+					Assert.True(newToken.IsCancellationRequested);
+					Assert.True(newRequest.IsCleared);
+					await newLoad.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Null(view.Drawable);
+				}
+				finally
+				{
+					if (view.GetTag(tagId) is not null)
+						glide.Clear(view);
+					glide.OnStart();
+				}
+			});
+		}
+
 		async Task ReplacePendingGlideLoad(string replacement)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
