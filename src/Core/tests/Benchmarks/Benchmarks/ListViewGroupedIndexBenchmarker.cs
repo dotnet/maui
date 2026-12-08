@@ -28,6 +28,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		Group _lastGroupSource;
 		object _lastItem;
 		int _rowCount;
+		Cadenza.Collections.OrderedDictionary<object, TemplatedItemsList<ItemsView<Cell>, Cell>> _groupedItems;
 
 		public class Group : ObservableCollection<string>
 		{
@@ -52,6 +53,9 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			}
 
 			_listView = new ListView { IsGroupingEnabled = true, ItemsSource = _source };
+			_groupedItems = new Cadenza.Collections.OrderedDictionary<object, TemplatedItemsList<ItemsView<Cell>, Cell>>();
+			for (int g = 0; g < Groups; g++)
+				_groupedItems.Add(_source[g], _listView.TemplatedItems.GetGroup(g));
 			_lastGroupSource = _source[Groups - 1];
 			_lastGroup = _listView.TemplatedItems.GetGroup(Groups - 1);
 			_lastItem = _lastGroupSource[ItemsPerGroup - 1];
@@ -95,6 +99,44 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 				sum += items.GetGroupIndexFromGlobal(row, out int leftOver) + leftOver;
 			}
 			return sum;
+		}
+
+		[Benchmark(OperationsPerInvoke = SampledRows)]
+		public int BaselineBindRow()
+		{
+			int sum = 0;
+			for (int i = 0; i < SampledRows; i++)
+			{
+				int row = (int)((long)_rowCount * i / SampledRows);
+				sum += BaselineGetGroupIndexFromGlobal(row, out int leftOver) + leftOver;
+			}
+			return sum;
+		}
+
+		// Pre-cache algorithm from TemplatedItemsList, using the same ordered map and child lists.
+		int BaselineGetGroupIndexFromGlobal(int globalIndex, out int leftOver)
+		{
+			leftOver = 0;
+
+			var index = 0;
+			for (var i = 0; i < _groupedItems.Count; i++)
+			{
+				if (index == globalIndex)
+					return i;
+
+				TemplatedItemsList<ItemsView<Cell>, Cell> group = _groupedItems[i];
+				int count = group.GetDescendantCount();
+
+				if (index + count >= globalIndex)
+				{
+					leftOver = globalIndex - index;
+					return i;
+				}
+
+				index += count + 1;
+			}
+
+			return -1;
 		}
 
 		/// <summary>

@@ -37,7 +37,7 @@ using Microsoft.Maui.Controls.Internals;
 
 namespace Cadenza.Collections
 {
-	internal sealed class OrderedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IList<KeyValuePair<TKey, TValue>>
+	internal class OrderedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IList<KeyValuePair<TKey, TValue>>
 	{
 		readonly Dictionary<TKey, TValue> _dict;
 		readonly List<TKey> _keyOrder;
