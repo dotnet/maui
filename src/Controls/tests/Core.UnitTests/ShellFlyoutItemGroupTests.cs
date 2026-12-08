@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -316,6 +318,128 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(firstContent, shell.Items[0].CurrentItem.CurrentItem);
 			Assert.Equal(currentContent, shell.Items[1].CurrentItem.CurrentItem);
 			Assert.Equal(currentContent, shell.CurrentItem.CurrentItem.CurrentItem);
+		}
+
+		[Fact]
+		public void SameSizeFlyoutChangeIsDetected()
+		{
+			// Expanding a single-content section swaps [section] for [content]: the group count and
+			// group sizes stay the same, so only an element-by-element comparison notices the change.
+			var shell = new TestShell();
+			var item = CreateShellItem<FlyoutItem>();
+			item.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems;
+			shell.Items.Add(item);
+			var section = item.Items[0];
+			var content = section.Items[0];
+
+			Assert.Equal(new Element[] { section }, shell.Controller.GenerateFlyoutGrouping()[0]);
+
+			int changedCount = 0;
+			shell.Controller.FlyoutItemsChanged += (_, _) => changedCount++;
+
+			section.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems;
+
+			Assert.Equal(1, changedCount);
+			Assert.Equal(new Element[] { content }, Assert.Single(shell.Controller.GenerateFlyoutGrouping()));
+			Assert.Equal(new Element[] { content }, Assert.Single(shell.GenerateTestFlyoutItems()));
+		}
+
+		[Fact]
+		public void MergingSeveralFlyoutGroupsRemovesAllStaleGroups()
+		{
+			var shell = new TestShell();
+			var item1 = CreateShellItem<FlyoutItem>();
+			var item2 = CreateShellItem<FlyoutItem>();
+			var item3 = CreateShellItem<FlyoutItem>();
+			shell.Items.Add(item1);
+			shell.Items.Add(item2);
+			shell.Items.Add(item3);
+			var sec1 = item2.Items[0];
+			var sec2 = CreateShellSection<Tab>();
+			item2.Items.Add(sec2);
+			item2.FlyoutDisplayOptions = FlyoutDisplayOptions.AsMultipleItems;
+
+			Assert.Equal(3, shell.GenerateTestFlyoutItems().Count);
+
+			item2.FlyoutDisplayOptions = FlyoutDisplayOptions.AsSingleItem;
+
+			var flyoutItems = shell.GenerateTestFlyoutItems();
+			Assert.Single(flyoutItems);
+			Assert.Equal(new Element[] { item1, item2, item3 }, flyoutItems[0]);
+		}
+
+		[Fact]
+		public void FlyoutItemsRaisesMinimalCollectionChangesWhenObserved()
+		{
+			var shell = new TestShell();
+			for (int i = 0; i < 5; i++)
+				shell.Items.Add(CreateShellItem<FlyoutItem>());
+
+			var groups = (IList)shell.FlyoutItems;
+			var group = (IList)groups[0];
+			var changes = new List<NotifyCollectionChangedEventArgs>();
+			((INotifyCollectionChanged)group).CollectionChanged += (_, e) => changes.Add(e);
+
+			var inserted = CreateShellItem<FlyoutItem>();
+			shell.Items.Insert(0, inserted);
+
+			var add = Assert.Single(changes);
+			Assert.Equal(NotifyCollectionChangedAction.Add, add.Action);
+			Assert.Equal(0, add.NewStartingIndex);
+			Assert.Same(inserted, add.NewItems[0]);
+
+			changes.Clear();
+			var removed = shell.Items[3];
+			shell.Items.Remove(removed);
+
+			var remove = Assert.Single(changes);
+			Assert.Equal(NotifyCollectionChangedAction.Remove, remove.Action);
+			Assert.Equal(3, remove.OldStartingIndex);
+			Assert.Equal(shell.Items.Cast<Element>(), group.Cast<Element>());
+		}
+
+		[Fact]
+		public void FlyoutItemsAreCurrentWhenFirstObservedAfterChanges()
+		{
+			var shell = new TestShell();
+			var items = new List<ShellItem>();
+			for (int i = 0; i < 4; i++)
+			{
+				var item = CreateShellItem<FlyoutItem>();
+				items.Add(item);
+				shell.Items.Add(item);
+			}
+
+			shell.Items.Remove(items[1]);
+			Shell.SetFlyoutItemIsVisible(items[2], false);
+
+			Assert.Equal(new Element[] { items[0], items[3] }, shell.GenerateTestFlyoutItems()[0]);
+			Assert.Equal(new Element[] { items[0], items[3] }, shell.Controller.GenerateFlyoutGrouping()[0]);
+
+			int changedCount = 0;
+			shell.Controller.FlyoutItemsChanged += (_, _) => changedCount++;
+			Shell.SetFlyoutItemIsVisible(items[2], true);
+
+			Assert.Equal(1, changedCount);
+			Assert.Equal(new Element[] { items[0], items[2], items[3] }, shell.GenerateTestFlyoutItems()[0]);
+		}
+
+		[Fact]
+		public void FlyoutItemsChangedSubscriberSeesChangesMadeBeforeSubscribing()
+		{
+			var shell = new TestShell();
+			var item1 = CreateShellItem<FlyoutItem>();
+			var item2 = CreateShellItem<FlyoutItem>();
+			shell.Items.Add(item1);
+
+			int changedCount = 0;
+			shell.Controller.FlyoutItemsChanged += (_, _) => changedCount++;
+			Assert.Equal(new Element[] { item1 }, shell.Controller.GenerateFlyoutGrouping()[0]);
+
+			shell.Items.Add(item2);
+
+			Assert.Equal(1, changedCount);
+			Assert.Equal(new Element[] { item1, item2 }, shell.Controller.GenerateFlyoutGrouping()[0]);
 		}
 
 		MenuItem CreateNonVisibleMenuItem()
