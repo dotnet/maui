@@ -17,6 +17,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// _offsets[g] is the number of items in the groups before g; _offsets[_groupCount] is the total.
 		int[] _offsets = new int[1];
 		int _groupCount;
+		uint _version;
+		uint _buildVersion;
 
 		public bool IsValid { get; private set; }
 
@@ -24,7 +26,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int TotalCount => _offsets[_groupCount];
 
-		public void Invalidate() => IsValid = false;
+		public void Invalidate()
+		{
+			_version++;
+			IsValid = false;
+		}
 
 		public void Reset(int groupCount)
 		{
@@ -36,6 +42,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_offsets[0] = 0;
 			_groupCount = 0;
+			_buildVersion = _version;
 			IsValid = false;
 		}
 
@@ -45,7 +52,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupCount++;
 		}
 
-		public void Complete() => IsValid = true;
+		public void Complete() => IsValid = _buildVersion == _version;
 
 		public int GetGroupStart(int group) => _offsets[group];
 

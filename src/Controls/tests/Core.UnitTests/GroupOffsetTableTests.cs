@@ -65,6 +65,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void InvalidationDuringBuildSurvivesCompletion()
+		{
+			var table = new GroupOffsetTable();
+			table.Reset(2);
+			table.Invalidate();
+			table.Append(2);
+			table.Append(1);
+			table.Complete();
+
+			Assert.False(table.IsValid);
+
+			table.Reset(2);
+			table.Append(3);
+			table.Append(1);
+			table.Complete();
+
+			Assert.True(table.IsValid);
+			Assert.Equal((1, 0), table.GetGroupAndIndex(3));
+		}
+
+		[Fact]
 		public void ReusedTableIgnoresSpareCapacity()
 		{
 			var table = new GroupOffsetTable();

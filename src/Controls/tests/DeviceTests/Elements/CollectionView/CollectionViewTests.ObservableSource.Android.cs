@@ -97,6 +97,32 @@ public partial class CollectionViewTests
 	}
 
 	[Fact]
+	public async Task GroupedCountIsInvalidatedWhenGroupChangesDuringEnumeration()
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var first = new SnapshotMutationSource();
+			first.Items.Add("a");
+			first.Items.Add("b");
+			var second = new ObservableCollection<string> { "d" };
+			var view = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new IEnumerable[] { first, second },
+			};
+			using var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier());
+			first.MutateOnNextEnumeration = true;
+
+			Assert.Equal(4, source.Count);
+			Assert.Equal(4, source.Count);
+			Assert.Equal((0, 2), source.GetGroupAndIndex(2));
+			Assert.Equal((1, 0), source.GetGroupAndIndex(3));
+			Assert.Equal(2, first.Enumerations);
+		});
+	}
+
+	[Fact]
 	public async Task NonListGroupPositionsFollowGroupChanges()
 	{
 		SetupBuilder();
