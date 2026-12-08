@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
+		<MauiVersion Condition="'$(MauiVersion)' == ''">MAUI_PACKAGE_VERSION</MauiVersion>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>DOTNET_TFM-windows10.0.19041.0</TargetFramework>
 		<TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
