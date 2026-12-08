@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Animations
 	{
 		readonly IEnergySaverListenerManager _manager;
 		readonly ValueAnimator _val;
-		readonly bool _usesLegacyAnimator = OperatingSystem.IsAndroidVersionAtLeast(24) && !OperatingSystem.IsAndroidVersionAtLeast(26);
+		readonly Func<bool>? _isLegacyAnimatorScaleEnabled;
 		bool _animatorCanceled;
 		bool _finishingLegacyAnimations;
 		bool _disposedValue;
@@ -22,13 +22,25 @@ namespace Microsoft.Maui.Animations
 		/// </summary>
 		/// <param name="manager">Reference to an <see cref="IEnergySaverListenerManager"/> object to determine the energy saving status of the device.</param>
 		public PlatformTicker(IEnergySaverListenerManager manager)
+			: this(manager, new ValueAnimator())
+		{
+		}
+
+		internal PlatformTicker(IEnergySaverListenerManager manager, ValueAnimator animator)
+			: this(manager, animator, OperatingSystem.IsAndroidVersionAtLeast(24) &&
+				!OperatingSystem.IsAndroidVersionAtLeast(26) ? HasNonzeroAnimatorDurationScale : null)
+		{
+		}
+
+		internal PlatformTicker(IEnergySaverListenerManager manager, ValueAnimator animator, Func<bool>? isLegacyAnimatorScaleEnabled)
 		{
 			_manager = manager;
-			_val = new ValueAnimator();
+			_val = animator;
+			_isLegacyAnimatorScaleEnabled = isLegacyAnimatorScaleEnabled;
 			_val.SetIntValues(0, 100); // avoid crash
 			_val.RepeatCount = ValueAnimator.Infinite;
 			_val.Update += (s, e) => Fire?.Invoke();
-			if (_usesLegacyAnimator)
+			if (_isLegacyAnimatorScaleEnabled is not null)
 			{
 				_val.AnimationCancel += (_, _) => _animatorCanceled = true;
 				_val.AnimationEnd += OnLegacyAnimatorEnd;
@@ -38,7 +50,7 @@ namespace Microsoft.Maui.Animations
 
 			_manager.Add(this);
 
-			if (OperatingSystem.IsAndroidVersionAtLeast(33))
+			if (_isLegacyAnimatorScaleEnabled is null && OperatingSystem.IsAndroidVersionAtLeast(33))
 			{
 				_durationScaleListener = new DurationScaleListener(CheckAnimationEnabledStatus);
 				ValueAnimator.RegisterDurationScaleChangeListener(_durationScaleListener);
@@ -51,7 +63,8 @@ namespace Microsoft.Maui.Animations
 		/// <inheritdoc/>
 		public override bool SystemEnabled
 		{
-			get => base.SystemEnabled && (!_usesLegacyAnimator || (!_finishingLegacyAnimations && (IsRunning || HasNonzeroAnimatorDurationScale())));
+			get => base.SystemEnabled && (_isLegacyAnimatorScaleEnabled is null ||
+				(!_finishingLegacyAnimations && (IsRunning || _isLegacyAnimatorScaleEnabled())));
 			protected set => base.SystemEnabled = value;
 		}
 
@@ -120,7 +133,7 @@ namespace Microsoft.Maui.Animations
 
 		bool AreAnimationsEnabled()
 		{
-			if (OperatingSystem.IsAndroidVersionAtLeast(26))
+			if (_isLegacyAnimatorScaleEnabled is null && OperatingSystem.IsAndroidVersionAtLeast(26))
 			{
 				// For more recent API levels, we can just check this method and be done with it
 				// https://developer.android.com/reference/android/animation/ValueAnimator#areAnimatorsEnabled()
@@ -132,7 +145,7 @@ namespace Microsoft.Maui.Animations
 			if (Devices.Battery.EnergySaverStatus == Devices.EnergySaverStatus.On)
 				return false;
 
-			return _usesLegacyAnimator || HasNonzeroAnimatorDurationScale();
+			return _isLegacyAnimatorScaleEnabled is not null || HasNonzeroAnimatorDurationScale();
 		}
 
 		static bool HasNonzeroAnimatorDurationScale()
