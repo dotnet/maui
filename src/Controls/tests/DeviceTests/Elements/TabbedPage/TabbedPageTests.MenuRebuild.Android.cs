@@ -24,17 +24,11 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task BottomMenuBuildsEachItemViewOnceAndKeepsUnchangedIcons()
 		{
-			var loadCount = 0;
-			var service = new MenuFontIconService(() =>
-			{
-				loadCount++;
-				return Task.FromResult<IImageSourceServiceResult<Drawable>>(new ImageSourceServiceResult(new ColorDrawable(AColor.Black)));
-			});
-			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<IFontImageSource>(_ => service)));
+			SetupBuilder();
 
 			var tabbedPage = CreateBasicTabbedPage(bottomTabs: true);
 
-			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, handler =>
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
 			{
 				var mauiContext = handler.MauiContext;
 				using var bottomView = new BottomNavigationView(mauiContext.Context);
@@ -52,7 +46,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(4, bottomView.Menu.Size());
 				Assert.Equal(4, addedItemViews);
-				Assert.Equal(4, loadCount);
+				await AssertEventually(() =>
+					bottomView.Menu.GetItem(0).Icon is not null &&
+					bottomView.Menu.GetItem(1).Icon is not null &&
+					bottomView.Menu.GetItem(2).Icon is not null &&
+					bottomView.Menu.GetItem(3).Icon is not null);
 				var itemViews = new global::Android.Views.View[menuView.ChildCount];
 				for (int i = 0; i < itemViews.Length; i++)
 					itemViews[i] = menuView.GetChildAt(i);
@@ -63,7 +61,6 @@ namespace Microsoft.Maui.DeviceTests
 				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext);
 
 				Assert.Equal(4, addedItemViews);
-				Assert.Equal(4, loadCount);
 				Assert.Equal(itemViews.Length, menuView.ChildCount);
 				for (int i = 0; i < itemViews.Length; i++)
 					Assert.Same(itemViews[i], menuView.GetChildAt(i));
@@ -73,8 +70,36 @@ namespace Microsoft.Maui.DeviceTests
 				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext);
 
 				Assert.Equal(5, bottomView.Menu.Size());
-				Assert.Equal(4, loadCount);
 				Assert.Same(firstIcon, bottomView.Menu.GetItem(0).Icon);
+			});
+		}
+
+		[Fact]
+		public async Task BottomMenuReloadsUnchangedFontSourceWithCustomService()
+		{
+			var color = AColor.Red;
+			var service = new MenuFontIconService(() =>
+				Task.FromResult<IImageSourceServiceResult<Drawable>>(new ImageSourceServiceResult(new ColorDrawable(color))));
+			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<IFontImageSource>(_ => service)));
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(bottomTabs: true), handler =>
+			{
+				var mauiContext = handler.MauiContext;
+				using var bottomView = new BottomNavigationView(mauiContext.Context);
+				var items = new List<(string title, ImageSource icon, bool tabEnabled)>
+				{
+					("First", new FontImageSource { Glyph = "A", Color = Colors.Black }, true),
+					("Second", null, true)
+				};
+
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+				Assert.Equal(AColor.Red, Assert.IsType<ColorDrawable>(bottomView.Menu.GetItem(0).Icon).Color);
+
+				color = AColor.Blue;
+				items.Add(("Third", null, true));
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+
+				Assert.Equal(AColor.Blue, Assert.IsType<ColorDrawable>(bottomView.Menu.GetItem(0).Icon).Color);
 			});
 		}
 

@@ -198,21 +198,13 @@ namespace Microsoft.Maui.Controls.Platform
 						else
 						{
 							SetMenuItemTitle(menuItem, item.title);
-							if (TryGetAppliedIcon(menuItem, item.icon, out var appliedIcon))
-							{
-								// The reused item already shows this source; reloading it would only replace the drawable.
-								// Its tint is applied again once the menu is complete.
-								appliedIcon.RequestVersion++;
-							}
-							else
-							{
-								loadTasks.Add(SetMenuItemIcon(
-									menuItem,
-									item.icon,
-									mauiContext,
-									isCurrent,
-									onIconLoaded));
-							}
+							loadTasks.Add(SetMenuItemIcon(
+								menuItem,
+								item.icon,
+								mauiContext,
+								isCurrent,
+								onIconLoaded,
+								allowReuse: true));
 							// Reapply enabled/selected state since this IMenuItem is being reused, not recreated.
 							UpdateEnabled(item.tabEnabled, menuItem);
 							if (i == currentIndex)
@@ -310,22 +302,6 @@ namespace Microsoft.Maui.Controls.Platform
 		static readonly ConditionalWeakTable<IMenuItem, MenuIconState> s_menuIcons = new();
 		static readonly ConditionalWeakTable<ImageSource, IconSourceRevision> s_iconSourceRevisions = new();
 
-		// Other sources can change what they return without raising SourceChanged (for example,
-		// a stream factory that reads external state), so keep reloading them on menu setup.
-		static bool CanReuseIcon(ImageSource source) => source.GetType() == typeof(FontImageSource);
-
-		static bool TryGetAppliedIcon(IMenuItem menuItem, ImageSource source, out MenuIconState icon)
-		{
-			icon = null;
-			return source is not null &&
-				CanReuseIcon(source) &&
-				s_menuIcons.TryGetValue(menuItem, out icon) &&
-				ReferenceEquals(icon.AppliedSource, source) &&
-				s_iconSourceRevisions.TryGetValue(source, out var revision) &&
-				icon.AppliedVersion == revision.Version &&
-				menuItem.Icon is not null;
-		}
-
 		sealed class MenuIconState
 		{
 			internal int RequestVersion;
@@ -349,7 +325,8 @@ namespace Microsoft.Maui.Controls.Platform
 			ImageSource source,
 			IMauiContext context,
 			Func<bool> isCurrent = null,
-			Action<IMenuItem> onIconLoaded = null)
+			Action<IMenuItem> onIconLoaded = null,
+			bool allowReuse = false)
 		{
 			if (!menuItem.IsAlive() || isCurrent?.Invoke() == false)
 				return;
@@ -365,11 +342,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var icon = s_menuIcons.GetOrCreateValue(menuItem);
 			var requestVersion = ++icon.RequestVersion;
-			// Snapshot before loading so a change during the await cannot mark an old drawable as current.
-			var revision = CanReuseIcon(source) ?
-				s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)) : null;
-			var sourceVersion = revision?.Version ?? 0;
-
 			// Exceptions are intentionally allowed to propagate here (not swallowed) so
 			// callers can observe/log failures via the returned Task — e.g. the legacy
 			// ShellItemRenderer.UpdateShellSectionIcon relies on FireAndForget's error
@@ -378,6 +350,21 @@ namespace Microsoft.Maui.Controls.Platform
 			var services = context.Services;
 			var provider = services.GetRequiredService<IImageSourceServiceProvider>();
 			var imageSourceService = provider.GetRequiredImageSourceService(source);
+
+			// Custom sources and services can change their results without raising SourceChanged.
+			var revision = source.GetType() == typeof(FontImageSource) &&
+				imageSourceService.GetType() == typeof(FontImageSourceService)
+				? s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)) : null;
+			// Snapshot before loading so a change during the await cannot mark an old drawable as current.
+			var sourceVersion = revision?.Version ?? 0;
+			if (allowReuse && revision is not null &&
+				ReferenceEquals(icon.AppliedSource, source) &&
+				icon.AppliedVersion == sourceVersion &&
+				menuItem.Icon is not null)
+			{
+				// SetupMenu reapplies tint once the menu is complete.
+				return;
+			}
 
 			var result = await imageSourceService.GetDrawableAsync(
 				source,
