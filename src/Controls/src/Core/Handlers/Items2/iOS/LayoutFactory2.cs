@@ -435,6 +435,11 @@ internal static class LayoutFactory2
 					return;
 				}
 
+				if (isHorizontal)
+				{
+					cv2Controller.SectionScrolled(items, offset, env.Container.ContentSize);
+				}
+
 				// Calculate page index accounting for ItemSpacing
 				var itemSpacing = itemsView.ItemsLayout is LinearItemsLayout linearLayout ? linearLayout.ItemSpacing : 0;
 
@@ -495,10 +500,12 @@ internal static class LayoutFactory2
 						// Keep the loop correction aligned with the active axis so vertical carousels
 						// jump back into the real range using Top instead of a horizontal anchor.
 						//This will move the carousel to fake the loop
+						cv2Controller.BeginLoopCorrection();
 						cv2Controller.CollectionView.ScrollToItem(
 							NSIndexPath.FromItemSection(pageIndex, 0),
 							isHorizontal ? UICollectionViewScrollPosition.Left : UICollectionViewScrollPosition.Top,
 							false);
+						cv2Controller.EndLoopCorrection();
 					}
 				}
 

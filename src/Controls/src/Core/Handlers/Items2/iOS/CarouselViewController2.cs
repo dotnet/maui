@@ -144,6 +144,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.UpdateItemsSource();
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
+			ResetSectionScrollTracking();
 
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
@@ -228,6 +229,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_oldViews = null;
 			InitialPositionSet = false;
+			ResetSectionScrollTracking();
 
 			// Cancel any pending iOS 26 scroll debounce so it can't fire after detach
 			_scrollDebounce?.Cancel();
@@ -285,6 +287,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			return NSIndexPath.FromItemSection(position, _section);
 		}
+
+		internal void SectionScrolled(INSCollectionLayoutVisibleItem[] visibleItems, CGPoint offset, CGSize containerSize)
+			=> (Delegator as CarouselViewDelegator2)?.SectionScrolled(visibleItems, offset, containerSize);
+
+		internal void ResetSectionScrollTracking()
+			=> (Delegator as CarouselViewDelegator2)?.ResetSectionScrollTracking();
+
+		internal void BeginLoopCorrection()
+			=> (Delegator as CarouselViewDelegator2)?.BeginLoopCorrection();
+
+		internal void EndLoopCorrection()
+			=> (Delegator as CarouselViewDelegator2)?.EndLoopCorrection();
 
 		internal int GetIndexFromIndexPath(NSIndexPath indexPath)
 		{

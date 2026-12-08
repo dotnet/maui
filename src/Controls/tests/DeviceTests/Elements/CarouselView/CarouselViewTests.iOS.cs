@@ -335,6 +335,82 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// A horizontal carousel scrolls inside its section's orthogonal scroll view, which never calls
+		// the collection view's Scrolled delegate, so neither event was raised.
+		[Theory(DisplayName = "Horizontal CarouselView Raises Scrolled And RemainingItemsThresholdReached")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewRaisesScrolledAndRemainingItemsThresholdReached(bool loop)
+		{
+			SetupCarouselViewHandler2();
+
+			var carouselView = CreateThresholdCarouselView(loop);
+			int scrolledCount = 0, lastVisibleItemIndex = -1, thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, e) =>
+			{
+				scrolledCount++;
+				lastVisibleItemIndex = e.LastVisibleItemIndex;
+			};
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					controller.CollectionView.VisibleCells.Length > 0,
+					message: "The carousel did not finish its initial layout.");
+				await WaitForQueuedInitialPositionPasses();
+
+				Assert.Equal(0, thresholdReachedCount);
+				scrolledCount = 0;
+
+				carouselView.ScrollTo(3, animate: false);
+				await AssertEventually(() => scrolledCount > 0 && lastVisibleItemIndex == 3,
+					message: $"Scrolled was not raised for item 3 (raised {scrolledCount} times, last visible item {lastVisibleItemIndex}).");
+				Assert.Equal(0, thresholdReachedCount);
+
+				carouselView.ScrollTo(7, animate: false);
+				await AssertEventually(() => thresholdReachedCount > 0,
+					message: $"RemainingItemsThresholdReached was not raised for item 7 (last visible item {lastVisibleItemIndex}).");
+			});
+		}
+
+		void SetupCarouselViewHandler2()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, CarouselViewHandler2>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+		}
+
+		static CarouselView CreateThresholdCarouselView(bool loop)
+		{
+			var items = new List<string>();
+			for (int i = 0; i < 10; i++)
+			{
+				items.Add($"Item {i}");
+			}
+
+			return new CarouselView
+			{
+				Loop = loop,
+				HeightRequest = 100,
+				WidthRequest = 300,
+				RemainingItemsThreshold = 2,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+		}
+
 		public class UserScrollingCarouselViewHandler2 : CarouselViewHandler2
 		{
 			protected override CarouselViewController2 CreateController(CarouselView newElement, UIKit.UICollectionViewLayout layout) =>
