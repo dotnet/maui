@@ -185,9 +185,10 @@ namespace Microsoft.Maui.Platform
 			indicator.Arrange(new Rect(x, y, _indicatorSize.Width, _indicatorSize.Height));
 
 			var refreshing = control.Refreshing;
-			var pull = Math.Max(0d, (double)bounds.Height);
 			// UIKit hides the control when refreshing ends but can leave its frame expanded.
-			var active = refreshing || (!control.Hidden && pull > 0.5);
+			var active = refreshing || !control.Hidden;
+			// The control's height stays constant while pulling, so measure the overscroll of the scroll view instead.
+			var pull = refreshing ? RefreshThreshold : GetOverscroll(control.Superview as UIScrollView);
 			var progress = pull / RefreshThreshold;
 
 			Alpha = active ? 1f : 0f;
@@ -201,7 +202,12 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		// Approximate pull distance at which UIRefreshControl begins refreshing. UIKit does not expose it.
-		const double RefreshThreshold = 120;
+		static double GetOverscroll(UIScrollView? scrollView) =>
+			scrollView is null ? 0d : Math.Max(0d, -(double)(scrollView.ContentOffset.Y + scrollView.AdjustedContentInset.Top));
+
+		// UIKit does not expose the pull distance at which UIRefreshControl starts refreshing. On an iOS 27 simulator it
+		// started as soon as the overscroll passed about 127 points, while the finger was still down, with held, slow and
+		// fast pulls. Other versions and Mac Catalyst may differ, so treat it as an estimate.
+		const double RefreshThreshold = 127;
 	}
 }

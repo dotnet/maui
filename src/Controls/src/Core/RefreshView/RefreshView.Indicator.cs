@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls
 		/// The indicator is decorative: it does not receive input and is hidden from accessibility services.
 		/// <see cref="RefreshColor"/> does not apply to custom indicators.
 		/// Supported on Android, iOS and Mac Catalyst. On other platforms, including Windows, the template is still created but never displayed, and the platform indicator is shown.
-		/// On iOS and Mac Catalyst, <see cref="RefreshIndicatorState.Armed"/> is not reported and <see cref="RefreshIndicatorContext.Progress"/> is an estimate.
+		/// On iOS and Mac Catalyst, <see cref="RefreshIndicatorState.Armed"/> is not reported, and <see cref="RefreshIndicatorContext.Progress"/> is estimated from the pull distance because the platform does not expose its refresh threshold or when it will start refreshing.
 		/// </remarks>
 		[Experimental(RefreshViewDiagnostics.Experimental)]
 		public DataTemplate? IndicatorTemplate
