@@ -629,6 +629,8 @@ internal static class LayoutFactory2
 	}
 	internal class CustomUICollectionViewCompositionalLayout : UICollectionViewCompositionalLayout
 	{
+		internal const string DisableHorizontalEmptyViewSnappingSwitch = "Microsoft.Maui.Controls.DisableHorizontalEmptyViewSnapping";
+
 		static readonly string HeaderKind = UICollectionElementKindSectionKey.Header.ToString();
 		static readonly string FooterKind = UICollectionElementKindSectionKey.Footer.ToString();
 
@@ -958,8 +960,9 @@ internal static class LayoutFactory2
 			var snapPointsType = _snapInfo.SnapType;
 			var alignment = _snapInfo.SnapAligment;
 
-			// Snapping to supplementary views can make the reserved EmptyView slot unreachable.
-			if (snapPointsType == SnapPointsType.None || _emptyViewWidth > 0)
+			// Keep configured snapping unless the app opts out to scroll freely through the reserved slot.
+			if (snapPointsType == SnapPointsType.None ||
+				(_emptyViewWidth > 0 && AppContext.TryGetSwitch(DisableHorizontalEmptyViewSnappingSwitch, out var disableSnapping) && disableSnapping))
 			{
 				return base.TargetContentOffset(proposedContentOffset, scrollingVelocity);
 			}

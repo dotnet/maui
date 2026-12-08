@@ -355,7 +355,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task HorizontalEmptyViewBypassesMandatorySnappingOnlyWhenReservingWidth(bool reserveWidth)
+		public async Task HorizontalEmptyViewSnappingBypassRequiresOptInAndReservedWidth(bool useVisibleEmptyView)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -364,11 +364,11 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler<Grid, LayoutHandler>();
 			}));
 
-			var headerWidth = reserveWidth ? 110 : 400;
+			var headerWidth = useVisibleEmptyView ? 110 : 400;
 			const double offsetInsideElement = 20;
 			const double subpixelWidth = 0.25;
 			var items = new ObservableCollection<string>();
-			View emptyView = reserveWidth
+			View emptyView = useVisibleEmptyView
 				? new Label { Text = "Empty", WidthRequest = 180 }
 				: new Grid { WidthRequest = subpixelWidth, HeightRequest = 0 };
 			var collectionView = new CollectionView
@@ -409,17 +409,39 @@ namespace Microsoft.Maui.DeviceTests
 					var attributes = layout.LayoutAttributesForElementsInRect(new CGRect(emptyOffset, platformView.Bounds.Size));
 					return attributes.Length == 1 && attributes[0].RepresentedElementKind == UICollectionElementKindSectionKey.Header;
 				});
+				const string switchName = LayoutFactory2.CustomUICollectionViewCompositionalLayout.DisableHorizontalEmptyViewSnappingSwitch;
 				var velocity = new CGPoint(1, 0);
-				Assert.Equal(emptyOffset, layout.TargetContentOffset(emptyOffset, velocity));
+				var headerStart = (double)(emptyOffset.X - offsetInsideElement);
 
-				if (!reserveWidth)
+				if (!AppContext.TryGetSwitch(switchName, out _))
+				{
+					Assert.Equal(headerStart, (double)layout.TargetContentOffset(emptyOffset, velocity).X, 0.01);
+				}
+
+				CGPoint GetTargetOffset(CGPoint proposed, bool disableSnapping)
+				{
+					AppContext.TryGetSwitch(switchName, out var previous);
+					try
+					{
+						AppContext.SetSwitch(switchName, disableSnapping);
+						return layout.TargetContentOffset(proposed, velocity);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
+				}
+
+				Assert.Equal(headerStart, (double)GetTargetOffset(emptyOffset, disableSnapping: false).X, 0.01);
+				Assert.Equal(emptyOffset, GetTargetOffset(emptyOffset, disableSnapping: true));
+
+				if (!useVisibleEmptyView)
 				{
 					emptyView.WidthRequest = 0;
 					handler.Controller.LayoutEmptyView();
-					var headerStart = emptyOffset.X - offsetInsideElement;
 					await AssertEventually(() =>
 						platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is { } empty && empty.Frame.Width == 0
-						&& Math.Abs((double)(layout.TargetContentOffset(emptyOffset, velocity).X - headerStart)) < 1,
+						&& Math.Abs((double)GetTargetOffset(emptyOffset, disableSnapping: true).X - headerStart) < 1,
 						message: "Shrinking the EmptyView from a subpixel reservation to zero should restore header snapping.");
 					return;
 				}
@@ -436,14 +458,14 @@ namespace Microsoft.Maui.DeviceTests
 					var proposed = new CGPoint(item.Frame.X + offsetInsideElement, 0);
 					return item.Frame.Width > offsetInsideElement + platformView.Bounds.Width
 						&& platformView.ContentSize.Width > proposed.X + platformView.Bounds.Width
-						&& Math.Abs((double)(layout.TargetContentOffset(proposed, new CGPoint(1, 0)).X - item.Frame.X)) < 1;
+						&& Math.Abs((double)(GetTargetOffset(proposed, disableSnapping: true).X - item.Frame.X)) < 1;
 				}, message: "Mandatory snapping should align to the item after the EmptyView detaches.");
 				Assert.Same(layout, platformView.CollectionViewLayout);
 			});
 		}
 
 		[Fact]
-		public async Task HorizontalGroupedEmptyViewPreservesExistingSlotAndFooter()
+		public async Task HorizontalGroupedEmptyViewWithNoGroupsPreservesExistingSlot()
 		{
 			SetupBuilder();
 
