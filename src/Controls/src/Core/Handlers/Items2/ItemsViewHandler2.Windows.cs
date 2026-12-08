@@ -1544,7 +1544,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 
 		_pendingHorizontalHeaderAlignment = null;
-		int request = _headerScrollRequest;
+		QueueHorizontalHeaderAlignment(scrollViewer, target, _headerScrollRequest);
+	}
+
+	void QueueHorizontalHeaderAlignment(ScrollViewer scrollViewer, (int Index, ItemTemplateContext2 Header) target, int request)
+	{
 		// StackLayout can revise its estimated positions while the destination is being realized.
 		// Align once against the final layout, without starting a second animation.
 		if (!scrollViewer.DispatcherQueue.TryEnqueue(() =>
