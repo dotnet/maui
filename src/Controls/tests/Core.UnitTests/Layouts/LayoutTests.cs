@@ -131,7 +131,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Label readded = null!;
 			layout.Removed = (child, index) =>
 			{
-				if (index == 40)
+				if (index == 10)
 				{
 					readded = (Label)child;
 					readded.Parent = layout;
