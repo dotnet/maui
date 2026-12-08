@@ -4,9 +4,8 @@ using System.Collections;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Handlers;
-
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Controls
@@ -69,6 +68,8 @@ namespace Microsoft.Maui.Controls
 
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
+		// Count is publicly writable, so notification deltas need their own baseline.
+		int _itemsSourceCount;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="IndicatorView"/> class.
@@ -270,8 +271,26 @@ namespace Microsoft.Maui.Controls
 		{
 			if (sender is ICollection collection)
 			{
-				Count = collection.Count;
+				Count = _itemsSourceCount = collection.Count;
 				return;
+			}
+			if (e.Action != NotifyCollectionChangedAction.Reset && sender is IEnumerable)
+			{
+				switch (e.Action)
+				{
+					case NotifyCollectionChangedAction.Add when e.NewItems != null:
+						Count = _itemsSourceCount += e.NewItems.Count;
+						return;
+					case NotifyCollectionChangedAction.Remove when e.OldItems != null:
+						Count = _itemsSourceCount -= e.OldItems.Count;
+						return;
+					case NotifyCollectionChangedAction.Replace when e.NewItems != null && e.OldItems != null:
+						Count = _itemsSourceCount += e.NewItems.Count - e.OldItems.Count;
+						return;
+					case NotifyCollectionChangedAction.Move:
+						Count = _itemsSourceCount;
+						return;
+				}
 			}
 			var count = 0;
 			var enumerator = (sender as IEnumerable)?.GetEnumerator();
@@ -279,7 +298,7 @@ namespace Microsoft.Maui.Controls
 			{
 				count++;
 			}
-			Count = count;
+			Count = _itemsSourceCount = count;
 		}
 
 		Paint IIndicatorView.IndicatorColor => IndicatorColor?.AsPaint();
