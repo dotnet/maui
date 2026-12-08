@@ -105,9 +105,11 @@ namespace Microsoft.Maui.DeviceTests
 					window.ModalPopping -= VetoDismissal;
 				}
 
-				await shell.Navigation.PopModalAsync(false);
+				// Dismiss the whole restored presentation without routing back through its detail.
+				Assert.Same(sheet, await window.Navigation.PopModalAsync(false));
 				await OnUnloadedAsync(content);
 				Assert.Empty(shell.Navigation.ModalStack);
+				await AssertEventually(() => presenter.PresentedViewController is null);
 			});
 		}
 
