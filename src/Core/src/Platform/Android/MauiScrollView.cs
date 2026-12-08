@@ -14,7 +14,7 @@ using ALayoutDirection = Android.Views.LayoutDirection;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets
+	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets, IVisualTreeElementProvidable
 	{
 		View? _content;
 		ContentViewGroup? _insetPanel;
@@ -71,6 +71,8 @@ namespace Microsoft.Maui.Platform
 		{
 			get; set;
 		}
+
+		IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => CrossPlatformLayout as IVisualTreeElement;
 
 		public override void OnAttachedToWindow()
 		{

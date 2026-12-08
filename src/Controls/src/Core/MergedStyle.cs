@@ -53,7 +53,10 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		internal static void RegisterImplicitStyles(BindableObject target)
 		{
-			foreach (var level in GetImplicitStyleLevels(target.GetType()))
+			var levels = GetImplicitStyleLevels(target.GetType());
+			if (target is Element element)
+				element.EnsureDynamicResourceCapacity(levels.Length);
+			foreach (var level in levels)
 				target.SetDynamicResource(level.Property, level.Key);
 		}
 

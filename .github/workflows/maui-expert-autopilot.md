@@ -218,13 +218,11 @@ on:
               const results = [...tests.body.matchAll(/<!-- run-tests-result: ([A-Z ]+) -->|alt="Result ([A-Z ]+)"/g)].map(m => m[1] || m[2]);
               if (states.includes('running')) stage = 'wait';
               else if (results.includes('FAILED')) { stage = 'fix'; source = 'tests'; }
-              else if ((states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) &&
-                       (tests.updated_at || tests.created_at || '') < loopStart) {
-                // A test run that could not complete before this /review autopilot started: run the tests again.
-                stage = 'tests';
+              else if (states.includes('error') || results.some(r => /NOT QUEUED|CANCELED/.test(r))) {
+                // Tests that didn't run never finish the loop: run them again for 3 hours, then stop.
+                if (Date.now() - Date.parse(loopStart) < 3 * 3600e3) stage = 'tests';
+                else { stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [tests](${tests.html_url}) could not run for 3 hours. Comment \`/review autopilot\` to try again.`; }
               } else {
-                // A test run that could not complete again (CI outage) does not block the result.
-                const incomplete = states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED');
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
                 const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -253,9 +251,7 @@ on:
                   }
                 }
                 const short = head.slice(0, 7);
-                const testsCell = incomplete
-                  ? `⚠️ [Could not run](${tests.html_url}); re-run \`/review run-tests\` when CI is available`
-                  : results.length && results.every(r => r === 'NOTHING TO RUN')
+                const testsCell = results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
                   : results.includes('SELECTION ONLY')
                   ? `[Selected](${tests.html_url}); this repository can't run them`
@@ -324,11 +320,11 @@ on:
               '</details>',
             ].join('\n'));
           }
-          // Review, test and fix failing tests on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          // Review, test and fix on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
-          if ((['review', 'tests'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
+          if ((['review', 'tests', 'fix'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
               (pr.head.repo?.full_name === pr.base.repo.full_name || pr.maintainer_can_modify)) {
             const behind = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${head}` }).catch(() => null))?.data.behind_by;
             for (const m of behind > 0 ? ['REBASE', 'MERGE'] : []) {
@@ -626,13 +622,13 @@ jobs:
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
-                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 Too Many Requests$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
@@ -1179,6 +1175,18 @@ steps:
           if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
         done
+        # Every failed test of the build, by name, with its message and the top of its stack. resultsbybuild lists
+        # them but can mislabel names, so each result's own record supplies the name and message.
+        FAILED="$(curl -fsSL "https://vstmr.dev.azure.com/dnceng-public/public/_apis/testresults/resultsbybuild?buildId=${BUILD}&outcomes=Failed&api-version=7.1-preview.1" \
+          | jq -r '.value[]? | "\(.runId) \(.id)"' | sed -n 1,80p)"
+        if [ -n "${FAILED}" ]; then
+          printf '\n### Failed tests (%s)\n\n' "$(wc -l <<< "${FAILED}" | tr -d ' ')" >> "${OUT}"
+          while read -r RUN RES; do
+            curl -fsSL "https://dev.azure.com/dnceng-public/public/_apis/test/Runs/${RUN}/results/${RES}?api-version=7.1" | jq -r \
+              '"- **\(.automatedTestName // .testCaseTitle)** (\(.testRun.name // "run")): \((.errorMessage // "") | gsub("\\s+"; " ") | .[0:400])" +
+               ((.stackTrace // "") | split("\n") | map(select(test("\\S"))) | .[0:3] | map("\n    " + (.[0:200])) | join(""))' >> "${OUT}" 2>/dev/null
+          done <<< "${FAILED}"
+        fi
       done
       # UI test screenshots: each uitest-snapshot-results-* artifact holds snapshots-diff/<env>/<Test>.png (the new
       # screenshot) and <Test>-diff.png. Map each to the baseline it belongs to in this repo.

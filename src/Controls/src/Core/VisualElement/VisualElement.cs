@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	public partial class VisualElement : NavigableElement, IAnimatable, IVisualElementController, IResourcesProvider, IStyleElement, IFlowDirectionController, IPropertyPropagationController, IVisualController, IWindowController, IView, IControlsVisualElement, IConstrainedView
+	public partial class VisualElement : NavigableElement, IAnimatable, IVisualElementController, IResourcesProvider, IStyleElement, IFlowDirectionController, IPropertyPropagationController, IVisualController, IWindowController, IView, IControlsVisualElement, IConstrainedView, IViewLocalVisibility
 	{
 		/// <summary>Bindable property for <see cref="NavigableElement.Navigation"/>.</summary>
 		public new static readonly BindableProperty NavigationProperty = NavigableElement.NavigationProperty;
@@ -760,6 +760,7 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// <para>This property represents the visibility set directly on the element. The effective visibility, available through <see cref="IView.Visibility"/>, also depends on the visibility of the element's ancestors.</para>
 		/// <para>When an element has <see cref="IsVisible"/> set to <see langword="false"/> it will no longer take up space in layouts or be eligible to receive any kind of input event.</para>
+		/// <para>When a hidden container is measured explicitly, its locally visible children can still contribute to its measured size.</para>
 		/// </remarks>
 		[TypeConverter(typeof(VisibilityConverter))]
 		public bool IsVisible
@@ -1371,6 +1372,9 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public event EventHandler MeasureInvalidated;
 
+		internal bool HasMeasureInvalidatedSubscribers(EventHandler except = null) =>
+			MeasureInvalidated is not null && MeasureInvalidated != except;
+
 		/// <summary>
 		/// Occurs when the size of an element changed.
 		/// </summary>
@@ -1438,6 +1442,17 @@ namespace Microsoft.Maui.Controls
 			if (child is View view)
 			{
 				view.ComputedConstraint = LayoutConstraint.None;
+			}
+		}
+
+		private protected override void OnParentChangingCore(Element oldParent, Element newParent)
+		{
+			base.OnParentChangingCore(oldParent, newParent);
+
+			if (oldParent is StructuredItemsView && IsSet(StructuredItemsView.IsItemTemplateRootProperty))
+			{
+				ClearValue(StructuredItemsView.IsItemTemplateRootProperty);
+				ComputedConstraint = LayoutConstraint.None;
 			}
 		}
 
@@ -1643,7 +1658,12 @@ namespace Microsoft.Maui.Controls
 
 		internal virtual void OnIsVisibleChanged(bool oldValue, bool newValue)
 		{
+			var wasEffectivelyVisible = _isVisibleCumulative;
 			(this as IPropertyPropagationController)?.PropagatePropertyChanged(IsVisibleProperty.PropertyName);
+
+			// Local visibility still affects measurement when an ancestor is hidden.
+			if (!wasEffectivelyVisible && !_isVisibleCumulative)
+				InvalidateMeasureInternal(InvalidationTrigger.Undefined);
 		}
 
 		internal override void OnParentResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -2086,13 +2106,18 @@ namespace Microsoft.Maui.Controls
 						publication.PendingSizes.Enqueue((this, previousWidth, previousHeight));
 					}
 				}
-
-				if (outerOwner is null)
-					DrainPendingFrameUpdates(publication);
 			}
 			finally
 			{
-				BatchCommit();
+				try
+				{
+					if (outerOwner is null)
+						DrainPendingFrameUpdates(publication);
+				}
+				finally
+				{
+					BatchCommit();
+				}
 			}
 		}
 
@@ -2130,6 +2155,9 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
+				// A throwing notification must not leave work to replay during an unrelated layout.
+				publication.PendingFrames?.Clear();
+				publication.PendingSizes?.Clear();
 				publication.IsDrainingPendingFrames = false;
 			}
 		}
@@ -2478,6 +2506,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <inheritdoc/>
 		Visibility IView.Visibility => _isVisibleCumulative.ToVisibility();
+
+		bool IViewLocalVisibility.IsLocallyVisible => IsVisible;
 
 		/// <inheritdoc/>
 		Semantics? IView.Semantics => UpdateSemantics();
