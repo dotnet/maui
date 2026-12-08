@@ -44,8 +44,9 @@ head and does the next step:
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. If it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
-| Test run could not complete (before this `/review autopilot`) | Request the tests again |
-| Test run could not complete (again) | Done: comment, remove the label; the result notes the tests could not run |
+| Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
+| Test run still could not complete after 3 hours | Stop for a maintainer decision |
+| Tests on the current head fail after the loop finished as ready (for example a later `/review run-tests` after new commits) | The loop reopens: `s/autopilot-running` comes back and it fixes the failures |
 
 Each step starts `maui-expert-autopilot` again when it finishes, while the PR has `s/autopilot-running`:
 
