@@ -611,6 +611,23 @@ namespace Microsoft.Maui.Controls
 		internal bool KeysContains(string key)
 			=> _innerDictionary.ContainsKey(key) || _mergedInstance?.KeysContains(key) == true;
 
+		/// <summary>Returns whether this dictionary or any merged dictionary defines <paramref name="key"/>, without resolving values.</summary>
+		internal bool MergedKeysContains(string key)
+		{
+			if (_innerDictionary.ContainsKey(key) || _mergedInstance?.MergedKeysContains(key) == true)
+				return true;
+			if (_mergedDictionaries != null)
+			{
+				for (int i = 0; i < _mergedDictionaries.Count; i++)
+				{
+					if (_mergedDictionaries[i].MergedKeysContains(key))
+						return true;
+				}
+			}
+
+			return false;
+		}
+
 		internal int GetMergedResourceKeyCountEstimate()
 		{
 			int count = Count;

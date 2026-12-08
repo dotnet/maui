@@ -364,7 +364,6 @@ namespace Microsoft.Maui.Controls
 				TrackWeakEventProxy(_backgroundProxy);
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
-				OnParentResourcesChanged(this.GetMergedResources());
 				((IElementDefinition)this).AddResourcesChangedListener(background.OnParentResourcesChanged);
 			}
 		}
@@ -1671,20 +1670,20 @@ namespace Microsoft.Maui.Controls
 			if (values == null)
 				return;
 
-			if (!((IResourcesProvider)this).IsResourcesCreated || Resources.Count == 0)
+			if (!((IResourcesProvider)this).IsResourcesCreated || Resources.GetMergedResourceKeyCountEstimate() == 0)
 			{
 				base.OnParentResourcesChanged(values);
 				return;
 			}
 
-			var innerKeys = new HashSet<string>(StringComparer.Ordinal);
+			var seenKeys = new HashSet<string>(StringComparer.Ordinal);
 			var changedResources = new List<KeyValuePair<string, object>>();
-			// Iterate keys only to avoid resolving lazy resources (issue #35500).
-			foreach (string key in Resources.Keys)
-				innerKeys.Add(key);
 			foreach (KeyValuePair<string, object> value in values)
 			{
-				if (innerKeys.Add(value.Key))
+				if (!seenKeys.Add(value.Key))
+					continue;
+				// Check keys only to avoid resolving lazy resources (issue #35500); merged dictionaries shadow too.
+				if (!Resources.MergedKeysContains(value.Key))
 					changedResources.Add(value);
 				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
 				{

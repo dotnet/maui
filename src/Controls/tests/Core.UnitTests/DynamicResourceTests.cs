@@ -11,6 +11,158 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	{
 		readonly ITestOutputHelper _output;
 
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public void AttachingBrushDoesNotMaterializeUnusedResources(int attachment)
+		{
+			var app = new MockApplication();
+			var calls = 0;
+			app.Resources.AddFactory("unused", () => { calls++; return new object(); }, shared: false);
+			app.Resources["color"] = Colors.Red;
+			var owner = CreateBrushOwner(attachment);
+			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
+			owner.Parent = app;
+
+			AttachBrush(owner, attachment, new SolidColorBrush(Colors.Transparent));
+
+			Assert.Equal(0, calls);
+			Assert.Null(app.SystemResourcesIfCreated);
+			Assert.Equal(Colors.Red, owner.BackgroundColor);
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public void AttachingBrushPreservesMergedResourcesAndStyles(int attachment)
+		{
+			var parent = new ContentView();
+			parent.Resources.MergedDictionaries.Add(new ResourceDictionary { { "color", Colors.Red } });
+			var owner = CreateBrushOwner(attachment);
+			parent.Resources.Add(new Style(owner.GetType())
+			{
+				Class = "accent",
+				Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 101.0 } }
+			});
+			owner.Resources["color"] = Colors.Blue;
+			owner.Resources.Add(new Style(typeof(Button)) { Class = "accent" });
+			owner.Resources.Add(new Style(owner.GetType())
+			{
+				Class = "local",
+				Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 202.0 } }
+			});
+			owner.StyleClass = new[] { "accent", "local" };
+			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
+			owner.Parent = parent;
+			var brush = new SolidColorBrush(Colors.Transparent);
+			brush.SetDynamicResource(SolidColorBrush.ColorProperty, "brush-color");
+
+			AttachBrush(owner, attachment, brush);
+
+			Assert.Equal(Colors.Blue, owner.BackgroundColor);
+			Assert.Equal(101.0, owner.WidthRequest);
+			Assert.Equal(202.0, owner.HeightRequest);
+			parent.Resources["brush-color"] = Colors.Green;
+			Assert.Equal(Colors.Green, brush.Color);
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public void AttachingBrushDoesNotRenotifyExistingResourceConsumers(int attachment)
+		{
+			var parent = new ContentView();
+			parent.Resources["color"] = Colors.Red;
+			var owner = CreateBrushOwner(attachment);
+			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
+			var child = new Label();
+			child.SetDynamicResource(Label.TextColorProperty, "color");
+			child.Parent = owner;
+			owner.Parent = parent;
+			var calls = 0;
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) => calls++);
+
+			AttachBrush(owner, attachment, new SolidColorBrush(Colors.Transparent));
+
+			Assert.Equal(0, calls);
+			Assert.Equal(Colors.Red, owner.BackgroundColor);
+			Assert.Equal(Colors.Red, child.TextColor);
+			parent.Resources["color"] = Colors.Blue;
+			Assert.Equal(1, calls);
+			Assert.Equal(Colors.Blue, owner.BackgroundColor);
+			Assert.Equal(Colors.Blue, child.TextColor);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MainPageMergedResourcesShadowApplicationResources(bool sourceDictionary)
+		{
+			var app = new MockApplication();
+			app.Resources["color"] = Colors.Blue;
+			app.Resources.Add(new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } } });
+			var inner = new ResourceDictionary
+			{
+				{ "color", Colors.Red },
+				new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } } }
+			};
+			var outer = new ResourceDictionary();
+			if (sourceDictionary)
+				outer.SetSource(new Uri("Source.xaml", UriKind.Relative), inner);
+			else
+				outer.MergedDictionaries.Add(inner);
+			var label = new Label();
+			var box = new BoxView();
+			box.SetDynamicResource(BoxView.ColorProperty, "color");
+			var page = new ContentPage { Resources = outer, Content = new StackLayout { Children = { label, box } } };
+
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource snapshot.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(Colors.Red, box.Color);
+		}
+
+		static VisualElement CreateBrushOwner(int attachment) => attachment switch
+		{
+			1 => new Border(),
+			2 => new BoxView(),
+			3 or 4 => new Microsoft.Maui.Controls.Shapes.Rectangle(),
+			_ => new ContentView()
+		};
+
+		static void AttachBrush(VisualElement owner, int attachment, Brush brush)
+		{
+			switch (attachment)
+			{
+				case 1:
+					((Border)owner).Stroke = brush;
+					break;
+				case 2:
+					((BoxView)owner).Fill = brush;
+					break;
+				case 3:
+					((Microsoft.Maui.Controls.Shapes.Shape)owner).Fill = brush;
+					break;
+				case 4:
+					((Microsoft.Maui.Controls.Shapes.Shape)owner).Stroke = brush;
+					break;
+				default:
+					owner.Background = brush;
+					break;
+			}
+		}
+
 		[Fact]
 		public void ChildAndCallbackResourceListenersKeepSubscriptionOrderAndSnapshot()
 		{
@@ -985,8 +1137,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.SetDynamicResource(BindableResourceView.ResourceProperty, AppThemeBinding.AppThemeResource);
 
 			view.Parent = app;
+			view.Background = new SolidColorBrush(Colors.Transparent);
 
 			Assert.Equal(ApplicationModel.AppTheme.Dark, view.Resource);
+		}
+
+		[Fact]
+		public void AttachingBrushPreservesAppThemeBinding()
+		{
+			var app = new MockApplication { UserAppTheme = ApplicationModel.AppTheme.Dark };
+			var owner = new ContentView { Parent = app };
+			owner.SetAppThemeColor(VisualElement.BackgroundColorProperty, Colors.White, Colors.Black);
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Black, owner.BackgroundColor);
+			app.UserAppTheme = ApplicationModel.AppTheme.Light;
+			Assert.Equal(Colors.White, owner.BackgroundColor);
 		}
 
 		[Fact]
@@ -1066,6 +1233,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Null(app.SystemResourcesIfCreated);
 				app.AddWindow(new Window(page));
 
+				Assert.Equal(Colors.Red, label.TextColor);
+				label.Background = new SolidColorBrush(Colors.Transparent);
 				Assert.Equal(Colors.Red, label.TextColor);
 				provider.Resources["AccentColor"] = Colors.Blue;
 				Assert.Equal(Colors.Blue, label.TextColor);
