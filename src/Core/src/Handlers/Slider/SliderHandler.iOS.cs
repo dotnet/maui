@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Globalization;
+using Foundation;
 using ObjCRuntime;
 using UIKit;
 
@@ -11,7 +13,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UISlider CreatePlatformView()
 		{
-			var platformSlider = new UISlider { Continuous = true };
+			var platformSlider = new SteppedNativeSlider(_proxy) { Continuous = true };
 
 			if (OperatingSystem.IsMacCatalystVersionAtLeast(15) && platformSlider.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
 				platformSlider.PreferredBehavioralStyle = UIBehavioralStyle.Pad;
@@ -53,8 +55,22 @@ namespace Microsoft.Maui.Handlers
 							var tappedLocation = recognizer.LocationInView(platformSlider);
 							if (tappedLocation != default)
 							{
-								var val = tappedLocation.X * platformSlider.MaxValue / platformSlider.Frame.Size.Width;
-								slider.Value = val;
+								if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
+								{
+									var track = platformSlider.TrackRectForBounds(platformSlider.Bounds);
+									if (track.Width > 0)
+									{
+										double position = (tappedLocation.X - track.X) / track.Width;
+										if (platformSlider.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
+											position = 1 - position;
+										stepped.SetStepValue(steps.AtPosition(position));
+										platformSlider.UpdateValue(stepped);
+									}
+								}
+								else
+								{
+									slider.Value = tappedLocation.X * platformSlider.MaxValue / platformSlider.Frame.Size.Width;
+								}
 							}
 						}
 					})
@@ -114,11 +130,54 @@ namespace Microsoft.Maui.Handlers
 				.FireAndForget(handler);
 		}
 
+		sealed class SteppedNativeSlider(SliderProxy proxy) : UISlider
+		{
+			public override string? AccessibilityValue
+			{
+				get => proxy.VirtualView is ISlider slider && SliderSteps.TryCreate(slider, out _)
+					? slider.Value.ToString("G", CultureInfo.CurrentCulture)
+					: base.AccessibilityValue;
+				set => base.AccessibilityValue = value;
+			}
+
+			public override void AccessibilityIncrement()
+			{
+				if (!SliderSteps.TryMove(proxy.VirtualView, 1))
+					base.AccessibilityIncrement();
+			}
+
+			public override void AccessibilityDecrement()
+			{
+				if (!SliderSteps.TryMove(proxy.VirtualView, -1))
+					base.AccessibilityDecrement();
+			}
+
+			public override void PressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
+			{
+				if (presses.Count == 1 && presses.AnyObject?.Key is UIKey key && key.ModifierFlags == 0)
+				{
+					int horizontal = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft ? -1 : 1;
+					int direction = key.KeyCode switch
+					{
+						UIKeyboardHidUsage.KeyboardLeftArrow => -horizontal,
+						UIKeyboardHidUsage.KeyboardRightArrow => horizontal,
+						UIKeyboardHidUsage.KeyboardUpArrow => 1,
+						UIKeyboardHidUsage.KeyboardDownArrow => -1,
+						_ => 0
+					};
+					if (direction != 0 && SliderSteps.TryMove(proxy.VirtualView, direction))
+						return;
+				}
+
+				base.PressesBegan(presses, evt);
+			}
+		}
+
 		class SliderProxy
 		{
 			WeakReference<ISlider>? _virtualView;
 
-			ISlider? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
+			internal ISlider? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
 			public void Connect(ISlider virtualView, UISlider platformView)
 			{
@@ -137,8 +196,18 @@ namespace Microsoft.Maui.Handlers
 
 			void OnControlValueChanged(object? sender, EventArgs eventArgs)
 			{
-				if (VirtualView is ISlider virtualView && sender is UISlider platformView)
+				if (VirtualView is not ISlider virtualView || sender is not UISlider platformView)
+					return;
+
+				if (virtualView is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
+				{
+					stepped.SetStepValue(steps.AtPosition(platformView.Value));
+					platformView.UpdateValue(stepped);
+				}
+				else
+				{
 					virtualView.Value = platformView.Value;
+				}
 			}
 
 			void OnTouchDownControlEvent(object? sender, EventArgs e)

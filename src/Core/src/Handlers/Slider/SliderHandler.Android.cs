@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override SeekBar CreatePlatformView()
 		{
-			return new SeekBar(Context)
+			return new SteppedSeekBar(Context, () => VirtualView)
 			{
 				DuplicateParentStateEnabled = false,
 				Max = (int)SliderExtensions.PlatformMaxValue
@@ -77,6 +77,13 @@ namespace Microsoft.Maui.Handlers
 			var max = VirtualView.Maximum;
 
 			var value = min + (max - min) * (progress / SliderExtensions.PlatformMaxValue);
+
+			if (VirtualView is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
+			{
+				stepped.SetStepValue(steps.AtPosition(progress / SliderExtensions.PlatformMaxValue));
+				seekBar.UpdateValue(stepped);
+				return;
+			}
 
 			VirtualView.Value = value;
 		}

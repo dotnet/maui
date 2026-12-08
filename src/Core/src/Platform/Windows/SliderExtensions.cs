@@ -23,6 +23,16 @@ namespace Microsoft.Maui.Platform
 
 			double stepping = 1;
 
+			if (slider is ISteppedSlider { StepWidth: double width } && SliderSteps.TryCreate(slider, out _))
+			{
+				double count = difference / width;
+				// For an off-grid endpoint, keep WinUI's sampling finer than the logical grid.
+				nativeSlider.StepFrequency = count >= 1 && count == Math.Truncate(count) && count <= 1000
+					? width
+					: Math.Max(double.Epsilon, slider.Maximum / 1e9 - slider.Minimum / 1e9);
+				return;
+			}
+
 			// Setting the Slider SmallChange property to 0 would throw an System.ArgumentException.
 			if (difference != 0)
 			{

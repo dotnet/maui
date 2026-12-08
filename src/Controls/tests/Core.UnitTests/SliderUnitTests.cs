@@ -9,6 +9,91 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class SliderUnitTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData(0, 10, 3, 9.49, 9)]
+		[InlineData(0, 10, 3, 9.5, 10)]
+		[InlineData(-2, 1, 0.5, -1.75, -1.5)]
+		[InlineData(2, 5, 10, 3.5, 5)]
+		[InlineData(1_000_000_000, 1_000_000_010, 0.25, 1_000_000_000.2, 1_000_000_000.25)]
+		[InlineData(-double.MaxValue, double.MaxValue, double.MaxValue, 0.25, 0)]
+		public void StepWidthSnapsToNearestSelectableValue(double min, double max, double width, double value, double expected)
+		{
+			var slider = new Slider(min, max, value) { StepWidth = width };
+
+			Assert.Equal(expected, slider.Value);
+			slider.Value = slider.Value;
+			Assert.Equal(expected, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(0d)]
+		[InlineData(-1d)]
+		[InlineData(double.NaN)]
+		[InlineData(double.PositiveInfinity)]
+		[InlineData(double.NegativeInfinity)]
+		public void StepWidthRejectsInvalidValues(double invalid)
+		{
+			var slider = new Slider { StepWidth = 0.25 };
+
+			slider.StepWidth = invalid;
+			Assert.Equal(0.25, slider.StepWidth);
+		}
+
+		[Fact]
+		public void ChangingStepWidthAndBoundsRestoresRequestedValue()
+		{
+			var slider = new Slider(0, 10, 4);
+			var values = new List<double>();
+			slider.ValueChanged += (_, e) => values.Add(e.NewValue);
+
+			slider.StepWidth = 3;
+			((ISteppedSlider)slider).SetStepValue(3);
+			slider.Minimum = 2;
+			slider.ClearValue(Slider.StepWidthProperty);
+
+			Assert.Equal(new[] { 3d, 5d, 4d }, values);
+		}
+
+		[Fact]
+		public void DirectionalStepUsesOffGridEndpointAndReplacesRequestedValue()
+		{
+			var slider = new Slider(0, 10, 8) { StepWidth = 3 };
+
+			Assert.True(SliderSteps.TryMove(slider, 1));
+			Assert.Equal(10, slider.Value);
+			Assert.True(SliderSteps.TryMove(slider, -1));
+			Assert.Equal(9, slider.Value);
+			slider.StepWidth = null;
+			Assert.Equal(9, slider.Value);
+		}
+
+		[Fact]
+		public void DirectionalStepSkipsStopsThatRoundToTheSameValue()
+		{
+			var slider = new Slider(1, 2, 1) { StepWidth = double.Epsilon };
+
+			Assert.True(SliderSteps.TryMove(slider, 1));
+			Assert.Equal(Math.BitIncrement(1), slider.Value);
+			Assert.True(SliderSteps.TryMove(slider, -1));
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Fact]
+		public void StepChangesAndUserInputPreserveTwoWayValueBinding()
+		{
+			var source = new Slider(0, 10, 4);
+			var target = new Slider(0, 10, 0) { StepWidth = 3 };
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+
+			Assert.Equal(3, target.Value);
+			SliderSteps.TryMove(target, 1);
+			Assert.Equal(6, source.Value);
+			target.StepWidth = 4;
+			Assert.Equal(8, target.Value);
+			source.Value = 3;
+			Assert.Equal(4, target.Value);
+		}
+
 		[Fact]
 		public void TestConstructor()
 		{
