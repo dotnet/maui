@@ -20,6 +20,59 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task CollectionView2ScrollToGroupRealizesNeighborsAfterDistantGridJumps()
+		{
+			SetupBuilderCollectionView2();
+
+			const int groupSize = 10;
+			var groups = Enumerable.Range(0, 18)
+				.Select(group => Enumerable.Range(0, groupSize).Select(item => $"{group}: {item}").ToArray())
+				.ToList<object>();
+			groups.Insert(1, null);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical),
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 50, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableHeight: > 0 });
+				var scroll = native.ScrollViewerControl;
+				const int distantGroup = 12;
+				int distantHeader = distantGroup * (groupSize + 1);
+
+				foreach (var (sourceIndex, headerIndex) in new[] { (distantGroup + 1, distantHeader), (0, 0) })
+				{
+					collectionView.ScrollToGroup(sourceIndex, animate: false);
+					await AssertEventually(() =>
+					{
+						var repeater = native.ItemsRepeaterControl;
+						return repeater?.TryGetElement(headerIndex) is FrameworkElement { ActualHeight: > 0 } header &&
+							Math.Abs(header.TransformToVisual(scroll).TransformPoint(default).Y) <= 1 &&
+							HasVisibleNeighbor(headerIndex + 1) && HasVisibleNeighbor(headerIndex + 2) &&
+							HasVisibleNeighbor(headerIndex + 7) && HasVisibleNeighbor(headerIndex + 8);
+
+						bool HasVisibleNeighbor(int index)
+						{
+							if (repeater.TryGetElement(index) is not FrameworkElement { ActualHeight: > 0, ActualWidth: > 0 } item)
+								return false;
+
+							double top = item.TransformToVisual(scroll).TransformPoint(default).Y;
+							return top > 0 && top + item.ActualHeight <= scroll.ViewportHeight + 1;
+						}
+					});
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
