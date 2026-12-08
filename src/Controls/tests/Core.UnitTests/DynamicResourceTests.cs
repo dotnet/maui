@@ -133,6 +133,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Red, box.Color);
 		}
 
+		[Fact]
+		public void MainPageCombinesApplicationStyleClassWithNestedSourceDictionary()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(new Style(typeof(Label))
+			{
+				Class = "accent",
+				Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 202.0 } }
+			});
+			var accent = new ResourceDictionary
+			{
+				new Style(typeof(ContentPage))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 101.0 } }
+				}
+			};
+			var source = new ResourceDictionary();
+			source.MergedDictionaries.Add(accent);
+			var resources = new ResourceDictionary();
+			resources.SetSource(new Uri("Outer.xaml", UriKind.Relative), source);
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var page = new ContentPage { Resources = resources, StyleClass = new[] { "accent" }, Content = label };
+
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource snapshot.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Equal(101.0, page.WidthRequest);
+			Assert.Equal(202.0, label.HeightRequest);
+		}
+
 		static VisualElement CreateBrushOwner(int attachment) => attachment switch
 		{
 			1 => new Border(),

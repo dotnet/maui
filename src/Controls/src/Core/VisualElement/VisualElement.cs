@@ -1693,10 +1693,13 @@ namespace Microsoft.Maui.Controls
 					continue;
 				if (!localKeys.Contains(value.Key))
 					changedResources.Add(value);
-				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal)
+					&& Resources.TryGetValue(value.Key, out var localValue)
+					&& localValue is IList<Style> localStyles
+					&& value.Value is IList<Style> parentStyles)
 				{
-					var mergedClassStyles = new List<Style>(Resources[value.Key] as List<Style>);
-					mergedClassStyles.AddRange(value.Value as List<Style>);
+					var mergedClassStyles = new List<Style>(localStyles);
+					mergedClassStyles.AddRange(parentStyles);
 					changedResources.Add(new KeyValuePair<string, object>(value.Key, mergedClassStyles));
 				}
 			}
