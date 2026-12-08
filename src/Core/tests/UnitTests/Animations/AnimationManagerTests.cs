@@ -169,23 +169,55 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Theory]
-		[InlineData(100)]
-		[InlineData(1_000)]
-		[InlineData(10_000)]
-		public void BulkMembershipWorkIsLinear(int count)
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MutableEqualityAnimationIsRemovedAfterHashChanges(bool completes)
 		{
-			using var manager = new AnimationManager(new TestTicker());
-			var animations = new CountingAnimation[count];
-			for (int i = 0; i < count; i++)
-				animations[i] = new CountingAnimation(i);
+			var ticker = new TestTicker();
+			using var manager = new AnimationManager(ticker);
+			var animations = new Animation[17];
+			for (int i = 0; i < animations.Length; i++)
+			{
+				animations[i] = new Animation();
+				manager.Add(animations[i]);
+			}
+			manager.Remove(animations[5]);
 
-			CountingAnimation.Comparisons = 0;
-			foreach (var animation in animations)
-				manager.Add(animation);
-			for (int i = count - 1; i >= 0; i--)
-				manager.Remove(animations[i]);
+			int ticks = 0;
+			var animation = new MutableEqualityAnimation(() => ticks++, completes);
+			manager.Add(animation);
+			animation.Id++;
+			if (completes)
+				ticker.Fire!();
+			else
+				manager.Remove(animation);
 
-			Assert.InRange(CountingAnimation.Comparisons, 0, 20 * count);
+			foreach (var other in animations)
+				manager.Remove(other);
+			Assert.False(ticker.IsRunning);
+			ticker.Fire!();
+			Assert.Equal(completes ? 1 : 0, ticks);
+		}
+
+		[Fact]
+		public void RemoveUsesFirstMatchWhenRegisteredAnimationsBecomeEqual()
+		{
+			var ticker = new TestTicker();
+			using var manager = new AnimationManager(ticker);
+			for (int i = 0; i < 17; i++)
+				manager.Add(new Animation());
+
+			var order = new List<int>();
+			var first = new MutableEqualityAnimation(() => order.Add(1), false) { Id = 1 };
+			var second = new MutableEqualityAnimation(() => order.Add(2), false) { Id = 2 };
+			manager.Add(first);
+			manager.Add(second);
+
+			first.Id = second.Id;
+			manager.Remove(second);
+			ticker.Fire!();
+
+			Assert.Equal(new[] { 2 }, order);
 		}
 
 		[Fact]
@@ -208,20 +240,11 @@ namespace Microsoft.Maui.UnitTests
 			Assert.False(ticker.IsRunning);
 		}
 
-		class CountingAnimation : Animation
+		class MutableEqualityAnimation(Action tick, bool finish) : CallbackAnimation(tick, finish)
 		{
-			readonly int _id;
-			public static int Comparisons;
-
-			public CountingAnimation(int id) => _id = id;
-
-			public override bool Equals(object? obj)
-			{
-				Comparisons++;
-				return ReferenceEquals(this, obj);
-			}
-
-			public override int GetHashCode() => _id;
+			public int Id { get; set; }
+			public override bool Equals(object? obj) => obj is MutableEqualityAnimation other && Id == other.Id;
+			public override int GetHashCode() => Id;
 		}
 
 		class CallbackAnimation : Animation

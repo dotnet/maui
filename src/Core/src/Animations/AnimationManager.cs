@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Animations
 		Animation[]? _animationSnapshot;
 		long _lastUpdate;
 		bool _disposedValue;
+		bool _hasCustomAnimationType;
 
 		/// <summary>
 		/// Instantiate a new <see cref="AnimationManager"/> object.
@@ -45,7 +46,16 @@ namespace Microsoft.Maui.Animations
 				return;
 			}
 
-			if (_animationIndices is null && _animations.Count < IndexedAnimationThreshold)
+			// Index only types with known identity equality; subclasses may change equality while registered.
+			if (!_hasCustomAnimationType && animation.GetType() != typeof(Animation) && animation.GetType() != typeof(LerpingAnimation))
+			{
+				if (_animationIndices is not null)
+					CompactAnimations();
+				_animationIndices = null;
+				_hasCustomAnimationType = true;
+			}
+
+			if (_hasCustomAnimationType || (_animationIndices is null && _animations.Count < IndexedAnimationThreshold))
 			{
 				if (!_animations.Contains(animation))
 				{
@@ -63,7 +73,7 @@ namespace Microsoft.Maui.Animations
 		{
 			if (_animationIndices is null)
 			{
-				_animationIndices = new Dictionary<Animation, int>();
+				_animationIndices = new Dictionary<Animation, int>(ReferenceEqualityComparer.Instance);
 				for (int i = 0; i < _animations.Count; i++)
 					_animationIndices.Add(_animations[i]!, i);
 			}
@@ -93,7 +103,11 @@ namespace Microsoft.Maui.Animations
 			if (_animationIndices is null)
 			{
 				if (_animations.Remove(animation))
+				{
 					_animationSnapshot = null;
+					if (_animations.Count == 0)
+						_hasCustomAnimationType = false;
+				}
 			}
 			else if (_animationIndices.Remove(animation, out int index))
 			{
