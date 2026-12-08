@@ -4,6 +4,7 @@ using Google.Android.Material.AppBar;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Xunit;
@@ -16,6 +17,50 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellToolbarTrackerTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task RetainedToolbarShowsShellActionAddedOnPushedPage()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellRenderer>();
+			}));
+
+			var page = new ContentPage { Title = "Same title" };
+			var shell = await InvokeOnMainThreadAsync(() =>
+			{
+				var shell = new Shell { FlyoutBehavior = FlyoutBehavior.Disabled, Items = { page } };
+				Shell.SetBackground(shell, new SolidColorBrush(Colors.Blue));
+				return shell;
+			});
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(page);
+				var nextPage = new ContentPage { Title = page.Title };
+				Shell.SetBackButtonBehavior(nextPage, new BackButtonBehavior { IsVisible = false });
+
+				var rootToolbar = GetPlatformToolbar(shell.Handler);
+				Assert.NotNull(rootToolbar);
+				Assert.Equal(0, rootToolbar.Menu.Size());
+				await shell.Navigation.PushAsync(nextPage, animated: false);
+				await OnNavigatedToAsync(nextPage);
+				var pushedToolbar = GetPlatformToolbar(shell.Handler);
+				Assert.NotNull(pushedToolbar);
+				Assert.NotSame(rootToolbar, pushedToolbar);
+
+				var action = new ToolbarItem { Text = "Added while pushed" };
+				shell.ToolbarItems.Add(action);
+				Assert.Equal(1, pushedToolbar.Menu.Size());
+				Assert.Equal(0, rootToolbar.Menu.Size());
+
+				await shell.Navigation.PopAsync(animated: false);
+				await OnNavigatedToAsync(page);
+				Assert.Same(rootToolbar, GetPlatformToolbar(shell.Handler));
+				Assert.Equal(1, rootToolbar.Menu.Size());
+				Assert.Equal(action.Text, $"{rootToolbar.Menu.GetItem(0).TitleFormatted}");
+			});
+		}
+
 		[Fact]
 		public async Task MissingTitleViewOnlyRemapsWhenToolbarHasTitleView()
 		{
