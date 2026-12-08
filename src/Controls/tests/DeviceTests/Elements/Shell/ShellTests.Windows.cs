@@ -26,6 +26,72 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task OuterShellToolbarRestoredAfterNavigatingThroughNestedShell()
+		{
+			const string loginRoute = "Issue30109Login";
+			const string nestedRoute = "Issue30109NestedShell";
+			const string detailRoute = "Issue30109Detail";
+
+			SetupBuilder();
+			Routing.RegisterRoute(loginRoute, typeof(Issue30109LoginPage));
+			Routing.RegisterRoute(nestedRoute, typeof(Issue30109NestedShell));
+			Routing.RegisterRoute(detailRoute, typeof(Issue30109DetailPage));
+
+			try
+			{
+				var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
+
+				await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+				{
+					await shell.GoToAsync(loginRoute, false);
+					await shell.GoToAsync(nestedRoute, false);
+					await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == "Role shell");
+					await shell.GoToAsync(detailRoute, false);
+
+					Assert.IsType<Issue30109DetailPage>(shell.CurrentPage);
+					await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == "Detail");
+
+					Assert.True(((IWindow)shell.Window).BackButtonClicked());
+					await AssertEventually(() => shell.CurrentPage is Issue30109NestedShell);
+					await AssertEventually(() => IsBackButtonVisible(handler));
+
+					Assert.True(((IWindow)shell.Window).BackButtonClicked());
+					await AssertEventually(() => shell.CurrentPage is Issue30109LoginPage);
+					await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == "Login");
+
+					Assert.True(((IWindow)shell.Window).BackButtonClicked());
+					await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1);
+					await AssertEventually(() => !IsBackButtonVisible(handler));
+				});
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(loginRoute);
+				Routing.UnRegisterRoute(nestedRoute);
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
+		public class Issue30109LoginPage : ContentPage
+		{
+			public Issue30109LoginPage() => Title = "Login";
+		}
+
+		public class Issue30109NestedShell : Shell
+		{
+			public Issue30109NestedShell()
+			{
+				Title = "Role shell";
+				Items.Add(new ContentPage { Title = "Role home" });
+			}
+		}
+
+		public class Issue30109DetailPage : ContentPage
+		{
+			public Issue30109DetailPage() => Title = "Detail";
+		}
+
 		protected Task CheckFlyoutState(ShellHandler handler, bool desiredState)
 		{
 			Assert.Equal(desiredState, handler.PlatformView.IsPaneOpen);

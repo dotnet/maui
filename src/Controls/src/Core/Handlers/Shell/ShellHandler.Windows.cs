@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		double? _topAreaHeight = null;
 		double? _headerHeight = null;
 		double? _headerOffset = null;
+		Shell _toolbarShell;
 
 		protected override ShellView CreatePlatformView()
 		{
@@ -58,6 +59,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		protected override void DisconnectHandler(ShellView platformView)
 		{
+			if (_toolbarShell != null)
+			{
+				_toolbarShell.Navigated -= OnShellNavigated;
+				_toolbarShell = null;
+			}
+
 			base.DisconnectHandler(platformView);
 
 			if (platformView is MauiNavigationView mauiNavigationView)
@@ -115,10 +122,27 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		public override void SetVirtualView(IView view)
 		{
+			if (_toolbarShell != null)
+				_toolbarShell.Navigated -= OnShellNavigated;
+
 			base.SetVirtualView(view);
+
+			_toolbarShell = (Shell)view;
+			_toolbarShell.Navigated += OnShellNavigated;
 
 			if (PlatformView.Element != view)
 				PlatformView.SetElement((Shell)view);
+		}
+
+		void OnShellNavigated(object sender, ShellNavigatedEventArgs args)
+		{
+			if (sender != VirtualView ||
+				VirtualView.FindParentOfType<Shell>() is Shell parentShell && parentShell.CurrentPage != VirtualView)
+				return;
+
+			var toolbar = ((IToolbarElement)VirtualView).Toolbar?.Handler?.PlatformView;
+			if (toolbar == null || !ReferenceEquals(toolbar, MauiContext.GetNavigationRootManager().Toolbar))
+				UpdateValue(nameof(IToolbarElement.Toolbar));
 		}
 
 		public static void MapFlyoutBackdrop(ShellHandler handler, Shell view)
