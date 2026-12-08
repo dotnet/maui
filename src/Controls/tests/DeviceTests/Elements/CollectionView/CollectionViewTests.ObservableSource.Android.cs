@@ -102,23 +102,28 @@ public partial class CollectionViewTests
 		SetupBuilder();
 		await InvokeOnMainThreadAsync(() =>
 		{
-			var first = new SnapshotMutationSource();
-			first.Items.Add("a");
-			first.Items.Add("b");
-			var second = new ObservableCollection<string> { "d" };
+			var first = new ObservableCollection<string> { "d" };
+			var second = new SnapshotMutationSource();
+			second.Items.Add("a");
+			second.Items.Add("b");
 			var view = new CollectionView
 			{
 				IsGrouped = true,
 				ItemsSource = new IEnumerable[] { first, second },
 			};
-			using var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier());
-			first.MutateOnNextEnumeration = true;
+			var notifier = new MockCollectionChangedNotifier();
+			using var source = new ObservableGroupedSource(view, notifier);
+			second.MutateOnNextEnumeration = true;
 
 			Assert.Equal(4, source.Count);
 			Assert.Equal(4, source.Count);
-			Assert.Equal((0, 2), source.GetGroupAndIndex(2));
-			Assert.Equal((1, 0), source.GetGroupAndIndex(3));
-			Assert.Equal(2, first.Enumerations);
+			Assert.Equal(2, second.Enumerations);
+			Assert.Equal((0, 0), source.GetGroupAndIndex(0));
+			Assert.Equal((1, 0), source.GetGroupAndIndex(1));
+			Assert.Equal((1, 2), source.GetGroupAndIndex(3));
+			Assert.Equal("c", source.GetItem(3));
+			Assert.Equal(3, source.GetPosition("c"));
+			Assert.Equal(1, notifier.InsertCount);
 		});
 	}
 
