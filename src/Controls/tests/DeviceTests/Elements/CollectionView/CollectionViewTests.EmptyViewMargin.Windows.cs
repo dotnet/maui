@@ -1,0 +1,347 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Hosting;
+using Microsoft.UI.Xaml;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using WContentControl = Microsoft.UI.Xaml.Controls.ContentControl;
+using WThickness = Microsoft.UI.Xaml.Thickness;
+using WListViewBase = Microsoft.UI.Xaml.Controls.ListViewBase;
+using WRect = global::Windows.Foundation.Rect;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class CollectionViewTests
+	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task EmptyViewCustomTemplateRetainsBoundMarginAndHeaderSpacing(bool grid, bool horizontal)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, BoundMarginCollectionViewHandler>();
+			}));
+			var empty = new Controls.Grid { BackgroundColor = Microsoft.Maui.Graphics.Colors.Red };
+			var collection = MarginTestCollection(grid, horizontal, empty);
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				await AssertEventually(() => FindMarginTestHost(list) is { IsLoaded: true });
+				var host = FindMarginTestHost(list);
+				var binding = host.GetBindingExpression(FrameworkElement.MarginProperty);
+				Assert.NotNull(binding);
+
+				async Task Check(double margin, double headerExtent, string phase)
+				{
+					await AssertEventually(() =>
+					{
+						if (empty.Handler?.PlatformView is not FrameworkElement native || native.ActualWidth <= 0 || native.ActualHeight <= 0)
+							return false;
+						var bounds = MarginTestBounds(native, list);
+						var expected = margin + headerExtent;
+						return host.Margin == new WThickness(margin)
+							&& Math.Abs((horizontal ? bounds.X : bounds.Y) - expected) <= 1;
+					}, timeout: 2500, message: $"Custom template margin/spacing failed: {phase}");
+					Assert.Same(binding, host.GetBindingExpression(FrameworkElement.MarginProperty));
+				}
+
+				await Check(12, 0, "initial");
+				collection.Header = new Label { HeightRequest = 50, WidthRequest = 50 };
+				await Check(12, 50, "header added");
+				list.Tag = new WThickness(24);
+				await Check(24, 50, "bound margin changed with header");
+				collection.Header = null;
+				await Check(24, 0, "header removed");
+				list.Tag = new WThickness(36);
+				await Check(36, 0, "bound margin changed without header");
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public async Task EmptyViewLayoutTracksHeaderFooterAndSourceChanges(bool grid, bool horizontal, bool templates)
+		{
+			SetupBuilder();
+			var empty = new Controls.Grid { BackgroundColor = Microsoft.Maui.Graphics.Colors.Red };
+			var header = new Label { WidthRequest = 50, HeightRequest = 50 };
+			var footer = new Label { WidthRequest = 40, HeightRequest = 40 };
+			var collection = MarginTestCollection(grid, horizontal, empty);
+			if (templates)
+			{
+				collection.HeaderTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(VisualElement.WidthRequestProperty, "Size.WidthRequest");
+					label.SetBinding(VisualElement.HeightRequestProperty, "Size.HeightRequest");
+					return label;
+				});
+				collection.FooterTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(VisualElement.WidthRequestProperty, "Size.WidthRequest");
+					label.SetBinding(VisualElement.HeightRequestProperty, "Size.HeightRequest");
+					return label;
+				});
+				collection.Header = new { Size = header };
+				collection.Footer = new { Size = footer };
+			}
+			else
+			{
+				collection.Header = header;
+				collection.Footer = footer;
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				async Task Check(double leading, double trailing, string phase)
+				{
+					await AssertEventually(() =>
+					{
+						if (empty.Handler?.PlatformView is not FrameworkElement native || native.ActualWidth <= 0 || native.ActualHeight <= 0)
+							return false;
+						var bounds = MarginTestBounds(native, list);
+						double actualLeading = horizontal ? bounds.X : bounds.Y;
+						double actualTrailing = horizontal ? list.ActualWidth - bounds.Right : list.ActualHeight - bounds.Bottom;
+						return Math.Abs(leading - actualLeading) <= 1 && Math.Abs(trailing - actualTrailing) <= 1;
+					}, timeout: 2500, message: $"Stale EmptyView layout: {phase}, grid={grid}, horizontal={horizontal}, templates={templates}");
+				}
+
+				await Check(50, 40, "initial");
+				if (horizontal)
+					header.WidthRequest = 100;
+				else
+					header.HeightRequest = 100;
+				await Check(100, 40, "header grown");
+				for (int i = 0; i < 2; i++)
+				{
+					collection.ItemsSource = new[] { "Item" };
+					await AssertEventually(() => FindMarginTestHost(list).Visibility == Microsoft.UI.Xaml.Visibility.Collapsed);
+					collection.ItemsSource = null;
+					await Check(100, 40, "null source restored with header and footer");
+				}
+				collection.Header = null;
+				collection.HeaderTemplate = null;
+				await Check(0, 40, "header removed with footer retained");
+				collection.Footer = null;
+				collection.FooterTemplate = null;
+				await Check(0, 0, "both removed");
+
+				collection.Footer = new Label { WidthRequest = 40, HeightRequest = 40 };
+				await Check(0, 40, "footer added");
+				collection.Footer = null;
+				await Check(0, 0, "footer removed");
+
+				var items = new ObservableCollection<string>();
+				collection.ItemsSource = items;
+				await Check(0, 0, "empty source");
+				items.Add("item");
+				await AssertEventually(() => FindMarginTestHost(list).Visibility == Microsoft.UI.Xaml.Visibility.Collapsed);
+				items.Clear();
+				await Check(0, 0, "items cleared");
+				collection.ItemsSource = null;
+				await Check(0, 0, "null source restored");
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task EmptyViewLayoutPreservesRuntimeMarginAndPadding(bool grid, bool horizontal)
+		{
+			SetupBuilder();
+			var empty = new Controls.Grid { BackgroundColor = Microsoft.Maui.Graphics.Colors.Red };
+			var collection = MarginTestCollection(grid, horizontal, empty);
+			collection.Header = new Label { HeightRequest = 50, WidthRequest = 50 };
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				var host = FindMarginTestHost(list);
+				host.Margin = new WThickness(12, 14, 16, 18);
+				host.Padding = new WThickness(3, 5, 7, 9);
+				await AssertEventually(() =>
+				{
+					if (empty.Handler?.PlatformView is not FrameworkElement native)
+						return false;
+					var bounds = MarginTestBounds(native, list);
+					return Math.Abs(bounds.X - (15 + (horizontal ? 50 : 0))) <= 1
+						&& Math.Abs(bounds.Y - (19 + (horizontal ? 0 : 50))) <= 1;
+				}, timeout: 2500, message: "EmptyView lost its host margin or host padding");
+				Assert.Equal(new WThickness(12, 14, 16, 18), host.Margin);
+				collection.Header = null;
+				host.Margin = new WThickness(21, 22, 23, 24);
+				await AssertEventually(() =>
+				{
+					var bounds = MarginTestBounds((FrameworkElement)empty.Handler.PlatformView, list);
+					return Math.Abs(bounds.X - 24) <= 1 && Math.Abs(bounds.Y - 27) <= 1;
+				}, timeout: 2500, message: "Removing the header did not keep the runtime host margin");
+				Assert.Equal(new WThickness(21, 22, 23, 24), host.Margin);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task EmptyViewLayoutSupportsRtlAndStringContent(bool grid, bool horizontal)
+		{
+			SetupBuilder();
+			var collection = MarginTestCollection(grid, horizontal, "Empty text");
+			collection.FlowDirection = Microsoft.Maui.FlowDirection.RightToLeft;
+			collection.Header = new Label { Text = "Header", HeightRequest = 50, WidthRequest = 50 };
+			collection.Footer = new Label { Text = "Footer", HeightRequest = 40, WidthRequest = 40 };
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				await AssertEventually(() =>
+				{
+					var text = FindMarginTestText(list, "Empty text");
+					var header = FindMarginTestText(list, "Header");
+					var footer = FindMarginTestText(list, "Footer");
+					if (text is null || header is null || footer is null || text.ActualWidth <= 0 || text.ActualHeight <= 0)
+						return false;
+					var e = MarginTestBounds(text, list);
+					var h = MarginTestBounds(header, list);
+					var f = MarginTestBounds(footer, list);
+					return horizontal
+						? (e.Right <= h.Left + 1 || h.Right <= e.Left + 1) && (e.Right <= f.Left + 1 || f.Right <= e.Left + 1)
+						: e.Top >= h.Bottom - 1 && e.Bottom <= f.Top + 1;
+				}, timeout: 2500, message: "RTL string EmptyView overlaps header/footer");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmptyViewLayoutHandlesContentAndTemplateReplacement(bool grid)
+		{
+			SetupBuilder();
+			var collection = MarginTestCollection(grid, false, new Label { Text = "First empty" });
+			collection.Header = new Label { HeightRequest = 50 };
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				await AssertEventually(() => FindMarginTestText(list, "First empty") is { ActualHeight: > 0 });
+				collection.EmptyView = new Controls.Grid { new Label { Text = "Second empty" } };
+				await AssertEventually(() => FindMarginTestText(list, "Second empty") is { ActualHeight: > 0 }
+					&& FindMarginTestText(list, "First empty") is null);
+				collection.EmptyViewTemplate = new Controls.DataTemplate(() => new Label { Text = "Templated empty" });
+				await AssertEventually(() => FindMarginTestText(list, "Templated empty") is { ActualHeight: > 0 });
+				collection.EmptyView = null;
+				collection.EmptyViewTemplate = null;
+				await AssertEventually(() => FindMarginTestHost(list).Visibility == Microsoft.UI.Xaml.Visibility.Collapsed);
+				collection.EmptyView = "Restored empty";
+				await AssertEventually(() => FindMarginTestText(list, "Restored empty") is { ActualHeight: > 0 });
+				list.Template = (Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Application.Current.Resources[
+					grid ? "EmptyViewMarginGridTemplate" : "EmptyViewMarginListTemplate"];
+				list.Tag = new WThickness(12);
+				list.ApplyTemplate();
+				await AssertEventually(() => FindMarginTestText(list, "Restored empty") is { ActualHeight: > 0 });
+				Assert.NotNull(FindMarginTestHost(list).GetBindingExpression(FrameworkElement.MarginProperty));
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task EmptyViewLayoutPreservesLegacyCarousel(bool horizontal, bool swipe)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CarouselView, CarouselViewHandler>();
+			}));
+			var carousel = new CarouselView
+			{
+				WidthRequest = 300,
+				HeightRequest = 400,
+				Loop = false,
+				IsSwipeEnabled = swipe,
+				ItemsLayout = new LinearItemsLayout(horizontal ? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical),
+				EmptyView = new Label { Text = "Empty carousel" },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Carousel item" }),
+			};
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var list = handler.PlatformView;
+				await AssertEventually(() => FindMarginTestText(list, "Empty carousel") is { ActualHeight: > 0 });
+				var items = new ObservableCollection<string> { "Item" };
+				carousel.ItemsSource = items;
+				await AssertEventually(() => FindMarginTestHost(list).Visibility == Microsoft.UI.Xaml.Visibility.Collapsed);
+				items.Clear();
+				await AssertEventually(() => FindMarginTestHost(list).Visibility == Microsoft.UI.Xaml.Visibility.Visible
+					&& FindMarginTestText(list, "Empty carousel") is { ActualHeight: > 0 });
+			});
+		}
+
+		static Microsoft.UI.Xaml.Controls.TextBlock FindMarginTestText(DependencyObject root, string text)
+		{
+			if (root is Microsoft.UI.Xaml.Controls.TextBlock element && element.Text == text && element.IsLoaded)
+				return element;
+			for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+			{
+				if (FindMarginTestText(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i), text) is { } found)
+					return found;
+			}
+			return null;
+		}
+
+		class BoundMarginCollectionViewHandler : CollectionViewHandler
+		{
+			protected override WListViewBase CreatePlatformView()
+			{
+				var list = base.CreatePlatformView();
+				list.Tag = new WThickness(12);
+				list.Template = (Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Application.Current.Resources[
+					VirtualView.ItemsLayout is GridItemsLayout ? "EmptyViewMarginGridTemplate" : "EmptyViewMarginListTemplate"];
+				return list;
+			}
+		}
+
+		static CollectionView MarginTestCollection(bool grid, bool horizontal, object empty)
+		{
+			var orientation = horizontal ? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical;
+			return new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 400,
+				EmptyView = empty,
+				ItemsLayout = grid ? new GridItemsLayout(2, orientation) : new LinearItemsLayout(orientation),
+			};
+		}
+
+		static WRect MarginTestBounds(FrameworkElement element, FrameworkElement relativeTo) =>
+			element.TransformToVisual(relativeTo).TransformBounds(new WRect(0, 0, element.ActualWidth, element.ActualHeight));
+
+		static WContentControl FindMarginTestHost(DependencyObject root)
+		{
+			if (root is WContentControl { Name: "EmptyViewContentControl" } host)
+				return host;
+			for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+			{
+				if (FindMarginTestHost(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i)) is { } found)
+					return found;
+			}
+			return null;
+		}
+	}
+}

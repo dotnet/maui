@@ -2385,21 +2385,25 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						await AssertEventually(() =>
 						{
-							listView.UpdateLayout();
 							var m = host.Margin;
+							var empty = emptyView.Handler?.PlatformView as FrameworkElement;
+							if (empty is null || empty.ActualHeight <= 0)
+								return false;
+							double top = empty.TransformToVisual(listView).TransformPoint(new global::Windows.Foundation.Point()).Y;
 							return m.Left == expectedBaseMargin && m.Right == expectedBaseMargin && m.Bottom == expectedBaseMargin
-								&& (minTopInset == 0 ? m.Top == expectedBaseMargin : m.Top >= expectedBaseMargin + minTopInset);
+								&& m.Top == expectedBaseMargin
+								&& (minTopInset == 0 ? Math.Abs(top - expectedBaseMargin) <= 1 : top >= expectedBaseMargin + minTopInset);
 						}, message: "Unexpected EmptyView host margin");
 					}
 
-					// The app style margin is applied to the template part before OnApplyTemplate captures it.
+					// The template host retains its style-owned margin throughout.
 					await AssertMargin(12, 0);
 
 					// The header inset is added on top of it, not instead of it.
 					collectionView.Header = new Label { Text = "Header", HeightRequest = 50 };
 					await AssertMargin(12, 49);
 
-					// Removing the header restores the original template margin.
+					// Removing the header removes only its inset.
 					collectionView.Header = null;
 					await AssertMargin(12, 0);
 				});

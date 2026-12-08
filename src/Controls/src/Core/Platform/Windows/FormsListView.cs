@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls.Platform
 		ScrollViewer _scrollViewer;
 		FrameworkElement _emptyView;
 		View _formsEmptyView;
-		Microsoft.UI.Xaml.Thickness _emptyViewBaseMargin;
+		readonly Microsoft.UI.Xaml.Controls.Border _emptyViewInset = new();
 
 		public FormsListView()
 		{
@@ -56,10 +56,11 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			_emptyView = emptyView;
 			_formsEmptyView = formsEmptyView;
+			_emptyViewInset.Child = emptyView;
 
 			if (_emptyViewContentControl != null)
 			{
-				_emptyViewContentControl.Content = emptyView;
+				_emptyViewContentControl.Content = _emptyViewInset;
 				UpdateEmptyViewVisibility(EmptyViewVisibility);
 			}
 		}
@@ -68,27 +69,32 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			base.OnApplyTemplate();
 
+			if (_emptyViewContentControl is not null)
+			{
+				_emptyViewContentControl.Content = null;
+			}
+
 			_emptyViewContentControl = GetTemplateChild("EmptyViewContentControl") as ContentControl;
-			_emptyViewBaseMargin = _emptyViewContentControl?.Margin ?? new Microsoft.UI.Xaml.Thickness();
 
 			_scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 
-			if (_emptyView != null)
+			if (_emptyView != null && _emptyViewContentControl != null)
 			{
-				_emptyViewContentControl.Content = _emptyView;
+				_emptyViewContentControl.Content = _emptyViewInset;
 				UpdateEmptyViewVisibility(EmptyViewVisibility);
 			}
 		}
 
 		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
 		{
-			ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _emptyViewBaseMargin, _formsEmptyView, finalSize);
+			ArrangeEmptyView(this, _scrollViewer, _emptyViewContentControl, _emptyViewInset, _formsEmptyView, finalSize);
 
 			return base.ArrangeOverride(finalSize);
 		}
 
+		// The inset goes on a MAUI-owned wrapper so the template's host Margin (possibly bound) is never overwritten.
 		internal static void ArrangeEmptyView(ListViewBase listView, ScrollViewer scrollViewer, ContentControl emptyViewContentControl,
-			Microsoft.UI.Xaml.Thickness baseMargin, View formsEmptyView, global::Windows.Foundation.Size finalSize)
+			FrameworkElement emptyViewInset, View formsEmptyView, global::Windows.Foundation.Size finalSize)
 		{
 			var inset = new Microsoft.UI.Xaml.Thickness();
 			bool horizontal = ScrollViewer.GetVerticalScrollMode(listView) == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
@@ -114,16 +120,17 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
+			if (emptyViewInset.Margin != inset)
+			{
+				emptyViewInset.Margin = inset;
+			}
+
+			var baseMargin = emptyViewContentControl?.Margin ?? new Microsoft.UI.Xaml.Thickness();
 			var margin = new Microsoft.UI.Xaml.Thickness(
 				baseMargin.Left + inset.Left,
 				baseMargin.Top + inset.Top,
 				baseMargin.Right + inset.Right,
 				baseMargin.Bottom + inset.Bottom);
-
-			if (emptyViewContentControl is not null && emptyViewContentControl.Margin != margin)
-			{
-				emptyViewContentControl.Margin = margin;
-			}
 
 			formsEmptyView?.Arrange(new Rect(0, 0,
 				Math.Max(0, finalSize.Width - margin.Left - margin.Right),
