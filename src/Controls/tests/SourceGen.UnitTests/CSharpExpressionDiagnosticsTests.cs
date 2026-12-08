@@ -3523,4 +3523,43 @@ public partial class RootNamePage : ContentPage
 		Assert.Contains("global::TestApp.RootNamePage Root;", generated, StringComparison.Ordinal);
 		Assert.Contains("global::Microsoft.Maui.Controls.Label label;", generated, StringComparison.Ordinal);
 	}
+
+	// Root fields visible outside the assembly keep the element type so separately compiled consumers don't break.
+	[Theory]
+	[InlineData("public")]
+	[InlineData("protected")]
+	public void RootXName_WithExternallyVisibleFieldModifier_KeepsElementType(string fieldModifier)
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TestApp.RootNamePage"
+             x:Name="Root"
+             x:FieldModifier="{fieldModifier}">
+    <Label Text="Hello" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class RootNamePage : ContentPage
+{
+	public RootNamePage() => InitializeComponent();
+}
+""";
+
+		var (result, _) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var generated = string.Join("\n", result.Results.SelectMany(r => r.GeneratedSources).Select(s => s.SourceText.ToString()));
+		Assert.Contains($"{fieldModifier} global::Microsoft.Maui.Controls.ContentPage Root;", generated, StringComparison.Ordinal);
+	}
 }
