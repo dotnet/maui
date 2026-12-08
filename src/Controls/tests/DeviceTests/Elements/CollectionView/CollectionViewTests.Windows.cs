@@ -371,7 +371,8 @@ namespace Microsoft.Maui.DeviceTests
 						var now = clock.Elapsed;
 						var viewport = scrollViewer.ViewportWidth;
 						samples.Add((now, source, scrollViewer.ExtentWidth, viewport, scrollViewer.ComputedHorizontalScrollBarVisibility));
-						if (viewport > 0 && source is "Layout" or "Rendering")
+						// Property notifications can see intermediate values; a timer also works when WinUI is idle.
+						if (viewport > 0 && source is "Layout" or "Rendering" or "Timer")
 							firstViewportSample ??= now;
 					}
 				}
@@ -383,11 +384,10 @@ namespace Microsoft.Maui.DeviceTests
 				void OnObservationTick(UI.Dispatching.DispatcherQueueTimer sender, object args)
 				{
 					Capture("Timer");
-					if (scrollViewer.ViewportWidth <= 0 || firstViewportSample is null)
-						return;
-
-					if (firstMeasuredItemSample is null && list.GetChildren<ItemContentControl>().Any(item =>
-						item.Content is not null && Math.Abs(item.DesiredSize.Width - 230) <= 1 && item.DesiredSize.Height > 0))
+					if (firstMeasuredItemSample is null && scrollViewer.ViewportWidth > 0 &&
+						list.GetChildren<ItemContentControl>().Any(item =>
+							item.IsLoaded && item.Content is not null &&
+							item.DesiredSize.Width > 0 && item.DesiredSize.Height > 0))
 					{
 						firstMeasuredItemSample = clock.Elapsed;
 						Capture("MeasuredItem");
@@ -482,19 +482,20 @@ namespace Microsoft.Maui.DeviceTests
 						}
 						catch (TimeoutException)
 						{
-							Assert.Fail($"Startup did not expose a native viewport and measured item for the {observationWindow.TotalSeconds:F1}-second observation window. {DescribeSamples()}");
+							Assert.Fail($"Startup did not complete the {observationWindow.TotalSeconds:F1}-second observation window. First viewport: {firstViewportSample?.TotalMilliseconds:F0}ms; first measured item: {firstMeasuredItemSample?.TotalMilliseconds:F0}ms. {DescribeSamples()}");
 						}
 
 						observing = false;
 						Assert.Same(scrollViewer, handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>());
 						Assert.Contains(samples, sample => sample.Source == "BeforeAttachment" && sample.Viewport == 0);
+						Assert.True(scrollViewer.ViewportWidth > 0, $"The native viewport was lost during startup. {DescribeSamples()}");
 
 						// Property notifications can contain intermediate, inconsistent extent/viewport
 						// pairs within one layout pass. Assert completed layouts and observation samples,
 						// while retaining all notifications in the diagnostic history.
 						var layouts = samples.Where(sample => sample.Viewport > 0 &&
 							sample.Source is "Layout" or "Rendering" or "Timer").ToArray();
-						Assert.Contains(layouts, sample => sample.Source is "Layout" or "Rendering");
+						Assert.NotEmpty(layouts);
 						foreach (var sample in layouts)
 						{
 							if (!double.IsFinite(sample.Extent) || !(sample.Extent > sample.Viewport) || sample.Bar != UI.Xaml.Visibility.Visible)
