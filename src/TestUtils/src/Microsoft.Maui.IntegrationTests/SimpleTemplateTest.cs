@@ -104,6 +104,33 @@ public class SimpleTemplateTest : BaseTemplateTests
 		Assert.Single(capabilities, item => item.GetProperty("Identity").GetString() == "Msix");
 	}
 
+	[Fact]
+	public void GeneratedAppUsesMauiVersionFromDirectoryBuildProps()
+	{
+		SetTestIdentifier();
+		const string overrideVersion = "1.2.3";
+		var projectDirectory = TestDirectory;
+		var projectFile = Path.Combine(projectDirectory, $"{Path.GetFileName(projectDirectory)}.csproj");
+		Assert.True(DotnetInternal.New("maui", projectDirectory, DotNetCurrent, "--no-restore", output: _output),
+			"Unable to create the MAUI app without restoring.");
+
+		var propsFile = Path.Combine(projectDirectory, "Directory.Build.props");
+		var props = XDocument.Load(propsFile);
+		props.Root!.Add(new XElement("PropertyGroup", new XElement("MauiVersion", overrideVersion)));
+		props.Save(propsFile);
+
+		var resultFile = Path.Combine(projectDirectory, "package-references.json");
+		var arguments = $"\"{projectFile}\" -nologo -p:SkipMauiWorkloadManifest=true " +
+			$"-getItem:PackageReference -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild package reference evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var references = result.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();
+		var controls = Assert.Single(references, item => item.GetProperty("Identity").GetString() == "Microsoft.Maui.Controls");
+		Assert.Equal(overrideVersion, controls.GetProperty("Version").GetString());
+	}
+
 	[Theory]
 	// Parameters: short name, target framework, build config, use pack target, additionalDotNetNewParams, additionalDotNetBuildParams
 	[InlineData("maui", DotNetPrevious, "Debug", false, "", "")]
