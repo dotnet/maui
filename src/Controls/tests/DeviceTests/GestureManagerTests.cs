@@ -10,7 +10,7 @@ using Xunit;
 namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.Gesture)]
-	public class GestureManagerTests : ControlsHandlerTestBase
+	public partial class GestureManagerTests : ControlsHandlerTestBase
 	{
 #if IOS || MACCATALYST || WINDOWS
 		// Regression coverage for https://github.com/dotnet/maui/issues/35044.
