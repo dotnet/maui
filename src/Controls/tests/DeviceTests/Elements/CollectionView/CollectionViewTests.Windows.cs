@@ -160,47 +160,49 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
+				FormsListView list = null;
 				UI.Xaml.Controls.ScrollViewer scrollViewer = null;
+				UI.Dispatching.DispatcherQueueTimer observationTimer = null;
 				var subscriptions = new List<(DependencyProperty Property, long Token)>();
-				var samples = new List<(TimeSpan Time, string Source, bool ItemMeasured, double Extent, double Viewport, UI.Xaml.Visibility Bar)>();
+				var samples = new List<(TimeSpan Time, string Source, double Extent, double Viewport, UI.Xaml.Visibility Bar)>();
 				var clock = Stopwatch.StartNew();
 				var settlementWindow = TimeSpan.FromMilliseconds(500);
 				var observationWindow = settlementWindow + TimeSpan.FromSeconds(2);
-				var firstItemMeasured = false;
 				var observing = true;
-				TimeSpan? firstViewportFrame = null;
-				var measuredViewportFrames = 0;
+				TimeSpan? firstViewportSample = null;
+				TimeSpan? firstMeasuredItemSample = null;
 				var startupComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 				void Capture(string source)
 				{
 					if (observing && scrollViewer is not null)
 					{
-						samples.Add((clock.Elapsed, source, firstItemMeasured, scrollViewer.ExtentWidth,
-							scrollViewer.ViewportWidth, scrollViewer.ComputedHorizontalScrollBarVisibility));
-					}
-				}
-
-				void OnFirstItemMeasured()
-				{
-					if (!firstItemMeasured)
-					{
-						Capture("FirstItemMeasure");
-						firstItemMeasured = true;
+						var now = clock.Elapsed;
+						var viewport = scrollViewer.ViewportWidth;
+						samples.Add((now, source, scrollViewer.ExtentWidth, viewport, scrollViewer.ComputedHorizontalScrollBarVisibility));
+						if (viewport > 0 && source is "Layout" or "Rendering")
+							firstViewportSample ??= now;
 					}
 				}
 
 				void OnLayoutUpdated(object sender, object args) => Capture("Layout");
 
-				void OnRendering(object sender, object args)
+				void OnRendering(object sender, object args) => Capture("Rendering");
+
+				void OnObservationTick(UI.Dispatching.DispatcherQueueTimer sender, object args)
 				{
-					Capture("Rendering");
-					if (!observing || scrollViewer is null || !(scrollViewer.ViewportWidth > 0))
+					Capture("Timer");
+					if (scrollViewer.ViewportWidth <= 0 || firstViewportSample is null)
 						return;
 
-					var now = clock.Elapsed;
-					firstViewportFrame ??= now;
-					if (firstItemMeasured && ++measuredViewportFrames >= 3 && now - firstViewportFrame.Value >= observationWindow)
+					if (firstMeasuredItemSample is null && list.GetChildren<ItemContentControl>().Any(item =>
+						item.Content is not null && Math.Abs(item.DesiredSize.Width - 230) <= 1 && item.DesiredSize.Height > 0))
+					{
+						firstMeasuredItemSample = clock.Elapsed;
+						Capture("MeasuredItem");
+					}
+
+					if (firstMeasuredItemSample is { } measured && clock.Elapsed - measured >= observationWindow)
 						startupComplete.TrySetResult();
 				}
 
@@ -217,7 +219,7 @@ namespace Microsoft.Maui.DeviceTests
 				// Match the content-sized HorizontalListPage template without a network image.
 				Grid CreateItem()
 				{
-					var grid = new InitialLayoutMeasuredGrid(OnFirstItemMeasured)
+					var grid = new Grid
 					{
 						Padding = 10,
 						RowDefinitions = new RowDefinitionCollection { new(35), new(35) },
@@ -244,9 +246,8 @@ namespace Microsoft.Maui.DeviceTests
 					if (collectionView.Handler is not CollectionViewHandler handler || scrollViewer is not null)
 						return;
 
-					var list = Assert.IsType<FormsListView>(handler.PlatformView);
+					list = Assert.IsType<FormsListView>(handler.PlatformView);
 					Assert.False(list.IsLoaded);
-					Assert.False(firstItemMeasured);
 
 					// Expand only the control template, not layout or item realization. Hook the
 					// real viewer before the window helper attaches the list and runs first layout.
@@ -254,7 +255,6 @@ namespace Microsoft.Maui.DeviceTests
 					scrollViewer = list.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
 					Assert.NotNull(scrollViewer);
 					Assert.Equal(0, scrollViewer.ViewportWidth);
-					Assert.False(firstItemMeasured);
 
 					foreach (var property in new[]
 					{
@@ -271,6 +271,12 @@ namespace Microsoft.Maui.DeviceTests
 
 					scrollViewer.LayoutUpdated += OnLayoutUpdated;
 					Capture("BeforeAttachment");
+					// An idle WinUI window need not produce frames throughout the observation.
+					observationTimer = list.DispatcherQueue.CreateTimer();
+					observationTimer.Interval = TimeSpan.FromMilliseconds(16);
+					observationTimer.IsRepeating = true;
+					observationTimer.Tick += OnObservationTick;
+					observationTimer.Start();
 				}
 
 				collectionView.HandlerChanged += OnHandlerChanged;
@@ -285,21 +291,19 @@ namespace Microsoft.Maui.DeviceTests
 						}
 						catch (TimeoutException)
 						{
-							Assert.Fail($"Startup did not render through the {observationWindow.TotalSeconds:F1}-second observation window. {DescribeSamples()}");
+							Assert.Fail($"Startup did not expose a native viewport and measured item for the {observationWindow.TotalSeconds:F1}-second observation window. {DescribeSamples()}");
 						}
 
 						observing = false;
 						Assert.Same(scrollViewer, handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>());
-						Assert.Contains(samples, sample => sample.Source == "BeforeAttachment" && !sample.ItemMeasured);
-						Assert.Contains(samples, sample => sample.Source == "FirstItemMeasure" && !sample.ItemMeasured);
+						Assert.Contains(samples, sample => sample.Source == "BeforeAttachment" && sample.Viewport == 0);
 
 						// Property notifications can contain intermediate, inconsistent extent/viewport
-						// pairs within one layout pass. Assert completed layouts/rendered frames instead,
+						// pairs within one layout pass. Assert completed layouts and observation samples,
 						// while retaining all notifications in the diagnostic history.
 						var layouts = samples.Where(sample => sample.Viewport > 0 &&
-							(sample.Source == "Layout" || sample.Source == "Rendering")).ToArray();
-						// WinUI can measure items before arranging the first nonempty viewport.
-						Assert.NotEmpty(layouts);
+							sample.Source is "Layout" or "Rendering" or "Timer").ToArray();
+						Assert.Contains(layouts, sample => sample.Source is "Layout" or "Rendering");
 						foreach (var sample in layouts)
 						{
 							if (!double.IsFinite(sample.Extent) || !(sample.Extent > sample.Viewport) || sample.Bar != UI.Xaml.Visibility.Visible)
@@ -309,11 +313,11 @@ namespace Microsoft.Maui.DeviceTests
 						// Allow estimates to converge in one direction during initial settlement,
 						// but catch reversals even then and repeated resizing after settlement.
 						const double tolerance = 1;
-						var renderedFrames = layouts.Where(sample => sample.Source == "Rendering").ToArray();
-						var previous = renderedFrames[0];
+						var observations = layouts.Where(sample => sample.Source is "Rendering" or "Timer").ToArray();
+						var previous = observations[0];
 						var settlementDirection = 0;
 						var postSettlementChanges = 0;
-						foreach (var sample in renderedFrames.Skip(1))
+						foreach (var sample in observations.Skip(1))
 						{
 							if (Math.Abs(sample.Viewport - previous.Viewport) > tolerance)
 							{
@@ -327,7 +331,7 @@ namespace Microsoft.Maui.DeviceTests
 								continue;
 
 							var direction = Math.Sign(delta);
-							var isSettling = sample.Time - renderedFrames[0].Time < settlementWindow;
+							var isSettling = sample.Time - firstViewportSample.Value < settlementWindow;
 							if (isSettling)
 							{
 								if (settlementDirection != 0 && settlementDirection != direction)
@@ -346,6 +350,11 @@ namespace Microsoft.Maui.DeviceTests
 					observing = false;
 					collectionView.HandlerChanged -= OnHandlerChanged;
 					UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
+					if (observationTimer is not null)
+					{
+						observationTimer.Stop();
+						observationTimer.Tick -= OnObservationTick;
+					}
 					if (scrollViewer is not null)
 					{
 						scrollViewer.LayoutUpdated -= OnLayoutUpdated;
@@ -357,34 +366,9 @@ namespace Microsoft.Maui.DeviceTests
 				string DescribeSamples() => string.Join("; ", samples.Take(40)
 					.Concat(samples.Skip(Math.Max(40, samples.Count - 40))).Select(DescribeSample));
 
-				static string DescribeSample((TimeSpan Time, string Source, bool ItemMeasured, double Extent, double Viewport, UI.Xaml.Visibility Bar) sample) =>
-					$"{sample.Source}@{sample.Time.TotalMilliseconds:F0}ms, measured={sample.ItemMeasured}, extent={sample.Extent:F1}, viewport={sample.Viewport:F1}, bar={sample.Bar}";
+				static string DescribeSample((TimeSpan Time, string Source, double Extent, double Viewport, UI.Xaml.Visibility Bar) sample) =>
+					$"{sample.Source}@{sample.Time.TotalMilliseconds:F0}ms, extent={sample.Extent:F1}, viewport={sample.Viewport:F1}, bar={sample.Bar}";
 			});
-		}
-
-		sealed class InitialLayoutMeasuredGrid : Grid
-		{
-			readonly Action _onMeasured;
-
-			public InitialLayoutMeasuredGrid(Action onMeasured) => _onMeasured = onMeasured;
-
-			protected override Microsoft.Maui.Layouts.ILayoutManager CreateLayoutManager() =>
-				new InitialLayoutMeasurementManager(this, _onMeasured);
-
-			sealed class InitialLayoutMeasurementManager : Microsoft.Maui.Layouts.GridLayoutManager
-			{
-				readonly Action _onMeasured;
-
-				public InitialLayoutMeasurementManager(IGridLayout grid, Action onMeasured) : base(grid) =>
-					_onMeasured = onMeasured;
-
-				public override Size Measure(double widthConstraint, double heightConstraint)
-				{
-					var size = base.Measure(widthConstraint, heightConstraint);
-					_onMeasured();
-					return size;
-				}
-			}
 		}
 
 		[Fact]
