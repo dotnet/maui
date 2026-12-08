@@ -462,10 +462,11 @@ static class CSharpExpressionHelpers
 				{
 					var normalizedToken = SyntaxFactory.ParseExpression(withPrefixes).FindToken(position);
 					// An xmlns colon can truncate a recognized pattern. Only replace it
-					// when recovery extends it into an unambiguous typed property pattern.
+					// when recovery extends it into a typed recursive pattern.
 					if (normalizedToken.SpanStart == position && normalizedToken.Parent is BinaryPatternSyntax normalizedPattern &&
 						(token.Parent is not BinaryPatternSyntax rawPattern ||
-						 normalizedPattern.Right is RecursivePatternSyntax { Type: not null, PropertyPatternClause: not null } &&
+						 normalizedPattern.Right is RecursivePatternSyntax { Type: not null } recursive &&
+						 (recursive.PropertyPatternClause is not null || recursive.PositionalPatternClause is not null) &&
 						 normalizedPattern.Right.Span.End > rawPattern.Right.Span.End))
 					{
 						if (SyntaxFactory.ParseExpression(legacyCode).ContainsDiagnostics)

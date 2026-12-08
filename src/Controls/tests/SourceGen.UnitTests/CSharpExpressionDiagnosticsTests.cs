@@ -3572,6 +3572,7 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Value switch { 0 or true => true, _ => false }}\" />", " switch { 0 or true =>")]
 	[InlineData("<Label IsVisible=\"{= Name is null or { Length: &gt; 0 }}\" />", " is null or { Length: > 0 }")]
 	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternCombinatorViewModel { }}\" />", " is null or global::TestApp.PatternCombinatorViewModel { }")]
+	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternPoint(&gt; 0, &gt; 0)}\" />", " is null or global::TestApp.PatternPoint(> 0, > 0)")]
 	[InlineData("<Label IsVisible=\"{Value is null or local:PatternHelper.HasData}\" />", " is null || global::TestApp.PatternHelper.HasData")]
 	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } AND (Count is GT 0 and LT 10)}\" />", " is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } && ")]
 	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
@@ -3603,6 +3604,8 @@ public static class PatternHelper
 	public static int Count => 5;
 	public static bool HasData => true;
 }
+
+public record PatternPoint(int X, int Y);
 
 public class PatternCombinatorViewModel : INotifyPropertyChanged
 {
