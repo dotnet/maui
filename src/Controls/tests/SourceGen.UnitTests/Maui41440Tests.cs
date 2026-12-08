@@ -15,12 +15,14 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 public class Maui41440Tests : SourceGenTestsBase
 {
 	record AdditionalXamlFile(string Path, string Content)
-		: AdditionalFile(Text: ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: Path, ManifestResourceName: Path, TargetFramework: null, NoWarn: "");
+		: AdditionalFile(Text: ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: Path, TargetPath: Path, ManifestResourceName: GetManifestResourceName(Path), TargetFramework: null, NoWarn: "");
 
 	record AdditionalCssFile(string Path, string Content)
-		: AdditionalFile(Text: ToAdditionalText(Path, Content), Kind: "Css", RelativePath: Path, TargetPath: Path, ManifestResourceName: Path, TargetFramework: null, NoWarn: "");
+		: AdditionalFile(Text: ToAdditionalText(Path, Content), Kind: "Css", RelativePath: Path, TargetPath: Path, ManifestResourceName: GetManifestResourceName(Path), TargetFramework: null, NoWarn: "");
 
 	static readonly char Sep = Path.DirectorySeparatorChar;
+
+	static string GetManifestResourceName(string path) => path.Replace('\\', '.').Replace('/', '.');
 
 	static string Page(string className) =>
 $"""
@@ -39,7 +41,7 @@ $"""
 		var nested = new AdditionalXamlFile($"Views{Sep}Foo.xaml", Page("App.Views.Foo"));
 		var flat = new AdditionalXamlFile("Views_Foo.xaml", Page("App.Views_Foo"));
 
-		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [nested, flat]);
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [nested, flat], checkAllGeneratedSources: true);
 
 		Assert.Empty(result.Diagnostics);
 		var hintNames = result.Results.Single().GeneratedSources.Select(s => s.HintName).ToArray();
@@ -59,7 +61,7 @@ $"""
 		var nested = new AdditionalCssFile($"Styles{Sep}App.css", "label { color: red; }");
 		var flat = new AdditionalCssFile("Styles_App.css", "label { color: blue; }");
 
-		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [nested, flat]);
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [nested, flat], checkAllGeneratedSources: true);
 
 		Assert.Empty(result.Diagnostics);
 		var hintNames = result.Results.Single().GeneratedSources.Select(s => s.HintName).Where(n => n.EndsWith(".css.sg.cs", StringComparison.Ordinal)).ToArray();
@@ -75,7 +77,7 @@ $"""
 	{
 		var file = new AdditionalXamlFile(path.Replace('/', Sep), Page("App.MainPage"));
 
-		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), file);
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), file, checkAllGeneratedSources: true);
 
 		Assert.Contains(result.Results.Single().GeneratedSources, s => s.HintName == expectedHintName);
 	}
