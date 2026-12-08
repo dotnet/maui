@@ -8,6 +8,26 @@ public class WindowsTemplateTest : BaseTemplateTests
 	public WindowsTemplateTest(IntegrationTestFixture fixture, ITestOutputHelper output) : base(fixture, output) { }
 
 	[Theory]
+	[InlineData(false, "MSIX", "neutral")]
+	[InlineData(true, "None", "neutral")]
+	[InlineData(true, "MSIX", "x64")]
+	public void AnyCpuWithoutRidUsesAppHostArchitectureOnlyForPackagedAppHost(bool useAppHost, string packageType, string expectedArchitecture)
+	{
+		SetTestIdentifier(useAppHost, packageType);
+		var targets = Path.Combine(TestEnvironment.GetMauiDirectory(), "src", "Core", "src", "nuget", "buildTransitive", "WinUI.targets");
+		var resultFile = Path.Combine(TestDirectory, "architecture.json");
+		var arguments = $"\"{targets}\" -nologo -p:Platform=AnyCPU -p:RuntimeIdentifier= " +
+			$"-p:DefaultAppHostRuntimeIdentifier=win-x64 -p:UseAppHost={useAppHost} -p:WindowsPackageType={packageType} " +
+			$"-getTargetResult:_GetProjectArchitecture -getResultOutputFile:\"{resultFile}\"";
+		var output = DotnetInternal.RunForOutput("msbuild", arguments, out var exitCode, output: _output);
+		Assert.True(exitCode == 0, $"MSBuild architecture evaluation failed:{Environment.NewLine}{output}");
+
+		using var result = JsonDocument.Parse(File.ReadAllText(resultFile));
+		var items = result.RootElement.GetProperty("TargetResults").GetProperty("_GetProjectArchitecture").GetProperty("Items");
+		Assert.Equal(expectedArchitecture, Assert.Single(items.EnumerateArray()).GetProperty("Identity").GetString());
+	}
+
+	[Theory]
 	[InlineData("samples/Controls.Sample/Maui.Controls.Sample.csproj", "None", "true")]
 	[InlineData("samples/Controls.Sample.Sandbox/Maui.Controls.Sample.Sandbox.csproj", "MSIX", "")]
 	[InlineData("tests/TestCases.HostApp/Controls.TestCases.HostApp.csproj", "None", "true")]
