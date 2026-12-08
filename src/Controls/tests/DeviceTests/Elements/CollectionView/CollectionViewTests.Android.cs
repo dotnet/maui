@@ -22,6 +22,42 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToGroupAlignsEmptyHeaderAtHorizontalRtlStart(bool animate)
+		{
+			SetupBuilder();
+
+			var fullGroup = new[] { "One", "Two", "Three", "Four", "Five" };
+			var emptyGroup = new List<string>();
+			var collectionView = CreateHorizontalGroupedCollectionView(
+				new IEnumerable<string>[] { fullGroup, emptyGroup, fullGroup }, groupHeaders: true);
+			collectionView.FlowDirection = FlowDirection.RightToLeft;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				const int headerPosition = 6;
+				await AssertEventually(() => recycler.IsLaidOut && recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+				Assert.Equal(global::Android.Views.LayoutDirection.Rtl, recycler.LayoutDirection);
+				Assert.Null(recycler.GetLayoutManager().FindViewByPosition(headerPosition));
+
+				if (animate)
+					collectionView.ScrollToGroup(emptyGroup, animate: true);
+				else
+					collectionView.ScrollToGroup(1, animate: false);
+
+				await AssertEventually(() =>
+				{
+					var layout = recycler.GetLayoutManager();
+					return recycler.ScrollState == RecyclerView.ScrollStateIdle &&
+						layout.FindViewByPosition(headerPosition) is { } header &&
+						System.Math.Abs(layout.GetDecoratedRight(header) - (recycler.Width - recycler.PaddingRight)) <= 1;
+				});
+			});
+		}
+
 		[Fact]
 		public async Task ScrollToGroupResetsMandatorySingleFlingTarget()
 		{
