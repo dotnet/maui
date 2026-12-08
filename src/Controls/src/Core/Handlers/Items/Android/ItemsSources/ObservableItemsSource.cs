@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Specialized;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -13,7 +14,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
-		int _itemsCount = -1;
+		long _itemsCount = -1;
+		int _collectionVersion;
 		bool _disposed;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -55,8 +57,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			int index = ItemsSourceHelper.IndexOf(_itemsSource, item);
-			return index < 0 ? -1 : AdjustPositionForHeader(index);
+			for (int n = 0; n < ItemsCount(); n++)
+			{
+				var elementByIndex = ElementAt(n);
+				var isEqual = elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
+
+				if (isEqual)
+				{
+					return AdjustPositionForHeader(n);
+				}
+			}
+
+			return -1;
 		}
 
 		public object GetItem(int position)
@@ -100,7 +112,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
 			// Reordering suppresses notifications, not changes to the underlying source.
-			_itemsCount = -1;
+			Interlocked.Increment(ref _collectionVersion);
 
 			if (!ObserveChanges)
 			{
@@ -224,13 +236,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is ICollection collection)
 				return collection.Count;
 
-			if (_itemsCount >= 0)
-				return _itemsCount;
+			int version = Volatile.Read(ref _collectionVersion);
+			long cached = Interlocked.Read(ref _itemsCount);
+			if ((int)(cached >> 32) == version)
+				return (int)cached;
 
 			int count = 0;
-			foreach (var item in _itemsSource)
-				count++;
-			return _itemsCount = count;
+			var enumerator = _itemsSource.GetEnumerator();
+			try
+			{
+				while (enumerator.MoveNext())
+					count++;
+			}
+			finally
+			{
+				(enumerator as IDisposable)?.Dispose();
+			}
+			// A notification during enumeration must not make this count valid for the new version.
+			Interlocked.Exchange(ref _itemsCount, ((long)version << 32) | (uint)count);
+			return count;
 		}
 
 		internal object ElementAt(int index)

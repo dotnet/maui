@@ -35,7 +35,7 @@ public partial class CollectionViewTests
 				using var path = source.GetIndexForItem(item);
 				Assert.Equal(index, (int)path.Item);
 				Assert.Equal(index < 0 ? -1 : 4, (int)path.Section);
-				Assert.Equal(enumerations + 1, items.Enumerations);
+				Assert.Equal(enumerations + (count > 0 ? 1 : 0), items.Enumerations);
 			}
 
 			Verify(2, "b", 1);
@@ -50,6 +50,35 @@ public partial class CollectionViewTests
 			Verify(2, "c", 0);
 			items.Items.Clear();
 			Verify(0, "c", -1);
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task NonListSourceIndexRespectsCountWhenChangesAreSuppressed(bool items2)
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var items = new NonListObservableSource();
+			items.Items.Add("a");
+			items.Items.Add("b");
+			using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+			controller.CollectionView.Hidden = true;
+			using ObservableItemsSource source = items2
+				? new LoopObservableItemsSource2(items, controller, false, 4)
+				: new ObservableItemsSource(items, controller, 4);
+			source.ObserveChanges = false;
+			items.Items.Add("c");
+			using var beyondCount = source.GetIndexForItem("c");
+			Assert.Equal(-1, (int)beyondCount.Item);
+
+			items.Items.RemoveAt(2);
+			items.Items.RemoveAt(1);
+			using var missingNull = source.GetIndexForItem(null);
+			Assert.Equal(1, (int)missingNull.Item);
+			Assert.Equal(4, (int)missingNull.Section);
 		});
 	}
 

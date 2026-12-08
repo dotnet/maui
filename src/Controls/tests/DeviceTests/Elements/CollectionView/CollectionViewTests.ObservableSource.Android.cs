@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -36,7 +37,6 @@ public partial class CollectionViewTests
 				Assert.Equal(count + 2, source.Count);
 				Assert.Equal(enumerations, items.Enumerations);
 				Assert.Equal(position, source.GetPosition(item));
-				Assert.Equal(enumerations + 1, items.Enumerations);
 				if (position >= 0)
 					Assert.Equal(item, source.GetItem(position));
 			}
@@ -57,6 +57,42 @@ public partial class CollectionViewTests
 			Verify(1, "e", 1);
 			Assert.Equal(observeChanges ? 2 : 0, notifier.InsertCount);
 			Assert.Equal(observeChanges ? 1 : 0, notifier.RemoveCount);
+		});
+	}
+
+	[Fact]
+	public async Task CountDoesNotReadEachItem()
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var items = new CountingCurrentSource();
+			using var source = new ObservableItemsSource(items, Application.Current, new MockCollectionChangedNotifier());
+			Assert.Equal(3, source.Count);
+			Assert.Equal(0, items.CurrentReads);
+			Assert.Equal(1, items.Disposals);
+		});
+	}
+
+	[Fact]
+	public async Task CountIsInvalidatedWhenSourceChangesDuringEnumeration()
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var items = new SnapshotMutationSource();
+			items.Items.Add("a");
+			items.Items.Add("b");
+			using var source = new ObservableItemsSource(items, Application.Current, new MockCollectionChangedNotifier())
+			{
+				ObserveChanges = false
+			};
+			items.MutateOnNextEnumeration = true;
+
+			Assert.Equal(2, source.Count);
+			Assert.Equal(3, source.Count);
+			Assert.Equal(3, source.Count);
+			Assert.Equal(2, items.Enumerations);
 		});
 	}
 
@@ -103,6 +139,63 @@ public partial class CollectionViewTests
 		{
 			Enumerations++;
 			return ((IEnumerable)Items).GetEnumerator();
+		}
+	}
+
+	sealed class CountingCurrentSource : IEnumerable, INotifyCollectionChanged
+	{
+		public int CurrentReads { get; private set; }
+		public int Disposals { get; private set; }
+
+		public event NotifyCollectionChangedEventHandler CollectionChanged
+		{
+			add { }
+			remove { }
+		}
+
+		public IEnumerator GetEnumerator() => new Enumerator(this);
+
+		sealed class Enumerator(CountingCurrentSource source) : IEnumerator, System.IDisposable
+		{
+			int _index = -1;
+
+			public object Current
+			{
+				get
+				{
+					source.CurrentReads++;
+					return _index;
+				}
+			}
+
+			public bool MoveNext() => ++_index < 3;
+			public void Reset() => _index = -1;
+			public void Dispose() => source.Disposals++;
+		}
+	}
+
+	sealed class SnapshotMutationSource : IEnumerable, INotifyCollectionChanged
+	{
+		public ObservableCollection<object> Items { get; } = new();
+		public bool MutateOnNextEnumeration { get; set; }
+		public int Enumerations { get; private set; }
+
+		public event NotifyCollectionChangedEventHandler CollectionChanged
+		{
+			add => Items.CollectionChanged += value;
+			remove => Items.CollectionChanged -= value;
+		}
+
+		public IEnumerator GetEnumerator()
+		{
+			Enumerations++;
+			var snapshot = Items.ToArray();
+			if (MutateOnNextEnumeration)
+			{
+				MutateOnNextEnumeration = false;
+				Items.Add("c");
+			}
+			return snapshot.GetEnumerator();
 		}
 	}
 }

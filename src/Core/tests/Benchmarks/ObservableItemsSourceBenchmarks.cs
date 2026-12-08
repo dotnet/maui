@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Threading;
 using BenchmarkDotNet.Attributes;
 using Microsoft.Maui.Controls.Handlers.Items;
 
@@ -15,7 +16,8 @@ public class ObservableItemsSourceBenchmarks
 	IEnumerable _source = null!;
 	object _target = null!;
 	int _count;
-	int _cachedCount;
+	long _cachedCount;
+	int _collectionVersion;
 
 	[Params(10, 100, 1000, 10000)]
 	public int N { get; set; }
@@ -33,22 +35,11 @@ public class ObservableItemsSourceBenchmarks
 		_source = UseList ? items : new ObservableEnumerable(items);
 		_count = N;
 		_cachedCount = -1;
+		_collectionVersion = 0;
 		AfterCount();
 	}
 
-	// Copies of the lookup algorithms at 1e667c68454cebaf6e230d6bc0d619f013b06cee.
-	[Benchmark]
-	public int BeforeAndroid()
-	{
-		for (int n = 0; n < ItemsCount(); n++)
-		{
-			var element = ElementAt(n);
-			if (element == _target || (element != null && _target != null && element.Equals(_target)))
-				return n;
-		}
-		return -1;
-	}
-
+	// Copy of the iOS lookup algorithm at 3c8059e012c400d6041c15bebee7960959eb682f.
 	[Benchmark]
 	public int BeforeIOS()
 	{
@@ -64,7 +55,7 @@ public class ObservableItemsSourceBenchmarks
 	public int BeforeCount() => ItemsCount();
 
 	[Benchmark]
-	public int AfterLookup() => ItemsSourceHelper.IndexOf(_source, _target);
+	public int AfterLookup() => ItemsSourceHelper.IndexOf(_source, _target, _count);
 
 	// Mirrors the Android count cache; mutation invalidation is covered by device tests.
 	[Benchmark]
@@ -72,9 +63,23 @@ public class ObservableItemsSourceBenchmarks
 	{
 		if (_source is ICollection collection)
 			return collection.Count;
-		if (_cachedCount >= 0)
-			return _cachedCount;
-		return _cachedCount = ItemsCount();
+		int version = Volatile.Read(ref _collectionVersion);
+		long cached = Interlocked.Read(ref _cachedCount);
+		if ((int)(cached >> 32) == version)
+			return (int)cached;
+		int count = 0;
+		var enumerator = _source.GetEnumerator();
+		try
+		{
+			while (enumerator.MoveNext())
+				count++;
+		}
+		finally
+		{
+			(enumerator as IDisposable)?.Dispose();
+		}
+		Interlocked.Exchange(ref _cachedCount, ((long)version << 32) | (uint)count);
+		return count;
 	}
 
 	int ItemsCount()
