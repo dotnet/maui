@@ -141,8 +141,14 @@ namespace Microsoft.Maui.TestCases.Tests
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void ValidateEmptyViewReappears_WhenObservableCollectionIsReplacedWithNull(string emptyViewOption, string emptyViewText)
 		{
-			ApplyOptions(emptyViewOption, "ItemsSourceObservableCollection", "ItemsSourceNone");
+			ApplyOptions(emptyViewOption, "ItemsSourceObservableCollection");
+			App.WaitForElement("Apple");
+			App.WaitForNoElement(emptyViewText);
+
+			App.WaitForElement("ClearItemsSource");
+			App.Tap("ClearItemsSource");
 			App.WaitForElement(emptyViewText);
+			App.WaitForNoElement("Apple");
 		}
 
 		[Test]

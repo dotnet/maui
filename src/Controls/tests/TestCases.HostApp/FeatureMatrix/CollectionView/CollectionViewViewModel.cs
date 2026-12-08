@@ -258,20 +258,26 @@ public class CollectionViewViewModel : INotifyPropertyChanged
 	public ItemsSourceType ItemsSourceType
 	{
 		get => _itemsSourceType;
-		set
-		{
-			if (_itemsSourceType != value)
-			{
-				_itemsSourceType = value;
-				OnPropertyChanged();
-				OnPropertyChanged(nameof(ItemsSource));
-				OnPropertyChanged(nameof(ItemsSourceItemCount));
-				OnPropertyChanged(nameof(ItemsSourceItemOrder));
-				OnPropertyChanged(nameof(ShowAddRemoveButtons));
-				OnPropertyChanged(nameof(CanReplaceItemsSource));
-				SetItemTemplate();
-			}
-		}
+		set => SetItemsSourceType(value, updateItemTemplate: true);
+	}
+
+	internal void ClearItemsSource() => SetItemsSourceType(ItemsSourceType.None, updateItemTemplate: false);
+
+	private void SetItemsSourceType(ItemsSourceType value, bool updateItemTemplate)
+	{
+		if (_itemsSourceType == value)
+			return;
+
+		_itemsSourceType = value;
+		OnPropertyChanged(nameof(ItemsSourceType));
+		OnPropertyChanged(nameof(ItemsSource));
+		OnPropertyChanged(nameof(ItemsSourceItemCount));
+		OnPropertyChanged(nameof(ItemsSourceItemOrder));
+		OnPropertyChanged(nameof(ShowAddRemoveButtons));
+		OnPropertyChanged(nameof(CanReplaceItemsSource));
+
+		if (updateItemTemplate)
+			SetItemTemplate();
 	}
 
 	public bool CanReorderItems
