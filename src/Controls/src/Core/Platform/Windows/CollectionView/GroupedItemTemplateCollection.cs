@@ -72,21 +72,8 @@ namespace Microsoft.Maui.Controls.Platform
 			var groupFooterTemplateContext = _groupFooterTemplate != null
 				? new GroupFooterItemTemplateContext(_groupFooterTemplate, group, _container, mauiContext: _mauiContext) : null;
 
-			// Keep the old projection stable if a non-observable group changes before it is removed.
-			var groupItems = group as IEnumerable;
-			if (_itemsSource is IList && _itemsSource is INotifyCollectionChanged &&
-				groupItems is IList list && groupItems is not INotifyCollectionChanged)
-			{
-				var snapshot = new object[list.Count];
-				for (int i = 0; i < snapshot.Length; i++)
-				{
-					snapshot[i] = list[i];
-				}
-				groupItems = snapshot;
-			}
-
 			// This is where we'll eventually look at GroupItemPropertyName
-			var groupItemsList = TemplatedItemSourceFactory.Create(groupItems, _itemTemplate, _container, mauiContext: _mauiContext);
+			var groupItemsList = TemplatedItemSourceFactory.Create(group as IEnumerable, _itemTemplate, _container, mauiContext: _mauiContext);
 
 			return new GroupTemplateContext(groupHeaderTemplateContext, groupFooterTemplateContext, groupItemsList);
 		}
