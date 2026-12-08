@@ -409,7 +409,8 @@ sealed class XamlTypeConflictAnalyzer
 		var classification = CSharpExpressionHelpers.ClassifyExpression(expression,
 			name => GetCandidates(new XmlType(resolver.LookupNamespace("") ?? "", name, null)).Length > 0,
 			name => ResolveUniqueType(new XmlType(element.Name.NamespaceName, element.Name.LocalName, null)) is INamedTypeSymbol type &&
-				MemberResolver.HasMember(type, name));
+				MemberResolver.HasMember(type, name),
+			name => GetCandidates(new XmlType(resolver.LookupNamespace("") ?? "", name, null)).Any(t => t.IsMarkupExtensionType(_compilation)));
 		if (classification.IsExpression)
 		{
 			var innerStart = expression.StartsWith("{=", StringComparison.Ordinal) ? 2 : 1;

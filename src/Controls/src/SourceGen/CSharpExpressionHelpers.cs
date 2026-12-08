@@ -128,8 +128,12 @@ static class CSharpExpressionHelpers
 	/// Determines if the value is an implicit C# expression detected by unambiguous syntax.
 	/// </summary>
 	/// <param name="value">The markup string to check.</param>
-	/// <param name="canResolveMarkupExtension">Optional callback to check if a name resolves to a markup extension type.</param>
-	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension)
+	/// <param name="canResolveMarkupExtension">Optional callback to check if a name resolves to a type usable in markup syntax.</param>
+	/// <param name="isMarkupExtensionType">
+	/// Optional callback to check if a name resolves to a type implementing IMarkupExtension or IValueProvider.
+	/// The positional argument of such a type is never classified as C# ({StaticResource ??}, {Asset /logo.png}).
+	/// </param>
+	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension, Func<string, bool>? isMarkupExtensionType = null)
 	{
 		if (string.IsNullOrEmpty(value))
 			return false;
@@ -144,7 +148,7 @@ static class CSharpExpressionHelpers
 
 		// If it looks like a markup extension call (starts with known or resolvable extension name), 
 		// don't treat it as an implicit expression even if it contains operators
-		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension))
+		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension, isMarkupExtensionType))
 			return false;
 
 		// Check for patterns at the start that are unambiguously C#
@@ -176,7 +180,7 @@ static class CSharpExpressionHelpers
 	/// <summary>
 	/// Checks if the markup string starts with a known or resolvable markup extension name.
 	/// </summary>
-	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null)
+	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null, Func<string, bool>? isMarkupExtensionType = null)
 	{
 		// Extract the first identifier after the opening brace
 		// Pattern: {Identifier or {Identifier ... or {prefix:Identifier
@@ -208,14 +212,22 @@ static class CSharpExpressionHelpers
 
 		// A markup extension name is followed by whitespace, ',' or '}'. Anything else (member access,
 		// invocation, indexer, operator) means the identifier is the start of a C# expression, even if
-		// it also names a type (e.g. {Size == Size.Large}, {Trip?.IsCurrent}).
-		var isKnownMarkupExtension = IsKnownMarkupExtensionName(identifier);
-		if (IsFollowedByCSharpSyntax(trimmed, end, isKnownMarkupExtension))
+		// it also names a type (e.g. {Size==Size.Large}, {Trip?.IsCurrent}).
+		if (IsFollowedByCSharpSyntax(trimmed, end))
 			return false;
 
 		// Check known extensions first (fast path)
-		if (isKnownMarkupExtension)
+		if (IsKnownMarkupExtensionName(identifier))
 			return true;
+
+		// After whitespace, anything is a positional argument of a markup extension ({Asset /logo.png}).
+		if (isMarkupExtensionType != null && isMarkupExtensionType(identifier))
+			return true;
+
+		// Other types (e.g. {FontImageSource MyGlyph}) only take simple positional arguments, so operators
+		// after whitespace mean the identifier is a property that shares its name with a type ({Size > Size.Small}).
+		if (IsFollowedByCSharpOperator(trimmed, end))
+			return false;
 
 		// Check if the type can be resolved as a markup extension via semantic lookup
 		if (canResolveMarkupExtension != null && canResolveMarkupExtension(identifier))
@@ -224,25 +236,29 @@ static class CSharpExpressionHelpers
 		return false;
 	}
 
-	static readonly string[] CSharpOnlyBinaryOperators = { "==", "!=", "&&", "||", "??", "?.", "<=", ">=", "=>" };
-
-	// Single-character binary operators that can't start a markup extension positional argument.
-	// '+' and '-' are excluded here because they can start a signed number ({local:Offset -1}).
-	const string CSharpSingleCharBinaryOperators = "<>*/%&|^?";
-
-	static bool IsFollowedByCSharpSyntax(string trimmed, int end, bool isKnownMarkupExtension)
+	static bool IsFollowedByCSharpSyntax(string trimmed, int end)
 	{
 		if (end >= trimmed.Length)
 			return false;
 
 		var next = trimmed[end];
-		if (next == '}' || next == ',')
-			return false;
-		if (!char.IsWhiteSpace(next))
-			return true;
+		return next != '}' && next != ',' && !char.IsWhiteSpace(next);
+	}
 
+	static readonly string[] CSharpOnlyBinaryOperators = { "==", "!=", "&&", "||", "??", "?.", "<=", ">=", "=>" };
+
+	// Single-character binary operators that can't start a positional argument.
+	// '+' and '-' are excluded here because they can start a signed number ({local:Offset -1}).
+	const string CSharpSingleCharBinaryOperators = "<>*/%&|^?";
+
+	static readonly string[] OperatorWordAliases = { "AND", "OR", "LT", "GT", "LTE", "GTE" };
+
+	static bool IsFollowedByCSharpOperator(string trimmed, int end)
+	{
 		while (end < trimmed.Length && char.IsWhiteSpace(trimmed[end]))
 			end++;
+		if (end >= trimmed.Length)
+			return false;
 
 		foreach (var op in CSharpOnlyBinaryOperators)
 		{
@@ -250,13 +266,7 @@ static class CSharpExpressionHelpers
 				return true;
 		}
 
-		// Known markup extensions accept positional arguments such as {Binding .} or {Binding (Grid.Row)};
-		// keep those as markup. For other identifiers (e.g. a property that is also a type name), member
-		// access and binary operators after whitespace are C#: {Size .Equals(Size.Large)}, {Size > Size.Small}.
-		if (isKnownMarkupExtension || end >= trimmed.Length)
-			return false;
-
-		next = trimmed[end];
+		var next = trimmed[end];
 		if (next == '.')
 		{
 			var afterDot = end + 1;
@@ -281,8 +291,6 @@ static class CSharpExpressionHelpers
 
 		return false;
 	}
-
-	static readonly string[] OperatorWordAliases = { "AND", "OR", "LT", "GT", "LTE", "GTE" };
 
 	/// <summary>
 	/// Determines if the value is a C# expression (explicit or implicit).
@@ -314,10 +322,13 @@ static class CSharpExpressionHelpers
 	/// Callback to check if a bare identifier can be resolved as a markup extension type.
 	/// Only called for non-prefixed bare identifiers that aren't known markup extensions.
 	/// </param>
+	/// <param name="isMarkupExtensionType">
+	/// Optional callback to check if a name resolves to a type implementing IMarkupExtension or IValueProvider.
+	/// </param>
 	/// <returns>True if the markup should be treated as a C# expression, false for markup extension.</returns>
-	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension)
+	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? isMarkupExtensionType = null)
 	{
-		return ClassifyExpression(markupString, canResolveMarkupExtension, null).IsExpression;
+		return ClassifyExpression(markupString, canResolveMarkupExtension, null, isMarkupExtensionType).IsExpression;
 	}
 
 	/// <summary>
@@ -331,8 +342,11 @@ static class CSharpExpressionHelpers
 	/// Optional callback to check if a bare identifier can be resolved as a property.
 	/// Used for detecting ambiguity between markup extensions and properties.
 	/// </param>
+	/// <param name="isMarkupExtensionType">
+	/// Optional callback to check if a name resolves to a type implementing IMarkupExtension or IValueProvider.
+	/// </param>
 	/// <returns>Classification result including ambiguity information.</returns>
-	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty)
+	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty, Func<string, bool>? isMarkupExtensionType = null)
 	{
 		if (string.IsNullOrEmpty(markupString))
 			return new BareIdentifierResult { IsExpression = false };
@@ -343,7 +357,7 @@ static class CSharpExpressionHelpers
 
 		// Unambiguous C# syntax (operators, method calls, etc.)
 		// Pass the resolver to handle custom markup extensions properly
-		if (IsImplicitExpression(markupString, canResolveMarkupExtension))
+		if (IsImplicitExpression(markupString, canResolveMarkupExtension, isMarkupExtensionType))
 			return new BareIdentifierResult { IsExpression = true };
 
 		// Bare identifiers need special handling
@@ -1968,8 +1982,9 @@ static class CSharpExpressionHelpers
 		return false;
 	}
 
-	// A '(' preceded by an identifier, ')' or ']' opens an argument list (e.g. String.IsNullOrEmpty(Entry.Text)),
-	// not the standalone attached property syntax (Grid.Row).
+	// A '(' preceded by an identifier, ')', ']' or a generic argument list opens an argument list
+	// (e.g. String.IsNullOrEmpty(Entry.Text), Helper.Identity<string>(Entry.Text)), not the standalone
+	// attached property syntax (Grid.Row).
 	static bool IsInvocationArgumentList(string code, int openParenIndex)
 	{
 		var i = openParenIndex - 1;
@@ -1978,7 +1993,34 @@ static class CSharpExpressionHelpers
 		if (i < 0)
 			return false;
 		var c = code[i];
+		if (c == '>')
+			return IsGenericMethodName(code, i);
 		return char.IsLetterOrDigit(c) || c == '_' || c == ')' || c == ']';
+	}
+
+	// Checks that the '>' at closeIndex ends a type argument list that follows a method name (Name<T1, T2>).
+	static bool IsGenericMethodName(string code, int closeIndex)
+	{
+		var depth = 0;
+		for (var i = closeIndex; i >= 0; i--)
+		{
+			var c = code[i];
+			if (c == '>')
+				depth++;
+			else if (c == '<')
+			{
+				if (--depth > 0)
+					continue;
+				i--;
+				while (i >= 0 && char.IsWhiteSpace(code[i]))
+					i--;
+				return i >= 0 && (char.IsLetterOrDigit(code[i]) || code[i] == '_');
+			}
+			else if (!(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '_' or '.' or ',' or '?' or '[' or ']' or ':'))
+				return false;
+		}
+
+		return false;
 	}
 
 	/// <summary>

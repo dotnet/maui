@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
@@ -508,6 +509,7 @@ internal static class ExpressionAnalyzer
 
 		// Find all root identifiers that are directly on the DataType
 		var identifiersToTransform = new List<(int start, int length, string replacement)>();
+		var interpolationsToParenthesize = new HashSet<TextSpan>();
 
 		foreach (var node in root.DescendantNodes())
 		{
@@ -540,6 +542,9 @@ internal static class ExpressionAnalyzer
 					&& GetTypeAccessedThroughSameNamedMember(dataType, identifierName, typeAccess.Name.Identifier.Text) is ITypeSymbol accessedType)
 				{
 					identifiersToTransform.Add((identifier.SpanStart, identifier.Span.Length, accessedType.ToFQDisplayString()));
+					// The ':' of "global::" would end an interpolation hole's expression; parenthesize the hole.
+					if (identifier.FirstAncestorOrSelf<InterpolationSyntax>() is InterpolationSyntax interpolation)
+						interpolationsToParenthesize.Add(interpolation.Expression.Span);
 					continue;
 				}
 
@@ -563,9 +568,16 @@ internal static class ExpressionAnalyzer
 			}
 		}
 
-		// Apply transformations in reverse order to preserve positions
+		foreach (var span in interpolationsToParenthesize)
+		{
+			identifiersToTransform.Add((span.Start, 0, "("));
+			identifiersToTransform.Add((span.End, 0, ")"));
+		}
+
+		// Apply transformations in reverse order to preserve positions; at the same position, apply a
+		// replacement before an insertion so "(" ends up in front of the replaced identifier.
 		var result = expression;
-		foreach (var (start, length, replacement) in identifiersToTransform.OrderByDescending(t => t.start))
+		foreach (var (start, length, replacement) in identifiersToTransform.OrderByDescending(t => t.start).ThenByDescending(t => t.length))
 		{
 			result = result.Substring(0, start) + replacement + result.Substring(start + length);
 		}

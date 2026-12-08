@@ -81,26 +81,104 @@ $$"""
 		}
 	}
 
-	// "Size" resolves to a type here, as it does when it is defined in the global xmlns.
+	// "Size" and "Asset" both resolve to types; only "Asset" is a markup extension.
 	[Theory]
 	[InlineData("{Size == Size.Large}", true)]
 	[InlineData("{Size .Equals(Size.Large)}", true)]
 	[InlineData("{Size . Equals(Size.Large)}", true)]
 	[InlineData("{Size > Size.Small}", true)]
-	[InlineData("{Size gt Size.Small}", true)]
+	[InlineData("{Size GT Size.Small}", true)]
 	[InlineData("{Size}", false)]
 	[InlineData("{Size Large}", false)]
 	[InlineData("{Size Value=Large}", false)]
 	[InlineData("{Size -1}", false)]
+	[InlineData("{Asset}", false)]
+	[InlineData("{Asset /images/logo.png}", false)]
+	[InlineData("{Asset Value=Large}", false)]
+	[InlineData("{Asset -1}", false)]
 	[InlineData("{Binding .}", false)]
 	[InlineData("{Binding (Grid.Row)}", false)]
 	[InlineData("{Binding [0]}", false)]
 	[InlineData("{StaticResource Key}", false)]
-	public void LeadingIdentifierThatResolvesToATypeIsClassifiedBySyntax(string markup, bool isExpression)
+	[InlineData("{StaticResource ??}", false)]
+	[InlineData("{StaticResource >}", false)]
+	public void LeadingIdentifierIsClassifiedAsMarkupOnlyWhenItIsAMarkupExtension(string markup, bool isExpression)
 	{
-		var result = CSharpExpressionHelpers.ClassifyExpression(markup, name => name == "Size", null);
+		var result = CSharpExpressionHelpers.ClassifyExpression(markup, name => name is "Size" or "Asset", null, name => name == "Asset");
 
 		Assert.Equal(isExpression, result.IsExpression);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void MarkupExtensionWithOperatorLikeArgumentIsNotAnExpression(bool incrementalHotReload)
+	{
+		var xaml = Page("""
+			<VerticalStackLayout>
+			    <VerticalStackLayout.Resources>
+			        <x:String x:Key="??">unknown</x:String>
+			    </VerticalStackLayout.Resources>
+			    <Label Text="{StaticResource ??}" />
+			    <Label Text="{Asset /images/logo.png}" />
+			</VerticalStackLayout>
+			""");
+		var code = CodeBehind + """
+
+			[ContentProperty(nameof(Path))]
+			public class AssetExtension : IMarkupExtension<string>
+			{
+				public string? Path { get; set; }
+				public string ProvideValue(IServiceProvider serviceProvider) => Path ?? string.Empty;
+				object IMarkupExtension.ProvideValue(IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
+			}
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(generated);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
+		Assert.Contains("AssetExtension", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void NamedElementPassedToGenericMethodIsNotAStandaloneAttachedProperty(bool incrementalHotReload)
+	{
+		var xaml = Page("""
+			<VerticalStackLayout>
+			    <Entry x:Name="Entry" />
+			    <Label Text="{Helper.Identity<string>(Entry.Text)}" />
+			</VerticalStackLayout>
+			""").Replace("<string>", "&lt;string&gt;", StringComparison.Ordinal);
+		var code = CodeBehind + """
+
+			public static class Helper
+			{
+				public static T Identity<T>(T value) => value;
+			}
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2002");
+		Assert.NotNull(generated);
+		Assert.Contains("Identity<string>", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TypeAccessedThroughSameNamedMemberInInterpolationCompiles(bool incrementalHotReload)
+	{
+		var (result, generated) = RunGenerator(Page("<Label Text=\"{$'{Size.Large}'}\" />"), CodeBehind, enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(generated);
+		Assert.Contains("{(global::TestApp.Size.Large)}", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
