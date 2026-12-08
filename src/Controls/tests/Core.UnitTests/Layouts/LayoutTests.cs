@@ -152,6 +152,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ResourceNotificationSnapshotExcludesDetachedListenersWhenDeferralEnds(bool legacyNotification)
+		{
+			var layout = new IndexRecordingLayout();
+			layout.Resources["size"] = 10.0;
+			var children = new Label[50];
+			for (int i = 0; i < children.Length; i++)
+			{
+				var child = children[i] = new Label();
+				child.SetDynamicResource(Label.FontSizeProperty, "size");
+				layout.Add(child);
+			}
+
+			var added = new Label();
+			children[0].PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.FontSize) && children[0].FontSize == 20)
+					layout.Add(added);
+			};
+			layout.Removed = (_, index) =>
+			{
+				if (index != 20)
+					return;
+
+				if (legacyNotification)
+					layout.OnResourcesChanged(new[] { new KeyValuePair<string, object>("size", 20.0) });
+				else
+					layout.Resources["size"] = 20.0;
+			};
+
+			layout.Clear();
+
+			Assert.Same(added, Assert.Single(layout));
+			for (int i = 0; i < children.Length; i++)
+				Assert.Equal(i < 20 ? 20.0 : 10.0, children[i].FontSize);
+		}
+
 		[Fact]
 		public void ClearHandlesChildAddedByEventHandler()
 		{

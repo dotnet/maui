@@ -1088,13 +1088,12 @@ namespace Microsoft.Maui.Controls
 		{
 			if (values == null)
 				return;
-			if (_changeHandlers != null)
+			if (HasResourcesChangedListeners)
 			{
 #pragma warning disable CS0618 // Legacy code path for backward compatibility
 				var e = new ResourcesChangedEventArgs(values);
 #pragma warning restore CS0618
-				foreach (var (handler, _) in _changeHandlers.ToList())
-					InvokeResourcesChangedListener(handler, e);
+				InvokeResourcesChangedHandlers(e);
 			}
 			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources.IsEmpty)
@@ -1227,10 +1226,11 @@ namespace Microsoft.Maui.Controls
 		void InvokeResourcesChangedHandlers(ResourcesChangedEventArgs e)
 		{
 			int count = _changeHandlers.Count;
+			bool hasDeferredRemovals = ReferenceEquals(t_deferringListenerRemovals, this) && t_deferredListenerRemovalCount > 0;
 			if (count == 1)
 			{
 				var (handler, includeRemovals) = _changeHandlers[0];
-				if (!e.IsRemoval || includeRemovals)
+				if ((!e.IsRemoval || includeRemovals) && (!hasDeferredRemovals || IsCurrentResourceListener(handler)))
 					InvokeResourcesChangedListener(handler, e);
 				return;
 			}
@@ -1238,7 +1238,21 @@ namespace Microsoft.Maui.Controls
 			var handlers = ArrayPool<(object Listener, bool IncludeRemovals)>.Shared.Rent(count);
 			try
 			{
-				_changeHandlers.CopyTo(handlers);
+				if (hasDeferredRemovals)
+				{
+					// Exclude removed listeners before invoking any callbacks, which can end the deferral.
+					count = 0;
+					foreach (var handler in _changeHandlers)
+					{
+						if (IsCurrentResourceListener(handler.Listener))
+							handlers[count++] = handler;
+					}
+				}
+				else
+				{
+					_changeHandlers.CopyTo(handlers);
+				}
+
 				for (var i = 0; i < count; i++)
 				{
 					var (handler, includeRemovals) = handlers[i];
@@ -1252,13 +1266,13 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		bool IsCurrentResourceListener(object listener)
+			=> listener is not Element child || ReferenceEquals(child.TryGetRealParent(false), this);
+
 		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e)
 		{
 			if (listener is Element child)
-			{
-				if (!ReferenceEquals(t_deferringListenerRemovals, this) || ReferenceEquals(child.TryGetRealParent(false), this))
-					child.OnParentResourcesChanged(this, e);
-			}
+				child.OnParentResourcesChanged(this, e);
 			else
 				((Action<object, ResourcesChangedEventArgs>)listener)(this, e);
 		}
