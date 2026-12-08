@@ -253,18 +253,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdateGroupTracking()
 		{
 			ClearGroupTracking();
+			InsertGroups(0, _groupSource);
+		}
 
-			for (int n = 0; n < _groupSource.Count; n++)
+		void InsertGroups(int groupIndex, IList groups)
+		{
+			for (int n = 0; n < groups.Count; n++)
 			{
-				var group = _groupSource[n];
+				var group = groups[n];
 
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
 					var source = ItemsSourceFactory.Create(list, _groupableItemsView, this);
 					source.HasFooter = _hasGroupFooters;
 					source.HasHeader = _hasGroupHeaders;
-					_groups.Add(source);
-					_groupCounts.Add(source.Count);
+					_groups.Insert(groupIndex, source);
+					_groupCounts.Insert(groupIndex, source.Count);
+					groupIndex++;
 				}
 			}
 		}
@@ -345,7 +350,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var groupCount = args.NewItems.Count;
 			var previousGroupCount = _groups.Count;
 
-			UpdateGroupTracking();
+			// Preserve the reported counts of groups whose own changes have not been notified yet.
+			InsertGroups(groupIndex, args.NewItems);
 
 			// Determine the absolute starting position and the number of items in the groups being added
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
@@ -409,7 +415,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = CountItemsInGroups(groupIndex, groupCount);
 			var previousGroupCount = _groups.Count;
 
-			UpdateGroupTracking();
+			for (int n = groupIndex + groupCount - 1; n >= groupIndex; n--)
+			{
+				_groups[n].Dispose();
+				_groups.RemoveAt(n);
+				_groupCounts.RemoveAt(n);
+			}
 
 			if (itemCount == 0)
 			{

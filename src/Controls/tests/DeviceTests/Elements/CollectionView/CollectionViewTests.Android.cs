@@ -1534,6 +1534,127 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingMultipleMutatedGroupsPreservesReportedCounts(bool initiallyPopulated, bool reinsertFirstGroup)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = initiallyPopulated ? new List<string> { "First" } : new List<string>();
+				var second = initiallyPopulated ? new List<string> { "Second" } : new List<string>();
+				var groups = new ObservableCollection<IList<string>> { first, second };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label())
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier) { HasHeader = true };
+				var oldCount = initiallyPopulated ? 3 : 2;
+
+				if (initiallyPopulated)
+				{
+					first.Clear();
+					second.Clear();
+				}
+				else
+				{
+					first.Add("Added first");
+					second.Add("Added second");
+				}
+
+				groups.RemoveAt(0);
+				Assert.Equal(("Remove", 1, oldCount), Assert.Single(notifier.Changes));
+				notifier.Changes.Clear();
+
+				if (reinsertFirstGroup)
+				{
+					groups.Insert(0, first);
+					Assert.Equal(("Insert", 1, first.Count + 2), Assert.Single(notifier.Changes));
+					notifier.Changes.Clear();
+				}
+
+				var secondIndex = reinsertFirstGroup ? 1 : 0;
+				var secondPosition = reinsertFirstGroup ? first.Count + 3 : 1;
+				groups.RemoveAt(secondIndex);
+				Assert.Equal(("Remove", secondPosition, oldCount), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, true)]
+		public async Task GroupDecorationsDoNotTriggerAutomaticScroll(ItemsUpdatingScrollMode mode, bool hasGroupHeader, bool hasGroupFooter)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<ObservableCollection<string>> { new() };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemsUpdatingScrollMode = mode,
+					GroupHeaderTemplate = hasGroupHeader ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = hasGroupFooter ? new DataTemplate(() => new Label()) : null
+				};
+				var handler = CreateHandler<ScrollRecordingCollectionViewHandler>(collectionView);
+				var recyclerView = Assert.IsType<ScrollRecordingRecyclerView>(handler.PlatformView);
+
+				try
+				{
+					LayoutAndGetViewHolder(recyclerView);
+					recyclerView.Requests.Clear();
+					groups.Add(new ObservableCollection<string>());
+					Assert.Empty(recyclerView.Requests);
+
+					groups[0].Add("Item");
+					var request = Assert.Single(recyclerView.Requests);
+					Assert.Equal(0, request.Index);
+					Assert.Equal(-1, request.GroupIndex);
+					recyclerView.Requests.Clear();
+
+					groups[0].Clear();
+					groups.Add(new ObservableCollection<string>());
+					Assert.Empty(recyclerView.Requests);
+				}
+				finally
+				{
+					collectionView.Handler = null;
+				}
+			});
+		}
+
+		class ScrollRecordingCollectionViewHandler : CollectionViewHandler
+		{
+			protected override RecyclerView CreatePlatformView() =>
+				new ScrollRecordingRecyclerView(Context, GetItemsLayout, CreateAdapter);
+		}
+
+		class ScrollRecordingRecyclerView : MauiRecyclerView<ReorderableItemsView,
+			GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>
+		{
+			public readonly List<ScrollToRequestEventArgs> Requests = new();
+
+			public ScrollRecordingRecyclerView(Context context, System.Func<IItemsLayout> getItemsLayout,
+				System.Func<GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>> getAdapter)
+				: base(context, getItemsLayout, getAdapter)
+			{
+			}
+
+			public override void ScrollTo(ScrollToRequestEventArgs args) => Requests.Add(args);
+		}
+
 		[Fact]
 		public async Task RemovingGroupAfterReorderUsesCurrentItemCount()
 		{
