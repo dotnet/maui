@@ -480,9 +480,19 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 #if IOS || MACCATALYST
-			MapInputTransparentToContainer(handler, view);
+			if (view is not IEntry { IsReadOnly: true } || handler.PlatformView is not Platform.MauiTextField)
+			{
+				MapInputTransparentToContainer(handler, view);
+			}
 #endif
 			((PlatformView?)handler.PlatformView)?.UpdateIsEnabled(view);
+
+#if IOS || MACCATALYST
+			if (view is IEntry { IsReadOnly: true } && handler.PlatformView is Platform.MauiTextField)
+			{
+				handler.UpdateValue(nameof(IView.InputTransparent));
+			}
+#endif
 		}
 
 		/// <summary>

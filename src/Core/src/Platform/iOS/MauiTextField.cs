@@ -28,6 +28,9 @@ namespace Microsoft.Maui.Platform
 
 		internal bool HasMauiGestures { get; set; }
 
+		internal bool IsEntryInteractionEnabled(IEntry entry) =>
+			!entry.InputTransparent && (!entry.IsReadOnly || (entry.IsEnabled && HasMauiGestures));
+
 		public override bool CanBecomeFirstResponder => !IsReadOnly && base.CanBecomeFirstResponder;
 
 		public override void WillMoveToWindow(UIWindow? window)

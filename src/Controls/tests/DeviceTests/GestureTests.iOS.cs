@@ -1,6 +1,7 @@
 ﻿using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -84,6 +85,56 @@ namespace Microsoft.Maui.DeviceTests
 
 				entry.GestureRecognizers.Remove(tap);
 				Assert.False(handler.ContainerView.UserInteractionEnabled);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisabledReadOnlyEntryWithGesturePassesTouchesToSibling(bool wrapped)
+		{
+			var entry = new Entry { IsReadOnly = true, IsEnabled = false };
+			entry.GestureRecognizers.Add(new TapGestureRecognizer());
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				handler.HasContainer = wrapped;
+				if (wrapped)
+					handler.UpdateValue(nameof(IView.InputTransparent));
+				UIView foreground = handler.ContainerView is { } container ? container : handler.PlatformView;
+				var bounds = new CGRect(0, 0, 100, 40);
+				var point = new CGPoint(50, 20);
+
+				using var root = new UIView(bounds);
+				using var sibling = new UIView(bounds);
+				root.AddSubview(sibling);
+				root.AddSubview(foreground);
+
+				await root.AttachAndRun(() =>
+				{
+					foreground.Frame = bounds;
+					handler.PlatformView.Frame = bounds;
+
+					Assert.False(handler.PlatformView.UserInteractionEnabled);
+					if (wrapped)
+						Assert.False(handler.ContainerView.UserInteractionEnabled);
+					Assert.Same(sibling, root.HitTest(point, null));
+
+					entry.IsEnabled = true;
+					Assert.True(handler.PlatformView.UserInteractionEnabled);
+					if (wrapped)
+						Assert.True(handler.ContainerView.UserInteractionEnabled);
+					var hit = root.HitTest(point, null);
+					Assert.NotNull(hit);
+					Assert.True(hit == foreground || hit.IsDescendantOfView(foreground));
+
+					entry.IsEnabled = false;
+					Assert.False(handler.PlatformView.UserInteractionEnabled);
+					if (wrapped)
+						Assert.False(handler.ContainerView.UserInteractionEnabled);
+					Assert.Same(sibling, root.HitTest(point, null));
+				});
 			});
 		}
 
