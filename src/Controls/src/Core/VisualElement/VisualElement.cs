@@ -364,6 +364,7 @@ namespace Microsoft.Maui.Controls
 				TrackWeakEventProxy(_backgroundProxy);
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
+				RefreshResourcesOnBrushAttachment();
 				((IElementDefinition)this).AddResourcesChangedListener(background.OnParentResourcesChanged);
 			}
 		}

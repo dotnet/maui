@@ -78,28 +78,59 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(2)]
 		[InlineData(3)]
 		[InlineData(4)]
-		public void AttachingBrushDoesNotRenotifyExistingResourceConsumers(int attachment)
+		public void AttachingBrushRefreshesConsumedFactoryResources(int attachment)
 		{
 			var parent = new ContentView();
-			parent.Resources["color"] = Colors.Red;
+			var color = Colors.Red;
+			var factoryCalls = 0;
+			var unusedCalls = 0;
+			parent.Resources.AddFactory("color", () => { factoryCalls++; return color; }, shared: false);
+			parent.Resources.AddFactory("unused", () => { unusedCalls++; return new object(); }, shared: false);
 			var owner = CreateBrushOwner(attachment);
 			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
 			var child = new Label();
 			child.SetDynamicResource(Label.TextColorProperty, "color");
 			child.Parent = owner;
 			owner.Parent = parent;
-			var calls = 0;
-			((IElementDefinition)owner).AddResourcesChangedListener((_, _) => calls++);
+			var changes = 0;
+			var notifications = 0;
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) => notifications++);
+			((IElementDefinition)child).AddResourcesChangedListener((_, _) => notifications++);
+			child.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(Label.TextColor)) changes++; };
+			Assert.Equal(Colors.Red, owner.BackgroundColor);
+			Assert.Equal(Colors.Red, child.TextColor);
+			color = Colors.Blue;
+			factoryCalls = 0;
 
 			AttachBrush(owner, attachment, new SolidColorBrush(Colors.Transparent));
 
-			Assert.Equal(0, calls);
-			Assert.Equal(Colors.Red, owner.BackgroundColor);
-			Assert.Equal(Colors.Red, child.TextColor);
-			parent.Resources["color"] = Colors.Blue;
-			Assert.Equal(1, calls);
 			Assert.Equal(Colors.Blue, owner.BackgroundColor);
 			Assert.Equal(Colors.Blue, child.TextColor);
+			Assert.Equal(1, changes);
+			Assert.Equal(1, factoryCalls);
+			Assert.Equal(0, unusedCalls);
+			Assert.Equal(0, notifications);
+
+			parent.Resources["color"] = Colors.Green;
+			Assert.Equal(Colors.Green, child.TextColor);
+			Assert.Equal(2, notifications);
+		}
+
+		[Fact]
+		public void AttachingBrushRefreshesAnExistingAttachedBrush()
+		{
+			var parent = new ContentView();
+			var color = Colors.Red;
+			var fill = new SolidColorBrush();
+			fill.SetDynamicResource(SolidColorBrush.ColorProperty, "color");
+			var owner = new Microsoft.Maui.Controls.Shapes.Rectangle { Parent = parent, Fill = fill };
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			Assert.Equal(Colors.Red, fill.Color);
+
+			color = Colors.Blue;
+			owner.Stroke = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Blue, fill.Color);
 		}
 
 		[Theory]
