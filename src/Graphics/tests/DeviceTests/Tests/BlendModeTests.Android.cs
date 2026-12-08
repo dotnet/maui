@@ -6,6 +6,7 @@ using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Graphics.Platform;
 using Xunit;
 using AColor = Android.Graphics.Color;
+using APaint = Android.Graphics.Paint;
 
 namespace Microsoft.Maui.Graphics.DeviceTests;
 
@@ -42,6 +43,113 @@ public class BlendModeTests
 		Assert.Equal(expected, new AColor(bitmap.GetPixel(9, 2)));
 		Assert.Equal(AColor.Red, new AColor(bitmap.GetPixel(2, 2)));
 	});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void NativePaintIsPreservedUntilBlendModeIsSet(bool stroke)
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		using var bitmap = Bitmap.CreateBitmap(12, 12, Bitmap.Config.Argb8888);
+		using var nativeCanvas = new Canvas(bitmap);
+		using var canvas = new CustomPaintCanvas { Canvas = nativeCanvas };
+		using var erase = new PorterDuffXfermode(PorterDuff.Mode.DstOut);
+		var paint = new APaint();
+		paint.SetXfermode(erase);
+		// Fill style makes the stroke paint path produce the same coverage as the fill path.
+		canvas.SetNativePaint(paint, stroke);
+		nativeCanvas.DrawColor(AColor.Red);
+		canvas.FillColor = Colors.Blue;
+		canvas.StrokeColor = Colors.Blue;
+
+		Draw(0);
+		canvas.SaveState();
+		canvas.BlendMode = BlendMode.Normal;
+		Draw(4);
+		canvas.RestoreState();
+		Draw(8);
+
+		Assert.Equal(0, new AColor(bitmap.GetPixel(1, 1)).A);
+		Assert.Equal(AColor.Blue, new AColor(bitmap.GetPixel(5, 1)));
+		Assert.Equal(0, new AColor(bitmap.GetPixel(9, 1)).A);
+
+		void Draw(float x)
+		{
+			if (stroke)
+				canvas.DrawRectangle(x, 0, 4, 4);
+			else
+				canvas.FillRectangle(x, 0, 4, 4);
+		}
+	}
+
+	[Fact]
+	public void UnsetBlendModePreservesNativeFontPaint()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		using var erase = new PorterDuffXfermode(PorterDuff.Mode.DstOut);
+		using var state = new PlatformCanvasState();
+		state.FontPaint.SetXfermode(erase);
+		Assert.IsType<PorterDuffXfermode>(state.FontPaint.Xfermode);
+	}
+
+	[Theory]
+	[InlineData(255, 129, 255)]
+	[InlineData(102, 192, 204)]
+	public void PlusDarkerUsesAdditiveAlpha(int inputAlpha, int expectedGray, int expectedAlpha)
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		using var context = new PlatformBitmapExportContext(12, 12);
+		var canvas = context.Canvas;
+		canvas.FillColor = Color.FromRgba(192, 192, 192, inputAlpha);
+		canvas.FillRectangle(0, 0, 12, 12);
+		canvas.BlendMode = BlendMode.PlusDarker;
+		canvas.FillRectangle(4, 4, 4, 4);
+
+		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(5, 5)), expectedGray, expectedAlpha);
+	}
+
+	[Fact]
+	public void PlusDarkerKeepsShadowOpacitySeparateFromCoverage()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		using var context = new PlatformBitmapExportContext(12, 12);
+		var canvas = context.Canvas;
+		canvas.FillColor = Color.FromRgb(192, 192, 192);
+		canvas.FillRectangle(0, 0, 12, 12);
+		canvas.BlendMode = BlendMode.PlusDarker;
+		canvas.SetShadow(new SizeF(6, 0), 1, Color.FromRgba(0, 0, 0, 128));
+		canvas.FillColor = Colors.Black;
+		canvas.FillRectangle(1, 2, 4, 8);
+
+		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(9, 6)), 64, 255, tolerance: 4);
+	}
+
+	static void AssertGrayPixel(AColor pixel, int gray, int alpha, int tolerance = 2)
+	{
+		Assert.InRange((int)pixel.R, gray - tolerance, gray + tolerance);
+		Assert.InRange((int)pixel.G, gray - tolerance, gray + tolerance);
+		Assert.InRange((int)pixel.B, gray - tolerance, gray + tolerance);
+		Assert.InRange((int)pixel.A, alpha - 1, alpha + 1);
+	}
+
+	sealed class CustomPaintCanvas : PlatformCanvas
+	{
+		public void SetNativePaint(APaint paint, bool stroke)
+		{
+			if (stroke)
+				CurrentState.StrokePaint = paint;
+			else
+				CurrentState.FillPaint = paint;
+		}
+	}
 
 	sealed class ClippedBlendDrawable : IDrawable
 	{

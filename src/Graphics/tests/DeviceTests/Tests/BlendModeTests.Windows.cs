@@ -56,6 +56,50 @@ public class BlendModeTests
 		AssertPixel(pixels, 11, 0, 0, 0, 255, 255);
 	}
 
+	[Theory]
+	[InlineData(false, 255, 129, 255)]
+	[InlineData(true, 255, 129, 255)]
+	[InlineData(false, 102, 154, 204)]
+	[InlineData(true, 102, 154, 204)]
+	public void PlusDarkerUsesAdditiveAlpha(bool win2D, int inputAlpha, int expectedPremultipliedGray, int expectedAlpha)
+	{
+		var pixels = Draw(win2D, WColors.Transparent, canvas =>
+		{
+			canvas.FillColor = Color.FromRgba(192, 192, 192, inputAlpha);
+			canvas.FillRectangle(0, 0, 12, 12);
+			canvas.BlendMode = BlendMode.PlusDarker;
+			canvas.FillRectangle(4, 4, 4, 4);
+		});
+
+		AssertGrayPixel(pixels, 5, 5, expectedPremultipliedGray, expectedAlpha);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void PlusDarkerKeepsShadowOpacitySeparateFromCoverage(bool win2D)
+	{
+		var pixels = Draw(win2D, WColors.Transparent, canvas =>
+		{
+			canvas.FillColor = Color.FromRgb(192, 192, 192);
+			canvas.FillRectangle(0, 0, 12, 12);
+			canvas.BlendMode = BlendMode.PlusDarker;
+			canvas.SetShadow(new SizeF(6, 0), 1, Color.FromRgba(0, 0, 0, 128));
+			canvas.FillColor = Colors.Black;
+			canvas.FillRectangle(1, 2, 4, 8);
+		});
+
+		AssertGrayPixel(pixels, 9, 6, 64, 255);
+	}
+
+	static void AssertGrayPixel(byte[] pixels, int x, int y, int gray, int alpha)
+	{
+		int offset = (y * 12 + x) * 4;
+		for (int i = 0; i < 3; i++)
+			Assert.InRange((int)pixels[offset + i], gray - 2, gray + 2);
+		Assert.InRange((int)pixels[offset + 3], alpha - 1, alpha + 1);
+	}
+
 	static byte[] Draw(bool win2D, global::Windows.UI.Color background, Action<ICanvas> draw)
 	{
 		using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 12, 12, 96);
