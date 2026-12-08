@@ -57,7 +57,7 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.False(ticker.IsRunning);
 					}
 
-					Assert.False(await fade.WaitAsync(TimeSpan.FromSeconds(2)));
+					Assert.True(await fade.WaitAsync(TimeSpan.FromSeconds(2)));
 					Assert.Equal(0d, label.Opacity);
 					Assert.False(ticker.IsRunning);
 				}
