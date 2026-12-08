@@ -27,6 +27,17 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		UIRefreshControl _refreshControl;
 		public UIRefreshControl RefreshControl => _refreshControl;
+		WeakReference<UIScrollView>? _attachedScrollView;
+		bool _attachViaRefreshControlProperty;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The handler passes a callback that only holds weak references.")]
+		Action<UIRefreshControl, UIRefreshControl>? _refreshControlReplaced;
+
+		/// <summary>
+		/// Called with the previous and the new control when <see cref="RefreshControl"/> is replaced. It is stored
+		/// by a native view, so it must not hold a strong reference to the handler or the virtual view.
+		/// </summary>
+		internal void SetRefreshControlReplacedCallback(Action<UIRefreshControl, UIRefreshControl>? callback) =>
+			_refreshControlReplaced = callback;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The host is a native subview of _refreshControl and only holds weak references to virtual views.")]
 		MauiRefreshIndicatorHost? _indicatorHost;
 
@@ -120,6 +131,10 @@ namespace Microsoft.Maui.Platform
 				_contentView = content.ToPlatform(mauiContext);
 				AddSubview(_contentView);
 				TryInsertRefresh(_contentView);
+
+				// While refresh is disabled nothing is inserted; re-enabling must attach to the new content.
+				if (!ShouldAllowRefreshGesture)
+					_refreshControlParent = _contentView;
 			}
 
 			_indicatorHost?.ScrollViewChanged();
@@ -184,7 +199,8 @@ namespace Microsoft.Maui.Platform
 
 			if (view is UIScrollView scrollView)
 			{
-				if (CanUseRefreshControlProperty())
+				// Only clear our own control; a scroll view the control was never attached to may have its own.
+				if (ReferenceEquals(scrollView.RefreshControl, _refreshControl))
 					scrollView.RefreshControl = null;
 
 				if (_hasStoredAlwaysBounceVertical)
@@ -233,7 +249,18 @@ namespace Microsoft.Maui.Platform
 					_hasStoredAlwaysBounceVertical = true;
 				}
 
-				if (CanUseRefreshControlProperty())
+				// A UIRefreshControl that was attached to another scroll view no longer starts refreshing, and
+				// inserting one as a subview after the view is in a navigation controller doesn't work either.
+				var replaced = AttachedToOtherScrollView(scrollView);
+				if (replaced)
+				{
+					ReplaceRefreshControl();
+					_attachViaRefreshControlProperty = true;
+				}
+
+				_attachedScrollView = new WeakReference<UIScrollView>(scrollView);
+
+				if (_attachViaRefreshControlProperty || CanUseRefreshControlProperty())
 					scrollView.RefreshControl = _refreshControl;
 				else
 					scrollView.InsertSubview(_refreshControl, index);
@@ -247,6 +274,9 @@ namespace Microsoft.Maui.Platform
 
 				scrollView.AlwaysBounceVertical = true;
 
+				if (replaced && _isRefreshing)
+					_refreshControl.BeginRefreshing();
+
 				_originalY = scrollView.ContentOffset.Y;
 				_refreshControlHeight = _refreshControl.Frame.Size.Height;
 
@@ -255,6 +285,7 @@ namespace Microsoft.Maui.Platform
 
 			if (view is WKWebView webView)
 			{
+				_attachedScrollView = new WeakReference<UIScrollView>(webView.ScrollView);
 				webView.ScrollView.InsertSubview(_refreshControl, index);
 				return true;
 			}
@@ -270,6 +301,31 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return false;
+		}
+
+		bool AttachedToOtherScrollView(UIScrollView scrollView) =>
+			_attachedScrollView is not null &&
+			(!_attachedScrollView.TryGetTarget(out var attached) || !ReferenceEquals(attached, scrollView));
+
+		void ReplaceRefreshControl()
+		{
+			var previous = _refreshControl;
+			previous.RemoveFromSuperview();
+
+			if (_attachedScrollView is not null && _attachedScrollView.TryGetTarget(out var previousScrollView) &&
+				ReferenceEquals(previousScrollView.RefreshControl, previous))
+			{
+				previousScrollView.RefreshControl = null;
+			}
+
+			_refreshControl = new UIRefreshControl
+			{
+				TintColor = previous.TintColor,
+				Enabled = previous.Enabled,
+			};
+
+			_indicatorHost?.SetRefreshControl(_refreshControl);
+			_refreshControlReplaced?.Invoke(previous, _refreshControl);
 		}
 
 		public void UpdateIsEnabled(bool isRefreshViewEnabled)

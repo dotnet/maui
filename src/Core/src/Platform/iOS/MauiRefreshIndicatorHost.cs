@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Platform
 	/// </remarks>
 	internal sealed class MauiRefreshIndicatorHost : UIView
 	{
-		readonly WeakReference<UIRefreshControl> _refreshControl;
+		WeakReference<UIRefreshControl> _refreshControl;
 		readonly List<UIView> _hiddenViews = new();
 		WeakReference<IView>? _indicator;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Callers pass a callback that only holds a weak reference to the virtual view.")]
@@ -82,6 +82,19 @@ namespace Microsoft.Maui.Platform
 			RemoveFromSuperview();
 			_indicator = null;
 			_onChanged = null;
+		}
+
+		/// <summary>Moves this host to a control that replaced the one it was created for.</summary>
+		internal void SetRefreshControl(UIRefreshControl refreshControl)
+		{
+			StopObserving();
+			RestoreNativeContent();
+			RemoveFromSuperview();
+			_refreshControl = new WeakReference<UIRefreshControl>(refreshControl);
+			_lastProgress = double.NaN;
+
+			if (_isAttached)
+				refreshControl.AddSubview(this);
 		}
 
 		internal void InvalidateIndicatorMeasure()

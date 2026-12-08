@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(MauiRefreshView platformView)
 		{
-			_proxy.Connect(VirtualView, platformView);
+			_proxy.Connect(this, VirtualView, platformView);
 
 			base.ConnectHandler(platformView);
 		}
@@ -94,19 +94,36 @@ namespace Microsoft.Maui.Handlers
 		class MauiRefreshViewProxy
 		{
 			WeakReference<IRefreshView>? _virtualView;
+			WeakReference<RefreshViewHandler>? _handler;
 
 			IRefreshView? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
-			public void Connect(IRefreshView virtualView, MauiRefreshView platformView)
+			public void Connect(RefreshViewHandler handler, IRefreshView virtualView, MauiRefreshView platformView)
 			{
 				_virtualView = new(virtualView);
+				_handler = new(handler);
 				platformView.RefreshControl.ValueChanged += OnRefresh;
+				platformView.SetRefreshControlReplacedCallback(OnRefreshControlReplaced);
 			}
 
 			public void Disconnect(MauiRefreshView platformView)
 			{
 				_virtualView = null;
+				_handler = null;
 				platformView.RefreshControl.ValueChanged -= OnRefresh;
+				platformView.SetRefreshControlReplacedCallback(null);
+			}
+
+			void OnRefreshControlReplaced(UIRefreshControl previous, UIRefreshControl current)
+			{
+				previous.ValueChanged -= OnRefresh;
+				current.ValueChanged += OnRefresh;
+
+				if (_handler is not null && _handler.TryGetTarget(out var handler) && handler.VirtualView is not null)
+				{
+					handler.UpdateValue(nameof(IRefreshView.Background));
+					handler.UpdateValue(nameof(IRefreshView.RefreshColor));
+				}
 			}
 
 			void OnRefresh(object? sender, EventArgs e)
