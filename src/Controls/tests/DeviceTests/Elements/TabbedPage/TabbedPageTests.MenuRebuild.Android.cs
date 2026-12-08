@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
+using Android.Graphics.Drawables;
 using Android.Views;
 using Google.Android.Material.BottomNavigation;
 using Microsoft.Maui.Controls;
@@ -7,6 +9,8 @@ using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Xunit;
+using ABitmap = Android.Graphics.Bitmap;
+using AColor = Android.Graphics.Color;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
@@ -78,6 +82,47 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is { } updatedIcon && !ReferenceEquals(originalIcon, updatedIcon));
 			});
+		}
+
+		[Fact]
+		public async Task BottomMenuReloadsStreamIconWhenFactoryContentChanges()
+		{
+			SetupBuilder();
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(bottomTabs: true), async handler =>
+			{
+				var mauiContext = handler.MauiContext;
+				using var bottomView = new BottomNavigationView(mauiContext.Context);
+				var bytes = CreatePng(AColor.Red);
+				var icon = ImageSource.FromStream(() => new MemoryStream(bytes));
+				var items = new List<(string title, ImageSource icon, bool tabEnabled)>
+				{
+					("First", icon, true),
+					("Second", null, true)
+				};
+
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+				await AssertEventually(() => HasPixelColor(AColor.Red));
+
+				bytes = CreatePng(AColor.Blue);
+				items.Add(("Third", null, true));
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+
+				await AssertEventually(() => HasPixelColor(AColor.Blue));
+
+				bool HasPixelColor(AColor expected) =>
+					bottomView.Menu.GetItem(0).Icon is BitmapDrawable drawable &&
+					drawable.Bitmap.GetPixel(0, 0) == expected.ToArgb();
+			});
+
+			static byte[] CreatePng(AColor color)
+			{
+				using var bitmap = ABitmap.CreateBitmap(24, 24, ABitmap.Config.Argb8888);
+				bitmap.EraseColor(color);
+				using var stream = new MemoryStream();
+				bitmap.Compress(ABitmap.CompressFormat.Png, 100, stream);
+				return stream.ToArray();
+			}
 		}
 	}
 }

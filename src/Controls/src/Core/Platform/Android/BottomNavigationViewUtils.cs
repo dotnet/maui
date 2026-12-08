@@ -310,10 +310,15 @@ namespace Microsoft.Maui.Controls.Platform
 		static readonly ConditionalWeakTable<IMenuItem, MenuIconState> s_menuIcons = new();
 		static readonly ConditionalWeakTable<ImageSource, IconSourceRevision> s_iconSourceRevisions = new();
 
+		// Other sources can change what they return without raising SourceChanged (for example,
+		// a stream factory that reads external state), so keep reloading them on menu setup.
+		static bool CanReuseIcon(ImageSource source) => source.GetType() == typeof(FontImageSource);
+
 		static bool TryGetAppliedIcon(IMenuItem menuItem, ImageSource source, out MenuIconState icon)
 		{
 			icon = null;
 			return source is not null &&
+				CanReuseIcon(source) &&
 				s_menuIcons.TryGetValue(menuItem, out icon) &&
 				ReferenceEquals(icon.AppliedSource, source) &&
 				s_iconSourceRevisions.TryGetValue(source, out var revision) &&
@@ -361,7 +366,9 @@ namespace Microsoft.Maui.Controls.Platform
 			var icon = s_menuIcons.GetOrCreateValue(menuItem);
 			var requestVersion = ++icon.RequestVersion;
 			// Snapshot before loading so a change during the await cannot mark an old drawable as current.
-			var sourceVersion = s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)).Version;
+			var revision = CanReuseIcon(source) ?
+				s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)) : null;
+			var sourceVersion = revision?.Version ?? 0;
 
 			// Exceptions are intentionally allowed to propagate here (not swallowed) so
 			// callers can observe/log failures via the returned Task — e.g. the legacy
@@ -384,7 +391,7 @@ namespace Microsoft.Maui.Controls.Platform
 				icon.RequestVersion == requestVersion)
 			{
 				menuItem.SetIcon(result?.Value);
-				icon.AppliedSource = result?.Value is not null ? source : null;
+				icon.AppliedSource = revision is not null && result?.Value is not null ? source : null;
 				icon.AppliedVersion = sourceVersion;
 				// Let the caller reapply per-item icon tint (e.g. to preserve a
 				// FontImageSource's own Color) now that the drawable is installed.
