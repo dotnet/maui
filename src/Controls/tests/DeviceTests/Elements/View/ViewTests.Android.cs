@@ -795,6 +795,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("ContentView")]
+		[InlineData("Layout")]
+		[InlineData("Label")]
+		public async Task LegacyNativeBlurOrderCommitsStateBeforeUnfocused(string control)
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				Microsoft.Maui.Controls.View view = control switch
+				{
+					"ContentView" => new ContentView { HeightRequest = 50 },
+					"Layout" => new VerticalStackLayout { HeightRequest = 50 },
+					"Label" => new Label { Text = "Label" },
+					_ => throw new ArgumentOutOfRangeException(nameof(control))
+				};
+				var other = new ContentView { HeightRequest = 50 };
+				var layout = new VerticalStackLayout { view, other };
+
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
+				{
+					var platformView = MakeFocusable(view);
+					var platformOther = MakeFocusable(other);
+					Assert.True(platformOther.RequestFocus());
+					Assert.True(platformView.RequestFocus());
+					Assert.True(view.IsFocused);
+
+					var committed = false;
+					var savedStates = new List<bool>();
+					platformView.FocusChange += (_, e) =>
+					{
+						if (!e.HasFocus)
+							committed = true;
+					};
+					view.Unfocused += (_, _) => savedStates.Add(committed);
+
+					const string legacyBlurOrder = PlatformFocusTracker.UseLegacyNativeBlurOrderSwitch;
+					AppContext.TryGetSwitch(legacyBlurOrder, out var originalValue);
+					AppContext.SetSwitch(legacyBlurOrder, true);
+					try
+					{
+						Assert.True(platformOther.RequestFocus());
+						Assert.False(view.IsFocused);
+						Assert.Equal(new[] { true }, savedStates);
+					}
+					finally
+					{
+						AppContext.SetSwitch(legacyBlurOrder, originalValue);
+					}
+				});
+			});
+		}
+
 		[Fact]
 		public async Task FocusedHandlerCanTransferNativeFocus()
 		{

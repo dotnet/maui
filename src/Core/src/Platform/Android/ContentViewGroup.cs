@@ -77,8 +77,14 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
 		{
-			PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+			var notifyBeforeNative = PlatformFocusTracker.NotifyBeforeNativeFocusCallback(gainFocus);
+			if (notifyBeforeNative)
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+
 			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+
+			if (!notifyBeforeNative)
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
 		}
 
 		protected override void OnDetachedFromWindow()

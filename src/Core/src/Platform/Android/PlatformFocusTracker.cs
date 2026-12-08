@@ -19,12 +19,19 @@ namespace Microsoft.Maui.Platform
 	/// </para>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
-	/// after the view's own listener when the focus is lost, so MAUI platform views call
+	/// after the view's own listener when the focus is lost, so MAUI platform views normally call
 	/// <see cref="OnFocusChanged"/> before their listeners run. Other focusable platform views can use an early
 	/// subscription if the app has not already installed a listener; otherwise they rely on the global listener.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
+		internal const string UseLegacyNativeBlurOrderSwitch = "Microsoft.Maui.Platform.Android.UseLegacyNativeBlurOrder";
+
+		// Set this AppContext switch to true to run native blur listeners before MAUI's Unfocused
+		// on ContentViewGroup, LayoutViewGroup and MauiTextView.
+		internal static bool NotifyBeforeNativeFocusCallback(bool gainFocus) =>
+			gainFocus || !AppContext.TryGetSwitch(UseLegacyNativeBlurOrderSwitch, out var useLegacyOrder) || !useLegacyOrder;
+
 		// Views that may not be found through a MAUI layout
 		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
@@ -132,12 +139,12 @@ namespace Microsoft.Maui.Platform
 		}
 
 		/// <summary>
-		/// Updates <see cref="IView.IsFocused"/> from a platform view's own focus change, before its listeners are notified.
+		/// Updates <see cref="IView.IsFocused"/> from a platform view's own focus change.
 		/// </summary>
 		internal static void OnFocusChanged(AView view, bool hasFocus)
 		{
 			// The global notification can run first and a MAUI Focused callback can move focus again.
-			if (view.IsFocused == hasFocus && GetHandler(view) is IViewHandler handler)
+			if (view.IsAlive() && view.IsFocused == hasFocus && GetHandler(view) is IViewHandler handler)
 				SetIsFocused(handler, hasFocus);
 		}
 
