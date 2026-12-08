@@ -130,6 +130,13 @@ namespace Microsoft.Maui.Controls.Platform
 			_interactions.Clear();
 			_gestureRecognizers.Clear();
 
+			if (_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField { HasMauiGestures: true } textField &&
+				_handler.VirtualView is IEntry)
+			{
+				textField.HasMauiGestures = false;
+				_handler.UpdateValue(nameof(IView.InputTransparent));
+			}
+
 			if (PlatformView is not null)
 			{
 				ResetAccessibilityPromotionFlags();
@@ -1186,6 +1193,18 @@ namespace Microsoft.Maui.Controls.Platform
 			_addedFlags = UIAccessibilityTrait.None;
 			_defaultAccessibilityRespondsToUserInteraction = null;
 			LoadRecognizers();
+			UpdateReadOnlyEntryInteraction();
+		}
+
+		void UpdateReadOnlyEntryInteraction()
+		{
+			if (_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField textField &&
+				_handler.VirtualView is View view && view is IEntry &&
+				textField.HasMauiGestures != (view.GestureRecognizers.Count > 0))
+			{
+				textField.HasMauiGestures = view.GestureRecognizers.Count > 0;
+				_handler.UpdateValue(nameof(IView.InputTransparent));
+			}
 		}
 
 		// Reverts any accessibility-related state this manager set on the platform view when a
@@ -1233,6 +1252,7 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					ElementGestureRecognizers.CollectionChanged += _collectionChangedHandler;
 					LoadRecognizers();
+					UpdateReadOnlyEntryInteraction();
 				}
 			}
 		}

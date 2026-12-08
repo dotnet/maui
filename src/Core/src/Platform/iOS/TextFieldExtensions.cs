@@ -124,7 +124,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			mauiTextField.IsReadOnly = entry.IsReadOnly;
-			textField.UserInteractionEnabled = !entry.InputTransparent;
+			textField.UserInteractionEnabled = !entry.InputTransparent && (!entry.IsReadOnly || mauiTextField.HasMauiGestures);
 			if (entry.IsReadOnly && textField.IsFirstResponder)
 			{
 				textField.ResignFirstResponder();

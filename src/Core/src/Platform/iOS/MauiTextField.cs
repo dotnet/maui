@@ -26,6 +26,8 @@ namespace Microsoft.Maui.Platform
 
 		internal bool IsReadOnly { get; set; }
 
+		internal bool HasMauiGestures { get; set; }
+
 		public override bool CanBecomeFirstResponder => !IsReadOnly && base.CanBecomeFirstResponder;
 
 		public override void WillMoveToWindow(UIWindow? window)

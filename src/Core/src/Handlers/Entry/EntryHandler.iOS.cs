@@ -105,8 +105,13 @@ namespace Microsoft.Maui.Handlers
 		public static void MapPlaceholderColor(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdatePlaceholder(entry);
 
-		public static void MapIsReadOnly(IEntryHandler handler, IEntry entry) =>
+		public static void MapIsReadOnly(IEntryHandler handler, IEntry entry)
+		{
 			handler.PlatformView?.UpdateIsReadOnly(entry);
+
+			if (handler.ContainerView is WrapperView)
+				handler.UpdateValue(nameof(IView.InputTransparent));
+		}
 
 		public static void MapKeyboard(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdateKeyboard(entry);

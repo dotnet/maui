@@ -790,7 +790,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task ReadOnlyEntryReceivesTouchesButCannotBeEdited(bool inputTransparent)
+		public async Task ReadOnlyEntryWithoutGesturesPassesThroughTouches(bool inputTransparent)
 		{
 			var entry = new EntryStub
 			{
@@ -800,7 +800,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AttachAndRun(entry, handler =>
 			{
-				Assert.Equal(!inputTransparent, handler.PlatformView.UserInteractionEnabled);
+				Assert.False(handler.PlatformView.UserInteractionEnabled);
 				handler.PlatformView.ShouldBeginEditing += _ => true;
 				Assert.False(handler.PlatformView.BecomeFirstResponder());
 
@@ -814,7 +814,7 @@ namespace Microsoft.Maui.DeviceTests
 				entry.IsReadOnly = true;
 				handler.UpdateValue(nameof(IEntry.IsReadOnly));
 				Assert.False(handler.PlatformView.IsFirstResponder);
-				Assert.True(handler.PlatformView.UserInteractionEnabled);
+				Assert.False(handler.PlatformView.UserInteractionEnabled);
 				Assert.False(handler.PlatformView.BecomeFirstResponder());
 			});
 		}
@@ -827,7 +827,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var textField = new MauiTextField();
 				textField.UpdateIsReadOnly(new EntryStub { IsReadOnly = true });
 
-				Assert.True(textField.UserInteractionEnabled);
+				Assert.False(textField.UserInteractionEnabled);
 				Assert.False(textField.CanBecomeFirstResponder);
 			});
 		}
