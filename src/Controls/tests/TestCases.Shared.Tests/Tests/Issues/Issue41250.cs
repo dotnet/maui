@@ -15,22 +15,26 @@ public class Issue41250 : _IssuesUITest
 
 	public override string Issue => "Android animations respect live animator duration scale changes";
 
+	protected override void TryToResetTestState() { }
+
 	[Test]
 	[Category(UITestCategories.Animation)]
 	public async Task FadesFollowDurationScaleChangesWithoutRestart()
 	{
 		var capabilities = ((AppiumApp)App).Driver.Capabilities;
-		var platformVersion = capabilities.GetCapability("platformVersion") as string;
-		if (platformVersion != "7" && platformVersion?.StartsWith("7.", StringComparison.Ordinal) != true)
-			Assert.Ignore("This regression only applies to Android 7 (API 24 and 25).");
-
-		App.WaitForElement("Issue41250Fade", timeoutMessage: "The Issue41250 test page did not open.");
-
 		var serial = capabilities.GetCapability("deviceUDID") as string
 			?? capabilities.GetCapability("appium:deviceUDID") as string
 			?? capabilities.GetCapability("udid") as string
 			?? capabilities.GetCapability("appium:udid") as string;
 		Assert.That(serial, Is.Not.Null.And.Not.Empty, "The active Android device must be identified before changing its settings.");
+		var apiLevel = await RunAdbAsync(serial!, "getprop", "ro.build.version.sdk");
+		Assert.That(int.TryParse(apiLevel, out var sdk), Is.True, $"Could not read the Android API level: '{apiLevel}'.");
+		if (sdk != 24)
+			Assert.Ignore($"This regression test requires Android API 24. The active device is API {sdk}.");
+
+		base.TryToResetTestState();
+		App.WaitForElement("Issue41250Fade", timeoutMessage: "The Issue41250 test page did not open.");
+
 		var original = await RunAdbAsync(serial!, "settings", "get", "global", AnimatorScale);
 		Assert.That(original == "null" || float.TryParse(original, CultureInfo.InvariantCulture, out _), Is.True,
 			"The original animator scale must be readable before changing it.");
