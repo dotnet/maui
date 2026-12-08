@@ -183,9 +183,8 @@ namespace Microsoft.Maui.Layouts
 
 			var contentSize = Size.Zero;
 
-			// Collapsed content takes no space, as in the layout managers. Android measures a GONE view
-			// at its full size, so without this check a hidden child kept its height there.
-			if (content != null && content.Visibility != Visibility.Collapsed)
+			// Android can measure a GONE view at full size, so locally collapsed content must be skipped.
+			if (content != null && !content.IsCollapsedForMeasure())
 			{
 				contentSize = content.Measure(widthConstraint - inset.HorizontalThickness,
 					heightConstraint - inset.VerticalThickness);
@@ -216,7 +215,7 @@ namespace Microsoft.Maui.Layouts
 
 			var contentSize = Size.Zero;
 
-			if (content != null && content.Visibility != Visibility.Collapsed)
+			if (content != null && !content.IsCollapsedForMeasure())
 			{
 				contentSize = content.Measure(widthConstraint - inset.HorizontalThickness,
 					heightConstraint - inset.VerticalThickness);
@@ -224,6 +223,11 @@ namespace Microsoft.Maui.Layouts
 
 			return new Size(contentSize.Width + inset.HorizontalThickness, contentSize.Height + inset.VerticalThickness);
 		}
+
+		// Effective visibility includes ancestors, but explicitly measuring a hidden container needs local visibility.
+		internal static bool IsCollapsedForMeasure(this IView view) =>
+			view.Visibility == Visibility.Collapsed &&
+			(view is not IViewLocalVisibility localVisibility || !localVisibility.IsLocallyVisible);
 
 		public static void ArrangeContent(this IContentView contentView, Rect bounds)
 		{

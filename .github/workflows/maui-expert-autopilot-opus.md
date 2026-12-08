@@ -249,6 +249,12 @@ steps:
       DIR="${RUNNER_TOOL_CACHE}/maui-dotnet/x64/bin"
       if [ ! -x "${DIR}/dotnet" ]; then echo "No repository SDK was installed."; exit 0; fi
       PROVISION=/tmp/gh-aw/autopilot/provision
+      # One NuGet package root for this restore and the agent's builds. Without it this step restores into ~/.nuget,
+      # the agent into $DOTNET_CLI_HOME/.nuget, and MSBuild can read either, so netstandard references (CS0518) and
+      # AndroidX resources (APT2260) go missing. Restoring here also fills the agent's cache.
+      export NUGET_PACKAGES=/tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
+      mkdir -p "${NUGET_PACKAGES}"
+      echo "NUGET_PACKAGES=${NUGET_PACKAGES}" >> "${GITHUB_ENV}"
       export GRADLE_USER_HOME=/tmp/gh-aw/autopilot/gradle-home
       export XamarinBuildDownloadDir=/tmp/gh-aw/autopilot/xbd-cache/
       mkdir -p "${GRADLE_USER_HOME}" "${XamarinBuildDownloadDir}"
@@ -266,8 +272,13 @@ steps:
         TFM="$(cd "${PROVISION}" && "${DIR}/dotnet" msbuild "${WARM}" -getProperty:TargetFrameworks 2>/dev/null \
           | tr ';' '\n' | grep -E -- '-android[0-9]' | head -n 1)"
         if [ -n "${TFM}" ]; then
-          ( cd "${PROVISION}" && timeout 20m "${DIR}/dotnet" build "${WARM}" -f "${TFM}" \
-              -nodeReuse:false -v:minimal -nologo -clp:ErrorsOnly ) || echo "::warning::The Android warm-up build for ${TFM} failed."
+          # The Gradle wrapper gives up after 10 seconds, so a slow services.gradle.org leaves the cache empty and the
+          # agent, whose firewall blocks that download, can't build Android at all. Retry once before giving up.
+          for TRY in 1 2; do
+            ( cd "${PROVISION}" && timeout 20m "${DIR}/dotnet" build "${WARM}" -f "${TFM}" \
+                -nodeReuse:false -v:minimal -nologo -clp:ErrorsOnly ) && break
+            echo "::warning::The Android warm-up build for ${TFM} failed (attempt ${TRY})."
+          done
         fi
       else
         echo "::warning::Android workload provisioning failed; fix rounds keep the plain SDK."
