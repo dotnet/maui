@@ -27,6 +27,32 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		UIRefreshControl _refreshControl;
 		public UIRefreshControl RefreshControl => _refreshControl;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The host is a native subview of _refreshControl and only holds weak references to virtual views.")]
+		MauiRefreshIndicatorHost? _indicatorHost;
+
+		internal MauiRefreshIndicatorHost? IndicatorHost => _indicatorHost;
+
+		/// <summary>
+		/// Shows <paramref name="indicator"/> instead of the native spinner, or restores the native spinner when null.
+		/// </summary>
+		/// <param name="indicator">The cross-platform view to show, or null to restore the native spinner.</param>
+		/// <param name="mauiContext">The context used to create the indicator's platform view.</param>
+		/// <param name="onChanged">
+		/// Receives the estimated pull progress, whether the control is refreshing and whether the indicator is active.
+		/// It is stored by a native view, so it must not hold a strong reference to the virtual view.
+		/// </param>
+		internal void SetCustomIndicator(IView? indicator, IMauiContext? mauiContext, Action<double, bool, bool>? onChanged)
+		{
+			if (indicator is null || mauiContext is null || onChanged is null)
+			{
+				_indicatorHost?.Detach();
+				_indicatorHost = null;
+				return;
+			}
+
+			_indicatorHost ??= new MauiRefreshIndicatorHost(_refreshControl);
+			_indicatorHost.Attach(indicator, mauiContext, onChanged);
+		}
 
 		public MauiRefreshView()
 		{
@@ -81,6 +107,7 @@ namespace Microsoft.Maui.Platform
 				_contentView = content.ToPlatform(mauiContext);
 				AddSubview(_contentView);
 				TryInsertRefresh(_contentView);
+				_indicatorHost?.ScrollViewChanged();
 			}
 		}
 

@@ -1,0 +1,198 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using CoreGraphics;
+using Foundation;
+using Microsoft.Maui.Graphics;
+using UIKit;
+
+namespace Microsoft.Maui.Platform
+{
+	/// <summary>
+	/// Hosts a custom pull-to-refresh indicator inside the <see cref="UIRefreshControl"/> of a <see cref="MauiRefreshView"/>.
+	/// </summary>
+	/// <remarks>
+	/// Only created when a custom indicator is requested. UIRefreshControl keeps driving the gesture, thresholds,
+	/// content insets and animations; its own content is hidden and this host follows the control's frame.
+	/// </remarks>
+	internal sealed class MauiRefreshIndicatorHost : UIView
+	{
+		readonly WeakReference<UIRefreshControl> _refreshControl;
+		readonly List<UIView> _hiddenViews = new();
+		WeakReference<IView>? _indicator;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Callers pass a callback that only holds a weak reference to the virtual view.")]
+		Action<double, bool, bool>? _onChanged;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The KVO callback only holds a weak reference to this host and is disposed on Detach.")]
+		IDisposable? _offsetObserver;
+		WeakReference<UIScrollView>? _observedScrollView;
+		CGSize _indicatorSize;
+		nfloat _measuredWidth = -1;
+		double _lastProgress = double.NaN;
+		bool _lastRefreshing;
+		bool _lastActive;
+
+		public MauiRefreshIndicatorHost(UIRefreshControl refreshControl)
+		{
+			_refreshControl = new WeakReference<UIRefreshControl>(refreshControl);
+			UserInteractionEnabled = false;
+			AccessibilityElementsHidden = true;
+			IsAccessibilityElement = false;
+			ClipsToBounds = false;
+			BackgroundColor = UIColor.Clear;
+		}
+
+		internal IView? Indicator => _indicator is not null && _indicator.TryGetTarget(out var indicator) ? indicator : null;
+
+		internal UIView? IndicatorPlatformView => Indicator?.Handler?.PlatformView as UIView;
+
+		UIRefreshControl? RefreshControl => _refreshControl.TryGetTarget(out var control) ? control : null;
+
+		internal void Attach(IView indicator, IMauiContext mauiContext, Action<double, bool, bool> onChanged)
+		{
+			_onChanged = onChanged;
+
+			if (!ReferenceEquals(Indicator, indicator))
+			{
+				IndicatorPlatformView?.RemoveFromSuperview();
+				_indicator = new WeakReference<IView>(indicator);
+				_measuredWidth = -1;
+				var platformView = indicator.ToPlatform(mauiContext);
+				platformView.RemoveFromSuperview();
+				AddSubview(platformView);
+			}
+
+			if (RefreshControl is UIRefreshControl control && !ReferenceEquals(Superview, control))
+				control.AddSubview(this);
+
+			ScrollViewChanged();
+			Sync();
+		}
+
+		internal void Detach()
+		{
+			StopObserving();
+			RestoreNativeContent();
+			IndicatorPlatformView?.RemoveFromSuperview();
+			RemoveFromSuperview();
+			_indicator = null;
+			_onChanged = null;
+		}
+
+		internal void InvalidateIndicatorMeasure()
+		{
+			_measuredWidth = -1;
+			Sync();
+		}
+
+		/// <summary>Re-targets the content offset observer when the refresh control moves to another scroll view.</summary>
+		internal void ScrollViewChanged()
+		{
+			var scrollView = RefreshControl?.Superview as UIScrollView;
+			UIScrollView? observed = null;
+			_observedScrollView?.TryGetTarget(out observed);
+
+			if (ReferenceEquals(scrollView, observed))
+				return;
+
+			StopObserving();
+
+			if (scrollView is not null)
+			{
+				_observedScrollView = new WeakReference<UIScrollView>(scrollView);
+				var weakHost = new WeakReference<MauiRefreshIndicatorHost>(this);
+				_offsetObserver = scrollView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ =>
+				{
+					if (weakHost.TryGetTarget(out var host))
+						host.Sync();
+				});
+			}
+		}
+
+		void StopObserving()
+		{
+			_offsetObserver?.Dispose();
+			_offsetObserver = null;
+			_observedScrollView = null;
+		}
+
+		public override void MovedToWindow()
+		{
+			base.MovedToWindow();
+			ScrollViewChanged();
+			Sync();
+		}
+
+		public override void LayoutSubviews()
+		{
+			base.LayoutSubviews();
+
+			// Reached when the indicator invalidates its measure, so measure it again.
+			_measuredWidth = -1;
+			Sync();
+		}
+
+		void HideNativeContent()
+		{
+			if (RefreshControl is not UIRefreshControl control)
+				return;
+
+			foreach (var subview in control.Subviews)
+			{
+				if (ReferenceEquals(subview, this) || subview.Hidden)
+					continue;
+
+				subview.Hidden = true;
+				_hiddenViews.Add(subview);
+			}
+		}
+
+		void RestoreNativeContent()
+		{
+			foreach (var view in _hiddenViews)
+				view.Hidden = false;
+			_hiddenViews.Clear();
+		}
+
+		internal void Sync()
+		{
+			if (Indicator is not IView indicator || RefreshControl is not UIRefreshControl control || !ReferenceEquals(Superview, control))
+				return;
+
+			HideNativeContent();
+
+			var bounds = control.Bounds;
+			if (Frame != bounds)
+				Frame = bounds;
+
+			if (_measuredWidth != bounds.Width)
+			{
+				_measuredWidth = bounds.Width;
+				var size = indicator.Measure(bounds.Width, double.PositiveInfinity);
+				_indicatorSize = new CGSize(size.Width, size.Height);
+			}
+
+			// UIRefreshControl grows from the top of the content as it is pulled; its own spinner is centered in it.
+			var x = (bounds.Width - _indicatorSize.Width) / 2;
+			var y = (bounds.Height - _indicatorSize.Height) / 2;
+			indicator.Arrange(new Rect(x, y, _indicatorSize.Width, _indicatorSize.Height));
+
+			var refreshing = control.Refreshing;
+			var pull = Math.Max(0d, (double)bounds.Height);
+			var active = refreshing || pull > 0.5;
+			var progress = pull / RefreshThreshold;
+
+			Alpha = active ? 1f : 0f;
+
+			if (progress != _lastProgress || refreshing != _lastRefreshing || active != _lastActive)
+			{
+				_lastProgress = progress;
+				_lastRefreshing = refreshing;
+				_lastActive = active;
+				_onChanged?.Invoke(progress, refreshing, active);
+			}
+		}
+
+		// Approximate pull distance at which UIRefreshControl begins refreshing. UIKit does not expose it.
+		const double RefreshThreshold = 120;
+	}
+}
