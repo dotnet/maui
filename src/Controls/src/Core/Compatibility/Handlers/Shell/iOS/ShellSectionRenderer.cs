@@ -924,14 +924,14 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				SetPendingMoreViewControllers(
 					moreNavigationController,
 					viewControllers.Contains(viewController) ? viewControllers : viewControllers.Append(viewController).ToArray());
-				SetMoreNavigationBackAction(viewController, moreNavigationController);
+				SetMoreNavigationBackAction(viewController);
 				HandleMoreNavigationCompletionTasks(viewController);
 			}
 			else
 			{
 				base.PushViewController(viewController, animated);
 				if (moreNavigationController != null)
-					SetMoreNavigationBackAction(viewController, moreNavigationController);
+					SetMoreNavigationBackAction(viewController);
 			}
 		}
 
@@ -1074,7 +1074,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					var updatedViewControllers = viewControllers.Insert(index, viewController);
 					SetPendingMoreViewControllers(navigationController, updatedViewControllers);
 					navigationController.ViewControllers = updatedViewControllers;
-					SetMoreNavigationBackAction(viewController, navigationController);
+					SetMoreNavigationBackAction(viewController);
 					return;
 				}
 			}
@@ -1089,15 +1089,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_pendingViewControllers = activeViewControllers.Insert(activeIndex, viewController);
 			ViewControllers = _pendingViewControllers;
 			if (!ReferenceEquals(navigationController, this))
-				SetMoreNavigationBackAction(viewController, navigationController);
+				SetMoreNavigationBackAction(viewController);
 		}
 
-		void SetMoreNavigationBackAction(UIViewController viewController, UINavigationController moreNavigationController)
+		void SetMoreNavigationBackAction(UIViewController viewController)
 		{
 			// UINavigationItem.BackAction requires iOS 16.0+; UIAction.Create requires iOS 14.0+.
 			if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
 			{
-				viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(moreNavigationController.TopViewController));
+				var owner = new WeakReference<ShellSectionRenderer>(this);
+				viewController.NavigationItem.BackAction = UIAction.Create(_ =>
+				{
+					if (owner.TryGetTarget(out var renderer) && !renderer._disposed && renderer._shellSection != null)
+						renderer.SendPop(renderer.ActiveNavigationController().TopViewController);
+				});
 			}
 		}
 
