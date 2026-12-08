@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Specialized;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -13,6 +14,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
+		long _itemsCount = -1;
+		int _collectionVersion;
 		bool _disposed;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -108,6 +111,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
+			// Reordering suppresses notifications, not changes to the underlying source.
+			Interlocked.Increment(ref _collectionVersion);
+
 			if (!ObserveChanges)
 			{
 				return;
@@ -227,12 +233,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int ItemsCount()
 		{
-			if (_itemsSource is IList list)
-				return list.Count;
+			if (_itemsSource is ICollection collection)
+				return collection.Count;
+
+			int version = Volatile.Read(ref _collectionVersion);
+			long cached = Interlocked.Read(ref _itemsCount);
+			if ((int)(cached >> 32) == version)
+				return (int)cached;
 
 			int count = 0;
-			foreach (var item in _itemsSource)
-				count++;
+			var enumerator = _itemsSource.GetEnumerator();
+			try
+			{
+				while (enumerator.MoveNext())
+					count++;
+			}
+			finally
+			{
+				(enumerator as IDisposable)?.Dispose();
+			}
+			// A notification during enumeration must not make this count valid for the new version.
+			Interlocked.Exchange(ref _itemsCount, ((long)version << 32) | (uint)count);
 			return count;
 		}
 
