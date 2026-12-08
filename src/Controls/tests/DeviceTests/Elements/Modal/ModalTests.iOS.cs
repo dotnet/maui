@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -35,9 +36,16 @@ namespace Microsoft.Maui.DeviceTests
 				await root.Navigation.PushModalAsync(promoted, false);
 				await OnLoadedAsync(promoted);
 				if (nested)
+				{
 					await root.Navigation.PushModalAsync(upperModal, false);
+					await OnLoadedAsync(upperModal);
+				}
 
 				var promotedHandler = promoted.Handler;
+				var lowerHandler = lowerModal.Handler;
+				var upperHandler = upperModal.Handler;
+				var lowerWrapper = nested ? GetModalWrapper(lowerModal) : null;
+				var upperWrapper = nested ? GetModalWrapper(upperModal) : null;
 				window.Page = promoted;
 
 				Assert.Empty(window.Navigation.ModalStack);
@@ -49,6 +57,15 @@ namespace Microsoft.Maui.DeviceTests
 				var nextModal = new ContentPage();
 				await promoted.Navigation.PushModalAsync(nextModal, false);
 				await OnLoadedAsync(nextModal);
+				if (nested)
+				{
+					Assert.Null(lowerModal.Handler);
+					Assert.Null(upperModal.Handler);
+					Assert.Null(lowerHandler.VirtualView);
+					Assert.Null(upperHandler.VirtualView);
+					Assert.Equal(IntPtr.Zero, (IntPtr)lowerWrapper.Handle);
+					Assert.Equal(IntPtr.Zero, (IntPtr)upperWrapper.Handle);
+				}
 				await promoted.Navigation.PopModalAsync(false);
 				Assert.Same(promotedHandler, promoted.Handler);
 				Assert.Empty(window.Navigation.ModalStack);
