@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"b9ac2e627d38426d4b59a8fe994f78779f92cd6c874a9ef502937d23a7cf0496","body_hash":"90925af3aea4daa38c67bb8b9c7254e1bf81543fc5a844c299cf79fcf71bc32d","compiler_version":"v0.86.2","strict":true,"agent_id":"copilot","agent_model":"gpt-6.1-sol","engine_versions":{"copilot":"1.0.79"}}
-# gh-aw-manifest: {"version":1,"secrets":["COPILOT_PAT_0","COPILOT_PAT_1","COPILOT_PAT_2","COPILOT_PAT_3","COPILOT_PAT_4","COPILOT_PAT_5","COPILOT_PAT_6","COPILOT_PAT_7","COPILOT_PAT_8","COPILOT_PAT_9","GH_AW_CI_TRIGGER_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c","version":"v8.0.1"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"820762786026740c76f36085b0efc47a31fe5020","version":"v7.0.0"},{"repo":"actions/upload-artifact","sha":"043fb46d1a93c77aae656e7c1c64a875d1fc6a0a","version":"v7.0.1"},{"repo":"github/gh-aw-actions/setup","sha":"6aab9e5b5c91c615506061f09bedd81a23babe3c","version":"v0.86.2"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.27.44","digest":"sha256:0d727725c737b58c7bdf51f640cffb928385ec46517e0917c7f1a02f1bada8b4","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.27.44@sha256:0d727725c737b58c7bdf51f640cffb928385ec46517e0917c7f1a02f1bada8b4"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.27.44","digest":"sha256:b50fbadba138f6e9aba94aca09711335c489bb3b15861220cb66f6092e042dc7","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.27.44@sha256:b50fbadba138f6e9aba94aca09711335c489bb3b15861220cb66f6092e042dc7"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.27.44","digest":"sha256:83e48bbe12c634be8c228a576832fe45f66c529ac3659db92bddbcf2eeb6d627","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.27.44@sha256:83e48bbe12c634be8c228a576832fe45f66c529ac3659db92bddbcf2eeb6d627"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.4.9","digest":"sha256:e5a1569aeaf41820fa7bdee3e94468cae448133cdbf00119ad24f5b74db1ab9f","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.4.9@sha256:e5a1569aeaf41820fa7bdee3e94468cae448133cdbf00119ad24f5b74db1ab9f"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:0d9f1fb5fd6610c0ac1f5194a38e45a8a1e81f8a390d5142d8e4e6f26a4b3196","pinned_image":"ghcr.io/github/gh-aw-node@sha256:0d9f1fb5fd6610c0ac1f5194a38e45a8a1e81f8a390d5142d8e4e6f26a4b3196"},{"image":"ghcr.io/github/github-mcp-server:v1.9.0","digest":"sha256:881b53d6f75f69bdbc1b5b10fc2f1361717c19054143b3a8529fb5c32061a50e","pinned_image":"ghcr.io/github/github-mcp-server:v1.9.0@sha256:881b53d6f75f69bdbc1b5b10fc2f1361717c19054143b3a8529fb5c32061a50e"}]}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"c7565f7683b5e422a8131a585fac1d5e18a1e926860df3a2a53ed3fe07e1140e","body_hash":"b9645c1f2bf7aeb6d4ed84418fb6c4789ff82b4b1eeae56b9f3241cac8ea5cf7","compiler_version":"v0.86.2","strict":true,"agent_id":"copilot","agent_model":"gpt-6.1-sol","engine_versions":{"copilot":"1.0.79"}}
+# gh-aw-manifest: {"version":1,"secrets":["COPILOT_PAT_0","COPILOT_PAT_1","COPILOT_PAT_2","COPILOT_PAT_3","COPILOT_PAT_4","COPILOT_PAT_5","COPILOT_PAT_6","COPILOT_PAT_7","COPILOT_PAT_8","COPILOT_PAT_9","GH_AW_CI_TRIGGER_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"820762786026740c76f36085b0efc47a31fe5020","version":"v7.0.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"github/gh-aw-actions/setup","sha":"6aab9e5b5c91c615506061f09bedd81a23babe3c","version":"v0.86.2"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.27.44","digest":"sha256:0d727725c737b58c7bdf51f640cffb928385ec46517e0917c7f1a02f1bada8b4","pinned_image":"ghcr.io/github/gh-aw-firewall/agent:0.27.44@sha256:0d727725c737b58c7bdf51f640cffb928385ec46517e0917c7f1a02f1bada8b4"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.27.44","digest":"sha256:b50fbadba138f6e9aba94aca09711335c489bb3b15861220cb66f6092e042dc7","pinned_image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.27.44@sha256:b50fbadba138f6e9aba94aca09711335c489bb3b15861220cb66f6092e042dc7"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.27.44","digest":"sha256:83e48bbe12c634be8c228a576832fe45f66c529ac3659db92bddbcf2eeb6d627","pinned_image":"ghcr.io/github/gh-aw-firewall/squid:0.27.44@sha256:83e48bbe12c634be8c228a576832fe45f66c529ac3659db92bddbcf2eeb6d627"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.4.9","digest":"sha256:e5a1569aeaf41820fa7bdee3e94468cae448133cdbf00119ad24f5b74db1ab9f","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.4.9@sha256:e5a1569aeaf41820fa7bdee3e94468cae448133cdbf00119ad24f5b74db1ab9f"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:11c2c544876cdbaffefe0f7f1283b74838c209654b4934a78e23ed11f750490f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:11c2c544876cdbaffefe0f7f1283b74838c209654b4934a78e23ed11f750490f"},{"image":"ghcr.io/github/github-mcp-server:v1.9.0","digest":"sha256:881b53d6f75f69bdbc1b5b10fc2f1361717c19054143b3a8529fb5c32061a50e","pinned_image":"ghcr.io/github/github-mcp-server:v1.9.0@sha256:881b53d6f75f69bdbc1b5b10fc2f1361717c19054143b3a8529fb5c32061a50e"}]}
 # This file was automatically generated by gh-aw (v0.86.2). DO NOT EDIT. To debug this workflow, load the skill at https://github.com/github/gh-aw/blob/main/debug.md
 #
 #    ___                   _   _
@@ -68,11 +68,11 @@
 #
 # Custom actions used:
 #   - actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-#   - actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+#   - actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
 #   - actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
 #   - actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0 (source v9)
 #   - actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-#   - actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+#   - actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
 #   - github/gh-aw-actions/setup@6aab9e5b5c91c615506061f09bedd81a23babe3c # v0.86.2
 #
 # Container images used:
@@ -80,14 +80,106 @@
 #   - ghcr.io/github/gh-aw-firewall/api-proxy:0.27.44@sha256:b50fbadba138f6e9aba94aca09711335c489bb3b15861220cb66f6092e042dc7
 #   - ghcr.io/github/gh-aw-firewall/squid:0.27.44@sha256:83e48bbe12c634be8c228a576832fe45f66c529ac3659db92bddbcf2eeb6d627
 #   - ghcr.io/github/gh-aw-mcpg:v0.4.9@sha256:e5a1569aeaf41820fa7bdee3e94468cae448133cdbf00119ad24f5b74db1ab9f
-#   - ghcr.io/github/gh-aw-node@sha256:0d9f1fb5fd6610c0ac1f5194a38e45a8a1e81f8a390d5142d8e4e6f26a4b3196
+#   - ghcr.io/github/gh-aw-node@sha256:11c2c544876cdbaffefe0f7f1283b74838c209654b4934a78e23ed11f750490f
 #   - ghcr.io/github/github-mcp-server:v1.9.0@sha256:881b53d6f75f69bdbc1b5b10fc2f1361717c19054143b3a8529fb5c32061a50e
 
 name: "Memory Leak Fixer"
 on:
-  # permissions: {} # Permissions applied to pre-activation job
+  # permissions: # Permissions applied to pre-activation job
+  # issues: read
+  # pull-requests: read
   schedule:
     - cron: "20 */12 * * *"  # Friendly format: every 12h (scattered)
+  # steps: # Steps injected into pre-activation job
+  # - env:
+  # DISPATCH_ISSUE: ${{ github.event.inputs.issue_number }}
+  # id: gate
+  # name: Find actionable leak-fixer work
+  # uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+  # with:
+  # script: |
+  # const { owner, repo } = context.repo;
+  # const fullName = `${owner}/${repo}`;
+  # const writeAccess = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+  # // Same key as daily-leak-hunter.md / Step 3: last Type.Member pair of the first identifier chain.
+  # const apiKey = (title, prefix) => {
+  # const m = (title || '').replace(prefix, '').match(/[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+/);
+  # if (!m) return null;
+  # const seg = m[0].split('.');
+  # return `${seg[seg.length - 2]}.${seg[seg.length - 1]}`;
+  # };
+  # const refs = (text) => [...(text || '').matchAll(/(?:Fixes|Closes|Resolves|Refs:?)\s*(?:[\w.-]+\/[\w.-]+)?#(\d+)/gi)].map(m => Number(m[1]));
+  # const search = (q) => github.paginate('GET /search/issues', { q, per_page: 100 });
+  #
+  # const dispatchIssue = (process.env.DISPATCH_ISSUE || '').trim();
+  # const finish = async (shouldRun, reason, reviewPrs = [], candidates = []) => {
+  # core.setOutput('should_run', shouldRun ? 'true' : 'false');
+  # core.setOutput('reason', reason);
+  # core.setOutput('review_prs', JSON.stringify(reviewPrs));
+  # core.setOutput('candidate_issues', JSON.stringify(candidates));
+  # core.info(`should_run=${shouldRun}: ${reason}`);
+  # await core.summary.addHeading('Leak fixer gate', 3)
+  # .addRaw(`**should_run:** ${shouldRun}<br>**reason:** ${reason}<br>`)
+  # .addRaw(`**review PRs:** ${reviewPrs.map(p => '#' + p.number).join(', ') || 'none'}<br>`)
+  # .addRaw(`**candidate issues:** ${candidates.map(c => '#' + c.number).join(', ') || 'none'}`)
+  # .write();
+  # };
+  #
+  # if (dispatchIssue) {
+  # if (!/^\d+$/.test(dispatchIssue)) { core.setFailed(`issue_number must be numeric, got '${dispatchIssue}'`); return; }
+  # await finish(true, `explicit dispatch for issue #${dispatchIssue}`);
+  # return;
+  # }
+  #
+  # const fixPrs = (await search(`repo:${fullName} is:pr "[leak-fix]" in:title`))
+  # .filter(p => (p.title || '').startsWith('[leak-fix]'));
+  # const handledIssues = new Set();
+  # const handledApis = new Set();
+  # for (const p of fixPrs) {
+  # refs(`${p.title}\n${p.body}`).forEach(n => handledIssues.add(n));
+  # const key = apiKey(p.title, /^\[leak-fix\]\s*(Fix\s+)?/i);
+  # if (key) handledApis.add(key);
+  # }
+  #
+  # // Track C — open same-repo [leak-fix] PRs with an un-addressed write-access review.
+  # const reviewPrs = [];
+  # for (const p of fixPrs.filter(p => p.state === 'open')) {
+  # const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: p.number });
+  # if (pr.head.repo?.full_name !== fullName) continue;
+  # const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: p.number, per_page: 100 });
+  # const review = reviews
+  # .filter(r => r.state === 'CHANGES_REQUESTED' && writeAccess.has(r.author_association))
+  # .sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)).pop();
+  # if (!review) continue;
+  # const { data: head } = await github.rest.repos.getCommit({ owner, repo, ref: pr.head.sha });
+  # const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: p.number, per_page: 100 });
+  # const mine = comments.filter(c => /gh-aw-workflow-id: [^\n]*leak-fixer/.test(c.body || ''))
+  # .map(c => c.created_at).sort().pop() || '';
+  # const reviewedAt = new Date(review.submitted_at);
+  # if (reviewedAt > new Date(head.commit.committer.date) && (!mine || reviewedAt > new Date(mine))) {
+  # reviewPrs.push({ number: p.number, review_id: review.id });
+  # }
+  # }
+  #
+  # // Track A — open scanner-filed [leak-scan] issues no [leak-fix] PR has touched.
+  # const issues = (await search(`repo:${fullName} is:issue is:open "[leak-scan]" in:title label:agentic-workflows author:app/github-actions`))
+  # .filter(i => (i.title || '').startsWith('[leak-scan]'))
+  # .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  # const candidates = [];
+  # const skipped = [];
+  # for (const i of issues) {
+  # const key = apiKey(i.title, /^\[leak-scan\]\s*/i);
+  # if (handledIssues.has(i.number)) { skipped.push(`#${i.number} (already has a [leak-fix] PR)`); continue; }
+  # if (key && handledApis.has(key)) { skipped.push(`#${i.number} (${key} already has a [leak-fix] PR)`); continue; }
+  # candidates.push({ number: i.number, api: key });
+  # }
+  # if (skipped.length) core.info(`Skipped [leak-scan] issues: ${skipped.join(', ')}`);
+  #
+  # if (reviewPrs.length || candidates.length) {
+  # await finish(true, `${reviewPrs.length} PR(s) awaiting review response, ${candidates.length} unhandled [leak-scan] issue(s)`, reviewPrs, candidates);
+  # } else {
+  # await finish(false, `no actionable work: ${issues.length} open [leak-scan] issue(s) all handled, no open [leak-fix] PR awaiting review response`);
+  # }
   workflow_dispatch:
     inputs:
       aw_context:
@@ -118,7 +210,9 @@ jobs:
     needs:
       - pat_pool
       - pre_activation
-    if: needs.pre_activation.outputs.activated == 'true' && (github.repository == 'dotnet/maui')
+    if: >
+      (needs.pre_activation.outputs.activated == 'true' && (github.repository == 'dotnet/maui')) &&
+      (needs.pre_activation.outputs.should_run == 'true')
     runs-on: ubuntu-slim
     permissions:
       actions: read
@@ -247,6 +341,9 @@ jobs:
           GH_AW_GITHUB_REPOSITORY: ${{ github.repository }}
           GH_AW_GITHUB_RUN_ID: ${{ github.run_id }}
           GH_AW_GITHUB_WORKSPACE: ${{ github.workspace }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_CANDIDATE_ISSUES: ${{ needs.pre_activation.outputs.candidate_issues }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REASON: ${{ needs.pre_activation.outputs.reason }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REVIEW_PRS: ${{ needs.pre_activation.outputs.review_prs }}
           GH_AW_PROMPT_CONTENT_0000: "<system>\n"
           GH_AW_PROMPT_CONTENT_0001: "<safe-output-tools>\nTools: add_comment, create_pull_request, push_to_pull_request_branch, missing_tool, missing_data, noop\n"
           GH_AW_PROMPT_CONTENT_0002: "</safe-output-tools>\n"
@@ -268,6 +365,9 @@ jobs:
           GH_AW_ENGINE_ID: "copilot"
           GH_AW_GITHUB_EVENT_INPUTS_DRY_RUN: ${{ github.event.inputs.dry_run }}
           GH_AW_GITHUB_EVENT_INPUTS_ISSUE_NUMBER: ${{ github.event.inputs.issue_number }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_CANDIDATE_ISSUES: ${{ needs.pre_activation.outputs.candidate_issues }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REASON: ${{ needs.pre_activation.outputs.reason }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REVIEW_PRS: ${{ needs.pre_activation.outputs.review_prs }}
         with:
           script: |
             const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
@@ -290,6 +390,9 @@ jobs:
           GH_AW_GITHUB_WORKSPACE: ${{ github.workspace }}
           GH_AW_MCP_CLI_SERVERS_LIST: "- `github` — run `github --help` to see available tools\n- `safeoutputs` — run `safeoutputs --help` to see available tools"
           GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_ACTIVATED: ${{ needs.pre_activation.outputs.activated }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_CANDIDATE_ISSUES: ${{ needs.pre_activation.outputs.candidate_issues }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REASON: ${{ needs.pre_activation.outputs.reason }}
+          GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REVIEW_PRS: ${{ needs.pre_activation.outputs.review_prs }}
         with:
           script: |
             const { setupGlobals } = require('${{ runner.temp }}/gh-aw/actions/setup_globals.cjs');
@@ -312,7 +415,10 @@ jobs:
                 GH_AW_GITHUB_RUN_ID: process.env.GH_AW_GITHUB_RUN_ID,
                 GH_AW_GITHUB_WORKSPACE: process.env.GH_AW_GITHUB_WORKSPACE,
                 GH_AW_MCP_CLI_SERVERS_LIST: process.env.GH_AW_MCP_CLI_SERVERS_LIST,
-                GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_ACTIVATED: process.env.GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_ACTIVATED
+                GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_ACTIVATED: process.env.GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_ACTIVATED,
+                GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_CANDIDATE_ISSUES: process.env.GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_CANDIDATE_ISSUES,
+                GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REASON: process.env.GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REASON,
+                GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REVIEW_PRS: process.env.GH_AW_NEEDS_PRE_ACTIVATION_OUTPUTS_REVIEW_PRS
               }
             });
       - name: Validate prompt placeholders
@@ -331,7 +437,7 @@ jobs:
           cp -a "${RUNNER_TEMP}/gh-aw/aw-prompts/." /tmp/gh-aw/aw-prompts/
       - name: Upload activation artifact
         if: success()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: activation
           include-hidden-files: true
@@ -358,9 +464,6 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    concurrency:
-      group: "gh-aw-copilot-${{ github.workflow }}"
-      queue: max
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       GH_AW_ASSETS_ALLOWED_EXTS: ""
@@ -427,7 +530,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Download activation artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: activation
           path: /tmp/gh-aw
@@ -495,7 +598,7 @@ jobs:
           GH_AW_SKILL_DIR: ".github/skills"
         run: bash "${RUNNER_TEMP}/gh-aw/actions/restore_inline_skills.sh"
       - name: Download container images
-        run: bash "${RUNNER_TEMP}/gh-aw/actions/download_docker_images.sh" ghcr.io/github/gh-aw-firewall/agent:0.27.44@sha256:0d727725c737b58c7bdf51f640cffb928385ec46517e0917c7f1a02f1bada8b4 ghcr.io/github/gh-aw-firewall/api-proxy:0.27.44@sha256:b50fbadba138f6e9aba94aca09711335c489bb3b15861220cb66f6092e042dc7 ghcr.io/github/gh-aw-firewall/squid:0.27.44@sha256:83e48bbe12c634be8c228a576832fe45f66c529ac3659db92bddbcf2eeb6d627 ghcr.io/github/gh-aw-mcpg:v0.4.9@sha256:e5a1569aeaf41820fa7bdee3e94468cae448133cdbf00119ad24f5b74db1ab9f ghcr.io/github/gh-aw-node@sha256:0d9f1fb5fd6610c0ac1f5194a38e45a8a1e81f8a390d5142d8e4e6f26a4b3196 ghcr.io/github/github-mcp-server:v1.9.0@sha256:881b53d6f75f69bdbc1b5b10fc2f1361717c19054143b3a8529fb5c32061a50e
+        run: bash "${RUNNER_TEMP}/gh-aw/actions/download_docker_images.sh" ghcr.io/github/gh-aw-firewall/agent:0.27.44@sha256:0d727725c737b58c7bdf51f640cffb928385ec46517e0917c7f1a02f1bada8b4 ghcr.io/github/gh-aw-firewall/api-proxy:0.27.44@sha256:b50fbadba138f6e9aba94aca09711335c489bb3b15861220cb66f6092e042dc7 ghcr.io/github/gh-aw-firewall/squid:0.27.44@sha256:83e48bbe12c634be8c228a576832fe45f66c529ac3659db92bddbcf2eeb6d627 ghcr.io/github/gh-aw-mcpg:v0.4.9@sha256:e5a1569aeaf41820fa7bdee3e94468cae448133cdbf00119ad24f5b74db1ab9f ghcr.io/github/gh-aw-node@sha256:11c2c544876cdbaffefe0f7f1283b74838c209654b4934a78e23ed11f750490f ghcr.io/github/github-mcp-server:v1.9.0@sha256:881b53d6f75f69bdbc1b5b10fc2f1361717c19054143b3a8529fb5c32061a50e
       - name: Generate Safe Outputs Config
         run: |
           mkdir -p "${RUNNER_TEMP}/gh-aw/safeoutputs"
@@ -1087,7 +1190,7 @@ jobs:
       - name: Upload agent artifacts
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent
           path: |
@@ -1158,7 +1261,7 @@ jobs:
       - name: Download agent output artifact
         id: download-agent-output
         continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent
           path: /tmp/gh-aw/
@@ -1173,7 +1276,7 @@ jobs:
         id: download-safe-outputs-manifest
         if: always()
         continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: safe-outputs-items
           path: /tmp/gh-aw/
@@ -1184,7 +1287,7 @@ jobs:
       - name: Upload usage artifact
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: usage
           path: |
@@ -1367,7 +1470,7 @@ jobs:
       - name: Download agent output artifact
         id: download-agent-output
         continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent
           path: /tmp/gh-aw/
@@ -1563,7 +1666,7 @@ jobs:
             await main();
       - name: Upload threat detection log
         if: always() && steps.detection_guard.outputs.run_detection == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: detection
           path: /tmp/gh-aw/threat-detection/detection.log
@@ -1603,7 +1706,7 @@ jobs:
 
   pat_pool:
     needs: pre_activation
-    if: success()
+    if: ${{ needs.pre_activation.outputs.should_run == 'true' }}
     runs-on: ubuntu-slim
     environment: copilot-pat-pool
     outputs:
@@ -1679,14 +1782,22 @@ jobs:
     if: github.repository == 'dotnet/maui'
     runs-on: ubuntu-slim
     environment: copilot-pat-pool
+    permissions:
+      issues: read
+      pull-requests: read
     env:
       GH_AW_RUNTIME_FEATURES: ${{ vars.GH_AW_RUNTIME_FEATURES }}
     outputs:
       activated: ${{ steps.check_membership.outputs.is_team_member == 'true' }}
+      candidate_issues: ${{ steps.gate.outputs.candidate_issues }}
+      gate_result: ${{ steps.gate.outcome }}
       matched_command: ''
+      reason: ${{ steps.gate.outputs.reason }}
+      review_prs: ${{ steps.gate.outputs.review_prs }}
       setup-parent-span-id: ${{ steps.setup.outputs.parent-span-id || steps.setup.outputs.span-id }}
       setup-span-id: ${{ steps.setup.outputs.span-id }}
       setup-trace-id: ${{ steps.setup.outputs.trace-id }}
+      should_run: ${{ steps.gate.outputs.should_run }}
     steps:
       - name: Setup Scripts
         id: setup
@@ -1712,6 +1823,95 @@ jobs:
             setupGlobals(core, github, context, exec, io, getOctokit);
             const { main } = require('${{ runner.temp }}/gh-aw/actions/check_membership.cjs');
             await main();
+      - name: Find actionable leak-fixer work
+        id: gate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DISPATCH_ISSUE: ${{ github.event.inputs.issue_number }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const fullName = `${owner}/${repo}`;
+            const writeAccess = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+            // Same key as daily-leak-hunter.md / Step 3: last Type.Member pair of the first identifier chain.
+            const apiKey = (title, prefix) => {
+              const m = (title || '').replace(prefix, '').match(/[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+/);
+              if (!m) return null;
+              const seg = m[0].split('.');
+              return `${seg[seg.length - 2]}.${seg[seg.length - 1]}`;
+            };
+            const refs = (text) => [...(text || '').matchAll(/(?:Fixes|Closes|Resolves|Refs:?)\s*(?:[\w.-]+\/[\w.-]+)?#(\d+)/gi)].map(m => Number(m[1]));
+            const search = (q) => github.paginate('GET /search/issues', { q, per_page: 100 });
+
+            const dispatchIssue = (process.env.DISPATCH_ISSUE || '').trim();
+            const finish = async (shouldRun, reason, reviewPrs = [], candidates = []) => {
+              core.setOutput('should_run', shouldRun ? 'true' : 'false');
+              core.setOutput('reason', reason);
+              core.setOutput('review_prs', JSON.stringify(reviewPrs));
+              core.setOutput('candidate_issues', JSON.stringify(candidates));
+              core.info(`should_run=${shouldRun}: ${reason}`);
+              await core.summary.addHeading('Leak fixer gate', 3)
+                .addRaw(`**should_run:** ${shouldRun}<br>**reason:** ${reason}<br>`)
+                .addRaw(`**review PRs:** ${reviewPrs.map(p => '#' + p.number).join(', ') || 'none'}<br>`)
+                .addRaw(`**candidate issues:** ${candidates.map(c => '#' + c.number).join(', ') || 'none'}`)
+                .write();
+            };
+
+            if (dispatchIssue) {
+              if (!/^\d+$/.test(dispatchIssue)) { core.setFailed(`issue_number must be numeric, got '${dispatchIssue}'`); return; }
+              await finish(true, `explicit dispatch for issue #${dispatchIssue}`);
+              return;
+            }
+
+            const fixPrs = (await search(`repo:${fullName} is:pr "[leak-fix]" in:title`))
+              .filter(p => (p.title || '').startsWith('[leak-fix]'));
+            const handledIssues = new Set();
+            const handledApis = new Set();
+            for (const p of fixPrs) {
+              refs(`${p.title}\n${p.body}`).forEach(n => handledIssues.add(n));
+              const key = apiKey(p.title, /^\[leak-fix\]\s*(Fix\s+)?/i);
+              if (key) handledApis.add(key);
+            }
+
+            // Track C — open same-repo [leak-fix] PRs with an un-addressed write-access review.
+            const reviewPrs = [];
+            for (const p of fixPrs.filter(p => p.state === 'open')) {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: p.number });
+              if (pr.head.repo?.full_name !== fullName) continue;
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: p.number, per_page: 100 });
+              const review = reviews
+                .filter(r => r.state === 'CHANGES_REQUESTED' && writeAccess.has(r.author_association))
+                .sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)).pop();
+              if (!review) continue;
+              const { data: head } = await github.rest.repos.getCommit({ owner, repo, ref: pr.head.sha });
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: p.number, per_page: 100 });
+              const mine = comments.filter(c => /gh-aw-workflow-id: [^\n]*leak-fixer/.test(c.body || ''))
+                .map(c => c.created_at).sort().pop() || '';
+              const reviewedAt = new Date(review.submitted_at);
+              if (reviewedAt > new Date(head.commit.committer.date) && (!mine || reviewedAt > new Date(mine))) {
+                reviewPrs.push({ number: p.number, review_id: review.id });
+              }
+            }
+
+            // Track A — open scanner-filed [leak-scan] issues no [leak-fix] PR has touched.
+            const issues = (await search(`repo:${fullName} is:issue is:open "[leak-scan]" in:title label:agentic-workflows author:app/github-actions`))
+              .filter(i => (i.title || '').startsWith('[leak-scan]'))
+              .sort((a, b) => a.created_at.localeCompare(b.created_at));
+            const candidates = [];
+            const skipped = [];
+            for (const i of issues) {
+              const key = apiKey(i.title, /^\[leak-scan\]\s*/i);
+              if (handledIssues.has(i.number)) { skipped.push(`#${i.number} (already has a [leak-fix] PR)`); continue; }
+              if (key && handledApis.has(key)) { skipped.push(`#${i.number} (${key} already has a [leak-fix] PR)`); continue; }
+              candidates.push({ number: i.number, api: key });
+            }
+            if (skipped.length) core.info(`Skipped [leak-scan] issues: ${skipped.join(', ')}`);
+
+            if (reviewPrs.length || candidates.length) {
+              await finish(true, `${reviewPrs.length} PR(s) awaiting review response, ${candidates.length} unhandled [leak-scan] issue(s)`, reviewPrs, candidates);
+            } else {
+              await finish(false, `no actionable work: ${issues.length} open [leak-scan] issue(s) all handled, no open [leak-fix] PR awaiting review response`);
+            }
 
   safe_outputs:
     needs:
@@ -1780,7 +1980,7 @@ jobs:
       - name: Download agent output artifact
         id: download-agent-output
         continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent
           path: /tmp/gh-aw/
@@ -1793,7 +1993,7 @@ jobs:
           echo "GH_AW_AGENT_OUTPUT=/tmp/gh-aw/agent_output.json" >> "$GITHUB_OUTPUT"
       - name: Download patch artifact
         continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent
           path: /tmp/gh-aw/
@@ -1840,7 +2040,7 @@ jobs:
             await main();
       - name: Upload Safe Outputs Items
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: safe-outputs-items
           path: |

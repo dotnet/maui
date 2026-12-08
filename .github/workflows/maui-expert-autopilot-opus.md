@@ -249,6 +249,12 @@ steps:
       DIR="${RUNNER_TOOL_CACHE}/maui-dotnet/x64/bin"
       if [ ! -x "${DIR}/dotnet" ]; then echo "No repository SDK was installed."; exit 0; fi
       PROVISION=/tmp/gh-aw/autopilot/provision
+      # One NuGet package root for this restore and the agent's builds. Without it this step restores into ~/.nuget,
+      # the agent into $DOTNET_CLI_HOME/.nuget, and MSBuild can read either, so netstandard references (CS0518) and
+      # AndroidX resources (APT2260) go missing. Restoring here also fills the agent's cache.
+      export NUGET_PACKAGES=/tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
+      mkdir -p "${NUGET_PACKAGES}"
+      echo "NUGET_PACKAGES=${NUGET_PACKAGES}" >> "${GITHUB_ENV}"
       export GRADLE_USER_HOME=/tmp/gh-aw/autopilot/gradle-home
       export XamarinBuildDownloadDir=/tmp/gh-aw/autopilot/xbd-cache/
       mkdir -p "${GRADLE_USER_HOME}" "${XamarinBuildDownloadDir}"
