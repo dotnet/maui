@@ -147,9 +147,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal int GetGroupHeaderPosition(int? groupIndex, object group)
 		{
 			int index = groupIndex ?? _groupSource.IndexOf(group);
-			return _hasGroupHeaders && (uint)index < (uint)_groups.Count
-				? GetAbsolutePosition(_groups[index], 0)
-				: -1;
+			if (!_hasGroupHeaders || (uint)index >= (uint)_groupSource.Count)
+				return -1;
+
+			int position = 0;
+			int trackedIndex = 0;
+			for (int i = 0; i <= index; i++)
+			{
+				if (_groupSource[i] is not IEnumerable or string)
+					continue;
+
+				if (trackedIndex >= _groups.Count)
+					return -1;
+
+				if (i == index)
+					return AdjustPositionForHeader(position);
+
+				position += _groups[trackedIndex++].Count;
+			}
+
+			return -1;
 		}
 
 		public IItemsViewSource GetGroupItemsViewSource(int groupIndex)

@@ -1650,6 +1650,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GroupHeaderPositionUsesOriginalSourceIndexes()
+		{
+			SetupBuilder();
+			var first = new[] { "One", "Two" };
+			var second = new[] { "Three" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new object[] { first, null, "Not a group", second },
+				GroupHeaderTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var source = new ObservableGroupedSource(collectionView, new MockCollectionChangedNotifier()) { HasHeader = true };
+				Assert.Equal(4, source.GetGroupHeaderPosition(3, null));
+				Assert.Equal(4, source.GetGroupHeaderPosition(null, second));
+				Assert.Equal(-1, source.GetGroupHeaderPosition(1, null));
+				Assert.Equal(-1, source.GetGroupHeaderPosition(2, null));
+			});
+		}
+
 		class MockCollectionChangedNotifier : ICollectionChangedNotifier
 		{
 			public int InsertCount;
