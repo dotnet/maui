@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Xunit;
@@ -8,8 +9,154 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class DynamicResourceTests : BaseTestFixture
 	{
-		public DynamicResourceTests()
+		readonly ITestOutputHelper _output;
+
+		[Fact]
+		public void ChildAndCallbackResourceListenersKeepSubscriptionOrderAndSnapshot()
 		{
+			var parent = new ContentView();
+			var calls = new List<string>();
+			var definition = (IElementDefinition)parent;
+			var child = new ResourceListenerElement((_, _) => calls.Add("child"));
+			var added = new ResourceListenerElement((_, _) => calls.Add("added"));
+			Action<object, ResourcesChangedEventArgs> first = (_, _) =>
+			{
+				calls.Add("first");
+				child.Parent = null;
+				added.Parent = parent;
+			};
+			definition.AddResourcesChangedListener(first, includeRemovals: true);
+			child.Parent = parent;
+			definition.AddResourcesChangedListener((_, _) => calls.Add("last"), includeRemovals: true);
+			calls.Clear();
+
+			parent.Resources["key"] = "first";
+
+			Assert.Equal(new[] { "first", "child", "last" }, calls);
+			definition.RemoveResourcesChangedListener(first);
+			calls.Clear();
+			parent.Resources["key"] = "second";
+			Assert.Equal(new[] { "last", "added" }, calls);
+		}
+
+		[Fact]
+		public void ReparentedChildReceivesOnlyNewParentNotificationsIncludingRemovals()
+		{
+			var first = new ContentView();
+			var second = new ContentView();
+			var calls = new List<(object Sender, bool Removal)>();
+			var child = new ResourceListenerElement((sender, e) => calls.Add((sender, e.IsRemoval)));
+			child.Parent = first;
+			child.Parent = second;
+			child.Parent = second;
+			calls.Clear();
+
+			first.Resources["key"] = "old";
+			second.Resources["key"] = "new";
+			second.Resources.Remove("key");
+
+			Assert.Equal(new[] { ((object)second, false), ((object)second, true) }, calls);
+			child.Parent = null;
+			calls.Clear();
+			second.Resources["key"] = "detached";
+			Assert.Empty(calls);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ResourceSubscriptionKeepsChildAliveOnlyWhileParented(bool detach)
+		{
+			var parent = new ContentView();
+			var child = CreateResourceListenerChild(parent, detach);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.Equal(!detach, child.IsAlive);
+			GC.KeepAlive(parent);
+		}
+
+		[Fact]
+		public void ResourceSubscriptionDoesNotKeepParentAlive()
+		{
+			var child = new BareElement();
+			var parent = AttachToResourceListenerParent(child);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.False(parent.IsAlive);
+			Assert.Null(child.RealParent);
+			GC.KeepAlive(child);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateResourceListenerChild(Element parent, bool detach)
+		{
+			var child = new BareElement { Parent = parent };
+			Assert.Same(parent, child.RealParent);
+			if (detach)
+			{
+				child.Parent = null;
+				Assert.Null(child.RealParent);
+			}
+			return new WeakReference(child);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachToResourceListenerParent(Element child)
+		{
+			var parent = new BareElement();
+			child.Parent = parent;
+			Assert.Same(parent, child.RealParent);
+			return new WeakReference(parent);
+		}
+
+		[Fact]
+		public void FirstParentAttachmentDoesNotAllocateADelegatePerChild()
+		{
+			var parent = new BareElement();
+			var secondParent = new BareElement();
+			var children = new Element[1000];
+			for (var i = 0; i < children.Length; i++)
+				children[i] = new BareElement();
+
+			var firstAttachment = MeasureParentAttachment(children, parent);
+			var reparenting = MeasureParentAttachment(children, secondParent);
+			_output.WriteLine($"First attachment: {firstAttachment}; reparenting: {reparenting}; children: {children.Length}");
+
+			// Both paths allocate weak parent references and grow the same listener list.
+			// First attachment must not additionally allocate a cached delegate for every child.
+			Assert.True(firstAttachment <= reparenting, $"First attachment: {firstAttachment}; reparenting: {reparenting}");
+			Assert.Same(secondParent, children[children.Length - 1].Parent);
+			GC.KeepAlive(children);
+			GC.KeepAlive(parent);
+			GC.KeepAlive(secondParent);
+		}
+
+		static long MeasureParentAttachment(Element[] children, Element parent)
+		{
+			var warmup = new BareElement { Parent = parent };
+			warmup.Parent = null;
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < children.Length; i++)
+				children[i].Parent = parent;
+			return GC.GetAllocatedBytesForCurrentThread() - before;
+		}
+
+		sealed class ResourceListenerElement(Action<object, ResourcesChangedEventArgs> callback) : Element
+		{
+			internal override void OnParentResourcesChanged(object sender, ResourcesChangedEventArgs e)
+				=> callback(sender, e);
+		}
+
+		sealed class BareElement : Element
+		{
+		}
+
+		public DynamicResourceTests(ITestOutputHelper output)
+		{
+			_output = output;
 			Application.Current = new MockApplication();
 		}
 
@@ -1530,6 +1677,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.Resources["textKey"] = "UpdatedResource";
 
 			Assert.Equal("FromResource", label.Text);
+		}
+
+		[Fact]
+		public void SharedDynamicResourceKeepsNotificationOrderWhenPropertyIsRegisteredAgain()
+		{
+			var label = new Label();
+			label.Resources["shared"] = "old";
+			label.SetDynamicResource(Label.TextProperty, "shared");
+			label.SetDynamicResource(Label.FontFamilyProperty, "shared");
+			label.RemoveDynamicResource(Label.TextProperty);
+			label.SetDynamicResource(Label.TextProperty, "shared");
+
+			var fontFamilyAtTextChange = new List<string>();
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.Text))
+					fontFamilyAtTextChange.Add(label.FontFamily);
+			};
+
+			label.Resources["shared"] = "new";
+
+			Assert.Equal(new[] { "old" }, fontFamilyAtTextChange);
+			Assert.Equal("new", label.Text);
+			Assert.Equal("new", label.FontFamily);
+		}
+
+		[Fact]
+		public void ManyDynamicResourcesKeepTrackingAfterRemovingSome()
+		{
+			var properties = new BindableProperty[12];
+			var element = new MockBindable { Resources = new ResourceDictionary() };
+			for (var i = 0; i < properties.Length; i++)
+			{
+				properties[i] = BindableProperty.Create($"P{i}", typeof(string), typeof(MockBindable));
+				element.Resources[$"key{i}"] = $"v{i}";
+				element.SetDynamicResource(properties[i], $"key{i}");
+			}
+
+			for (var i = 0; i < properties.Length; i += 3)
+				element.RemoveDynamicResource(properties[i]);
+
+			for (var i = 0; i < properties.Length; i++)
+				element.Resources[$"key{i}"] = $"updated{i}";
+
+			for (var i = 0; i < properties.Length; i++)
+				Assert.Equal(i % 3 == 0 ? $"v{i}" : $"updated{i}", element.GetValue(properties[i]));
+
+			element.SetDynamicResource(properties[0], "key1");
+			Assert.Equal("updated1", element.GetValue(properties[0]));
 		}
 
 		sealed class ManualValueDuringBindingConverter : IValueConverter
