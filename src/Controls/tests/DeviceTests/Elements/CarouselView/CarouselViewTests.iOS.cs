@@ -1585,6 +1585,82 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task PositionChangedCanRedirectBoundsRestoration(bool replaceSource)
+		{
+			SetupBuilder();
+
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "Replacement" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]));
+
+				var redirected = false;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (redirected || args.CurrentPosition != 3)
+						return;
+
+					redirected = true;
+					if (replaceSource)
+					{
+						carousel.ItemsSource = replacement;
+					}
+					else
+					{
+						carousel.Position = 2;
+						carousel.CurrentItem = items[2];
+					}
+				};
+
+				controller.UpdateResizeState();
+				carousel.CurrentItem = items[3];
+				Assert.Equal(0, carousel.Position);
+
+				var bounds = collectionView.Bounds;
+				var resizedWidth = bounds.Width - 40;
+				carousel.WidthRequest = (double)resizedWidth;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, resizedWidth, bounds.Height);
+				controller.UpdateResizeState();
+				Assert.Equal(3, controller.PositionBeforeBoundsChange);
+				Assert.True(controller.IsRotatingOrResizing());
+				Assert.False(redirected);
+
+				collectionView.SetNeedsLayout();
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+
+				var expectedPosition = replaceSource ? 0 : 2;
+				var expectedItem = replaceSource ? replacement[0] : items[2];
+				Assert.True(redirected);
+				Assert.Equal(expectedPosition, carousel.Position);
+				if (!replaceSource)
+				{
+					Assert.Same(expectedItem, carousel.CurrentItem);
+				}
+
+				await AssertEventually(() => !controller.IsRotatingOrResizing() &&
+					controller.PositionBeforeBoundsChange == -1 &&
+					carousel.Position == expectedPosition && ReferenceEquals(carousel.CurrentItem, expectedItem));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
 		[InlineData(false, true, false, false)]

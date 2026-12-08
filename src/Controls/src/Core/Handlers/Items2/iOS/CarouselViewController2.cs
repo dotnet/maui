@@ -1145,7 +1145,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (ItemsSource is null || ItemsSource.ItemCount == 0)
+			if (ItemsSource is not { ItemCount: > 0 } source)
 			{
 				return;
 			}
@@ -1192,6 +1192,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
+			bool isBoundsSelection = _boundsSelectionSync is { } sync &&
+				ReferenceEquals(sync.Source, source) && sync.Position == position;
 			_lastSyncedPosition = position;
 			if (sourceReset is null)
 			{
@@ -1201,9 +1203,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				WriteSourceResetPosition(carousel, sourceReset, position);
 			}
-			// A listener can replace the source again or redirect the selection during the renderer write.
-			if (sourceReset is not null && (!ReferenceEquals(sourceReset, ItemsSource) ||
-				!ReferenceEquals(carousel, ItemsView) || carousel.Position != position || _gotoPosition >= 0 ||
+			// PositionChanged can replace or shrink the source, or redirect bounds restoration.
+			if (!ReferenceEquals(source, ItemsSource) || !ReferenceEquals(carousel, ItemsView) ||
+				position < 0 || position >= source.ItemCount || (isBoundsSelection && carousel.Position != position))
+			{
+				return;
+			}
+
+			if (sourceReset is not null && (!ReferenceEquals(sourceReset, source) ||
+				carousel.Position != position || _gotoPosition >= 0 ||
 				_scrollToTarget >= 0 || carousel.CurrentItem is not null))
 			{
 				return;
