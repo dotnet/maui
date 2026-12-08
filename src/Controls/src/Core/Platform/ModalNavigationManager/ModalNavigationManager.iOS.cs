@@ -85,6 +85,10 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var modalPages = new List<Page>(_modalPages.Pages);
 			var visibleModal = modalPages.Count > 0 ? modalPages[modalPages.Count - 1] : null;
+			// A pop can remove the top request before notifying the still-presented page.
+			var outgoingModal = _platformModalPages.Count > 0 && !modalPages.Contains(CurrentPlatformModalPage)
+				? CurrentPlatformModalPage
+				: null;
 			var platformPages = new List<(Page Page, IElementHandler? Handler)>();
 			foreach (var modal in _platformModalPages)
 			{
@@ -127,6 +131,8 @@ namespace Microsoft.Maui.Controls.Platform
 			try
 			{
 				ClearModalPages(xplat: true, platform: true);
+				if (outgoingModal?.Window == _window)
+					SendDisappearingToAbandonedModal(outgoingModal, page);
 				SendDisappearingToAbandonedModal(visibleModal, page);
 				wrapper?.DetachModal();
 

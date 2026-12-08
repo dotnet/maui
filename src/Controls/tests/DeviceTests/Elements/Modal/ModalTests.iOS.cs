@@ -276,8 +276,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task PopCompletesLifecycleWhenNavigatingFromPromotesLowerModal()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PopCompletesLifecycleWhenNavigatingFromPromotesLowerModal(bool isBusy)
 		{
 			SetupBuilder();
 			var root = new ContentPage();
@@ -288,8 +290,13 @@ namespace Microsoft.Maui.DeviceTests
 			int modalPopped = 0;
 			int navigatedFrom = 0;
 
+			Window disappearingWindow = null;
 			upperModal.NavigatingFrom += (_, _) => window.Page = lowerModal;
-			upperModal.Disappearing += (_, _) => disappearing++;
+			upperModal.Disappearing += (_, _) =>
+			{
+				disappearing++;
+				disappearingWindow = upperModal.Window;
+			};
 			upperModal.NavigatedFrom += (_, _) => navigatedFrom++;
 			window.ModalPopped += (_, e) =>
 			{
@@ -304,11 +311,15 @@ namespace Microsoft.Maui.DeviceTests
 				await OnLoadedAsync(lowerModal);
 				await root.Navigation.PushModalAsync(upperModal, false);
 				await OnLoadedAsync(upperModal);
+#pragma warning disable CS0618 // IsBusy exercises disappearing cleanup while the modal still belongs to the window.
+				upperModal.IsBusy = isBusy;
+#pragma warning restore CS0618
 
 				var popped = await root.Navigation.PopModalAsync(false);
 
 				Assert.Same(upperModal, popped);
 				Assert.Equal(1, disappearing);
+				Assert.Same(window, disappearingWindow);
 				Assert.Equal(1, modalPopped);
 				Assert.Equal(1, navigatedFrom);
 				Assert.Empty(window.Navigation.ModalStack);
