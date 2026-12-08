@@ -73,6 +73,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CollectionView2ScrollToGroupedItemUsesUpdatedRanges()
+		{
+			SetupBuilderCollectionView2();
+
+			var first = new ObservableCollection<string>(Enumerable.Range(0, 20).Select(i => $"First {i}"));
+			var second = new ObservableCollection<string>(Enumerable.Range(0, 20).Select(i => $"Second {i}"));
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = new System.Collections.IEnumerable[] { first, second, first.ToArray() },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 50, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" }),
+				GroupFooterTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "End of group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableHeight: > 0 });
+				var scroll = native.ScrollViewerControl;
+
+				first.Insert(0, "Inserted");
+				collectionView.ScrollTo(12, 1, ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => IsAligned(first.Count + 3 + 12));
+
+				first.RemoveAt(0);
+				collectionView.ScrollTo(second[4], second, ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => IsAligned(first.Count + 3 + 4));
+
+				double previousOffset = scroll.VerticalOffset;
+				collectionView.ScrollTo(second.Count, 1, ScrollToPosition.Start, animate: false);
+				native.UpdateLayout();
+				await Task.Yield();
+				Assert.InRange(scroll.VerticalOffset - previousOffset, -1, 1);
+
+				bool IsAligned(int index) =>
+					native.ItemsRepeaterControl?.TryGetElement(index) is FrameworkElement { ActualHeight: > 0 } item &&
+					Math.Abs(item.TransformToVisual(scroll).TransformPoint(default).Y) <= 1;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
