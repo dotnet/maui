@@ -422,6 +422,11 @@ internal static class ExpressionAnalyzer
 				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
 				return MemberResolver.HasMember(dataType, GetIdentifierValue(rootIdent), includeMethods: false, compilation);
 			}).ToList();
+
+			// Explicit BindingContext references (e.g. ".GetName()" in a page call) still depend on the source,
+			// even when no property handler survives the filtering.
+			if (handlers.Count == 0 && bindingContextReceiver != null)
+				handlers.Add(new BindingHandler(sourceParameterName, "."));
 		}
 
 		// Transform the expression to prefix root identifiers that are on DataType with __source.

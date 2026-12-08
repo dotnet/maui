@@ -1691,6 +1691,9 @@ static class CSharpExpressionHelpers
 				case SyntaxKind.StringLiteralToken:
 				case SyntaxKind.SingleLineRawStringLiteralToken:
 				case SyntaxKind.MultiLineRawStringLiteralToken:
+				case SyntaxKind.Utf8StringLiteralToken:
+				case SyntaxKind.Utf8SingleLineRawStringLiteralToken:
+				case SyntaxKind.Utf8MultiLineRawStringLiteralToken:
 				case SyntaxKind.CharacterLiteralToken:
 				case SyntaxKind.InterpolatedStringToken:
 				case SyntaxKind.InterpolatedStringEndToken:

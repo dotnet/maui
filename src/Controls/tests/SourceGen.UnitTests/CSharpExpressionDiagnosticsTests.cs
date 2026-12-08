@@ -3494,6 +3494,9 @@ public partial class SelfDataTypePage : ContentPage
 	[InlineData("{= new[] { 1, 2 }.Length + Offset > 0}", "new[] { 1, 2 }.Length + __source.Offset")]
 	[InlineData("{= &quot;&quot;&quot;abc&quot;&quot;&quot;.Length + Offset > 0}", "\"\"\"abc\"\"\".Length + __source.Offset")]
 	[InlineData("{= &quot;&quot;&quot;&#10;abc&#10;&quot;&quot;&quot;.Length + Offset > 0}", "\"\"\"\nabc\n\"\"\".Length + __source.Offset")]
+	[InlineData("{= &quot;abc&quot;u8.Length + Offset > 0}", "\"abc\"u8.Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;abc&quot;&quot;&quot;u8.Length + Offset > 0}", "\"\"\"abc\"\"\"u8.Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;&#10;abc&#10;&quot;&quot;&quot;u8.Length + Offset > 0}", "\"\"\"\nabc\n\"\"\"u8.Length + __source.Offset")]
 	[InlineData("{= Offset++.ToString() == '1'}", "__source.Offset++.ToString() == \"1\"")]
 	[InlineData("{= Offset-- /* trivia */ .ToString() == '1'}", "__source.Offset-- /* trivia */ .ToString() == \"1\"")]
 	[InlineData("{= (int).Amount > 0}", "(int)__source.Amount > 0")]
@@ -3661,6 +3664,47 @@ public partial class FormatPage : ContentPage
 		Assert.Contains($"var __capture_{capturedMethod} = this.{capturedMethod}(this.Title);", output, StringComparison.Ordinal);
 		Assert.Contains($"__source => (__source.Title + this.Format(__source.Suffix) + __capture_{capturedMethod}, true)", output, StringComparison.Ordinal);
 		Assert.Contains("new(static __source => __source, \"Suffix\")", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void DotPrefix_SourceMethodInPageCallWithCapture_KeepsBinding()
+	{
+		var xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.FormatPage"
+             x:DataType="local:FormatViewModel">
+    <Label Text="{this.Format(.GetName(), this.Title)}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class FormatViewModel
+{
+	public string GetName() => "View model";
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class FormatPage : ContentPage
+{
+	public FormatPage() => InitializeComponent();
+	string Format(string name, string title) => name + title;
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains("__source => (this.Format(__source.GetName(), __capture_Title), true)", output, StringComparison.Ordinal);
+		Assert.DoesNotContain(".GetName(), this.Title", output, StringComparison.Ordinal);
 	}
 
 	[Theory]
