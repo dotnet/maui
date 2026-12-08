@@ -277,9 +277,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task PopCompletesLifecycleWhenNavigatingFromPromotesLowerModal(bool isBusy)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task PopCompletesLifecycleWhenCallbackPromotesLowerModal(bool promoteOnDisappearing, bool isBusy)
 		{
 			SetupBuilder();
 			var root = new ContentPage();
@@ -291,11 +293,14 @@ namespace Microsoft.Maui.DeviceTests
 			int navigatedFrom = 0;
 
 			Window disappearingWindow = null;
-			upperModal.NavigatingFrom += (_, _) => window.Page = lowerModal;
+			if (!promoteOnDisappearing)
+				upperModal.NavigatingFrom += (_, _) => window.Page = lowerModal;
 			upperModal.Disappearing += (_, _) =>
 			{
 				disappearing++;
 				disappearingWindow = upperModal.Window;
+				if (promoteOnDisappearing)
+					window.Page = lowerModal;
 			};
 			upperModal.NavigatedFrom += (_, _) => navigatedFrom++;
 			window.ModalPopped += (_, e) =>

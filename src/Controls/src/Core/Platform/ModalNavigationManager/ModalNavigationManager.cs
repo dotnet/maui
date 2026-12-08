@@ -670,6 +670,13 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 			modal.SendDisappearing();
 
+			if (IsModalOperationInvalidated(operationVersion))
+			{
+				if (!IsModalRoot(modal))
+					CompleteModalPop(modal);
+				return modal;
+			}
+
 			// With shell we want to make sure to only fire the appearing event
 			// on the final page that will be visible after the pop has completed
 			if (_window.Page is Shell shell)
@@ -685,7 +692,11 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (IsModalOperationInvalidated(operationVersion))
+			{
+				if (!IsModalRoot(modal))
+					CompleteModalPop(modal);
 				return modal;
+			}
 			bool isPlatformReady = IsModalReady;
 			bool isPresented = _platformModalPages.Contains(modal);
 			bool applyNow = isPlatformReady && !syncing && isPresented;
