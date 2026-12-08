@@ -109,11 +109,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, changes);
 			Assert.Equal(1, factoryCalls);
 			Assert.Equal(0, unusedCalls);
-			Assert.Equal(0, notifications);
+			Assert.Equal(2, notifications);
 
 			parent.Resources["color"] = Colors.Green;
 			Assert.Equal(Colors.Green, child.TextColor);
-			Assert.Equal(2, notifications);
+			Assert.Equal(4, notifications);
+		}
+
+		[Fact]
+		public void BrushAttachmentNotifiesListenerToReapplySelectedVisualState()
+		{
+			var parent = new ContentView { Resources = { ["color"] = Colors.Red } };
+			var owner = new ContentView { Parent = parent };
+			var group = new VisualStateGroup { Name = "CommonStates" };
+			group.States.Add(new VisualState { Name = "Normal" });
+			group.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 100.0 } }
+			});
+			VisualStateManager.GetVisualStateGroups(owner).Add(group);
+			Assert.True(VisualStateManager.GoToState(owner, "Selected"));
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) =>
+				VisualStateManager.GoToState(owner, "Selected", force: true));
+			var widths = new List<double>();
+			owner.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.WidthRequest))
+					widths.Add(owner.WidthRequest);
+			};
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(new[] { -1.0, 100.0 }, widths);
+		}
+
+		[Fact]
+		public void BrushResourceRefreshDoesNotAllocateWithoutResourceScope()
+		{
+			var owner = new ContentView();
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+			for (int i = 0; i < 100; i++)
+				owner.RefreshResourcesOnBrushAttachment();
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				owner.RefreshResourcesOnBrushAttachment();
+
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
 		}
 
 		[Fact]

@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls
 		readonly ResourceScopeChangedEventArgs _outer;
 		readonly string[] _mergedStyleClasses;
 
-		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses, bool consumersOnly)
+		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses)
 			: base(keys, resolver)
 		{
 			keys.Owner = this;
@@ -31,22 +31,18 @@ namespace Microsoft.Maui.Controls
 			_shadowingResources = shadowingResources;
 			_outer = outer;
 			_mergedStyleClasses = mergedStyleClasses;
-			ConsumersOnly = consumersOnly;
 		}
 
 		/// <param name="scope">The new parent.</param>
 		/// <param name="resolver">Resolves values from the element whose parent changed.</param>
-		/// <param name="consumersOnly">Whether to refresh existing consumers without broadcasting a resource change.</param>
-		public static ResourceScopeChangedEventArgs Create(IElementDefinition scope, Func<string, object> resolver, bool consumersOnly = false)
-			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null, null, consumersOnly);
+		public static ResourceScopeChangedEventArgs Create(IElementDefinition scope, Func<string, object> resolver)
+			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null, null);
 
 		/// <summary>Returns the notification as seen below an element that defines <paramref name="resources"/>.</summary>
 		public ResourceScopeChangedEventArgs ShadowedBy(ResourceDictionary resources, string[] mergedStyleClasses)
-			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, resources, this, mergedStyleClasses, ConsumersOnly);
+			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, resources, this, mergedStyleClasses);
 
 		public bool IsMergedStyleClassPhase => _shadowingResources is null && _mergedStyleClasses is not null;
-
-		public bool ConsumersOnly { get; }
 
 		public ResourceScopeChangedEventArgs TakeMergedStyleClasses(ResourceDictionary resources, out string[] keys)
 		{
@@ -62,7 +58,7 @@ namespace Microsoft.Maui.Controls
 				return null;
 
 			_scope.SortInMergedResourceKeyOrder(keys, keys.Length);
-			return new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, null, null, keys, ConsumersOnly);
+			return new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, null, null, keys);
 		}
 
 		/// <summary>Returns whether <paramref name="key"/> is in <see cref="ResourcesChangedEventArgs.Keys"/>.</summary>

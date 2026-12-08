@@ -980,7 +980,7 @@ namespace Microsoft.Maui.Controls
 		internal virtual void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
 			if (HasResourcesChangedListeners)
-				InvokeResourcesChangedHandlers(e, e.ConsumersOnly);
+				InvokeResourcesChangedHandlers(e);
 
 			AppThemeSetterValues?.OnResourceScopeChanged(e);
 
@@ -1146,9 +1146,14 @@ namespace Microsoft.Maui.Controls
 				|| !this.HasResourceScope())
 				return;
 
+			RefreshBrushResourceConsumers();
+		}
+
+		void RefreshBrushResourceConsumers()
+		{
 			// Keep the old owner-scope refresh, but only resolve keys reached by consumers of the notification.
 			Dictionary<string, object> resolved = null;
-			OnParentResourceScopeChanged(ResourceScopeChangedEventArgs.Create(this, Resolve, consumersOnly: true));
+			OnParentResourceScopeChanged(ResourceScopeChangedEventArgs.Create(this, Resolve));
 
 			object Resolve(string key)
 			{
@@ -1245,7 +1250,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Handlers may add or remove listeners while being notified, so invoke a snapshot.
-		void InvokeResourcesChangedHandlers(ResourcesChangedEventArgs e, bool consumersOnly = false)
+		void InvokeResourcesChangedHandlers(ResourcesChangedEventArgs e)
 		{
 			int count = _changeHandlers.Count;
 			bool hasDeferredRemovals = ReferenceEquals(t_deferringListenerRemovals, this) && t_deferredListenerRemovalCount > 0;
@@ -1253,7 +1258,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var (handler, includeRemovals) = _changeHandlers[0];
 				if ((!e.IsRemoval || includeRemovals) && (!hasDeferredRemovals || IsCurrentResourceListener(handler)))
-					InvokeResourcesChangedListener(handler, e, consumersOnly);
+					InvokeResourcesChangedListener(handler, e);
 				return;
 			}
 
@@ -1279,7 +1284,7 @@ namespace Microsoft.Maui.Controls
 				{
 					var (handler, includeRemovals) = handlers[i];
 					if (!e.IsRemoval || includeRemovals)
-						InvokeResourcesChangedListener(handler, e, consumersOnly);
+						InvokeResourcesChangedListener(handler, e);
 				}
 			}
 			finally
@@ -1291,16 +1296,12 @@ namespace Microsoft.Maui.Controls
 		bool IsCurrentResourceListener(object listener)
 			=> listener is not Element child || ReferenceEquals(child.TryGetRealParent(false), this);
 
-		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e, bool consumersOnly = false)
+		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e)
 		{
 			if (listener is Element child)
 				child.OnParentResourcesChanged(this, e);
 			else
-			{
-				var callback = (Action<object, ResourcesChangedEventArgs>)listener;
-				if (!consumersOnly || callback.Target is IElementDefinition or AppThemeBinding)
-					callback(this, e);
-			}
+				((Action<object, ResourcesChangedEventArgs>)listener)(this, e);
 		}
 
 		void OnResourceKeyChanged(string key, IEnumerable<string> keys, Func<string, object> resolver)
