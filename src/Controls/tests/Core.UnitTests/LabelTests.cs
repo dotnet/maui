@@ -85,6 +85,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReparentingItemTemplateRootClearsOnlyInheritedConstraints()
+		{
+			var label = new Label { WidthRequest = 100 };
+			label.SetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty, true);
+			label.Parent = new CollectionView();
+			label.ComputedConstraint = LayoutConstraint.HorizontallyFixed;
+
+			label.Parent = new VerticalStackLayout();
+
+			Assert.False(label.IsSet(StructuredItemsView.IsItemTemplateRootProperty));
+			Assert.Equal(LayoutConstraint.None, label.ComputedConstraint);
+			Assert.Equal(100, label.WidthRequest);
+			Assert.Equal(LayoutConstraint.HorizontallyFixed, label.Constraint);
+		}
+
+		[Fact]
 		public void InvalidateMeasureWhenTextChangesOnTruncatedMultiLineLabelWithFixedWidth()
 		{
 			var label = new Label { WidthRequest = 100, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2, Text = "Foo" };

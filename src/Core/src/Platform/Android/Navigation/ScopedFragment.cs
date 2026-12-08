@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Platform
 			// Fragments have the potential to "undestroy" if you reuse them
 			IsDestroyed = false;
 			var pageMauiContext = _mauiContext.MakeScoped(layoutInflater: inflater, fragmentManager: ChildFragmentManager);
-			return DetailView.ToPlatform(pageMauiContext);
+			return DetailView.ToPlatformForHandler(pageMauiContext);
 		}
 
 		public override void OnDestroy()
