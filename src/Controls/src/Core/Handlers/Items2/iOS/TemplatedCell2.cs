@@ -325,16 +325,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (oldElement is not null && oldElement != virtualView && isHeaderOrFooterChanged)
 			{
 				var oldPlatformView = PlatformView;
+				var callerOwned = oldPlatformView is GeneralWrapperView;
+				if (callerOwned)
+				{
+					// Caller-owned content observes the context clear before it is detached.
+					oldElement.BindingContext = null;
+					itemsView.RemoveLogicalChild(oldElement);
+				}
+
 				PlatformHandler = null;
 				PlatformView = null;
 				oldPlatformView?.RemoveFromSuperview();
-				itemsView.RemoveLogicalChild(oldElement);
 
-				if (oldElement.Parent is null)
-					oldElement.BindingContext = null;
-
-				if (oldPlatformView is not GeneralWrapperView)
+				if (!callerOwned)
 				{
+					itemsView.RemoveLogicalChild(oldElement);
+					if (oldElement.Parent is null)
+						oldElement.BindingContext = null;
+
 					itemsView.DisconnectSupersededTemplatedItemView(oldElement);
 				}
 			}
