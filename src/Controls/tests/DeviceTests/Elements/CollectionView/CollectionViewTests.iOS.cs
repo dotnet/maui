@@ -36,13 +36,17 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ScrollToStartSupersedesPendingGroupHeaderCorrection() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: true);
 
+		[Fact]
+		public Task DraggingSupersedesPendingGroupHeaderCorrection() =>
+			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, startDrag: true);
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public Task ScrollToGroupAlignsHeaderOfValueTypeGroup(bool animate) =>
 			CheckFirstScrollToGroup(animate, emptyTarget: false, scrollToStart: false, useValueTypeGroups: true);
 
-		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool useValueTypeGroups = false)
+		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool startDrag = false, bool useValueTypeGroups = false)
 		{
 			SetupBuilder();
 
@@ -82,16 +86,28 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					collectionView.ScrollToGroup(targetIndex, animate: false);
 
-				if (scrollToStart)
+				if (scrollToStart || startDrag)
 				{
-					Assert.True((double)nativeView.ContentOffset.Y - initialOffset > (double)nativeView.Bounds.Height);
-					collectionView.ScrollToStart(animate: false);
+					double requestedOffset = nativeView.ContentOffset.Y;
+					Assert.True(requestedOffset - initialOffset > (double)nativeView.Bounds.Height);
+					double expectedOffset = -nativeView.AdjustedContentInset.Top;
+					if (startDrag)
+					{
+						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(nativeView.Delegate)
+							.DraggingStarted(nativeView);
+						expectedOffset = requestedOffset - 80;
+						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, expectedOffset), false);
+					}
+					else
+					{
+						collectionView.ScrollToStart(animate: false);
+					}
 
 					// Observe the offset after the earlier header request's queued correction could run.
 					var afterCorrection = new TaskCompletionSource<bool>();
 					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
 					await afterCorrection.Task;
-					Assert.InRange((double)(nativeView.ContentOffset.Y + nativeView.AdjustedContentInset.Top), -1d, 1d);
+					Assert.InRange((double)nativeView.ContentOffset.Y - expectedOffset, -1d, 1d);
 					return;
 				}
 
