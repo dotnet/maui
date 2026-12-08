@@ -423,7 +423,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public UIViewController ViewController => this;
 
-		internal UIView FlyoutContentView => _disposed ? null : _shellFlyoutContentManager?.ContentView;
+		/// <summary>The default flyout items table, or <see langword="null"/> when custom FlyoutContent is shown.</summary>
+		internal UITableView DefaultItemsTableView =>
+			!_disposed && _shellFlyoutContentManager is not null && _shellFlyoutContentManager.Content is null
+				? _tableViewController?.TableView
+				: null;
 
 		public override void ViewDidLayoutSubviews()
 		{

@@ -70,6 +70,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _flyoutManager?.TearDown();
             _flyoutManager = null;
+            // The focus state belongs to the flyout being torn down; a reconnected hierarchy starts closed.
+            _flyoutFocusPresented = false;
             _detailContainerVC = null;
 
             _detailView?.RemoveFromSuperview();

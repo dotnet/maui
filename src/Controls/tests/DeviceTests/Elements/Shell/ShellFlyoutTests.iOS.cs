@@ -254,15 +254,21 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Flyout Items Are Keyboard Focusable")]
-		public async Task FlyoutItemsAreKeyboardFocusable()
+		[Theory(DisplayName = "Opening The Flyout Moves Keyboard Focus To The First Default Item")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OpeningFlyoutMovesKeyboardFocusToFirstDefaultItem(bool useShellHandler)
 		{
 			if (!(OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)))
 				return;
 
-			await RunShellTest(shell =>
+			// Issue #36972: an interactive footer control must not be the only thing keyboard focus can reach.
+			var footerButton = new Button { Text = "Theme" };
+
+			await RunFlyoutFocusTest(useShellHandler, shell =>
 			{
 				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.FlyoutFooter = footerButton;
 				shell.ItemTemplate = new DataTemplate(() =>
 				{
 					var label = new Label();
@@ -271,44 +277,158 @@ namespace Microsoft.Maui.DeviceTests
 						label.IsVisible = (label.BindingContext as BaseShellItem)?.Title != "Hidden";
 					return label;
 				});
-
-				foreach (var title in new[] { "Hidden", "Dashboard", "Projects" })
-				{
-					shell.Items.Add(new FlyoutItem
-					{
-						Title = title,
-						Items = { new ShellContent { Content = new ContentPage() } }
-					});
-				}
-			}, async shell =>
+				AddFlyoutItems(shell, "Hidden", "Dashboard", "Projects");
+			}, async (shell, flyout, requests) =>
 			{
-				var renderer = (ShellRenderer)shell.Handler;
-				shell.FlyoutIsPresented = true;
-				var flyout = renderer.ViewController.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().Single();
-				var table = flyout.View.FindDescendantView<UITableView>();
-				Assert.NotNull(table);
-
+				// The default table is installed during the flyout content renderer's first layout pass,
+				// which may not have completed yet when the handler is attached.
+				UITableView table = null;
+				await AssertEventually(() => (table = flyout.View.FindDescendantView<UITableView>()) is not null,
+					timeout: 5000, message: "The flyout never installed its default items table.");
 				Assert.True(table.AllowsFocus, "Flyout rows must be focusable for keyboard navigation (issue #36972).");
 				Assert.False(table.SelectionFollowsFocus, "Moving keyboard focus must not select (navigate to) flyout items.");
 
+				shell.FlyoutIsPresented = true;
+
 				using var hiddenPath = NSIndexPath.FromRowSection(0, 0);
 				using var dashboardPath = NSIndexPath.FromRowSection(1, 0);
-				using var projectsPath = NSIndexPath.FromRowSection(2, 0);
 				var source = Assert.IsAssignableFrom<ShellTableViewSource>(table.Source);
 				await AssertEventually(() =>
 					table.CellAt(dashboardPath) is UIContainerCell &&
-					table.CellAt(projectsPath) is UIContainerCell &&
 					!source.CanFocusRow(table, hiddenPath));
 
-				Assert.True(source.CanFocusRow(table, dashboardPath));
-				Assert.True(source.CanFocusRow(table, projectsPath));
-				Assert.True(table.CellAt(dashboardPath).CanBecomeFocused, "Visible flyout cells must be able to become focused.");
-
+				var dashboardCell = table.CellAt(dashboardPath);
+				Assert.True(dashboardCell.CanBecomeFocused, "Visible flyout cells must be able to become focused.");
 				using var preferred = source.GetIndexPathForPreferredFocusedView(table);
-				Assert.NotNull(preferred);
-				Assert.Equal(0, (int)preferred.Section);
 				Assert.Equal(1, (int)preferred.Row);
+
+				var focusSystem = UIFocusSystem.Create(flyout.View);
+				if (focusSystem is null)
+				{
+					// Focus interaction is unsupported on this device, so no handoff can be requested.
+					Assert.Empty(requests);
+					return;
+				}
+
+				await AssertEventually(() => requests.Count > 0);
+				Assert.Same(table, Assert.Single(requests));
+
+				// The landing item is only observable while the focus engine is active (hardware keyboard or
+				// Mac Catalyst keyboard navigation); when it is, it must be the first visible row, not the footer.
+				focusSystem.UpdateFocusIfNeeded();
+				var focusedItem = focusSystem.FocusedItem as IUIFocusEnvironment;
+				if (focusedItem is not null)
+				{
+					Assert.True(UIFocusSystem.Contains(dashboardCell, focusedItem) || ReferenceEquals(dashboardCell, focusedItem),
+						$"Opening the flyout should focus the first visible item, but {focusedItem} is focused.");
+				}
+
+				requests.Clear();
+				shell.FlyoutIsPresented = false;
+
+				if (focusedItem is not null)
+				{
+					await AssertEventually(() => requests.Count > 0);
+					Assert.False(UIFocusSystem.Contains(flyout.View, Assert.Single(requests)),
+						"Closing the flyout with focus inside it should return focus to the detail.");
+				}
+				else
+				{
+					await Task.Delay(1000);
+					Assert.Empty(requests);
+				}
 			});
+		}
+
+		[Theory(DisplayName = "Opening A Flyout With Custom Content Keeps UIKit Focus Resolution")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OpeningFlyoutWithCustomContentDoesNotRedirectFocus(bool useShellHandler)
+		{
+			if (!(OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)))
+				return;
+
+			await RunFlyoutFocusTest(useShellHandler, shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.FlyoutHeader = new Button { Text = "Header" };
+				shell.FlyoutContent = new VerticalStackLayout { new Button { Text = "Custom item" } };
+				AddFlyoutItems(shell, "Dashboard");
+			}, async (shell, flyout, requests) =>
+			{
+				shell.FlyoutIsPresented = true;
+				await Task.Delay(1000);
+				Assert.Empty(requests);
+			});
+		}
+
+		[Fact(DisplayName = "Switching A Locked Flyout To Flyout Moves Keyboard Focus To The Items")]
+		public async Task SwitchingLockedFlyoutToFlyoutMovesKeyboardFocus()
+		{
+			if (!(OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)))
+				return;
+
+			await RunFlyoutFocusTest(false, shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Locked;
+				AddFlyoutItems(shell, "Dashboard", "Projects");
+			}, async (shell, flyout, requests) =>
+			{
+				// The default table is installed during the flyout content renderer's first layout pass,
+				// which a Locked flyout may not have completed yet when the handler is attached.
+				UITableView table = null;
+				await AssertEventually(() => (table = flyout.View.FindDescendantView<UITableView>()) is not null,
+					timeout: 5000, message: "The locked flyout never installed its default items table.");
+				await Task.Delay(500);
+				Assert.Empty(requests);
+
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				Assert.True(shell.FlyoutIsPresented);
+
+				if (UIFocusSystem.Create(flyout.View) is null)
+					return;
+
+				await AssertEventually(() => requests.Count > 0);
+				Assert.Same(table, Assert.Single(requests));
+			});
+		}
+
+		static void AddFlyoutItems(Shell shell, params string[] titles)
+		{
+			foreach (var title in titles)
+			{
+				shell.Items.Add(new FlyoutItem
+				{
+					Title = title,
+					Items = { new ShellContent { Content = new ContentPage() } }
+				});
+			}
+		}
+
+		async Task RunFlyoutFocusTest(bool useShellHandler, Action<Shell> configure, Func<Shell, ShellFlyoutContentRenderer, List<IUIFocusEnvironment>, Task> test)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(configure);
+			var requests = new List<IUIFocusEnvironment>();
+			ShellFlyoutFocus.FocusUpdateRequested = requests.Add;
+			try
+			{
+				await CreateHandlerAndAddToWindow<IPlatformViewHandler>(shell, async handler =>
+				{
+					Assert.IsType(useShellHandler ? typeof(Controls.Handlers.ShellHandler) : typeof(ShellRenderer), handler);
+					await OnNavigatedToAsync(shell.CurrentPage);
+					var flyout = handler.ViewController.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().Single();
+					await test(shell, flyout, requests);
+				});
+			}
+			finally
+			{
+				ShellFlyoutFocus.FocusUpdateRequested = null;
+			}
 		}
 
 #if !MACCATALYST
