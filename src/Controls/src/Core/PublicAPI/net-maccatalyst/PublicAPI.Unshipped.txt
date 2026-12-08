@@ -486,6 +486,6 @@ static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Co
 [MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Idle = 0 -> Microsoft.Maui.Controls.RefreshIndicatorState
 [MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Pulling = 1 -> Microsoft.Maui.Controls.RefreshIndicatorState
 [MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshIndicatorState.Refreshing = 3 -> Microsoft.Maui.Controls.RefreshIndicatorState
-[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.get -> Microsoft.Maui.Controls.DataTemplate?
-[MAUIREFRESH0001]Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.set -> void
+Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.get -> Microsoft.Maui.Controls.DataTemplate?
+Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.set -> void
 [MAUIREFRESH0001]static readonly Microsoft.Maui.Controls.RefreshView.IndicatorTemplateProperty -> Microsoft.Maui.Controls.BindableProperty!

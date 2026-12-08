@@ -186,7 +186,8 @@ namespace Microsoft.Maui.Platform
 
 			var refreshing = control.Refreshing;
 			var pull = Math.Max(0d, (double)bounds.Height);
-			var active = refreshing || pull > 0.5;
+			// UIKit hides the control when refreshing ends but can leave its frame expanded.
+			var active = refreshing || (!control.Hidden && pull > 0.5);
 			var progress = pull / RefreshThreshold;
 
 			Alpha = active ? 1f : 0f;

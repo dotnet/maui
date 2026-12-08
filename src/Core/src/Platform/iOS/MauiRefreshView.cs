@@ -98,6 +98,9 @@ namespace Microsoft.Maui.Platform
 							_restoreScrollPosition = false;
 							TryOffsetRefresh(this, IsRefreshing);
 						}
+
+						// The control may only be hidden here, without a content offset change to observe.
+						_indicatorHost?.Sync();
 					}
 				}
 			}
