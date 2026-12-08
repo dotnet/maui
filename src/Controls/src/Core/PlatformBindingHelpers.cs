@@ -46,7 +46,11 @@ namespace Microsoft.Maui.Controls.Internals
 			var binding = bindingBase as Binding;
 			var proxy = BindableObjectProxy<TPlatformView>.BindableObjectProxies.GetValue(target, (TPlatformView key) => new BindableObjectProxy<TPlatformView>(key));
 			BindableProperty bindableProperty;
-			if (proxy.StringBindings.TryGetValue(targetProperty, out var previousBinding))
+			var isRebinding = proxy.StringBindings.TryGetValue(targetProperty, out var previousBinding);
+			var currentNativeValue = isRebinding
+				? target.GetType().GetProperty(targetProperty)?.GetMethod.Invoke(target, Array.Empty<object>())
+				: null;
+			if (isRebinding)
 			{
 				previousBinding.Detach();
 				proxy.RemoveBinding(previousBinding.BindableProperty);
@@ -63,6 +67,15 @@ namespace Microsoft.Maui.Controls.Internals
 
 			propertyChanged = propertyChanged ?? target as INotifyPropertyChanged;
 			PropertyChangedEventHandler propertyChangedHandler = null;
+			if (isRebinding)
+			{
+				// Clear values from the old binding so their specificity cannot mask the native value or replacement binding.
+				proxy.ClearValue(bindableProperty, SetterSpecificity.FromHandler);
+				proxy.ClearValue(bindableProperty, SetterSpecificity.ManualValueSetter);
+				proxy.ClearValue(bindableProperty, SetterSpecificity.FromBinding);
+				proxy.SetValue(bindableProperty, currentNativeValue, SetterSpecificity.DefaultValue);
+			}
+
 			if (binding != null && binding.Mode != BindingMode.OneWay && propertyChanged != null)
 			{
 				// Native KVO does not retain its observers, so keep each listener alive with the binding proxy.
@@ -75,8 +88,10 @@ namespace Microsoft.Maui.Controls.Internals
 				propertyChanged.PropertyChanged += propertyChangedHandler;
 			}
 
-			if (binding != null && binding.Mode != BindingMode.OneWay)
+			if (!isRebinding && binding != null && binding.Mode != BindingMode.OneWay)
+			{
 				SetValueFromNative(target, targetProperty, bindableProperty);
+			}
 
 			proxy.SetBinding(bindableProperty, bindingBase);
 			proxy.StringBindings[targetProperty] = new BindableObjectProxy<TPlatformView>.NativeBindingRegistration(bindableProperty, propertyChanged, propertyChangedHandler);

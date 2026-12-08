@@ -293,6 +293,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RebindingOneWayBindingRefreshesProxyFromNativeValue()
+		{
+			var platformView = new MockPlatformView();
+			var vm = new MockVMForNativeBindingReplacement { First = "A", Second = "A" };
+			platformView.SetBindingContext(vm);
+			platformView.SetBinding("Foo", new Binding(nameof(vm.First), BindingMode.OneWay));
+			Assert.Equal("A", platformView.Foo);
+
+			platformView.Foo = "B";
+			platformView.SetBinding("Foo", new Binding(nameof(vm.Second), BindingMode.OneWay));
+
+			Assert.Equal("A", platformView.Foo);
+		}
+
+		[Fact]
+		public void RebindingFromTwoWayToOneWayAllowsNewSourceToUpdateNativeValue()
+		{
+			var platformView = new MockPlatformView();
+			var vm = new MockVMForNativeBindingReplacement { First = "A", Second = "A" };
+			platformView.SetBindingContext(vm);
+			var listener = new MockINPC();
+			platformView.SetBinding("Foo", new Binding(nameof(vm.First), BindingMode.TwoWay), listener);
+
+			platformView.Foo = "B";
+			listener.FireINPC(platformView, "Foo");
+			platformView.SetBinding("Foo", new Binding(nameof(vm.Second), BindingMode.OneWay));
+
+			Assert.Equal("A", platformView.Foo);
+		}
+
+		[Fact]
 		public void TwoWayBindingListenersAreCollectedWithPlatformView()
 		{
 			var references = CreatePlatformViewAndListenerReferences();
