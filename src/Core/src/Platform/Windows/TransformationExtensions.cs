@@ -67,7 +67,7 @@ public static class TransformationExtensions
 				{
 					s_mauiProjections.Remove(frameworkElement);
 					if (ReferenceEquals(frameworkElement.Projection, projection))
-						frameworkElement.Projection = null;
+						frameworkElement.ClearValue(UIElement.ProjectionProperty);
 				}
 
 				frameworkElement.RenderTransform = new CompositeTransform

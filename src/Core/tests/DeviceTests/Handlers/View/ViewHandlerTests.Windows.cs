@@ -25,6 +25,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task RotationResetRestoresStyledPlaneProjection()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var projection = new PlaneProjection { RotationY = 20 };
+				var view = new StubBase { RotationX = 30, Scale = 0.5 };
+				var handler = new StyledProjectionStubHandler(projection);
+				InitializeViewHandler(view, handler);
+
+				var platformView = handler.ToPlatform();
+				Assert.Equal(-30, Assert.IsType<PlaneProjection>(platformView.Projection).RotationX);
+
+				view.RotationX = 0;
+				handler.UpdateValue(nameof(IView.RotationX));
+
+				Assert.Same(projection, platformView.Projection);
+				Assert.Equal(0.5, Assert.IsType<CompositeTransform>(platformView.RenderTransform).ScaleX);
+			});
+		}
+
+		[Fact]
 		public Task RotationResetPreservesReplacementPlaneProjection()
 		{
 			return InvokeOnMainThreadAsync(() =>
