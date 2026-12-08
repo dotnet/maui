@@ -410,20 +410,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (!IsGroupingEnabled)
 				return ListProxy.IndexOf(item);
 
-			GroupLayout layout = GetGroupLayout();
-			if (layout != null)
-			{
-				TemplatedItemsList<TView, TItem>[] groups = layout.Groups;
-				for (var i = 0; i < groups.Length; i++)
-				{
-					int index = groups[i].GetGlobalIndexOfItem(item);
-					if (index != -1)
-						return layout.Offsets[i] + 1 + index;
-				}
-
-				return -1;
-			}
-
+			// Selection can run in a source subscriber before the proxy updates the cached offsets.
 			var count = 0;
 			if (_groupedItems != null)
 			{

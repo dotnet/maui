@@ -11,6 +11,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class TemplatedItemsListTests : BaseTestFixture
 	{
+		[Fact]
+		public void GroupedSelectionUsesLiveIndexBeforeProxyHandlesNotification()
+		{
+			var first = new ObservableCollection<string> { "a" };
+			var second = new ObservableCollection<string> { "b" };
+			var list = new ListView { IsGroupingEnabled = true };
+			first.CollectionChanged += (_, _) => list.SelectedItem = "b";
+			list.ItemsSource = new[] { first, second };
+			Assert.Equal(4, list.TemplatedItems.GetDescendantCount());
+			SelectedItemChangedEventArgs selection = null;
+			list.ItemSelected += (_, args) => selection = args;
+
+			first.Add("x");
+
+			Assert.NotNull(selection);
+			Assert.Equal(4, selection.SelectedItemIndex);
+		}
+
 		class MockItemsView
 			: ItemsView<BindableObject>
 		{
