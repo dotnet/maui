@@ -57,6 +57,9 @@ namespace Microsoft.Maui.Platform
 				RemoveAllViews();
 				_indicator = indicator;
 				var platformView = indicator.ToPlatform(mauiContext);
+				// Creating the platform view runs template code, which can detach or replace this indicator.
+				if (!ReferenceEquals(_indicator, indicator))
+					return;
 				platformView.RemoveFromParent();
 				AddView(platformView);
 			}

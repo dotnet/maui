@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>
 		/// The pull has reached the refresh threshold; releasing now starts a refresh.
-		/// Only reported on Android. Templates should not depend on it.
+		/// Only reported on Android and Windows. Templates should not depend on it.
 		/// </summary>
 		Armed,
 

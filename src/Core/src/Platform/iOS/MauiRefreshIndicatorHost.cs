@@ -61,6 +61,9 @@ namespace Microsoft.Maui.Platform
 				_indicator = new WeakReference<IView>(indicator);
 				_measuredWidth = -1;
 				var platformView = indicator.ToPlatform(mauiContext);
+				// Creating the platform view runs template code, which can detach or replace this indicator.
+				if (!ReferenceEquals(Indicator, indicator))
+					return;
 				platformView.RemoveFromSuperview();
 				AddSubview(platformView);
 			}

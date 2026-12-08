@@ -81,7 +81,7 @@ namespace Microsoft.Maui.DeviceTests
 			references.Add(new(refreshHandler));
 			references.Add(new(platformView));
 
-#if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 			if (withIndicator)
 			{
 				var indicator = refreshView.IndicatorView;
@@ -102,7 +102,7 @@ namespace Microsoft.Maui.DeviceTests
 			return references.ToArray();
 		}
 
-#if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 		[Fact(DisplayName = "Programmatic refresh reports Refreshing then Idle to the indicator")]
 		public async Task ProgrammaticRefreshUpdatesIndicatorState()
 		{
@@ -236,6 +236,66 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+
+		[Theory(DisplayName = "Template code that changes the template while the indicator is created wins")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ChangingTemplateWhileIndicatorIsCreated(bool replace, bool setBeforeHandler)
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				var replacement = new DataTemplate(() => new Label { Text = "Replacement" });
+				Label removed = null;
+				var template = new DataTemplate(() =>
+				{
+					var label = removed = new Label { Text = "Removed" };
+					label.HandlerChanged += (_, _) =>
+					{
+						if (label.Handler is not null && refreshView.IndicatorView == label)
+							refreshView.IndicatorTemplate = replace ? replacement : null;
+					};
+					return label;
+				});
+
+				// Before the handler exists the indicator is connected from HandlerChanged rather than from the
+				// IndicatorTemplate setter, so the template change inside the indicator's HandlerChanged runs immediately.
+				if (setBeforeHandler)
+					refreshView.IndicatorTemplate = template;
+
+				var layout = new Grid { refreshView };
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					var platformView = refreshView.Handler.PlatformView;
+					var nativeState = setBeforeHandler ? null : CaptureNativeIndicatorState(platformView);
+
+					if (!setBeforeHandler)
+						refreshView.IndicatorTemplate = template;
+
+					Assert.NotNull(removed);
+					Assert.Null(removed.Handler);
+					Assert.Null(removed.Parent);
+
+					if (replace)
+					{
+						Assert.Equal("Replacement", Assert.IsType<Label>(refreshView.IndicatorView).Text);
+						await AssertIndicatorShownAsync(refreshView, expected: true);
+					}
+					else
+					{
+						Assert.Null(refreshView.IndicatorView);
+						await AssertIndicatorShownAsync(refreshView, expected: false);
+						if (nativeState is not null)
+							AssertNativeIndicatorStateEqual(platformView, nativeState);
+					}
+				});
+			});
+		}
 #endif
 
 #if ANDROID
@@ -345,6 +405,62 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(control, view.Superview);
 				Assert.True(hidden == view.Hidden, $"Native refresh content {view.GetType().Name} Hidden={view.Hidden}, expected {hidden}");
 			}
+		}
+#elif WINDOWS
+		static object GetIndicatorHost(RefreshView refreshView) =>
+			MauiRefreshIndicatorHost.GetHost((Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView);
+
+		static async Task AssertIndicatorShownAsync(RefreshView refreshView, bool expected)
+		{
+			var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView;
+			if (!expected)
+			{
+				AssertNativeIndicatorRestored(container);
+				return;
+			}
+
+			var host = MauiRefreshIndicatorHost.GetHost(container);
+			Assert.NotNull(host);
+			Assert.Same(refreshView.IndicatorView.Handler.ContainerView ?? refreshView.IndicatorView.Handler.PlatformView, host.IndicatorPlatformView);
+			await AssertEventually(() => ReferenceEquals(container.Visualizer?.Content, host), message: "The indicator host is not the visualizer content");
+			Assert.Same(container.Visualizer, host.Visualizer);
+		}
+
+		static string GetPlatformDiagnostics(RefreshView refreshView)
+		{
+			var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView;
+			return $"visualizer={container.Visualizer?.State} content={container.Visualizer?.Content?.GetType().Name}";
+		}
+
+		static void AssertNativeIndicatorRestored(object platformView)
+		{
+			var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)platformView;
+			Assert.Null(MauiRefreshIndicatorHost.GetHost(container));
+			Assert.False(container.Visualizer?.Content is MauiRefreshIndicatorHost, "The visualizer still shows the custom indicator");
+		}
+
+		static void AssertRemovedFromPlatformParent(object platformView) =>
+			Assert.Null(((Microsoft.UI.Xaml.FrameworkElement)platformView).Parent);
+
+		static object CaptureNativeIndicatorState(object platformView)
+		{
+			var visualizer = ((Microsoft.UI.Xaml.Controls.RefreshContainer)platformView).Visualizer;
+			Assert.NotNull(visualizer);
+			return (visualizer, visualizer.Content);
+		}
+
+		static void AssertNativeIndicatorHidden(object platformView, object state)
+		{
+			var (visualizer, _) = ((Microsoft.UI.Xaml.Controls.RefreshVisualizer, object))state;
+			Assert.Same(visualizer, ((Microsoft.UI.Xaml.Controls.RefreshContainer)platformView).Visualizer);
+			Assert.IsType<MauiRefreshIndicatorHost>(visualizer.Content);
+		}
+
+		static void AssertNativeIndicatorStateEqual(object platformView, object state)
+		{
+			var (visualizer, content) = ((Microsoft.UI.Xaml.Controls.RefreshVisualizer, object))state;
+			Assert.Same(visualizer, ((Microsoft.UI.Xaml.Controls.RefreshContainer)platformView).Visualizer);
+			Assert.Same(content, visualizer.Content);
 		}
 #else
 		static string GetPlatformDiagnostics(RefreshView refreshView) => string.Empty;

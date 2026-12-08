@@ -23,8 +23,11 @@ namespace Microsoft.Maui.Controls
 		/// A <see cref="DataTemplateSelector"/> is evaluated once, when the indicator is created.
 		/// The indicator is decorative: it does not receive input and is hidden from accessibility services.
 		/// <see cref="RefreshColor"/> does not apply to custom indicators.
-		/// Supported on Android, iOS and Mac Catalyst. On other platforms, including Windows, the template is still created but never displayed, and the platform indicator is shown.
+		/// Supported on Android, iOS, Mac Catalyst and Windows. On other platforms the template is still created but never displayed.
 		/// On iOS and Mac Catalyst, <see cref="RefreshIndicatorState.Armed"/> is not reported, and <see cref="RefreshIndicatorContext.Progress"/> is estimated from the pull distance because the platform does not expose its refresh threshold or when it will start refreshing.
+		/// On Windows, <see cref="RefreshIndicatorContext.Progress"/> is coarse because the platform only reports its pull state: it is 0.5 while pulling and 1 once releasing will start a refresh.
+		/// <see cref="RefreshIndicatorState.Completing"/> is not reported on Windows, and the indicator moves with the pull but is not rotated, scaled or faded by the platform.
+		/// On Windows the indicator is laid out within the platform's refresh area, so larger templates are constrained to it.
 		/// </remarks>
 		[Experimental(RefreshViewDiagnostics.Experimental)]
 		public DataTemplate? IndicatorTemplate
@@ -56,7 +59,7 @@ namespace Microsoft.Maui.Controls
 			view.BindingContext = _indicatorContext;
 			_indicatorView = view;
 			AddLogicalChild(view);
-			ConnectPlatformIndicator();
+			ConnectIndicator();
 		}
 
 		void RemoveIndicator()
@@ -89,7 +92,18 @@ namespace Microsoft.Maui.Controls
 			base.OnHandlerChangedCore();
 
 			if (_indicatorView is not null)
-				ConnectPlatformIndicator();
+				ConnectIndicator();
+		}
+
+		void ConnectIndicator()
+		{
+			var view = _indicatorView;
+			ConnectPlatformIndicator();
+
+			// Template code that runs while the indicator's platform view is created can remove the indicator, and handler
+			// creation then reconnects the removed view. Disconnect it again unless the app moved it to another parent.
+			if (view is not null && !ReferenceEquals(_indicatorView, view) && view.Parent is null)
+				view.Handler?.DisconnectHandler();
 		}
 
 		internal void OnPlatformIndicatorChanged(double rawProgress, bool isRefreshing, bool isActive, bool supportsArmed) =>
