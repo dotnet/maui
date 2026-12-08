@@ -218,13 +218,11 @@ on:
               const results = [...tests.body.matchAll(/<!-- run-tests-result: ([A-Z ]+) -->|alt="Result ([A-Z ]+)"/g)].map(m => m[1] || m[2]);
               if (states.includes('running')) stage = 'wait';
               else if (results.includes('FAILED')) { stage = 'fix'; source = 'tests'; }
-              else if ((states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) &&
-                       (tests.updated_at || tests.created_at || '') < loopStart) {
-                // A test run that could not complete before this /review autopilot started: run the tests again.
-                stage = 'tests';
+              else if (states.includes('error') || results.some(r => /NOT QUEUED|CANCELED/.test(r))) {
+                // Tests that didn't run never finish the loop: run them again for 3 hours, then stop.
+                if (Date.now() - Date.parse(loopStart) < 3 * 3600e3) stage = 'tests';
+                else { stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [tests](${tests.html_url}) could not run for 3 hours. Comment \`/review autopilot\` to try again.`; }
               } else {
-                // A test run that could not complete again (CI outage) does not block the result.
-                const incomplete = states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED');
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
                 const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -253,9 +251,7 @@ on:
                   }
                 }
                 const short = head.slice(0, 7);
-                const testsCell = incomplete
-                  ? `⚠️ [Could not run](${tests.html_url}); re-run \`/review run-tests\` when CI is available`
-                  : results.length && results.every(r => r === 'NOTHING TO RUN')
+                const testsCell = results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
                   : results.includes('SELECTION ONLY')
                   ? `[Selected](${tests.html_url}); this repository can't run them`
@@ -1179,6 +1175,18 @@ steps:
           if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
         done
+        # Every failed test of the build, by name, with its message and the top of its stack. resultsbybuild lists
+        # them but can mislabel names, so each result's own record supplies the name and message.
+        FAILED="$(curl -fsSL "https://vstmr.dev.azure.com/dnceng-public/public/_apis/testresults/resultsbybuild?buildId=${BUILD}&outcomes=Failed&api-version=7.1-preview.1" \
+          | jq -r '.value[]? | "\(.runId) \(.id)"' | sed -n 1,80p)"
+        if [ -n "${FAILED}" ]; then
+          printf '\n### Failed tests (%s)\n\n' "$(wc -l <<< "${FAILED}" | tr -d ' ')" >> "${OUT}"
+          while read -r RUN RES; do
+            curl -fsSL "https://dev.azure.com/dnceng-public/public/_apis/test/Runs/${RUN}/results/${RES}?api-version=7.1" | jq -r \
+              '"- **\(.automatedTestName // .testCaseTitle)** (\(.testRun.name // "run")): \((.errorMessage // "") | gsub("\\s+"; " ") | .[0:400])" +
+               ((.stackTrace // "") | split("\n") | map(select(test("\\S"))) | .[0:3] | map("\n    " + (.[0:200])) | join(""))' >> "${OUT}" 2>/dev/null
+          done <<< "${FAILED}"
+        fi
       done
       # UI test screenshots: each uitest-snapshot-results-* artifact holds snapshots-diff/<env>/<Test>.png (the new
       # screenshot) and <Test>-diff.png. Map each to the baseline it belongs to in this repo.
