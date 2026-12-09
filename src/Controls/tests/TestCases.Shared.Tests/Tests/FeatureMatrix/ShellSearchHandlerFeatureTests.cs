@@ -20,6 +20,7 @@ public class ShellSearchHandlerFeatureTests : _GalleryUITest
 	protected override string GallerySubPageButton => "ShellSearchButton";
 	public const string Options = "Options";
 	public const string Apply = "Apply";
+	bool _resetAfterSearch;
 
 #if IOS
 	private const int CropBottomValue = 1450;
@@ -30,6 +31,17 @@ public class ShellSearchHandlerFeatureTests : _GalleryUITest
 	public ShellSearchHandlerFeatureTests(TestDevice device)
 		: base(device)
 	{
+	}
+
+	public override void TestTearDown()
+	{
+		bool resetAfterSearch = _resetAfterSearch;
+		_resetAfterSearch = false;
+		base.TestTearDown();
+
+		// The native search UI can still be active even if the test failed before opening the detail page.
+		if (resetAfterSearch)
+			FixtureSetup();
 	}
 
 	// Android and iOS require cropping the bottom of the screenshot (e.g. to exclude the keyboard);
@@ -110,18 +122,9 @@ public class ShellSearchHandlerFeatureTests : _GalleryUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void VerifyShellSearch_SelectedItem()
 	{
-		ShowSearchResults();
-		var searchHandler = App.GetShellSearchHandler();
-		searchHandler.Tap();
-		searchHandler.Clear();
-		searchHandler.SendKeys("Mango");
-		App.WaitForElement("Mango");
-		App.TapFirstSearchResult(this, searchHandler, "SearchResultName");
-		App.WaitForElement("Mango");
-		App.WaitForElement("BackToSearchButton");
+		SelectSearchResult("Mango");
 		App.Tap("BackToSearchButton");
-		var selectedItem = App.WaitForElement("SelectedItem").GetText();
-		Assert.That(selectedItem, Is.EqualTo("Mango"));
+		Assert.That(App.WaitForTextEqualToElement("SelectedItem", "Mango"), Is.True);
 	}
 
 	[Test, Order(5)]
@@ -360,16 +363,26 @@ public class ShellSearchHandlerFeatureTests : _GalleryUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void VerifyShellSearch_ShowsResultsTrue()
 	{
+		SelectSearchResult("Apple");
+		App.Tap("BackToSearchButton");
+	}
+
+	void SelectSearchResult(string name)
+	{
+		_resetAfterSearch = true;
 		ShowSearchResults();
 		var searchHandler = App.GetShellSearchHandler();
 		searchHandler.Tap();
 		searchHandler.Clear();
-		searchHandler.SendKeys("Apple");
-		App.WaitForElement("Apple");
-		App.TapFirstSearchResult(this, searchHandler, "SearchResultName");
-		App.WaitForElement("Apple");
+		searchHandler.SendKeys(name);
+
+		if (Device is TestDevice.Android || App is AppiumCatalystApp)
+			App.TapFirstSearchResult(this, searchHandler);
+		else
+			App.WaitForElement("SearchResultName").Tap();
+
 		App.WaitForElement("BackToSearchButton");
-		App.Tap("BackToSearchButton");
+		Assert.That(App.WaitForTextEqualToElement("DetailName", name), Is.True);
 	}
 
 	void ShowSearchResults()
