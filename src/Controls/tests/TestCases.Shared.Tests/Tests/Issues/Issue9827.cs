@@ -27,7 +27,7 @@ public class Issue9827 : _IssuesUITest
 	const string ScrollPageButtonId = "Issue9827ScrollPage";
 	const string UseRefreshViewButtonId = "Issue9827UseRefreshView";
 	const string UseInnerScrollViewButtonId = "Issue9827UseInnerScrollView";
-	const string DisableIsolationButtonId = "Issue9827DisableIsolation";
+	const string EnableIsolationButtonId = "Issue9827EnableIsolation";
 	const string ScrollableListId = "Issue9827ScrollableList";
 	const string FittingListId = "Issue9827FittingList";
 
@@ -43,6 +43,7 @@ public class Issue9827 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 	public void DraggingScrollableListPastItsEndDoesNotScrollPage()
 	{
+		EnableIsolation();
 		ScrollListToEnd();
 
 		SlowDragWithin(ScrollableListId, fromYRatio: 0.85, toYRatio: 0.15);
@@ -54,6 +55,7 @@ public class Issue9827 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 	public void DraggingScrollableListPastItsStartDoesNotScrollPage()
 	{
+		EnableIsolation();
 		ScrollPageTo100();
 
 		SlowDragWithin(ScrollableListId, fromYRatio: 0.15, toYRatio: 0.85);
@@ -65,6 +67,7 @@ public class Issue9827 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 	public void FlingPastScrollableListEndDoesNotScrollPage()
 	{
+		EnableIsolation();
 		App.WaitForElement(ScrollableListId);
 		App.Tap(ScrollListNearEndButtonId);
 		App.RetryAssert(() => Assert.That(GetNumber(FirstVisibleItemLabelId), Is.EqualTo(NearEndFirstItemIndex)));
@@ -84,6 +87,7 @@ public class Issue9827 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 	public void DraggingListWhoseItemsFitScrollsPage()
 	{
+		EnableIsolation();
 		App.WaitForElement(FittingListId);
 
 		SlowDragWithin(FittingListId, fromYRatio: 0.8, toYRatio: 0.2);
@@ -95,6 +99,7 @@ public class Issue9827 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 	public void PullingScrollableListInRefreshViewRefreshesWithoutScrollingPage()
 	{
+		EnableIsolation();
 		App.WaitForElement(UseRefreshViewButtonId);
 		App.Tap(UseRefreshViewButtonId);
 		App.WaitForElement(ScrollableListId);
@@ -110,6 +115,7 @@ public class Issue9827 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 	public void PullingScrollableListPassesPullToRefreshViewAroundPage()
 	{
+		EnableIsolation();
 		App.WaitForElement(UsePageRefreshViewButtonId);
 		App.Tap(UsePageRefreshViewButtonId);
 		App.WaitForElement(ScrollableListId);
@@ -124,6 +130,7 @@ public class Issue9827 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
 	public void DraggingScrollableListPastItsEndDoesNotScrollEnclosingScrollViews()
 	{
+		EnableIsolation();
 		App.WaitForElement(UseInnerScrollViewButtonId);
 		App.Tap(UseInnerScrollViewButtonId);
 		App.WaitForElement(ScrollableListId);
@@ -137,15 +144,19 @@ public class Issue9827 : _IssuesUITest
 
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
-	public void DraggingScrollableListPastItsEndScrollsPageWhenIsolationSwitchIsOff()
+	public void DraggingScrollableListPastItsEndScrollsPageByDefault()
 	{
-		App.WaitForElement(DisableIsolationButtonId);
-		App.Tap(DisableIsolationButtonId);
 		ScrollListToEnd();
 
 		SlowDragWithin(ScrollableListId, fromYRatio: 0.85, toYRatio: 0.15);
 
-		App.RetryAssert(() => Assert.That(GetNumber(PageScrollYLabelId), Is.GreaterThan(20), "With the AppContext switch off, the page should scroll as before."));
+		App.RetryAssert(() => Assert.That(GetNumber(PageScrollYLabelId), Is.GreaterThan(20), "Without opting in, the page should scroll as before."));
+	}
+
+	void EnableIsolation()
+	{
+		App.WaitForElement(EnableIsolationButtonId);
+		App.Tap(EnableIsolationButtonId);
 	}
 
 	void ScrollListToEnd()

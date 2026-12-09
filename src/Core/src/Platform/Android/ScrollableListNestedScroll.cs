@@ -13,8 +13,8 @@ namespace Microsoft.Maui.Platform
 	/// passes that distance on, it becomes the target its own parent sees. Nested scrolling is dispatched synchronously
 	/// on the UI thread, so each intermediate registers itself while it forwards the distance, and only a dispatch whose
 	/// target is one of those intermediates is treated as coming from the list.
-	/// Apps can restore the previous chaining with the "Microsoft.Maui.RuntimeFeature.IsAndroidScrollableListNestedScrollIsolationEnabled"
-	/// AppContext switch set to false (see <see cref="RuntimeFeature.IsAndroidScrollableListNestedScrollIsolationEnabled"/>).
+	/// Apps can opt in to isolation with the "Microsoft.Maui.RuntimeFeature.IsAndroidScrollableListNestedScrollIsolationEnabled"
+	/// AppContext switch set to true (see <see cref="RuntimeFeature.IsAndroidScrollableListNestedScrollIsolationEnabled"/>).
 	/// </remarks>
 	internal static class ScrollableListNestedScroll
 	{

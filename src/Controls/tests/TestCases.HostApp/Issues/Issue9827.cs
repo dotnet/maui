@@ -55,7 +55,7 @@ public class Issue9827 : ContentPage
 				{
 					new Label
 					{
-						Text = "Scrolling inside the yellow list must not scroll the page. Dragging the blue list, whose items fit, scrolls the page.",
+						Text = "With isolation on, dragging the yellow list does not scroll the page. Dragging the blue list still scrolls the page.",
 						Padding = new Thickness(8, 0)
 					},
 					_scrollableListHost,
@@ -79,7 +79,7 @@ public class Issue9827 : ContentPage
 				CreateButton("Issue9827UseRefreshView", "In RefreshView", UseRefreshView),
 				CreateButton("Issue9827UseInnerScrollView", "In ScrollView", UseInnerScrollView),
 				CreateButton("Issue9827UsePageRefreshView", "Page in RefreshView", UsePageRefreshView),
-				CreateButton("Issue9827DisableIsolation", "Switch off", () => AppContext.SetSwitch(NestedScrollIsolationSwitch, false))
+				CreateButton("Issue9827EnableIsolation", "Switch on", () => AppContext.SetSwitch(NestedScrollIsolationSwitch, true))
 			}
 		};
 
