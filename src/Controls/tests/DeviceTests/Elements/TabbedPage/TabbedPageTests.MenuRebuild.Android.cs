@@ -5,8 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Graphics.Drawables;
+using Android.Util;
 using Android.Views;
 using Google.Android.Material.BottomNavigation;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -15,6 +17,7 @@ using Microsoft.Maui.Hosting;
 using Xunit;
 using ABitmap = Android.Graphics.Bitmap;
 using AColor = Android.Graphics.Color;
+using ATypeface = Android.Graphics.Typeface;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
@@ -100,6 +103,39 @@ namespace Microsoft.Maui.DeviceTests
 				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
 
 				Assert.Equal(AColor.Blue, Assert.IsType<ColorDrawable>(bottomView.Menu.GetItem(0).Icon).Color);
+			});
+		}
+
+		[Fact]
+		public async Task BottomMenuReloadsUnchangedFontSourceWithCustomFontManager()
+		{
+			var fontManager = new MenuFontManager { Size = 16 };
+			SetupBuilder(builder => builder.Services.AddSingleton<IFontManager>(fontManager));
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(bottomTabs: true), async handler =>
+			{
+				var mauiContext = handler.MauiContext;
+				using var bottomView = new BottomNavigationView(mauiContext.Context);
+				var icon = new FontImageSource { Glyph = "M", Color = Colors.Black };
+				var items = new List<(string title, ImageSource icon, bool tabEnabled)>
+				{
+					("First", icon, true),
+					("Second", null, true)
+				};
+
+				var provider = mauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var service = Assert.IsType<FontImageSourceService>(provider.GetRequiredImageSourceService(icon));
+				Assert.Same(fontManager, service.FontManager);
+
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is { IntrinsicWidth: > 0 });
+				var originalWidth = bottomView.Menu.GetItem(0).Icon.IntrinsicWidth;
+
+				fontManager.Size = 32;
+				items.Add(("Third", null, true));
+				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+
+				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is { } updatedIcon && updatedIcon.IntrinsicWidth > originalWidth);
 			});
 		}
 
@@ -204,6 +240,15 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(newerDrawable, item.Icon);
 				Assert.Equal(new[] { 2 }, callbacks);
 			});
+		}
+
+		sealed class MenuFontManager : IFontManager
+		{
+			public float Size { get; set; }
+			public double DefaultFontSize => Size;
+			public ATypeface DefaultTypeface => ATypeface.Default;
+			public ATypeface GetTypeface(Font font) => DefaultTypeface;
+			public FontSize GetFontSize(Font font, float defaultFontSize = 0) => new(Size, ComplexUnitType.Dip);
 		}
 
 		sealed class MenuFontIconService(Func<Task<IImageSourceServiceResult<Drawable>>> load) : ImageSourceService, IImageSourceService<IFontImageSource>

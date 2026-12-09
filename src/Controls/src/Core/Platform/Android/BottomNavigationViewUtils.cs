@@ -351,9 +351,11 @@ namespace Microsoft.Maui.Controls.Platform
 			var provider = services.GetRequiredService<IImageSourceServiceProvider>();
 			var imageSourceService = provider.GetRequiredImageSourceService(source);
 
-			// Custom sources and services can change their results without raising SourceChanged.
+			// Custom sources, services, and font managers can change their results without raising SourceChanged.
 			var revision = source.GetType() == typeof(FontImageSource) &&
-				imageSourceService.GetType() == typeof(FontImageSourceService)
+				imageSourceService is FontImageSourceService fontService &&
+				fontService.GetType() == typeof(FontImageSourceService) &&
+				fontService.FontManager.GetType() == typeof(FontManager)
 				? s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)) : null;
 			// Snapshot before loading so a change during the await cannot mark an old drawable as current.
 			var sourceVersion = revision?.Version ?? 0;
