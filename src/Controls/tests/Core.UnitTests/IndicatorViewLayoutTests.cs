@@ -12,6 +12,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class IndicatorViewTests : BaseTestFixture
 	{
 		[Theory]
+		[InlineData(4)]
+		[InlineData(3)]
+		[InlineData(0)]
+		public void NestedResetBeforeAddNotificationUsesCurrentSourceCount(int countAfterReset)
+		{
+			var source = new NotifyingEnumerable();
+			bool resetPending = true;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Add || !resetPending)
+					return;
+
+				resetPending = false;
+				source.Items.RemoveRange(countAfterReset, source.Items.Count - countAfterReset);
+				source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+			};
+			var indicator = new IndicatorView { ItemsSource = source };
+			var notifiedCounts = new List<int>();
+			indicator.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(IndicatorView.Count))
+					notifiedCounts.Add(indicator.Count);
+			};
+
+			source.Items.Add("four");
+			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "four", 3));
+
+			Assert.Equal(countAfterReset, indicator.Count);
+			if (countAfterReset == 3)
+				Assert.Empty(notifiedCounts);
+			else
+				Assert.Equal(new[] { countAfterReset }, notifiedCounts);
+
+			source.Items.Add("new");
+			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "new", countAfterReset));
+
+			Assert.Equal(countAfterReset + 1, indicator.Count);
+		}
+
+		[Theory]
 		[InlineData(NotifyCollectionChangedAction.Add, 1, 0)]
 		[InlineData(NotifyCollectionChangedAction.Add, 3, 0)]
 		[InlineData(NotifyCollectionChangedAction.Remove, 0, 1)]
@@ -19,13 +59,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(NotifyCollectionChangedAction.Replace, 1, 1)]
 		[InlineData(NotifyCollectionChangedAction.Replace, 2, 1)]
 		[InlineData(NotifyCollectionChangedAction.Move, 0, 0)]
-		public void IncrementalNotificationsDoNotEnumerateSource(NotifyCollectionChangedAction action, int added, int removed)
+		public void CountableSourceNotificationsDoNotEnumerateSource(NotifyCollectionChangedAction action, int added, int removed)
 		{
-			var source = new NotifyingEnumerable();
+			var source = new CountableNotifyingEnumerable();
 			var indicator = new IndicatorView { ItemsSource = source };
 			Assert.Equal(source.Items.Count, indicator.Count);
+			Assert.Equal(0, source.Enumerations);
 			indicator.Count = 100;
-			source.Enumerations = 0;
 
 			var newItems = new string[added];
 			var oldItems = source.Items.GetRange(0, removed).ToArray();
@@ -56,7 +96,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ResetRecountsSourceBeforeFurtherIncrementalNotifications()
+		public void ResetAndAddRecountEnumerableSource()
 		{
 			var source = new NotifyingEnumerable();
 			var indicator = new IndicatorView { ItemsSource = source };
@@ -71,11 +111,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			source.Items.Add("new");
 			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "new", 0));
 			Assert.Equal(1, indicator.Count);
-			Assert.Equal(0, source.Enumerations);
+			Assert.Equal(1, source.Enumerations);
 		}
 
 		[Fact]
-		public void ReplacingSourceResetsIncrementalCountAndUnsubscribesOldSource()
+		public void ReplacingSourceUpdatesCountAndUnsubscribesOldSource()
 		{
 			var first = new NotifyingEnumerable();
 			var second = new NotifyingEnumerable();
@@ -121,6 +161,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(4, indicator.Count);
 		}
 
+		[Fact]
+		public void SourceCanChangeBeforeViewHandlesCollectionNotification()
+		{
+			var first = new NotifyingEnumerable();
+			var second = new NotifyingEnumerable();
+			var indicator = new IndicatorView();
+			first.CollectionChanged += (_, _) => indicator.ItemsSource = second;
+			indicator.ItemsSource = first;
+
+			first.Items.Add("four");
+			first.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "four", 3));
+
+			Assert.Same(second, indicator.ItemsSource);
+			Assert.Equal(3, indicator.Count);
+		}
+
 		class NotifyingEnumerable : IEnumerable, INotifyCollectionChanged
 		{
 			public List<string> Items { get; } = new List<string> { "one", "two", "three" };
@@ -134,6 +190,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Enumerations++;
 				return Items.GetEnumerator();
 			}
+		}
+
+		sealed class CountableNotifyingEnumerable : NotifyingEnumerable, IReadOnlyCollection<string>
+		{
+			public int Count => Items.Count;
+
+			IEnumerator<string> IEnumerable<string>.GetEnumerator() => (IEnumerator<string>)GetEnumerator();
 		}
 
 		[Fact]

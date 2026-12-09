@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
@@ -68,8 +69,6 @@ namespace Microsoft.Maui.Controls
 
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
-		// Count is publicly writable, so notification deltas need their own baseline.
-		int _itemsSourceCount;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="IndicatorView"/> class.
@@ -262,43 +261,38 @@ namespace Microsoft.Maui.Controls
 				_collectionChangedProxy.Subscribe(collection, _collectionChangedEventHandler);
 			}
 
-			OnCollectionChanged(ItemsSource, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+			UpdateCount(ItemsSource);
 
 			InvalidateMeasureInternal(Internals.InvalidationTrigger.MeasureChanged);
 		}
 
 		void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			if (sender is ICollection collection)
+			var source = ItemsSource;
+			if (ReferenceEquals(sender, source))
+				UpdateCount(source);
+		}
+
+		void UpdateCount(IEnumerable source)
+		{
+			if (source is ICollection collection)
 			{
-				Count = _itemsSourceCount = collection.Count;
+				Count = collection.Count;
 				return;
 			}
-			if (e.Action != NotifyCollectionChangedAction.Reset && sender is IEnumerable)
+			if (source is IReadOnlyCollection<object> readOnlyCollection)
 			{
-				switch (e.Action)
-				{
-					case NotifyCollectionChangedAction.Add when e.NewItems != null:
-						Count = _itemsSourceCount += e.NewItems.Count;
-						return;
-					case NotifyCollectionChangedAction.Remove when e.OldItems != null:
-						Count = _itemsSourceCount -= e.OldItems.Count;
-						return;
-					case NotifyCollectionChangedAction.Replace when e.NewItems != null && e.OldItems != null:
-						Count = _itemsSourceCount += e.NewItems.Count - e.OldItems.Count;
-						return;
-					case NotifyCollectionChangedAction.Move:
-						Count = _itemsSourceCount;
-						return;
-				}
+				Count = readOnlyCollection.Count;
+				return;
 			}
+			// Earlier subscribers can change the source again before this notification reaches us.
 			var count = 0;
-			var enumerator = (sender as IEnumerable)?.GetEnumerator();
+			var enumerator = source?.GetEnumerator();
 			while (enumerator?.MoveNext() ?? false)
 			{
 				count++;
 			}
-			Count = _itemsSourceCount = count;
+			Count = count;
 		}
 
 		Paint IIndicatorView.IndicatorColor => IndicatorColor?.AsPaint();
