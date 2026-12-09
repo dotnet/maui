@@ -623,13 +623,16 @@ jobs:
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
               const lines = [];
-              let rateLimited = false, registryDown = false;
+              let rateLimited = false, registryDown = false, githubLimited = false;
               try {
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
                   if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
+                  // GitHub's secondary rate limit on content creation, when it is the only reason safe outputs failed.
+                  const rejected = log.match(/✗ Message \d+ \([a-z_]+\) failed:[^\n]*/g) || [];
+                  if (job.name === 'safe_outputs') githubLimited = rejected.length > 0 && rejected.every(l => /"code":"abuse"|secondary rate limit/.test(l));
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
@@ -641,7 +644,7 @@ jobs:
                   }
                 }
               } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
-              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown };
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, githubLimited };
             };
             const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
@@ -747,6 +750,17 @@ jobs:
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: process.env.OPUS_RUN || '' } });
               return core.info(`#${number}: ghcr.io unavailable; trying again.`);
+            }
+            // GitHub's secondary rate limit rejected replies after the agent's work was published (many loops replying at
+            // once). Re-running the fix round would redo that work: wait for the limit, then continue the loop.
+            if (jobFailed && errors.githubLimited && process.env.AGENT_RESULT === 'success' && process.env.PUBLISH_DIRECT_RESULT !== 'failure' &&
+                labels.some(l => l.name === LABEL)) {
+              core.info('GitHub\'s secondary rate limit rejected safe outputs; waiting 15 minutes before the next round.');
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              const moved = current.head.sha !== process.env.HEAD_SHA;
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: moved ? '' : process.env.OPUS_RUN || '' } });
+              return core.info(`#${number}: GitHub rate limited the replies; the loop continues.`);
             }
             // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
             if (failed && rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {

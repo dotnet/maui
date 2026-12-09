@@ -79,6 +79,10 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429 (`429 Too Many Requests` or `429 quota exceeded`). Later waits update this comment instead of pinging again.
+
+When GitHub's secondary rate limit on content creation (`"code":"abuse"`) is the only reason safe outputs failed, the
+round's fix was already published and only some thread replies were lost. The loop posts no comment and doesn't retry
+the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
