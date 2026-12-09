@@ -295,11 +295,11 @@ public class SimpleTemplateTest : BaseTemplateTests
 			""");
 		File.WriteAllText(Path.Combine(legacyTemplateDir, "MauiApp.1.csproj"), "<Project />");
 
-		var templatePack = Path.Combine(
-			TestEnvironment.GetMauiDirectory(),
-			".dotnet",
-			"template-packs",
-			$"Microsoft.Maui.Templates.{DotNetCurrent.Split('.')[0]}.{MauiPackageVersion}.nupkg");
+		var mauiDirectory = TestEnvironment.GetMauiDirectory();
+		var templateFileName = $"Microsoft.Maui.Templates.{DotNetCurrent.Split('.')[0]}.{MauiPackageVersion}.nupkg";
+		var templatePack = Path.Combine(mauiDirectory, "artifacts", templateFileName);
+		if (!File.Exists(templatePack) && !TestEnvironment.IsRunningOnCI)
+			templatePack = Path.Combine(mauiDirectory, ".dotnet", "template-packs", templateFileName);
 		Assert.True(File.Exists(templatePack), $"Template pack '{templatePack}' does not exist.");
 
 		var installOutput = DotnetInternal.RunForOutput(

@@ -3,6 +3,7 @@ parameters:
   buildConfig: Debug
   repoLogPath: $(Build.Arcade.LogsPath)
   installPackageArtifacts: true
+  installMauiWorkload: false
   buildMSBuildTasks: false
   androidSdkRoot: $(ANDROID_SDK_ROOT)
   skipXcode: false
@@ -51,24 +52,50 @@ steps:
       targetPath: ${{ parameters.mauiSourcePath }}/artifacts
 
   - task: DotNetCoreCLI@2
-    displayName: Install dotnet preview without the MAUI workload
+    displayName: Provision the preview SDK
     retryCountOnTaskFailure: 4
     inputs:
       projects: ${{ parameters.mauiSourcePath }}/src/DotNet/DotNet.csproj
-      arguments: '-p:InstallWorkloadPacks=${{ parameters.validateWorkloadFreePlatforms }} -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet.binlog'
+      arguments: '-p:InstallWorkloadPacks=${{ not(parameters.installMauiWorkload) }} -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet.binlog'
+
+  - pwsh: |
+      $artifacts = Join-Path "${{ parameters.mauiSourcePath }}" 'artifacts'
+      $packages = @(Get-ChildItem -LiteralPath $artifacts -File -Filter 'Microsoft.Maui.Controls.*.nupkg' |
+        Where-Object { $_.Name -match '^Microsoft\.Maui\.Controls\.([0-9].*)\.nupkg$' })
+      if ($packages.Count -ne 1 -or $packages[0].Name -notmatch '^Microsoft\.Maui\.Controls\.([0-9].*)\.nupkg$') {
+        throw "Expected one MAUI Controls package; found $($packages.Count)."
+      }
+      $version = $Matches[1]
+      $sdkMajor = (Get-Content -LiteralPath "${{ parameters.mauiSourcePath }}/global.json" -Raw | ConvertFrom-Json).tools.dotnet.Split('.')[0]
+      $templatePackage = Join-Path $artifacts "Microsoft.Maui.Templates.net$sdkMajor.$version.nupkg"
+      if (-not (Test-Path -LiteralPath $templatePackage -PathType Leaf)) {
+        throw "The current MAUI template package was not found: $templatePackage"
+      }
+      Write-Host "Found .NET MAUI version (MAUI_PACKAGE_VERSION): $version"
+      Write-Host "##vso[task.setvariable variable=MAUI_PACKAGE_VERSION]$version"
+      Write-Host "##vso[task.setvariable variable=MAUI_TEMPLATE_PACKAGE]$templatePackage"
+    displayName: Read the .NET MAUI version from the nugets
+
+  - ${{ if not(parameters.installMauiWorkload) }}:
+    - pwsh: |
+        $sdkRoot = Join-Path "${{ parameters.mauiSourcePath }}" '.dotnet'
+        if (Test-Path -LiteralPath (Join-Path $sdkRoot 'packs/Microsoft.Maui.Sdk')) {
+          throw "The repository SDK at '$sdkRoot' contains a MAUI workload SDK pack."
+        }
+        $dotnet = Join-Path $sdkRoot 'dotnet'
+        if ($IsWindows) { $dotnet += '.exe' }
+        & $dotnet new install $env:MAUI_TEMPLATE_PACKAGE
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      displayName: Install MAUI templates from PackageArtifacts (no MAUI workload)
+      workingDirectory: ${{ parameters.mauiSourcePath }}
 
   - ${{ if eq(parameters.validateWorkloadFreeWindows, true) }}:
     - pwsh: |
         $artifacts = Join-Path "${{ parameters.mauiSourcePath }}" 'artifacts'
-        $packages = @(Get-ChildItem $artifacts -Filter 'Microsoft.Maui.Controls.*.nupkg' |
-          Where-Object { $_.Name -match '^Microsoft\.Maui\.Controls\.([\d\.]+.*)\.nupkg$' })
-        if ($packages.Count -ne 1 -or $packages[0].Name -notmatch '^Microsoft\.Maui\.Controls\.([\d\.]+.*)\.nupkg$') {
-          throw "Expected one MAUI Controls package; found $($packages.Count)."
-        }
-        $version = $Matches[1]
+        $version = $env:MAUI_PACKAGE_VERSION
         & "${{ parameters.mauiSourcePath }}/eng/scripts/Test-WindowsWithoutMauiWorkload.ps1" `
           -DotNet "${{ parameters.mauiSourcePath }}/.dotnet/dotnet.exe" `
-          -TemplatePackage (Join-Path $artifacts "Microsoft.Maui.Templates.net12.$version.nupkg") `
+          -TemplatePackage $env:MAUI_TEMPLATE_PACKAGE `
           -PackageDirectory $artifacts `
           -PackageVersion $version `
           -NuGetConfig "${{ parameters.mauiSourcePath }}/NuGet.config" `
@@ -81,15 +108,10 @@ steps:
         $artifacts = Join-Path "${{ parameters.mauiSourcePath }}" 'artifacts'
         $dotnet = Join-Path "${{ parameters.mauiSourcePath }}" '.dotnet/dotnet'
         if ($IsWindows) { $dotnet += '.exe' }
-        $packages = @(Get-ChildItem $artifacts -Filter 'Microsoft.Maui.Controls.*.nupkg' |
-          Where-Object { $_.Name -match '^Microsoft\.Maui\.Controls\.([\d\.]+.*)\.nupkg$' })
-        if ($packages.Count -ne 1 -or $packages[0].Name -notmatch '^Microsoft\.Maui\.Controls\.([\d\.]+.*)\.nupkg$') {
-          throw "Expected one MAUI Controls package; found $($packages.Count)."
-        }
-        $version = $Matches[1]
+        $version = $env:MAUI_PACKAGE_VERSION
         & "${{ parameters.mauiSourcePath }}/eng/scripts/Test-WithoutMauiWorkload.ps1" `
           -DotNet $dotnet `
-          -TemplatePackage (Join-Path $artifacts "Microsoft.Maui.Templates.net12.$version.nupkg") `
+          -TemplatePackage $env:MAUI_TEMPLATE_PACKAGE `
           -PackageDirectory $artifacts `
           -PackageVersion $version `
           -NuGetConfig "${{ parameters.mauiSourcePath }}/NuGet.config" `
@@ -98,35 +120,24 @@ steps:
         if (-not $?) { exit 1 }
       displayName: Build platform templates without the MAUI workload
 
-  - template: /eng/pipelines/common/run-dotnet-preview.yml
-    parameters:
-      displayName: Install dotnet preview workloads from PackageArtifacts
-      retryCountOnTaskFailure: 4
-      continueOnError: false
-      mauiSourcePath: ${{ parameters.mauiSourcePath }}
-      project: ${{ parameters.mauiSourcePath }}/src/DotNet/DotNet.csproj
-      arguments: '-t:Install -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet-workload.binlog'
+  - ${{ if eq(parameters.installMauiWorkload, true) }}:
+    - template: /eng/pipelines/common/run-dotnet-preview.yml
+      parameters:
+        displayName: Install MAUI workload for compatibility tests
+        retryCountOnTaskFailure: 4
+        continueOnError: false
+        mauiSourcePath: ${{ parameters.mauiSourcePath }}
+        project: ${{ parameters.mauiSourcePath }}/src/DotNet/DotNet.csproj
+        arguments: '-t:Install -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet-workload.binlog'
 
-  # Reusable MSBuild nodes started before the workload manifests were installed keep a stale workload
-  # resolver; tests that run nested builds (e.g. UseWorkload=true samples) would then miss the MAUI SDK.
+  # Reusable MSBuild nodes can cache the manifest lookup before SDK provisioning.
   - template: /eng/pipelines/common/run-dotnet-preview.yml
     parameters:
-      displayName: Shut down build servers after installing workloads
+      displayName: Shut down build servers after provisioning the SDK
       continueOnError: false
       mauiSourcePath: ${{ parameters.mauiSourcePath }}
       command: build-server
       arguments: shutdown
-
-  - pwsh: |
-      Get-ChildItem artifacts -Filter 'Microsoft.Maui.Controls.*.nupkg' |  Where-Object { $_.Name -match '^Microsoft\.Maui\.Controls\.([\d\.]+.*)\.nupkg$' }
-      $version = $Matches.1
-      if (!$version) {
-          Write-Error "Failed to extract the version from the nupkgs"
-          exit 1
-      }
-      Write-Host "Found .NET MAUI version (MAUI_PACKAGE_VERSION): $version"
-      Write-Host "##vso[task.setvariable variable=MAUI_PACKAGE_VERSION]$version"
-    displayName: Read the .NET MAUI version from the nugets
 
 - ${{ else }}:
   - task: DotNetCoreCLI@2

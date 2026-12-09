@@ -13,7 +13,7 @@ stages:
   jobs:
   - ${{ each job in parameters.jobMatrix }}:
     - job: ${{ job.name }}
-      displayName: ${{ coalesce(job.testName, job.testCategory) }} ${{ coalesce(job.arch, job.pool.label, job.pool.os) }}
+      displayName: ${{ coalesce(job.displayName, job.testName, job.testCategory) }} ${{ coalesce(job.arch, job.pool.label, job.pool.os) }}
       pool: ${{ job.pool }}
       timeoutInMinutes: ${{ job.timeout }}
       ${{ if job.condition }}:
@@ -39,6 +39,7 @@ stages:
           mauiSourcePath: ${{ parameters.mauiSourcePath }}
           buildConfig: ${{ parameters.buildConfig }}
           repoLogPath: ${{ parameters.repoLogPath }}
+          installMauiWorkload: ${{ eq(job.installMauiWorkload, true) }}
           validateWorkloadFreeWindows: ${{ eq(job.name, 'win_wintemplate_tests') }}
           validateWorkloadFreePlatforms: ${{ or(eq(job.name, 'win_wintemplate_tests'), eq(job.name, 'mac_buildtemplate_tests')) }}
           # Skip Xcode provisioning for Android-only tests (RunOnAndroid category)
