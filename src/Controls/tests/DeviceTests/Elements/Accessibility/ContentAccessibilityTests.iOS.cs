@@ -1756,6 +1756,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 #pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
 	[Fact]
+	public Task PositiveFrameOpacityDoesNotRefreshAttachedAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var frame = new Frame { Content = new BoxView() };
+			var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+			var layout = new Grid { frame };
+			for (int i = 0; i < 32; i++)
+				layout.Add(new BoxView());
+			var view = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(view, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(view);
+
+			Assert.Same(renderer, frame.Handler);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 10; i++)
+				frame.Opacity = i % 2 == 0 ? 0.75 : 0.5;
+			Assert.Equal(updates, handler.SemanticsUpdates);
+
+			frame.Content = new Button { Text = "Frame action" };
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			frame.Opacity = 0;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			frame.Opacity = 0.5;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			frame.Content = new BoxView();
+
+			var button = new Button { Text = "Action" };
+			layout.Add(button);
+			var nativeButton = Assert.IsAssignableFrom<UIView>(button.Handler?.PlatformView);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			renderer.ElementPropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(IView.Opacity))
+					nativeButton.AccessibilityElementsHidden = true;
+			};
+			frame.Opacity = 0.4;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public Task InitialCompatibilityContentMappingUsesFinalChildState() =>
 		InvokeOnMainThreadAsync(() =>
 		{

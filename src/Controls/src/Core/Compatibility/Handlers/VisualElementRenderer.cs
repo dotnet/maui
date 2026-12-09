@@ -339,6 +339,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool enabled = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 				bool isSemantics = enabled && property == nameof(IView.Semantics);
 				bool isOpacity = enabled && property == nameof(IView.Opacity);
+#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
+				var opacityView = isOpacity && ((IElementHandler)this) is FrameRenderer frameRenderer
+					&& GetType() == typeof(FrameRenderer)
+					&& ElementPropertyChanged is null
+					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.DefaultOpacityMapping)
+					? frameRenderer.NativeFrameView : null;
+#pragma warning restore CS0618
+				bool wasWrapperNonTransparent = opacityView is not null && Alpha > 0;
+				bool wasNativeNonTransparent = opacityView?.Alpha > 0;
 				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
 				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
 				var previousView = isSemantics ? ((IElementHandler)this).PlatformView as PlatformView : null;
@@ -346,7 +355,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool contentChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
 					|| (property == nameof(IContentView.Content) && element is IContentView);
 				bool affectsRole = enabled && (contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
-				// Opacity is frequent, and legacy callbacks can change participation independently of the mapper.
+				// Avoid a refresh batch on the opacity hot path.
 				using var refresh = affectsRole && !isOpacity ? ContentSemantics.BeginContentRoleRefresh() : default;
 #endif
 				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
@@ -360,7 +369,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					ContentSemantics.RefreshContentSemantics(this);
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
 				}
-				else if (isVisibility || isAutomationRole || isOpacity
+				else if (isVisibility || isAutomationRole
+					|| (isOpacity && (!ReferenceEquals(opacityView, platformView)
+						|| wasWrapperNonTransparent != (Alpha > 0) || wasNativeNonTransparent != (platformView.Alpha > 0)))
 					|| (isSemantics && (!wasAccessibleLeaf || !ReferenceEquals(previousView, platformView)
 						|| !ContentSemantics.IsAccessibleLeaf(this, platformView))))
 				{

@@ -33,6 +33,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		CGSize _previousSize;
 		bool _isDisposed;
 
+		internal UIView NativeFrameView => _actualView;
+
 		public FrameRenderer() : base(Mapper, CommandMapper)
 		{
 			_actualView = new FrameView();
