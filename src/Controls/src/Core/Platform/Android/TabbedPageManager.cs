@@ -932,7 +932,7 @@ public class TabbedPageManager
 
 	protected virtual void UpdateStyleForTabItem()
 	{
-		_tabbedViewManager.UpdateStyleForTabItem();
+		_tabbedViewManager.UpdateTabItemStyle();
 	}
 
 	internal void UpdateTabItemStyle()

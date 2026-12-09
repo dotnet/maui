@@ -34,6 +34,33 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task AttachedSidebarUpdatesTabColors()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var checkedState = new[] { global::Android.Resource.Attribute.StateChecked };
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+
+				page.BarTextColor = Colors.Purple;
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), sidebar.ItemTextColor.DefaultColor);
+
+				page.BarTextColor = null;
+				page.SelectedTabColor = Colors.Orange;
+				page.UnselectedTabColor = Colors.Green;
+				Assert.Equal(Colors.Orange.ToPlatform().ToArgb(),
+					sidebar.ItemTextColor.GetColorForState(checkedState, global::Android.Graphics.Color.Transparent));
+				Assert.Equal(Colors.Green.ToPlatform().ToArgb(), sidebar.ItemTextColor.DefaultColor);
+				Assert.Same(sidebar, layout.GetFirstChildOfType<NavigationView>());
+			});
+		}
+
+		[Fact]
 		public async Task SidebarAppearanceReadsTabsOnceWhenRetintingIcons()
 		{
 			SetupBuilder();
