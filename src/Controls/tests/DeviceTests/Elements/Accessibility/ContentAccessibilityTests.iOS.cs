@@ -1282,6 +1282,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			collection.ItemsSource = Array.Empty<string>();
 			await AssertEventually(() => handler.PlatformView.IsAccessibilityElement &&
 				!handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
+
+			AutomationProperties.SetExcludedWithChildren(collection, true);
+			collection.ItemsSource = new[] { "Action" };
+			native.LayoutSubviews();
+			count = handler.SemanticsUpdates;
+			native.InvalidateAccessibilityContent();
+			native.LayoutSubviews();
+			Assert.Equal(count, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			AutomationProperties.SetExcludedWithChildren(collection, false);
+			await AssertEventually(() => !handler.PlatformView.IsAccessibilityElement &&
+				handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
 		});
 	}
 

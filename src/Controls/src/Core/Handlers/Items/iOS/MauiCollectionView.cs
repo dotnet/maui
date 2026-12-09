@@ -278,7 +278,8 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 		{
 			// Wait for UIKit to attach and remove deferred cells and supplementary views.
 			_accessibilityContentChanged = false;
-			Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(this);
+			if (Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleBranch(this))
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(this);
 		}
 
 		if (_isSwipeEnabled.HasValue)
