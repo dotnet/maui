@@ -287,8 +287,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task HorizontalEmptyViewTemplateReservesRequestedWidth()
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight)]
+		[InlineData(FlowDirection.RightToLeft)]
+		public async Task HorizontalEmptyViewTemplateReservesRequestedWidth(FlowDirection flowDirection)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -302,6 +304,7 @@ namespace Microsoft.Maui.DeviceTests
 			var templateContent = new Label { Text = "Empty", WidthRequest = emptyWidth };
 			var collectionView = new CollectionView
 			{
+				FlowDirection = flowDirection,
 				WidthRequest = 320,
 				HeightRequest = 240,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
@@ -316,16 +319,27 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
 				var platformView = handler.Controller.CollectionView;
+				var expectedDirection = flowDirection == FlowDirection.RightToLeft
+					? UIUserInterfaceLayoutDirection.RightToLeft
+					: UIUserInterfaceLayoutDirection.LeftToRight;
+				Assert.Equal(expectedDirection, platformView.EffectiveUserInterfaceLayoutDirection);
 
 				await AssertEventually(() =>
 				{
+					platformView.SetContentOffset(CGPoint.Empty, false);
+					platformView.SetNeedsLayout();
+					platformView.LayoutIfNeeded();
+
 					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
 					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
-					return platformView.Frame.Y > 0 && header is not null && empty is not null
+					return platformView.Frame.Y > 0 && platformView.Bounds.X == 0
+						&& header is not null && empty is not null && !empty.Hidden
 						&& ReferenceEquals(empty, templateContent.Handler?.PlatformView)
 						&& Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
-						&& Math.Abs((double)(empty.Frame.X - header.Frame.Right)) < 1
-						&& Math.Abs((double)empty.Frame.Y) < 1;
+						&& Math.Abs((double)empty.Bounds.Width - emptyWidth) < 1
+						&& empty.Bounds.Height > 0
+						&& Math.Abs((double)(empty.Center.X - empty.Bounds.Width / 2 - header.Frame.Right)) < 1
+						&& Math.Abs((double)(empty.Center.Y - empty.Bounds.Height / 2)) < 1;
 				}, message: "In an offset parent the template should start after the visible header at collection-local Y=0.");
 
 				await AssertEventually(() =>
@@ -333,6 +347,7 @@ namespace Microsoft.Maui.DeviceTests
 					// Bring the footer onscreen so UIKit replaces its estimated width.
 					var endOffset = Math.Max(0, (double)(platformView.ContentSize.Width - platformView.Bounds.Width));
 					platformView.SetContentOffset(new CGPoint(endOffset, 0), false);
+					platformView.SetNeedsLayout();
 					platformView.LayoutIfNeeded();
 
 					var layout = platformView.CollectionViewLayout;
@@ -340,13 +355,15 @@ namespace Microsoft.Maui.DeviceTests
 					var footer = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer);
 					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
 
-					return header is not null && footer is not null && empty is not null
+					return header is not null && footer is not null && empty is not null && !empty.Hidden
 						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
 						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
-						&& Math.Abs((double)empty.Frame.Width - emptyWidth) < 1
-						&& Math.Abs((double)(empty.Frame.X - header.Frame.Right)) < 1
-						&& Math.Abs((double)empty.Frame.Y) < 1
-						&& Math.Abs((double)(footer.Frame.X - empty.Frame.Right)) < 1
+						&& endOffset > 0 && platformView.Bounds.X > 0
+						&& Math.Abs((double)empty.Bounds.Width - emptyWidth) < 1
+						&& empty.Bounds.Height > 0
+						&& Math.Abs((double)(empty.Center.X - empty.Bounds.Width / 2 - header.Frame.Right)) < 1
+						&& Math.Abs((double)(empty.Center.Y - empty.Bounds.Height / 2)) < 1
+						&& Math.Abs((double)(footer.Frame.X - empty.Center.X - empty.Bounds.Width / 2)) < 1
 						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
 				}, message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
 			});

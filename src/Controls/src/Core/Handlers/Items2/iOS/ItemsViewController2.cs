@@ -856,6 +856,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				// Only wrapped content uses local coordinates; templates are direct CollectionView children.
 				var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : nativeFrame.ToRectangle();
+				if (frameIsCollectionLocal && !isWrapped &&
+					CollectionView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
+				{
+					// Reflect the slot before MAUI mirrors the direct child, so RTL alignment stays within the slot.
+					var viewport = CollectionView.Bounds;
+					bounds.X = viewport.X + viewport.Right - nativeFrame.Right;
+				}
+
 				_emptyViewFormsElement.Arrange(bounds);
 
 				if (!isWrapped)
