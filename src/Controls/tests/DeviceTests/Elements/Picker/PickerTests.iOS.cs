@@ -519,6 +519,12 @@ namespace Microsoft.Maui.DeviceTests
 				picker.SelectedIndex = 1;
 				Assert.Equal(UITextFieldViewMode.Always, native.ClearButtonMode);
 				Assert.Same(originalRightView, native.RightView);
+				if (presentation == PickerPresentationMode.Menu)
+				{
+					Assert.Equal("Two", native.Text);
+					native.LayoutIfNeeded();
+					AssertHitsClearButton(GetNativeClearButton(native));
+				}
 				picker.PresentationMode = PickerPresentationMode.Default;
 				picker.SelectedIndex = 0;
 				AssertClearTarget();
@@ -533,9 +539,14 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					native.LayoutIfNeeded();
 					var target = Assert.IsAssignableFrom<UIButton>(native.RightView);
+					AssertHitsClearButton(target);
+					return target;
+				}
+
+				void AssertHitsClearButton(UIButton target)
+				{
 					var center = target.ConvertPointToView(new CGPoint(target.Bounds.GetMidX(), target.Bounds.GetMidY()), native);
 					Assert.True(native.HitTest(center, null)?.IsDescendantOfView(target) == true);
-					return target;
 				}
 			});
 		}
