@@ -10,6 +10,15 @@ namespace Microsoft.Maui.Handlers
 		FlyoutBase? _originalFlyout;
 		bool _disconnected;
 
+		internal static IButton? GetPrimaryOwner(IElement element)
+		{
+			while (element is IMenuElement && element.Parent is { } parent)
+				element = parent;
+
+			return element is IMenuFlyout menu && menu.Parent is IButton owner &&
+				ReferenceEquals(owner.Menu, menu) ? owner : null;
+		}
+
 		partial void Connect()
 		{
 			var context = _handler.MauiContext ?? throw new InvalidOperationException("A button menu requires a MauiContext.");

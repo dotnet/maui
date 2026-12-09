@@ -17,6 +17,56 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ButtonMenuTests
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ContextMenuItemMappingSeesPreviouslyMappedSiblings(bool nested) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var button = new Button();
+				var menu = new MenuFlyout();
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				if (nested)
+					menu.Add(submenu);
+				IList<IMenuElement> items = nested ? submenu : menu;
+				for (var i = 0; i < 3; i++)
+					items.Add(new MenuFlyoutItem { Text = "Action" });
+
+				var original = MenuFlyoutItemHandler.Mapper;
+				var mapper = new PropertyMapper<IMenuFlyoutItem, IMenuFlyoutItemHandler>(original);
+				mapper.AppendToMapping(nameof(IMenuElement.Text), (handler, item) =>
+				{
+					var nativeItems = nested
+						? Assert.IsType<NativeMenuFlyoutSubItem>(item.Parent.Handler.PlatformView).Items
+						: Assert.IsType<NativeMenuFlyout>(item.Parent.Handler.PlatformView).Items;
+					handler.PlatformView.Text = $"{nativeItems.Count + 1}: {item.Text}";
+				});
+				MenuFlyoutItemHandler.Mapper = mapper;
+				try
+				{
+					FlyoutBase.SetContextFlyout(button, menu);
+					var handler = CreateHandler<ButtonHandler>(button);
+					try
+					{
+						var nativeFlyout = Assert.IsType<NativeMenuFlyout>(handler.PlatformView.ContextFlyout);
+						var nativeItems = nested ? Assert.IsType<NativeMenuFlyoutSubItem>(Assert.Single(nativeFlyout.Items)).Items : nativeFlyout.Items;
+						Assert.Collection(nativeItems,
+							item => Assert.Equal("1: Action", Assert.IsType<NativeMenuFlyoutItem>(item).Text),
+							item => Assert.Equal("2: Action", Assert.IsType<NativeMenuFlyoutItem>(item).Text),
+							item => Assert.Equal("3: Action", Assert.IsType<NativeMenuFlyoutItem>(item).Text));
+					}
+					finally
+					{
+						handler.DisconnectHandler();
+						menu.Handler?.DisconnectHandler();
+					}
+				}
+				finally
+				{
+					MenuFlyoutItemHandler.Mapper = original;
+				}
+			});
+
+		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
 		[InlineData(true, false, false)]

@@ -67,6 +67,15 @@ namespace Microsoft.Maui.Handlers
 
 		public override void SetVirtualView(IElement view)
 		{
+			if (ButtonMenu.GetPrimaryOwner(view) is null)
+			{
+				base.SetVirtualView(view);
+				PlatformView.Items.Clear();
+				foreach (var item in (IMenuFlyoutSubItem)view)
+					PlatformView.Items.Add((MenuFlyoutItemBase)item.ToPlatform(MauiContext!));
+				return;
+			}
+
 			_populatingItems = true;
 			try
 			{
