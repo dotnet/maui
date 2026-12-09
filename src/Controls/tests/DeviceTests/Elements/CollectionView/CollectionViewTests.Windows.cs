@@ -351,7 +351,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				FormsListView list = null;
 				UI.Xaml.Controls.ScrollViewer scrollViewer = null;
 				UI.Dispatching.DispatcherQueueTimer observationTimer = null;
 				var subscriptions = new List<(DependencyProperty Property, long Token)>();
@@ -361,7 +360,7 @@ namespace Microsoft.Maui.DeviceTests
 				var observationWindow = settlementWindow + TimeSpan.FromSeconds(2);
 				var observing = true;
 				TimeSpan? firstViewportSample = null;
-				TimeSpan? firstMeasuredItemSample = null;
+				TimeSpan? firstArrangedItemSample = null;
 				var startupComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 				void Capture(string source)
@@ -384,17 +383,19 @@ namespace Microsoft.Maui.DeviceTests
 				void OnObservationTick(UI.Dispatching.DispatcherQueueTimer sender, object args)
 				{
 					Capture("Timer");
-					if (firstMeasuredItemSample is null && scrollViewer.ViewportWidth > 0 &&
-						list.GetChildren<ItemContentControl>().Any(item =>
-							item.IsLoaded && item.Content is not null &&
-							item.DesiredSize.Width > 0 && item.DesiredSize.Height > 0))
-					{
-						firstMeasuredItemSample = clock.Elapsed;
-						Capture("MeasuredItem");
-					}
-
-					if (firstMeasuredItemSample is { } measured && clock.Elapsed - measured >= observationWindow)
+					if (firstViewportSample is { } viewport && firstArrangedItemSample is { } arranged &&
+						clock.Elapsed - (viewport > arranged ? viewport : arranged) >= observationWindow)
 						startupComplete.TrySetResult();
+				}
+
+				void OnItemLabelSizeChanged(object sender, EventArgs args)
+				{
+					if (sender is Label { Width: > 0, Height: > 0 } label)
+					{
+						label.SizeChanged -= OnItemLabelSizeChanged;
+						if (observing)
+							firstArrangedItemSample ??= clock.Elapsed;
+					}
 				}
 
 				var collectionView = new CollectionView
@@ -421,6 +422,8 @@ namespace Microsoft.Maui.DeviceTests
 					grid.Add(image);
 					var name = new Label { FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation };
 					name.SetBinding(Label.TextProperty, ".");
+					// WinUI hosts the grid directly; its MAUI layout manager arranges the children.
+					name.SizeChanged += OnItemLabelSizeChanged;
 					grid.Add(name, 1, 0);
 					grid.Add(new Label
 					{
@@ -437,7 +440,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (collectionView.Handler is not CollectionViewHandler handler || scrollViewer is not null)
 						return;
 
-					list = Assert.IsType<FormsListView>(handler.PlatformView);
+					var list = Assert.IsType<FormsListView>(handler.PlatformView);
 					Assert.False(list.IsLoaded);
 
 					// Expand only the control template, not layout or item realization. Hook the
@@ -482,7 +485,7 @@ namespace Microsoft.Maui.DeviceTests
 						}
 						catch (TimeoutException)
 						{
-							Assert.Fail($"Startup did not complete the {observationWindow.TotalSeconds:F1}-second observation window. First viewport: {firstViewportSample?.TotalMilliseconds:F0}ms; first measured item: {firstMeasuredItemSample?.TotalMilliseconds:F0}ms. {DescribeSamples()}");
+							Assert.Fail($"Startup did not complete the {observationWindow.TotalSeconds:F1}-second observation window. First viewport: {firstViewportSample?.TotalMilliseconds:F0}ms; first arranged item: {firstArrangedItemSample?.TotalMilliseconds:F0}ms. {DescribeSamples()}");
 						}
 
 						observing = false;
