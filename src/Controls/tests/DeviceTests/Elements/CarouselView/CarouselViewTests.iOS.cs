@@ -1990,7 +1990,6 @@ namespace Microsoft.Maui.DeviceTests
 					(int)pendingItemField.GetValue(collectionView) == firstItem,
 					message: "The initial position did not arm the native scroll restore for the first item.");
 
-				// The carousel delegator does not clear the native restore on drag, so the item-0 target stays armed.
 				var delegator = Assert.IsAssignableFrom<CarouselViewDelegator2>(collectionView.Delegate);
 				delegator.DraggingStarted(collectionView);
 				collectionView.ScrollToItem(Foundation.NSIndexPath.FromItemSection(selectedItem, 0), UICollectionViewScrollPosition.CenteredVertically, false);
@@ -1999,6 +1998,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => carousel.Position == 2 && carousel.CurrentItem is "Third" && indicator.Position == 2,
 					message: "The simulated swipe did not select the third item.");
+				// Mac Catalyst's synchronous mapper may already have rearmed item 2. Establish the stale
+				// item-0 target only after selection synchronization so the resize correction is exercised.
+				collectionView.SetPendingScrollRestore(0, firstItem, UICollectionViewScrollPosition.CenteredVertically);
 				Assert.True((bool)trackingField.GetValue(collectionView));
 				Assert.Equal(firstItem, (int)pendingItemField.GetValue(collectionView));
 
