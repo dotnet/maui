@@ -194,6 +194,13 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(RefreshIndicatorState.Idle, refreshView.IndicatorContext.State);
 					AssertNativeIndicatorRestored(oldPlatformView);
 
+#if WINDOWS
+					// WinUI's ScrollViewer refresh adapter keeps its interaction source on the ScrollViewer until the
+					// old RefreshContainer (kept alive here) is destroyed, so adapting the same ScrollViewer again
+					// fails with "PointerEventRouter (Interaction) object already has an owner", even without a template.
+					refreshView.Content = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Content" } } };
+#endif
+
 					// Adding the RefreshView back creates a new handler and platform view and reattaches the indicator.
 					layout.Add(refreshView);
 					Assert.NotNull(refreshView.Handler);
