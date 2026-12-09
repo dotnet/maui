@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Platform
 		}
 
 		static bool HasEarlyFocusCallback(AView view) =>
-			view is MauiMaterialButton or MauiShapeableImageView or MauiTextView or ContentViewGroup or LayoutViewGroup;
+			view is MauiMaterialButton or MauiShapeableImageView or MauiTextView or MauiFrameworkTextView or ContentViewGroup or LayoutViewGroup;
 
 		static void OnViewFocusChange(object? sender, AView.FocusChangeEventArgs e)
 		{

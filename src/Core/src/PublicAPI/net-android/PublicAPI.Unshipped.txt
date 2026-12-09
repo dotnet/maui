@@ -96,6 +96,7 @@ Microsoft.Maui.Handlers.AppCompatLabelHandler.AppCompatLabelHandler() -> void
 override Microsoft.Maui.Handlers.AppCompatLabelHandler.CreatePlatformView() -> Microsoft.Maui.Platform.MauiTextView!
 Microsoft.Maui.Platform.MauiFrameworkTextView
 Microsoft.Maui.Platform.MauiFrameworkTextView.MauiFrameworkTextView(Android.Content.Context! context) -> void
+override Microsoft.Maui.Platform.MauiFrameworkTextView.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 Microsoft.Maui.PlatformTextView
 Microsoft.Maui.PlatformTextView.PlatformTextView(nint javaReference, Android.Runtime.JniHandleOwnership transfer) -> void
 override Microsoft.Maui.PlatformTextView.JniPeerMembers.get -> Java.Interop.JniPeerMembers!
