@@ -110,6 +110,7 @@ the loop moves:
 | `s/autopilot-fixing` | A fix round (GPT-6.2 Sol, MAI Code 2) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
+| `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
@@ -192,6 +193,16 @@ How the fixes are published:
   `startup_failure`), [`maui-expert-autopilot-watchdog`](../workflows/maui-expert-autopilot-watchdog.yml) resumes it: every 30 minutes
   it dispatches the loop again for PRs with `s/autopilot-running` and no Autopilot activity for 2.5 hours. A selected
   test run still in Azure DevOps is not a stall.
+- **Starting:** `/review autopilot` on a PR that changes no file under `src/` doesn't start a loop (fixes may only
+  touch `src/`); it posts **Not started** with `s/autopilot-needs-maintainer-decision`. At most 20 loops run at once,
+  because more trip GitHub's secondary rate limits and waste rounds. A command past that limit posts **Queued** with
+  `s/autopilot-queued`, and the watchdog starts queued PRs, oldest first, as slots free up.
+- **Expert review cost:** the collector blames only the merge-base lines around each changed hunk (±15 lines,
+  `--porcelain`, 256 KB in total) instead of whole files, and writes each routed dimension's rulebook slice to
+  `rules/dimension-{id}.md`, so a dimension worker reads its own rules, not all 32. A re-review that Autopilot requests
+  after a fix round re-runs only the dimensions with findings in this loop plus those the changes since the previous
+  review route to (always including 5, 6 and 16); the review says which dimensions it re-checked. The first review
+  of a loop, and any review where that can't be worked out, covers every routed dimension.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
 - **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
