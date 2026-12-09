@@ -991,6 +991,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void StructuralChangesInvalidateWarmedFixedSizeGroupIndexes()
+		{
+			var items = new ObservableCollection<string[]> { new[] { "a" }, new[] { "b" } };
+			bindable.ItemsSource = items;
+			bindable.IsGroupingEnabled = true;
+			AssertGroupIndexesMatchLayout(items);
+
+			items.Insert(0, new[] { "x", "y" });
+			AssertGroupIndexesMatchLayout(items);
+			items.Move(2, 0);
+			AssertGroupIndexesMatchLayout(items);
+			items.RemoveAt(1);
+			AssertGroupIndexesMatchLayout(items);
+			items[0] = new[] { "p", "q", "r" };
+			AssertGroupIndexesMatchLayout(items);
+		}
+
+		[Fact]
 		public void GroupsWithoutNotificationsDoNotAllocateLayoutArrays()
 		{
 			var items = new ObservableCollection<List<string>>();
