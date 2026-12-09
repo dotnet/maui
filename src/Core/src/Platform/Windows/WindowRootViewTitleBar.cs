@@ -51,15 +51,21 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 	static Observer GetObserver(FrameworkElement target) =>
 		s_observers.GetValue(target, static element => new Observer(element));
 
-	static void ApplyTitleBar(FrameworkElement target, WindowRootView? rootView)
+	static void ApplyTitleBar(FrameworkElement target, WindowRootView? rootView, DependencyProperty? property)
 	{
 		if (target is not Panel panel)
 			return;
 
-		if (rootView is null)
-			panel.ClearValue(FrameworkElement.MarginProperty);
-		else
-			panel.Margin = rootView.WindowTitleMargin;
+		if (property is null || property == WindowRootView.WindowTitleMarginProperty)
+		{
+			if (rootView is null)
+				panel.ClearValue(FrameworkElement.MarginProperty);
+			else
+				panel.Margin = rootView.WindowTitleMargin;
+
+			if (property is not null)
+				return;
+		}
 
 		var childCount = VisualTreeHelper.GetChildrenCount(panel);
 		for (var i = 0; i < childCount; i++)
@@ -67,6 +73,9 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 			var child = VisualTreeHelper.GetChild(panel, i);
 			if (child is Microsoft.UI.Xaml.Controls.Image { Name: "AppFontIcon" } icon)
 			{
+				if (property is not null && property != WindowRootView.WindowTitleIconVisibilityProperty)
+					continue;
+
 				if (rootView is null)
 					icon.ClearValue(UIElement.VisibilityProperty);
 				else
@@ -74,16 +83,17 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 			}
 			else if (child is TextBlock { Name: "AppTitle" } title)
 			{
-				if (rootView is null)
+				if (property is null || property == WindowRootView.TitleProperty)
 				{
-					title.ClearValue(TextBlock.TextProperty);
-					title.ClearValue(TextBlock.ForegroundProperty);
+					if (rootView is null)
+						title.ClearValue(TextBlock.TextProperty);
+					else
+						title.Text = rootView.WindowTitle;
 				}
-				else
-				{
-					title.Text = rootView.WindowTitle;
 
-					if (rootView.WindowTitleForeground is { } foreground)
+				if (property is null || property == WindowRootView.WindowTitleForegroundProperty)
+				{
+					if (rootView?.WindowTitleForeground is { } foreground)
 						title.Foreground = foreground;
 					else
 						title.ClearValue(TextBlock.ForegroundProperty);
@@ -92,17 +102,22 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 		}
 	}
 
-	static void ApplyTitleBarContainer(FrameworkElement target, WindowRootView? rootView)
+	static void ApplyTitleBarContainer(FrameworkElement target, WindowRootView? rootView, DependencyProperty? property)
 	{
-		if (rootView is null)
+		if (property is null || property == WindowRootView.WindowTitleBarContentControlVisibilityProperty)
 		{
-			target.ClearValue(UIElement.VisibilityProperty);
-			target.ClearValue(FrameworkElement.MinHeightProperty);
+			if (rootView is null)
+				target.ClearValue(UIElement.VisibilityProperty);
+			else
+				target.Visibility = rootView.WindowTitleBarContentControlVisibility;
 		}
-		else
+
+		if (property is null || property == WindowRootView.WindowTitleBarContentControlMinHeightProperty)
 		{
-			target.Visibility = rootView.WindowTitleBarContentControlVisibility;
-			target.MinHeight = rootView.WindowTitleBarContentControlMinHeight;
+			if (rootView is null)
+				target.ClearValue(FrameworkElement.MinHeightProperty);
+			else
+				target.MinHeight = rootView.WindowTitleBarContentControlMinHeight;
 		}
 	}
 
@@ -113,7 +128,7 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 		WindowRootView? _rootView;
 		WindowRootView? _subscribedRootView;
 		DependencyProperty[] _properties = [];
-		System.Action<FrameworkElement, WindowRootView?>? _apply;
+		System.Action<FrameworkElement, WindowRootView?, DependencyProperty?>? _apply;
 
 		public Observer(FrameworkElement target)
 		{
@@ -122,7 +137,7 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 			target.Unloaded += OnUnloaded;
 		}
 
-		public void Update(WindowRootView? rootView, DependencyProperty[] properties, System.Action<FrameworkElement, WindowRootView?> apply)
+		public void Update(WindowRootView? rootView, DependencyProperty[] properties, System.Action<FrameworkElement, WindowRootView?, DependencyProperty?> apply)
 		{
 			Unsubscribe();
 			_rootView = rootView;
@@ -141,7 +156,11 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 			Apply();
 		}
 
-		void OnUnloaded(object sender, RoutedEventArgs args) => Unsubscribe();
+		void OnUnloaded(object sender, RoutedEventArgs args)
+		{
+			if (!_target.IsLoaded)
+				Unsubscribe();
+		}
 
 		void Subscribe()
 		{
@@ -165,8 +184,12 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 			_subscribedRootView = null;
 		}
 
-		void OnRootViewPropertyChanged(DependencyObject sender, DependencyProperty property) => Apply();
+		void OnRootViewPropertyChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (ReferenceEquals(sender, _subscribedRootView))
+				Apply(property);
+		}
 
-		void Apply() => _apply?.Invoke(_target, _rootView);
+		void Apply(DependencyProperty? property = null) => _apply?.Invoke(_target, _rootView, property);
 	}
 }

@@ -10,6 +10,35 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WindowHandlerTests : CoreHandlerTestBase
 	{
+		[Fact]
+		public async Task TitleForegroundChangePreservesCustomizedCaption()
+		{
+			var templateKey = "MauiAppTitleBarTemplateDefault";
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var template = Assert.IsType<UI.Xaml.DataTemplate>(UI.Xaml.Application.Current.Resources[templateKey]);
+				var titleBar = Assert.IsType<UI.Xaml.Controls.Grid>(template.LoadContent());
+				var root = new WindowRootView { WindowTitle = "Window title" };
+				titleBar.DataContext = root;
+				await AssertionExtensions.AttachAndRun(titleBar, () =>
+				{
+					var title = Assert.IsType<UI.Xaml.Controls.TextBlock>(
+						titleBar.GetDescendantByName<UI.Xaml.Controls.TextBlock>("AppTitle"));
+					Assert.Equal(root.WindowTitle, title.Text);
+					title.Text = "Custom caption";
+
+					var foreground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+					root.WindowTitleForeground = foreground;
+
+					Assert.Same(foreground, title.Foreground);
+					Assert.Equal("Custom caption", title.Text);
+					root.WindowTitle = "Updated title";
+					Assert.Equal("Updated title", title.Text);
+					return Task.CompletedTask;
+				}, MauiContext);
+			});
+		}
+
 		[Fact(DisplayName = "Back Button Not Visible With No Navigation Page")]
 		public async Task BackButtonNotVisibleWithBasicView()
 		{
