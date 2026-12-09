@@ -10,7 +10,7 @@ using PlatformView = UIKit.UIWindow;
 using PlatformView = Android.App.Activity;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Window;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -24,13 +24,12 @@ namespace Microsoft.Maui.TestUtils.DeviceTests.Runners
 		{
 			get
 			{
+				if (s_platformWindow is null)
+				{
 #if __ANDROID__
-				if (MauiTestInstrumentation.Current?.CurrentExecutionContext is PlatformView { IsDestroyed: false } currentActivity)
-					return currentActivity;
-
-				if (s_platformWindow is { IsDestroyed: true })
-					s_platformWindow = null;
+					s_platformWindow = MauiTestInstrumentation.Current?.CurrentExecutionContext as PlatformView;
 #endif
+				}
 
 				if (s_platformWindow is null)
 				{

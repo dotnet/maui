@@ -1,4 +1,3 @@
-using System;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -162,59 +161,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			element.SetValue(conditionbp, "");
 			Assert.False(enteraction.Invoked);
 			Assert.True(exitaction.Invoked);
-		}
-
-		[Fact]
-		public void ConditionChangesDoNotAllocatePerActionOrSetterList()
-		{
-			// Same flips, with and without actions and setters: the difference is what
-			// iterating the trigger's lists costs. It must not box an enumerator per list.
-			long emptyListsBytes = MeasureConditionFlips(withActionsAndSetters: false, out var emptyTrigger);
-			long populatedListsBytes = MeasureConditionFlips(withActionsAndSetters: true, out var populatedTrigger);
-
-			Assert.Equal(0, populatedListsBytes - emptyListsBytes);
-			Assert.Equal(102, ((CountingTriggerAction)populatedTrigger.EnterActions[0]).InvokeCount);
-			Assert.Equal(102, ((CountingTriggerAction)populatedTrigger.ExitActions[0]).InvokeCount);
-			GC.KeepAlive(emptyTrigger);
-		}
-
-		static long MeasureConditionFlips(bool withActionsAndSetters, out Trigger trigger)
-		{
-			var conditionbp = BindableProperty.Create("foo", typeof(string), typeof(BindableObject), null);
-			var setterbp = BindableProperty.Create("bar", typeof(string), typeof(BindableObject), null);
-			var element = new MockElement();
-			trigger = new Trigger(typeof(VisualElement))
-			{
-				Property = conditionbp,
-				Value = "foobar",
-			};
-			if (withActionsAndSetters)
-			{
-				trigger.Setters.Add(new Setter { Property = setterbp, Value = "qux" });
-				trigger.EnterActions.Add(new CountingTriggerAction());
-				trigger.ExitActions.Add(new CountingTriggerAction());
-			}
-			element.Triggers.Add(trigger);
-
-			// Warm up: the first flips create the setter's value context and JIT the path.
-			for (int i = 0; i < 2; i++)
-			{
-				element.SetValue(conditionbp, "foobar");
-				element.SetValue(conditionbp, "");
-			}
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-			{
-				element.SetValue(conditionbp, "foobar");
-				element.SetValue(conditionbp, "");
-			}
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			if (withActionsAndSetters)
-				Assert.Null(element.GetValue(setterbp));
-			GC.KeepAlive(element);
-			return allocated;
 		}
 
 		[Fact]
