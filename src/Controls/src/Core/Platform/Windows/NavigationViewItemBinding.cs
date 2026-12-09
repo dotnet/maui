@@ -103,7 +103,8 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 
 		void OnIsSelectedChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (!_updating && GetViewModel(_item) is NavigationViewItemViewModel model && model.IsSelected != _item.IsSelected)
+			if (!_updating && _item.GetBindingExpression(NavigationViewItem.IsSelectedProperty) is null &&
+				GetViewModel(_item) is NavigationViewItemViewModel model && model.IsSelected != _item.IsSelected)
 				model.IsSelected = _item.IsSelected;
 		}
 
@@ -112,26 +113,27 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 			var model = GetViewModel(_item) as NavigationViewItemViewModel;
 			var all = string.IsNullOrEmpty(property);
 			if (all || property == nameof(NavigationViewItemViewModel.MenuItemsSource))
-				_item.MenuItemsSource = model?.MenuItemsSource;
+				TemplatePropertyValues.Set(_item, NavigationViewItem.MenuItemsSourceProperty, model?.MenuItemsSource);
 
 			// Shell supplies its own content and selection; only its child items were bound.
 			if (_item is ShellNavigationViewItem)
 				return;
 
 			if (all || property == nameof(NavigationViewItemViewModel.AutomationId))
-				WAutomationProperties.SetAutomationId(_item, model?.AutomationId ?? string.Empty);
+				TemplatePropertyValues.Set(_item, WAutomationProperties.AutomationIdProperty, model?.AutomationId ?? string.Empty);
 			if (all || property == nameof(NavigationViewItemViewModel.AccessibilityView))
-				WAutomationProperties.SetAccessibilityView(_item, model?.AccessibilityView ?? UI.Xaml.Automation.Peers.AccessibilityView.Content);
+				TemplatePropertyValues.Set(_item, WAutomationProperties.AccessibilityViewProperty, model?.AccessibilityView ?? UI.Xaml.Automation.Peers.AccessibilityView.Content);
 			if (all || property == nameof(NavigationViewItemViewModel.Content))
-				_item.Content = model?.Content;
+				TemplatePropertyValues.Set(_item, ContentControl.ContentProperty, model?.Content);
 			if (all || property == nameof(NavigationViewItemViewModel.Background))
-				_item.Background = model?.Background;
+				TemplatePropertyValues.Set(_item, Control.BackgroundProperty, model?.Background);
 			if (all || property == nameof(NavigationViewItemViewModel.IsEnabled))
-				_item.IsEnabled = model?.IsEnabled ?? true;
+				TemplatePropertyValues.Set(_item, Control.IsEnabledProperty, model?.IsEnabled ?? true);
 			if (all || property == nameof(NavigationViewItemViewModel.Icon))
-				_item.Icon = model?.Icon;
+				TemplatePropertyValues.Set(_item, NavigationViewItem.IconProperty, model?.Icon);
 
-			if (all || property == nameof(NavigationViewItemViewModel.IsSelected))
+			if ((all || property == nameof(NavigationViewItemViewModel.IsSelected)) &&
+				_item.GetBindingExpression(NavigationViewItem.IsSelectedProperty) is null)
 			{
 				_updating = true;
 				try
@@ -154,22 +156,22 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 
 			var all = string.IsNullOrEmpty(property);
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeValue))
-				badge.Value = model?.BadgeValue ?? -1;
+				TemplatePropertyValues.Set(badge, InfoBadge.ValueProperty, model?.BadgeValue ?? -1);
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeVisibility))
-				badge.Visibility = model?.BadgeVisibility ?? WVisibility.Collapsed;
+				TemplatePropertyValues.Set(badge, UIElement.VisibilityProperty, model?.BadgeVisibility ?? WVisibility.Collapsed);
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeBackground))
 			{
 				if (model?.BadgeBackground is { } background)
-					badge.Background = background;
+					TemplatePropertyValues.Set(badge, Control.BackgroundProperty, background);
 				else
-					badge.ClearValue(Control.BackgroundProperty);
+					TemplatePropertyValues.Clear(badge, Control.BackgroundProperty);
 			}
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeForeground))
 			{
 				if (model?.BadgeForeground is { } foreground)
-					badge.Foreground = foreground;
+					TemplatePropertyValues.Set(badge, Control.ForegroundProperty, foreground);
 				else
-					badge.ClearValue(Control.ForegroundProperty);
+					TemplatePropertyValues.Clear(badge, Control.ForegroundProperty);
 			}
 		}
 	}
