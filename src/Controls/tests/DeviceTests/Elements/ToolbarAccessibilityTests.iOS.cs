@@ -11,6 +11,24 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(ToolbarItemOrder.Primary)]
 		[InlineData(ToolbarItemOrder.Secondary)]
+		public Task WorkerThreadSemanticUpdatesAreAppliedOnMainThread(ToolbarItemOrder order) => InvokeOnMainThreadAsync(async () =>
+		{
+			var item = new ToolbarItem { Order = order, Text = "Open" };
+			using var button = item.ToUIBarButtonItem();
+
+			await Task.Run(() =>
+			{
+				SemanticProperties.SetDescription(item, "Worker description");
+				SemanticProperties.SetHint(item, "Worker hint");
+			});
+
+			await AssertHelpers.AssertEventually(() =>
+				button.AccessibilityLabel == "Worker description" && button.AccessibilityHint == "Worker hint");
+		});
+
+		[Theory]
+		[InlineData(ToolbarItemOrder.Primary)]
+		[InlineData(ToolbarItemOrder.Secondary)]
 		public Task TextAndSemanticUpdatesPreserveNativeAccessibility(ToolbarItemOrder order) => InvokeOnMainThreadAsync(() =>
 		{
 			var item = new ToolbarItem { Order = order, Text = "Open" };

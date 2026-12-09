@@ -150,6 +150,12 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				}
 			}
 
+			public static bool IsAccessibilityProperty(PropertyChangedEventArgs args) =>
+				!string.IsNullOrEmpty(args.PropertyName) &&
+				args.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
+					SemanticProperties.HeadingLevelProperty, AutomationProperties.LegacyNameProperty,
+					AutomationProperties.LegacyHelpTextProperty);
+
 			void UpdateDescription(UIBarItem button, ToolbarItem item)
 			{
 				var current = button.AccessibilityLabel;
@@ -309,8 +315,12 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				}
 				else if (e.PropertyName == nameof(ToolbarItem.BadgeText) || e.PropertyName == nameof(ToolbarItem.BadgeColor) || e.PropertyName == nameof(ToolbarItem.BadgeTextColor))
 					UpdateBadge(item);
-				else
-					_accessibility.OnPropertyChanged(this, item, e);
+				else if (ToolbarAccessibility.IsAccessibilityProperty(e))
+					item.Dispatcher.DispatchIfRequired(() =>
+					{
+						if (!_isDisposed && _item.TryGetTarget(out var current) && ReferenceEquals(current, item))
+							_accessibility.OnPropertyChanged(this, item, e);
+					});
 			}
 
 			void UpdateContentAndStyle(ToolbarItem item)
@@ -526,9 +536,21 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The ToolbarItem PropertyChanged subscription is removed in Dispose.")]
 			void OnPropertyChanged(object sender, PropertyChangedEventArgs e)
 			{
-				if (!_item.TryGetTarget(out var item) ||
-					_content is null ||
-					!ReferenceEquals(CustomView, _content))
+				if (!_item.TryGetTarget(out var item))
+					return;
+
+				if (ToolbarAccessibility.IsAccessibilityProperty(e))
+				{
+					item.Dispatcher.DispatchIfRequired(() =>
+					{
+						if (_content is not null && _item.TryGetTarget(out var current) &&
+							ReferenceEquals(current, item) && ReferenceEquals(CustomView, _content))
+							_accessibility.OnPropertyChanged(this, item, e);
+					});
+					return;
+				}
+
+				if (_content is null || !ReferenceEquals(CustomView, _content))
 					return;
 
 				if (e.PropertyName == MenuItem.TextProperty.PropertyName)
@@ -540,8 +562,6 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 					UpdateIcon(item);
 				else if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName)
 					UpdateIsEnabled(item);
-				else
-					_accessibility.OnPropertyChanged(this, item, e);
 			}
 
 			void UpdateIcon(ToolbarItem item)
