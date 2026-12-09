@@ -748,6 +748,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task BackgroundMappingClampsGradientWhenCornerRadiusMappingIsReplaced(bool assignsNativeRadius)
+		{
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper)
+			{
+				[nameof(IButtonStroke.CornerRadius)] = (handler, _) =>
+				{
+					if (assignsNativeRadius)
+						handler.PlatformView.Layer.CornerRadius = 3;
+				}
+			};
+			var observedRadius = -1d;
+			mapper.AppendToMapping(nameof(IView.Background), (handler, _) =>
+			{
+				var gradient = Assert.Single(handler.PlatformView.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				observedRadius = (double)gradient.CornerRadius;
+			});
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 100,
+				PropertyMapperOverrides = mapper
+			};
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 50, 50);
+				var nativeRadius = (double)button.Layer.CornerRadius;
+				observedRadius = -1;
+				handler.UpdateValue(nameof(IView.Background));
+
+				var gradient = Assert.Single(button.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				Assert.Equal(100, observedRadius, Precision);
+				Assert.Equal(25, (double)gradient.CornerRadius, Precision);
+				Assert.Equal(assignsNativeRadius ? 3 : nativeRadius, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

@@ -157,8 +157,7 @@ internal sealed class MauiImageButton : UIButton
 
 	internal void EndBackgroundMapping()
 	{
-		if (--_backgroundMappingDepth == 0 && Handle != IntPtr.Zero
-			&& _backgroundRequestedRadius == _requestedRadius)
+		if (--_backgroundMappingDepth == 0 && Handle != IntPtr.Zero)
 			UpdateBackgroundCornerRadius(finishingBackgroundMapping: true);
 	}
 
@@ -199,10 +198,6 @@ internal sealed class MauiImageButton : UIButton
 					button.SetBackgroundLayer(null);
 			});
 		}
-		// If Background precedes CornerRadius (including handler reuse), leave the
-		// incoming stroke value visible to callbacks, not the previous view's request.
-		if (requestedRadius == _requestedRadius)
-			UpdateBackgroundCornerRadius();
 	}
 
 	static void SetBackgroundRemovalCallback(CALayer? layer, Action? callback)
