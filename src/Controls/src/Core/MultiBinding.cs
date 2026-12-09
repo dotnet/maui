@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Gets or sets the culture in which to evaluate the <see cref="Converter"/>.
+		/// Gets or sets the culture in which to evaluate the <see cref="Converter"/> and <see cref="BindingBase.StringFormat"/>.
 		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
@@ -51,6 +51,8 @@ namespace Microsoft.Maui.Controls
 				_converterCulture = value;
 			}
 		}
+
+		internal override CultureInfo StringFormatCulture => _converterCulture ?? CultureInfo.CurrentCulture;
 
 		/// <summary>
 		/// Gets or sets an optional parameter to pass to the <see cref="Converter"/>.
@@ -260,7 +262,7 @@ namespace Microsoft.Maui.Controls
 			if (valuearray != null && Converter != null)
 				value = Converter.Convert(valuearray, targetPropertyType, ConverterParameter, ConverterCulture);
 
-			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, out var formatted))
+			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, StringFormatCulture, out var formatted))
 				return formatted;
 
 			if (ReferenceEquals(BindableProperty.UnsetValue, value))
