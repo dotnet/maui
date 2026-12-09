@@ -682,11 +682,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			Assert.Same(renderer, child.Handler);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
-			var count = handler.SemanticsUpdates;
 			child.Opacity = 0;
 			Assert.True(renderer.Alpha > 0);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
-			Assert.Equal(count, handler.SemanticsUpdates);
+			child.Opacity = 0.15;
+			Assert.True(renderer.Alpha > 0);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			child.Opacity = 0.5;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
 		});
 	}
 
@@ -733,10 +736,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		static PropertyMapper<BoxView, IPlatformViewHandler> CreateMapper()
 		{
 			var mapper = new PropertyMapper<BoxView, IPlatformViewHandler>(VisualElementRendererMapper);
-			mapper.AppendToMapping(nameof(IView.Opacity), (handler, _) =>
+			mapper.AppendToMapping(nameof(IView.Opacity), (handler, view) =>
 			{
 				if (handler.ContainerView is UIView wrapper && wrapper.Alpha == 0)
 					wrapper.Alpha = 0.1f;
+				if (handler.PlatformView is UILabel label)
+					label.AccessibilityElementsHidden = view.Opacity is > 0 and < 0.2;
 			});
 			return mapper;
 		}
@@ -1001,11 +1006,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			Assert.Same(buttonHandler, button.Handler);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
-			var count = handler.SemanticsUpdates;
 			button.Opacity = 0;
 			Assert.True(buttonHandler.PlatformView.Alpha > 0);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
-			Assert.Equal(count, handler.SemanticsUpdates);
+			button.Opacity = 0.15;
+			Assert.True(buttonHandler.PlatformView.Alpha > 0);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 0.5;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
 		});
 	}
 
@@ -1018,10 +1026,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
 		{
 			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
-			mapper.AppendToMapping(nameof(IView.Opacity), (handler, _) =>
+			mapper.AppendToMapping(nameof(IView.Opacity), (handler, view) =>
 			{
 				if (handler.PlatformView.Alpha == 0)
 					handler.PlatformView.Alpha = 0.1f;
+				handler.PlatformView.AccessibilityElementsHidden = view.Opacity is > 0 and < 0.2;
 			});
 			return mapper;
 		}
@@ -1064,7 +1073,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			childHandler.Sibling = nativeButton;
 
 			Assert.False(nativeParent.IsAccessibilityElement);
-			child.Opacity = 0;
+			child.Opacity = 0.1;
 			Assert.True(nativeButton.Hidden);
 			Assert.True(nativeParent.IsAccessibilityElement);
 			child.Opacity = 1;
@@ -1088,7 +1097,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			mapper.AppendToMapping(nameof(IView.Opacity), (handler, view) =>
 			{
 				if (((SiblingOpacityHandler)handler).Sibling is { } sibling)
-					sibling.Hidden = view.Opacity == 0;
+					sibling.Hidden = view.Opacity < 0.2;
 			});
 			return mapper;
 		}
@@ -1624,9 +1633,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task AncestorRoleUsesFinalRendererCallbackState(bool useEvent)
+	[InlineData(false, nameof(IView.Semantics))]
+	[InlineData(true, nameof(IView.Semantics))]
+	[InlineData(false, nameof(IView.Opacity))]
+	[InlineData(true, nameof(IView.Opacity))]
+	public async Task AncestorRoleUsesFinalRendererCallbackState(bool useEvent, string property)
 	{
 		var inner = new BoxView();
 		SemanticProperties.SetDescription(inner, "Show");
@@ -1643,13 +1654,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (useEvent)
 				renderer.ElementPropertyChanged += (_, e) =>
 				{
-					if (e.PropertyName == nameof(IView.Semantics))
+					if (e.PropertyName == property)
 						native.IsAccessibilityElement = false;
 				};
 			else
-				renderer.ExcludeOnSemantics = true;
+				renderer.ExcludeOnProperty = property;
 
-			SemanticProperties.SetHint(inner, "Hide");
+			if (property == nameof(IView.Opacity))
+			{
+				inner.Opacity = 0.15;
+				Assert.True(renderer.Alpha > 0);
+			}
+			else
+				SemanticProperties.SetHint(inner, "Hide");
 
 			Assert.False(native.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
@@ -1658,7 +1675,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	sealed class CallbackExcludingRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
 	{
-		public bool ExcludeOnSemantics { get; set; }
+		public string? ExcludeOnProperty { get; set; }
 
 		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
 		{
@@ -1670,7 +1687,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		protected override void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			base.OnElementPropertyChanged(sender, e);
-			if (ExcludeOnSemantics && e.PropertyName == nameof(IView.Semantics))
+			if (ExcludeOnProperty is not null && e.PropertyName == ExcludeOnProperty)
 				Control!.IsAccessibilityElement = false;
 		}
 	}

@@ -163,10 +163,16 @@ namespace Microsoft.Maui.Handlers
 			if (property == nameof(IView.Opacity) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& this is IViewHandler opacityHandler && PlatformView is UIKit.UIView opacityView)
 			{
+				if (!ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultOpacityMapping))
+				{
+					_mapper?.UpdateProperty(this, VirtualView, property);
+					RefreshAncestorContentRoles();
+					return;
+				}
+
 				bool wasNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, opacityView);
 				bool mayCrossZero = !wasNonTransparent || (VirtualView is IView view && (float)view.Opacity <= 0);
-				bool useBranchProbe = mayCrossZero && ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultOpacityMapping);
-				bool wasPotentiallyAccessible = useBranchProbe && wasNonTransparent
+				bool wasAccessible = mayCrossZero && wasNonTransparent
 					&& Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, opacityView);
 				_mapper?.UpdateProperty(this, VirtualView, property);
 				if (PlatformView is UIKit.UIView updatedView)
@@ -177,9 +183,9 @@ namespace Microsoft.Maui.Handlers
 					{
 						bool isNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, updatedView);
 						if (wasNonTransparent != isNonTransparent
-							&& (!useBranchProbe || (isNonTransparent
+							&& (!mayCrossZero || (isNonTransparent
 								? Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, updatedView)
-								: wasPotentiallyAccessible)))
+								: wasAccessible)))
 							RefreshAncestorContentRoles();
 					}
 				}
