@@ -2,6 +2,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
@@ -17,6 +18,48 @@ namespace Microsoft.Maui.DeviceTests;
 [Category(TestCategory.Image)]
 public class ImageCellTests : ControlsHandlerTestBase
 {
+	[Theory]
+	[InlineData("Default")]
+	[InlineData("Custom")]
+	[InlineData("GroupHeader")]
+	public async Task OnlyDefaultCellTemplateTracksRenderHeight(string templateKind)
+	{
+		var button = new Button { Text = "Cell host" };
+		await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
+		{
+#pragma warning disable CS0618 // Exercise the compatibility cell renderer.
+			var table = new TableView { HasUnevenRows = true, Parent = button };
+			var cell = new TextCell { Height = 40, Parent = table };
+#pragma warning restore CS0618
+			var useDefault = templateKind == "Default";
+			var resources = Microsoft.UI.Xaml.Application.Current.Resources;
+			var row = templateKind switch
+			{
+				"Default" => Assert.IsType<CellControl>(
+					Assert.IsType<Microsoft.UI.Xaml.DataTemplate>(resources["CellTemplate"]).LoadContent()),
+				"GroupHeader" => Assert.IsType<CellControl>(
+					Assert.IsType<Microsoft.UI.Xaml.Controls.GroupStyle>(resources["ListViewGroup"]).HeaderTemplate.LoadContent()),
+				_ => new CellControl { Height = 80 },
+			};
+			var templateHeight = templateKind == "GroupHeader" ? double.NaN : 80;
+			row.DataContext = cell;
+			handler.PlatformView.Content = row;
+			await row.OnLoadedAsync();
+
+			Assert.Equal(useDefault ? 40 : templateHeight, row.Height);
+			await Task.Run(() => cell.Height = 50);
+			await AssertionExtensions.AssertEventually(() => row.Height.Equals(useDefault ? 50 : templateHeight));
+
+			var unloaded = row.OnUnloadedAsync();
+			handler.PlatformView.Content = null;
+			await unloaded;
+			cell.Height = 60;
+			handler.PlatformView.Content = row;
+			await row.OnLoadedAsync();
+			Assert.Equal(useDefault ? 60 : templateHeight, row.Height);
+		});
+	}
+
 	[Fact]
 	public async Task PublicBindingSourcesUseGeneratedCustomProperties()
 	{

@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -39,6 +40,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		readonly Lazy<ListView> _listView;
 #pragma warning restore CS0618 // Type or member is obsolete
 		readonly PropertyChangedEventHandler _propertyChangedHandler;
+		readonly DispatcherQueue _dispatcher;
+		bool _useRenderHeight;
 		WBrush _defaultOnColor;
 
 		IList<MenuItem> _contextActions;
@@ -48,6 +51,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public CellControl()
 		{
+			_dispatcher = DispatcherQueue;
 #pragma warning disable CS0618 // Type or member is obsolete
 			_listView = new Lazy<ListView>(GetListView);
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -191,7 +195,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == nameof(Cell.RenderHeight))
 			{
-				UpdateHeight();
+				if (_dispatcher.HasThreadAccess)
+					UpdateCurrentHeight();
+				else
+					_dispatcher.TryEnqueue(UpdateCurrentHeight);
+
+				void UpdateCurrentHeight()
+				{
+					if (IsLoaded && ReferenceEquals(sender, Cell))
+						UpdateHeight();
+				}
 			}
 #pragma warning disable CS0618 // Type or member is obsolete
 			else if (e.PropertyName == VisualElement.FlowDirectionProperty.PropertyName)
@@ -542,10 +555,15 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			return new FrameworkElementAutomationPeer(this);
 		}
 
+		internal void SetUseRenderHeight(bool value)
+		{
+			_useRenderHeight = value;
+			UpdateHeight();
+		}
+
 		void UpdateHeight()
 		{
-			// Group headers size to their content; list and table rows use the cell's render height.
-			if (IsGroupHeader)
+			if (!_useRenderHeight || IsGroupHeader)
 				return;
 
 			var renderHeight = Cell?.RenderHeight ?? 0;
@@ -563,5 +581,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			this.UpdateFlowDirection(newCell.Parent as VisualElement);
 		}
+	}
+
+	internal sealed partial class CellTemplateSizing : DependencyObject
+	{
+		public static readonly DependencyProperty UseRenderHeightProperty =
+			DependencyProperty.RegisterAttached("UseRenderHeight", typeof(bool), typeof(CellTemplateSizing),
+				new PropertyMetadata(false, (target, args) => ((CellControl)target).SetUseRenderHeight((bool)args.NewValue)));
+
+		public static bool GetUseRenderHeight(DependencyObject target) => (bool)target.GetValue(UseRenderHeightProperty);
+
+		public static void SetUseRenderHeight(DependencyObject target, bool value) => target.SetValue(UseRenderHeightProperty, value);
 	}
 }

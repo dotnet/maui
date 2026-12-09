@@ -31,9 +31,8 @@
         <TextBlock Text="{Binding}" Style="{ThemeResource BaseTextBlockStyle}" />
     </DataTemplate>
 
-    <!-- CellControl applies Cell.RenderHeight to its own Height. -->
     <DataTemplate x:Key="CellTemplate">
-        <platform:CellControl HorizontalContentAlignment="Stretch" />
+        <platform:CellControl HorizontalContentAlignment="Stretch" platform:CellTemplateSizing.UseRenderHeight="True" />
     </DataTemplate>
     
     <GroupStyle x:Key="ListViewGroup" HidesIfEmpty="False">
