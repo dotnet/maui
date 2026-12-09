@@ -1368,6 +1368,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task AccessibilityActivateCallbackRejectsNonInteractiveBorder(bool inputTransparent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var tap = new TapGestureRecognizer();
+			int taps = 0;
+			tap.Tapped += (_, _) => taps++;
+			var border = new Border { Content = new Label { Text = "Action" }, GestureRecognizers = { tap } };
+			SemanticProperties.SetDescription(border, "Action");
+			var native = CreateHandler<BorderHandler>(border).PlatformView;
+			var callback = Assert.IsType<Func<bool>>(native.AccessibilityActivateCallback);
+
+			border.InputTransparent = inputTransparent;
+			border.IsEnabled = inputTransparent;
+			Assert.Same(callback, native.AccessibilityActivateCallback);
+			Assert.False(callback());
+			Assert.Equal(0, taps);
+
+			border.InputTransparent = false;
+			border.IsEnabled = true;
+			Assert.True(callback());
+			Assert.Equal(1, taps);
+		});
+
 	[Fact]
 	public async Task DescendantChangePreservesAppSemanticsMapperRole()
 	{
