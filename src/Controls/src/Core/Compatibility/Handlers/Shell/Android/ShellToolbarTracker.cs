@@ -745,9 +745,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void OnAccessibilityIconPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
-			if (!_disposed && ReferenceEquals(sender, _accessibilityIcon) &&
-				AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
-				UpdateToolbarIconAccessibilityText(_platformToolbar, _shell);
+			if (sender is not ImageSource image || _shell is not { } shell ||
+				!AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+				return;
+
+			shell.Dispatcher.DispatchIfRequired(() =>
+			{
+				if (!_disposed && ReferenceEquals(image, _accessibilityIcon) &&
+					AutomationPropertiesProvider.IsUnmaskedAccessibilityTextChange(image, e))
+					UpdateToolbarIconAccessibilityText(_platformToolbar, shell);
+			});
 		}
 
 		protected virtual Task UpdateDrawerArrowFromBackButtonBehavior(Context context, AToolbar toolbar, DrawerLayout drawerLayout, BackButtonBehavior backButtonHandler)
