@@ -145,6 +145,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ReplacementScrollCompletionPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: true, target: 2);
 
+		[Fact]
+		public Task ReplacementNullCurrentItemPositionRedirectCentersRequestedItem() =>
+			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -225,7 +229,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		async Task AssertReplacementPositionRedirectCentersRequestedItem(bool fromScrollCompletion, int target)
+		async Task AssertReplacementPositionRedirectCentersRequestedItem(bool fromScrollCompletion, int target, bool fromNullCurrentItem = false)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -247,7 +251,16 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[4]));
 
 				bool redirected = false;
-				if (fromScrollCompletion)
+				if (fromNullCurrentItem)
+					carousel.CurrentItemChanged += (_, e) =>
+					{
+						if (e.CurrentItem is null && !redirected)
+						{
+							redirected = true;
+							carousel.Position = target;
+						}
+					};
+				else if (fromScrollCompletion)
 					carousel.CurrentItemChanged += (_, e) =>
 					{
 						if (e.CurrentItem is null && !redirected)
@@ -256,7 +269,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				carousel.PositionChanged += (_, e) =>
 				{
-					if (!redirected && e.CurrentPosition == (fromScrollCompletion ? 3 : 0))
+					if (!fromNullCurrentItem && !redirected && e.CurrentPosition == (fromScrollCompletion ? 3 : 0))
 					{
 						Assert.Null(carousel.CurrentItem);
 						redirected = true;
@@ -269,6 +282,9 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(target, carousel.Position);
 				if (OperatingSystem.IsIOSVersionAtLeast(26))
 				{
+					if (fromNullCurrentItem)
+						Assert.Null(carousel.CurrentItem);
+
 					// The native callback may arrive before the application's debounced request.
 					controller.SetPosition(1);
 					Assert.Equal(target, carousel.Position);

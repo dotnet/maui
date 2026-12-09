@@ -421,7 +421,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// The null notification can synchronously start a scroll into the replacement source.
 				// Leave that request (or a selection already committed by UIKit) in control.
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
-					_gotoPosition >= 0 || _scrollToTarget >= 0 ||
+					_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0 ||
 					(carousel.Position != previousPosition && carousel.CurrentItem is { } currentItem &&
 						resetSource.ItemCount > 0 &&
 						GetIndexForItem(currentItem).Row == carousel.Position))
@@ -1483,6 +1483,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				sourceResetOrigin = reset.Position;
+			}
+			else if (IsNotifyingSourceReset && sourceResetOrigin < 0)
+			{
+				// A Position assignment from the null CurrentItem notification also owns the reset.
+				sourceResetOrigin = 0;
 			}
 
 			if (sourceResetOrigin >= 0 && (carouselPosition < 0 || carouselPosition >= ItemsSource.ItemCount))
