@@ -678,6 +678,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "A painted title bar with zero opacity does not clip the Shell flyout")]
+		public async Task ZeroOpacityTitleBarPreservesShellFlyoutClip()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<IContentView, ContentViewHandler>()));
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.Items.Add(new ContentPage());
+			});
+			var titleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = Colors.Red, Opacity = 0 };
+			var window = new Microsoft.Maui.Controls.Window(shell);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				var rootView = GetWindowRootView(handler);
+				var navigationView = Assert.IsAssignableFrom<RootNavigationView>(rootView.NavigationViewControl);
+				shell.FlyoutIsPresented = true;
+				await AssertEventually(() => navigationView.IsPaneOpen && navigationView.RootSplitView is { ActualHeight: > 0 });
+				var splitView = navigationView.RootSplitView;
+				var originalClip = splitView.Clip;
+
+				window.TitleBar = titleBar;
+				await AssertEventually(() => rootView.AppTitleBarActualHeight > 0 &&
+					titleBar.Handler?.PlatformView is WFrameworkElement { IsLoaded: true, Opacity: 0 });
+				Assert.Same(originalClip, splitView.Clip);
+
+				titleBar.Opacity = 0.5;
+				await AssertEventually(() => splitView.Clip is WRectangleGeometry clip &&
+					!ReferenceEquals(clip, originalClip) &&
+					Math.Abs(clip.Rect.Y - rootView.AppTitleBarActualHeight) < 1);
+				var titleBarClip = splitView.Clip;
+
+				titleBar.Opacity = 0;
+				await AssertEventually(() => ReferenceEquals(originalClip, splitView.Clip));
+				titleBar.Opacity = 1;
+				await AssertEventually(() => ReferenceEquals(titleBarClip, splitView.Clip));
+			});
+		}
+
 		[Theory(DisplayName = "A title bar gradient clips the Shell flyout only when a stop is visible")]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -541,7 +541,8 @@ namespace Microsoft.Maui.Platform
 		{
 			if (NavigationViewControl is not null)
 			{
-				NavigationViewControl.ClipSplitViewForTitleBar = HasVisibleTitleBarBackground(_titleBar?.Background);
+				NavigationViewControl.ClipSplitViewForTitleBar = _titleBar is { Opacity: > 0 } titleBar &&
+					HasVisibleTitleBarBackground(titleBar.Background);
 			}
 		}
 
@@ -576,6 +577,10 @@ namespace Microsoft.Maui.Platform
 				{
 					UpdateNavigationViewTitleBarClip();
 					UpdateBackgroundColorForButtons();
+				}
+				else if (e.PropertyName == nameof(IView.Opacity))
+				{
+					UpdateNavigationViewTitleBarClip();
 				}
 			}
 		}
