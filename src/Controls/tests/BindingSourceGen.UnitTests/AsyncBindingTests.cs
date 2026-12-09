@@ -879,6 +879,38 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void OverloadedSetterMethodGroupPrefersLegacySetter(bool create)
+	{
+		var source = $$"""
+			using System.Threading;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public string Name { get; private set; } = "ready";
+				public static void Write(VM vm, string value) => vm.Name = value;
+				public static void Write(VM vm, string value, CancellationToken token) => vm.Name = "wrong overload";
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var target = new Entry { BindingContext = vm };
+					{{(create ? "target.SetBinding(Entry.TextProperty, Binding.Create(" : "target.SetBinding(Entry.TextProperty, ")}}
+						static (VM vm) => vm.Name, setter: VM.Write,
+						mode: BindingMode.TwoWay{{(create ? ")" : "")}});
+					var read = target.Text;
+					target.Text = "edited";
+					return (read, vm.Name);
+				}
+			}
+			""";
+		Assert.Equal(("ready", "edited"), Assert.IsType<(string, string)>(RunScenario(source)));
+	}
+
+	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]
 	[InlineData(false, true)]

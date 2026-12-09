@@ -117,7 +117,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with cancellation-aware synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)] // Prefer the existing two-parameter setter for overloaded method groups.
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, TProperty> getter, Action<TSource, TProperty, CancellationToken> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,

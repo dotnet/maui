@@ -103,7 +103,7 @@ partial class BindingBase
 		=> MissingCompiledBinding();
 
 	/// <summary>Creates a compiled binding with cancellation-aware synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)] // Prefer the existing two-parameter setter for overloaded method groups.
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, TProperty> getter, Action<TSource, TProperty, CancellationToken> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
