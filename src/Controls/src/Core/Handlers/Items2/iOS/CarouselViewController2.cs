@@ -291,7 +291,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// True while the carousel layout scrolls its items in an orthogonal section, which UIKit
 		// doesn't report through the collection view's Scrolled; false for a custom layout.
-		internal bool UsesOrthogonalSectionScrolling { get; set; }
+		internal bool UsesOrthogonalSectionScrolling =>
+			LayoutFactory2.UsesOrthogonalCarouselScrolling(CollectionView?.CollectionViewLayout);
 
 		// Changes whenever the items change, so a scroll report queued before the change can be dropped.
 		internal int ItemsVersion { get; private set; }

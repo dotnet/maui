@@ -489,14 +489,16 @@ namespace Microsoft.Maui.DeviceTests
 
 		// A handler can replace the carousel layout with one that scrolls the collection view itself.
 		// Its Scrolled delegate calls must still raise the events.
-		[Fact(DisplayName = "Horizontal CarouselView With Custom Flow Layout Raises RemainingItemsThresholdReached")]
-		public async Task HorizontalCarouselViewWithCustomFlowLayoutRaisesRemainingItemsThresholdReached()
+		[Theory(DisplayName = "Horizontal CarouselView With Custom Flow Layout Raises RemainingItemsThresholdReached")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewWithCustomFlowLayoutRaisesRemainingItemsThresholdReached(bool switchLayout)
 		{
 			EnsureHandlerCreated(builder =>
 			{
 				builder.ConfigureMauiHandlers(handlers =>
 				{
-					handlers.AddHandler<CarouselView, FlowLayoutCarouselViewHandler2>();
+					handlers.AddHandler<CarouselView>(_ => new FlowLayoutCarouselViewHandler2 { UseFlowLayout = !switchLayout });
 					handlers.AddHandler<Label, LabelHandler>();
 				});
 			});
@@ -509,13 +511,21 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<FlowLayoutCarouselViewHandler2>(carouselView, async handler =>
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
-				Assert.False(controller.UsesOrthogonalSectionScrolling);
-				await AssertEventually(() => controller.CollectionView.VisibleCells.Length > 0,
-					message: "The carousel did not finish its initial layout.");
+				await WaitForInitialPosition(controller);
+				if (switchLayout)
+				{
+					Assert.True(controller.UsesOrthogonalSectionScrolling);
+					handler.UseFlowLayout = true;
+					carouselView.ItemTemplate = new DataTemplate(() => new Label());
+					await AssertEventually(() => controller.CollectionView.CollectionViewLayout is UIKit.UICollectionViewFlowLayout &&
+						controller.CollectionView.VisibleCells.Length > 0,
+						message: "The carousel did not install the flow layout.");
+				}
 
+				scrolledCount = thresholdReachedCount = 0;
 				controller.CollectionView.SetContentOffset(new CoreGraphics.CGPoint(300 * 7, 0), false);
 
-				Assert.True(scrolledCount > 0, "Scrolled was not raised.");
+				await AssertEventually(() => scrolledCount > 0, message: "Scrolled was not raised.");
 				await AssertEventually(() => thresholdReachedCount > 0,
 					message: "RemainingItemsThresholdReached was not raised for item 7.");
 			});
@@ -523,13 +533,16 @@ namespace Microsoft.Maui.DeviceTests
 
 		public class FlowLayoutCarouselViewHandler2 : CarouselViewHandler2
 		{
-			protected override UIKit.UICollectionViewLayout SelectLayout() =>
-				new UIKit.UICollectionViewFlowLayout
+			public bool UseFlowLayout { get; set; }
+
+			protected override UIKit.UICollectionViewLayout SelectLayout() => UseFlowLayout
+				? new UIKit.UICollectionViewFlowLayout
 				{
 					ScrollDirection = UIKit.UICollectionViewScrollDirection.Horizontal,
 					ItemSize = new CoreGraphics.CGSize(300, 100),
 					MinimumLineSpacing = 0,
-				};
+				}
+				: base.SelectLayout();
 		}
 
 		async Task WaitForInitialPosition(CarouselViewController2 controller)

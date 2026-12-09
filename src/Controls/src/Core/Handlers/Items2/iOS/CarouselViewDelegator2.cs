@@ -73,7 +73,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var viewController = ViewController;
 			var source = viewController?.ItemsSource;
 			if (viewController is null || source is null || source.ItemCount == 0 ||
-				!viewController.InitialPositionSet || viewController.IsUpdating() || viewController.IsRotating())
+				!viewController.UsesOrthogonalSectionScrolling || !viewController.InitialPositionSet ||
+				viewController.IsUpdating() || viewController.IsRotating())
 			{
 				return;
 			}
@@ -182,6 +183,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			});
 
 			bool IsCurrent(CarouselViewController2 controller) =>
+				controller.CollectionView?.CollectionViewLayout == ItemsViewLayout &&
 				ReferenceEquals(controller.ItemsSource, source) && controller.ItemsVersion == itemsVersion;
 		}
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CoreGraphics;
 using Foundation;
@@ -12,6 +13,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
+	static readonly ConditionalWeakTable<UICollectionViewLayout, object> s_orthogonalCarouselLayouts = new();
+	static readonly object s_orthogonalCarouselLayout = new();
+
+	internal static bool UsesOrthogonalCarouselScrolling(UICollectionViewLayout? layout) =>
+		layout is not null && s_orthogonalCarouselLayouts.TryGetValue(layout, out _);
+
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> linearItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
@@ -428,11 +435,6 @@ internal static class LayoutFactory2
 				? UICollectionLayoutSectionOrthogonalScrollingBehavior.GroupPagingCentered
 				: UICollectionLayoutSectionOrthogonalScrollingBehavior.None;
 
-			if (weakController.TryGetTarget(out var controller))
-			{
-				controller.UsesOrthogonalSectionScrolling = isHorizontal;
-			}
-
 			section.VisibleItemsInvalidationHandler = (items, offset, env) =>
 			{
 				if (!weakItemsView.TryGetTarget(out var itemsView) || !weakController.TryGetTarget(out var cv2Controller))
@@ -544,6 +546,11 @@ internal static class LayoutFactory2
 				layoutConfiguration,
 				linearItemsLayout)
 			: new UICollectionViewCompositionalLayout(sectionProvider, layoutConfiguration);
+
+		if (linearItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal)
+		{
+			s_orthogonalCarouselLayouts.Add(layout, s_orthogonalCarouselLayout);
+		}
 
 		return layout;
 	}
