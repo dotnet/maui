@@ -32,7 +32,10 @@ public partial class CollectionViewEmptyViewPage : ContentPage
 	{
 		var previousState = GetLayoutState();
 		_viewModel.ResetEmptyViewProperties();
-		await Navigation.PushAsync(new EmptyViewOptionsPage(_viewModel, $"Before: {previousState}; After: {GetLayoutState()}"));
+		// Capture the reset before the options page's default radio buttons can change the view model.
+		var resetState = $"Before: {previousState}; After: {GetLayoutState()}; " +
+			$"Cleared: EmptyView={collectionView.EmptyView is null}, Header={collectionView.Header is null}, Footer={collectionView.Footer is null}";
+		await Navigation.PushAsync(new EmptyViewOptionsPage(_viewModel, resetState));
 	}
 
 	private string GetLayoutState() =>

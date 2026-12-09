@@ -41,6 +41,23 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("No Items Available(String)");
 		}
 
+		[Test]
+		[ShardedTestCategory(UITestCategories.CollectionView, shard: 2)]
+		public void ResetEmptyViewProperties_WhenReopeningOptions_ClearsVerticalListContent()
+		{
+			ApplyOptions("EmptyViewString", "HeaderString", "FooterString");
+			App.WaitForElement("No Items Available(String)");
+			App.WaitForElement("CollectionView Header(String)");
+			App.WaitForElement("CollectionView Footer(String)");
+
+			App.WaitForElement("Options");
+			App.Tap("Options");
+			var resetState = App.WaitForElement("LayoutResetState").GetText();
+			App.WaitForElement("Apply");
+			App.Tap("Apply");
+			Assert.That(resetState, Does.EndWith("; Cleared: EmptyView=True, Header=True, Footer=True"));
+		}
+
 #if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_ANDROID // Issue Link: https://github.com/dotnet/maui/issues/41055, https://github.com/dotnet/maui/issues/41051, https://github.com/dotnet/maui/issues/41131
 		[Test]
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
@@ -64,7 +81,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("Options");
 			App.Tap("Options");
 			Assert.That(App.WaitForElement("LayoutResetState").GetText(),
-				Is.EqualTo("Before: Horizontal, True, RightToLeft; After: Vertical, False, MatchParent"));
+				Does.StartWith("Before: Horizontal, True, RightToLeft; After: Vertical, False, MatchParent;"));
 			App.WaitForElement("Apply");
 			App.Tap("Apply");
 
