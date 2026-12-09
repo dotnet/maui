@@ -29,6 +29,15 @@ namespace Microsoft.Maui.Controls
 	[DebuggerTypeProxy(typeof(ShellSectionDebugView))]
 	public partial class ShellSection : ShellGroupItem, IShellSectionController, IPropertyPropagationController, IVisualTreeElement, IStackNavigation
 	{
+		internal sealed class PageReferenceComparer : IEqualityComparer<Page>
+		{
+			internal static readonly PageReferenceComparer Instance = new();
+
+			public bool Equals(Page x, Page y) => ReferenceEquals(x, y);
+
+			public int GetHashCode(Page obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+		}
+
 		#region PropertyKeys
 
 		static readonly BindablePropertyKey ItemsPropertyKey =
@@ -584,7 +593,7 @@ namespace Microsoft.Maui.Controls
 				expectedStack.Remove(page);
 				OnRemovePage(page);
 				if (!ReferenceEquals(sourceStack, _navStack) ||
-					!sourceStack.SequenceEqual(expectedStack, ReferenceEqualityComparer.Instance) ||
+					!sourceStack.SequenceEqual(expectedStack, PageReferenceComparer.Instance) ||
 					Navigation.ModalStack.Count != 0)
 					return false;
 			}
@@ -638,7 +647,7 @@ namespace Microsoft.Maui.Controls
 							expectedAfterRemoval.RemoveAt(j);
 							OnRemovePage(snapshot[j]);
 							if (!ReferenceEquals(sourceStack, _navStack) ||
-								!sourceStack.SequenceEqual(expectedAfterRemoval, ReferenceEqualityComparer.Instance) ||
+								!sourceStack.SequenceEqual(expectedAfterRemoval, PageReferenceComparer.Instance) ||
 								Navigation.ModalStack.Count != 0)
 								return prepared;
 						}
@@ -659,7 +668,7 @@ namespace Microsoft.Maui.Controls
 
 			// Retained callbacks must see the real replacement stack. If a native push
 			// is needed, let GoToAsync deliver them after the tab is selected and built.
-			if (stack.Count != routes.Count + 1 || !ReferenceEquals(stack[^1], sourceStack[^1]) ||
+			if (stack.Count != routes.Count + 1 || !ReferenceEquals(stack[stack.Count - 1], sourceStack[sourceStack.Count - 1]) ||
 				Navigation.ModalStack.Count != 0 || (snapshot != null && SourceStackChanged()))
 				return prepared;
 
@@ -682,7 +691,7 @@ namespace Microsoft.Maui.Controls
 
 				for (int i = snapshot.Length - 2; i > 0; i--)
 				{
-					if (!ReferenceEquals(sourceStack, _navStack) || !ReferenceEquals(sourceStack[^1], stack[^1]))
+					if (!ReferenceEquals(sourceStack, _navStack) || !ReferenceEquals(sourceStack[sourceStack.Count - 1], stack[stack.Count - 1]))
 						return prepared;
 
 					if (!stack.Contains(snapshot[i]))
@@ -694,7 +703,7 @@ namespace Microsoft.Maui.Controls
 			for (int i = 0; i < routes.Count; i++)
 			{
 				if (!ReferenceEquals(sourceStack, _navStack) ||
-					!sourceStack.SequenceEqual(expectedStack, ReferenceEqualityComparer.Instance) ||
+					!sourceStack.SequenceEqual(expectedStack, PageReferenceComparer.Instance) ||
 					Navigation.ModalStack.Count != 0)
 					break;
 
@@ -716,7 +725,7 @@ namespace Microsoft.Maui.Controls
 
 			bool SourceStackChanged() =>
 				!ReferenceEquals(sourceStack, _navStack) ||
-				!sourceStack.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance);
+				!sourceStack.SequenceEqual(snapshot, PageReferenceComparer.Instance);
 
 			bool ContainsRetainedRoute(int firstRoute, int startIndex)
 			{

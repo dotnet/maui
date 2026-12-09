@@ -257,7 +257,7 @@ namespace Microsoft.Maui.Controls
 							StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
 							(modalCount != 0 || CanProbeMoreRoute(currentStack, routes, nextRouteIndex)) &&
 							(modalCount == 0 ? currentStack : BuildFlattenedNavigationStack(currentStack, currentModalStack))
-								.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance);
+								.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance);
 						bool isModal = ShellSection.IsModal(page);
 						// A populated prefix can reconcile its trailing pages on its owning controller.
 						preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0;
