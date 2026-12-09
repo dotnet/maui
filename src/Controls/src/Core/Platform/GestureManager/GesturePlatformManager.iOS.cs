@@ -1055,17 +1055,23 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnTapGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 		{
-			if ((e.Is(TapGestureRecognizer.ButtonsProperty) || e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty))
-				&& Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler))
+			bool buttonsChanged = e.Is(TapGestureRecognizer.ButtonsProperty);
+			bool tapCountChanged = e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty);
+			if ((buttonsChanged || tapCountChanged)
+				&& (Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler)
+					|| (RuntimeFeature.IsAccessibilityDirectActivationEnabled
+						&& PlatformView is Microsoft.Maui.Platform.MauiView nativeView
+						&& _handler.VirtualView is View view
+						&& Microsoft.Maui.Platform.SemanticExtensions.IsContentSemanticsHost(nativeView, view))))
 			{
 				GestureRecognizersOnCollectionChanged(null, new(NotifyCollectionChangedAction.Reset));
 			}
-			else if (e.Is(TapGestureRecognizer.ButtonsProperty))
+			else if (buttonsChanged)
 			{
 				LoadRecognizers();
 			}
 
-			if (e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty) && sender is TapGestureRecognizer tapGesture)
+			if (tapCountChanged && sender is TapGestureRecognizer tapGesture)
 			{
 				UpdateNumberOfTapsRequired(tapGesture);
 			}

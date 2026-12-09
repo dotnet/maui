@@ -67,6 +67,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(directActivation, nativeAction.AccessibilityActivateCallback is not null);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task TapCountUpdatesDirectActivationWithContentHierarchyDisabled(bool directActivation) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, false);
+			AppContext.SetSwitch(RuntimeFeature.AccessibilityDirectActivationSwitch, directActivation);
+			var tap = new TapGestureRecognizer { NumberOfTapsRequired = 2 };
+			int taps = 0;
+			tap.Tapped += (_, _) => taps++;
+			var action = new Border { Content = new Label { Text = "Action" }, GestureRecognizers = { tap } };
+			SemanticProperties.SetDescription(action, "Action");
+			var native = CreateHandler<BorderHandler>(action).PlatformView;
+			var nativeTap = Assert.IsAssignableFrom<UITapGestureRecognizer>(Assert.Single(
+				native.GestureRecognizers!, gesture => gesture is UITapGestureRecognizer));
+
+			Assert.Null(native.AccessibilityActivateCallback);
+			tap.NumberOfTapsRequired = 1;
+			Assert.Equal((nuint)1, nativeTap.NumberOfTapsRequired);
+			if (directActivation)
+				Assert.True(Assert.IsType<Func<bool>>(native.AccessibilityActivateCallback)());
+			else
+				Assert.Null(native.AccessibilityActivateCallback);
+			Assert.Equal(directActivation ? 1 : 0, taps);
+			tap.NumberOfTapsRequired = 2;
+			Assert.Equal((nuint)2, nativeTap.NumberOfTapsRequired);
+			Assert.Null(native.AccessibilityActivateCallback);
+		});
+
 	[Fact]
 	public async Task RadioButtonWithoutSemanticTextKeepsNativeAccessibility()
 	{
