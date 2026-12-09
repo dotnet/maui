@@ -446,7 +446,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var visualizer = ((Microsoft.UI.Xaml.Controls.RefreshContainer)platformView).Visualizer;
 			Assert.NotNull(visualizer);
-			return (visualizer, visualizer.Content);
+			// Box with the exact tuple type the helpers unbox; (RefreshVisualizer, UIElement) would not unbox to it.
+			return ((Microsoft.UI.Xaml.Controls.RefreshVisualizer, object))(visualizer, visualizer.Content);
 		}
 
 		static void AssertNativeIndicatorHidden(object platformView, object state)
