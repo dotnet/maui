@@ -245,12 +245,12 @@ namespace Microsoft.Maui.Handlers
 						return;
 					}
 
-					// A callback can install a new value source without changing the attachment.
-					var localValue = platformView.ReadLocalValue(property);
-					var replacementBinding = platformView.GetBindingExpression(property)?.ParentBinding;
-					if (localValue != DependencyProperty.UnsetValue || replacementBinding is not null)
+					// A nested remap may already own the value; only an external write replaces the snapshot.
+					if (!state.OwnsValue(platformView, property))
 					{
 						s_deleteButtonStates.Remove(platformView);
+						var localValue = platformView.ReadLocalValue(property);
+						var replacementBinding = platformView.GetBindingExpression(property)?.ParentBinding;
 						state = new(localValue, replacementBinding);
 						s_deleteButtonStates.Add(platformView, state);
 					}

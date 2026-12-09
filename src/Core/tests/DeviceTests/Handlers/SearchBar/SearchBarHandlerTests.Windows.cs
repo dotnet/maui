@@ -342,9 +342,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ClearingDeleteButtonBindingPreservesBindingInstalledByCallback(bool disconnect)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		public async Task ClearingDeleteButtonBindingRestoresLatestBinding(bool disconnect, bool installReplacement)
 		{
 			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
 			await AttachAndRun(searchBar, async handler =>
@@ -364,7 +366,10 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					installed = true;
-					platform.SetBinding(property, CreateBinding(replacement));
+					if (installReplacement)
+						platform.SetBinding(property, CreateBinding(replacement));
+					else
+						handler.UpdateValue(nameof(Controls.SearchBar.ClearButtonVisibility));
 				});
 				try
 				{
@@ -378,8 +383,9 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
 
-					Assert.Same(replacement, platform.GetBindingExpression(property)?.ParentBinding.Source);
-					replacement.IsEnabled = true;
+					var restored = installReplacement ? replacement : original;
+					Assert.Same(restored, platform.GetBindingExpression(property)?.ParentBinding.Source);
+					restored.IsEnabled = true;
 					await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platform));
 				}
 				finally
