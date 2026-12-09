@@ -1167,9 +1167,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
 
 			visibilitySource.IsVisible = false;
+			Assert.False(content.FlyoutItemIsVisible);
 			Assert.DoesNotContain(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
 
 			visibilitySource.IsVisible = true;
+			Assert.True(content.FlyoutItemIsVisible);
 			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
 		}
 

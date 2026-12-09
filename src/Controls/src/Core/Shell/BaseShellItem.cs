@@ -311,10 +311,11 @@ namespace Microsoft.Maui.Controls
 
 		static void OnFlyoutItemIsVisibleChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			if (Shell.GetFlyoutItemIsVisible(bindable) != (bool)newValue)
-			{
-				Shell.SetFlyoutItemIsVisible(bindable, (bool)newValue);
-			}
+			// The attached property may already have been updated by its binding.
+			// Setting it again would remove that binding.
+			var isVisible = (bool)newValue;
+			if (Shell.GetFlyoutItemIsVisible(bindable) != isVisible)
+				Shell.SetFlyoutItemIsVisible(bindable, isVisible);
 		}
 
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
