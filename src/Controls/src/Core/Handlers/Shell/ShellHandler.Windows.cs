@@ -139,7 +139,8 @@ namespace Microsoft.Maui.Controls.Handlers
 		{
 			if (_toolbarShell is not Shell rootShell ||
 				!ReferenceEquals(sender, rootShell) ||
-				!ReferenceEquals(((IElementHandler)this).VirtualView, rootShell))
+				!ReferenceEquals(((IElementHandler)this).VirtualView, rootShell) ||
+				MauiContext is not { } context)
 				return;
 
 			for (var parent = rootShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
@@ -150,24 +151,27 @@ namespace Microsoft.Maui.Controls.Handlers
 				if (parentShell.CurrentPage != rootShell)
 					return;
 
+				// A modal Shell has its own navigation root.
+				if (parentShell.GetCurrentShellPage() != rootShell)
+					break;
+
 				rootShell = parentShell;
 			}
 
-			var toolbarShell = rootShell;
-			// Follow retained Shell pages, but not modal Shells, which have their own navigation root.
-			while (rootShell.CurrentPage is Shell nestedShell && rootShell.GetCurrentShellPage() == nestedShell)
-			{
-				if (nestedShell.CurrentItem?.CurrentItem?.Stack.Count > 1)
-					toolbarShell = nestedShell;
+			var visibleShell = rootShell;
+			while (visibleShell.GetCurrentShellPage() is Shell nestedShell && visibleShell.CurrentPage == nestedShell)
+				visibleShell = nestedShell;
 
-				rootShell = nestedShell;
-			}
+			var toolbar = ((IToolbarElement)visibleShell).Toolbar;
+			var navigationRoot = context.GetNavigationRootManager();
+			var platformToolbar = toolbar?.Handler?.PlatformView;
+			if (platformToolbar == null || !ReferenceEquals(platformToolbar, navigationRoot.Toolbar))
+				visibleShell.Handler?.UpdateValue(nameof(IToolbarElement.Toolbar));
 
-			var toolbar = ((IToolbarElement)toolbarShell).Toolbar?.Handler?.PlatformView;
-			if (toolbar == null || !ReferenceEquals(toolbar, MauiContext.GetNavigationRootManager().Toolbar))
-			{
-				toolbarShell.Handler?.UpdateValue(nameof(IToolbarElement.Toolbar));
-			}
+			// A retained child need not raise Navigated when its ancestor reveals it again.
+			if (visibleShell != sender && toolbar is ShellToolbar shellToolbar &&
+				shellToolbar.Handler?.PlatformView is { } installedToolbar && ReferenceEquals(installedToolbar, navigationRoot.Toolbar))
+				shellToolbar.ApplyChanges();
 		}
 
 		public static void MapFlyoutBackdrop(ShellHandler handler, Shell view)

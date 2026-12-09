@@ -17,6 +17,8 @@ namespace Microsoft.Maui.Controls
 		ToolbarTracker _toolbarTracker = new ToolbarTracker();
 #if WINDOWS
 		MenuBarTracker _menuBarTracker = new MenuBarTracker();
+		BindingExpression.WeakPropertyChangedProxy? _ancestorBackToolbarSubscription;
+		PropertyChangedEventHandler? _ancestorBackToolbarChanged;
 #endif
 		bool _drawerToggleVisible;
 
@@ -69,6 +71,11 @@ namespace Microsoft.Maui.Controls
 
 			UpdateBackbuttonBehavior();
 
+#if WINDOWS
+			var ancestorBackToolbar = currentPage != null ? FindAncestorBackToolbar() : null;
+			TrackAncestorBackToolbar(ancestorBackToolbar);
+#endif
+
 			if (currentPage == null)
 				return;
 
@@ -101,9 +108,16 @@ namespace Microsoft.Maui.Controls
 			var drawerToggleVisibleChanged = _drawerToggleVisible != drawerToggleVisible;
 			_drawerToggleVisible = drawerToggleVisible;
 
-			BackButtonVisible = backButtonVisible && stack.Count > 1;
-			BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
-			BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
+#if WINDOWS
+			if (ancestorBackToolbar != null)
+				UseAncestorBackState(ancestorBackToolbar);
+			else
+#endif
+			{
+				BackButtonVisible = backButtonVisible && stack.Count > 1;
+				BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
+				BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
+			}
 			ToolbarItems = _toolbarTracker.ToolbarItems;
 
 			// Notified after BackButtonVisible (which takes precedence in the navigation slot) so that
@@ -151,6 +165,62 @@ namespace Microsoft.Maui.Controls
 			_backButtonBehavior = bbb;
 			_backButtonBehaviorSubscription = bbb == null ? null : new(bbb, this);
 		}
+
+#if WINDOWS
+		Toolbar? FindAncestorBackToolbar()
+		{
+			if (_shell.CurrentItem?.CurrentItem?.Stack.Count != 1)
+				return null;
+
+			var childShell = _shell;
+			Toolbar? backToolbar = null;
+			for (var parent = childShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
+			{
+				if (parent is not Shell parentShell)
+					continue;
+
+				if (parentShell.CurrentPage != childShell)
+					return null;
+
+				if (parentShell.GetCurrentShellPage() != childShell)
+					break;
+
+				if (backToolbar == null && parentShell.CurrentItem?.CurrentItem?.Stack.Count > 1)
+					backToolbar = ((IToolbarElement)parentShell).Toolbar as Toolbar;
+
+				childShell = parentShell;
+			}
+
+			return backToolbar;
+		}
+
+		void TrackAncestorBackToolbar(Toolbar? toolbar)
+		{
+			if (_ancestorBackToolbarSubscription?.TryGetSource(out var source) == true && ReferenceEquals(source, toolbar))
+				return;
+
+			_ancestorBackToolbarSubscription?.Unsubscribe();
+			if (toolbar != null)
+			{
+				_ancestorBackToolbarChanged ??= OnAncestorBackToolbarChanged;
+				(_ancestorBackToolbarSubscription ??= new()).Subscribe(toolbar, _ancestorBackToolbarChanged);
+			}
+		}
+
+		void OnAncestorBackToolbarChanged(object? sender, PropertyChangedEventArgs args)
+		{
+			if (args.PropertyName is nameof(BackButtonVisible) or nameof(BackButtonEnabled) or nameof(BackButtonAccessibilityLabel) &&
+				sender is Toolbar toolbar && ReferenceEquals(toolbar, FindAncestorBackToolbar()))
+				UseAncestorBackState(toolbar);
+		}
+
+		void UseAncestorBackState(Toolbar toolbar)
+		{
+			BackButtonVisible = toolbar.BackButtonVisible;
+			BackButtonEnabled = toolbar.BackButtonEnabled;
+			BackButtonAccessibilityLabel = toolbar.BackButtonAccessibilityLabel;
+		}
+#endif
 
 		sealed class BackButtonBehaviorSubscription : IDisposable
 		{

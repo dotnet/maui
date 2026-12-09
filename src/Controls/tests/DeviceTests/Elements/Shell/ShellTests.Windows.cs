@@ -46,7 +46,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					await shell.GoToAsync(loginRoute, false);
 					await shell.GoToAsync(nestedRoute, false);
-					await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == "Role shell");
+					await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == "Role home");
 					await shell.GoToAsync(detailRoute, false);
 
 					Assert.IsType<Issue30109DetailPage>(shell.CurrentPage);
@@ -123,31 +123,51 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
-			var nestedShell = new Issue30109NestedShell();
+			var nestedRoot = new ContentPage { Title = "Nested root" };
+			var nestedShell = new Shell { Title = "Nested shell", Items = { nestedRoot } };
 			var detail = new ContentPage { Title = "Nested detail" };
 			var cover = new ContentPage { Title = "Outer detail" };
+			var titleView = new Label { Text = "Nested root title view" };
+			Shell.SetTitleView(nestedRoot, titleView);
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				var outerToolbar = GetPlatformToolbar(handler);
 				await shell.Navigation.PushAsync(nestedShell, false);
+				await AssertEventually(ShowsNestedRootTitleView);
+				Shell.SetNavBarIsVisible(nestedRoot, false);
+				await AssertEventually(() => !IsNavigationBarVisible(handler) && IsBackButtonVisible(handler));
+				Shell.SetNavBarIsVisible(nestedRoot, true);
+				await AssertEventually(() => IsNavigationBarVisible(handler));
 				await nestedShell.Navigation.PushAsync(detail, false);
-				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == detail.Title);
+				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == detail.Title);
 
 				await shell.Navigation.PushAsync(cover, false);
-				await AssertEventually(() => GetPlatformToolbar(handler).Title == cover.Title);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == cover.Title);
 				Assert.Same(cover, await shell.Navigation.PopAsync(false));
-				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == detail.Title);
+				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == detail.Title);
 
 				Assert.True(((IWindow)shell.Window).BackButtonClicked());
 				await AssertEventually(() => nestedShell.Navigation.NavigationStack.Count == 1);
 				Assert.Same(nestedShell, shell.CurrentPage);
-				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == nestedShell.Title);
-				Assert.Same(outerToolbar, GetPlatformToolbar(handler));
+				await AssertEventually(ShowsNestedRootTitleView);
+
+				var backBehavior = new BackButtonBehavior { IsVisible = false, IsEnabled = false };
+				Shell.SetBackButtonBehavior(shell, backBehavior);
+				await AssertEventually(() => !IsBackButtonVisible(handler));
+				backBehavior.IsVisible = true;
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: false });
+				backBehavior.IsEnabled = true;
+				await AssertEventually(() => GetPlatformToolbar(handler) is { IsBackEnabled: true });
 
 				Assert.True(((IWindow)shell.Window).BackButtonClicked());
 				await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1 &&
-					!IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == "Home");
+					!IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == "Home");
+
+				bool ShowsNestedRootTitleView() =>
+					IsBackButtonVisible(handler) &&
+					titleView.Handler?.PlatformView is object platformTitleView &&
+					ReferenceEquals(GetPlatformToolbar(handler)?.TitleView, platformTitleView);
 			});
 		}
 
