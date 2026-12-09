@@ -72,7 +72,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
-						handler.DisconnectHandler();
+						((IElementHandler)handler).DisconnectHandler();
 						menu.Handler?.DisconnectHandler();
 					}
 				}
