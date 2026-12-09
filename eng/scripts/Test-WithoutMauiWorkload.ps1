@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)] [string] $NuGetConfig,
     [Parameter(Mandatory)] [string] $WorkingDirectory,
     [string] $LogDirectory,
+    [ValidatePattern('\Anet12\.0(?:-(?:android|ios|maccatalyst|windows)(?:[0-9]+(?:\.[0-9]+)*)?)?\z')]
     [string[]] $TargetFramework,
     [ValidateSet('mauilib', 'maui', 'maui-blazor')] [string[]] $Templates = @('mauilib', 'maui', 'maui-blazor'),
     [ValidateSet('Debug', 'Release')] [string[]] $Configuration = @('Debug', 'Release')
@@ -71,7 +72,7 @@ if (-not $TargetFramework) {
 [xml] $config = Get-Content -LiteralPath $NuGetConfig -Raw
 $sources = $config.configuration.packageSources
 foreach ($entry in $sources.add) {
-    $value = $entry.GetAttribute('value')
+    $value = [Environment]::ExpandEnvironmentVariables($entry.GetAttribute('value'))
     if ($value -and -not [uri]::IsWellFormedUriString($value, [UriKind]::Absolute) -and -not [IO.Path]::IsPathRooted($value)) {
         $entry.SetAttribute('value', [IO.Path]::GetFullPath((Join-Path (Split-Path $NuGetConfig) $value)))
     }
