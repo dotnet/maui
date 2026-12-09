@@ -148,11 +148,10 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => tabs.CurrentItem == settings && shell.CurrentPage == settingsRoot);
 				var first = new ContentPage();
 				var second = new ContentPage();
-				Routing.SetRoute(first, "first");
-				Routing.SetRoute(second, "second");
+				var detailPath = $"{Routing.GetRoute(first)}/{Routing.GetRoute(second)}";
 				await shell.Navigation.PushAsync(first, animated: false);
 				await shell.Navigation.PushAsync(second, animated: false);
-				Assert.Equal("//tabs/settings/general/first/second", shell.CurrentState.Location.OriginalString);
+				Assert.Equal($"//tabs/settings/general/{detailPath}", shell.CurrentState.Location.OriginalString);
 
 				ClickNavigationViewItem(await GetTabAsync(home));
 				await AssertEventually(() => tabs.CurrentItem == home && shell.CurrentPage == homeRoot);
@@ -171,7 +170,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
 				var sectionChange = Assert.Single(proposals);
 				Assert.Equal(ShellNavigationSource.ShellSectionChanged, sectionChange.Source);
-				Assert.Equal("//tabs/settings/general/first/second", sectionChange.Target.Location.OriginalString);
+				Assert.Equal($"//tabs/settings/general/{detailPath}", sectionChange.Target.Location.OriginalString);
 
 				proposals.Clear();
 				(await GetTabAsync(settings)).IsExpanded = true;
@@ -181,7 +180,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(second, shell.CurrentPage);
 				var contentChange = Assert.Single(proposals);
 				Assert.Equal(ShellNavigationSource.ShellContentChanged, contentChange.Source);
-				Assert.Equal("//tabs/settings/advanced/first/second", contentChange.Target.Location.OriginalString);
+				Assert.Equal($"//tabs/settings/advanced/{detailPath}", contentChange.Target.Location.OriginalString);
 				Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
 				Assert.DoesNotContain(notifications, args => args.Source is ShellNavigationSource.Pop or ShellNavigationSource.PopToRoot);
 			});
