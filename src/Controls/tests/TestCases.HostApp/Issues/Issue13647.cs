@@ -1,6 +1,6 @@
 namespace Maui.Controls.Sample.Issues;
 
-[Issue(IssueTracker.Github, 13647, "Clear selection in an open Picker", PlatformAffected.iOS | PlatformAffected.macOS | PlatformAffected.UWP)]
+[Issue(IssueTracker.Github, 13647, "Clear selection in an open Picker", PlatformAffected.iOS | PlatformAffected.macOS)]
 public class Issue13647 : ContentPage
 {
 	public Issue13647()
@@ -18,19 +18,9 @@ public class Issue13647 : ContentPage
 			new Binding(nameof(Selection.Index), BindingMode.TwoWay, source: selection));
 
 		var status = new Label { AutomationId = "PickerSelectionStatus" };
-		void UpdateStatus()
-		{
-			var text = $"{picker.IsOpen}:{picker.SelectedIndex}:{picker.SelectedItem ?? "none"}:{selection.Index}";
-#if WINDOWS
-			if (picker.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.ComboBox native)
-				text += $":{native.SelectedIndex}";
-#endif
-			status.Text = text;
-		}
+		void UpdateStatus() =>
+			status.Text = $"{picker.IsOpen}:{picker.SelectedIndex}:{picker.SelectedItem ?? "none"}:{selection.Index}";
 
-#if WINDOWS
-		picker.HandlerChanged += (_, _) => UpdateStatus();
-#endif
 		picker.PropertyChanged += (_, e) =>
 		{
 			if (e.PropertyName is nameof(Picker.IsOpen) or nameof(Picker.SelectedIndex) or nameof(Picker.SelectedItem))

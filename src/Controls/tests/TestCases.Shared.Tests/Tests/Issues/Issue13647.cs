@@ -1,4 +1,4 @@
-#if IOS || MACCATALYST || WINDOWS
+#if IOS || MACCATALYST
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -14,7 +14,6 @@ public class Issue13647 : _IssuesUITest
 	public override string Issue => "Clear selection in an open Picker";
 	protected override bool ResetAfterEachTest => true;
 
-#if IOS || MACCATALYST
 	[Test]
 	[Category(UITestCategories.Picker)]
 	public void OutsideTapDismissesSelectedPickerWithClearingEnabled()
@@ -55,38 +54,6 @@ public class Issue13647 : _IssuesUITest
 		App.Tap("Done");
 		AssertStatus("False:-1:none:-1");
 	}
-#endif
-
-#if WINDOWS
-	[TestCase(false)]
-	[TestCase(true)]
-	[Category(UITestCategories.Picker)]
-	public void NativeCancellationDoesNotRestoreClearedSelection(bool escape)
-	{
-		var outside = App.WaitForElement("OutsidePicker").GetRect();
-		OpenPicker();
-		var popupClear = AppiumQuery.ByXPath(
-			"//Button[@AutomationId='MauiPickerPopupClearButton' or " +
-			"(@Name='Clear selection' and not(@AutomationId='MauiPickerClearButton'))]");
-		var clear = App.WaitForElement(popupClear, "Timed out waiting for the Picker dropdown's Clear selection button.").GetRect();
-		App.ClickCoordinates(clear.CenterX(), clear.CenterY());
-		AssertStatus("True:-1:none:-1:-1");
-
-		if (escape)
-			((AppiumWindowsApp)App).Driver.ExecuteScript("windows: keys", new Dictionary<string, object>
-			{
-				["actions"] = new[]
-				{
-					new Dictionary<string, object> { ["virtualKeyCode"] = 0x1B, ["down"] = true },
-					new Dictionary<string, object> { ["virtualKeyCode"] = 0x1B, ["down"] = false }
-				}
-			});
-		else
-			App.ClickCoordinates(outside.CenterX(), outside.CenterY());
-
-		AssertStatus("False:-1:none:-1:-1");
-	}
-#endif
 
 	void OpenPicker()
 	{

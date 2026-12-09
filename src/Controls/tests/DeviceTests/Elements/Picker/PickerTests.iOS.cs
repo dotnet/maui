@@ -320,7 +320,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class ReusingPlatformPickerHandler : PickerHandler
 		{
-			MauiPicker? _field;
+			MauiPicker _field;
 
 			protected override MauiPicker CreatePlatformView() => _field ??= base.CreatePlatformView();
 		}
@@ -695,38 +695,38 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(-1, cleared.SelectedIndex);
 		});
 
-[Fact]
-public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
-{
-	var picker = new Picker
-	{
-		Items = { "One", "Two" },
-		SelectedIndex = 1,
-		IsClearButtonVisible = true
-	};
-	_ = await CreateHandlerAsync<PickerHandler>(picker);
-
-	await CreateHandlerAndAddToWindow<PickerHandler>(picker, async handler =>
-	{
-		Assert.False(handler.PlatformView.ShouldClear(handler.PlatformView));
-		Assert.Equal(-1, picker.SelectedIndex);
-
-		picker.IsClearButtonVisible = false;
-		picker.IsOpen = true;
-		await AssertEventually(() => handler.PlatformView.IsFirstResponder);
-		try
+		[Fact]
+		public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 		{
-			var accessory = Assert.IsType<MauiDoneAccessoryView>(handler.PlatformView.InputAccessoryView);
-			accessory.SendDoneClicked();
-			Assert.Equal(0, picker.SelectedIndex);
-			Assert.Equal("One", picker.SelectedItem);
+			var picker = new Picker
+			{
+				Items = { "One", "Two" },
+				SelectedIndex = 1,
+				IsClearButtonVisible = true
+			};
+			_ = await CreateHandlerAsync<PickerHandler>(picker);
+
+			await CreateHandlerAndAddToWindow<PickerHandler>(picker, async handler =>
+			{
+				Assert.False(handler.PlatformView.ShouldClear(handler.PlatformView));
+				Assert.Equal(-1, picker.SelectedIndex);
+
+				picker.IsClearButtonVisible = false;
+				picker.IsOpen = true;
+				await AssertEventually(() => handler.PlatformView.IsFirstResponder);
+				try
+				{
+					var accessory = Assert.IsType<MauiDoneAccessoryView>(handler.PlatformView.InputAccessoryView);
+					accessory.SendDoneClicked();
+					Assert.Equal(0, picker.SelectedIndex);
+					Assert.Equal("One", picker.SelectedItem);
+				}
+				finally
+				{
+					picker.IsOpen = false;
+				}
+			});
 		}
-		finally
-		{
-			picker.IsOpen = false;
-		}
-	});
-}
 
 #else
 		[Fact]

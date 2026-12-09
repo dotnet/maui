@@ -710,7 +710,7 @@ namespace Microsoft.Maui.DeviceTests
 				var popupContent = border.Child;
 
 				var error = Assert.Throws<NotSupportedException>(() => { picker.IsClearButtonVisible = true; });
-				Assert.Contains(nameof(RelativePanel), error.Message);
+				Assert.Contains(nameof(RelativePanel), error.Message, StringComparison.Ordinal);
 				Assert.Same(presenter, panel.Children[0]);
 				Assert.Same(sibling, panel.Children[1]);
 				Assert.True(RelativePanel.GetAlignRightWithPanel(presenter));
