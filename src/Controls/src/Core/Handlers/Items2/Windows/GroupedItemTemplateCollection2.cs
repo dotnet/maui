@@ -20,7 +20,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	readonly WeakReference<BindableObject> _container;
 	readonly IMauiContext? _mauiContext;
 	// The adapter, not the source, must keep the delegates behind the weak proxies alive.
-	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler)> _groupSubscriptions = new(ReferenceEqualityComparer.Instance);
+	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler, int Occurrences)> _groupSubscriptions = new(ReferenceEqualityComparer.Instance);
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
 	List<GroupEntry> _groupEntries = new();
@@ -129,19 +129,27 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 		}
 
-		foreach (var group in currentGroups.Keys)
+		foreach (var (group, occurrences) in currentGroups)
 		{
-			SubscribeToGroup(group);
+			SubscribeToGroup(group, occurrences);
 		}
 	}
 
-	void SubscribeToGroup(object group)
+	void SubscribeToGroup(object group, int occurrences)
 	{
-		if (group is INotifyCollectionChanged incc && !_groupSubscriptions.ContainsKey(group))
+		if (group is not INotifyCollectionChanged incc)
+			return;
+
+		if (_groupSubscriptions.TryGetValue(group, out var subscription))
+		{
+			if (subscription.Occurrences != occurrences)
+				_groupSubscriptions[group] = (subscription.Proxy, subscription.Handler, occurrences);
+		}
+		else
 		{
 			var handler = CreateGroupItemsChangedHandler(group);
 			var proxy = new WeakNotifyCollectionChangedProxy(incc, handler);
-			_groupSubscriptions[group] = (proxy, handler);
+			_groupSubscriptions[group] = (proxy, handler, occurrences);
 		}
 	}
 
@@ -185,7 +193,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				valueOccurrences[group] = occurrence + 1;
 				// A boxed observable group still needs a subscription keyed by its reference.
 				if (group is INotifyCollectionChanged)
-					referenceOccurrences.TryAdd(group, 0);
+				{
+					referenceOccurrences.TryGetValue(group, out var referenceCount);
+					referenceOccurrences[group] = referenceCount + 1;
+				}
 			}
 			else
 			{
@@ -240,7 +251,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e)
 	{
-		if (!_groupSubscriptions.ContainsKey(group))
+		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
 
 		if (_updatingGroupItems)
@@ -259,7 +270,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		bool resetAfterUpdate;
 		try
 		{
-			ApplyGroupItemsChange(group, e);
+			ApplyGroupItemsChange(group, subscription.Occurrences, e);
 		}
 		finally
 		{
@@ -282,7 +293,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_ => false
 	};
 
-	void ApplyGroupItemsChange(object group, NotifyCollectionChangedEventArgs e)
+	void ApplyGroupItemsChange(object group, int remainingOccurrences, NotifyCollectionChangedEventArgs e)
 	{
 		int flatIndex = 0;
 
@@ -312,7 +323,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				}
 
 				// A subscriber may change the source before all occurrences have been updated.
-				if (_resetAfterGroupUpdate || _isCleanedUp)
+				if (--remainingOccurrences == 0 || _resetAfterGroupUpdate || _isCleanedUp)
 					return;
 			}
 
