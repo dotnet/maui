@@ -1239,7 +1239,30 @@ namespace Microsoft.Maui.DeviceTests
 				var adapter = Assert.IsType<EmptyViewAdapter>(recycler.GetAdapter());
 				Assert.Equal(0, MeasureSideReportAllocations(adapter, recycler, recycler.FindViewHolderForAdapterPosition(0)));
 				Assert.Equal(0, MeasureSideReportAllocations(adapter, recycler, recycler.FindViewHolderForAdapterPosition(1)));
+				Assert.Equal(0, MeasureSkippedSideReportAllocations(adapter, recycler));
+
+				using var customAdapter = new EmptySideSizeReportAdapter(collection);
+				customAdapter.TryScheduleCustomSideSizeReport(recycler);
+				long pendingReportAllocations = MeasureSkippedSideReportAllocations(customAdapter, recycler);
+				await DrainPostedSideReport(recycler);
+				Assert.Equal(0, pendingReportAllocations);
 			});
+		}
+
+		sealed class EmptySideSizeReportAdapter(CollectionView collectionView) : EmptyViewAdapter(collectionView)
+		{
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static long MeasureSkippedSideReportAllocations(EmptyViewAdapter adapter, RecyclerView recycler)
+		{
+			for (int i = 0; i < 128; i++)
+				adapter.TryScheduleCustomSideSizeReport(recycler);
+
+			long start = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 128; i++)
+				adapter.TryScheduleCustomSideSizeReport(recycler);
+			return GC.GetAllocatedBytesForCurrentThread() - start;
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]

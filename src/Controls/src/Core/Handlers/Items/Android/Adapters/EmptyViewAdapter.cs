@@ -430,11 +430,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return Math.Max(0, width - consumed);
 		}
 
-		void TryScheduleCustomSideSizeReport(ViewGroup viewGroup)
+		internal void TryScheduleCustomSideSizeReport(ViewGroup viewGroup)
 		{
 			if (_customSideReportPending || GetType() == typeof(EmptyViewAdapter) || viewGroup is not RecyclerView parent)
 				return;
 
+			ScheduleCustomSideSizeReport(parent);
+		}
+
+		void ScheduleCustomSideSizeReport(RecyclerView parent)
+		{
 			// A rebind can leave a custom holder's bounds unchanged. Look for it after the current layout pass.
 			_customSideReportPending = true;
 			parent.Post(() =>
