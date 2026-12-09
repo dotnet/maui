@@ -19,10 +19,11 @@ namespace Microsoft.Maui.Platform
 		bool _appliedClearButtonHidden;
 		bool? _cancelButtonVisibilityBeforeOverride;
 		bool? _appliedCancelButtonVisibility;
-		int _textNotificationVersion;
+		int _textVersion;
+		(int Attachment, int Text) _textNotificationVersion;
 
 		internal int AttachmentVersion { get; set; }
-		internal bool IsTextNotificationCurrent => _textNotificationVersion == AttachmentVersion;
+		internal bool IsTextNotificationCurrent => _textNotificationVersion == (AttachmentVersion, _textVersion);
 
 		public MauiSearchBar() : this(RectangleF.Empty)
 		{
@@ -57,6 +58,7 @@ namespace Microsoft.Maui.Platform
 			{
 				var attachmentVersion = AttachmentVersion;
 				var old = base.Text;
+				var textVersion = old != value ? ++_textVersion : _textVersion;
 
 				base.Text = value;
 
@@ -64,7 +66,7 @@ namespace Microsoft.Maui.Platform
 				{
 					// Subscribers can set Text again before the outer notification is delivered.
 					var previousVersion = _textNotificationVersion;
-					_textNotificationVersion = attachmentVersion;
+					_textNotificationVersion = (attachmentVersion, textVersion);
 					try
 					{
 						textSetOrChanged(this, new UISearchBarTextChangedEventArgs(value ?? String.Empty));

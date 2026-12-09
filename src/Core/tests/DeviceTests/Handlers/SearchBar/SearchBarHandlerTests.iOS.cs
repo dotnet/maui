@@ -442,8 +442,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(handler.VirtualView);
 			});
 
-		[Fact]
-		public Task NativeTextNotificationDoesNotOverwriteReplacementSearchBar() =>
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task NativeTextNotificationDoesNotOverwriteNewerQuery(bool reattachDuringNotification) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var original = new SearchBarVisibilityStub { Text = "original" };
@@ -451,7 +453,7 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = new SearchBarHandler();
 				using var platformView = new MauiSearchBar();
 				bool replaceOnTextSet = false;
-				platformView.TextSetOrChanged += ReplaceSearchBar;
+				platformView.TextSetOrChanged += SupersedeText;
 				try
 				{
 					var previousFactory = SearchBarHandler.PlatformViewFactory;
@@ -465,29 +467,36 @@ namespace Microsoft.Maui.DeviceTests
 						SearchBarHandler.PlatformViewFactory = previousFactory;
 					}
 
+					if (!reattachDuringNotification)
+						handler.SetVirtualView(replacement);
+
 					replaceOnTextSet = true;
 					platformView.Text = "outgoing";
 
 					Assert.Same(replacement, handler.VirtualView);
-					Assert.Equal("replacement", replacement.Text);
-					Assert.Equal("replacement", platformView.Text);
+					var expected = reattachDuringNotification ? "replacement" : "latest";
+					Assert.Equal(expected, replacement.Text);
+					Assert.Equal(expected, platformView.Text);
 
 					platformView.Text = "new query";
 					Assert.Equal("new query", replacement.Text);
 				}
 				finally
 				{
-					platformView.TextSetOrChanged -= ReplaceSearchBar;
+					platformView.TextSetOrChanged -= SupersedeText;
 					((IElementHandler)handler).DisconnectHandler();
 				}
 
-				void ReplaceSearchBar(object sender, UISearchBarTextChangedEventArgs args)
+				void SupersedeText(object sender, UISearchBarTextChangedEventArgs args)
 				{
 					if (!replaceOnTextSet)
 						return;
 
 					replaceOnTextSet = false;
-					handler.SetVirtualView(replacement);
+					if (reattachDuringNotification)
+						handler.SetVirtualView(replacement);
+					else
+						platformView.Text = "latest";
 				}
 			});
 
