@@ -455,9 +455,10 @@ static class CSharpExpressionHelpers
 			var codeWithPattern = shadow.ToString();
 			var token = FindPatternToken(codeWithPattern, position, out var normalized);
 			if (token.Parent is BinaryPatternSyntax incomplete &&
-				UnwrapPattern(incomplete.Right) is RecursivePatternSyntax { ContainsDiagnostics: true })
+				UnwrapPattern(incomplete.Right) is { ContainsDiagnostics: true } incompleteRight &&
+				incompleteRight is RecursivePatternSyntax or ListPatternSyntax)
 			{
-				// Legacy operators can interrupt an enclosing recursive pattern.
+				// Legacy operators can interrupt an enclosing recursive or list pattern.
 				// Retry with the later lowercase words in pattern form.
 				var nestedShadow = new StringBuilder(codeWithPattern);
 				foreach (var later in aliases)
@@ -470,7 +471,8 @@ static class CSharpExpressionHelpers
 				var nestedToken = FindPatternToken(nestedShadow.ToString(), position, out var normalizedNested);
 				if (nestedToken.SpanStart == position && nestedToken.Parent is BinaryPatternSyntax nested &&
 					nested.Right.SpanStart == incomplete.Right.SpanStart &&
-					UnwrapPattern(nested.Right) is RecursivePatternSyntax { ContainsDiagnostics: false })
+					UnwrapPattern(nested.Right) is { ContainsDiagnostics: false } nestedRight &&
+					nestedRight.RawKind == incompleteRight.RawKind)
 				{
 					token = nestedToken;
 					normalized = normalizedNested;

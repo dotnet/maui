@@ -3588,6 +3588,7 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } AND (Count is GT 0 and LT 10)}\" />", " is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } && ")]
 	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
 	[InlineData("<Label IsVisible=\"{= Name is null or ([_, _])}\" />", " is null or ([_, _])")]
+	[InlineData("<Label IsVisible=\"{= Values is null or [ GT 0 and LT 10 ]}\" />", " is null or [ > 0 and < 10 ]")]
 	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
 	{
 		var xaml =
@@ -3630,6 +3631,7 @@ public class PatternCombinatorViewModel : INotifyPropertyChanged
 	public bool Or { get; set; }
 	public object? Value { get; set; }
 	public PatternChild? Child { get; set; }
+	public int[]? Values { get; set; }
 	public bool not(int value) => Count == value;
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
