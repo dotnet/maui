@@ -342,6 +342,10 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData(true, "static user => { static T Format&lt;T&gt;(T value) => value; return Format&lt;string&gt;(user.Name); }")]
 	[InlineData(false, "_ => { foreach (var Users in Users) return Users.Name; return 'empty'; }")]
 	[InlineData(true, "_ => { foreach (var User in Users) return User.Name; return 'empty'; }")]
+	[InlineData(false, "_ => { for (int Limit = 0; Limit &lt; 1; Limit++) { } return 'ready'; }")]
+	[InlineData(true, "_ => { for (int Limit = 0; Limit &lt; 1; Limit++) { } return 'ready'; }")]
+	[InlineData(false, "_ => { foreach (var (User, index) in UserPairs) return User.Name; return 'empty'; }")]
+	[InlineData(true, "_ => { foreach (var (User, index) in UserPairs) return User.Name; return 'empty'; }")]
 	public void ExplicitAsyncGetterPreservesNestedCallback(bool bindingPath, string selector)
 	{
 		var code = ModelCode.Replace("using System;", "using System;\nusing SelectorUser = Test.User;", StringComparison.Ordinal)
@@ -353,6 +357,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public int OuterUserReads { get; private set; }
 			public User User { get { OuterUserReads++; return new() { Name = "outer" }; } }
 			public User[] Users => [new User()];
+			public (User, int)[] UserPairs => [(new User(), 0)];
+			public int Limit => 3;
 			""", StringComparison.Ordinal);
 		var expression = $"{{{(bindingPath ? "Binding Path=" : "= ")}await ReadWithSelector({selector}) + Prefix}}";
 		var (page, _, model) = Compile(expression, modelCode: code);

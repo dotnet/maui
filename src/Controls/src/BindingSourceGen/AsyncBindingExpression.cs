@@ -150,6 +150,8 @@ public static class AsyncBindingExpression
 		{
 			if (node.Parent is MemberAccessExpressionSyntax { Name: var name } && ReferenceEquals(name, node))
 				return node;
+			if (node.IsVar && node.Parent is DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax })
+				return node; // A deconstruction requires the contextual var, not its inferred tuple type.
 			var symbol = model.GetSymbolInfo(node).Symbol;
 			if (symbol is ILocalSymbol { IsConst: true } local && model.GetConstantValue(node) is { HasValue: true } constant)
 			{
