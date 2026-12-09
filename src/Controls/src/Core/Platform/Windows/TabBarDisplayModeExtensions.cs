@@ -24,13 +24,9 @@ namespace Microsoft.Maui.Controls.Platform
 				: NavigationViewPaneDisplayMode.Top;
 
 		internal static void UpdateTabBarDisplayMode(this MauiNavigationView navigationView,
-			TabBarDisplayMode mode, bool visible = true, bool clearSidebarAppearance = true)
+			TabBarDisplayMode mode, bool visible = true)
 		{
 			var displayMode = GetTabPaneDisplayMode(mode, navigationView.ActualWidth, visible);
-
-			if (clearSidebarAppearance && navigationView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
-				displayMode != NavigationViewPaneDisplayMode.Left)
-				navigationView.UpdateTabSidebarAppearance(null, null, null, null);
 
 			// Change the pin before the mode; the root view can otherwise restore its old mode.
 			navigationView.PinPaneDisplayModeTo = displayMode;
@@ -40,13 +36,6 @@ namespace Microsoft.Maui.Controls.Platform
 				if (navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))
 					navigationView.IsPaneOpen = displayMode == NavigationViewPaneDisplayMode.Left;
 			}
-		}
-
-		internal static void UpdateTabSidebarAppearance(this MauiNavigationView navigationView,
-			Paint? background, Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null)
-		{
-			navigationView.UpdateTabSidebarBackground(background);
-			navigationView.UpdateTabSidebarForeground(selectedText, unselectedText, indicator, disabledText);
 		}
 
 		internal static void UpdateTabSidebarBackground(this MauiNavigationView navigationView, Paint? background)
@@ -110,15 +99,16 @@ namespace Microsoft.Maui.Controls.Platform
 		internal sealed class SidebarAppearanceSnapshot
 		{
 			readonly WGrid _pane;
-			readonly object? _localBackground;
-			readonly WBinding? _backgroundBinding;
+			readonly BackgroundSnapshot _background;
 			readonly Dictionary<string, object?> _resources = new();
+			object? _appliedBackground;
+			bool _hasAppliedBackground;
+			object?[]? _appliedResources;
 
 			internal SidebarAppearanceSnapshot(WGrid pane)
 			{
 				_pane = pane;
-				_localBackground = pane.ReadLocalValue(WGrid.BackgroundProperty);
-				_backgroundBinding = pane.GetBindingExpression(WGrid.BackgroundProperty)?.ParentBinding;
+				_background = new(pane, WGrid.BackgroundProperty);
 				foreach (var entry in pane.Resources)
 				{
 					if (entry.Key is string key && System.Array.IndexOf(s_sidebarForegroundKeys, key) >= 0)
@@ -128,16 +118,31 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal bool IsFor(WGrid pane) => ReferenceEquals(_pane, pane);
 
+			internal void RecordAppliedBackground()
+			{
+				_appliedBackground = _pane.ReadLocalValue(WGrid.BackgroundProperty);
+				_hasAppliedBackground = true;
+			}
+
+			internal void RecordAppliedForeground()
+			{
+				var applied = _appliedResources ??= new object?[s_sidebarForegroundKeys.Length];
+				for (int i = 0; i < applied.Length; i++)
+					applied[i] = GetResource(s_sidebarForegroundKeys[i]);
+			}
+
+			object? GetResource(string key) => _pane.Resources.TryGetValue(key, out var value) ? value : DependencyProperty.UnsetValue;
+
 			internal void Restore()
 			{
-				if (_backgroundBinding is not null)
-					_pane.SetBinding(WGrid.BackgroundProperty, _backgroundBinding);
-				else if (ReferenceEquals(_localBackground, DependencyProperty.UnsetValue))
-					_pane.ClearValue(WGrid.BackgroundProperty);
-				else
-					_pane.SetValue(WGrid.BackgroundProperty, _localBackground);
-				foreach (string key in s_sidebarForegroundKeys)
+				if (!_hasAppliedBackground || ReferenceEquals(_appliedBackground, _pane.ReadLocalValue(WGrid.BackgroundProperty)))
+					_background.Restore();
+
+				for (int i = 0; i < s_sidebarForegroundKeys.Length; i++)
 				{
+					string key = s_sidebarForegroundKeys[i];
+					if (_appliedResources is { } applied && !ReferenceEquals(applied[i], GetResource(key)))
+						continue;
 					if (_resources.TryGetValue(key, out var resource))
 						_pane.Resources[key] = resource;
 					else

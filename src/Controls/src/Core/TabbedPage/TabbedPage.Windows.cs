@@ -533,7 +533,7 @@ namespace Microsoft.Maui.Controls
 			else
 				RestoreSidebarAppearance();
 
-			navigationView.UpdateTabBarDisplayMode(mode, clearSidebarAppearance: false);
+			navigationView.UpdateTabBarDisplayMode(mode);
 		}
 
 		void RestoreSidebarAppearance()

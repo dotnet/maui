@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		ItemsRepeater? _overflowMenuItemsHost;
 		readonly HashSet<ShellSection> _badgeTrackedSections = new();
 		(bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
+		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(WGrid Pane, Color? Selected, Color? Unselected, Color? Indicator, Color? Disabled)? _sidebarForeground;
 
 		public ShellItemHandler() : base(Mapper, CommandMapper)
@@ -115,7 +116,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (platformView is MauiNavigationView mnv)
 			{
 				_paneBeforeOptIn = null;
-				_sidebarForeground = null;
+				RestoreSidebarAppearance();
 				mnv.SizeChanged -= OnTabBarSizeChanged;
 				mnv.SelectionChanged -= OnNavigationTabChanged;
 				mnv.OnApplyTemplateFinished -= OnNavigationViewApplyTemplateFinished;
@@ -903,14 +904,16 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (((IElementHandler)this).VirtualView is ShellItem shellItem)
 			{
 				var mode = Shell.GetEffectiveTabBarDisplayMode(shellItem);
-				bool wasAdaptive = _paneBeforeOptIn is not null;
 				if (item.ShowTabs && mode != TabBarDisplayMode.Default)
 					_paneBeforeOptIn ??= (mauiNavView.IsPaneToggleButtonVisible, mauiNavView.IsPaneOpen);
 
 				var displayedMode = item.ShowTabs ? mode : TabBarDisplayMode.Default;
 				bool visible = item.ShowTabs || _currentSearchHandler is not null;
 				var previousMode = mauiNavView.PaneDisplayMode;
-				mauiNavView.UpdateTabBarDisplayMode(displayedMode, visible, clearSidebarAppearance: wasAdaptive);
+				var targetMode = TabBarDisplayModeExtensions.GetTabPaneDisplayMode(displayedMode, mauiNavView.ActualWidth, visible);
+				if (targetMode != NavigationViewPaneDisplayMode.Left)
+					RestoreSidebarAppearance();
+				mauiNavView.UpdateTabBarDisplayMode(displayedMode, visible);
 				if (item.ShowTabs && mode == TabBarDisplayMode.Default && _paneBeforeOptIn is { } pane)
 				{
 					_paneBeforeOptIn = null;
@@ -918,10 +921,17 @@ namespace Microsoft.Maui.Controls.Handlers
 					mauiNavView.IsPaneOpen = pane.IsOpen;
 				}
 
-				if ((wasAdaptive || _paneBeforeOptIn is not null) && previousMode != mauiNavView.PaneDisplayMode &&
-					_shellAppearanceElement is not null)
-					UpdateAppearance(_shellAppearanceElement);
+				if (previousMode != targetMode && _shellAppearanceElement is { } appearance)
+					ApplyAppearance(mauiNavView, appearance, sidebarOnly: true);
 			}
+		}
+
+		void RestoreSidebarAppearance()
+		{
+			var snapshot = _sidebarAppearanceBeforeOptIn;
+			_sidebarAppearanceBeforeOptIn = null;
+			_sidebarForeground = null;
+			snapshot?.Restore();
 		}
 
 		void OnTabBarSizeChanged(object sender, SizeChangedEventArgs e)
@@ -970,34 +980,46 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (_shellAppearanceElement is null)
 				return;
 
-			if (PlatformView is not MauiNavigationView mauiNavView)
+			if (((IElementHandler)this).PlatformView is not MauiNavigationView mauiNavView)
 				return;
 
-			var backgroundColor = _shellAppearanceElement.EffectiveTabBarBackgroundColor?.AsPaint();
-			var selected = _shellAppearanceElement.EffectiveTabBarTitleColor ?? _shellAppearanceElement.EffectiveTabBarForegroundColor;
-			var unselected = _shellAppearanceElement.EffectiveTabBarUnselectedColor;
-			var indicator = _shellAppearanceElement.EffectiveTabBarForegroundColor ?? _shellAppearanceElement.EffectiveTabBarTitleColor;
-			var disabled = _shellAppearanceElement.EffectiveTabBarDisabledColor;
+			ApplyAppearance(mauiNavView, appearance, sidebarOnly: false);
+		}
+
+		void ApplyAppearance(MauiNavigationView mauiNavView, IShellAppearanceElement appearance, bool sidebarOnly)
+		{
+			var backgroundColor = appearance.EffectiveTabBarBackgroundColor?.AsPaint();
+			var selected = appearance.EffectiveTabBarTitleColor ?? appearance.EffectiveTabBarForegroundColor;
+			var unselected = appearance.EffectiveTabBarUnselectedColor;
+			var indicator = appearance.EffectiveTabBarForegroundColor ?? appearance.EffectiveTabBarTitleColor;
+			var disabled = appearance.EffectiveTabBarDisabledColor;
 			var selectedColor = selected?.AsPaint();
 			var unselectedColor = unselected?.AsPaint();
 			var indicatorColor = indicator?.AsPaint();
 			var disabledColor = disabled?.AsPaint();
 
-			mauiNavView.UpdateTopNavAreaBackground(backgroundColor);
-			mauiNavView.UpdateTopNavigationViewItemUnselectedColor(unselectedColor);
-			mauiNavView.UpdateTopNavigationViewItemTextSelectedColor(selectedColor, disabledColor);
-			mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor, disabledColor);
-			mauiNavView.UpdateTopNavigationViewItemSelectedColor(indicatorColor);
-			mauiNavView.UpdateTopNavigationViewItemDisabledColor(disabledColor);
+			if (!sidebarOnly)
+			{
+				mauiNavView.UpdateTopNavAreaBackground(backgroundColor);
+				mauiNavView.UpdateTopNavigationViewItemUnselectedColor(unselectedColor);
+				mauiNavView.UpdateTopNavigationViewItemTextSelectedColor(selectedColor, disabledColor);
+				mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor, disabledColor);
+				mauiNavView.UpdateTopNavigationViewItemSelectedColor(indicatorColor);
+				mauiNavView.UpdateTopNavigationViewItemDisabledColor(disabledColor);
+			}
 			if (_paneBeforeOptIn is not null && mauiNavView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
 				mauiNavView.PaneContentGrid is { } pane)
 			{
+				if (_sidebarAppearanceBeforeOptIn?.IsFor(pane) != true)
+					_sidebarAppearanceBeforeOptIn = new(pane);
 				mauiNavView.UpdateTabSidebarBackground(backgroundColor);
+				_sidebarAppearanceBeforeOptIn.RecordAppliedBackground();
 				var foreground = (pane, selected, unselected, indicator, disabled);
 				if (_sidebarForeground != foreground)
 				{
 					_sidebarForeground = foreground;
 					mauiNavView.UpdateTabSidebarForeground(selectedColor, unselectedColor, indicatorColor, disabledColor);
+					_sidebarAppearanceBeforeOptIn.RecordAppliedForeground();
 				}
 			}
 			else

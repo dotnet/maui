@@ -160,6 +160,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReturningToDefaultRestoresNativeTabAppearance()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarBackgroundColor(shell, Colors.Blue);
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+			}, async shell =>
+			{
+				const string indicatorKey = "NavigationViewSelectionIndicatorForeground";
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				nav.UpdateTopNavAreaBackground(new SolidPaint(Colors.Purple));
+				var topBackground = nav.TopNavArea.Background;
+				var brush = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
+				pane.Resources[indicatorKey] = brush;
+				var binding = new UI.Xaml.Data.Binding { Source = brush };
+				pane.SetBinding(UI.Xaml.Controls.Grid.BackgroundProperty, binding);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+				Assert.NotSame(brush, pane.Resources[indicatorKey]);
+				Assert.Equal(Colors.Blue.ToWindowsColor(),
+					Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Background).Color);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				Assert.Same(topBackground, nav.TopNavArea.Background);
+				Assert.Same(binding, pane.GetBindingExpression(UI.Xaml.Controls.Grid.BackgroundProperty)?.ParentBinding);
+				Assert.Same(brush, pane.Resources[indicatorKey]);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+				var liveBrush = new UI.Xaml.Media.SolidColorBrush(Colors.Pink.ToWindowsColor());
+				pane.Resources[indicatorKey] = liveBrush;
+				var liveBinding = new UI.Xaml.Data.Binding { Source = liveBrush };
+				pane.SetBinding(UI.Xaml.Controls.Grid.BackgroundProperty, liveBinding);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				Assert.Same(liveBinding, pane.GetBindingExpression(UI.Xaml.Controls.Grid.BackgroundProperty)?.ParentBinding);
+				Assert.Same(liveBrush, pane.Resources[indicatorKey]);
+			});
+		}
+
+		[Fact]
 		public async Task TabBarVisibilityRefreshUsesDisplayModeMapping()
 		{
 			SetupBuilder();
