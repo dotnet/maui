@@ -77,9 +77,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task TapCountUpdatesDirectActivationWithContentHierarchyDisabled(bool directActivation) =>
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task TapCountUpdatesDirectActivationWithContentHierarchyDisabled(bool directActivation, bool wrapped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, false);
@@ -88,10 +90,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int taps = 0;
 			tap.Tapped += (_, _) => taps++;
 			var action = new Border { Content = new Label { Text = "Action" }, GestureRecognizers = { tap } };
+			if (wrapped)
+				action.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
 			SemanticProperties.SetDescription(action, "Action");
-			var native = CreateHandler<BorderHandler>(action).PlatformView;
+			var handler = CreateHandler<BorderHandler>(action);
+			var native = handler.PlatformView;
+			var touchView = wrapped ? Assert.IsType<WrapperView>(handler.ContainerView) : (UIView)native;
 			var nativeTap = Assert.IsAssignableFrom<UITapGestureRecognizer>(Assert.Single(
-				native.GestureRecognizers!, gesture => gesture is UITapGestureRecognizer));
+				touchView.GestureRecognizers!, gesture => gesture is UITapGestureRecognizer));
 
 			Assert.Null(native.AccessibilityActivateCallback);
 			tap.NumberOfTapsRequired = 1;
@@ -1517,8 +1523,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) => index switch { 0 => _entry, 1 => _laterEntry, _ => null };
 	}
 
-	[Fact]
-	public async Task AccessibilityActivateUsesNativeActivationPoint()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task AccessibilityActivateUsesNativeActivationPoint(bool shadowed)
 	{
 		var tap = new TapGestureRecognizer();
 		var border = new Border
@@ -1526,6 +1534,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Content = new Label { Text = "Action" },
 			GestureRecognizers = { tap },
 		};
+		if (shadowed)
+			border.Shadow = new Shadow { Brush = Brush.Black };
 		var parent = new ContentView { Content = border, Padding = new Thickness(18, 30) };
 		SemanticProperties.SetDescription(border, "Action");
 		TappedEventArgs? tapped = null;
@@ -1533,7 +1543,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		await CreateHandlerAndAddToWindow<ContentViewHandler>(parent, handler =>
 		{
-			var native = Assert.IsAssignableFrom<UIView>(border.Handler?.PlatformView);
+			var native = Assert.IsAssignableFrom<MauiView>(border.Handler?.PlatformView);
+			if (shadowed)
+				Assert.IsType<WrapperView>(border.Handler?.ContainerView);
+			Assert.NotNull(native.AccessibilityActivateCallback);
 			var window = Assert.IsAssignableFrom<UIWindow>(native.Window);
 			var point = new CoreGraphics.CGPoint(12, 24);
 			var windowPoint = native.ConvertPointToView(point, window);

@@ -1019,11 +1019,11 @@ namespace Microsoft.Maui.Platform
 
 		/// <summary>
 		/// Optional callback invoked by <see cref="AccessibilityActivate"/> when VoiceOver activates this view.
-		/// Set by GesturePlatformManager for container layouts with tap gestures to bypass UIKit's
+		/// Set by GesturePlatformManager for views with tap gestures to bypass UIKit's
 		/// simulated-touch path, which can be intermittently unreliable on macOS Catalyst.
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Memory", "MEM0002",
-			Justification = "Callback captures only a WeakReference<GesturePlatformManager>, which is not an NSObject. No circular strong NSObject reference is created.")]
+			Justification = "The callback only holds weak references to the gesture manager and native activation view.")]
 		internal Func<bool>? AccessibilityActivateCallback { get; set; }
 
 		/// <inheritdoc/>

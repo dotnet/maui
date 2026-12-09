@@ -35,7 +35,7 @@ namespace Microsoft.Maui.Controls.Platform
 		bool? _defaultAccessibilityRespondsToUserInteraction;
 		bool? _defaultShouldGroupAccessibilityChildren;
 		bool _setShouldGroupAccessibilityChildren;
-		bool _setAccessibilityActivateCallback;
+		WeakReference<Microsoft.Maui.Platform.MauiView>? _accessibilityActivateTarget;
 
 		double _previousScale = 1.0;
 		ShouldReceiveTouchProxy? _proxy;
@@ -130,10 +130,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_interactions.Clear();
 			_gestureRecognizers.Clear();
 
-			if (PlatformView is not null)
-			{
-				ResetAccessibilityPromotionFlags();
-			}
+			ResetAccessibilityPromotionFlags();
 
 			_dragAndDropDelegate?.Disconnect();
 			_dragAndDropDelegate = null;
@@ -814,16 +811,20 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			if (!_setAccessibilityActivateCallback &&
-				PlatformView is Microsoft.Maui.Platform.MauiView mauiView &&
-				_handler.VirtualView is View activatableView &&
-				(activatableView is global::Microsoft.Maui.ILayout
-					? addedButtonTrait
-					: RuntimeFeature.IsAccessibilityDirectActivationEnabled
-						&& Microsoft.Maui.Platform.SemanticExtensions.IsContentSemanticsHost(mauiView, activatableView)
-						&& activatableView.HasAccessibleTapGesture()))
+			if (_accessibilityActivateTarget is null && _handler.VirtualView is View activatableView)
 			{
-				ConnectAccessibilityActivateCallback(mauiView);
+				if (activatableView is global::Microsoft.Maui.ILayout)
+				{
+					if (addedButtonTrait && PlatformView is Microsoft.Maui.Platform.MauiView layoutView)
+						ConnectAccessibilityActivateCallback(layoutView);
+				}
+				else if (RuntimeFeature.IsAccessibilityDirectActivationEnabled
+					&& _handler.PlatformView is Microsoft.Maui.Platform.MauiView semanticView
+					&& Microsoft.Maui.Platform.SemanticExtensions.IsContentSemanticsHost(semanticView, activatableView)
+					&& activatableView.HasAccessibleTapGesture())
+				{
+					ConnectAccessibilityActivateCallback(semanticView);
+				}
 			}
 
 			_interactions.Clear();
@@ -980,11 +981,13 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			// UIKit's simulated-touch activation is unreliable for tap recognizers on Mac Catalyst.
 			var weakThis = new WeakReference<GesturePlatformManager>(this);
+			var target = new WeakReference<Microsoft.Maui.Platform.MauiView>(mauiView);
 			mauiView.AccessibilityActivateCallback = () =>
 			{
 				if (!weakThis.TryGetTarget(out var manager) ||
+					manager._accessibilityActivateTarget != target || !target.TryGetTarget(out var nativeView) ||
 					manager._handler.VirtualView is not View view || !view.IsEnabled || view.InputTransparent ||
-					(view is not global::Microsoft.Maui.ILayout && manager.PlatformView?.IsAccessibilityElement != true) ||
+					(view is not global::Microsoft.Maui.ILayout && !nativeView.IsAccessibilityElement) ||
 					!view.HasAccessibleTapGesture(out var tap))
 				{
 					return false;
@@ -1011,9 +1014,6 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 				// Direct activation has no touch, but UIKit supplies its activation point in screen coordinates.
-				if (manager.PlatformView is not UIView nativeView)
-					return false;
-
 				var window = nativeView.Window;
 				var screenPoint = nativeView.AccessibilityActivationPoint;
 				var bounds = nativeView.Bounds;
@@ -1021,21 +1021,20 @@ namespace Microsoft.Maui.Controls.Platform
 				var localPoint = windowPoint is { } point
 					? nativeView.ConvertPointFromView(point, window)
 					: new CGPoint(bounds.GetMidX(), bounds.GetMidY());
-				var source = new WeakReference<UIView>(nativeView);
 				var sourceWindow = window is not null ? new WeakReference<UIWindow>(window) : null;
 				Point? GetPosition(IElement? relativeTo)
 				{
 					if (relativeTo is null)
 						return windowPoint is { } position ? new Point(position.X, position.Y) : null;
 
-					if (relativeTo.Handler?.PlatformView is not UIView target)
+					if (relativeTo.Handler?.PlatformView is not UIView relativeView)
 						return null;
-					if (source.TryGetTarget(out var native) && ReferenceEquals(native, target))
+					if (target.TryGetTarget(out var native) && ReferenceEquals(native, relativeView))
 						return new Point(localPoint.X, localPoint.Y);
 					if (windowPoint is { } location && sourceWindow?.TryGetTarget(out var nativeWindow) == true
-						&& target.Window == nativeWindow)
+						&& relativeView.Window == nativeWindow)
 					{
-						var converted = target.ConvertPointFromView(location, nativeWindow);
+						var converted = relativeView.ConvertPointFromView(location, nativeWindow);
 						return new Point(converted.X, converted.Y);
 					}
 
@@ -1050,7 +1049,7 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				return true;
 			};
-			_setAccessibilityActivateCallback = true;
+			_accessibilityActivateTarget = target;
 		}
 
 		void OnTapGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -1060,7 +1059,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if ((buttonsChanged || tapCountChanged)
 				&& (Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler)
 					|| (RuntimeFeature.IsAccessibilityDirectActivationEnabled
-						&& PlatformView is Microsoft.Maui.Platform.MauiView nativeView
+						&& _handler.PlatformView is Microsoft.Maui.Platform.MauiView nativeView
 						&& _handler.VirtualView is View view
 						&& Microsoft.Maui.Platform.SemanticExtensions.IsContentSemanticsHost(nativeView, view))))
 			{
@@ -1226,8 +1225,6 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				PlatformView.AccessibilityTraits &= ~_addedFlags;
 
-				ResetAccessibilityPromotionFlags();
-
 				if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13))
 				{
 					if (_defaultAccessibilityRespondsToUserInteraction != null)
@@ -1235,6 +1232,7 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
+			ResetAccessibilityPromotionFlags();
 			_addedFlags = UIAccessibilityTrait.None;
 			_defaultAccessibilityRespondsToUserInteraction = null;
 			Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler);
@@ -1246,23 +1244,18 @@ namespace Microsoft.Maui.Controls.Platform
 		// path so the two stay in sync.
 		void ResetAccessibilityPromotionFlags()
 		{
-			if (PlatformView is null)
+			if (_setShouldGroupAccessibilityChildren && PlatformView is { } platformView)
 			{
-				return;
+				platformView.ShouldGroupAccessibilityChildren = _defaultShouldGroupAccessibilityChildren ?? false;
 			}
 
-			if (_setShouldGroupAccessibilityChildren)
+			if (_accessibilityActivateTarget?.TryGetTarget(out var target) == true)
 			{
-				PlatformView.ShouldGroupAccessibilityChildren = _defaultShouldGroupAccessibilityChildren ?? false;
-			}
-
-			if (_setAccessibilityActivateCallback && PlatformView is Microsoft.Maui.Platform.MauiView mv)
-			{
-				mv.AccessibilityActivateCallback = null;
+				target.AccessibilityActivateCallback = null;
 			}
 
 			_setShouldGroupAccessibilityChildren = false;
-			_setAccessibilityActivateCallback = false;
+			_accessibilityActivateTarget = null;
 			_defaultShouldGroupAccessibilityChildren = null;
 		}
 
