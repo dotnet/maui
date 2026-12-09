@@ -1379,7 +1379,15 @@ namespace Microsoft.Maui.Controls
 		int IPicker.SelectedIndex
 		{
 			get => SelectedIndex;
-			set => SetSelectedIndexFromHandler(value);
+			set
+			{
+				// A handler can initialize directly from the rebuilt list before the selection bindings are reapplied.
+				if (IsApplyingBindingContext && _handlerItemsPending &&
+					value == SelectedIndex && value >= Items.Count)
+					return;
+
+				SetSelectedIndexFromHandler(value);
+			}
 		}
 
 		int IItemDelegate<string>.GetCount() => Items?.Count ?? ItemsSource?.Count ?? 0;

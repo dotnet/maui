@@ -1564,6 +1564,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void AttachingHandlerDuringRebindingDoesNotCoerceOutgoingBoundIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(new[] { "A", "B", "C" }, selectedIndex: 2) { Caption = "First" };
+			picker.BindingContext = previous;
+			var writes = previous.IndexWrites;
+			var notifiedIndexes = new List<int>();
+			picker.SelectedIndexChanged += (_, _) => notifiedIndexes.Add(picker.SelectedIndex);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.When(h => h.SetVirtualView(picker)).Do(_ =>
+			{
+				var view = (IPicker)picker;
+				view.SelectedIndex = view.SelectedIndex;
+			});
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Handler = handler;
+			};
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "D", "E" }, selectedIndex: 0) { Caption = "Second" };
+
+			handler.Received(1).SetVirtualView(picker);
+			Assert.Equal(writes, previous.IndexWrites);
+			Assert.Equal(2, previous.SelectedIndex);
+			Assert.Equal(0, Assert.Single(notifiedIndexes));
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("D", picker.SelectedItem);
+		}
+
+		[Fact]
 		public void ItemsSourceMappingPreservesAlreadyAppliedItemWhenListShrinks()
 		{
 			var picker = new Picker();
