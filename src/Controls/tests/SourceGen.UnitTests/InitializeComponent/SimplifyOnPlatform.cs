@@ -70,6 +70,7 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "", "OnPlatform")]
 	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "", "OnPlatformExtension")]
 	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "", "OnPlatformExtension")]
+	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "m:", "OnPlatformExtension")]
 	public void SimplificationRejectsRetiredUwpPropertyElement(string propertyNamespace, string extensionPrefix, string owner)
 	{
 		var xaml = $$"""
@@ -79,9 +80,13 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 			             x:Class="Test.TestPage">
 				<Label>
 					<Label.FontSize>
-						<{{extensionPrefix}}OnPlatformExtension Android="20">
-							<m:{{owner}}.UWP>25</m:{{owner}}.UWP>
-						</{{extensionPrefix}}OnPlatformExtension>
+						<OnPlatformExtension Android="20">
+							<OnPlatformExtension.iOS>
+								<{{extensionPrefix}}OnPlatformExtension Android="20">
+									<m:{{owner}}.UWP>25</m:{{owner}}.UWP>
+								</{{extensionPrefix}}OnPlatformExtension>
+							</OnPlatformExtension.iOS>
+						</OnPlatformExtension>
 					</Label.FontSize>
 				</Label>
 			</ContentPage>
