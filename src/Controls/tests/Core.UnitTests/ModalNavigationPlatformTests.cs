@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Dispatching;
@@ -12,6 +13,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class ModalNavigationPlatformTests : BaseTestFixture
 	{
+		sealed class ExceptionRecordingSynchronizationContext : SynchronizationContext
+		{
+			readonly TaskCompletionSource<Exception> _exception = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public Task<Exception> Exception => _exception.Task;
+
+			public override void Post(SendOrPostCallback callback, object state) =>
+				ThreadPool.QueueUserWorkItem(_ =>
+				{
+					try
+					{
+						callback(state);
+					}
+					catch (Exception exception)
+					{
+						_exception.TrySetResult(exception);
+					}
+				});
+		}
+
 		static Window CreateWindow(Action<IServiceProvider> configureServices = null, IElementHandler windowHandler = null)
 		{
 			var services = Substitute.For<IServiceProvider>();
@@ -267,6 +288,89 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(platform.Popped[0].PlatformStack);
 		}
 
+		[Fact]
+		public async Task ModalPoppedSubscribersSeeReplacementPushedByEarlierSubscriber()
+		{
+			var (window, _, _) = CreateWindowWithPlatform();
+			window.Page = new NavigationPage(new ContentPage()) { Handler = Substitute.For<IViewHandler>() };
+			var modal = new ContentPage();
+			var replacement = new ContentPage();
+			await window.Navigation.PushModalAsync(modal);
+
+			Task push = null;
+			bool replacementPushing = false;
+			bool observedPush = false;
+			bool observedDetach = false;
+			Page[] observedStack = null;
+			window.ModalPushing += (_, e) => replacementPushing |= e.Modal == replacement;
+			window.ModalPopped += (_, _) => push = window.Navigation.PushModalAsync(replacement);
+			window.ModalPopped += (_, _) =>
+			{
+				observedPush = replacementPushing;
+				observedDetach = modal.Parent is null;
+				observedStack = new List<Page>(window.Navigation.ModalStack).ToArray();
+			};
+
+			Assert.Same(modal, await window.Navigation.PopModalAsync());
+			Assert.NotNull(push);
+			await push.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(observedPush);
+			Assert.True(observedDetach);
+			Assert.Same(replacement, Assert.Single(observedStack));
+		}
+
+		[Fact]
+		public Task QueuedPushWaitsForBothModalDismissals() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform();
+				AttachRootPage(window);
+				var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+				var first = new ContentPage();
+				var second = new ContentPage();
+				var replacement = new ContentPage();
+				var navigation = window.Navigation;
+				await navigation.PushModalAsync(first);
+				await navigation.PushModalAsync(second);
+
+				var finishSecond = new TaskCompletionSource();
+				var finishFirst = new TaskCompletionSource();
+				var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				platform.PopTaskBehavior = (page, _) =>
+				{
+					if (page == second)
+						return finishSecond.Task;
+
+					Assert.Same(first, page);
+					Assert.Same(second, Assert.Single(platform.Popped).Page);
+					firstStarted.SetResult();
+					return finishFirst.Task;
+				};
+				platform.PushBehavior = (page, _) =>
+				{
+					Assert.Same(replacement, page);
+					Assert.Equal(2, platform.Popped.Count);
+				};
+
+				var popSecond = navigation.PopModalAsync();
+				var popFirst = navigation.PopModalAsync();
+				var push = navigation.PushModalAsync(replacement);
+				Assert.Same(first, Assert.Single(navigation.ModalStack));
+
+				finishSecond.SetResult();
+				await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				// Give the queued push a turn while the second dismissal is still blocked.
+				await Task.Yield();
+				Assert.Empty(navigation.ModalStack);
+				finishFirst.SetResult();
+
+				await Task.WhenAll(popSecond, popFirst, push).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(second, await popSecond);
+				Assert.Same(first, await popFirst);
+				Assert.Same(replacement, Assert.Single(navigation.ModalStack));
+				Assert.Same(replacement, Assert.Single(Host(window).PlatformModalStack));
+			});
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -509,7 +613,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var failure = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 			first.PushTaskBehavior = (_, _) => failure.Task;
 			first.IsReadyValue = true;
-			first.Host.RequestSync();
+			var exceptionContext = new ExceptionRecordingSynchronizationContext();
+			var originalContext = SynchronizationContext.Current;
+			try
+			{
+				SynchronizationContext.SetSynchronizationContext(exceptionContext);
+				first.Host.RequestSync();
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(originalContext);
+			}
 
 			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
 			Assert.Empty(first.Pushed);
@@ -523,7 +637,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			second.Host.RequestSync();
 			failure.SetException(new InvalidOperationException("push boom"));
 
-			await secondPushed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await secondPushed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+#if DEBUG
+			// FireAndForget rethrows in Debug; observe that expected async-void error explicitly.
+			var exception = await exceptionContext.Exception.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+			Assert.Equal("push boom", Assert.IsType<InvalidOperationException>(exception).Message);
+#endif
 			Assert.Same(modal, Assert.Single(second.Pushed).Page);
 			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
 		}

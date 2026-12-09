@@ -142,6 +142,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task PushModalFromDisappearingOfPoppedModal(bool useShell, bool animated)
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var first = new ContentPage { Content = new Label { Text = "First modal" } };
+			var second = new ContentPage { Content = new Label { Text = "Second modal" } };
+			var window = new Window(useShell ? new Shell { CurrentItem = root } : new NavigationPage(root));
+			Task push = null;
+			int secondDisappearing = 0;
+			var events = new List<(string, Page)>();
+			first.Disappearing += (_, _) => push = root.Navigation.PushModalAsync(second, animated);
+			second.Disappearing += (_, _) => secondDisappearing++;
+			window.ModalPushed += (_, e) => events.Add(("Pushed", e.Modal));
+			window.ModalPopped += (_, e) => events.Add(("Popped", e.Modal));
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await root.Navigation.PushModalAsync(first, animated);
+				await OnLoadedAsync(first);
+				await first.Navigation.PopModalAsync(animated);
+
+				Assert.NotNull(push);
+				await push.WaitAsync(TimeSpan.FromSeconds(10));
+				await OnUnloadedAsync(first);
+				await OnLoadedAsync(second);
+				Assert.Same(second, Assert.Single(window.Navigation.ModalStack));
+				Assert.True(second.IsLoaded);
+				Assert.Equal(0, secondDisappearing);
+				Assert.Equal(new (string, Page)[] { ("Pushed", first), ("Popped", first), ("Pushed", second) }, events);
+
+				await root.Navigation.PopModalAsync(false);
+			});
+		}
+
+		[Theory]
 		// Currently broken on Shell
 		// Shane will fix on a separate PR
 		//[InlineData(true)]
@@ -782,10 +821,24 @@ namespace Microsoft.Maui.DeviceTests
 			var window = new Window(rootPage);
 			await rootPage.Navigation.PushModalAsync(modalPage);
 
-			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
-				await OnLoadedAsync(modalPage);
-				Application.Current?.CloseWindow(window);
+				var application = Application.Current;
+				Assert.NotNull(application);
+				var destroyed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				window.Destroying += (_, _) => destroyed.TrySetResult();
+
+				// Closing a window must not close the native window borrowed by the fixture.
+				application.OpenWindow(window);
+				try
+				{
+					await OnLoadedAsync(modalPage);
+				}
+				finally
+				{
+					application.CloseWindow(window);
+					await destroyed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+				}
 			});
 
 			Assert.True(disappearingTriggered);
