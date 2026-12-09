@@ -458,6 +458,58 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredGroupedItemTappedDoesNotSearchEveryProjectedGroupForEachMiss(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			const int groupCount = 128;
+			var generation = 0;
+			var comparisons = 0;
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, groupCount)
+					.Select(_ => new CountingGroup(generation++, () => comparisons++)),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				foreach (var row in new[] { 0, groupCount - 1 })
+				{
+					var start = generation;
+					comparisons = 0;
+					handler.ReportItemTapped(row);
+					Assert.InRange(generation - start, 0, groupCount);
+					Assert.InRange(comparisons, 0, groupCount * 2);
+				}
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Equal(new[] { 1, groupCount * 2 - 1 }, taps.Select(tap => tap.ItemIndex));
+			});
+		}
+
+		readonly struct CountingGroup(int id, Action compare) : IEnumerable
+		{
+			int Id => id;
+
+			public IEnumerator GetEnumerator()
+			{
+				yield return "A";
+			}
+
+			public override bool Equals(object obj)
+			{
+				compare();
+				return obj is CountingGroup other && Id == other.Id;
+			}
+
+			public override int GetHashCode() => Id;
+		}
+
 		[Fact]
 		public async Task UntemplatedGroupingKeepsRepeatedRowsInSyncWithObservableChanges()
 		{

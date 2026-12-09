@@ -24,6 +24,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
 	List<GroupEntry> _groupEntries = new();
+	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
+	Dictionary<object, GroupEntry>? _materializedValueGroups;
 	bool _suppressNotifications;
 	bool _isCleanedUp;
 	bool _updatingGroupItems;
@@ -98,13 +100,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if ((uint)groupIndex < (uint)_groupEntries.Count && IsSameGroup(_groupEntries[groupIndex].Group, group))
 			return _groupEntries[groupIndex].ItemCount;
 
-		foreach (var entry in _groupEntries)
-		{
-			if (IsSameGroup(entry.Group, group))
-				return entry.ItemCount;
-		}
-
-		return -1;
+		var groups = group.GetType().IsValueType ? _materializedValueGroups : _materializedReferenceGroups;
+		return groups is not null && groups.TryGetValue(group, out var entry) ? entry.ItemCount : -1;
 	}
 
 	internal static bool IsSameGroup(object? displayed, object candidate) =>
@@ -170,6 +167,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	{
 		Items.Clear();
 		_groupEntries = new();
+		_materializedReferenceGroups = null;
+		_materializedValueGroups = null;
 		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
 		Dictionary<object, int>? valueOccurrences = null;
 
@@ -200,6 +199,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				(_groupFooterTemplate is null ? 0 : groupIndex);
 			var groupEntry = new GroupEntry(group, occurrence, adjustment);
 			_groupEntries.Add(groupEntry);
+
+			if (itemsList is not ICollection)
+			{
+				var materializedGroups = group.GetType().IsValueType
+					? _materializedValueGroups ??= new()
+					: _materializedReferenceGroups ??= new(ReferenceEqualityComparer.Instance);
+				materializedGroups.TryAdd(group, groupEntry);
+			}
 
 			var header = CreateHeaderContext(group);
 			if (header is not null)
