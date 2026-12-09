@@ -149,9 +149,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task BottomMenuReloadsUnchangedFontSourceWithCustomFontManager()
+		public async Task BottomMenuReloadsUnchangedFontSourceWhenCustomTypefaceChanges()
 		{
-			var fontManager = new MenuFontManager { Size = 16 };
+			var fontManager = new MenuFontManager();
 			SetupBuilder(builder => builder.Services.AddSingleton<IFontManager>(fontManager));
 
 			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(bottomTabs: true), async handler =>
@@ -169,15 +169,17 @@ namespace Microsoft.Maui.DeviceTests
 				var service = Assert.IsType<FontImageSourceService>(provider.GetRequiredImageSourceService(icon));
 				Assert.Same(fontManager, service.FontManager);
 
-				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
-				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is { IntrinsicWidth: > 0 });
-				var originalWidth = bottomView.Menu.GetItem(0).Icon.IntrinsicWidth;
+				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+				var originalIcon = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon);
+				var originalTypefaceRequests = fontManager.TypefaceRequests;
 
-				fontManager.Size = 32;
+				fontManager.Typeface = ATypeface.Serif;
 				items.Add(("Third", null, true));
-				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
 
-				await AssertEventually(() => bottomView.Menu.GetItem(0).Icon is { } updatedIcon && updatedIcon.IntrinsicWidth > originalWidth);
+				Assert.True(fontManager.TypefaceRequests > originalTypefaceRequests);
+				var updatedIcon = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon);
+				Assert.NotSame(originalIcon, updatedIcon);
 			});
 		}
 
@@ -291,10 +293,18 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class MenuFontManager : IFontManager
 		{
-			public float Size { get; set; }
+			const float Size = 16;
+
+			public ATypeface Typeface { get; set; } = ATypeface.SansSerif;
+			public int TypefaceRequests { get; private set; }
 			public double DefaultFontSize => Size;
-			public ATypeface DefaultTypeface => ATypeface.Default;
-			public ATypeface GetTypeface(Font font) => DefaultTypeface;
+			public ATypeface DefaultTypeface => Typeface;
+			public ATypeface GetTypeface(Font font)
+			{
+				TypefaceRequests++;
+				return Typeface;
+			}
+
 			public FontSize GetFontSize(Font font, float defaultFontSize = 0) => new(Size, ComplexUnitType.Dip);
 		}
 
