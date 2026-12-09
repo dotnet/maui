@@ -283,8 +283,11 @@ namespace Microsoft.Maui.Controls
 		// Only non-BindableObject children store their attached values here, so create it on first use.
 		Dictionary<IView, FlexInfo> _viewInfo;
 
-		FlexInfo GetViewInfo(IView view) =>
-			_viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		FlexInfo GetViewInfo(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view, "key");
+			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		}
 
 		class FlexInfo
 		{

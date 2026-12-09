@@ -258,6 +258,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
+		[InlineData(typeof(Grid), false)]
+		[InlineData(typeof(Grid), true)]
+		[InlineData(typeof(AbsoluteLayout), false)]
+		[InlineData(typeof(AbsoluteLayout), true)]
+		[InlineData(typeof(FlexLayout), false)]
+		[InlineData(typeof(FlexLayout), true)]
+		public void ChildInfoRejectsInvalidViews(Type layoutType, bool hasNonBindableChild)
+		{
+			var layout = (Layout)Activator.CreateInstance(layoutType)!;
+			if (layout is FlexLayout)
+				new Grid().Add(layout); // FlexLayout initializes its flex tree when parented.
+
+			if (hasNonBindableChild)
+				layout.Add(Substitute.For<IView>());
+
+			IView nullView = null!;
+			var missingView = Substitute.For<IView>();
+			switch (layout)
+			{
+				case Grid grid:
+					Assert.Throws<ArgumentNullException>("key", () => grid.GetRow(nullView));
+					Assert.Throws<ArgumentNullException>("key", () => grid.SetRow(nullView, 2));
+					Assert.Throws<KeyNotFoundException>(() => grid.GetRow(missingView));
+					break;
+				case AbsoluteLayout absoluteLayout:
+					Assert.Throws<ArgumentNullException>("key", () => absoluteLayout.GetLayoutFlags(nullView));
+					Assert.Throws<ArgumentNullException>("key", () => absoluteLayout.SetLayoutFlags(nullView, AbsoluteLayoutFlags.All));
+					Assert.Throws<KeyNotFoundException>(() => absoluteLayout.GetLayoutFlags(missingView));
+					break;
+				case FlexLayout flexLayout:
+					Assert.Throws<ArgumentNullException>("key", () => flexLayout.GetOrder(nullView));
+					Assert.Throws<ArgumentNullException>("key", () => flexLayout.SetOrder(nullView, 3));
+					Assert.Throws<KeyNotFoundException>(() => flexLayout.GetOrder(missingView));
+					break;
+			}
+		}
+
+		[Theory]
 		[InlineData(typeof(Grid))]
 		[InlineData(typeof(AbsoluteLayout))]
 		[InlineData(typeof(FlexLayout))]

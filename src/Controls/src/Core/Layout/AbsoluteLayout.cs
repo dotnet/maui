@@ -21,8 +21,11 @@ namespace Microsoft.Maui.Controls
 		// Only non-BindableObject children store their attached values here, so create it on first use.
 		Dictionary<IView, AbsoluteLayoutInfo> _viewInfo;
 
-		AbsoluteLayoutInfo GetViewInfo(IView view) =>
-			_viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		AbsoluteLayoutInfo GetViewInfo(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view, "key");
+			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		}
 
 		protected override ILayoutManager CreateLayoutManager()
 		{

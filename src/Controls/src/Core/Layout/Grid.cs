@@ -15,8 +15,11 @@ namespace Microsoft.Maui.Controls
 		// Only non-BindableObject children store their attached values here, so create it on first use.
 		Dictionary<IView, GridInfo> _viewInfo;
 
-		GridInfo GetViewInfo(IView view) =>
-			_viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		GridInfo GetViewInfo(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view, "key");
+			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		}
 
 		/// <summary>Bindable property for <see cref="ColumnDefinitions"/>.</summary>
 		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty<ColumnDefinitionCollection>.CreateCompatible(nameof(ColumnDefinitions),
