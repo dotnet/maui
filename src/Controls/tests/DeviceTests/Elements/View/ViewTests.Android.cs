@@ -425,7 +425,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			return InvokeOnMainThreadAsync(() => CreateHandlerAndAddToWindow(layout, async (LayoutHandler _) =>
 			{
-				var nativeLabel = Assert.IsAssignableFrom<AppCompatTextView>(label.Handler?.PlatformView);
+				var nativeLabel = Assert.IsAssignableFrom<TextView>(label.Handler?.PlatformView);
 				var nativeSibling = sibling.ToPlatform();
 				Assert.Same(nativeLabel, legacy.Handler!.PlatformView);
 				Assert.Equal(selectable, PlatformFocusTracker.IsRemembered(nativeLabel));
@@ -498,8 +498,8 @@ namespace Microsoft.Maui.DeviceTests
 					await host.AttachAndRun(async () =>
 					{
 						await AssertHelpers.AssertEventually(() =>
-							label.Handler?.PlatformView is AppCompatTextView { IsAttachedToWindow: true });
-						var nativeLabel = Assert.IsAssignableFrom<AppCompatTextView>(label.Handler?.PlatformView);
+							label.Handler?.PlatformView is TextView { IsAttachedToWindow: true });
+						var nativeLabel = Assert.IsAssignableFrom<TextView>(label.Handler?.PlatformView);
 						var cell = Assert.IsType<ConditionalFocusLayout>(nativeLabel.GetParentOfType<ConditionalFocusLayout>());
 						cell.DescendantFocusability = DescendantFocusability.AfterDescendants;
 
