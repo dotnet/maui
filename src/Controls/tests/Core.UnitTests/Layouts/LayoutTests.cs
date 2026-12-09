@@ -563,5 +563,87 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(4567, vslResult.Width);
 			Assert.Equal(4567, vslResult.Height);
 		}
+
+		[Theory]
+		[InlineData(typeof(Grid), false)]
+		[InlineData(typeof(Grid), true)]
+		[InlineData(typeof(AbsoluteLayout), false)]
+		[InlineData(typeof(AbsoluteLayout), true)]
+		[InlineData(typeof(FlexLayout), false)]
+		[InlineData(typeof(FlexLayout), true)]
+		public void ChildInfoRejectsInvalidViews(Type layoutType, bool hasNonBindableChild)
+		{
+			var layout = (Layout)Activator.CreateInstance(layoutType)!;
+			if (layout is FlexLayout)
+				new Grid().Add(layout); // FlexLayout initializes its flex tree when parented.
+
+			if (hasNonBindableChild)
+				layout.Add(Substitute.For<IView>());
+
+			IView nullView = null!;
+			var missingView = Substitute.For<IView>();
+			switch (layout)
+			{
+				case Grid grid:
+					Assert.Throws<ArgumentNullException>("key", () => grid.GetRow(nullView));
+					Assert.Throws<ArgumentNullException>("key", () => grid.SetRow(nullView, 2));
+					Assert.Throws<KeyNotFoundException>(() => grid.GetRow(missingView));
+					break;
+				case AbsoluteLayout absoluteLayout:
+					Assert.Throws<ArgumentNullException>("key", () => absoluteLayout.GetLayoutFlags(nullView));
+					Assert.Throws<ArgumentNullException>("key", () => absoluteLayout.SetLayoutFlags(nullView, AbsoluteLayoutFlags.All));
+					Assert.Throws<KeyNotFoundException>(() => absoluteLayout.GetLayoutFlags(missingView));
+					break;
+				case FlexLayout flexLayout:
+					Assert.Throws<ArgumentNullException>("key", () => flexLayout.GetOrder(nullView));
+					Assert.Throws<ArgumentNullException>("key", () => flexLayout.SetOrder(nullView, 3));
+					Assert.Throws<KeyNotFoundException>(() => flexLayout.GetOrder(missingView));
+					break;
+			}
+		}
+
+		[Theory]
+		[InlineData(typeof(Grid))]
+		[InlineData(typeof(AbsoluteLayout))]
+		[InlineData(typeof(FlexLayout))]
+		public void NonBindableChildInfoIsCreatedOnlyForNonBindableChildren(Type layoutType)
+		{
+			var layout = (Layout)Activator.CreateInstance(layoutType)!;
+			var field = layoutType.GetField("_viewInfo", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+			var child0 = new Button();
+			var child1 = new Label();
+			layout.Add(child0);
+			layout.Insert(0, child1);
+			layout[1] = new Button();
+			layout.RemoveAt(0);
+			layout.Clear();
+
+			Assert.Null(field.GetValue(layout));
+
+			var view = Substitute.For<IView>();
+			layout.Add(view);
+
+			Assert.NotNull(field.GetValue(layout));
+
+			switch (layout)
+			{
+				case Grid grid:
+					grid.SetRow(view, 2);
+					Assert.Equal(2, grid.GetRow(view));
+					break;
+				case AbsoluteLayout absoluteLayout:
+					absoluteLayout.SetLayoutFlags(view, AbsoluteLayoutFlags.All);
+					Assert.Equal(AbsoluteLayoutFlags.All, absoluteLayout.GetLayoutFlags(view));
+					break;
+				case FlexLayout flexLayout:
+					flexLayout.SetOrder(view, 3);
+					Assert.Equal(3, flexLayout.GetOrder(view));
+					break;
+			}
+
+			layout.Remove(view);
+			layout.Clear();
+		}
 	}
 }

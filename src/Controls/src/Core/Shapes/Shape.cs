@@ -265,7 +265,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				((IElementDefinition)this).AddResourcesChangedListener(fill.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
 			}
 		}
 
@@ -301,7 +301,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				((IElementDefinition)this).AddResourcesChangedListener(stroke.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(stroke.OnParentResourcesChanged);
 			}
 		}
 

@@ -119,7 +119,7 @@ namespace Microsoft.Maui.Controls
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				((IElementDefinition)this).AddResourcesChangedListener(fill.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
 			}
 		}
 

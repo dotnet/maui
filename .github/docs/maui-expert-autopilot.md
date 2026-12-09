@@ -79,6 +79,10 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429 (`429 Too Many Requests` or `429 quota exceeded`). Later waits update this comment instead of pinging again.
+
+When GitHub's secondary rate limit on content creation (`"code":"abuse"`) is the only reason safe outputs failed, the
+round's fix was already published and only some thread replies were lost. The loop posts no comment and doesn't retry
+the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
@@ -183,6 +187,10 @@ How the fixes are published:
   `resultsbybuild`, then each result's own record) with its message and the top of its stack trace.
 - **One NuGet package root:** setup and the agent share `NUGET_PACKAGES` under `$DOTNET_CLI_HOME`, so the
   agent reuses the packages setup restored and MSBuild can't read a different root than restore wrote.
+- **Stalled loops:** each step starts the next with one `workflow_dispatch`. When GitHub loses that run (left queued, or
+  `startup_failure`), [`maui-expert-autopilot-watchdog`](../workflows/maui-expert-autopilot-watchdog.yml) resumes it: every 30 minutes
+  it dispatches the loop again for PRs with `s/autopilot-running` and no Autopilot activity for 2.5 hours. A selected
+  test run still in Azure DevOps is not a stall.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
 - **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
