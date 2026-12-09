@@ -1,9 +1,13 @@
-﻿using Microsoft.UI.Xaml.Controls;
+﻿using System.Collections.Generic;
+using System.Linq;
+using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class MenuFlyoutHandler : ElementHandler<IMenuFlyout, MenuFlyout>, IMenuFlyoutHandler
 	{
+		bool _populatingItems;
+
 		protected override MenuFlyout CreatePlatformElement()
 		{
 			return new MenuFlyout();
@@ -24,23 +28,71 @@ namespace Microsoft.Maui.Handlers
 
 		public override void SetVirtualView(IElement view)
 		{
-			base.SetVirtualView(view);
-			Clear();
-
-			foreach (var item in (IMenuFlyout)view)
+			_populatingItems = true;
+			try
 			{
-				Add(item);
+				base.SetVirtualView(view);
+				PopulateItems((IMenuFlyout)view, PlatformView.Items, MauiContext!);
 			}
+			finally
+			{
+				_populatingItems = false;
+			}
+		}
+
+		internal static void PopulateItems(IList<IMenuElement> items, IList<MenuFlyoutItemBase> nativeItems, IMauiContext context)
+		{
+			var resolved = new List<MenuFlyoutItemBase>();
+			var attached = new List<(IMenuElement Item, IElementHandler Handler)>();
+			IMenuElement[] snapshot;
+			bool detachedItem;
+			do
+			{
+				snapshot = items.ToArray();
+				resolved.Clear();
+				foreach (var item in snapshot)
+				{
+					if (!items.Contains(item))
+						continue;
+
+					var hadHandler = item.Handler is not null;
+					resolved.Add((MenuFlyoutItemBase)item.ToPlatform(context));
+					if (!hadHandler && item.Handler is { } handler)
+						attached.Add((item, handler));
+				}
+
+				detachedItem = false;
+				for (var index = attached.Count - 1; index >= 0; index--)
+				{
+					var (item, handler) = attached[index];
+					if (items.Contains(item))
+						continue;
+
+					attached.RemoveAt(index);
+					if (item.Parent is null && ReferenceEquals(item.Handler, handler))
+					{
+						handler.DisconnectHandler();
+						detachedItem = true;
+					}
+				}
+				// Attaching handlers can mutate the virtual list. Publish only a stable snapshot.
+			}
+			while (detachedItem || !snapshot.SequenceEqual(items, ReferenceEqualityComparer.Instance));
+
+			nativeItems.Clear();
+			foreach (var item in resolved)
+				nativeItems.Add(item);
 		}
 
 		public void Add(IMenuElement view)
 		{
-			PlatformView.Items.Add((MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
+			if (!_populatingItems)
+				PlatformView.Items.Add((MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
 		}
 
 		public void Remove(IMenuElement view)
 		{
-			if (view.Handler != null)
+			if (!_populatingItems && view.Handler != null)
 			{
 				PlatformView.Items.Remove((MenuFlyoutItemBase)view.ToPlatform());
 			}
@@ -48,12 +100,14 @@ namespace Microsoft.Maui.Handlers
 
 		public void Clear()
 		{
-			PlatformView.Items.Clear();
+			if (!_populatingItems)
+				PlatformView.Items.Clear();
 		}
 
 		public void Insert(int index, IMenuElement view)
 		{
-			PlatformView.Items.Insert(index, (MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
+			if (!_populatingItems)
+				PlatformView.Items.Insert(index, (MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
 		}
 	}
 }

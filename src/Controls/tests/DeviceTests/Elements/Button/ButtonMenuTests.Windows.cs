@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -15,6 +16,50 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ButtonMenuTests
 	{
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		public Task RemovingItemDuringHandlerAttachmentKeepsOnlyRemainingItem(bool imageButton, bool nested, bool removeSibling) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				var native = Assert.IsAssignableFrom<NativeButton>(handler.PlatformView);
+				var menu = new MenuFlyout();
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				if (nested)
+					menu.Add(submenu);
+
+				IList<IMenuElement> items = nested ? submenu : menu;
+				var removed = new MenuFlyoutItem { Text = "Remove me" };
+				var remaining = new MenuFlyoutItem { Text = "Keep me" };
+				items.Add(removed);
+				items.Add(remaining);
+				var attaching = removeSibling ? remaining : removed;
+				attaching.HandlerChanged += (_, _) =>
+				{
+					if (attaching.Handler is not null)
+						Assert.True(items.Remove(removed));
+				};
+
+				try
+				{
+					FlyoutBase.SetMenu(button, menu);
+					var nativeMenu = Assert.IsType<NativeMenuFlyout>(native.Flyout);
+					var nativeItems = nested ? Assert.IsType<NativeMenuFlyoutSubItem>(Assert.Single(nativeMenu.Items)).Items : nativeMenu.Items;
+					Assert.Equal("Keep me", Assert.IsType<NativeMenuFlyoutItem>(Assert.Single(nativeItems)).Text);
+					Assert.Null(removed.Handler);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

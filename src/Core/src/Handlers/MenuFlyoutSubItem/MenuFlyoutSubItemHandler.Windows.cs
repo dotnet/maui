@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class MenuFlyoutSubItemHandler
 	{
+		bool _populatingItems;
+
 		protected override MenuFlyoutSubItem CreatePlatformElement()
 		{
 			return new MenuFlyoutSubItem();
@@ -65,18 +67,24 @@ namespace Microsoft.Maui.Handlers
 
 		public override void SetVirtualView(IElement view)
 		{
-			base.SetVirtualView(view);
-			PlatformView.Items.Clear();
-
-			foreach (var item in ((IMenuFlyoutSubItem)view))
+			_populatingItems = true;
+			try
 			{
-				PlatformView.Items.Add((MenuFlyoutItemBase)item.ToPlatform(MauiContext!));
+				base.SetVirtualView(view);
+				MenuFlyoutHandler.PopulateItems((IMenuFlyoutSubItem)view, PlatformView.Items, MauiContext!);
+			}
+			finally
+			{
+				_populatingItems = false;
 			}
 		}
 
 		// workaround WinUI bug https://github.com/microsoft/microsoft-ui-xaml/issues/7797
 		void Reset()
 		{
+			if (_populatingItems)
+				return;
+
 			if (VirtualView.Parent?.Handler is IElementHandler pvh)
 			{
 				var vv = VirtualView;
