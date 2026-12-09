@@ -47,34 +47,16 @@ internal readonly struct LocalCapture
 	/// <summary>The full invocation expression (e.g., "TaxRate" or "GetMultiplier()").</summary>
 	public string InvocationExpression { get; }
 
-	public bool UsesCancellationToken { get; }
+	public bool EvaluateInGetter { get; }
 
-	public LocalCapture(string originalExpression, string captureVariable, string memberName, string? invocationExpression = null, bool hasCancellationToken = false)
+	public LocalCapture(string originalExpression, string captureVariable, string memberName, string? invocationExpression = null, bool evaluateInGetter = false)
 	{
 		OriginalExpression = originalExpression;
 		CaptureVariable = captureVariable;
 		MemberName = memberName;
 		InvocationExpression = invocationExpression ?? memberName;
-		UsesCancellationToken = hasCancellationToken && invocationExpression is not null
-			&& SyntaxFactory.ParseExpression(invocationExpression).DescendantNodes().OfType<IdentifierNameSyntax>().Any(static identifier =>
-				identifier.Identifier.ValueText == "ct" && identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
-				&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
-				&& !identifier.Ancestors().Any(ShadowsCancellationToken));
+		EvaluateInGetter = evaluateInGetter;
 	}
-
-	static bool ShadowsCancellationToken(SyntaxNode node) => node switch
-	{
-		SimpleLambdaExpressionSyntax lambda => lambda.Parameter.Identifier.ValueText == "ct",
-		ParenthesizedLambdaExpressionSyntax lambda => DeclaresCancellationToken(lambda.ParameterList),
-		AnonymousMethodExpressionSyntax method => DeclaresCancellationToken(method.ParameterList),
-		LocalFunctionStatementSyntax function => DeclaresCancellationToken(function.ParameterList),
-		BlockSyntax block => block.Statements.OfType<LocalDeclarationStatementSyntax>().Any(static declaration =>
-			declaration.Declaration.Variables.Any(static variable => variable.Identifier.ValueText == "ct")),
-		_ => false,
-	};
-
-	static bool DeclaresCancellationToken(ParameterListSyntax? parameters)
-		=> parameters?.Parameters.Any(static parameter => parameter.Identifier.ValueText == "ct") == true;
 }
 
 /// <summary>
@@ -193,7 +175,7 @@ internal static class ExpressionAnalyzer
 	/// Finds bare method calls (without 'this.' prefix) that exist on rootType but not on dataType,
 	/// and returns captures for them.
 	/// </summary>
-	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured, bool hasCancellationToken)
+	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured, bool hasCancellationToken, Compilation? compilation)
 	{
 		var captures = new List<LocalCapture>();
 		var capturedInvocations = new HashSet<string>(StringComparer.Ordinal);
@@ -246,7 +228,8 @@ internal static class ExpressionAnalyzer
 						: $"__capture_{methodName}_{index}";
 
 					// The invocation expression is the full call (e.g., "GetMultiplier()")
-					captures.Add(new LocalCapture(invocationText, captureVar, methodName, invocationText, hasCancellationToken));
+					captures.Add(new LocalCapture(invocationText, captureVar, methodName, invocationText,
+						hasCancellationToken && NeedsGetterScope(invocationText, dataType, compilation)));
 				}
 			}
 		}
@@ -258,6 +241,18 @@ internal static class ExpressionAnalyzer
 		}
 
 		return captures;
+	}
+
+	static bool NeedsGetterScope(string invocation, ITypeSymbol? dataType, Compilation? compilation)
+	{
+		var pageCall = "__root." + invocation;
+		if (SyntaxFactory.ParseExpression(pageCall).DescendantNodes().OfType<IdentifierNameSyntax>().Any(static identifier =>
+			identifier.Identifier.ValueText == "ct" && identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
+			&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
+			&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)))
+			return true;
+
+		return dataType is not null && TransformRootIdentifiers(pageCall, "__source", dataType, ["__root", "ct"], compilation) != pageCall;
 	}
 
 	/// <summary>
@@ -339,7 +334,8 @@ internal static class ExpressionAnalyzer
 			if (IsMethodCall(match, transformedExpression))
 			{
 				var invocation = ExtractMethodInvocation(match, transformedExpression);
-				captures.Add(new LocalCapture(invocation.fullExpression, captureVar, memberName, invocation.invocationPart, hasCancellationToken));
+				captures.Add(new LocalCapture(invocation.fullExpression, captureVar, memberName, invocation.invocationPart,
+					hasCancellationToken && NeedsGetterScope(invocation.invocationPart, dataType, compilation)));
 			}
 			else
 			{
@@ -351,23 +347,25 @@ internal static class ExpressionAnalyzer
 		foreach (var capture in captures)
 		{
 			transformedExpression = transformedExpression.Replace(capture.OriginalExpression,
-				capture.UsesCancellationToken ? $"__root.{capture.InvocationExpression}" : capture.CaptureVariable);
+				capture.EvaluateInGetter ? $"__root.{capture.InvocationExpression}" : capture.CaptureVariable);
 		}
 
 		// Capture bare local method calls (without 'this.' prefix) that exist on rootType but not on dataType
 		if (rootType != null)
 		{
-			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures, hasCancellationToken);
+			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures, hasCancellationToken, compilation);
 			foreach (var capture in localMethodCaptures)
 			{
 				captures.Add(capture);
 				transformedExpression = transformedExpression.Replace(capture.OriginalExpression,
-					capture.UsesCancellationToken ? $"__root.{capture.InvocationExpression}" : capture.CaptureVariable);
+					capture.EvaluateInGetter ? $"__root.{capture.InvocationExpression}" : capture.CaptureVariable);
 			}
 		}
 
 		if (hasCancellationToken)
 		{
+			// A bare source member can share a name with an explicit page capture.
+			seenCaptures.Clear();
 			seenCaptures.Add("ct");
 			seenCaptures.Add("__root");
 		}

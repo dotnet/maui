@@ -4254,7 +4254,7 @@ static class CSharpExpressionHelpers
 		var namespaceEnd = namespaceName is null ? string.Empty : "}";
 		var hasCaptures = rootType is not null && analysis.HasLocalCaptures;
 		var rootParameter = hasCaptures ? $", {rootType!.ToFQDisplayString()} __root" : string.Empty;
-		var localCaptures = analysis.Captures.Where(static capture => !capture.UsesCancellationToken).ToList();
+		var localCaptures = analysis.Captures.Where(static capture => !capture.EvaluateInGetter).ToList();
 		var captures = hasCaptures
 			? string.Join("\n", localCaptures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
 			: string.Empty;

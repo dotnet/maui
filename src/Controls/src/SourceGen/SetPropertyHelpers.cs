@@ -1817,7 +1817,7 @@ static class SetPropertyHelpers
 		}
 
 		var sourceTypeName = dataType.ToFQDisplayString();
-		if (isAsync && analysis.Captures.Any(static capture => capture.UsesCancellationToken))
+		if (isAsync && analysis.Captures.Any(static capture => capture.EvaluateInGetter))
 		{
 			var expressionSyntax = ParseBindingExpression(rewritten);
 			var references = expressionSyntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
@@ -1852,7 +1852,7 @@ static class SetPropertyHelpers
 
 	static void WriteExplicitExpressionBinding(IndentedTextWriter writer, string target, string property, string binding, ExpressionAnalysisResult analysis)
 	{
-		var captures = analysis.Captures.Where(static capture => !capture.UsesCancellationToken).ToList();
+		var captures = analysis.Captures.Where(static capture => !capture.EvaluateInGetter).ToList();
 		if (captures.Count > 0)
 		{
 			writer.WriteLine("{");
