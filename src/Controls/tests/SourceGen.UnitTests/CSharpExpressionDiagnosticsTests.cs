@@ -3579,6 +3579,8 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { IsReady: true or false }}\" />", " is null or PatternCombinatorViewModel { IsReady: true or false }")]
 	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or false) }}\" />", " is { Flag: (true || false) }")]
 	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or PatternHelper.FalseFlag) }}\" />", " is { Flag: (true || PatternHelper.FalseFlag) }")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or local:PatternHelper.FalseFlag) }}\" />", " is { Flag: (true || global::TestApp.PatternHelper.FalseFlag) }")]
+	[InlineData("<Label IsVisible=\"{= Value is PatternCombinatorViewModel { Value:PatternCombinatorViewModel, Child: { Flag: (true or local:PatternHelper.FalseFlag) } }}\" />", "Value:PatternCombinatorViewModel, Child: { Flag: (true || global::TestApp.PatternHelper.FalseFlag) }")]
 	[InlineData("<Label IsVisible=\"{= Child is ((true or false), (true and false))}\" />", " is ((true || false), (true && false))")]
 	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true and not false) }}\" />", " is { Flag: (true and not false) }")]
 	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternCombinatorViewModel { }}\" />", " is null or global::TestApp.PatternCombinatorViewModel { }")]

@@ -551,11 +551,28 @@ static class CSharpExpressionHelpers
 	{
 		// Inside a property or positional pattern, parentheses can turn the legacy
 		// logical expression into a constant pattern instead of a pattern combinator.
-		var token = SyntaxFactory.ParseExpression(legacyCode).FindToken(position);
-		return token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token &&
-			!CannotBeBoolean(logical) &&
-			logical.Ancestors().OfType<ConstantPatternSyntax>()
-				.Any(static constant => constant.Expression is ParenthesizedExpressionSyntax && !constant.ContainsDiagnostics);
+		var expression = SyntaxFactory.ParseExpression(legacyCode);
+		if (IsLegacyConstantPattern(expression))
+			return true;
+
+		// Roslyn can accept an xmlns colon as a positional subpattern label.
+		var normalized = ReplaceOutsideLiteralSegments(legacyCode, XmlnsPrefixPattern, match =>
+		{
+			var colon = expression.FindToken(match.Groups[1].Index + match.Groups[1].Length);
+			return colon.Parent?.Parent is SubpatternSyntax { Parent: PropertyPatternClauseSyntax }
+				? match.Value
+				: match.Value.Replace(':', '.');
+		});
+		return normalized != legacyCode && IsLegacyConstantPattern(SyntaxFactory.ParseExpression(normalized));
+
+		bool IsLegacyConstantPattern(ExpressionSyntax candidate)
+		{
+			var token = candidate.FindToken(position);
+			return token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token &&
+				!CannotBeBoolean(logical) &&
+				logical.Ancestors().OfType<ConstantPatternSyntax>()
+					.Any(static constant => constant.Expression is ParenthesizedExpressionSyntax && !constant.ContainsDiagnostics);
+		}
 	}
 
 	static bool IsUnambiguousPatternCombinator(PatternSyntax right, string legacyCode, int position)
