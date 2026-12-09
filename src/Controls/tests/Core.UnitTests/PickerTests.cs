@@ -1647,9 +1647,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ShrinkingBoundItemsDoNotNotifyTransientSelectionBeforeOneWayItem(bool echoIndexOnReload)
+		[InlineData(true, null)]
+		[InlineData(false, "X")]
+		[InlineData(false, null)]
+		public void ShrinkingBoundItemsPreserveManagedSelectionOrderWithoutHandler(bool echoIndexOnReload, string choice)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
@@ -1667,9 +1668,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					notifications.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
 			};
 
-			picker.BindingContext = new PickerSelectionContext(new[] { "X" }) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(new[] { "X" }, choice) { Caption = "Second" };
 
-			Assert.Equal(new[] { ("Title", 2, (object)"C"), ("Index", -1, (object)null) }, notifications);
+			if (echoIndexOnReload)
+				Assert.Equal(new[] { ("Title", 2, (object)"C"), ("Index", -1, (object)null) }, notifications);
+			else if (choice is null)
+				Assert.Equal(new[] { ("Index", 0, (object)"X"), ("Title", 0, (object)"X"), ("Index", -1, (object)null) }, notifications);
+			else
+				Assert.Equal(new[] { ("Index", 0, (object)"X"), ("Title", 0, (object)"X") }, notifications);
 		}
 
 		[Fact]

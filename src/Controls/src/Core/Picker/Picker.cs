@@ -954,7 +954,8 @@ namespace Microsoft.Maui.Controls
 
 		bool DeferItemsUpdateForBindingContext(bool reset = false)
 		{
-			if (!ShouldDeferItemsForBindingContext || (!reset && CanReconcileIndependentCollectionInOrder))
+			if (!ShouldDeferItemsForBindingContext ||
+				(reset ? CanReconcileShrinkingItemsWithoutHandler : CanReconcileIndependentCollectionInOrder))
 				return false;
 
 			_itemsChangedWhileApplyingBindingContext = true;
@@ -965,6 +966,11 @@ namespace Microsoft.Maui.Controls
 				!_itemsResetAfterIndexRequest && _indexRequest is { AppliedImmediately: true };
 			return true;
 		}
+
+		bool CanReconcileShrinkingItemsWithoutHandler =>
+			Handler is null && !_itemsChangedWhileApplyingBindingContext && _indexRequest is null &&
+			SelectedIndex >= Items.Count && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+			IsInputOnlySelectionBinding(SelectedItemProperty);
 
 		void ReconcileSelectionWithItems()
 		{
