@@ -539,6 +539,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DoneSelectsFirstItemAfterReopeningClearedPicker(bool immediately)
+		{
+			var selection = new PickerSelection { SelectedIndex = 1, SelectedItem = "Two" };
+			var picker = new Picker { Items = { "One", "Two" }, IsClearButtonVisible = true };
+			picker.SetBinding(Picker.SelectedIndexProperty,
+				new Binding(nameof(PickerSelection.SelectedIndex), BindingMode.TwoWay, source: selection));
+			picker.SetBinding(Picker.SelectedItemProperty,
+				new Binding(nameof(PickerSelection.SelectedItem), BindingMode.TwoWay, source: selection));
+			Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.Picker.SetUpdateMode(picker,
+				immediately ? Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.UpdateMode.Immediately
+					: Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific.UpdateMode.WhenFinished);
+
+			await CreateHandlerAndAddToWindow<PickerHandler>(picker, async handler =>
+			{
+				var native = handler.PlatformView;
+				try
+				{
+					picker.IsOpen = true;
+					await AssertEventually(() => picker.IsOpen && native.IsFirstResponder);
+					Assert.Equal(1, picker.SelectedIndex);
+					Assert.False(native.ShouldClear(native));
+					Assert.True(picker.IsOpen);
+					Assert.True(native.IsFirstResponder);
+					var accessory = Assert.IsType<MauiDoneAccessoryView>(native.InputAccessoryView);
+					accessory.SendDoneClicked();
+					await AssertEventually(() => !picker.IsOpen && !native.IsFirstResponder);
+					AssertSelection(-1, null);
+
+					picker.IsOpen = true;
+					await AssertEventually(() => picker.IsOpen && native.IsFirstResponder);
+					AssertSelection(-1, null);
+					accessory.SendDoneClicked();
+					await AssertEventually(() => !picker.IsOpen && !native.IsFirstResponder);
+					AssertSelection(0, "One");
+				}
+				finally
+				{
+					picker.IsOpen = false;
+				}
+			});
+
+			void AssertSelection(int index, string item)
+			{
+				Assert.Equal(index, picker.SelectedIndex);
+				Assert.Equal(item, picker.SelectedItem);
+				Assert.Equal(index, selection.SelectedIndex);
+				Assert.Equal(item, selection.SelectedItem);
+			}
+		}
+
 		[Fact]
 		public async Task DoneStillSelectsFirstItemWhenSelectionHasNotBeenCleared()
 		{
