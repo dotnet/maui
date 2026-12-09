@@ -1505,7 +1505,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		first.Tapped += (_, _) =>
 		{
 			firstTaps++;
-			border.GestureRecognizers.Remove(first);
+			border.GestureRecognizers.Remove(second);
 		};
 		second.Tapped += (_, _) => secondTaps++;
 		secondary.Tapped += (_, _) => otherTaps++;
