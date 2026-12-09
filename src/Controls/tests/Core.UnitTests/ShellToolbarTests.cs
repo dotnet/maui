@@ -299,15 +299,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public async Task BackButtonBehaviorReleasedWhenCurrentPageRemoved()
 		{
 			var shell = new Shell();
-			var reference = RemovePageWithBackButtonBehavior(shell);
+			var (pageReference, behaviorReference) = RemovePageWithBackButtonBehavior(shell);
 
 			Assert.Null(((ShellToolbar)shell.Toolbar).CurrentPage);
-			Assert.False(await reference.WaitForCollect());
+			Assert.False(await pageReference.WaitForCollect());
+			Assert.False(await behaviorReference.WaitForCollect());
 			GC.KeepAlive(shell);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference RemovePageWithBackButtonBehavior(Shell shell)
+		static (WeakReference Page, WeakReference Behavior) RemovePageWithBackButtonBehavior(Shell shell)
 		{
 			var behavior = new BackButtonBehavior();
 			var page = new ContentPage();
@@ -317,9 +318,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(page, ((ShellToolbar)shell.Toolbar).CurrentPage);
 
 			content.Content = null;
-			((ShellToolbar)shell.Toolbar).ApplyChanges();
-			Shell.SetBackButtonBehavior(page, null);
-			return new WeakReference(behavior);
+			return (new WeakReference(page), new WeakReference(behavior));
 		}
 
 		[Fact]
