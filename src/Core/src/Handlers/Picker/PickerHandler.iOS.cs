@@ -833,11 +833,10 @@ namespace Microsoft.Maui.Handlers
 					sender is not MauiPicker platformView)
 					return;
 
-#if MACCATALYST
-				int generation = ++handler._defaultOpenGeneration;
-#else
 				// Suppress Done's first-row fallback only in the session where Clear was tapped.
 				handler._pickerWithClearedSelection = null;
+#if MACCATALYST
+				int generation = ++handler._defaultOpenGeneration;
 #endif
 				bool IsCurrent() => ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) &&
 					ReferenceEquals(handler.VirtualView, owner) && owner.PresentationMode != PickerPresentationMode.Menu

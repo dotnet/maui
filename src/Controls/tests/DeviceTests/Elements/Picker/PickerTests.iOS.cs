@@ -707,14 +707,8 @@ public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 			});
 		}
 
-		sealed class PickerSelection
-		{
-			public int SelectedIndex { get; set; }
-			public object SelectedItem { get; set; }
-		}
-
 		[Fact]
-		public async Task ClearButtonKeepsMacCatalystDialogOpen()
+		public async Task ClearButtonKeepsMacCatalystDialogOpenAndDoneSelectsFirstItemOnlyAfterReopening()
 		{
 			var picker = new Picker
 			{
@@ -726,10 +720,11 @@ public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 			await CreateHandlerAndAddToWindow<PickerHandler>(picker, async handler =>
 			{
 				picker.IsOpen = true;
+				UIAlertController dialog = null;
 				try
 				{
 					await AssertEventually(() => CurrentController(handler.PlatformView.Window?.RootViewController) is UIAlertController);
-					var dialog = Assert.IsAssignableFrom<UIAlertController>(
+					dialog = Assert.IsAssignableFrom<UIAlertController>(
 						CurrentController(handler.PlatformView.Window?.RootViewController));
 					var button = Assert.Single(dialog.View.Subviews.OfType<UIButton>(),
 						view => view.AccessibilityIdentifier == "PickerClearButton");
@@ -743,10 +738,34 @@ public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 					Assert.True(button.Hidden);
 					var wheel = Assert.Single(dialog.View.Subviews.OfType<UIPickerView>());
 					Assert.Equal(-1, Assert.IsType<PickerSource>(wheel.Model).SelectedIndex);
+
+					handler.FinishDefaultPickerSelection(dialog, picker, handler.PlatformView);
+					await dialog.DismissViewControllerAsync(false);
+					await AssertEventually(() => !picker.IsOpen &&
+						CurrentController(handler.PlatformView.Window?.RootViewController) is not UIAlertController);
+					Assert.Equal(-1, picker.SelectedIndex);
+					Assert.Null(picker.SelectedItem);
+
+					picker.IsOpen = true;
+					await AssertEventually(() => picker.IsOpen &&
+						CurrentController(handler.PlatformView.Window?.RootViewController) is UIAlertController);
+					var reopened = Assert.IsAssignableFrom<UIAlertController>(
+						CurrentController(handler.PlatformView.Window?.RootViewController));
+					Assert.NotSame(dialog, reopened);
+					dialog = reopened;
+					Assert.Equal(-1, picker.SelectedIndex);
+					handler.FinishDefaultPickerSelection(dialog, picker, handler.PlatformView);
+					await dialog.DismissViewControllerAsync(false);
+					Assert.False(picker.IsOpen);
+					Assert.Equal(0, picker.SelectedIndex);
+					Assert.Equal("One", picker.SelectedItem);
 				}
 				finally
 				{
-					handler.Invoke(nameof(IView.Unfocus), null);
+					if (picker.IsOpen)
+						handler.Invoke(nameof(IView.Unfocus), null);
+					else if (dialog?.PresentingViewController is not null)
+						await dialog.DismissViewControllerAsync(false);
 					await AssertEventually(() => !picker.IsOpen);
 				}
 			});
@@ -759,6 +778,12 @@ public async Task DoneSelectsFirstItemAfterClearButtonIsDisabled()
 			return controller;
 		}
 #endif
+
+		sealed class PickerSelection
+		{
+			public int SelectedIndex { get; set; }
+			public object SelectedItem { get; set; }
+		}
 
 		protected Task<string> GetPlatformControlText(MauiPicker platformView)
 		{
