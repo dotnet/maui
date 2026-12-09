@@ -447,9 +447,14 @@ namespace Microsoft.Maui.Controls
 				OnParentChangingCore(Parent, value);
 			}
 
-			// The new layout already contains the child, but has not received its ZIndex changes yet.
 			if (zIndexChild is not null)
-				newLayout.OnChildZIndexChanged(zIndexChild, oldZIndex, zIndexChild.ZIndex);
+			{
+				// Nested parenting may already have reported part of the change to the layout.
+				if (ReferenceEquals(RealParent, newLayout))
+					newLayout.RecountChildrenWithZIndex();
+				else
+					newLayout.OnChildZIndexChanged(zIndexChild, oldZIndex, zIndexChild.ZIndex);
+			}
 
 			if (realParent is Element element)
 			{

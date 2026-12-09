@@ -540,6 +540,17 @@ namespace Microsoft.Maui.Controls
 			_childrenWithZIndexCount += newValue != 0 ? count : -count;
 		}
 
+		internal void RecountChildrenWithZIndex()
+		{
+			int count = 0;
+			foreach (var view in _children)
+			{
+				if (MayHaveZIndex(view))
+					count++;
+			}
+			_childrenWithZIndexCount = count;
+		}
+
 		static void AddZIndexMembership(Dictionary<VisualElement, int> membership, IView child)
 		{
 			if (child is VisualElement element)

@@ -134,6 +134,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.True(AllDefault(layout));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TracksZIndexChangesDuringNestedParenting(bool changeBeforeNestedAssignment)
+		{
+			var layout = new Grid();
+			var child = new BoxView { ZIndex = 1 };
+			bool assigned = false;
+			child.ParentChanging += (_, args) =>
+			{
+				if (!assigned && args.NewParent == layout)
+				{
+					assigned = true;
+					if (changeBeforeNestedAssignment)
+						child.ZIndex = 0;
+					child.Parent = layout;
+					if (!changeBeforeNestedAssignment)
+						child.ZIndex = 0;
+				}
+			};
+
+			layout.Add(child);
+			Assert.True(AllDefault(layout));
+
+			var sibling = new BoxView { ZIndex = -1 };
+			layout.Add(sibling);
+			Assert.Equal(new IView[] { sibling, child }, layout.OrderByZIndex());
+		}
+
 		[Fact]
 		public void DoesNotDoubleCountChangesReportedThroughParentOverride()
 		{
