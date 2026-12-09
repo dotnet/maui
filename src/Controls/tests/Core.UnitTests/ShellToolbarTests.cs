@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -210,6 +211,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(toolBar.IsVisible); // back to default
 		}
 
+		[Fact]
+		public async Task BackButtonBehaviorWithSeparateInterfaceEventStillUpdatesToolbar()
+		{
+			var page = new ContentPage();
+			var shell = new TestShell(new ContentPage());
+			await shell.Navigation.PushAsync(page);
+
+			var behavior = new BackButtonBehaviorWithSeparateInterfaceEvent();
+			Shell.SetBackButtonBehavior(page, behavior);
+			Assert.True(shell.Toolbar.BackButtonVisible);
+
+			behavior.IsEnabled = false;
+			behavior.IsVisible = false;
+			behavior.AccessibilityLabel = "Return";
+
+			Assert.False(shell.Toolbar.BackButtonEnabled);
+			Assert.False(shell.Toolbar.BackButtonVisible);
+			Assert.Equal("Return", shell.Toolbar.BackButtonAccessibilityLabel);
+		}
+
+		sealed class BackButtonBehaviorWithSeparateInterfaceEvent : BackButtonBehavior, INotifyPropertyChanged
+		{
+			event PropertyChangedEventHandler INotifyPropertyChanged.PropertyChanged
+			{
+				add { }
+				remove { }
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -229,6 +259,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var shell = new Shell();
 			Shell.SetBackButtonBehavior(setOnShell ? shell : page, behavior);
 			shell.Items.Add(page);
+			Assert.Same(page, ((ShellToolbar)shell.Toolbar).CurrentPage);
 			return new WeakReference(shell);
 		}
 
@@ -251,6 +282,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Shell.SetBackButtonBehavior(page, behavior);
 			var content = new ShellContent { Content = page };
 			shell.Items.Add(content);
+			Assert.Same(page, ((ShellToolbar)shell.Toolbar).CurrentPage);
+
 			content.Content = null;
 			((ShellToolbar)shell.Toolbar).ApplyChanges();
 			Shell.SetBackButtonBehavior(page, null);

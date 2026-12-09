@@ -13,8 +13,7 @@ namespace Microsoft.Maui.Controls
 		Shell _shell;
 		Page? _currentPage;
 		BackButtonBehavior? _backButtonBehavior;
-		readonly WeakNotifyPropertyChangedProxy _backButtonBehaviorProxy = new();
-		readonly PropertyChangedEventHandler _backButtonBehaviorChanged;
+		BackButtonBehaviorSubscription? _backButtonBehaviorSubscription;
 		ToolbarTracker _toolbarTracker = new ToolbarTracker();
 #if WINDOWS
 		MenuBarTracker _menuBarTracker = new MenuBarTracker();
@@ -28,7 +27,6 @@ namespace Microsoft.Maui.Controls
 			_drawerToggleVisible = true;
 			BackButtonVisible = false;
 			_shell = shell;
-			_backButtonBehaviorChanged = OnBackButtonCommandPropertyChanged;
 			shell.Navigated += (_, __) => ApplyChanges();
 			shell.PropertyChanged += (_, p) =>
 			{
@@ -53,8 +51,6 @@ namespace Microsoft.Maui.Controls
 			_menuBarTracker.CollectionChanged += (_, __) => ApplyChanges();
 #endif
 		}
-
-		~ShellToolbar() => _backButtonBehaviorProxy.Unsubscribe();
 
 		internal void ApplyChanges()
 		{
@@ -151,17 +147,46 @@ namespace Microsoft.Maui.Controls
 			if (bbb == _backButtonBehavior)
 				return;
 
-			_backButtonBehaviorProxy.Unsubscribe();
-
+			_backButtonBehaviorSubscription?.Dispose();
 			_backButtonBehavior = bbb;
-
-			if (_backButtonBehavior != null)
-				_backButtonBehaviorProxy.Subscribe(_backButtonBehavior, _backButtonBehaviorChanged);
+			_backButtonBehaviorSubscription = bbb == null ? null : new(bbb, this);
 		}
 
-		void OnBackButtonCommandPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		sealed class BackButtonBehaviorSubscription : IDisposable
 		{
-			ApplyChanges();
+			readonly WeakReference<BackButtonBehavior> _source;
+			readonly PropertyChangedEventHandler _handler;
+
+			public BackButtonBehaviorSubscription(BackButtonBehavior source, ShellToolbar toolbar)
+			{
+				_source = new(source);
+				var weakToolbar = new WeakReference<ShellToolbar>(toolbar);
+				// The publisher must not root the toolbar or the object that cleans up the subscription.
+				_handler = (_, _) =>
+				{
+					if (weakToolbar.TryGetTarget(out var target))
+					{
+						target.ApplyChanges();
+					}
+				};
+				source.PropertyChanged += _handler;
+			}
+
+			~BackButtonBehaviorSubscription() => Unsubscribe();
+
+			public void Dispose()
+			{
+				Unsubscribe();
+				GC.SuppressFinalize(this);
+			}
+
+			void Unsubscribe()
+			{
+				if (_source.TryGetTarget(out var source))
+				{
+					source.PropertyChanged -= _handler;
+				}
+			}
 		}
 
 		void OnCurrentPagePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
