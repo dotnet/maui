@@ -23,6 +23,24 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public Task TabBadgeTracksWorkerThreadUpdates() =>
+			RunShellTabBarTests(_ => { }, async shell =>
+			{
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				WNavigationViewItem tab = null;
+				await AssertEventually(() =>
+					(tab = navView.GetChildren<WNavigationViewItem>().FirstOrDefault(
+						item => item.IsLoaded && item.InfoBadge is not null &&
+							item.DataContext is NavigationViewItemViewModel)) is not null);
+				var model = (NavigationViewItemViewModel)tab.DataContext;
+
+				await Task.Run(() => model.BadgeText = "7");
+
+				await AssertEventually(() => tab.InfoBadge.Value == 7 &&
+					tab.InfoBadge.Visibility == UI.Xaml.Visibility.Visible);
+			});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

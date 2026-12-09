@@ -87,7 +87,25 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnViewModelPropertyChanged(object sender, PropertyChangedEventArgs args)
 		{
-			UpdateNavigationItem(args.PropertyName);
+			var dispatcher = DispatcherQueue;
+			if (dispatcher.HasThreadAccess)
+			{
+				if (_trackingItem && ReferenceEquals(_viewModel, sender))
+					UpdateNavigationItem(args.PropertyName);
+			}
+			else
+			{
+				EnqueueViewModelUpdate(dispatcher, sender, args.PropertyName);
+			}
+		}
+
+		void EnqueueViewModelUpdate(UI.Dispatching.DispatcherQueue dispatcher, object sender, string propertyName)
+		{
+			dispatcher.TryEnqueue(() =>
+			{
+				if (_trackingItem && ReferenceEquals(_viewModel, sender) && ReferenceEquals(DataContext, sender))
+					UpdateNavigationItem(propertyName);
+			});
 		}
 
 		void UpdateNavigationItem(string propertyName = null)
