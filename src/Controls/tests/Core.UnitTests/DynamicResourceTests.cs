@@ -116,11 +116,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(4, notifications);
 		}
 
-		[Fact]
-		public void BrushAttachmentNotifiesListenerToReapplySelectedVisualState()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BrushAttachmentNotifiesListenerToReapplySelectedVisualState(bool localStyleClass)
 		{
 			var parent = new ContentView { Resources = { ["color"] = Colors.Red } };
 			var owner = new ContentView { Parent = parent };
+			if (localStyleClass)
+			{
+				owner.Resources.Add(new Style(typeof(ContentView))
+				{
+					Class = "local",
+					Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 } }
+				});
+				owner.StyleClass = new[] { "local" };
+				Assert.Equal(0.5, owner.Opacity);
+			}
 			var group = new VisualStateGroup { Name = "CommonStates" };
 			group.States.Add(new VisualState { Name = "Normal" });
 			group.States.Add(new VisualState
@@ -142,6 +154,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			owner.Background = new SolidColorBrush(Colors.Transparent);
 
 			Assert.Equal(new[] { -1.0, 100.0 }, widths);
+		}
+
+		[Fact]
+		public void BrushAttachmentCapturesConsumedValuesBeforeChildCallbacks()
+		{
+			var firstColor = Colors.Red;
+			var secondColor = Colors.Red;
+			var parent = new ContentView();
+			parent.Resources.AddFactory("first", () => firstColor, shared: false);
+			parent.Resources.AddFactory("second", () => secondColor, shared: false);
+			var owner = new VerticalStackLayout { Parent = parent };
+			var first = new Label();
+			var second = new Label();
+			first.SetDynamicResource(Label.TextColorProperty, "first");
+			second.SetDynamicResource(Label.TextColorProperty, "second");
+			owner.Add(first);
+			owner.Add(second);
+			first.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.TextColor) && first.TextColor == Colors.Green)
+					secondColor = Colors.Blue;
+			};
+			firstColor = Colors.Green;
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Green, first.TextColor);
+			Assert.Equal(Colors.Blue, secondColor);
+			Assert.Equal(Colors.Red, second.TextColor);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BrushAttachmentDoesNotNotifyWhenAllResourcesAreShadowed(bool merged)
+		{
+			var owner = new ContentView();
+			if (merged)
+				owner.Resources.MergedDictionaries.Add(new ResourceDictionary { ["color"] = Colors.Red });
+			else
+				owner.Resources["color"] = Colors.Red;
+			int notifications = 0;
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) => notifications++);
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(0, notifications);
 		}
 
 		[Fact]
