@@ -103,7 +103,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData("en-US", "de-DE")]
 		[InlineData("tr-TR", "en-US")]
-		public void StringFormatUsesExplicitConverterCulture(string currentCultureName, string converterCultureName)
+		public void StringFormatWithoutConverterUsesExplicitConverterCulture(string currentCultureName, string converterCultureName)
 		{
 			var originalCulture = Thread.CurrentThread.CurrentCulture;
 			var originalUICulture = Thread.CurrentThread.CurrentUICulture;
@@ -132,15 +132,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				});
 				Assert.Equal(expected, typedTarget.Text);
 
-				var converter = new NumericConverter();
-				var convertedTarget = new MockBindable { BindingContext = viewModel };
-				convertedTarget.SetBinding(MockBindable.TextProperty, new Binding(nameof(NumberViewModel.Value), mode: BindingMode.OneWay, converter: converter, stringFormat: "{0:N1}")
-				{
-					ConverterCulture = converterCulture
-				});
-				Assert.Equal(expected, convertedTarget.Text);
-				Assert.Equal(converterCulture, converter.ConvertCulture);
-
 				var multiTarget = new MockBindable { BindingContext = viewModel };
 				multiTarget.SetBinding(MockBindable.TextProperty, new MultiBinding
 				{
@@ -150,24 +141,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Bindings = { new Binding(nameof(NumberViewModel.Value)), new Binding(nameof(NumberViewModel.Other)) }
 				});
 				Assert.Equal(string.Format(converterCulture, "{0:N1} / {1:N2}", viewModel.Value, viewModel.Other), multiTarget.Text);
-
-				var multiConverter = new FirstValueMultiConverter();
-				var convertedMultiTarget = new MockBindable { BindingContext = viewModel };
-				convertedMultiTarget.SetBinding(MockBindable.TextProperty, new MultiBinding
-				{
-					Mode = BindingMode.OneWay,
-					Converter = multiConverter,
-					StringFormat = "{0:N1}",
-					ConverterCulture = converterCulture,
-					Bindings = { new Binding(nameof(NumberViewModel.Value)) }
-				});
-				Assert.Equal(expected, convertedMultiTarget.Text);
-				Assert.Equal(converterCulture, multiConverter.ConvertCulture);
 			}
 			finally
 			{
 				Thread.CurrentThread.CurrentCulture = originalCulture;
 				Thread.CurrentThread.CurrentUICulture = originalUICulture;
+			}
+		}
+
+		[Theory]
+		[InlineData(nameof(Binding))]
+		[InlineData(nameof(TypedBindingBase))]
+		[InlineData(nameof(MultiBinding))]
+		public void StringFormatAfterConversionKeepsCurrentCulture(string bindingType)
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			var originalUICulture = CultureInfo.CurrentUICulture;
+
+			try
+			{
+				CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+				CultureInfo.CurrentUICulture = CultureInfo.CurrentCulture;
+				var converterCulture = CultureInfo.GetCultureInfo("en-US");
+				var converter = new ParsingConverter();
+				var target = new MockBindable { BindingContext = new MockViewModel { Text = "1234.5" } };
+				const string format = "{0:N1}";
+				BindingBase binding = bindingType switch
+				{
+					nameof(Binding) => new Binding(nameof(MockViewModel.Text), BindingMode.OneWay, converter, stringFormat: format)
+					{
+						ConverterCulture = converterCulture
+					},
+					nameof(TypedBindingBase) => new TypedBinding<MockViewModel, string>(vm => (vm.Text, true), null, null)
+					{
+						Mode = BindingMode.OneWay,
+						Converter = converter,
+						ConverterCulture = converterCulture,
+						StringFormat = format
+					},
+					nameof(MultiBinding) => new MultiBinding
+					{
+						Mode = BindingMode.OneWay,
+						Converter = converter,
+						ConverterCulture = converterCulture,
+						StringFormat = format,
+						Bindings = { new Binding(nameof(MockViewModel.Text)) }
+					},
+					_ => throw new ArgumentOutOfRangeException(nameof(bindingType))
+				};
+
+				target.SetBinding(MockBindable.TextProperty, binding);
+
+				Assert.Equal("1.234,5", target.Text);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+				CultureInfo.CurrentUICulture = originalUICulture;
 			}
 		}
 
@@ -211,6 +241,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData(nameof(Binding))]
+		[InlineData(nameof(TypedBindingBase))]
+		[InlineData(nameof(MultiBinding))]
+		public void StringFormatWithoutExplicitCultureDoesNotSupplyAFormatProvider(string bindingType)
+		{
+			var target = new MockBindable { BindingContext = new ProviderSensitiveValue() };
+			const string format = "{0}";
+			BindingBase binding = bindingType switch
+			{
+				nameof(Binding) => new Binding(Binding.SelfPath, BindingMode.OneWay, stringFormat: format),
+				nameof(TypedBindingBase) => new TypedBinding<ProviderSensitiveValue, ProviderSensitiveValue>(value => (value, true), null, null)
+				{
+					Mode = BindingMode.OneWay,
+					StringFormat = format
+				},
+				nameof(MultiBinding) => new MultiBinding
+				{
+					Mode = BindingMode.OneWay,
+					StringFormat = format,
+					Bindings = { new Binding(Binding.SelfPath) }
+				},
+				_ => throw new ArgumentOutOfRangeException(nameof(bindingType))
+			};
+
+			target.SetBinding(MockBindable.TextProperty, binding);
+
+			Assert.Equal("implicit provider", target.Text);
+		}
+
 		static TypedBinding<MockViewModel, string> CreateTypedBinding(CultureInfo culture = null)
 		{
 			var binding = new TypedBinding<MockViewModel, string>(
@@ -244,28 +304,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public double Other { get; set; }
 		}
 
-		class NumericConverter : IValueConverter
+		class ProviderSensitiveValue : IFormattable
 		{
-			public CultureInfo ConvertCulture { get; private set; }
-
-			public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-			{
-				ConvertCulture = culture;
-				return value;
-			}
-
-			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+			public string ToString(string format, IFormatProvider formatProvider) =>
+				formatProvider is null ? "implicit provider" : "explicit provider";
 		}
 
-		class FirstValueMultiConverter : IMultiValueConverter
+		class ParsingConverter : IValueConverter, IMultiValueConverter
 		{
-			public CultureInfo ConvertCulture { get; private set; }
+			public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+				double.Parse((string)value, culture);
 
-			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
-			{
-				ConvertCulture = culture;
-				return values[0];
-			}
+			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
+				Convert(values[0], targetType, parameter, culture);
 
 			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
 		}

@@ -184,7 +184,7 @@ namespace Microsoft.Maui.Controls
 			return value;
 		}
 
-		internal virtual CultureInfo StringFormatCulture => CultureInfo.CurrentCulture;
+		internal virtual CultureInfo StringFormatCulture => null;
 
 		internal static bool TryFormat(string format, object arg0, IFormatProvider provider, out string value)
 		{
