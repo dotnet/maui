@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Returns the help text, if any, for the bindable object.</summary>
 		/// <param name="bindable">The bindable object whose help text to get.</param>
-		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
+		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007")]
 		public static string GetHelpText(BindableObject bindable)
 		{
 			return bindable.GetValue(LegacyHelpTextProperty);
@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Returns the element that labels <paramref name="bindable"/>, if <paramref name="bindable"/> does not label itself and if another element describes it in the UI.</summary>
 		/// <param name="bindable">The object whose label to find.</param>
 		/// <returns>The element that labels <paramref name="bindable"/>, if present.</returns>
-		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
+		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007")]
 		[System.ComponentModel.TypeConverter(typeof(ReferenceTypeConverter))]
 		public static VisualElement GetLabeledBy(BindableObject bindable)
 		{
@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Returns the short, developer-specified, introductory name of the element, such as "Progress Indicator" or "Button".</summary>
 		/// <param name="bindable">The object whose name to get.</param>
 		/// <returns>The short, introdctory name of the element.</returns>
-		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
+		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007")]
 		public static string GetName(BindableObject bindable)
 		{
 			return bindable.GetValue(LegacyNameProperty);
@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Sets the help text for <paramref name="bindable"/>.</summary>
 		/// <param name="bindable">The object whose help text to set.</param>
 		/// <param name="value">The new help text value.</param>
-		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
+		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007")]
 		public static void SetHelpText(BindableObject bindable, string value)
 		{
 			bindable.SetValue(LegacyHelpTextProperty, value);
@@ -95,7 +95,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Sets another element, such as a <see cref="Microsoft.Maui.Controls.Label"/> as the label for <paramref name="bindable"/>.</summary>
 		/// <param name="bindable">The object whose label to set.</param>
 		/// <param name="value">The visual element that will name <paramref name="bindable"/>, or <see langword="null"/> to make <paramref name="bindable"/> its own label.</param>
-		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
+		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007")]
 		public static void SetLabeledBy(BindableObject bindable, VisualElement value)
 		{
 			bindable.SetValue(LegacyLabeledByProperty, value);
@@ -104,7 +104,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Sets the short, developer-specified, introductory name of the element, such as "Progress Indicator" or "Button".</summary>
 		/// <param name="bindable">The object whose name to set.</param>
 		/// <param name="value">The new name.</param>
-		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007", error: true)]
+		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information. See https://github.com/dotnet/maui/issues/41007")]
 		public static void SetName(BindableObject bindable, string value)
 		{
 			bindable.SetValue(LegacyNameProperty, value);

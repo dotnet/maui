@@ -5,6 +5,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class AutomationPropertiesTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData("GetName")]
+		[InlineData("SetName")]
+		[InlineData("GetHelpText")]
+		[InlineData("SetHelpText")]
+		[InlineData("GetLabeledBy")]
+		[InlineData("SetLabeledBy")]
+		public void LegacyAccessorsWarnWithoutErrorDuringDeprecation(string methodName)
+		{
+			var method = typeof(AutomationProperties).GetMethod(methodName);
+			Assert.NotNull(method);
+			var obsolete = Assert.Single(method.GetCustomAttributes(typeof(ObsoleteAttribute), inherit: false));
+			Assert.False(Assert.IsType<ObsoleteAttribute>(obsolete).IsError);
+		}
+
 		[Fact]
 		[Obsolete("Exercises retained AutomationProperties members for binary compatibility.")]
 		public void LegacyAccessorsAndPropertyFieldsShareTheNativeValue()
