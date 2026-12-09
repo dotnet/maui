@@ -142,7 +142,6 @@ namespace Microsoft.Maui.Controls.Handlers
 				!ReferenceEquals(((IElementHandler)this).VirtualView, rootShell))
 				return;
 
-			var toolbarShell = rootShell;
 			for (var parent = rootShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
 			{
 				if (parent is not Shell parentShell)
@@ -151,10 +150,17 @@ namespace Microsoft.Maui.Controls.Handlers
 				if (parentShell.CurrentPage != rootShell)
 					return;
 
-				if (toolbarShell == rootShell && rootShell.CurrentItem?.CurrentItem?.Stack.Count is not > 1)
-					toolbarShell = parentShell;
-
 				rootShell = parentShell;
+			}
+
+			var toolbarShell = rootShell;
+			// Follow retained Shell pages, but not modal Shells, which have their own navigation root.
+			while (rootShell.CurrentPage is Shell nestedShell && rootShell.GetCurrentShellPage() == nestedShell)
+			{
+				if (nestedShell.CurrentItem?.CurrentItem?.Stack.Count > 1)
+					toolbarShell = nestedShell;
+
+				rootShell = nestedShell;
 			}
 
 			var toolbar = ((IToolbarElement)toolbarShell).Toolbar?.Handler?.PlatformView;

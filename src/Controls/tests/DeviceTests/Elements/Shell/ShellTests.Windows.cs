@@ -119,6 +119,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RetainedNestedShellRestoresDetailToolbarAndPopsInnerStackFirst()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
+			var nestedShell = new Issue30109NestedShell();
+			var detail = new ContentPage { Title = "Nested detail" };
+			var cover = new ContentPage { Title = "Outer detail" };
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var outerToolbar = GetPlatformToolbar(handler);
+				await shell.Navigation.PushAsync(nestedShell, false);
+				await nestedShell.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == detail.Title);
+
+				await shell.Navigation.PushAsync(cover, false);
+				await AssertEventually(() => GetPlatformToolbar(handler).Title == cover.Title);
+				Assert.Same(cover, await shell.Navigation.PopAsync(false));
+				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == detail.Title);
+
+				Assert.True(((IWindow)shell.Window).BackButtonClicked());
+				await AssertEventually(() => nestedShell.Navigation.NavigationStack.Count == 1);
+				Assert.Same(nestedShell, shell.CurrentPage);
+				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == nestedShell.Title);
+				Assert.Same(outerToolbar, GetPlatformToolbar(handler));
+
+				Assert.True(((IWindow)shell.Window).BackButtonClicked());
+				await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1 &&
+					!IsBackButtonVisible(handler) && GetPlatformToolbar(handler).Title == "Home");
+			});
+		}
+
+		[Fact]
 		public async Task HiddenNestedShellNavigationLeavesVisibleToolbarInPlace()
 		{
 			SetupBuilder();
