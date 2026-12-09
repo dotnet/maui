@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
@@ -34,7 +35,6 @@ namespace Microsoft.Maui.Controls.Platform
 		CommandBar _commandBar;
 		FrameworkElement _titleViewPresenter;
 		Microsoft.UI.Xaml.Controls.ContentPresenter _titleViewContent;
-		static readonly ViewToHandlerConverter s_titleViewConverter = new ViewToHandlerConverter();
 
 		ToolbarPlacement _toolbarPlacement;
 		bool _toolbarDynamicOverflowEnabled = true;
@@ -183,8 +183,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateTitleViewContent()
 		{
-			if (_titleViewContent is not null)
-				_titleViewContent.Content = s_titleViewConverter.Convert(TitleView, typeof(object), null, null);
+			if (_titleViewContent?.Tag is IValueConverter converter)
+				_titleViewContent.Content = converter.Convert(TitleView, typeof(object), null, string.Empty);
 		}
 
 		void UpdateToolbarDynamicOverflowEnabled()

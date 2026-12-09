@@ -37,7 +37,7 @@
 												<TextBlock x:DataType="controls:Page" Text="{Binding Title}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{TemplateBinding TitleBrush}" Style="{ThemeResource TitleTextBlockStyle}" />
 											</Border>
 
-											<ContentPresenter x:Name="TitleViewContent" Grid.Column="2" Visibility="{TemplateBinding TitleViewVisibility}" HorizontalAlignment="Stretch" />
+											<ContentPresenter x:Name="TitleViewContent" Grid.Column="2" Tag="{StaticResource ViewToRenderer}" Visibility="{TemplateBinding TitleViewVisibility}" HorizontalAlignment="Stretch" />
 
 										</Grid>
 									</Border>

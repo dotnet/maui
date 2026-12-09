@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -108,6 +109,45 @@ namespace Microsoft.Maui.DeviceTests
 				await item.OnLoadedAsync();
 				Assert.Same(children, item.MenuItemsSource);
 			});
+		}
+
+		[Fact]
+		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
+		{
+			SetupBuilder();
+			var button = new Button { Text = "Title view host" };
+			await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
+			{
+				var control = new Controls.Platform.PageControl();
+				handler.PlatformView.Content = control;
+				await control.OnLoadedAsync();
+				control.ApplyTemplate();
+
+				var presenter = Assert.IsType<WContentPresenter>(control.GetDescendantByName<WContentPresenter>("TitleViewContent"));
+				Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
+
+				var converter = new TestTitleViewConverter();
+				presenter.Tag = converter;
+				var view = new Label { Text = "Title" };
+				control.TitleView = view;
+				Assert.Same(view, converter.Value);
+				Assert.Same(converter.Result, presenter.Content);
+			});
+		}
+
+		sealed class TestTitleViewConverter : UI.Xaml.Data.IValueConverter
+		{
+			public object Value { get; private set; }
+			public object Result { get; } = new UI.Xaml.Controls.Border();
+
+			public object Convert(object value, Type targetType, object parameter, string language)
+			{
+				Value = value;
+				return Result;
+			}
+
+			public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+				throw new NotSupportedException();
 		}
 
 		[Fact(DisplayName = "Toolbar Visible When Pushing To TabbedPage")]
