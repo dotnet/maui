@@ -56,19 +56,10 @@ namespace Microsoft.Maui.Handlers
 
 			if (platformView.FillViewport)
 			{
-				// Preserve AtMost in the scrolling direction so a parent measuring its natural
-				// size (for example, an Auto,*,Auto Grid) can still see the content's desired size.
-
-				var orientation = virtualView.Orientation;
-
-				if (!double.IsInfinity(widthConstraint) &&
-					orientation != ScrollOrientation.Horizontal &&
-					orientation != ScrollOrientation.Both)
+				if (!double.IsInfinity(widthConstraint))
 					widthSpec = AdjustSpecForAlignment(widthSpec, virtualView.HorizontalLayoutAlignment);
 
-				if (!double.IsInfinity(heightConstraint) &&
-					orientation != ScrollOrientation.Vertical &&
-					orientation != ScrollOrientation.Both)
+				if (!double.IsInfinity(heightConstraint) && !UsesContentHeightDuringMeasure(virtualView))
 					heightSpec = AdjustSpecForAlignment(heightSpec, virtualView.VerticalLayoutAlignment);
 			}
 
@@ -77,6 +68,15 @@ namespace Microsoft.Maui.Handlers
 			// Convert back to xplat sizes for the return value
 			return Context.FromPixels(platformView.MeasuredWidth, platformView.MeasuredHeight);
 		}
+
+		// A bottom-aligned Grid needs the content height to size its star rows.
+		static bool UsesContentHeightDuringMeasure(IScrollView? view) =>
+			view is
+			{
+				Orientation: ScrollOrientation.Vertical,
+				VerticalLayoutAlignment: Primitives.LayoutAlignment.Fill,
+				Parent: IGridLayout { VerticalLayoutAlignment: Primitives.LayoutAlignment.End }
+			};
 
 		static int AdjustSpecForAlignment(int measureSpec, Primitives.LayoutAlignment alignment)
 		{
@@ -91,6 +91,7 @@ namespace Microsoft.Maui.Handlers
 		public override void PlatformArrange(Rect frame)
 		{
 			if (frame.Width >= 0 && frame.Height >= 0 &&
+				UsesContentHeightDuringMeasure(VirtualView) &&
 				MauiContext?.Context is { } context &&
 				((IElementHandler)this).PlatformView is MauiScrollView { FillViewport: true } platformView)
 			{

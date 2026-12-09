@@ -243,6 +243,49 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(canScroll, platformView.CanScrollVertically(1));
 			});
 		}
+
+		[Theory]
+		[InlineData(ScrollOrientation.Horizontal)]
+		[InlineData(ScrollOrientation.Both)]
+		public async Task HorizontallyCenteredStackPreservesFillWidthForHorizontalScrollView(
+			ScrollOrientation orientation)
+		{
+			const int availableWidth = 300;
+			const int contentWidth = 80;
+			const int availableHeight = 300;
+
+			var scrollView = new ScrollView
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Orientation = orientation,
+				HorizontalOptions = LayoutOptions.Fill,
+				Content = new Label { Text = "Scroll content", WidthRequest = contentWidth }
+			};
+			var centeredStack = new VerticalStackLayout
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				HorizontalOptions = LayoutOptions.Center,
+				Children = { scrollView }
+			};
+			var parent = new Grid
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Children = { centeredStack }
+			};
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CreateHandler<LayoutHandler>(parent);
+				((IView)parent).Measure(availableWidth, availableHeight);
+				((IView)parent).Arrange(new Rect(0, 0, availableWidth, availableHeight));
+
+				Assert.Equal(availableWidth, centeredStack.Width, 2.0);
+				Assert.Equal(availableWidth, scrollView.Width, 2.0);
+				Assert.Equal(0, centeredStack.X, 2.0);
+				Assert.Equal(0, scrollView.X, 2.0);
+			});
+		}
 #endif
 
 		void SetupBuilder()
