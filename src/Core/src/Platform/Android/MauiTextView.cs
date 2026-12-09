@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Platform
 
 			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
 
-			if (!notifyBeforeNative)
+			if (!notifyBeforeNative && !PlatformFocusTracker.HasWindowFocusObserver(this))
 				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
 		}
 

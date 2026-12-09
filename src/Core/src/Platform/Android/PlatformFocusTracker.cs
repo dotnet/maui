@@ -23,8 +23,8 @@ namespace Microsoft.Maui.Platform
 	/// <see cref="OnFocusChanged"/> before their listeners run. Other focusable platform views can use an early
 	/// subscription if the app has not already installed a listener; otherwise they rely on the global listener.
 	/// Set <c>Microsoft.Maui.Platform.Android.UseLegacyNativeBlurOrder</c> to <see langword="true"/> to run
-	/// native blur listeners before MAUI's Unfocused on ContentView, Layout, Label and window-observed fallback
-	/// views such as CheckBox.
+	/// native blur callbacks (including overrides) before MAUI's Unfocused on window-observed ContentView, Layout,
+	/// Label and fallback views such as CheckBox.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
@@ -94,8 +94,9 @@ namespace Microsoft.Maui.Platform
 				OnFocusChanged(view, e.HasFocus);
 		}
 
-		static bool HasWindowFocusObserver(AView view) =>
-			view.IsAttachedToWindow && view.ViewTreeObserver is ViewTreeObserver observer && IsObserving(observer);
+		internal static bool HasWindowFocusObserver(AView view) =>
+			view.IsAlive() && view.IsAttachedToWindow &&
+			view.ViewTreeObserver is ViewTreeObserver observer && IsObserving(observer);
 
 		internal readonly ref struct ConnectingHandlerScope
 		{

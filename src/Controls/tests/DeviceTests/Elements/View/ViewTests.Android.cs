@@ -864,15 +864,81 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task LegacyNativeBlurOrderTracksDetachedFallbackView()
+		public Task LegacyNativeBlurOrderWaitsForNativeOverride()
+		{
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var label = new Label { Text = "Label" };
+				using var platformLabel = new CommitOnBlurTextView(MauiContext.Context!);
+				using var other = new global::Android.Widget.Button(MauiContext.Context!)
+				{
+					Text = "Other",
+					FocusableInTouchMode = true
+				};
+				using var host = new LinearLayout(MauiContext.Context!);
+				var handler = new NativeHostedLabelHandler(platformLabel, LabelHandler.Mapper, null, null);
+				handler.SetMauiContext(MauiContext);
+				handler.SetVirtualView(label);
+				host.AddView(other);
+				host.AddView(platformLabel);
+
+				try
+				{
+					await host.AttachAndRun(() =>
+					{
+						Assert.True(other.RequestFocus());
+						Assert.True(MakeFocusable(label).RequestFocus());
+						Assert.True(label.IsFocused);
+
+						var savedStates = new List<bool>();
+						label.Unfocused += (_, _) => savedStates.Add(platformLabel.BlurCommitted);
+						const string legacyBlurOrder = PlatformFocusTracker.UseLegacyNativeBlurOrderSwitch;
+						AppContext.TryGetSwitch(legacyBlurOrder, out var originalValue);
+						AppContext.SetSwitch(legacyBlurOrder, true);
+						try
+						{
+							Assert.False(platformLabel.BlurCommitted);
+							Assert.True(other.RequestFocus());
+							Assert.False(label.IsFocused);
+							Assert.Equal(new[] { true }, savedStates);
+						}
+						finally
+						{
+							AppContext.SetSwitch(legacyBlurOrder, originalValue);
+						}
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class CommitOnBlurTextView(global::Android.Content.Context context) : MauiTextView(context)
+		{
+			public bool BlurCommitted { get; private set; }
+
+			protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+			{
+				base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+				BlurCommitted = !gainFocus;
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyNativeBlurOrderTracksDetachedView(bool usesFallbackSubscription)
 		{
 			EnsureFocusHandlersCreated();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var checkBox = new CheckBox();
-				var handler = CreateHandler<CheckBoxHandler>(checkBox);
-				var platformView = MakeFocusable(checkBox);
+				Microsoft.Maui.Controls.View view = usesFallbackSubscription ? new CheckBox() : new Label { Text = "Label" };
+				var handler = CreateHandler(view);
+				var platformView = MakeFocusable(view);
 				Assert.False(platformView.IsAttachedToWindow);
 
 				const string legacyBlurOrder = PlatformFocusTracker.UseLegacyNativeBlurOrderSwitch;
@@ -881,11 +947,11 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Assert.True(platformView.RequestFocus());
-					Assert.True(checkBox.IsFocused);
+					Assert.True(view.IsFocused);
 
 					platformView.Focusable = false;
 					Assert.False(platformView.IsFocused);
-					Assert.False(checkBox.IsFocused);
+					Assert.False(view.IsFocused);
 				}
 				finally
 				{
