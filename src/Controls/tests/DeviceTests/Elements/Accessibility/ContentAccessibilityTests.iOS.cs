@@ -1283,6 +1283,34 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 #pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
 	[Fact]
+	public Task InitialCompatibilityContentMappingUsesFinalChildState() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			mapper.AppendToMapping(nameof(Frame.Content), (_, frame) =>
+			{
+				var child = Assert.IsAssignableFrom<UIView>(frame.Content?.Handler?.PlatformView);
+				child.AccessibilityElementsHidden = true;
+			});
+
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new Button { Text = "Action" } };
+				SemanticProperties.SetDescription(frame, "Actions");
+				var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+				var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+				Assert.True(native.IsAccessibilityElement);
+				Assert.Equal("Actions", native.AccessibilityLabel);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
+	[Fact]
 	public async Task ReplacingCompatibilityContentRestoresParentFocus()
 	{
 		var frame = new Frame { Content = new Button { Text = "Action" } };

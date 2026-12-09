@@ -320,7 +320,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			_tempElement = null;
 
 			if (((IElementHandler)this).PlatformView is PlatformView platformView)
-				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
+			{
+				using var refresh = ContentSemantics.BeginContentRoleRefresh();
+				ContentSemantics.RefreshContentSemantics(this);
+				ContentSemantics.RefreshAncestorContentRoles(platformView);
+			}
 		}
 #else
 		void IElementHandler.SetVirtualView(Maui.IElement view) =>
