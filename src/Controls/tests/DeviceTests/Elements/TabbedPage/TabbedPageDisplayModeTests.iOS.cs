@@ -69,6 +69,35 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(IntPtr.Zero, (IntPtr)renderer.Handle);
 			});
 
+		[Fact]
+		public async Task DisplayModeMappingCanDisconnectModernTabbedHandler()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.PrependToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, view) =>
+					{
+						if (view is TabbedPage { TabBarDisplayMode: TabBarDisplayMode.Sidebar })
+							handler.DisconnectHandler();
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var page = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
+			{
+				Assert.IsType<TabbedViewHandler>(page.Handler);
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Null(page.Handler);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Theory]
 		[InlineData(TabBarDisplayMode.Automatic)]
 		[InlineData(TabBarDisplayMode.TabBar)]
