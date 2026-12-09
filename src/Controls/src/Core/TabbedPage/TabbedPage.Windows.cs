@@ -566,7 +566,7 @@ namespace Microsoft.Maui.Controls
 			view.UpdateBarBackground(nameof(BarBackgroundColor));
 		}
 
-		void UpdateBarTextColor(bool updateSelected = true, bool updateUnselected = true)
+		void UpdateBarTextColor(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = false)
 		{
 			var unselected = (BarTextColor ?? UnselectedTabColor);
 			var selected = (BarTextColor ?? SelectedTabColor);
@@ -579,9 +579,9 @@ namespace Microsoft.Maui.Controls
 				navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
 			if (!adaptive || updateSelected)
 				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
-			if (adaptive)
+			if (adaptive && (updateSelected || updateUnselected || updateIndicator))
 				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
-					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: !updateUnselected);
+					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator);
 		}
 
 		internal static void MapBarTextColor(ITabbedViewHandler handler, TabbedPage view)
@@ -592,13 +592,13 @@ namespace Microsoft.Maui.Controls
 		internal static void MapUnselectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
 			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(view.UnselectedTabColor?.AsPaint());
-			view.UpdateBarTextColor(updateSelected: false);
+			view.UpdateBarTextColor(updateSelected: false, updateUnselected: view.BarTextColor is null);
 		}
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
 			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemSelectedColor(view.SelectedTabColor?.AsPaint());
-			view.UpdateBarTextColor(updateUnselected: false);
+			view.UpdateBarTextColor(updateSelected: view.BarTextColor is null, updateUnselected: false, updateIndicator: true);
 		}
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)
