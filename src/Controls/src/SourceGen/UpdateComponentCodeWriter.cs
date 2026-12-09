@@ -2507,7 +2507,7 @@ static class UpdateComponentCodeWriter
 			markupString,
 			name => TryResolveMarkup(name, out _),
 			_ => true, // treat bare identifiers as properties for UC
-			name => TryResolveMarkup(name, out var type) && type!.IsMarkupExtensionType(compilation));
+			name => TryResolveMarkup(name, out var type) && type!.AcceptsPositionalMarkup(compilation));
 
 		if (classification.IsExpression)
 		{

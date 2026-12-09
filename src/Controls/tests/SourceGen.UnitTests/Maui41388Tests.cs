@@ -143,6 +143,26 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData("?", false)]
+	[InlineData("?", true)]
+	[InlineData("*", false)]
+	[InlineData("*", true)]
+	[InlineData("/", false)]
+	[InlineData("/", true)]
+	public void OrdinaryMarkupTypePreservesOperatorGlyph(string glyph, bool incrementalHotReload)
+	{
+		var code = CodeBehind.Replace("public Size Size { get; set; }",
+			"public FontImageSource FontImageSource { get; } = new();", StringComparison.Ordinal);
+		var (result, generated) = RunGenerator(Page($$"""<Image Source="{FontImageSource {{glyph}}}" />"""), code,
+			enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(generated);
+		Assert.Contains("new global::Microsoft.Maui.Controls.FontImageSource", generated, StringComparison.Ordinal);
+		Assert.Contains($"\"{glyph}\"", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void NamedElementPassedToGenericMethodIsNotAStandaloneAttachedProperty(bool incrementalHotReload)

@@ -410,7 +410,7 @@ sealed class XamlTypeConflictAnalyzer
 			name => GetCandidates(new XmlType(resolver.LookupNamespace("") ?? "", name, null)).Length > 0,
 			name => ResolveUniqueType(new XmlType(element.Name.NamespaceName, element.Name.LocalName, null)) is INamedTypeSymbol type &&
 				MemberResolver.HasMember(type, name),
-			name => GetCandidates(new XmlType(resolver.LookupNamespace("") ?? "", name, null)).Any(t => t.IsMarkupExtensionType(_compilation)));
+			name => GetCandidates(new XmlType(resolver.LookupNamespace("") ?? "", name, null)).Any(t => t.AcceptsPositionalMarkup(_compilation)));
 		if (classification.IsExpression)
 		{
 			var innerStart = expression.StartsWith("{=", StringComparison.Ordinal) ? 2 : 1;

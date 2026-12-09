@@ -129,11 +129,11 @@ static class CSharpExpressionHelpers
 	/// </summary>
 	/// <param name="value">The markup string to check.</param>
 	/// <param name="canResolveMarkupExtension">Optional callback to check if a name resolves to a type usable in markup syntax.</param>
-	/// <param name="isMarkupExtensionType">
-	/// Optional callback to check if a name resolves to a type implementing IMarkupExtension or IValueProvider.
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
 	/// The positional argument of such a type is never classified as C# ({StaticResource ??}, {Asset /logo.png}).
 	/// </param>
-	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension, Func<string, bool>? isMarkupExtensionType = null)
+	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		if (string.IsNullOrEmpty(value))
 			return false;
@@ -148,7 +148,7 @@ static class CSharpExpressionHelpers
 
 		// If it looks like a markup extension call (starts with known or resolvable extension name), 
 		// don't treat it as an implicit expression even if it contains operators
-		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension, isMarkupExtensionType))
+		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension, acceptsPositionalMarkup))
 			return false;
 
 		// Check for patterns at the start that are unambiguously C#
@@ -180,7 +180,7 @@ static class CSharpExpressionHelpers
 	/// <summary>
 	/// Checks if the markup string starts with a known or resolvable markup extension name.
 	/// </summary>
-	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null, Func<string, bool>? isMarkupExtensionType = null)
+	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		// Extract the first identifier after the opening brace
 		// Pattern: {Identifier or {Identifier ... or {prefix:Identifier
@@ -220,12 +220,11 @@ static class CSharpExpressionHelpers
 		if (IsKnownMarkupExtensionName(identifier))
 			return true;
 
-		// After whitespace, anything is a positional argument of a markup extension ({Asset /logo.png}).
-		if (isMarkupExtensionType != null && isMarkupExtensionType(identifier))
+		// Operator-like text can be positional markup content ({Asset /logo.png}, {FontImageSource ?}).
+		if (acceptsPositionalMarkup != null && acceptsPositionalMarkup(identifier))
 			return true;
 
-		// Other types (e.g. {FontImageSource MyGlyph}) only take simple positional arguments, so operators
-		// after whitespace mean the identifier is a property that shares its name with a type ({Size > Size.Small}).
+		// Without positional markup content, operators can indicate a same-named property ({Size > Size.Small}).
 		if (IsFollowedByCSharpOperator(trimmed, end))
 			return false;
 
@@ -322,13 +321,13 @@ static class CSharpExpressionHelpers
 	/// Callback to check if a bare identifier can be resolved as a markup extension type.
 	/// Only called for non-prefixed bare identifiers that aren't known markup extensions.
 	/// </param>
-	/// <param name="isMarkupExtensionType">
-	/// Optional callback to check if a name resolves to a type implementing IMarkupExtension or IValueProvider.
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
 	/// </param>
 	/// <returns>True if the markup should be treated as a C# expression, false for markup extension.</returns>
-	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? isMarkupExtensionType = null)
+	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
-		return ClassifyExpression(markupString, canResolveMarkupExtension, null, isMarkupExtensionType).IsExpression;
+		return ClassifyExpression(markupString, canResolveMarkupExtension, null, acceptsPositionalMarkup).IsExpression;
 	}
 
 	/// <summary>
@@ -342,11 +341,11 @@ static class CSharpExpressionHelpers
 	/// Optional callback to check if a bare identifier can be resolved as a property.
 	/// Used for detecting ambiguity between markup extensions and properties.
 	/// </param>
-	/// <param name="isMarkupExtensionType">
-	/// Optional callback to check if a name resolves to a type implementing IMarkupExtension or IValueProvider.
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
 	/// </param>
 	/// <returns>Classification result including ambiguity information.</returns>
-	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty, Func<string, bool>? isMarkupExtensionType = null)
+	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		if (string.IsNullOrEmpty(markupString))
 			return new BareIdentifierResult { IsExpression = false };
@@ -357,7 +356,7 @@ static class CSharpExpressionHelpers
 
 		// Unambiguous C# syntax (operators, method calls, etc.)
 		// Pass the resolver to handle custom markup extensions properly
-		if (IsImplicitExpression(markupString, canResolveMarkupExtension, isMarkupExtensionType))
+		if (IsImplicitExpression(markupString, canResolveMarkupExtension, acceptsPositionalMarkup))
 			return new BareIdentifierResult { IsExpression = true };
 
 		// Bare identifiers need special handling

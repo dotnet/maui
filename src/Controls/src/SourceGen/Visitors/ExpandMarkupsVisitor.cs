@@ -57,7 +57,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		// Check if it's a C# expression
 		if (CSharpExpressionHelpers.IsExpression(trimmed,
 			name => TryResolveMarkupType(name, node.NamespaceResolver, out _),
-			name => TryResolveMarkupType(name, node.NamespaceResolver, out var type) && type!.IsMarkupExtensionType(Context.Compilation)))
+			name => TryResolveMarkupType(name, node.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation)))
 		{
 			// Async lambda event handlers are not supported
 			if (CSharpExpressionHelpers.IsAsyncLambdaEventHandler(trimmed))
@@ -99,7 +99,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			markupString, 
 			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out _),
 			name => CanResolveAsProperty(name, thisType, dataType),
-			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out var type) && type!.IsMarkupExtensionType(Context.Compilation));
+			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation));
 
 		// Report ambiguity warning if both markup extension and property exist
 		if (classification.IsAmbiguous && classification.Name != null)
