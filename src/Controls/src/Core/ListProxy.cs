@@ -20,6 +20,8 @@ namespace Microsoft.Maui.Controls
 
 		IEnumerator _enumerator;
 		int _enumeratorIndex;
+		bool _moved;
+		Action _moveEnumerator;
 
 		bool _finished;
 		HashSet<int> _indexesCounted;
@@ -316,35 +318,14 @@ namespace Microsoft.Maui.Controls
 
 			for (; _enumeratorIndex < end; _enumeratorIndex++)
 			{
-				var moved = false;
-				Action move = () =>
-				{
-					try
-					{
-						moved = _enumerator.MoveNext();
-					}
-					catch (InvalidOperationException ioex)
-					{
-						throw new InvalidOperationException("You must call UpdateNonNotifyingList() after updating a list that does not implement INotifyCollectionChanged", ioex);
-					}
-
-					if (!moved)
-					{
-						var dispose = _enumerator as IDisposable;
-						dispose?.Dispose();
-
-						_enumerator = null;
-						_enumeratorIndex = 0;
-						_finished = true;
-					}
-				};
+				_moved = false;
 
 				if (syncContext == null)
-					move();
+					MoveEnumerator();
 				else
-					syncContext.Callback(ProxiedEnumerable, syncContext.Context, move, false);
+					syncContext.Callback(ProxiedEnumerable, syncContext.Context, _moveEnumerator ??= MoveEnumerator, false);
 
-				if (!moved)
+				if (!_moved)
 					break;
 
 				if (CountIndex(_enumeratorIndex))
@@ -358,6 +339,28 @@ namespace Microsoft.Maui.Controls
 				OnCountChanged();
 
 			return _items.TryGetValue(index, out value);
+		}
+
+		void MoveEnumerator()
+		{
+			try
+			{
+				_moved = _enumerator.MoveNext();
+			}
+			catch (InvalidOperationException ioex)
+			{
+				throw new InvalidOperationException("You must call UpdateNonNotifyingList() after updating a list that does not implement INotifyCollectionChanged", ioex);
+			}
+
+			if (!_moved)
+			{
+				var dispose = _enumerator as IDisposable;
+				dispose?.Dispose();
+
+				_enumerator = null;
+				_enumeratorIndex = 0;
+				_finished = true;
+			}
 		}
 
 		class ProxyEnumerator : IEnumerator<object>
