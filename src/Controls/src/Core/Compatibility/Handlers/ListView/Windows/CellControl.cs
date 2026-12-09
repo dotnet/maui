@@ -69,6 +69,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// make sure we do not subscribe twice (because this could happen in SetSource(Cell oldCell, Cell newCell))
 			Cell.PropertyChanged -= _propertyChangedHandler;
 			Cell.PropertyChanged += _propertyChangedHandler;
+			UpdateHeight(Cell);
 		}
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
@@ -485,8 +486,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				oldCell.SendDisappearing();
 			}
 
-			UpdateHeight(newCell);
-
 			if (newCell != null)
 			{
 				newCell.SendAppearing();
@@ -499,6 +498,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				newCell.PropertyChanged -= _propertyChangedHandler;
 				newCell.PropertyChanged += _propertyChangedHandler;
 			}
+
+			if (ReferenceEquals(Cell, newCell))
+				UpdateHeight(newCell);
 		}
 
 
