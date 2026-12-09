@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (VirtualView is not null)
 			{
-				foreach (var item in VirtualView)
+				foreach (var item in VirtualView.ToArray())
 				{
 					item.Handler?.DisconnectHandler();
 				}
@@ -95,28 +95,28 @@ namespace Microsoft.Maui.Handlers
 
 		public void Add(IMenuElement view)
 		{
-			if (!_populatingItems)
-				PlatformView.Items.Add((MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
+			if (!_populatingItems && PlatformView is { } platformView)
+				platformView.Items.Add((MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
 		}
 
 		public void Remove(IMenuElement view)
 		{
-			if (!_populatingItems && view.Handler != null)
+			if (!_populatingItems && PlatformView is { } platformView && view.Handler != null)
 			{
-				PlatformView.Items.Remove((MenuFlyoutItemBase)view.ToPlatform());
+				platformView.Items.Remove((MenuFlyoutItemBase)view.ToPlatform());
 			}
 		}
 
 		public void Clear()
 		{
 			if (!_populatingItems)
-				PlatformView.Items.Clear();
+				PlatformView?.Items.Clear();
 		}
 
 		public void Insert(int index, IMenuElement view)
 		{
-			if (!_populatingItems)
-				PlatformView.Items.Insert(index, (MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
+			if (!_populatingItems && PlatformView is { } platformView)
+				platformView.Items.Insert(index, (MenuFlyoutItemBase)view.ToPlatform(MauiContext!));
 		}
 	}
 }

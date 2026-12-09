@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
@@ -19,7 +20,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (VirtualView is not null)
 			{
-				foreach (var item in VirtualView)
+				foreach (var item in VirtualView.ToArray())
 				{
 					item.Handler?.DisconnectHandler();
 				}
@@ -91,7 +92,7 @@ namespace Microsoft.Maui.Handlers
 		// workaround WinUI bug https://github.com/microsoft/microsoft-ui-xaml/issues/7797
 		void Reset()
 		{
-			if (_populatingItems)
+			if (_populatingItems || PlatformView is null)
 				return;
 
 			if (VirtualView.Parent?.Handler is IElementHandler pvh)

@@ -68,6 +68,61 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, false, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public Task RemovingItemDuringDisconnectDoesNotInterruptTeardown(bool imageButton, bool nested, bool disconnectOwner) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				var first = new MenuFlyoutItem { Text = "First" };
+				var remaining = new MenuFlyoutItem { Text = "Remaining" };
+				var menu = new MenuFlyout();
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				if (nested)
+					menu.Add(submenu);
+				IList<IMenuElement> items = nested ? submenu : menu;
+				items.Add(first);
+				items.Add(remaining);
+				var removed = disconnectOwner ? remaining : first;
+				first.HandlerChanged += (_, _) =>
+				{
+					if (first.Handler is null)
+						Assert.True(items.Remove(removed));
+				};
+
+				FlyoutBase.SetMenu(button, menu);
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				try
+				{
+					Assert.NotNull(first.Handler);
+					Assert.NotNull(remaining.Handler);
+					if (disconnectOwner)
+					{
+						handler.DisconnectHandler();
+						Assert.Null(button.Handler);
+					}
+					else
+					{
+						button.ClearValue(FlyoutBase.MenuProperty);
+					}
+					Assert.DoesNotContain(removed, items);
+					Assert.Null(first.Handler);
+					Assert.Null(remaining.Handler);
+					Assert.Null(menu.Handler);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
+		[Theory]
+		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
 		[InlineData(true, false, false)]
 		[InlineData(true, true, false)]
