@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
@@ -92,7 +93,15 @@ namespace Microsoft.Maui.Platform
 			if (provider != null && imageSource != null)
 			{
 				var service = provider.GetRequiredImageSourceService(imageSource);
-				var nativeBackgroundImageSource = await service.GetImageSourceAsync(imageSource);
+				IImageSourceServiceResult<ImageSource>? nativeBackgroundImageSource;
+				try
+				{
+					nativeBackgroundImageSource = await service.GetImageSourceAsync(imageSource);
+				}
+				catch (OperationCanceledException) when (apply is not null)
+				{
+					return;
+				}
 				if (!BackgroundImageRequests.IsCurrent(platformView, request))
 				{
 					nativeBackgroundImageSource?.Dispose();

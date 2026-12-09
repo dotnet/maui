@@ -16,6 +16,8 @@ using Microsoft.Maui.Platform;
 using NativeCheckBox = Google.Android.Material.CheckBox.MaterialCheckBox;
 using NativeImage = Android.Graphics.Drawables.Drawable;
 #elif WINDOWS
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Platform;
 using NativeBinding = Microsoft.UI.Xaml.Data.Binding;
 using NativeCheckBox = Microsoft.UI.Xaml.Controls.CheckBox;
 using NativeImage = Microsoft.UI.Xaml.Media.ImageSource;
@@ -44,6 +46,10 @@ namespace Microsoft.Maui.DeviceTests
 				LoadToken = token;
 				return _result.Task;
 			}
+
+#if WINDOWS
+			public override Task<bool> Cancel() => Task.FromResult(_result.TrySetCanceled());
+#endif
 
 			public Task CompleteAndWaitForDisposalAsync(NativeImage image)
 			{
@@ -827,6 +833,28 @@ namespace Microsoft.Maui.DeviceTests
 			return pixels;
 		}
 #elif WINDOWS
+		[Fact]
+		public Task CancellingImageSourceDoesNotReplaceOwnedWindowsBackground()
+		{
+			RegisterDelayedBackgroundService();
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var native = new NativeCheckBox { Background = original };
+				var source = new DelayedBackgroundSource();
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				bool applied = false;
+				var update = native.UpdateBackgroundImageAsync(source, provider, _ => applied = true);
+
+				Assert.NotNull(source.LoadToken);
+				Assert.True(await source.Cancel());
+				await update;
+
+				Assert.False(applied);
+				Assert.Same(original, native.Background);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

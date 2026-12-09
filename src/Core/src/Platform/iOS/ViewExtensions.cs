@@ -446,7 +446,15 @@ namespace Microsoft.Maui.Platform
 				var service = provider.GetRequiredImageSourceService(imageSource);
 
 				var scale = platformView.GetDisplayDensity();
-				var result = await service.GetImageAsync(imageSource, scale);
+				IImageSourceServiceResult<UIImage>? result;
+				try
+				{
+					result = await service.GetImageAsync(imageSource, scale);
+				}
+				catch (OperationCanceledException) when (apply is not null)
+				{
+					return;
+				}
 				if (platformView.Handle == IntPtr.Zero || (isCurrent is not null && !isCurrent()))
 				{
 					result?.Dispose();

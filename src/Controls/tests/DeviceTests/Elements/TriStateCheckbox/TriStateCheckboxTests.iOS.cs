@@ -274,6 +274,28 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task CancellingImageSourceDoesNotReplaceOwnedAppleBackground()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IDelayedBackgroundImageSource>(_ => new DelayedBackgroundImageService())));
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				using var native = new UIView { BackgroundColor = UIColor.Red };
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var source = new DelayedBackgroundImageSource();
+				bool applied = false;
+				var update = native.UpdateBackgroundImageSourceAsync(source, provider, _ => applied = true);
+
+				await source.WaitForLoadAsync();
+				Assert.True(await source.Cancel());
+				await update;
+
+				Assert.False(applied);
+				Assert.Equal(UIColor.Red, native.BackgroundColor);
+			});
+		}
+
 		interface IDelayedBackgroundImageSource : IImageSource
 		{
 		}
@@ -300,6 +322,8 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			public Task WaitForLoadAsync() => _started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+			public override Task<bool> Cancel() => Task.FromResult(_completion.TrySetCanceled());
 		}
 
 		sealed class DelayedBackgroundImageResult(UIImage image, TaskCompletionSource<bool> processed)
