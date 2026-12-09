@@ -172,6 +172,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NestedShellRootKeepsItsOwnBackButtonBehavior()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
+			var outerBehavior = new BackButtonBehavior { AccessibilityLabel = "Outer back" };
+			Shell.SetBackButtonBehavior(shell, outerBehavior);
+			var nestedRoot = new ContentPage { Title = "Nested root" };
+			var nestedShell = new Shell { Items = { nestedRoot } };
+			var canGoBack = false;
+			var command = new Command(() => { }, () => canGoBack);
+			var rootBehavior = new BackButtonBehavior
+			{
+				IsVisible = false,
+				Command = command,
+				AccessibilityLabel = "Nested back"
+			};
+			Shell.SetBackButtonBehavior(nestedRoot, rootBehavior);
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(nestedShell, false);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == nestedRoot.Title &&
+					!IsBackButtonVisible(handler) && HasBackLabel("Nested back"));
+
+				rootBehavior.IsVisible = true;
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: false } &&
+					HasBackLabel("Nested back"));
+
+				outerBehavior.IsVisible = false;
+				outerBehavior.IsEnabled = false;
+				outerBehavior.AccessibilityLabel = "Updated outer back";
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: false } &&
+					HasBackLabel("Nested back"));
+
+				rootBehavior.AccessibilityLabel = "Updated nested back";
+				canGoBack = true;
+				command.ChangeCanExecute();
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: true } &&
+					HasBackLabel("Updated nested back"));
+
+				Shell.SetBackButtonBehavior(nestedRoot, new BackButtonBehavior { AccessibilityLabel = "Default nested back" });
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: true } &&
+					HasBackLabel("Default nested back"));
+
+				nestedRoot.ClearValue(Shell.BackButtonBehaviorProperty);
+				await AssertEventually(() => !IsBackButtonVisible(handler));
+				outerBehavior.IsVisible = true;
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: false } &&
+					HasBackLabel("Updated outer back"));
+
+				bool HasBackLabel(string label) =>
+					GetPlatformToolbar(handler)?.NavigationViewBackButton is { } backButton &&
+					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(backButton) == label;
+			});
+		}
+
+		[Fact]
 		public async Task HiddenNestedShellNavigationLeavesVisibleToolbarInPlace()
 		{
 			SetupBuilder();

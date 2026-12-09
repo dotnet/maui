@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls
 
 #if WINDOWS
 			var ancestorBackToolbar = currentPage != null ? FindAncestorBackToolbar() : null;
-			TrackAncestorBackToolbar(ancestorBackToolbar);
+			TrackAncestorBackToolbar(_backButtonBehavior == null ? ancestorBackToolbar : null);
 #endif
 
 			if (currentPage == null)
@@ -108,13 +108,15 @@ namespace Microsoft.Maui.Controls
 			var drawerToggleVisibleChanged = _drawerToggleVisible != drawerToggleVisible;
 			_drawerToggleVisible = drawerToggleVisible;
 
+			var hasBackStack = stack.Count > 1;
 #if WINDOWS
-			if (ancestorBackToolbar != null)
+			hasBackStack |= ancestorBackToolbar != null;
+			if (ancestorBackToolbar != null && _backButtonBehavior == null)
 				UseAncestorBackState(ancestorBackToolbar);
 			else
 #endif
 			{
-				BackButtonVisible = backButtonVisible && stack.Count > 1;
+				BackButtonVisible = backButtonVisible && hasBackStack;
 				BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
 				BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
 			}
@@ -209,7 +211,8 @@ namespace Microsoft.Maui.Controls
 
 		void OnAncestorBackToolbarChanged(object? sender, PropertyChangedEventArgs args)
 		{
-			if (args.PropertyName is nameof(BackButtonVisible) or nameof(BackButtonEnabled) or nameof(BackButtonAccessibilityLabel) &&
+			if (_backButtonBehavior == null &&
+				args.PropertyName is nameof(BackButtonVisible) or nameof(BackButtonEnabled) or nameof(BackButtonAccessibilityLabel) &&
 				sender is Toolbar toolbar && ReferenceEquals(toolbar, FindAncestorBackToolbar()))
 				UseAncestorBackState(toolbar);
 		}
