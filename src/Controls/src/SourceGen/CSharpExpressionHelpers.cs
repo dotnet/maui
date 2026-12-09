@@ -379,8 +379,11 @@ static class CSharpExpressionHelpers
 	/// Single-quoted strings are always transformed to double-quoted strings since C# doesn't support single-quoted strings.
 	/// </summary>
 	/// <param name="value">The raw XAML value including braces.</param>
+	/// <param name="compilation">The compilation used to check for shadowed contextual keywords.</param>
+	/// <param name="dataType">The binding source type, if known.</param>
+	/// <param name="rootType">The XAML root type, if known.</param>
 	/// <returns>The C# code ready to be emitted.</returns>
-	public static string GetExpressionCode(string value)
+	public static string GetExpressionCode(string value, Compilation? compilation = null, ITypeSymbol? dataType = null, ITypeSymbol? rootType = null)
 	{
 		var trimmed = value.Trim();
 
@@ -398,7 +401,7 @@ static class CSharpExpressionHelpers
 		}
 
 		// Transform operator aliases (AND -> &&, OR -> ||) to avoid XML escaping
-		code = TransformOperatorAliases(code);
+		code = TransformOperatorAliases(code, compilation, dataType, rootType);
 
 		// Parenthesize ternary expressions that sit directly inside a string
 		// interpolation hole. In C#, the first top-level ':' inside a hole starts the
@@ -418,7 +421,7 @@ static class CSharpExpressionHelpers
 	/// Transforms word-based operator aliases to C# operators.
 	/// Allows writing readable expressions without XML escaping.
 	/// </summary>
-	static string TransformOperatorAliases(string code)
+	static string TransformOperatorAliases(string code, Compilation? compilation, ITypeSymbol? dataType, ITypeSymbol? rootType)
 	{
 		// Replace word-based aliases with C# operators (case-insensitive, with spaces)
 		var result = code;
@@ -495,7 +498,7 @@ static class CSharpExpressionHelpers
 			if (token.SpanStart == position && token.Parent is BinaryPatternSyntax pattern &&
 				(pattern.Ancestors().Any(static node => node is PropertyPatternClauseSyntax or PositionalPatternClauseSyntax)
 					? !CanBeLegacyConstantPattern(legacyCode, position)
-					: IsUnambiguousPatternCombinator(recoveredRight ?? pattern.Right, legacyCode, position)))
+					: IsUnambiguousPatternCombinator(recoveredRight ?? pattern.Right, legacyCode, position, compilation, dataType, rootType)))
 			{
 				preserved.Add(position);
 			}
@@ -583,7 +586,8 @@ static class CSharpExpressionHelpers
 		}
 	}
 
-	static bool IsUnambiguousPatternCombinator(PatternSyntax right, string legacyCode, int position)
+	static bool IsUnambiguousPatternCombinator(PatternSyntax right, string legacyCode, int position,
+		Compilation? compilation, ITypeSymbol? dataType, ITypeSymbol? rootType)
 	{
 		if (right is RelationalPatternSyntax)
 			return true;
@@ -592,7 +596,8 @@ static class CSharpExpressionHelpers
 		// subpattern can identify a parenthesized pattern even if its end did not parse.
 		var innerPattern = UnwrapPattern(right);
 
-		var token = SyntaxFactory.ParseExpression(legacyCode).FindToken(position);
+		var legacyExpression = SyntaxFactory.ParseExpression(legacyCode);
+		var token = legacyExpression.FindToken(position);
 		if (token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token)
 		{
 			var operand = logical.Right;
@@ -601,6 +606,15 @@ static class CSharpExpressionHelpers
 
 			while (operand is ParenthesizedExpressionSyntax parenthesized)
 				operand = parenthesized.Expression;
+
+			// Like source qualification, treat a member in scope as potentially shadowing nameof.
+			if (innerPattern is ConstantPatternSyntax && compilation is not null &&
+				operand is InvocationExpressionSyntax { Expression: IdentifierNameSyntax name, ArgumentList.Arguments.Count: 1 } &&
+				IsNameOfInvocation(name) &&
+				!HasMemberInExpressionScope(legacyCode, name.SpanStart, "nameof", dataType, rootType, compilation, includeMethods: true, syntaxRoot: legacyExpression))
+			{
+				return true;
+			}
 
 			// The logical parse may stop before a negated operand or a property
 			// clause. A complete Boolean operand takes precedence.

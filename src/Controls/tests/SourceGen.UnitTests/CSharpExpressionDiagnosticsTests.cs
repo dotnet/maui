@@ -3533,6 +3533,8 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{Name is null or ''}\" />", " is null or ")]
 	[InlineData("<Label IsVisible=\"{Name is null or ('a' + ('b' + 'cd'))}\" />", " is null or (\"a\" + (\"b\" + \"cd\"))")]
 	[InlineData("<Label IsVisible=\"{Name is null or ('a' + null)}\" />", " is null or (\"a\" + null)")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name)}\" />", " is null or nameof(__source.Name)")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name)}\" />", " is null || __source.nameof(__source.Name)", "public bool nameof(string? name) => name == string.Empty;")]
 	[InlineData("<Label IsVisible=\"{Name is null or ('a' + 'b' == Name)}\" />", " is null || (\"a\" + \"b\" == __source.Name)")]
 	[InlineData("<Label IsVisible=\"{Count is &gt; 0 and &lt; 10}\" />", " is > 0 and < 10")]
 	[InlineData("<Label IsVisible=\"{Count is GT 0 and LT 10}\" />", " is > 0 and < 10")]
@@ -3593,7 +3595,7 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Name is null or ([_, _])}\" />", " is null or ([_, _])")]
 	[InlineData("<Label IsVisible=\"{= Values is null or [ GT 0 and LT 10 ]}\" />", " is null or [ > 0 and < 10 ]")]
 	[InlineData("<Label IsVisible=\"{= Values is null or [ GT 0 and LT 10 ] and HasData}\" />", " is null or [ > 0 and < 10 ] && __source.HasData")]
-	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
+	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment, string extraMember = "")
 	{
 		var xaml =
 $"""
@@ -3608,7 +3610,7 @@ $"""
 """;
 
 		var codeBehind =
-"""
+$$"""
 using System.ComponentModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Xaml;
@@ -3637,6 +3639,7 @@ public class PatternCombinatorViewModel : INotifyPropertyChanged
 	public PatternChild? Child { get; set; }
 	public int[]? Values { get; set; }
 	public bool not(int value) => Count == value;
+	{{extraMember}}
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
