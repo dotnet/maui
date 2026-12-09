@@ -902,6 +902,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task CustomUIButtonKeepsUnclampedRadiusAndMapsPadding()
+		{
+			var paddingUpdates = 0;
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			mapper.AppendToMapping(nameof(IImageButton.Padding), (_, _) => paddingUpdates++);
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+
+			return GetValueAsync<bool, PlainUIButtonHandler>(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				var previousPaddingUpdates = paddingUpdates;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(previousPaddingUpdates + 1, paddingUpdates);
+				Assert.Equal(30, (double)button.Layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(30, (double)button.Layer.CornerRadius, Precision);
+				Assert.Equal(previousPaddingUpdates + 1, paddingUpdates);
+				return true;
+			});
+		}
+
+		sealed class PlainUIButtonHandler : ImageButtonHandler
+		{
+			protected override UIButton CreatePlatformView() => new(UIButtonType.System) { ClipsToBounds = true };
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
