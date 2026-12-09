@@ -1212,6 +1212,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Empty", false)]
 	[InlineData("Indexed", true)]
 	[InlineData("IndexedEmpty", false)]
+	[InlineData("IndexedIneligible", false)]
+	[InlineData("IndexedLater", true)]
+	[InlineData("IndexedInvalidCount", true)]
 	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements(string mode, bool hasAccessibleChild)
 	{
 		var child = new BoxView { AutomationId = mode };
@@ -1224,7 +1227,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			Assert.Same(childHandler, child.Handler);
 			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
-			Assert.Equal(mode is "Empty" or "IndexedEmpty", childHandler.PlatformView.Subviews.Length != 0);
+			Assert.Equal(mode is "Empty" or "IndexedEmpty" or "IndexedInvalidCount",
+				childHandler.PlatformView.Subviews.Length != 0);
 			Assert.Equal(!hasAccessibleChild, parentHandler.PlatformView.IsAccessibilityElement);
 			Assert.Equal(hasAccessibleChild, parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
@@ -1238,8 +1242,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		protected override UIView CreatePlatformView()
 		{
-			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty")
-				return new IndexedAccessibilityContainer(VirtualView.AutomationId == "IndexedEmpty");
+			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater" or "IndexedInvalidCount")
+				return new IndexedAccessibilityContainer(VirtualView.AutomationId);
 
 			var view = new UIView();
 			using var key = new Foundation.NSString("accessibilityElements");
@@ -1261,20 +1265,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	sealed class IndexedAccessibilityContainer : UIView
 	{
 		readonly UIAccessibilityElement? _entry;
+		readonly UIAccessibilityElement? _laterEntry;
+		readonly bool _invalidCount;
 
-		public IndexedAccessibilityContainer(bool empty)
+		public IndexedAccessibilityContainer(string mode)
 		{
-			if (empty)
+			_invalidCount = mode == "IndexedInvalidCount";
+			if (mode == "IndexedEmpty" || _invalidCount)
 				AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
 			else
-				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = true };
+				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = mode == "Indexed" };
+			if (mode == "IndexedLater")
+				_laterEntry = new UIAccessibilityElement(this) { AccessibilityLabel = "Second segment", IsAccessibilityElement = true };
 		}
 
 		[Foundation.Export("accessibilityElementCount")]
-		public nint GetIndexedAccessibilityCount() => _entry is null ? 0 : 1;
+		public nint GetIndexedAccessibilityCount() => _invalidCount ? nint.MaxValue : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
-		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) => index == 0 ? _entry : null;
+		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) => index switch { 0 => _entry, 1 => _laterEntry, _ => null };
 	}
 
 	[Fact]
