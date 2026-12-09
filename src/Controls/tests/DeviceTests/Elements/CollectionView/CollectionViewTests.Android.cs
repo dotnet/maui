@@ -326,6 +326,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HorizontalEmptyViewIgnoresStaleHeaderSizeAfterReplacement()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = new Grid { WidthRequest = 45, HeightRequest = 35 },
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+				var adapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+				var oldHeader = recyclerView.FindViewHolderForAdapterPosition(0);
+				var empty = recyclerView.FindViewHolderForAdapterPosition(1).ItemView;
+				Assert.Equal((int)recyclerView.Context.ToPixels(45), oldHeader.ItemView.MeasuredWidth);
+
+				recyclerView.SuppressLayout(true);
+				try
+				{
+					adapter.Header = new Grid { WidthRequest = 80, HeightRequest = 35 };
+					Assert.Same(recyclerView, oldHeader.ItemView.Parent);
+					Assert.Same(adapter, oldHeader.BindingAdapter);
+					Assert.Equal(0, oldHeader.BindingAdapterPosition);
+					Assert.NotEqual(oldHeader.ItemViewType, adapter.GetItemViewType(0));
+
+					int MeasureEmptyWidth()
+					{
+						empty.ForceLayout();
+						empty.Measure(0, 0);
+						return empty.MeasuredWidth;
+					}
+
+					Assert.Equal(0, MeasureEmptyWidth());
+					adapter.ReportSideSize(recyclerView, oldHeader);
+					Assert.Equal(0, MeasureEmptyWidth());
+				}
+				finally
+				{
+					recyclerView.SuppressLayout(false);
+				}
+
+				adapter.NotifyItemChanged(0);
+				await AssertEventually(() =>
+					recyclerView.FindViewHolderForAdapterPosition(0) is { } header &&
+					!ReferenceEquals(oldHeader, header) &&
+					header.ItemView.Width == (int)recyclerView.Context.ToPixels(80));
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
