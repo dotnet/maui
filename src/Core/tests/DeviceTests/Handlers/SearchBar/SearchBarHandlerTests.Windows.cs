@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
@@ -221,7 +222,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				handler.SetVirtualView(new SearchBarVisibilityStub { Text = "opt-in", ClearButtonVisibility = ClearButtonVisibility.Never });
 				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
-				Assert.Null(platformView.GetBindingExpression(property));
+				Assert.NotSame(source, platformView.GetBindingExpression(property)?.ParentBinding.Source);
 				source.IsEnabled = true;
 				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platformView));
 				handler.SetVirtualView(legacy);
@@ -250,7 +251,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platform));
 
 				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
-				Assert.Null(platform.GetBindingExpression(property));
+				Assert.NotSame(original, platform.GetBindingExpression(property)?.ParentBinding.Source);
 				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
 
 				platform.SetBinding(property, CreateBinding(replacement));
@@ -383,7 +384,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
 					Assert.True(installed);
-					Assert.Null(platform.GetBindingExpression(property));
+					Assert.NotSame(original, platform.GetBindingExpression(property)?.ParentBinding.Source);
+					Assert.NotSame(replacement, platform.GetBindingExpression(property)?.ParentBinding.Source);
 					Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(platform));
 
 					if (disconnect)
@@ -456,7 +458,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(reentered);
 					var current = replace ? replacement : searchBar;
 					Assert.Same(current, handler.VirtualView);
-					Assert.Equal(replace, Assert.IsType<bool>(platform.ReadLocalValue(property)));
+					Assert.Equal(replace, MauiTextBox.GetIsDeleteButtonEnabled(platform));
 					Assert.Equal(replace, button.IsEnabled);
 					Assert.Equal(replace ? NativeVisibility.Visible : NativeVisibility.Collapsed, button.Visibility);
 
@@ -785,6 +787,72 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReplacingSuppressedDeleteButtonBindingsReleasesTheirSources()
+		{
+			var searchBar = new Controls.SearchBar { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.IsLoaded);
+				var button = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(button.Parent).ColumnDefinitions[Grid.GetColumn(button)];
+				var (attachedSource, buttonSource, columnSource) = BindOriginalSources(platform, button, column);
+				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platform) &&
+					button.IsEnabled && button.Visibility == NativeVisibility.Visible && column.Width.Value == 32);
+
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				await AssertEventually(() => !MauiTextBox.GetIsDeleteButtonEnabled(platform) &&
+					!button.IsEnabled && button.Visibility == NativeVisibility.Collapsed && column.Width.Value == 0);
+				await AssertionExtensions.Collect();
+				Assert.True(attachedSource.IsAlive);
+				Assert.True(buttonSource.IsAlive);
+				Assert.True(columnSource.IsAlive);
+
+				var replacementButton = new Button { IsEnabled = false, Visibility = NativeVisibility.Collapsed };
+				var replacementColumn = new ColumnDefinition { Width = new NativeGridLength(0) };
+				Bind(platform, MauiTextBox.IsDeleteButtonEnabledProperty, replacementButton, nameof(Button.IsEnabled));
+				Bind(button, Control.IsEnabledProperty, replacementButton, nameof(Button.IsEnabled));
+				Bind(button, UIElement.VisibilityProperty, replacementButton, nameof(Button.Visibility));
+				Bind(column, ColumnDefinition.WidthProperty, replacementColumn, nameof(ColumnDefinition.Width));
+
+				Assert.Same(replacementButton, platform.GetBindingExpression(MauiTextBox.IsDeleteButtonEnabledProperty)?.ParentBinding.Source);
+				Assert.Same(replacementButton, button.GetBindingExpression(Control.IsEnabledProperty)?.ParentBinding.Source);
+				Assert.Same(replacementButton, button.GetBindingExpression(UIElement.VisibilityProperty)?.ParentBinding.Source);
+				Assert.Same(replacementColumn, Assert.IsAssignableFrom<BindingExpression>(column.ReadLocalValue(ColumnDefinition.WidthProperty)).ParentBinding.Source);
+
+				await AssertionExtensions.WaitForGC(attachedSource, buttonSource, columnSource);
+				Assert.Equal(ClearButtonVisibility.Never, searchBar.ClearButtonVisibility);
+				Assert.Same(searchBar, handler.VirtualView);
+				replacementColumn.Width = new NativeGridLength(48);
+				await AssertEventually(() => column.Width.Value == 48);
+				replacementButton.Visibility = NativeVisibility.Visible;
+				await AssertEventually(() => button.Visibility == NativeVisibility.Visible);
+				replacementButton.IsEnabled = true;
+				await AssertEventually(() => MauiTextBox.GetIsDeleteButtonEnabled(platform) && button.IsEnabled);
+				GC.KeepAlive(platform);
+				GC.KeepAlive(button);
+				GC.KeepAlive(column);
+			});
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static (WeakReference, WeakReference, WeakReference) BindOriginalSources(AutoSuggestBox platform,
+				Button button, ColumnDefinition column)
+			{
+				var attachedSource = new Button { DataContext = new object() };
+				var buttonSource = new Button { DataContext = new object() };
+				var columnSource = new Button { Tag = new NativeGridLength(32), DataContext = new object() };
+				Bind(platform, MauiTextBox.IsDeleteButtonEnabledProperty, attachedSource, nameof(Button.IsEnabled));
+				Bind(button, Control.IsEnabledProperty, buttonSource, nameof(Button.IsEnabled));
+				Bind(button, UIElement.VisibilityProperty, buttonSource, nameof(Button.Visibility));
+				Bind(column, ColumnDefinition.WidthProperty, columnSource, nameof(Button.Tag));
+				return (new(attachedSource.DataContext), new(buttonSource.DataContext), new(columnSource.DataContext));
+			}
+
+			static void Bind(DependencyObject target, DependencyProperty property, object source, string path) =>
+				BindingOperations.SetBinding(target, property, new Binding { Source = source, Path = new PropertyPath(path), Mode = BindingMode.OneWay });
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
@@ -870,8 +938,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(button.IsEnabled);
 					Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
 					Assert.Equal(0d, column.Width.Value);
-					Assert.Null(button.GetBindingExpression(enabledProperty));
-					Assert.Null(button.GetBindingExpression(visibilityProperty));
+					Assert.NotSame(originalButton, button.GetBindingExpression(enabledProperty)?.ParentBinding.Source);
+					Assert.NotSame(originalButton, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
+					Assert.NotSame(replacementButton, button.GetBindingExpression(enabledProperty)?.ParentBinding.Source);
+					Assert.NotSame(replacementButton, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
 
 					if (disconnect)
 						((IElementHandler)handler).DisconnectHandler();
@@ -1195,9 +1265,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				handler.SetVirtualView(searchBar);
 				Assert.False(button.IsEnabled);
-				Assert.Null(button.GetBindingExpression(property));
+				Assert.NotSame(source, button.GetBindingExpression(property)?.ParentBinding.Source);
 				Assert.Equal(NativeVisibility.Collapsed, button.Visibility);
-				Assert.Null(button.GetBindingExpression(visibilityProperty));
+				Assert.NotSame(source, button.GetBindingExpression(visibilityProperty)?.ParentBinding.Source);
 				handler.SetVirtualView(legacy);
 				Assert.NotNull(button.GetBindingExpression(property));
 				Assert.NotNull(button.GetBindingExpression(visibilityProperty));
@@ -1347,8 +1417,8 @@ namespace Microsoft.Maui.DeviceTests
 				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
 				Assert.False(originalButton.IsEnabled);
 				Assert.Equal(NativeVisibility.Collapsed, originalButton.Visibility);
-				Assert.Null(originalButton.GetBindingExpression(Control.IsEnabledProperty));
-				Assert.Null(originalButton.GetBindingExpression(UIElement.VisibilityProperty));
+				Assert.NotSame(source, originalButton.GetBindingExpression(Control.IsEnabledProperty)?.ParentBinding.Source);
+				Assert.NotSame(source, originalButton.GetBindingExpression(UIElement.VisibilityProperty)?.ParentBinding.Source);
 
 				var editor = ReplaceSearchTemplate(platform);
 				Assert.NotSame(original, editor);

@@ -15,6 +15,19 @@ namespace Microsoft.Maui.Platform
 		static readonly ConditionalWeakTable<FrameworkElement, TextBoxTemplateCache> s_templateCaches = new();
 		static readonly ConditionalWeakTable<ColumnDefinition, DeleteButtonColumnState> s_deleteButtonColumns = new();
 		static readonly ConditionalWeakTable<Button, DeleteButtonState> s_searchDeleteButtons = new();
+		static readonly DependencyProperty SuppressedBindingProperty = DependencyProperty.RegisterAttached(
+			"SuppressedBinding", typeof(Binding), typeof(MauiTextBox), new PropertyMetadata(null));
+
+		internal static Binding? GetSuppressedBinding(Binding? binding) =>
+			binding?.GetValue(SuppressedBindingProperty) as Binding;
+
+		internal static void SetSuppressedBinding(DependencyObject target, DependencyProperty property, object value, Binding original)
+		{
+			// Keep the original binding alive only while the native property owns the override.
+			var binding = new Binding { Source = value, Mode = BindingMode.OneWay };
+			binding.SetValue(SuppressedBindingProperty, original);
+			BindingOperations.SetBinding(target, property, binding);
+		}
 
 		sealed class DeleteButtonState
 		{
@@ -22,18 +35,24 @@ namespace Microsoft.Maui.Platform
 			public ButtonPropertyState? Visibility;
 		}
 
-		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue)
+		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
 			public static ButtonPropertyState Capture(Button button, DependencyProperty property) =>
-				new(button.ReadLocalValue(property), button.GetBindingExpression(property)?.ParentBinding, DependencyProperty.UnsetValue);
+				Capture(button.ReadLocalValue(property), button.GetBindingExpression(property)?.ParentBinding);
+
+			static ButtonPropertyState Capture(object localValue, Binding? binding) =>
+				new(binding is null ? localValue : DependencyProperty.UnsetValue, binding, DependencyProperty.UnsetValue, false);
 
 			public bool OwnsValue(Button button, DependencyProperty property) =>
-				button.GetBindingExpression(property) is null && object.Equals(button.ReadLocalValue(property), AppliedValue);
+				AppliedBinding
+					? GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) is not null
+					: button.GetBindingExpression(property) is null && object.Equals(button.ReadLocalValue(property), AppliedValue);
 
 			public void Restore(Button button, DependencyProperty property)
 			{
-				if (Binding is not null)
-					button.SetBinding(property, Binding);
+				var binding = GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) ?? Binding;
+				if (binding is not null)
+					button.SetBinding(property, binding);
 				else if (LocalValue == DependencyProperty.UnsetValue)
 					button.ClearValue(property);
 				else
@@ -43,13 +62,17 @@ namespace Microsoft.Maui.Platform
 
 		sealed class DeleteButtonColumnState(object localValue, Binding? binding)
 		{
-			public object LocalValue { get; } = localValue;
-			public Binding? Binding { get; } = binding;
+			public object LocalValue { get; } = binding is null ? localValue : DependencyProperty.UnsetValue;
+			public Binding? Binding { get; set; } = binding;
 			public bool Applied { get; set; }
+			public bool AppliedBinding { get; set; }
 
 			public bool OwnsWidth(ColumnDefinition column)
 			{
 				var local = column.ReadLocalValue(ColumnDefinition.WidthProperty);
+				if (AppliedBinding)
+					return GetSuppressedBinding((local as BindingExpression)?.ParentBinding) is not null;
+
 				return Applied ? local is UI.Xaml.GridLength width && width.Equals(new UI.Xaml.GridLength(0))
 					: local == DependencyProperty.UnsetValue;
 			}
@@ -245,8 +268,17 @@ namespace Microsoft.Maui.Platform
 					}
 				}
 
-				state.Applied = true;
-				column.Width = new UI.Xaml.GridLength(0);
+				if (!state.Applied)
+				{
+					state.Applied = true;
+					var binding = state.Binding;
+					state.Binding = null;
+					state.AppliedBinding = binding is not null;
+					if (binding is not null)
+						SetSuppressedBinding(column, ColumnDefinition.WidthProperty, new UI.Xaml.GridLength(0), binding);
+					else
+						column.Width = new UI.Xaml.GridLength(0);
+				}
 			}
 
 			if (version != cache.SearchDeleteButtonUpdateVersion)
@@ -301,11 +333,14 @@ namespace Microsoft.Maui.Platform
 		static void SuppressButtonProperty(Button button, DependencyProperty property, object value,
 			ref ButtonPropertyState? saved, TextBoxTemplateCache cache, int version)
 		{
-			if (saved is not { } original || !original.OwnsValue(button, property))
+			if (saved is { } original && original.OwnsValue(button, property) && object.Equals(original.AppliedValue, value))
+				return;
+
+			if (saved is not { } snapshot || !snapshot.OwnsValue(button, property))
 			{
-				original = ButtonPropertyState.Capture(button, property);
-				saved = original;
-				if (original.Binding is not null)
+				snapshot = ButtonPropertyState.Capture(button, property);
+				saved = snapshot;
+				if (snapshot.Binding is not null)
 				{
 					button.ClearValue(property);
 					if (version != cache.SearchDeleteButtonUpdateVersion)
@@ -314,12 +349,15 @@ namespace Microsoft.Maui.Platform
 					// Clearing a binding can synchronously install a new value source.
 					var replacement = ButtonPropertyState.Capture(button, property);
 					if (replacement.LocalValue != DependencyProperty.UnsetValue || replacement.Binding is not null)
-						original = replacement;
+						snapshot = replacement;
 				}
 			}
 
-			saved = original with { AppliedValue = value };
-			button.SetValue(property, value);
+			saved = snapshot with { AppliedValue = value, AppliedBinding = snapshot.Binding is not null, Binding = null };
+			if (snapshot.Binding is { } binding)
+				SetSuppressedBinding(button, property, value, binding);
+			else
+				button.SetValue(property, value);
 		}
 
 		static bool IsDedicatedDeleteButtonColumn(Grid grid, Button deleteButton, int index)
@@ -359,8 +397,9 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			var property = ColumnDefinition.WidthProperty;
-			if (state.Binding is not null)
-				BindingOperations.SetBinding(column, property, state.Binding);
+			var binding = GetSuppressedBinding((column.ReadLocalValue(property) as BindingExpression)?.ParentBinding) ?? state.Binding;
+			if (binding is not null)
+				BindingOperations.SetBinding(column, property, binding);
 			else if (state.LocalValue is UI.Xaml.GridLength width)
 				column.Width = width;
 			else

@@ -23,13 +23,19 @@ namespace Microsoft.Maui.Handlers
 
 		static readonly ConditionalWeakTable<AutoSuggestBox, DeleteButtonState> s_deleteButtonStates = new();
 
-		sealed record DeleteButtonState(object LocalValue, Binding? Binding)
+		sealed class DeleteButtonState(object localValue, Binding? binding)
 		{
+			public object LocalValue { get; } = binding is null ? localValue : DependencyProperty.UnsetValue;
+			public Binding? PendingBinding { get; set; } = binding;
 			public bool? AppliedValue { get; set; }
+			public bool AppliedBinding { get; set; }
 
 			public bool OwnsValue(AutoSuggestBox view, DependencyProperty property)
 			{
-				if (view.GetBindingExpression(property) is not null)
+				var expression = view.GetBindingExpression(property);
+				if (AppliedBinding)
+					return MauiTextBox.GetSuppressedBinding(expression?.ParentBinding) is not null;
+				if (expression is not null)
 					return false;
 
 				var local = view.ReadLocalValue(property);
@@ -270,8 +276,14 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			var originalBinding = MauiTextBox.GetSuppressedBinding(platformView.GetBindingExpression(property)?.ParentBinding) ?? state.PendingBinding;
+			state.PendingBinding = null;
 			state.AppliedValue = showCancelButton;
-			MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
+			state.AppliedBinding = originalBinding is not null;
+			if (originalBinding is not null)
+				MauiTextBox.SetSuppressedBinding(platformView, property, showCancelButton, originalBinding);
+			else
+				MauiTextBox.SetIsDeleteButtonEnabled(platformView, showCancelButton);
 			if (valueUnchanged && (!showCancelButton || updatePending))
 			{
 				// An existing false value may predate the loaded template parts.
@@ -289,8 +301,9 @@ namespace Microsoft.Maui.Handlers
 			if (!state.OwnsValue(platformView, property))
 				return;
 
-			if (state.Binding is not null)
-				platformView.SetBinding(property, state.Binding);
+			var binding = MauiTextBox.GetSuppressedBinding(platformView.GetBindingExpression(property)?.ParentBinding) ?? state.PendingBinding;
+			if (binding is not null)
+				platformView.SetBinding(property, binding);
 			else if (state.LocalValue is bool enabled)
 				MauiTextBox.SetIsDeleteButtonEnabled(platformView, enabled);
 			else
