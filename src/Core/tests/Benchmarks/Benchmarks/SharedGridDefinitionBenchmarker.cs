@@ -37,6 +37,7 @@ public class SharedGridDefinitionBenchmarker
 		}
 
 		GC.Collect();
+		GC.WaitForPendingFinalizers();
 	}
 
 	[Benchmark]
@@ -53,5 +54,6 @@ public class SharedGridDefinitionBenchmarker
 
 		// Let discarded grids be collected, as they would be between page navigations.
 		GC.Collect();
+		GC.WaitForPendingFinalizers();
 	}
 }
