@@ -612,9 +612,7 @@ static class CSharpExpressionHelpers
 
 			// Like source qualification, treat a member in scope as potentially shadowing nameof.
 			if (innerPattern is ConstantPatternSyntax && compilation is not null &&
-				leadingOperand is InvocationExpressionSyntax { Expression: IdentifierNameSyntax name, ArgumentList.Arguments.Count: 1 } &&
-				IsNameOfInvocation(name) &&
-				!HasMemberInExpressionScope(legacyCode, name.SpanStart, "nameof", dataType, rootType, compilation, includeMethods: true, syntaxRoot: legacyExpression))
+				IsNameOfConstantString(leadingOperand, out var hasNameOf) && hasNameOf)
 			{
 				return true;
 			}
@@ -641,6 +639,29 @@ static class CSharpExpressionHelpers
 			|| innerPattern is RecursivePatternSyntax { Type: null, PropertyPatternClause: null, PositionalPatternClause: { Subpatterns.Count: > 0 } positional }
 				&& positional.Subpatterns[0].Pattern is RelationalPatternSyntax
 			|| innerPattern is ListPatternSyntax or RecursivePatternSyntax or TypePatternSyntax && !innerPattern.ContainsDiagnostics;
+
+		// A built-in nameof, alone or concatenated with quoted literals, is a constant string.
+		bool IsNameOfConstantString(ExpressionSyntax expression, out bool hasNameOf)
+		{
+			hasNameOf = false;
+			switch (expression)
+			{
+				case ParenthesizedExpressionSyntax parenthesized:
+					return IsNameOfConstantString(parenthesized.Expression, out hasNameOf);
+				case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression):
+					if (!IsNameOfConstantString(binary.Left, out var leftHasNameOf) ||
+						!IsNameOfConstantString(binary.Right, out var rightHasNameOf))
+						return false;
+					hasNameOf = leftHasNameOf || rightHasNameOf;
+					return true;
+				case InvocationExpressionSyntax { Expression: IdentifierNameSyntax name, ArgumentList.Arguments.Count: 1 }
+					when IsNameOfInvocation(name):
+					hasNameOf = !HasMemberInExpressionScope(legacyCode, name.SpanStart, "nameof", dataType, rootType, compilation!, includeMethods: true, syntaxRoot: legacyExpression);
+					return hasNameOf;
+				default:
+					return expression.Kind() is SyntaxKind.StringLiteralExpression or SyntaxKind.CharacterLiteralExpression or SyntaxKind.NullLiteralExpression;
+			}
+		}
 	}
 
 	static ExpressionSyntax GetLeadingLogicalOperand(ExpressionSyntax expression)
