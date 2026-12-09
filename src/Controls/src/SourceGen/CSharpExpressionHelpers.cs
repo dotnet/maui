@@ -1966,11 +1966,12 @@ static class CSharpExpressionHelpers
 
 	public static bool TryGetStandaloneAttachedProperty(string code, Compilation compilation, out string attachedProperty)
 	{
+		ExpressionSyntax? syntax = null;
 		foreach (Match match in MatchesOutsideLiteralSegments(code, AttachedPropertyPattern))
 		{
 			if (!match.Groups["target"].Success
-				&& !IsInvocationArgumentList(code, match.Index)
-				&& IsAttachedProperty(match.Groups["member"].Value, compilation))
+				&& IsAttachedProperty(match.Groups["member"].Value, compilation)
+				&& !IsInvocationArgumentList(code, match.Index, ref syntax))
 			{
 				attachedProperty = match.Value;
 				return true;
@@ -1984,7 +1985,7 @@ static class CSharpExpressionHelpers
 	// A '(' preceded by an identifier, ')', ']' or a generic argument list opens an argument list
 	// (e.g. String.IsNullOrEmpty(Entry.Text), Helper.Identity<string>(Entry.Text)), not the standalone
 	// attached property syntax (Grid.Row).
-	static bool IsInvocationArgumentList(string code, int openParenIndex)
+	static bool IsInvocationArgumentList(string code, int openParenIndex, ref ExpressionSyntax? syntax)
 	{
 		var i = openParenIndex - 1;
 		while (i >= 0 && char.IsWhiteSpace(code[i]))
@@ -1992,44 +1993,14 @@ static class CSharpExpressionHelpers
 		if (i < 0)
 			return false;
 		var c = code[i];
-		if (c == '>')
-			return IsGenericMethodName(code, i);
-		return char.IsLetterOrDigit(c) || c == '_' || c == ')' || c == ']';
-	}
+		if (char.IsLetterOrDigit(c) || c is '_' or ')' or ']')
+			return true;
 
-	// Checks that the '>' at closeIndex ends a type argument list that follows a method name (Name<T1, T2>).
-	static bool IsGenericMethodName(string code, int closeIndex)
-	{
-		var depth = 0;
-		var tupleDepth = 0;
-		for (var i = closeIndex; i >= 0; i--)
-		{
-			var c = code[i];
-			if (c == '>')
-				depth++;
-			else if (c == '<')
-			{
-				if (--depth > 0)
-					continue;
-				if (tupleDepth != 0)
-					return false;
-				i--;
-				while (i >= 0 && char.IsWhiteSpace(code[i]))
-					i--;
-				return i >= 0 && (char.IsLetterOrDigit(code[i]) || code[i] == '_');
-			}
-			else if (c == ')')
-				tupleDepth++;
-			else if (c == '(')
-			{
-				if (tupleDepth-- == 0)
-					return false;
-			}
-			else if (!(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '_' or '.' or ',' or '?' or '[' or ']' or ':' or '@'))
-				return false;
-		}
-
-		return false;
+		// Roslyn can distinguish generic calls (including comments) from comparisons.
+		syntax ??= SyntaxFactory.ParseExpression(code);
+		return syntax.FindToken(openParenIndex).Parent is ArgumentListSyntax args
+			&& args.OpenParenToken.SpanStart == openParenIndex
+			&& args.Parent is InvocationExpressionSyntax or ObjectCreationExpressionSyntax;
 	}
 
 	/// <summary>

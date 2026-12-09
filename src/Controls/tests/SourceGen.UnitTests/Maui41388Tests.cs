@@ -3,6 +3,8 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
+using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
+
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 // https://github.com/dotnet/maui/issues/41388
@@ -199,12 +201,29 @@ $$"""
 		Assert.Contains(hidesStaticMember ? "__source.Status.Default" : "global::TestApp.Status.Default", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void ParenthesizedAttachedPropertyAfterComparisonIsNotAnInvocation()
+	{
+		Assert.True(CSharpExpressionHelpers.TryGetStandaloneAttachedProperty("x < y + z > (Grid.Row)",
+			CreateMauiCompilation(), out var attachedProperty));
+		Assert.Equal("(Grid.Row)", attachedProperty);
+	}
+
+	[Fact]
+	public void LineCommentAfterGenericMethodNameDoesNotClassifyItsArgumentAsAttachedProperty()
+	{
+		Assert.False(CSharpExpressionHelpers.TryGetStandaloneAttachedProperty(
+			"Helper.Check<string> // type argument;\n(Entry.Text)", CreateMauiCompilation(), out _));
+	}
+
 	[Theory]
 	[InlineData("(int, int)", false)]
 	[InlineData("(int, int)", true)]
 	[InlineData("((int, int) Pair, string @class)", false)]
 	[InlineData("((int, int) Pair, string @class)", true)]
-	public void NamedElementPassedToMethodWithTupleTypeArgumentIsNotAStandaloneAttachedProperty(string typeArgument, bool incrementalHotReload)
+	[InlineData("/*type*/ string", false)]
+	[InlineData("/*type*/ string", true)]
+	public void GenericTypeArgumentSyntaxDoesNotMakeInvocationArgumentAStandaloneAttachedProperty(string typeArgument, bool incrementalHotReload)
 	{
 		var xaml = Page($$"""
 			<VerticalStackLayout>
