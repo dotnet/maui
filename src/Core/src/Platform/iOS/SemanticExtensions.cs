@@ -45,7 +45,8 @@ namespace Microsoft.Maui.Platform
 			ReferenceEquals(s_roleMappingHandler, handler) && s_roleMappingProperty == property;
 
 		internal static bool RefreshesAfterContentMapping(IElementHandler handler) =>
-			handler is ContentViewHandler or BorderHandler or ScrollViewHandler or RefreshViewHandler or SwipeViewHandler or SwipeItemViewHandler;
+			RuntimeFeature.IsAccessibilityContentHierarchyEnabled && handler is Handlers.ElementHandler and IViewHandler
+				&& handler.VirtualView is IContentView;
 
 		internal static void ContentMapped(IViewHandler handler)
 		{

@@ -177,15 +177,24 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	sealed class DecorativeContentViewHandler : ContentViewHandler
+	sealed class DecorativeContentViewHandler : ViewHandler<IContentView, Microsoft.Maui.Platform.ContentView>, IContentViewHandler
 	{
 		public DecorativeContentViewHandler() : base(CreateMapper())
 		{
 		}
 
+		IContentView IContentViewHandler.VirtualView => VirtualView!;
+		Microsoft.Maui.Platform.ContentView IContentViewHandler.PlatformView => PlatformView!;
+
+		protected override Microsoft.Maui.Platform.ContentView CreatePlatformView() => new()
+		{
+			CrossPlatformLayout = VirtualView,
+			View = VirtualView,
+		};
+
 		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
 		{
-			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
 			mapper.AppendToMapping(nameof(IContentView.Content), (handler, _) =>
 			{
 				foreach (var subview in handler.PlatformView.Subviews)
