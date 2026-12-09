@@ -56,7 +56,7 @@ steps:
     retryCountOnTaskFailure: 4
     inputs:
       projects: ${{ parameters.mauiSourcePath }}/src/DotNet/DotNet.csproj
-      arguments: '-p:InstallWorkloadPacks=${{ not(parameters.installMauiWorkload) }} -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet.binlog'
+      arguments: '-p:InstallWorkloadPacks=${{ ne(parameters.installMauiWorkload, true) }} -c ${{ parameters.buildConfig }} -bl:${{ parameters.repoLogPath }}/install-dotnet.binlog'
 
   - pwsh: |
       $artifacts = Join-Path "${{ parameters.mauiSourcePath }}" 'artifacts'
@@ -76,7 +76,8 @@ steps:
       Write-Host "##vso[task.setvariable variable=MAUI_TEMPLATE_PACKAGE]$templatePackage"
     displayName: Read the .NET MAUI version from the nugets
 
-  - ${{ if not(parameters.installMauiWorkload) }}:
+  # The stage template can pass a string, so compare it rather than testing truthiness.
+  - ${{ if ne(parameters.installMauiWorkload, true) }}:
     - pwsh: |
         $sdkRoot = Join-Path "${{ parameters.mauiSourcePath }}" '.dotnet'
         if (Test-Path -LiteralPath (Join-Path $sdkRoot 'packs/Microsoft.Maui.Sdk')) {
