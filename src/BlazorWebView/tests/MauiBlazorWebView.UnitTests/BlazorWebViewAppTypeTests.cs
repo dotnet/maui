@@ -1,6 +1,8 @@
 using System;
 using Microsoft.AspNetCore.Components.WebView.Maui;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using static Microsoft.Maui.MauiBlazorWebView.UnitTests.HybridHostPageRendererTests;
 
 namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 {
@@ -68,6 +70,51 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 
 			Assert.Equal(typeof(DummyApp), bwv.AppType);
 			Assert.Equal("wwwroot/index.html", bwv.HostPage);
+		}
+
+		[Fact]
+		public async Task ObsoleteRenderCannotApplyAfterAppTypeIsReassigned()
+		{
+			var gate = new RenderGate();
+			using var services = new ServiceCollection().AddSingleton(gate).BuildServiceProvider();
+			var view = new BlazorWebView { AppType = typeof(AsyncHost) };
+
+			var obsolete = view.GetAppTypeRenderAsync(services);
+			view.AppType = typeof(LiveBoundary);
+			view.AppType = typeof(AsyncHost);
+			var current = view.GetAppTypeRenderAsync(services);
+			Assert.Same(current, view.GetAppTypeRenderAsync(services));
+
+			gate.Completion.SetResult();
+			await Task.WhenAll(obsolete, current).WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.False(view.TryApplyAppTypeRender(obsolete));
+			Assert.Empty(view.RootComponents);
+			Assert.True(view.TryApplyAppTypeRender(current));
+			Assert.False(view.TryApplyAppTypeRender(current));
+			Assert.Equal(3, view.RootComponents.Count);
+		}
+
+		[Fact]
+		public async Task FailedHostRenderCanBeRetried()
+		{
+			var gate = new RenderGate();
+			using var services = new ServiceCollection().AddSingleton(gate).BuildServiceProvider();
+			var view = new BlazorWebView { AppType = typeof(AsyncHost) };
+
+			var attempt = view.GetAppTypeRenderAsync(services);
+			gate.Completion.SetException(new InvalidOperationException("Host initialization failed."));
+			await Assert.ThrowsAsync<InvalidOperationException>(() => attempt.WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.True(view.TryApplyAppTypeRender(attempt));
+			Assert.False(view.IsAppTypeRendered);
+			Assert.Empty(view.RootComponents);
+
+			gate.Completion = new();
+			gate.Completion.SetResult();
+			var retry = view.GetAppTypeRenderAsync(services);
+			await retry.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.True(view.TryApplyAppTypeRender(retry));
+			Assert.True(view.IsAppTypeRendered);
+			Assert.Equal(3, view.RootComponents.Count);
 		}
 	}
 }

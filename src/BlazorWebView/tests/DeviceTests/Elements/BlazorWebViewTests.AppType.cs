@@ -10,6 +10,138 @@ namespace Microsoft.Maui.MauiBlazorWebView.DeviceTests.Elements;
 public partial class BlazorWebViewTests
 {
 	[Fact]
+	public async Task AppTypeReplacementStartsWhileObsoleteHostIsWaiting()
+	{
+		var gate = new AppTypeRenderGate();
+		EnsureHandlerCreated(additionalCreationActions: builder =>
+		{
+			builder.Services.AddMauiBlazorWebView().Services.AddSingleton(gate);
+		});
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new BlazorWebView { AppType = typeof(GatedHostApp) };
+			var handler = CreateHandler<BlazorWebViewHandler>(view);
+			try
+			{
+				await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				view.AppType = typeof(TestHostApp);
+
+				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
+				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
+
+				var root = Assert.Single(view.RootComponents);
+				Assert.Throws<InvalidOperationException>(() => { view.AppType = null; });
+				Assert.Equal(typeof(TestHostApp), view.AppType);
+				Assert.Same(root, Assert.Single(view.RootComponents));
+			}
+			finally
+			{
+				gate.Release.TrySetResult();
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
+	public async Task AppTypeReconnectReusesPendingHostRender()
+	{
+		var gate = new AppTypeRenderGate();
+		EnsureHandlerCreated(additionalCreationActions: builder =>
+		{
+			builder.Services.AddMauiBlazorWebView().Services.AddSingleton(gate);
+		});
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new BlazorWebView { AppType = typeof(GatedHostApp) };
+			var handler = CreateHandler<BlazorWebViewHandler>(view);
+			try
+			{
+				await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				((IElementHandler)handler).DisconnectHandler();
+				var disconnectedHandler = handler;
+				handler = CreateHandler<BlazorWebViewHandler>(view);
+				gate.Release.TrySetResult();
+
+				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
+				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
+				await WebViewHelpers.WaitForCondition(handler.PlatformView, "document.getElementById('secondCounter')?.textContent === '0'");
+				Assert.Collection(view.RootComponents,
+					root => Assert.Equal("#app", root.Selector),
+					root => Assert.Equal("#app-1", root.Selector));
+				Assert.Equal(1, gate.Starts);
+				Assert.False(disconnectedHandler.IsWebViewStarted);
+
+				await WebViewHelpers.ExecuteScriptAsync(handler.PlatformView, "document.getElementById('secondCounter').click()");
+				await WebViewHelpers.WaitForCondition(handler.PlatformView, "document.getElementById('secondCounter')?.textContent === '1'");
+				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
+				await WebViewHelpers.ExecuteScriptAsync(handler.PlatformView, "document.getElementById('incrementButton').click()");
+				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "1");
+				await WebViewHelpers.WaitForCondition(handler.PlatformView, "document.getElementById('secondCounter')?.textContent === '1'");
+			}
+			finally
+			{
+				gate.Release.TrySetResult();
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
+	public async Task AppTypeRenderFailureUsesPhysicalHostAndRetriesOnReconnect()
+	{
+		var gate = new AppTypeRenderGate();
+		EnsureHandlerCreated(additionalCreationActions: builder =>
+		{
+			builder.Services.AddMauiBlazorWebView().Services.AddSingleton(gate);
+		});
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new BlazorWebView { AppType = typeof(GatedHostApp), HostPage = "wwwroot/index.html" };
+			var handler = CreateHandler<BlazorWebViewHandler>(view);
+			try
+			{
+				await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				gate.Release.SetException(new InvalidOperationException("Host initialization failed."));
+				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
+				Assert.False(view.IsAppTypeRendered);
+				Assert.Empty(view.RootComponents);
+
+				((IElementHandler)handler).DisconnectHandler();
+				gate.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+				gate.Release.SetResult();
+				handler = CreateHandler<BlazorWebViewHandler>(view);
+				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
+				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
+				Assert.True(view.IsAppTypeRendered);
+				Assert.Collection(view.RootComponents,
+					root => Assert.Equal("#app", root.Selector),
+					root => Assert.Equal("#app-1", root.Selector));
+			}
+			finally
+			{
+				gate.Release.TrySetResult();
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+	}
+
+	internal sealed class AppTypeRenderGate
+	{
+		public int Starts { get; private set; }
+		public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public TaskCompletionSource Release { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public void MarkStarted()
+		{
+			Starts++;
+			Started.TrySetResult();
+		}
+	}
+
+	[Fact]
 	public async Task AppTypeRendersHostDocumentAndAttachesComponent()
 	{
 		EnsureHandlerCreated(additionalCreationActions: appBuilder =>
@@ -47,6 +179,36 @@ public partial class BlazorWebViewTests
 
 			var counterValue = await WebViewHelpers.ExecuteScriptAsync(platformWebView, "document.getElementById('counterValue').innerText");
 			Assert.Equal("1", counterValue.Trim('"'));
+		});
+	}
+
+	[Fact]
+	public async Task GeneratedRootCanBeRemovedAndReplacedInRunningWebView()
+	{
+		EnsureHandlerCreated(additionalCreationActions: builder => builder.Services.AddMauiBlazorWebView());
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new BlazorWebView { AppType = typeof(TestHostApp) };
+			var handler = CreateHandler<BlazorWebViewHandler>(view);
+			try
+			{
+				var platformView = handler.PlatformView;
+				await WebViewHelpers.WaitForWebViewReady(platformView);
+				await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "0");
+
+				var generated = Assert.Single(view.RootComponents);
+				Assert.True(view.RootComponents.Remove(generated));
+				await WebViewHelpers.WaitForCondition(platformView, "document.getElementById('counterValue') === null");
+
+				view.RootComponents.Add(new RootComponent { Selector = generated.Selector, ComponentType = typeof(TestComponent1) });
+				await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "0");
+				await WebViewHelpers.ExecuteScriptAsync(platformView, "document.getElementById('incrementButton').click()");
+				await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "1");
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
 		});
 	}
 

@@ -9,7 +9,6 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
-using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
@@ -62,9 +61,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private Type? _appType;
 		private bool _appTypeRendered;
+		private bool _appTypeRenderApplying;
 		private bool _syntheticHostPageApplied;
 		private string? _renderedHostPageHtml;
 		private StaticWebAssetsManifest? _manifest;
+		private IServiceProvider? _appTypeRenderServices;
+		private Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)>? _appTypeRender;
 		private readonly List<RootComponent> _appTypeRootComponents = new();
 
 		/// <summary>
@@ -78,13 +80,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <c>&lt;HeadOutlet @rendermode="InteractiveAuto" /&gt;</c>) are automatically attached to the
 		/// live document, so an explicit <see cref="RootComponents"/> entry is not required either.
 		/// </para>
+		/// <para>The value can be changed before startup or after the handler disconnects, not while a WebView is running.</para>
 		/// <para>
-		/// Trimming/NativeAOT: when set from a XAML <c>{x:Type}</c> reference the type is preserved by the
-		/// XAML compiler, and the interactive components it renders are preserved by the Razor SDK trimming
-		/// roots. When assigned a runtime-computed type from code (for example
-		/// <c>AppType = Type.GetType(name)</c>), the caller is responsible for ensuring that type and its
-		/// members are preserved (for example with <c>[DynamicDependency]</c> or a trimming descriptor),
-		/// otherwise its members may be trimmed and the host render can fail at runtime.
+		/// Trimming/NativeAOT: the host type and its members must be preserved. A XAML <c>{x:Type}</c>
+		/// reference alone does not preserve members of a component defined in a trimmable assembly.
+		/// If the component is not otherwise preserved, use <c>[DynamicDependency]</c> or a trimming
+		/// descriptor to preserve it, whether this property is set in XAML or code.
 		/// </para>
 		/// </summary>
 		public Type? AppType
@@ -95,6 +96,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				if (_appType == value)
 				{
 					return;
+				}
+
+				if (_appTypeRenderApplying || Handler is BlazorWebViewHandler { IsWebViewStarted: true })
+				{
+					throw new InvalidOperationException($"Cannot change {nameof(AppType)} while the BlazorWebView is starting or running.");
 				}
 
 				_appType = value;
@@ -123,6 +129,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					HostPage = null;
 					_syntheticHostPageApplied = false;
 				}
+
+				Handler?.UpdateValue(nameof(HostPage));
 			}
 		}
 
@@ -130,6 +138,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		// current AppType, so the next render (if any) starts from a clean slate.
 		private void ResetAppTypeRenderState()
 		{
+			_appTypeRender = null;
+			_appTypeRenderServices = null;
 			_appTypeRendered = false;
 			_renderedHostPageHtml = null;
 			_manifest = null;
@@ -277,56 +287,64 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return new BlazorWebViewFileProvider(platformFileProvider, hostPageRelativePath, _renderedHostPageHtml, _manifest);
 		}
 
-		/// <summary>
-		/// Renders the <see cref="AppType"/> host document asynchronously (on the renderer's own dispatcher)
-		/// and awaits it rather than blocking, then applies the result on the supplied MAUI dispatcher so the
-		/// <see cref="RootComponents"/> mutation happens on the UI thread the <c>WebViewManager</c> reads
-		/// from. Idempotent.
-		/// </summary>
-		internal async Task EnsureAppTypeRenderedAsync(IDispatcher? dispatcher)
+		// Called on the MAUI dispatcher. A replacement handler can reuse an outstanding render
+		// if it uses the same services, but only the current handler can apply it.
+		internal Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> GetAppTypeRenderAsync(
+			IServiceProvider services, Task? currentStartupRender = null)
 		{
-			if (_appTypeRendered || AppType is null)
+			if (_appTypeRender is null || !ReferenceEquals(services, _appTypeRenderServices)
+				|| ((_appTypeRender.IsFaulted || _appTypeRender.IsCanceled) && !ReferenceEquals(_appTypeRender, currentStartupRender)))
 			{
-				return;
+				var appType = AppType!;
+				_appTypeRenderServices = services;
+				_appTypeRender = Task.Run(() => RenderAppTypeAsync(appType, services));
 			}
 
-			var services = GetAppTypeServices();
-
-			// Load the manifest asynchronously so the (possibly genuinely async on Windows) app-package
-			// read never blocks the UI thread.
-			var logger = services.GetService<ILoggerFactory>()?.CreateLogger<BlazorWebView>();
-			var manifest = await StaticWebAssetsManifest.TryLoadAsync(logger).ConfigureAwait(false);
-
-			var result = await RenderAppTypeAsync(services, manifest).ConfigureAwait(false);
-
-			// Apply the render (mutating RootComponents and the latch state) back on the MAUI dispatcher,
-			// since RootComponents is read by the WebViewManager on the UI thread and the continuation
-			// after the awaits above may be on a thread-pool thread.
-			if (dispatcher is not null && dispatcher.IsDispatchRequired)
-			{
-				await dispatcher.DispatchAsync(() => ApplyAppTypeRender(result, manifest)).ConfigureAwait(false);
-			}
-			else
-			{
-				ApplyAppTypeRender(result, manifest);
-			}
+			return _appTypeRender;
 		}
 
-		private IServiceProvider GetAppTypeServices() =>
-			Handler?.MauiContext?.Services
-				?? throw new InvalidOperationException($"Cannot render {nameof(AppType)} because no service provider is available.");
+		// The task's identity invalidates results on reassignment, including A -> B -> A.
+		internal bool TryApplyAppTypeRender(Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> render)
+		{
+			if (!ReferenceEquals(_appTypeRender, render))
+			{
+				return false;
+			}
 
-		// IL2072: AppType flows into HybridHostPageRenderer.RenderAsync's [DynamicallyAccessedMembers(All)]
+			_appTypeRenderApplying = true;
+			try
+			{
+				if (render.IsCompletedSuccessfully)
+				{
+					var (result, manifest) = render.GetAwaiter().GetResult();
+					ApplyAppTypeRender(result, manifest);
+				}
+			}
+			finally
+			{
+				_appTypeRender = null;
+				_appTypeRenderServices = null;
+				_appTypeRenderApplying = false;
+			}
+
+			return true;
+		}
+
+		// IL2067: AppType flows into HybridHostPageRenderer.RenderAsync's [DynamicallyAccessedMembers(All)]
 		// parameter. AppType cannot itself be annotated: it is a public property set by XAML via
 		// reflection (AppType="{x:Type components:App}"), and a DynamicallyAccessedMembers requirement on
 		// a reflection-set property/parameter is not satisfiable by the trimmer (it produces IL2111/IL2114
-		// instead). The assigned component type is preserved regardless: a {x:Type} reference is rooted by
-		// the XAML compiler, and the interactive components it renders are rooted by the Razor SDK's
-		// trimming roots (@rendermode / routable assembly), so their members survive trimming.
-		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072",
-			Justification = "AppType is set via XAML reflection so it cannot carry a DynamicallyAccessedMembers annotation; the component type is preserved by the XAML compiler ({x:Type}) and the Razor SDK trimming roots.")]
-		private Task<HybridHostPageResult> RenderAppTypeAsync(IServiceProvider services, StaticWebAssetsManifest? manifest)
-			=> HybridHostPageRenderer.RenderAsync(services, AppType!, manifest?.Assets);
+		// instead). Callers must ensure that the assigned type and its members are preserved, as documented
+		// on AppType. In particular, a XAML type token alone doesn't preserve the host's members.
+		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067",
+			Justification = "AppType is set via XAML reflection, so it cannot carry a DynamicallyAccessedMembers annotation. Its documented contract requires the caller to preserve the host type and its members.")]
+		private static async Task<(HybridHostPageResult, StaticWebAssetsManifest?)> RenderAppTypeAsync(Type appType, IServiceProvider services)
+		{
+			var logger = services.GetService<ILoggerFactory>()?.CreateLogger<BlazorWebView>();
+			var manifest = await StaticWebAssetsManifest.TryLoadAsync(logger).ConfigureAwait(false);
+			var result = await HybridHostPageRenderer.RenderAsync(services, appType, manifest?.Assets).ConfigureAwait(false);
+			return (result, manifest);
+		}
 
 		private void ApplyAppTypeRender(HybridHostPageResult result, StaticWebAssetsManifest? manifest)
 		{

@@ -89,61 +89,100 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 #endif
 		}
 
+		internal bool IsWebViewStarted
+		{
+			get
+			{
 #if !(NETSTANDARD || !PLATFORM)
-		private bool _appTypeRenderScheduled;
+				return _webviewManager is not null;
+#else
+				return false;
+#endif
+			}
+		}
 
-		// When AppType is set, the host document is rendered asynchronously on the MAUI dispatcher (the
-		// same dispatcher the live components render on) BEFORE the web view core starts, so we never block
-		// the UI thread. Startup resumes once the render completes. The legacy HostPage path is unchanged
-		// and starts synchronously.
+#if !(NETSTANDARD || !PLATFORM)
+		private (Task Render, object Token)? _appTypeStartup;
+
+		// AppType startup needs both mappers and the rendered document. The legacy HostPage path
+		// still starts synchronously.
 		private void StartWebViewCoreOrRenderAppType()
 		{
-			if (VirtualView is BlazorWebView { AppType: not null } appTypeView && !appTypeView.IsAppTypeRendered)
+			if (VirtualView is BlazorWebView { AppType: not null } appTypeView)
 			{
-				if (_appTypeRenderScheduled)
+				if (RootComponents is null || Services is not { } services || PlatformView is null || IsWebViewStarted)
 				{
 					return;
 				}
 
-				_appTypeRenderScheduled = true;
-				_ = RenderAppTypeThenStartAsync(appTypeView);
-				return;
+				if (!appTypeView.IsAppTypeRendered)
+				{
+					var render = appTypeView.GetAppTypeRenderAsync(services, _appTypeStartup?.Render);
+					if (ReferenceEquals(_appTypeStartup?.Render, render))
+					{
+						return;
+					}
+
+					var token = new object();
+					_appTypeStartup = (render, token);
+					var dispatcher = services.GetRequiredService<IDispatcher>();
+					var logger = services.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
+					_ = RenderAppTypeThenStartAsync(appTypeView, render, token, dispatcher, logger).ObserveExceptionsAsync(logger);
+					return;
+				}
 			}
 
+			_appTypeStartup = null;
 			StartWebViewCoreIfPossible();
 		}
 
-		private async Task RenderAppTypeThenStartAsync(BlazorWebView appTypeView)
+		private async Task RenderAppTypeThenStartAsync(
+			BlazorWebView appTypeView,
+			Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> render,
+			object token,
+			IDispatcher dispatcher,
+			ILogger logger)
 		{
-			var dispatcher = MauiContext?.Services?.GetService<IDispatcher>();
 			try
 			{
-				await appTypeView.EnsureAppTypeRenderedAsync(dispatcher);
+				await render.ConfigureAwait(false);
 			}
 			catch (Exception ex)
 			{
-				MauiContext?.Services?.GetService<ILoggerFactory>()?
-					.CreateLogger<BlazorWebViewHandler>()?
-					.LogError(ex, "Failed to render the BlazorWebView AppType host document.");
-			}
-			finally
-			{
-				// Clear the in-flight guard so a later AppType reassignment (which resets the view's
-				// rendered state) is able to schedule a fresh render.
-				_appTypeRenderScheduled = false;
+				logger.LogError(ex, "Failed to render the BlazorWebView AppType host document.");
 			}
 
-			// Start the web view core on the UI dispatcher regardless of render outcome: on success it
-			// serves the rendered host document; on failure the normal host-page 404 surfaces through the
-			// platform pipeline instead of a silent, permanently blank web view.
-			if (dispatcher is not null && dispatcher.IsDispatchRequired)
+			bool IsCurrentStartup() =>
+				ReferenceEquals(_appTypeStartup?.Token, token) && PlatformView is not null
+				&& ReferenceEquals(VirtualView, appTypeView) && ReferenceEquals(appTypeView.Handler, this);
+
+			void ApplyAndStart()
 			{
-				await dispatcher.DispatchAsync(StartWebViewCoreIfPossible);
+				if (!IsCurrentStartup())
+				{
+					return;
+				}
+
+				try
+				{
+					if ((appTypeView.IsAppTypeRendered || appTypeView.TryApplyAppTypeRender(render)) && IsCurrentStartup())
+					{
+						// On render failure, keep the ordinary HostPage fallback.
+						StartWebViewCoreIfPossible();
+					}
+				}
+				finally
+				{
+					if (ReferenceEquals(_appTypeStartup?.Token, token))
+					{
+						_appTypeStartup = null;
+					}
+				}
 			}
-			else
-			{
-				StartWebViewCoreIfPossible();
-			}
+
+			// Queue even if the render already completed. RootComponents notifications can
+			// synchronously reconnect a handler while another startup is still applying its result.
+			await dispatcher.DispatchAsync(ApplyAndStart).ConfigureAwait(false);
 		}
 
 		private string? HostPage { get; set; }
@@ -155,6 +194,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private void DisconnectRootComponents()
 		{
+			_appTypeStartup = null;
 			if (_rootComponents != null)
 			{
 				_rootComponents.CollectionChanged -= OnRootComponentsCollectionChanged;
@@ -203,10 +243,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				// Dispatch because this is going to be async, and we want to catch any errors
 				var dispatchTask = _webviewManager.Dispatcher.InvokeAsync(async () =>
 				{
-					// A collection change only populates one side for some actions - Add has no OldItems,
-					// Remove (raised when AppType is reassigned and ResetAppTypeRenderState removes the
-					// generated roots) has no NewItems - so treat an absent list as empty rather than
-					// dereferencing it.
+					// Add has no OldItems and Remove has no NewItems.
 					var newItems = (eventArgs.NewItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
 					var oldItems = (eventArgs.OldItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
 

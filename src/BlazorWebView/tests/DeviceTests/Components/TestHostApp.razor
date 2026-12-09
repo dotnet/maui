@@ -15,6 +15,10 @@
     This test HTML is coming from AppType!
 
     <TestComponent1 @rendermode="RenderMode.InteractiveAuto" />
+    @if (IncludeSecondBoundary)
+    {
+        <TestSecondInteractiveComponent @rendermode="RenderMode.InteractiveAuto" />
+    }
 
     <div id="blazor-error-ui">
         An unhandled error has occurred.
@@ -25,3 +29,8 @@
 </body>
 
 </html>
+
+@code {
+    [Parameter]
+    public bool IncludeSecondBoundary { get; set; }
+}
