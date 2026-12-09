@@ -1749,7 +1749,7 @@ namespace Microsoft.Maui.DeviceTests
 				backing[0] = "C";
 				Assert.Equal("B", source[index]);
 				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
-				Assert.Equal("C", source[index]);
+				Assert.Equal("B", source[index]);
 
 				collectionView.ItemTapped -= observer;
 				backing[0] = "D";
@@ -1806,13 +1806,16 @@ namespace Microsoft.Maui.DeviceTests
 
 		#pragma warning restore CS0618
 
-		[Fact]
-		public async Task InvalidatingDeferredGroupsReleasesReplacedGroupsAndItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task InvalidatingDeferredGroupsReleasesReplacedGroupsAndItems(bool resetSibling)
 		{
-			var (controller, source, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(CreateReplacedDeferredGroup);
+			var (controller, source, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateReplacedDeferredGroup(resetSibling));
 			try
 			{
 				await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
+				GC.KeepAlive(source);
 			}
 			finally
 			{
@@ -1826,18 +1829,28 @@ namespace Microsoft.Maui.DeviceTests
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static (UICollectionViewController Controller, ObservableGroupedSource Source, WeakReference Group, WeakReference Item)
-			CreateReplacedDeferredGroup()
+			CreateReplacedDeferredGroup(bool resetSibling)
 		{
 			var group = Enumerable.Range(0, 1).Select(_ => new object());
-			var groups = new List<IEnumerable<object>> { group };
+			var sibling = new ObservableCollection<object> { new object() };
+			var groups = new List<IEnumerable<object>> { group, sibling };
 			var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+			controller.CollectionView.Hidden = true;
 			var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups: true);
 			using var index = NSIndexPath.FromItemSection(0, 0);
 			var item = source[index];
 			Assert.Same(item, source[index]);
 			groups[0] = new[] { new object() };
-			source.InvalidateDeferredGroups();
-			Assert.Same(((object[])groups[0])[0], source[index]);
+			if (resetSibling)
+			{
+				sibling.Clear();
+				Assert.Empty(sibling);
+			}
+			else
+			{
+				source.InvalidateDeferredGroups();
+				Assert.Same(((object[])groups[0])[0], source[index]);
+			}
 			return (controller, source, new WeakReference(group), new WeakReference(item));
 		}
 
@@ -1910,6 +1923,85 @@ namespace Microsoft.Maui.DeviceTests
 		readonly struct GeneratingGroup(int count) : IEnumerable
 		{
 			public IEnumerator GetEnumerator() => Enumerable.Range(0, count).Select(_ => new object()).GetEnumerator();
+		}
+
+		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ProjectedGroupSelectionSurvivesLayoutChanges(bool useItems2, bool notifyingGroup)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var group = notifyingGroup ? (IEnumerable)new ObservableGeneratingGroup() : new GeneratingGroup(2);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				SelectionMode = SelectionMode.Multiple
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				using var index = NSIndexPath.FromItemSection(1, 0);
+				var item = source[index];
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, index));
+				selectionDelegate.ItemSelected(platform, index);
+				Assert.Same(item, Assert.Single(collectionView.SelectedItems));
+
+				var drained = new TaskCompletionSource();
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+				await drained.Task;
+				Assert.Same(item, Assert.Single(taps).Item);
+
+				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+				Assert.Same(item, source[index]);
+				((UICollectionViewDelegate)platform.Delegate).ItemDeselected(platform, index);
+				Assert.Empty(collectionView.SelectedItems);
+
+				if (group is ObservableGeneratingGroup observable)
+				{
+					var currentDelegate = (UICollectionViewDelegate)platform.Delegate;
+					Assert.True(currentDelegate.ShouldSelectItem(platform, index));
+					observable.ReplaceLastItem();
+					Assert.NotSame(item, source[index]);
+					currentDelegate.ItemSelected(platform, index);
+					Assert.Empty(collectionView.SelectedItems);
+				}
+			});
+		}
+		#pragma warning restore CS0618
+
+		sealed class ObservableGeneratingGroup : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			readonly ObservableCollection<int> _items = new() { 0, 1 };
+
+			public void ReplaceLastItem() => _items[^1]++;
+
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => _items.CollectionChanged += value;
+				remove => _items.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => _items.Select(_ => new object()).GetEnumerator();
 		}
 
 		[Theory]

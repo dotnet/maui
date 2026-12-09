@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
 		readonly IList _groupSource;
+		WeakReference<ObservableGroupedSource> _weakSelf;
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
 		Dictionary<int, (object Group, ListSource Items)> _deferredGroups;
@@ -204,10 +205,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (group is INotifyCollectionChanged && group is IEnumerable list && group is not string)
 				{
-					_groups.Add(new ObservableItemsSource(list, controller, n));
+					_weakSelf ??= new(this);
+					_groups.Add(new ObservableItemsSource(list, controller, n, _weakSelf));
 				}
 			}
 		}
+
+		internal bool InvalidateDeferredGroup(int index) => _deferredGroups?.Remove(index) == true;
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
@@ -461,7 +465,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool IsSameGroup(object expected, object current) =>
 			ReferenceEquals(expected, current) || (expected is ValueType && Equals(expected, current));
 
-		static bool IsDeferredGroup(object group) => group is IEnumerable and not (IList or INotifyCollectionChanged or string);
+		static bool IsDeferredGroup(object group) => group is IEnumerable and not (IList or string);
 
 		int GetGroupCount(int groupIndex)
 		{

@@ -14,9 +14,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _grouped;
 		readonly int _section;
 		readonly IEnumerable _itemsSource;
+		readonly WeakReference<ObservableGroupedSource> _groupedSource;
 		bool _disposed;
 
-		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1)
+		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1,
+			WeakReference<ObservableGroupedSource> groupedSource = null)
 		{
 			_collectionViewController = new(collectionViewController);
 
@@ -24,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_grouped = group >= 0;
 
 			_itemsSource = itemSource;
+			_groupedSource = groupedSource;
 
 			Count = ItemsCount();
 
@@ -125,13 +128,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
-			if (!_collectionViewController.TryGetTarget(out var controller))
+			if (_disposed || !_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			// Force UICollectionView to get the internal accounting straight
 			var collectionView = controller.CollectionView;
 			if (!collectionView.Hidden)
 				collectionView.NumberOfItemsInSection(_section);
+
+			if (_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
+				groupedSource.InvalidateDeferredGroup(_section))
+			{
+				// The new snapshot can recreate every row, not just those in the notification.
+				Reload();
+				return;
+			}
 
 			switch (args.Action)
 			{
@@ -165,6 +176,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Count = ItemsCount();
 
 			OnCollectionViewUpdating(args);
+
+			if (_groupedSource?.TryGetTarget(out var groupedSource) == true)
+				groupedSource.ReconcileDeferredGroups();
 
 			var collectionView = controller.CollectionView;
 			collectionView.ReloadData();
