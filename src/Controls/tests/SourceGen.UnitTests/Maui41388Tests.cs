@@ -163,6 +163,38 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void SameNamedMemberRespectsInheritedMemberLookup(bool hidesStaticMember, bool incrementalHotReload)
+	{
+		var code = CodeBehind.Replace("public Size Size { get; set; }", "public Status Status { get; } = new();", StringComparison.Ordinal) + """
+
+			public class BaseStatus
+			{
+				public static Status Default { get; } = new Status();
+			}
+
+			public class IntermediateStatus : BaseStatus
+			{
+				// INSTANCE_MEMBER
+			}
+
+			public class Status : IntermediateStatus { }
+			""";
+		if (hidesStaticMember)
+			code = code.Replace("// INSTANCE_MEMBER", "public new Status Default => new Status();", StringComparison.Ordinal);
+
+		var (result, generated) = RunGenerator(Page("""<Label IsVisible="{Status == Status.Default}" />"""), code,
+			enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(generated);
+		Assert.Contains(hidesStaticMember ? "__source.Status.Default" : "global::TestApp.Status.Default", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void NamedElementPassedToGenericMethodIsNotAStandaloneAttachedProperty(bool incrementalHotReload)

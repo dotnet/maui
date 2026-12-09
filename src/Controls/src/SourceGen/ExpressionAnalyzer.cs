@@ -607,10 +607,13 @@ internal static class ExpressionAnalyzer
 				if (memberType.Name != name || memberType.TypeKind == TypeKind.Error)
 					return null;
 
-				var accessed = memberType.GetMembers(memberName);
-				if (accessed.Any(m => !m.IsStatic && m is not ITypeSymbol))
-					return null;
-				return accessed.Any(m => m.IsStatic || m is ITypeSymbol) ? memberType : null;
+				for (var candidate = memberType; candidate != null; candidate = candidate.BaseType)
+				{
+					var accessed = candidate.GetMembers(memberName);
+					if (!accessed.IsEmpty)
+						return accessed.All(m => m.IsStatic || m is ITypeSymbol) ? memberType : null;
+				}
+				return null;
 			}
 		}
 
