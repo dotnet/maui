@@ -1107,6 +1107,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Fact]
 	public async Task DeferredCollectionItemsRemapAncestorAccessibilityRole()
 	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
+			handlers.AddHandler<Border>(static _ => new CountingBorderHandler())));
+
 		var collection = new CollectionView
 		{
 			ItemTemplate = new DataTemplate(() => new Button { Text = "Child action", HeightRequest = 44 }),
