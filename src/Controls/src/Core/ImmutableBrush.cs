@@ -7,18 +7,18 @@ namespace Microsoft.Maui.Controls
 	internal class ImmutableBrush : SolidColorBrush
 	{
 		static readonly BindablePropertyKey ColorPropertyKey =
-			BindableProperty<Color>.CreateReadOnlyCompatible(nameof(Color), typeof(ImmutableBrush), null);
+			BindableProperty.CreateReadOnly(nameof(Color), typeof(Color), typeof(ImmutableBrush), null);
 
 		public new static readonly BindableProperty ColorProperty = ColorPropertyKey.BindableProperty;
 
 		public ImmutableBrush(Color color)
 		{
-			SetValueTyped<Color>(ColorPropertyKey, color);
+			SetValue(ColorPropertyKey, color);
 		}
 
 		public override Color Color
 		{
-			get => GetValue((BindableProperty<Color>)ColorProperty);
+			get => (Color)GetValue(ColorProperty);
 			set { }
 		}
 

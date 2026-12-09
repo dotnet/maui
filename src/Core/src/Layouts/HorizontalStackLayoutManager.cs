@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Layouts
 			{
 				var child = Stack[n];
 
-				if (child.IsCollapsedForMeasure())
+				if (child.Visibility == Visibility.Collapsed)
 				{
 					continue;
 				}

@@ -11,18 +11,20 @@ namespace Microsoft.Maui.Controls.Platform
 			this View virtualView,
 			[NotNullWhen(true)] out TapGestureRecognizer? tapGestureRecognizer)
 		{
-			foreach (var gesture in virtualView.GestureRecognizersOrEmpty)
+			foreach (var gesture in virtualView.GestureRecognizers)
 			{
-				//Accessibility can't handle Tap Recognizers with > 1 tap
-				if (gesture is TapGestureRecognizer tgr && tgr.NumberOfTapsRequired == 1)
+				if (gesture is TapGestureRecognizer tgr && tgr.IsAccessibleTapGesture())
 				{
 					tapGestureRecognizer = tgr;
-					return (tgr.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary;
+					return true;
 				}
 			}
 			tapGestureRecognizer = null;
 			return false;
 		}
+
+		internal static bool IsAccessibleTapGesture(this TapGestureRecognizer tap) =>
+			tap.NumberOfTapsRequired == 1 && (tap.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary;
 
 		internal static bool HasAccessibleLongPressGesture(this View virtualView) =>
 			HasAccessibleLongPressGesture(virtualView, out _);
@@ -31,7 +33,7 @@ namespace Microsoft.Maui.Controls.Platform
 			this View virtualView,
 			[NotNullWhen(true)] out LongPressGestureRecognizer? longPressGestureRecognizer)
 		{
-			foreach (var gesture in virtualView.GestureRecognizersOrEmpty)
+			foreach (var gesture in virtualView.GestureRecognizers)
 			{
 				if (gesture is LongPressGestureRecognizer lpgr)
 				{

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -9,6 +10,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class SemanticPropertyUnitTests : BaseTestFixture
 	{
+		[Fact]
+		public void HasAccessibleTapGesture_SecondaryTapDoesNotHideLaterPrimaryTap()
+		{
+			var view = new Border();
+			view.GestureRecognizers.Add(new TapGestureRecognizer { Buttons = ButtonsMask.Secondary });
+			var primary = new TapGestureRecognizer { Buttons = ButtonsMask.Primary };
+			view.GestureRecognizers.Add(primary);
+
+			Assert.True(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out var tap));
+			Assert.Same(primary, tap);
+		}
+
+		[Fact]
+		public void HasAccessibleTapGesture_SecondaryOnlyIsNotAccessible()
+		{
+			var view = new Border();
+			view.GestureRecognizers.Add(new TapGestureRecognizer { Buttons = ButtonsMask.Secondary });
+			view.GestureRecognizers.Add(new TapGestureRecognizer { NumberOfTapsRequired = 2 });
+
+			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out _));
+		}
+
 		[Fact]
 		public void FakeBindSemanticProperties_PropertiesPropagate()
 		{
@@ -71,6 +94,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			flyoutItem.Title = "new title";
 			destDescription = SemanticProperties.GetDescription(content);
 			Assert.Equal("semantic title", destDescription);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task Shell_DefaultFlyoutTemplate_SemanticSubscription()
+		{
+			var shell = new Shell();
+			var item = new ShellItem { Title = "Item" };
+			var template = ((IShellController)shell).GetFlyoutItemDataTemplate(item);
+			var liveContent = (BindableObject)template.CreateContent();
+			liveContent.BindingContext = item;
+			var control = CreateDiscardedFlyoutItemContent(template, item, false, false);
+			var retaining = CreateDiscardedFlyoutItemContent(template, item, true, false);
+			var mitigation = CreateDiscardedFlyoutItemContent(template, item, true, true);
+
+			await TestHelpers.Collect();
+			Assert.Equal(0, control.Count(reference => reference.IsAlive));
+			Assert.Equal(0, retaining.Count(reference => reference.IsAlive));
+			Assert.Equal(0, mitigation.Count(reference => reference.IsAlive));
+
+			SemanticProperties.SetHint(item, "Updated hint");
+			Assert.Equal("Updated hint", SemanticProperties.GetHint(liveContent));
+			SemanticProperties.SetHint(item, "Another hint");
+			Assert.Equal("Another hint", SemanticProperties.GetHint(liveContent));
+			GC.KeepAlive(item);
+			GC.KeepAlive(template);
+			GC.KeepAlive(shell);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] CreateDiscardedFlyoutItemContent(DataTemplate template, ShellItem item, bool bindToItem, bool clearBindingContext)
+		{
+			var references = new WeakReference[20];
+			for (int i = 0; i < references.Length; i++)
+			{
+				var content = (BindableObject)template.CreateContent();
+				if (bindToItem)
+				{
+					content.BindingContext = item;
+					SemanticProperties.SetHint(item, $"Hint {i}");
+					Assert.Equal($"Hint {i}", SemanticProperties.GetHint(content));
+				}
+				references[i] = new WeakReference(content);
+
+				if (clearBindingContext)
+					content.BindingContext = null;
+			}
+
+			return references;
 		}
 
 		[Fact]

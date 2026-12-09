@@ -261,25 +261,13 @@ namespace Microsoft.Maui.Maps.Handlers
 				nativePolygon.FillColor = solidFillPaint.Color.AsColor();
 
 			nativePolygon.StrokeWidth = (float)mauiPolygon.StrokeThickness;
-			nativePolygon.Points = ToLatLngList(mauiPolygon);
+			nativePolygon.Points = mauiPolygon.Select(position => new LatLng(position.Latitude, position.Longitude)).ToList();
 
 			if (mauiPolygon is IMapElement mapElement)
 			{
 				nativePolygon.Visible = mapElement.IsVisible;
 				nativePolygon.ZIndex = mapElement.ZIndex;
 			}
-		}
-
-		static List<LatLng> ToLatLngList(IGeoPathMapElement geoPath)
-		{
-			var points = new List<LatLng>(geoPath.Count);
-			for (int i = 0; i < geoPath.Count; i++)
-			{
-				var position = geoPath[i];
-				points.Add(new LatLng(position.Latitude, position.Longitude));
-			}
-
-			return points;
 		}
 
 		void PolylineOnPropertyChanged(IGeoPathMapElement mauiPolyline)
@@ -293,7 +281,7 @@ namespace Microsoft.Maui.Maps.Handlers
 				nativePolyline.Color = solidPaint.Color.AsColor();
 
 			nativePolyline.Width = (float)mauiPolyline.StrokeThickness;
-			nativePolyline.Points = ToLatLngList(mauiPolyline);
+			nativePolyline.Points = mauiPolyline.Select(position => new LatLng(position.Latitude, position.Longitude)).ToList();
 
 			if (mauiPolyline is IMapElement mapElement)
 			{
