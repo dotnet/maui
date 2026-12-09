@@ -9,7 +9,9 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 	{
 		const string ButtonText = "Insert Box View";
 		const string TestForButtonClicked = "Test For Clicked";
+		const string BoxViewPresent = "Box View Is Overlapping";
 		const string Success = "BoxView Not Overlapping";
+		const string Result = "OverlapResult";
 
 		public Issue2653(TestDevice testDevice) : base(testDevice)
 		{
@@ -21,11 +23,24 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[Category(UITestCategories.Layout)]
 		public void ZIndexWhenInsertingChildren()
 		{
-			App.WaitForElement(ButtonText);
-			App.Tap(ButtonText);
-			App.Tap(ButtonText);
+			void TapInsertButton()
+			{
+				var bounds = App.WaitForElement(ButtonText).GetRect();
+				if (Device == TestDevice.Windows)
+					App.ClickCoordinates(bounds.CenterX(), bounds.CenterY());
+				else
+					App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
+			}
+
+			TapInsertButton();
 			App.Tap(TestForButtonClicked);
-			App.WaitForElement(Success);
+			Assert.That(App.WaitForTextEqualToElement(Result, BoxViewPresent), Is.True,
+				"The first tap should insert the box.");
+
+			TapInsertButton();
+			App.Tap(TestForButtonClicked);
+			Assert.That(App.WaitForTextEqualToElement(Result, Success), Is.True,
+				"The inserted box should stay behind the button so the second tap can remove it.");
 		}
 	}
 }
