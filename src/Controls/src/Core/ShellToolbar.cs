@@ -169,6 +169,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 #if WINDOWS
+		internal BackButtonBehavior? GetAncestorBackButtonBehavior() =>
+			(FindAncestorBackToolbar() as ShellToolbar)?._backButtonBehavior;
+
 		Toolbar? FindAncestorBackToolbar()
 		{
 			if (_shell.CurrentItem?.CurrentItem?.Stack.Count != 1)

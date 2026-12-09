@@ -180,16 +180,28 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
-			var outerBehavior = new BackButtonBehavior { AccessibilityLabel = "Outer back" };
+			var outerCalls = 0;
+			var outerBehavior = new BackButtonBehavior
+			{
+				AccessibilityLabel = "Outer back",
+				Command = new Command(() => outerCalls++)
+			};
 			Shell.SetBackButtonBehavior(shell, outerBehavior);
 			var nestedRoot = new ContentPage { Title = "Nested root" };
 			var nestedShell = new Shell { Items = { nestedRoot } };
 			var canGoBack = false;
-			var command = new Command(() => { }, () => canGoBack);
+			var nestedCalls = 0;
+			var parameter = new object();
+			var command = new Command(value =>
+			{
+				Assert.Same(parameter, value);
+				nestedCalls++;
+			}, _ => canGoBack);
 			var rootBehavior = new BackButtonBehavior
 			{
 				IsVisible = false,
 				Command = command,
+				CommandParameter = parameter,
 				AccessibilityLabel = "Nested back"
 			};
 			Shell.SetBackButtonBehavior(nestedRoot, rootBehavior);
@@ -205,6 +217,12 @@ namespace Microsoft.Maui.DeviceTests
 					GetPlatformToolbar(handler) is { IsBackEnabled: false } &&
 					HasBackLabel("Nested back"));
 
+				var window = (IWindow)shell.Window;
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(0, nestedCalls);
+				Assert.Equal(0, outerCalls);
+				Assert.Same(nestedShell, shell.CurrentPage);
+
 				outerBehavior.IsVisible = false;
 				outerBehavior.IsEnabled = false;
 				outerBehavior.AccessibilityLabel = "Updated outer back";
@@ -219,6 +237,18 @@ namespace Microsoft.Maui.DeviceTests
 					GetPlatformToolbar(handler) is { IsBackEnabled: true } &&
 					HasBackLabel("Updated nested back"));
 
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, nestedCalls);
+				Assert.Equal(0, outerCalls);
+				Assert.Same(nestedShell, shell.CurrentPage);
+
+				// The command can become unavailable before the toolbar receives a notification.
+				canGoBack = false;
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, nestedCalls);
+				Assert.Equal(0, outerCalls);
+				Assert.Same(nestedShell, shell.CurrentPage);
+
 				Shell.SetBackButtonBehavior(nestedRoot, new BackButtonBehavior { AccessibilityLabel = "Default nested back" });
 				await AssertEventually(() => IsBackButtonVisible(handler) &&
 					GetPlatformToolbar(handler) is { IsBackEnabled: true } &&
@@ -230,6 +260,23 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => IsBackButtonVisible(handler) &&
 					GetPlatformToolbar(handler) is { IsBackEnabled: false } &&
 					HasBackLabel("Updated outer back"));
+
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(0, outerCalls);
+				Assert.Same(nestedShell, shell.CurrentPage);
+
+				outerBehavior.IsEnabled = true;
+				await AssertEventually(() => GetPlatformToolbar(handler) is { IsBackEnabled: true });
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, nestedCalls);
+				Assert.Equal(1, outerCalls);
+				Assert.Same(nestedShell, shell.CurrentPage);
+
+				Shell.SetBackButtonBehavior(nestedRoot, new BackButtonBehavior());
+				Assert.True(window.BackButtonClicked());
+				await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1 &&
+					!IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == "Home");
+				Assert.Equal(1, outerCalls);
 
 				bool HasBackLabel(string label) =>
 					GetPlatformToolbar(handler)?.NavigationViewBackButton is { } backButton &&
