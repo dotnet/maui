@@ -628,9 +628,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					? element.HasBindingsOtherThan(static (property, binding) =>
 						(property == VisualElement.OpacityProperty ||
 						 property == VisualElement.InputTransparentProperty ||
+						 property == VisualElement.BackgroundColorProperty ||
 						 property == VisualElement.HeightRequestProperty) &&
 						HasExplicitSource(binding))
-					: element is VerticalStackLayout { Count: 0 }
+					: element is StackBase { Count: 0 }
 						? element.HasBindingsOtherThan(static (property, binding) =>
 							(property == VisualElement.OpacityProperty ||
 							 property == VisualElement.InputTransparentProperty ||

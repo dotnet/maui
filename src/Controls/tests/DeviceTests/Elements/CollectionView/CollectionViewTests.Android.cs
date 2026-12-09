@@ -505,7 +505,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
+		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false)]
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
@@ -531,6 +533,7 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
 						: new Grid();
 					if (footerHeight is double height)
@@ -542,7 +545,7 @@ namespace Microsoft.Maui.DeviceTests
 						footer.Add(child);
 					}
 					if (footerBinding == nameof(VisualElement.Opacity))
-						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 1d));
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
 						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: false));
 					else if (footerBinding == nameof(VisualElement.IsEnabled))
@@ -579,6 +582,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, false, null)]
 		[InlineData(true, false, null)]
+		[InlineData(true, false, typeof(FooterGrid))]
+		[InlineData(true, false, typeof(HorizontalStackLayout))]
 		[InlineData(false, true, null)]
 		[InlineData(false, false, typeof(VerticalStackLayout))]
 		[InlineData(false, false, typeof(FooterGrid))]
@@ -602,6 +607,7 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
 						: new Grid();
 					if (useVisualState)
