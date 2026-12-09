@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls
 		readonly ResourceScopeChangedEventArgs _outer;
 		readonly string[] _mergedStyleClasses;
 
-		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses = null)
+		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses)
 			: base(keys, resolver)
 		{
 			keys.Owner = this;
@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="scope">The new parent.</param>
 		/// <param name="resolver">Resolves values from the element whose parent changed.</param>
 		public static ResourceScopeChangedEventArgs Create(IElementDefinition scope, Func<string, object> resolver)
-			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null);
+			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null, null);
 
 		/// <summary>Returns the notification as seen below an element that defines <paramref name="resources"/>.</summary>
 		public ResourceScopeChangedEventArgs ShadowedBy(ResourceDictionary resources, string[] mergedStyleClasses)
