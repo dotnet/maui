@@ -17,6 +17,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[Category(UITestCategories.Layout)]
 		public void Bugzilla44176Test()
 		{
+			const string Result = "TapResult";
 			var tapCount = 0;
 			var containers = new[] { "grid", "contentView", "stackLayout" };
 
@@ -24,9 +25,15 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			{
 				foreach (var container in containers)
 				{
-					var bounds = App.WaitForElement(container).GetRect();
-					App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
-					App.WaitForElement($"{++tapCount}: {expectedRecipient}");
+					var bounds = App.WaitForElement(container, $"Could not find the {container} tap target.").GetRect();
+					if (Device == TestDevice.Windows)
+						App.ClickCoordinates(bounds.CenterX(), bounds.CenterY());
+					else
+						App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
+
+					var expected = $"{++tapCount}: {expectedRecipient}";
+					Assert.That(App.WaitForTextEqualToElement(Result, expected), Is.True,
+						$"Expected '{expected}' after tapping {container}.");
 				}
 			}
 

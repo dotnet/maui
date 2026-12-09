@@ -9,7 +9,7 @@
 
 		protected override void Init()
 		{
-			var result = new Label();
+			var result = new Label { AutomationId = "TapResult", Text = "0: No taps" };
 
 			var grid = new Grid
 			{
@@ -81,9 +81,6 @@
 				VerticalOptions = LayoutOptions.Center,
 				Children =
 				{
-					color,
-					nonTransparent,
-					result,
 					grid,
 					contentView,
 					stackLayout
@@ -91,7 +88,12 @@
 			};
 			AddTapGesture(result, parent, true);
 
-			Content = parent;
+			Content = new StackLayout
+			{
+				Spacing = 10,
+				VerticalOptions = LayoutOptions.Center,
+				Children = { color, nonTransparent, result, parent }
+			};
 		}
 
 		void AddTapGesture(Label result, View view, bool isParent = false)
