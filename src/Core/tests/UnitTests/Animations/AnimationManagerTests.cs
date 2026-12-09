@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Animations;
 using Xunit;
@@ -144,6 +145,58 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Equal(100, order.Count);
 			for (int i = 0; i < 100; i++)
 				Assert.Equal((i + 90) % 100, order[i]);
+		}
+
+		[Fact]
+		public void IndexedTickKeepsSnapshotThenMovesReaddedAnimationToEnd()
+		{
+			const int count = 20;
+			var ticker = new TestTicker();
+			using var manager = new FixedStepAnimationManager(ticker);
+			var order = new List<int>();
+			var finished = new List<int>();
+			var animations = new Animation[count];
+			bool reordered = false;
+			for (int i = 0; i < count; i++)
+			{
+				int index = i;
+				void Step(double progress)
+				{
+					order.Add(index);
+					if (index == 0 && !reordered)
+					{
+						reordered = true;
+						manager.Remove(animations[1]);
+						manager.Add(animations[1]);
+					}
+				}
+				void Finish() => finished.Add(index);
+				animations[i] = i % 2 == 0
+					? new Animation(Step, duration: 3, finished: Finish)
+					: new LerpingAnimation(Step, end: 3, finished: Finish);
+				manager.Add(animations[i]);
+			}
+
+			ticker.Fire!();
+			Assert.Equal(Enumerable.Range(0, count), order);
+
+			order.Clear();
+			ticker.Fire!();
+			var reorderedIndexes = Enumerable.Range(2, count - 2).Prepend(0).Append(1);
+			Assert.Equal(reorderedIndexes, order);
+			Assert.Empty(finished);
+			Assert.True(ticker.IsRunning);
+
+			order.Clear();
+			ticker.Fire!();
+			Assert.Equal(reorderedIndexes, order);
+			Assert.Equal(reorderedIndexes, finished);
+			Assert.False(ticker.IsRunning);
+		}
+
+		sealed class FixedStepAnimationManager(ITicker ticker) : AnimationManager(ticker)
+		{
+			internal override double AdjustSpeed(double elapsedMilliseconds) => 1000;
 		}
 
 		[Theory]
