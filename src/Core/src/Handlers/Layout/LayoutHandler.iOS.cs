@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Handlers
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
 			var childPlatformView = child.ToPlatform(MauiContext);
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
 
@@ -105,7 +105,7 @@ namespace Microsoft.Maui.Handlers
 
 			var existing = PlatformView.Subviews[index];
 			existing.RemoveFromSuperview();
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
 			PlatformView.InsertSubview(child.ToPlatform(MauiContext), targetIndex);
 			PlatformView.SetNeedsLayout();
 			PlatformView.InvalidateAncestorsMeasures();

@@ -43,8 +43,48 @@ on:
     issues: write
     pull-requests: write
   steps:
+    # A new /review autopilot either can't help (no src/ changes: fixes may only touch src/) or waits for a slot:
+    # about 45 loops at once trip GitHub's secondary rate limits and waste whole rounds. The watchdog starts queued loops.
+    - name: Check the PR can start a loop now
+      id: gate
+      if: github.event_name == 'issue_comment'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const MAX_LOOPS = 20;
+          const repo = context.repo;
+          const number = context.payload.issue?.number;
+          const body = context.payload.comment?.body || '';
+          if (!number || !context.payload.issue?.pull_request || !/^\s*\/review\s+autopilot\s*$/i.test(body)) return;
+          const login = context.payload.comment.user?.login || '';
+          const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username: login }).catch(() => ({ data: {} }));
+          if (!['admin', 'maintain', 'write'].includes(permission.permission)) return;
+          const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+          if (pr.state !== 'open' || pr.labels.some(l => l.name === 's/autopilot-running')) return;
+          const status = async (title, text, label, color, description) => {
+            for (const c of (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
+              .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
+              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+            for (const l of pr.labels.filter(l => l.name.startsWith('s/autopilot-')))
+              await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: l.name }).catch(() => {});
+            await github.rest.issues.createLabel({ ...repo, name: label, color, description }).catch(() => {});
+            await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [label] });
+            await github.rest.issues.createComment({ ...repo, issue_number: number,
+              body: `## MAUI Autopilot \u2014 ${title}\n\n@${login} ${text}\n\n<!-- maui-expert-autopilot-status -->` });
+            core.setOutput('skip', 'true');
+          };
+          const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
+          if (!files.some(f => /^src\//.test(f.filename)))
+            return status('Not started', '\u274c This PR changes no files under `src/`, and Autopilot can only fix files there. A maintainer reviews it instead.',
+              's/autopilot-needs-maintainer-decision', 'B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue');
+          const { data: running } = await github.rest.search.issuesAndPullRequests({
+            q: `repo:${repo.owner}/${repo.repo} is:pr is:open label:s/autopilot-running`, per_page: 1 });
+          if (running.total_count >= MAX_LOOPS)
+            return status('Queued', `${running.total_count} Autopilot loops are already running. This one starts automatically when one finishes (checked every 30 minutes); remove \`s/autopilot-queued\` to cancel.`,
+              's/autopilot-queued', 'EDEDED', 'MAUI Autopilot: waiting for a free loop slot');
     - name: Decide the next step of the loop
       id: state
+      if: steps.gate.outputs.skip != 'true'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         # A maintainer's token that can push to fork PR branches and merges that bring in workflow changes.
@@ -898,8 +938,8 @@ engine:
     COPILOT_GITHUB_TOKEN: ${{ case(needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0, needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1, needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2, needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3, needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4, needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5, needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6, needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7, needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8, needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9, secrets.COPILOT_GITHUB_TOKEN) }}
 
 timeout-minutes: 120
-max-ai-credits: -1
-max-daily-ai-credits: -1
+max-ai-credits: 1500
+max-daily-ai-credits: 15000
 
 tools:
   github:

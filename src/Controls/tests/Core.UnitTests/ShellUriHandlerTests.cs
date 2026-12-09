@@ -154,6 +154,81 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FullyQualifiedShellRouteDoesNotScanGlobalRegistrations()
+		{
+			var item = CreateShellItem(shellItemRoute: "item", shellSectionRoute: "tab", shellContentRoute: "content");
+			var shell = new TestShell(item);
+			var uri = CreateUri("//item/tab/content");
+
+			long MeasureResolution()
+			{
+				_ = ShellUriHandler.GenerateRoutePaths(shell, uri);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				var matches = ShellUriHandler.GenerateRoutePaths(shell, uri);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+				Assert.Same(item, Assert.Single(matches).Item);
+				return allocated;
+			}
+
+			Routing.RegisterRoute("content/details", typeof(ContentPage));
+			long smallRegistry = MeasureResolution();
+			for (int i = 0; i < 500; i++)
+				Routing.RegisterRoute($"content/details{i}", typeof(ContentPage));
+
+			long largeRegistry = MeasureResolution();
+
+			// A Shell-only search should not allocate per registered global route.
+			Assert.Equal(smallRegistry, largeRegistry);
+		}
+
+		[Fact]
+		public void EqualSpecificityMatchesKeepTheirAmbiguityOrder()
+		{
+			var items = Enumerable.Range(0, 10)
+				.Select(i => CreateShellItem(shellItemRoute: $"item{i}", shellSectionRoute: "tab", shellContentRoute: "shared"))
+				.ToArray();
+			var shell = new TestShell(items);
+			Routing.RegisterRoute("shared/details", typeof(ContentPage));
+
+			var matches = ShellUriHandler.GenerateRoutePaths(shell, CreateUri("//shared"));
+
+			Assert.Equal(items.Reverse(), matches.Select(match => match.Item));
+			var error = Assert.Throws<ArgumentException>(() => ShellUriHandler.GetNavigationRequest(shell, CreateUri("//shared")));
+			Assert.Contains("Ambiguous routes matched", error.Message, StringComparison.Ordinal);
+			Assert.Contains(string.Join(",", matches.Select(match => match.PathFull)), error.Message, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BestMatchesPreserveMixedSpecificityAndRepeatedBuilders(bool repeatBuilder)
+		{
+			RouteRequestBuilder CreateMatch(string route, int parts)
+			{
+				var segments = new List<string> { "one", "two", "three" };
+				var builder = new RouteRequestBuilder(segments);
+				for (int i = 0; i < parts; i++)
+				{
+					string match = i == parts - 1 ? string.Join("/", segments.Skip(i)) : segments[i];
+					builder.AddGlobalRoute($"{route}{i}", match);
+				}
+				return builder;
+			}
+
+			var first = CreateMatch("first", 1);
+			var second = CreateMatch("second", repeatBuilder ? 1 : 2);
+			var third = CreateMatch("third", 2);
+			var fourth = CreateMatch("fourth", 3);
+			var candidates = repeatBuilder
+				? new List<RouteRequestBuilder> { first, second, first }
+				: new List<RouteRequestBuilder> { first, second, third, fourth };
+
+			var matches = ShellUriHandler.GetBestMatches(candidates);
+
+			Assert.Equal(repeatBuilder ? new[] { second, first } : new[] { second, third, fourth }, matches);
+		}
+
+		[Fact]
 		public void NodeWalkingBasic()
 		{
 			var shell = new TestShell(
