@@ -111,6 +111,7 @@ the loop moves:
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
+| `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-waiting-for-registry` | The agent's container images could not be pulled from ghcr.io, so the step never started. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
