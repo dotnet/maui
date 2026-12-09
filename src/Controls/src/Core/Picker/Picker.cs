@@ -287,6 +287,7 @@ namespace Microsoft.Maui.Controls
 		bool _handlerItemsPending;
 		IViewHandler _deferredItemsSourceHandler;
 		bool _replayingItemsSourceMapping;
+		bool _mappingItemsBeforeIndexReattached;
 		bool _itemBindingApplied;
 		BindingBase _reattachedItemBinding;
 		BindingBase _reattachedIndexBinding;
@@ -369,6 +370,16 @@ namespace Microsoft.Maui.Controls
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
+			if (property == SelectedIndexProperty && specificity == SetterSpecificity.FromHandler &&
+				_mappingItemsBeforeIndexReattached && GetContext(property)?.Bindings.GetValue() is { } outgoingIndex &&
+				outgoingIndex != _reattachedIndexBinding)
+			{
+				var (implicitWrite, independentWrite) = GetSelectionBindingWrites(outgoingIndex, property.DefaultBindingMode);
+				if (implicitWrite)
+					privateAttributes |= independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
+						: SetValuePrivateFlags.SkipSourceUpdate;
+			}
+
 			if (property == SelectedItemProperty)
 			{
 				if ((privateAttributes & SetValuePrivateFlags.Converted) != 0)
@@ -577,8 +588,13 @@ namespace Microsoft.Maui.Controls
 		{
 			var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 			return binding is null || HasExplicitSource(binding) ||
-				binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime;
+				binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime ||
+				CanMapStableTwoWayIndexInBindingOrder(binding);
 		}
+
+		bool CanMapStableTwoWayIndexInBindingOrder(BindingBase binding) =>
+			binding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload;
 
 		bool CanUseRebuiltItemsForSelectionInOrder =>
 			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
@@ -1171,6 +1187,23 @@ namespace Microsoft.Maui.Controls
 					if (Handler is not null && SelectedIndex >= Items.Count &&
 						HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
 						ClampSelectedIndex(SelectedIndex);
+
+					var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+					if (Handler is not null && binding != _reattachedIndexBinding && CanMapStableTwoWayIndexInBindingOrder(binding))
+					{
+						_deferredItemsSourceHandler = null;
+						var wasMapping = _mappingItemsBeforeIndexReattached;
+						_mappingItemsBeforeIndexReattached = true;
+						try
+						{
+							base.UpdateHandlerValue(property, valueChanged);
+						}
+						finally
+						{
+							_mappingItemsBeforeIndexReattached = wasMapping;
+						}
+						return;
+					}
 				}
 
 				_deferredItemsSourceHandler = null;

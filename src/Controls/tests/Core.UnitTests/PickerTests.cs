@@ -1563,6 +1563,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("A", picker.SelectedItem);
 		}
 
+		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(false, 1)]
+		[InlineData(true, 0)]
+		public void TwoWayIndexMapsEquivalentReplacementItemsBeforeTitle(bool echoClearedIndex, int nextIndex)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(new[] { "A", "B" }, selectedIndex: 0) { Caption = "First" };
+			picker.BindingContext = previous;
+			var writes = previous.IndexWrites;
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var notifications = new List<string>();
+			int? indexAtTitle = null;
+			if (echoClearedIndex)
+				handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => ((IPicker)picker).SelectedIndex = -1);
+			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => notifications.Add(nameof(Picker.ItemsSource)));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					notifications.Add(args.PropertyName);
+					indexAtTitle = picker.SelectedIndex;
+				}
+			};
+
+			var next = new PickerSelectionContext(new[] { "A", "B" }, selectedIndex: nextIndex) { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal(new[] { nameof(Picker.ItemsSource), nameof(Picker.Title) }, notifications);
+			Assert.Equal(writes, previous.IndexWrites);
+			Assert.Equal(echoClearedIndex ? -1 : 0, indexAtTitle);
+			Assert.Equal(nextIndex, next.SelectedIndex);
+			Assert.Equal(nextIndex, picker.SelectedIndex);
+			Assert.Equal(next.Items[nextIndex], picker.SelectedItem);
+		}
+
 		[Fact]
 		public void AttachingHandlerDuringRebindingDoesNotCoerceOutgoingBoundIndex()
 		{
