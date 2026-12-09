@@ -2,6 +2,7 @@ using System;
 #if IOS || MACCATALYST
 using PlatformView = UIKit.UIView;
 #elif MONOANDROID
+using Microsoft.Maui.Platform;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
@@ -47,8 +48,19 @@ namespace Microsoft.Maui.Handlers
 
 		object? IElementHandler.PlatformView => base.PlatformView;
 
-		public virtual void SetVirtualView(IView view) =>
+		public virtual void SetVirtualView(IView view)
+		{
+#if ANDROID
+			var viewChanged = base.VirtualView != view;
+			using var connecting = viewChanged ? new PlatformFocusTracker.ConnectingHandlerScope(this) : default;
+#endif
 			base.SetVirtualView(view);
+#if ANDROID
+			// App mappings can make the native view focusable during initialization.
+			if (viewChanged)
+				ViewHandler.RememberFocusableForFocusTracking(this);
+#endif
+		}
 
 		public sealed override void SetVirtualView(IElement view) =>
 			SetVirtualView((IView)view);

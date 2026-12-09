@@ -186,9 +186,6 @@
   <data name="ListStringConversionFailed" xml:space="preserve">
     <value>無法將 "{0}" 轉換為 List&lt;string&gt;，預期的格式為 "x, y, z"。</value>
   </data>
-  <data name="StrokeShapeConversionFailed" xml:space="preserve">
-    <value>無法將 "{0}" 轉換成 Shape (或子系)。</value>
-  </data>
   <data name="ColumnDefinitionCollectionConversionFailed" xml:space="preserve">
     <value>無法將 "{0}" 轉換為 ColumnDefinitionCollection，預期值為 "*"、"n*"、"Auto" 或 "n" (或這些以逗號分隔的值組合)，其中 n 是數值。</value>
   </data>

@@ -21,23 +21,27 @@ public class Issue2951 : _IssuesUITest
 		var initialButtonCount = App.FindElements("btnChangeStatus").Count();
 		Assert.That(initialButtonCount, Is.EqualTo(3));
 
-		App.FindElements("btnChangeStatus").ElementAt(1).Click();
+		ClickChangeStatusButton(1);
 
 		// The cell re-renders after the tap, which can invalidate element references
 		// (StaleElementReferenceException on Mac Catalyst), so re-query on each attempt.
 		App.RetryAssert(() =>
 			Assert.That(App.FindElements("btnChangeStatus").ElementAt(1).GetText(), Is.EqualTo("B")));
 
-		App.FindElements("btnChangeStatus").ElementAt(1).Click();
+		ClickChangeStatusButton(1);
 		App.RetryAssert(() =>
 			Assert.That(App.FindElements("btnChangeStatus").Count(), Is.EqualTo(2)));
 
-		var newSecondButton = App.FindElements("btnChangeStatus").ElementAt(1);
-		newSecondButton.Click();
+		ClickChangeStatusButton(1);
 
 		// Use VerifyScreenshot to ensure the button background color has been updated properly
 		// This screenshot is captured to visually confirm that the background color has changed as expected
 		VerifyScreenshot();
-
 	}
+
+	// ListView can re-render its rows after "Ready" appears, so a found button can go stale
+	// before the Catalyst click reads its identifier. That read happens before the click is
+	// dispatched, so re-querying and retrying cannot double-tap the button.
+	void ClickChangeStatusButton(int index) =>
+		App.RetryAssert(() => App.FindElements("btnChangeStatus").ElementAt(index).Click());
 }

@@ -49,6 +49,8 @@ on:
       env:
         # A maintainer's token that can push to fork PR branches and merges that bring in workflow changes.
         HAS_PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN != '' }}
+        # Updates a PR branch that is behind its base; GITHUB_TOKEN can't when the base changed workflow files.
+        PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
       with:
         script: |
           const LABEL = 's/autopilot-running';
@@ -161,7 +163,7 @@ on:
           const TRUSTED_BOTS = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
           const openReviewThreads = async () => {
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                 isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...repo, number });
             const threads = repository.pullRequest.reviewThreads.nodes;
             const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
@@ -216,17 +218,15 @@ on:
               const results = [...tests.body.matchAll(/<!-- run-tests-result: ([A-Z ]+) -->|alt="Result ([A-Z ]+)"/g)].map(m => m[1] || m[2]);
               if (states.includes('running')) stage = 'wait';
               else if (results.includes('FAILED')) { stage = 'fix'; source = 'tests'; }
-              else if ((states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED')) &&
-                       (tests.updated_at || tests.created_at || '') < loopStart) {
-                // A test run that could not complete before this /review autopilot started: run the tests again.
-                stage = 'tests';
+              else if (states.includes('error') || results.some(r => /NOT QUEUED|CANCELED/.test(r))) {
+                // Tests that didn't run never finish the loop: run them again for 3 hours, then stop.
+                if (Date.now() - Date.parse(loopStart) < 3 * 3600e3) stage = 'tests';
+                else { stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [tests](${tests.html_url}) could not run for 3 hours. Comment \`/review autopilot\` to try again.`; }
               } else {
-                // A test run that could not complete again (CI outage) does not block the result.
-                const incomplete = states.includes('error') || results.includes('NOT QUEUED') || results.includes('CANCELED');
                 stage = 'done';
                 // Thread outcomes, from maui-expert-autopilot's replies (later comments by the bot).
                 const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-                  repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+                  repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                     id isResolved comments(first: 30) { nodes { url body author { login } } } } } } } }`, { ...repo, number });
                 // GraphQL reports the bot as 'github-actions' (REST: 'github-actions[bot]').
                 const isBot = c => ['github-actions', 'github-actions[bot]'].includes(c?.author?.login);
@@ -251,9 +251,7 @@ on:
                   }
                 }
                 const short = head.slice(0, 7);
-                const testsCell = incomplete
-                  ? `⚠️ [Could not run](${tests.html_url}); re-run \`/review run-tests\` when CI is available`
-                  : results.length && results.every(r => r === 'NOTHING TO RUN')
+                const testsCell = results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
                   : results.includes('SELECTION ONLY')
                   ? `[Selected](${tests.html_url}); this repository can't run them`
@@ -322,8 +320,24 @@ on:
               '</details>',
             ].join('\n'));
           }
+          // Review, test and fix on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          const MARK = '<!-- maui-expert-autopilot-updated -->';
+          const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
+            .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
+          if ((['review', 'tests', 'fix'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2 &&
+              (pr.head.repo?.full_name === pr.base.repo.full_name || pr.maintainer_can_modify)) {
+            const behind = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${head}` }).catch(() => null))?.data.behind_by;
+            for (const m of behind > 0 ? ['REBASE', 'MERGE'] : []) {
+              try {
+                await getOctokit(process.env.PUSH_TOKEN).graphql('mutation($id: ID!, $oid: GitObjectID!, $m: PullRequestBranchUpdateMethod!) { updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: $m }) { clientMutationId } }', { id: pr.node_id, oid: head, m });
+              } catch (e) { core.warning(`#${number}: ${m} onto ${pr.base.ref} failed: ${e.message}`); continue; }
+              await comment(`## MAUI Autopilot — Updated\n\n${m === 'REBASE' ? 'Rebased' : 'Merged'} the PR branch onto the latest \`${pr.base.ref}\` (${behind} commit(s) behind), so the review and tests run against it.\n\n${MARK}`);
+              stage = 'redispatch';
+              break;
+            }
+          }
           if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? 'waiting-for-maintainer-review' : 'needs-maintainer-decision'); stage = 'none'; }
-          else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: 'fixing', tests: 'testing', wait: 'testing' }[stage]);
+          else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: source ? 'fixing' : 'reviewing', tests: 'testing', wait: 'testing' }[stage]);
 
           // gh-aw pushes plain commits to this repository's PR branches. publish_direct (maintainer token) pushes
           // fork PR fixes, conflict merges, and fixes on PRs already changing files outside src/ (gh-aw checks the
@@ -564,7 +578,7 @@ jobs:
         with:
           script: |
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                 id isResolved comments(first: 30) { nodes { body author { login } } } } } } } }`,
               { ...context.repo, number: Number(process.env.PR_NUMBER) });
             for (const t of repository.pullRequest.reviewThreads.nodes) {
@@ -608,13 +622,13 @@ jobs:
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
-                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 Too Many Requests$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
@@ -627,8 +641,12 @@ jobs:
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
               const status = all.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->'));
               const ping = /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(requester || '') ? `@${requester} ` : '';
-              const details = errors?.text ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${errors.text}\n\`\`\`\n\n</details>` : '';
-              const body = `## MAUI Autopilot — ${title}\n\n${ping}${message} [Run](${runUrlForErrors}).${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              // Wrap long error lines so the block doesn't scroll sideways.
+              const wrapped = (errors?.text || '').split('\n').map(l => l.length > 100 ? l.replace(/(.{1,100})(?:\s+|$)/g, '$1\n').trimEnd() : l).join('\n');
+              const details = wrapped ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${wrapped}\n\`\`\`\n\n</details>` : '';
+              // The Run link goes on the headline: after a <details> block GitHub shows it as raw markdown.
+              const [headline, ...more] = message.split('\n\n');
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${headline} [Run](${runUrlForErrors}).${more.length ? `\n\n${more.join('\n\n')}` : ''}${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
@@ -665,7 +683,8 @@ jobs:
                 ? '❌ The failing tests could not be fixed automatically (they may be unrelated to this PR). Decide how to continue, or push a fix and comment `/review autopilot`.'
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
               const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
-              await reportError(number, 'Stopped', summary + why, requester, failed ? errors : null);
+              // An incomplete round's error is the same text as Why; don't repeat it.
+              await reportError(number, 'Stopped', summary + why, requester, failed && !(incomplete && why) ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
             // A PR closed or merged during the round ends the loop: nothing to retry or continue.
@@ -763,7 +782,7 @@ jobs:
               await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: 's/autopilot-retrying' }).catch(() => {});
             const unansweredThreads = async () => {
               const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-                repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes {
+                repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
                   isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...context.repo, number });
               const bots = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
               const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
@@ -852,6 +871,7 @@ engine:
     # .NET named mutexes need an existing runtime directory inside the container.
     XDG_RUNTIME_DIR: /tmp/gh-aw/autopilot/dotnet-runtime
     DOTNET_CLI_HOME: /tmp/gh-aw/autopilot/dotnet-home
+    NUGET_PACKAGES: /tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
     # CI=true unblocks TypeScript compilation (Directory.Build.props), so building Core would
     # rewrite the tracked HybridWebView.js and dirty the publication checkout.
     TypeScriptCompileBlocked: "true"
@@ -986,12 +1006,19 @@ steps:
         git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --force-remove --
         printf '%s\n' "${MERGED_INDEX}" | grep -v '^$' | git update-index --index-info
       fi
-      git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --skip-worktree
+      # Unmerged entries (a base conflict under .github/) can't be marked; they block the commit and the agent reports them.
+      git ls-files -s -z -- .github AGENTS.md | while IFS= read -r -d '' ENTRY; do
+        if [ "$(printf '%s' "${ENTRY%%$'\t'*}" | cut -d' ' -f3)" = 0 ]; then printf '%s\0' "${ENTRY#*$'\t'}"; fi
+      done | xargs -0 -r git update-index --skip-worktree
       printf '/.github/\n/AGENTS.md\n' >> .git/info/exclude
 
       git config user.name "github-actions[bot]"
       git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       BASE_SHA="$(git rev-parse "refs/remotes/origin/${BASE_REF}")"
+      # push_to_pull_request_branch checks every commit in origin/<base>..<branch> against allowed-files, and on
+      # workflow_dispatch the safe-outputs server takes <base> from DEFAULT_BRANCH (main). A net11 PR's history then
+      # includes every net11-only commit, so the push is rejected; point it at the PR's base instead.
+      echo "DEFAULT_BRANCH=${BASE_REF}" >> "${GITHUB_ENV}"
       if [ "${MERGE_MODE}" = "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
         git commit -q --no-edit -m "Merge ${BASE_REF} into ${HEAD_REF}" -m "Merged by MAUI Autopilot to resolve merge conflicts."
       elif [ "${SOURCE}" = "conflicts" ] && [ "${MERGE_MODE}" != "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && ! git diff --cached --quiet; then
@@ -1020,16 +1047,30 @@ steps:
         > /tmp/gh-aw/autopilot/context.json
       cat /tmp/gh-aw/autopilot/context.json
 
-      # Review threads, so the agent can reply in them and resolve the ones it fixed.
+      # Review threads, so the agent can reply in them and resolve the ones it fixed. Every page: a long-reviewed PR has
+      # more than 100, and the newest review's threads come last.
       gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F repo="${GITHUB_REPOSITORY#*/}" -F number="${PR_NUMBER}" -f query='
-        query($owner: String!, $repo: String!, $number: Int!) {
+        query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
           repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
-            reviewThreads(first: 100) { nodes { id isResolved isOutdated path line
+            reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path line
               comments(first: 30) { nodes { databaseId url body createdAt authorAssociation author { login } } } } } } } }' \
-        --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | {thread_id: .id, resolved: .isResolved, outdated: .isOutdated, path, line,
-               comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}]' \
-        > /tmp/gh-aw/autopilot/threads.json
+        --paginate --jq '.data.repository.pullRequest.reviewThreads.nodes[] | {thread_id: .id, resolved: .isResolved, outdated: .isOutdated, path, line,
+               comments: [.comments.nodes[] | {comment_id: .databaseId, url, author: .author.login, association: .authorAssociation, created_at: .createdAt, body}]}' \
+        | jq -s . > /tmp/gh-aw/autopilot/threads.json
       jq 'length' /tmp/gh-aw/autopilot/threads.json
+      # The latest expert review: findings it could not attach inline are only in its body.
+      gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" --paginate \
+        --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## Expert Review"))) | .body' \
+        | awk '/^## Expert Review/{n++} {b[n]=b[n] $0 "\n"} END{printf "%s", b[n]}' > /tmp/gh-aw/autopilot/expert-review.md || true
+      # Older reviews only link the run whose publication artifact holds those findings; append them from there.
+      ART_RUN="$(grep -oE 'could not be attached inline; retained in \[run artifacts\]\([^)]*/runs/[0-9]+' \
+        /tmp/gh-aw/autopilot/expert-review.md | grep -oE '[0-9]+$' | tail -n 1 || true)"
+      if [ -n "${ART_RUN}" ] && gh run download "${ART_RUN}" -R "${GITHUB_REPOSITORY}" \
+           -n "expert-publication-${ART_RUN}" -D /tmp/gh-aw/autopilot/publication 2>/dev/null; then
+        { printf '\n### Findings without an inline anchor (from run %s)\n\n' "${ART_RUN}"
+          jq -r '.withheld_findings[]? | "- " + .' /tmp/gh-aw/autopilot/publication/publication.json; } \
+          >> /tmp/gh-aw/autopilot/expert-review.md || true
+      fi
       git status --short | sed -n 1,20p
 
   - name: Install the repository's .NET SDK
@@ -1048,6 +1089,62 @@ steps:
       curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
       bash /tmp/dotnet-install.sh --version "${VERSION}" --install-dir "${DIR}" --no-path
       "${DIR}/dotnet" --list-sdks
+
+  - name: Provision the Android workload
+    # The bare SDK has no Android workload manifest for its band, so every Android TFM (Core, Essentials, Controls,
+    # device tests, and anything referencing them) stops with NETSDK1147, which misleadingly names wasm-tools.
+    # Install the workload with the repository's own provisioning project, src/DotNet/DotNet.csproj, run from a
+    # separate worktree of the trusted base branch (never PR code) into the tool-cache SDK above. Android builds
+    # need JDK 21, and download Gradle, Maven and Google Play Services files from hosts the agent firewall blocks,
+    # so build the base's Controls.Maps (which builds Core and Controls.Core) for Android once here to fill caches
+    # the agent reuses. iOS and Mac Catalyst workloads don't install on Linux.
+    # Best effort: on failure the agent keeps the plain SDK, as before.
+    continue-on-error: true
+    env:
+      BASE_REF: ${{ needs.pre_activation.outputs.autopilot_base_ref }}
+    run: |
+      set -uo pipefail
+      DIR="${RUNNER_TOOL_CACHE}/maui-dotnet/x64/bin"
+      if [ ! -x "${DIR}/dotnet" ]; then echo "No repository SDK was installed."; exit 0; fi
+      PROVISION=/tmp/gh-aw/autopilot/provision
+      # One NuGet package root for this restore and the agent's builds. Without it this step restores into ~/.nuget,
+      # the agent into $DOTNET_CLI_HOME/.nuget, and MSBuild can read either, so netstandard references (CS0518) and
+      # AndroidX resources (APT2260) go missing. Restoring here also fills the agent's cache.
+      export NUGET_PACKAGES=/tmp/gh-aw/autopilot/dotnet-home/.nuget/packages/
+      mkdir -p "${NUGET_PACKAGES}"
+      echo "NUGET_PACKAGES=${NUGET_PACKAGES}" >> "${GITHUB_ENV}"
+      export GRADLE_USER_HOME=/tmp/gh-aw/autopilot/gradle-home
+      export XamarinBuildDownloadDir=/tmp/gh-aw/autopilot/xbd-cache/
+      mkdir -p "${GRADLE_USER_HOME}" "${XamarinBuildDownloadDir}"
+      echo "GRADLE_USER_HOME=${GRADLE_USER_HOME}" >> "${GITHUB_ENV}"
+      echo "XamarinBuildDownloadDir=${XamarinBuildDownloadDir}" >> "${GITHUB_ENV}"
+      if [ -n "${JAVA_HOME_21_X64:-}" ]; then
+        export JAVA_HOME="${JAVA_HOME_21_X64}"
+        echo "JAVA_HOME=${JAVA_HOME}" >> "${GITHUB_ENV}"
+      fi
+      git worktree add --detach "${PROVISION}" "refs/remotes/origin/${BASE_REF}" || exit 0
+      START=$(date +%s)
+      if ( cd "${PROVISION}" && DOTNET_MULTILEVEL_LOOKUP=0 timeout 15m "${DIR}/dotnet" build src/DotNet/DotNet.csproj \
+             -p:InstallDotNet=false -p:DotNetDirectory="${DIR}/" -nodeReuse:false -v:minimal -nologo ); then
+        WARM=src/Controls/Maps/src/Controls.Maps.csproj
+        TFM="$(cd "${PROVISION}" && "${DIR}/dotnet" msbuild "${WARM}" -getProperty:TargetFrameworks 2>/dev/null \
+          | tr ';' '\n' | grep -E -- '-android[0-9]' | head -n 1)"
+        if [ -n "${TFM}" ]; then
+          # The Gradle wrapper gives up after 10 seconds, so a slow services.gradle.org leaves the cache empty and the
+          # agent, whose firewall blocks that download, can't build Android at all. Retry once before giving up.
+          for TRY in 1 2; do
+            ( cd "${PROVISION}" && timeout 20m "${DIR}/dotnet" build "${WARM}" -f "${TFM}" \
+                -nodeReuse:false -v:minimal -nologo -clp:ErrorsOnly ) && break
+            echo "::warning::The Android warm-up build for ${TFM} failed (attempt ${TRY})."
+          done
+        fi
+      else
+        echo "::warning::Android workload provisioning failed; fix rounds keep the plain SDK."
+      fi
+      "${DIR}/dotnet" build-server shutdown > /dev/null 2>&1 || true
+      git worktree remove --force "${PROVISION}" || true
+      echo "Provisioning took $(( $(date +%s) - START ))s; SDK $(du -sh "${DIR}" | cut -f1), Gradle cache $(du -sh "${GRADLE_USER_HOME}" | cut -f1), download cache $(du -sh "${XamarinBuildDownloadDir}" | cut -f1)."
+      "${DIR}/dotnet" workload list
 
   - name: Collect the failing test evidence
     # The agent can't reach Azure DevOps itself; fetch the failed jobs, tasks, and error lines up front.
@@ -1075,12 +1172,25 @@ steps:
           printf '\n### Log %s: error lines\n\n```\n' "${LOG}" >> "${OUT}"
           # The agent can't fetch logs itself, so keep the lines that explain the failure: compiler and test errors,
           # the task's own ##[error] lines, and test-run summaries (a filter that matched nothing reports "Zero tests
-          # ran", not a test failure). If none match, keep the log's tail instead of an empty excerpt.
+          # ran", not a test failure), and a test-host crash with the test that was running when it crashed. If none
+          # match, keep the log's tail instead of an empty excerpt.
           LOG_TEXT="$(curl -fsSL "${API}/${BUILD}/logs/${LOG}?api-version=7.1" | sed -E 's/^[0-9T:.Z-]+ //')"
-          LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
+          LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests|crashed|were still running|exit code is|\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] \[' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
           if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
         done
+        # Every failed test of the build, by name, with its message and the top of its stack. resultsbybuild lists
+        # them but can mislabel names, so each result's own record supplies the name and message.
+        FAILED="$(curl -fsSL "https://vstmr.dev.azure.com/dnceng-public/public/_apis/testresults/resultsbybuild?buildId=${BUILD}&outcomes=Failed&api-version=7.1-preview.1" \
+          | jq -r '.value[]? | "\(.runId) \(.id)"' | sed -n 1,80p)"
+        if [ -n "${FAILED}" ]; then
+          printf '\n### Failed tests (%s)\n\n' "$(wc -l <<< "${FAILED}" | tr -d ' ')" >> "${OUT}"
+          while read -r RUN RES; do
+            curl -fsSL "https://dev.azure.com/dnceng-public/public/_apis/test/Runs/${RUN}/results/${RES}?api-version=7.1" | jq -r \
+              '"- **\(.automatedTestName // .testCaseTitle)** (\(.testRun.name // "run")): \((.errorMessage // "") | gsub("\\s+"; " ") | .[0:400])" +
+               ((.stackTrace // "") | split("\n") | map(select(test("\\S"))) | .[0:3] | map("\n    " + (.[0:200])) | join(""))' >> "${OUT}" 2>/dev/null
+          done <<< "${FAILED}"
+        fi
       done
       # UI test screenshots: each uitest-snapshot-results-* artifact holds snapshots-diff/<env>/<Test>.png (the new
       # screenshot) and <Test>-diff.png. Map each to the baseline it belongs to in this repo.
@@ -1212,6 +1322,11 @@ safe-outputs:
     # next_round finds the follow-up PR by its exact branch, autopilot/pr-<n>.
     preserve-branch-name: true
     recreate-ref: true
+    # GITHUB_TOKEN can't create a branch whose workflow files differ from main (a net11 base-fix branch: "workflows
+    # scope may be required"), so the branch is written with the maintainer PAT. The PR itself is still opened with
+    # GITHUB_TOKEN, by github-actions. Without the secret the branch write falls back to GITHUB_TOKEN.
+    head-repo: ${{ github.repository }}
+    head-github-token: ${{ secrets.AUTOPILOT_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
     protected-files: blocked
     # eng/Versions.props lets base-fix PRs (autopilot/base-fix-pr-<n>) carry a dependency pin fix.
     allowed-files:
@@ -1286,7 +1401,10 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
 ## Steps
 
 1. **Collect the items.**
-   - `expert`: every `critical`/`major` finding; `moderate`/`minor` only when the fix is small and safe.
+   - `expert`: every `critical`/`major` finding; `moderate`/`minor` only when the fix is small and safe. Findings
+     are in the review's inline threads (`threads.json`) and, when they had no inline anchor, in the
+     "without an inline anchor" list of `/tmp/gh-aw/autopilot/expert-review.md` (the latest review's body). Fix
+     those too; there is no thread to reply in, so describe them in the round's comment.
    - `tests`: every failing test or job in the run-tests comment. `/tmp/gh-aw/autopilot/test-failures.md` has each
      failed job, task, and its error lines. **Triage them with two models before fixing anything:**
      - List the failures in `/tmp/gh-aw/autopilot/failures.md`.
@@ -1357,12 +1475,26 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    findings unfixable or mark them resolved. Call `noop` with a message starting `MAUI_AUTOPILOT_INCOMPLETE:`
    and the concrete blocker. This is an incomplete attempt, eligible for the workflow's bounded retry,
    not a completed review. Do not bypass the two-candidate comparison or invent a passing test result.
-4. **Validate** the chosen changes. The SDK pinned in `global.json` is installed. Unit tests in
+4. **Validate** the chosen changes. The SDK pinned in `global.json` is installed with the Android workload,
+   JDK 21 in `JAVA_HOME`, and Gradle, Maven and Google Play Services download caches filled from the base branch
+   (`dotnet workload list` shows `android` when that setup succeeded). `NUGET_PACKAGES` points restore and build at
+   one package cache that setup already filled from the base branch; don't override it. Unit tests in
    `src/Controls/tests/Core.UnitTests`, `src/Controls/tests/Xaml.UnitTests`, `src/Controls/tests/SourceGen.UnitTests`
    and `src/Core/tests/UnitTests` build on Linux, for example
    `dotnet test src/Controls/tests/Core.UnitTests/Controls.Core.UnitTests.csproj --filter "FullyQualifiedName~<Test>"`.
-   No workloads are installed, so a plain build of `SourceGen.UnitTests` can fail with NETSDK1147.
-   Restore the test project for the .NET TFM only and each generator for netstandard2.0, then test without
+   Android target frameworks build too, so compile Android code you or the PR changed, for example
+   `dotnet build src/Core/src/Core.csproj -f net12.0-android37.0` (take the TFM from the project's
+   `TargetFrameworks`). Projects that import the in-tree MAUI targets, such as device-test projects, need
+   `dotnet build Microsoft.Maui.BuildTasks.slnf` in that worktree first; on Linux they build only their Android TFM.
+   iOS, Mac Catalyst and Windows target frameworks can't build on Linux: a NETSDK1147 or missing-workload error for
+   them is this runner, not a code defect. That is never a reason to stop: for code or tests only those platforms
+   compile or run, review the candidates statically, validate everything Linux can build, then publish; the loop's
+   next tests round runs CI on the real platforms and validates it. Don't try to build those target frameworks, and
+   don't report their absence with `MAUI_AUTOPILOT_INCOMPLETE`. To attribute a failure only those platforms show, use
+   the CI logs in `test-failures.md` and trusted CI logs of other PRs or the base branch instead of a local build. The agent firewall blocks Maven and Google downloads, so an Android
+   dependency that the base branch doesn't use can't be fetched; report that as a validation blocker.
+   If `dotnet workload list` doesn't show `android`, a plain build of `SourceGen.UnitTests` can fail with NETSDK1147.
+   Either way, this recipe avoids the platform target frameworks. Restore the test project for the .NET TFM only and each generator for netstandard2.0, then test without
    restoring (use the `net<major>.0` TFM from `global.json`, e.g. `net12.0`):
    `dotnet restore src/Controls/tests/SourceGen.UnitTests/SourceGen.UnitTests.csproj -p:TargetFrameworks=net12.0`,
    then `dotnet restore <proj> -p:TargetFrameworks=netstandard2.0` for `src/Controls/src/SourceGen/Controls.SourceGen.csproj`,
@@ -1446,8 +1578,8 @@ Use this for the fix round's own validation and for build or restore failures th
    `git worktree add --detach /tmp/gh-aw/autopilot/base <merge_base>` with the same restore/build or a narrower
    equivalent that exercises the same failing project and dependency inputs. For a platform command that cannot
    run here, a trusted CI log for the exact `merge_base` showing the same causal diagnostic is also evidence.
-   When the base build cannot run here (for example `NETSDK1147` for a missing workload), all of these together
-   are also evidence: the diagnostic's file and lines are byte-identical at `merge_base` and the PR head
+   When the base build cannot run here (for example `NETSDK1147` for an iOS or Mac Catalyst target framework),
+   all of these together are also evidence: the diagnostic's file and lines are byte-identical at `merge_base` and the PR head
    (`git diff <merge_base> HEAD -- <file>` is empty); the PR changes nothing the failing project builds from
    (its project directory, the files it compiles or links, project references, `Directory.Build.*`, `eng/`,
    `global.json`, `NuGet.config`); and a trusted dotnet/maui CI log from a different PR or from `base_fix_branch`

@@ -106,12 +106,14 @@ public class DatePickerHandler2 : ViewHandler<IDatePicker, MauiMaterialDatePicke
     {
         if (args is FocusRequest request)
         {
+            ViewHandler.RememberForFocusTracking(handler);
             handler.PlatformView?.FocusInput(request);
         }
     }
 
     public static void MapUnfocus(DatePickerHandler2 handler, IDatePicker picker, object? args)
     {
+        ViewHandler.RememberForFocusTracking(handler);
         handler.PlatformView?.ClearInputFocus();
     }
 

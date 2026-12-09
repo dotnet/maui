@@ -33,20 +33,6 @@ Platform-specific `#if` directives (like `#if WINDOWS`, `#if ANDROID`, `#if IOS`
     builder.Logging.AddDebug();
 #endif
 //+:cnd:noEmit
-
-//-:cnd:noEmit
-#if IOS || MACCATALYST
-    handlers.AddHandler<CollectionView, CollectionViewHandler2>();
-#endif
-//+:cnd:noEmit
-
-//-:cnd:noEmit
-#if WINDOWS
-    Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2.Mapper.AppendToMapping(
-        "ConfigureCollectionView",
-        (handler, view) => { /* ... */ });
-#endif
-//+:cnd:noEmit
 ```
 
 ### Template-Time Directives (Template Parameters)
@@ -82,7 +68,19 @@ When making changes to templates:
 2. For comprehensive testing, use the `build.ps1` script in the Templates directory to pack, install, and test the template
 3. Verify the generated project compiles for all target platforms
 
-## 6. Quick Reference Table
+## 6. Runtime Cost of Template Content
+
+Template apps are often the first MAUI app developers measure, and `DataTemplate` or reusable
+control content is created per item.
+
+- No per-item placeholders, loading indicators or hidden subtrees in list items; use one
+  page-level placeholder. Removing per-item `SfShimmer`s from `TaskView` and `ProjectCardView`
+  cut the retained heap by about 770 KB (18%) (#41149).
+- Content hidden with `IsVisible="False"` is still created, styled and kept alive; create it
+  when shown.
+- Measure on a device in Release ([guide](../../docs/design/MeasuringAllocations.md)).
+
+## 7. Quick Reference Table
 
 | Directive Type | Wrapper Needed | Example |
 | --- | --- | --- |

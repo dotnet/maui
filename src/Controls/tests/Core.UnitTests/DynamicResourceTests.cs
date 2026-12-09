@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Xunit;
@@ -8,8 +9,154 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class DynamicResourceTests : BaseTestFixture
 	{
-		public DynamicResourceTests()
+		readonly ITestOutputHelper _output;
+
+		[Fact]
+		public void ChildAndCallbackResourceListenersKeepSubscriptionOrderAndSnapshot()
 		{
+			var parent = new ContentView();
+			var calls = new List<string>();
+			var definition = (IElementDefinition)parent;
+			var child = new ResourceListenerElement((_, _) => calls.Add("child"));
+			var added = new ResourceListenerElement((_, _) => calls.Add("added"));
+			Action<object, ResourcesChangedEventArgs> first = (_, _) =>
+			{
+				calls.Add("first");
+				child.Parent = null;
+				added.Parent = parent;
+			};
+			definition.AddResourcesChangedListener(first, includeRemovals: true);
+			child.Parent = parent;
+			definition.AddResourcesChangedListener((_, _) => calls.Add("last"), includeRemovals: true);
+			calls.Clear();
+
+			parent.Resources["key"] = "first";
+
+			Assert.Equal(new[] { "first", "child", "last" }, calls);
+			definition.RemoveResourcesChangedListener(first);
+			calls.Clear();
+			parent.Resources["key"] = "second";
+			Assert.Equal(new[] { "last", "added" }, calls);
+		}
+
+		[Fact]
+		public void ReparentedChildReceivesOnlyNewParentNotificationsIncludingRemovals()
+		{
+			var first = new ContentView();
+			var second = new ContentView();
+			var calls = new List<(object Sender, bool Removal)>();
+			var child = new ResourceListenerElement((sender, e) => calls.Add((sender, e.IsRemoval)));
+			child.Parent = first;
+			child.Parent = second;
+			child.Parent = second;
+			calls.Clear();
+
+			first.Resources["key"] = "old";
+			second.Resources["key"] = "new";
+			second.Resources.Remove("key");
+
+			Assert.Equal(new[] { ((object)second, false), ((object)second, true) }, calls);
+			child.Parent = null;
+			calls.Clear();
+			second.Resources["key"] = "detached";
+			Assert.Empty(calls);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ResourceSubscriptionKeepsChildAliveOnlyWhileParented(bool detach)
+		{
+			var parent = new ContentView();
+			var child = CreateResourceListenerChild(parent, detach);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.Equal(!detach, child.IsAlive);
+			GC.KeepAlive(parent);
+		}
+
+		[Fact]
+		public void ResourceSubscriptionDoesNotKeepParentAlive()
+		{
+			var child = new BareElement();
+			var parent = AttachToResourceListenerParent(child);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.False(parent.IsAlive);
+			Assert.Null(child.RealParent);
+			GC.KeepAlive(child);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateResourceListenerChild(Element parent, bool detach)
+		{
+			var child = new BareElement { Parent = parent };
+			Assert.Same(parent, child.RealParent);
+			if (detach)
+			{
+				child.Parent = null;
+				Assert.Null(child.RealParent);
+			}
+			return new WeakReference(child);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachToResourceListenerParent(Element child)
+		{
+			var parent = new BareElement();
+			child.Parent = parent;
+			Assert.Same(parent, child.RealParent);
+			return new WeakReference(parent);
+		}
+
+		[Fact]
+		public void FirstParentAttachmentDoesNotAllocateADelegatePerChild()
+		{
+			var parent = new BareElement();
+			var secondParent = new BareElement();
+			var children = new Element[1000];
+			for (var i = 0; i < children.Length; i++)
+				children[i] = new BareElement();
+
+			var firstAttachment = MeasureParentAttachment(children, parent);
+			var reparenting = MeasureParentAttachment(children, secondParent);
+			_output.WriteLine($"First attachment: {firstAttachment}; reparenting: {reparenting}; children: {children.Length}");
+
+			// Both paths allocate weak parent references and grow the same listener list.
+			// First attachment must not additionally allocate a cached delegate for every child.
+			Assert.True(firstAttachment <= reparenting, $"First attachment: {firstAttachment}; reparenting: {reparenting}");
+			Assert.Same(secondParent, children[children.Length - 1].Parent);
+			GC.KeepAlive(children);
+			GC.KeepAlive(parent);
+			GC.KeepAlive(secondParent);
+		}
+
+		static long MeasureParentAttachment(Element[] children, Element parent)
+		{
+			var warmup = new BareElement { Parent = parent };
+			warmup.Parent = null;
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < children.Length; i++)
+				children[i].Parent = parent;
+			return GC.GetAllocatedBytesForCurrentThread() - before;
+		}
+
+		sealed class ResourceListenerElement(Action<object, ResourcesChangedEventArgs> callback) : Element
+		{
+			internal override void OnParentResourcesChanged(object sender, ResourcesChangedEventArgs e)
+				=> callback(sender, e);
+		}
+
+		sealed class BareElement : Element
+		{
+		}
+
+		public DynamicResourceTests(ITestOutputHelper output)
+		{
+			_output = output;
 			Application.Current = new MockApplication();
 		}
 
@@ -491,6 +638,224 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Pink, button.TextColor);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ParentSetMergesLocalStyleClassBeforeUpdatingText(bool resourcesOnWrapper)
+		{
+			var resources = new ResourceDictionary { new Style(typeof(Button)) { Class = "accent" } };
+			var label = new Label
+			{
+				StyleClass = new[] { "accent" }
+			};
+			VisualElement subtree = label;
+			if (resourcesOnWrapper)
+				subtree = new ContentView { Resources = resources, Content = label };
+			else
+				label.Resources = resources;
+
+			label.SetDynamicResource(Label.TextProperty, "text");
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "text", "TEXT" },
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+					}
+				}
+			};
+			Color observedColor = null;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					observedColor = label.TextColor;
+			};
+
+			subtree.Parent = parent;
+
+			Assert.Equal("TEXT", label.Text);
+			Assert.Equal(Colors.Red, observedColor);
+		}
+
+		[Fact]
+		public void ParentSetDeliversMergedStyleToAllSiblingsBeforeUpdatingText()
+		{
+			var text = new Label();
+			text.SetDynamicResource(Label.TextProperty, "text");
+			var styled = new Label { StyleClass = new[] { "accent" } };
+			var subtree = new StackLayout
+			{
+				Resources = new ResourceDictionary { new Style(typeof(Button)) { Class = "accent" } },
+				Children = { text, styled }
+			};
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "text", "TEXT" },
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+					}
+				}
+			};
+			Color observedColor = null;
+			text.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					observedColor = styled.TextColor;
+			};
+
+			subtree.Parent = parent;
+
+			Assert.Equal("TEXT", text.Text);
+			Assert.Equal(Colors.Red, observedColor);
+		}
+
+		[Fact]
+		public void ParentSetKeepsAncestorOrderForStyleClassWithoutLocalMatch()
+		{
+			var label = new Label
+			{
+				Resources = new ResourceDictionary { { "unrelated", "LOCAL" } },
+				StyleClass = new[] { "accent" }
+			};
+			label.SetDynamicResource(Label.TextProperty, "text");
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "text", "TEXT" },
+					new Style(typeof(Label))
+					{
+						Class = "accent",
+						Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+					}
+				}
+			};
+			var originalColor = label.TextColor;
+			var observedColor = Colors.Transparent;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+					observedColor = label.TextColor;
+			};
+
+			label.Parent = parent;
+
+			Assert.Equal("TEXT", label.Text);
+			Assert.Equal(originalColor, observedColor);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ParentSetRefreshesKeyRegisteredDuringEarlierResourceUpdate(bool removeFirstKey)
+		{
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "first", "FIRST" }, { "second", "OLD" } }
+			};
+			var view = new DynamicResourceOrderView();
+			view.SetDynamicResource(DynamicResourceOrderView.FirstProperty, "first");
+			view.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(DynamicResourceOrderView.First))
+				{
+					view.SetDynamicResource(DynamicResourceOrderView.SecondProperty, "second");
+					if (removeFirstKey)
+						parent.Resources.Remove("first");
+					else
+						parent.Resources["first"] = "ALREADY VISITED";
+					parent.Resources["second"] = "NEW";
+				}
+			};
+
+			view.Parent = parent;
+
+			Assert.Equal("FIRST", view.First);
+			Assert.Equal("NEW", view.Second);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ParentSetRefreshesPendingKeyWhenParentResourcesAreReordered(bool alreadyRegistered)
+		{
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "first", "FIRST" }, { "second", "OLD" } }
+			};
+			var view = new DynamicResourceOrderView();
+			view.SetDynamicResource(DynamicResourceOrderView.FirstProperty, "first");
+			if (alreadyRegistered)
+				view.SetDynamicResource(DynamicResourceOrderView.SecondProperty, "second");
+			view.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(DynamicResourceOrderView.First))
+					return;
+
+				view.SetDynamicResource(DynamicResourceOrderView.SecondProperty, "second");
+				parent.Resources = new ResourceDictionary { { "second", "NEW" }, { "first", "DO NOT REPLAY" } };
+			};
+
+			view.Parent = parent;
+
+			Assert.Equal("FIRST", view.First);
+			Assert.Equal("NEW", view.Second);
+		}
+
+		[Fact]
+		public void ParentSetClearsPendingImplicitStyleRemovedDuringResourceUpdate()
+		{
+			static Style LabelStyle(Color color) => new(typeof(Label))
+			{
+				Setters = { new Setter { Property = Label.TextColorProperty, Value = color } }
+			};
+
+			var label = new Label
+			{
+				Parent = new ContentView { Resources = new ResourceDictionary { LabelStyle(Colors.Red) } }
+			};
+			Assert.Equal(Colors.Red, label.TextColor);
+			label.SetDynamicResource(Label.TextProperty, "first");
+			label.SetDynamicResource(Label.CharacterSpacingProperty, "after-style");
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "first", "FIRST" },
+					LabelStyle(Colors.Blue),
+					{ "second", "NEW" },
+					{ "after-style", 2d }
+				}
+			};
+			Color observedColor = Colors.Red;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text))
+				{
+					label.SetDynamicResource(Label.FontFamilyProperty, "second");
+					Assert.True(parent.Resources.Remove(typeof(Label).FullName));
+				}
+				else if (e.PropertyName == nameof(Label.CharacterSpacing))
+					observedColor = label.TextColor;
+			};
+
+			label.Parent = parent;
+
+			Assert.Equal("FIRST", label.Text);
+			Assert.Equal("NEW", label.FontFamily);
+			Assert.Equal(2d, label.CharacterSpacing);
+			Assert.Equal(new Label().TextColor, label.TextColor);
+			Assert.Equal(label.TextColor, observedColor);
+		}
+
 		[Fact]
 		public void ParentSetAppliesMultipleDynamicResourcesInFullSnapshotOrderWithoutListener()
 		{
@@ -513,6 +878,232 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ParentSetAppliesDynamicResourcesFromDifferentLevelsInFullSnapshotOrder()
+		{
+			var grandparent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "first", "FIRST" } }
+			};
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "second", "SECOND" } },
+				Parent = grandparent,
+			};
+			var view = new DynamicResourceOrderView();
+			view.SetDynamicResource(DynamicResourceOrderView.FirstProperty, "first");
+			view.SetDynamicResource(DynamicResourceOrderView.SecondProperty, "second");
+
+			// The nearest ancestor's keys come first in the merged key set.
+			view.Parent = parent;
+
+			Assert.Equal(new[] { "SECOND", "FIRST" }, view.Changes);
+		}
+
+		[Fact]
+		public void ParentSetDoesNotOverrideResourcesDefinedInsideTheAttachedSubtree()
+		{
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "shadowed");
+			label.SetDynamicResource(Label.TextColorProperty, "inherited");
+			var subtree = new ContentView
+			{
+				Resources = new ResourceDictionary { { "shadowed", "INNER" } },
+				Content = new StackLayout { Children = { label } },
+			};
+			Assert.Equal("INNER", label.Text);
+
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					{ "shadowed", "OUTER" },
+					{ "inherited", Colors.Red },
+				}
+			};
+			subtree.Parent = parent;
+
+			Assert.Equal("INNER", label.Text);
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			parent.Resources["inherited"] = Colors.Blue;
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
+		public void ParentSetUpdatesDynamicResourcesWhenMovedToAnotherResourceChain()
+		{
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "text");
+			var first = new ContentView { Resources = new ResourceDictionary { { "text", "FIRST" } } };
+			var second = new ContentView { Resources = new ResourceDictionary { { "text", "SECOND" } } };
+			var holder = new StackLayout();
+
+			first.Content = holder;
+			holder.Children.Add(label);
+			Assert.Equal("FIRST", label.Text);
+
+			holder.Parent = null;
+			second.Content = holder;
+			Assert.Equal("SECOND", label.Text);
+
+			// Updates still flow from the new chain, including merged dictionaries.
+			second.Resources.MergedDictionaries.Add(new ResourceDictionary { { "merged", "MERGED" } });
+			label.SetDynamicResource(Label.FontFamilyProperty, "merged");
+			Assert.Equal("MERGED", label.FontFamily);
+			second.Resources["text"] = "CHANGED";
+			Assert.Equal("CHANGED", label.Text);
+		}
+
+		[Fact]
+		public void ParentSetPassesFullKeySetToResourceChangedListeners()
+		{
+			var parent = new ContentView
+			{
+				Resources = new ResourceDictionary { { "a", 1 }, { "b", 2 } }
+			};
+			var child = new ContentView
+			{
+				Resources = new ResourceDictionary { { "b", 3 } }
+			};
+			var grandchild = new Label();
+			child.Content = grandchild;
+			var keys = new List<string>();
+			((IElementDefinition)grandchild).AddResourcesChangedListener((_, e) => keys.AddRange(e.Keys));
+
+			child.Parent = parent;
+
+			// Keys defined by the child itself are filtered out, as with the eager key set.
+			Assert.Contains("a", keys);
+			Assert.DoesNotContain("b", keys);
+		}
+
+		[Fact]
+		public void ParentSetAppliesAppThemeResource()
+		{
+			var app = new MockApplication { UserAppTheme = ApplicationModel.AppTheme.Dark };
+			var view = new BindableResourceView();
+			view.SetDynamicResource(BindableResourceView.ResourceProperty, AppThemeBinding.AppThemeResource);
+
+			view.Parent = app;
+
+			Assert.Equal(ApplicationModel.AppTheme.Dark, view.Resource);
+		}
+
+		[Fact]
+		public void ParentSetTracksBindableResourceRegisteredByStyleAppliedDuringTheSameParentSet()
+		{
+			var resourceLabel = new Label();
+			var style = new Style(typeof(BindableResourceView));
+			style.Setters.Add(new Setter { Property = BindableResourceView.ResourceProperty, Value = new DynamicResource("resource-label") });
+			var parent = new ContentView
+			{
+				BindingContext = "PARENT-CONTEXT",
+				// The style key comes first, so applying the style registers "resource-label" mid-refresh.
+				Resources = new ResourceDictionary {
+					{ "style", style },
+					{ "resource-label", resourceLabel },
+				}
+			};
+			var view = new BindableResourceView();
+			view.SetDynamicResource(VisualElement.StyleProperty, "style");
+
+			view.Parent = parent;
+
+			Assert.Same(resourceLabel, view.Resource);
+			Assert.Equal("PARENT-CONTEXT", resourceLabel.BindingContext);
+
+			view.BindingContext = "NEW-CONTEXT";
+			Assert.Equal("NEW-CONTEXT", resourceLabel.BindingContext);
+		}
+
+		[Fact]
+		public void AttachingAppThemeBindingDoesNotCreateSystemResources()
+		{
+			var app = new MockApplication { UserAppTheme = ApplicationModel.AppTheme.Dark };
+			var label = new Label();
+			label.SetAppThemeColor(Label.TextColorProperty, Colors.White, Colors.Black);
+			var page = new ContentPage { Content = new StackLayout { Children = { label } } };
+
+			app.AddWindow(new Window(page));
+
+			Assert.Equal(Colors.Black, label.TextColor);
+			Assert.Null(app.SystemResourcesIfCreated);
+		}
+
+		[Fact]
+		public void AttachingElementsDoesNotCreateSystemResources()
+		{
+			var app = new MockApplication();
+			app.Resources.Add("key", "VALUE");
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "key");
+			var page = new ContentPage { Content = new StackLayout { Children = { label } } };
+
+			app.AddWindow(new Window(page));
+			((StackLayout)page.Content).Children.Add(new Label());
+
+			Assert.Equal("VALUE", label.Text);
+			Assert.Null(app.SystemResourcesIfCreated);
+		}
+
+#pragma warning disable CS0612 // Type or member is obsolete
+		[Fact]
+		public void AttachingElementResolvesCustomSystemResourceAndSubscribesToUpdates()
+		{
+			var originalProvider = DependencyService.Get<ISystemResourcesProvider>();
+			var app = new MockApplication();
+			Assert.False(app.TryGetSystemResources("missing", out _));
+			Assert.Null(app.SystemResourcesIfCreated);
+
+			var provider = new AccentResourcesProvider();
+			DependencyService.RegisterSingleton<ISystemResourcesProvider>(provider);
+			try
+			{
+				var label = new Label();
+				label.SetDynamicResource(Label.TextColorProperty, "AccentColor");
+				var page = new ContentPage { Content = label };
+
+				Assert.Null(app.SystemResourcesIfCreated);
+				app.AddWindow(new Window(page));
+
+				Assert.Equal(Colors.Red, label.TextColor);
+				provider.Resources["AccentColor"] = Colors.Blue;
+				Assert.Equal(Colors.Blue, label.TextColor);
+			}
+			finally
+			{
+				DependencyService.RegisterSingleton<ISystemResourcesProvider>(originalProvider);
+			}
+		}
+
+		sealed class AccentResourcesProvider : ISystemResourcesProvider
+		{
+			public ResourceDictionary Resources { get; } = new() { { "AccentColor", Colors.Red } };
+
+			public IResourceDictionary GetSystemResources() => Resources;
+		}
+
+		[Fact]
+		public void SystemStylesResolveWhenUsed()
+		{
+			var app = new MockApplication();
+			var label = new Label();
+			label.SetDynamicResource(VisualElement.StyleProperty, Device.Styles.TitleStyleKey);
+			var page = new ContentPage { Content = label };
+
+			app.AddWindow(new Window(page));
+
+			Assert.Equal(50, label.FontSize);
+			Assert.NotNull(app.SystemResourcesIfCreated);
+
+			var lateLabel = new Label();
+			lateLabel.SetDynamicResource(VisualElement.StyleProperty, Device.Styles.SubtitleStyleKey);
+			page.Content = lateLabel;
+			Assert.Equal(40, lateLabel.FontSize);
+		}
+#pragma warning restore CS0612 // Type or member is obsolete
+
+		[Fact]
 		public void ParentSetAppliesBindableObjectResourceBindingContextWithoutListener()
 		{
 			var resourceLabel = new Label();
@@ -530,6 +1121,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Same(resourceLabel, view.Resource);
 			Assert.Equal("PARENT-CONTEXT", resourceLabel.BindingContext);
+		}
+
+		[Fact]
+		public void NonBindableResourceValuesDoNotAllocateBindableResourceTracking()
+		{
+			var label = new Label();
+			label.SetDynamicResource(Label.TextProperty, "foo");
+			var parent = new ContentView { Resources = new ResourceDictionary { { "foo", "FOO" } }, Content = label };
+
+			parent.Resources["foo"] = "BAR";
+
+			Assert.Equal("BAR", label.Text);
+			var field = typeof(Element).GetField("_bindableResources", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+			Assert.Null(field.GetValue(label));
+			Assert.Null(field.GetValue(parent));
 		}
 
 		[Fact]
@@ -1071,6 +1677,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.Resources["textKey"] = "UpdatedResource";
 
 			Assert.Equal("FromResource", label.Text);
+		}
+
+		[Fact]
+		public void SharedDynamicResourceKeepsNotificationOrderWhenPropertyIsRegisteredAgain()
+		{
+			var label = new Label();
+			label.Resources["shared"] = "old";
+			label.SetDynamicResource(Label.TextProperty, "shared");
+			label.SetDynamicResource(Label.FontFamilyProperty, "shared");
+			label.RemoveDynamicResource(Label.TextProperty);
+			label.SetDynamicResource(Label.TextProperty, "shared");
+
+			var fontFamilyAtTextChange = new List<string>();
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.Text))
+					fontFamilyAtTextChange.Add(label.FontFamily);
+			};
+
+			label.Resources["shared"] = "new";
+
+			Assert.Equal(new[] { "old" }, fontFamilyAtTextChange);
+			Assert.Equal("new", label.Text);
+			Assert.Equal("new", label.FontFamily);
+		}
+
+		[Fact]
+		public void ManyDynamicResourcesKeepTrackingAfterRemovingSome()
+		{
+			var properties = new BindableProperty[12];
+			var element = new MockBindable { Resources = new ResourceDictionary() };
+			for (var i = 0; i < properties.Length; i++)
+			{
+				properties[i] = BindableProperty.Create($"P{i}", typeof(string), typeof(MockBindable));
+				element.Resources[$"key{i}"] = $"v{i}";
+				element.SetDynamicResource(properties[i], $"key{i}");
+			}
+
+			for (var i = 0; i < properties.Length; i += 3)
+				element.RemoveDynamicResource(properties[i]);
+
+			for (var i = 0; i < properties.Length; i++)
+				element.Resources[$"key{i}"] = $"updated{i}";
+
+			for (var i = 0; i < properties.Length; i++)
+				Assert.Equal(i % 3 == 0 ? $"v{i}" : $"updated{i}", element.GetValue(properties[i]));
+
+			element.SetDynamicResource(properties[0], "key1");
+			Assert.Equal("updated1", element.GetValue(properties[0]));
 		}
 
 		sealed class ManualValueDuringBindingConverter : IValueConverter

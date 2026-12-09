@@ -6,6 +6,7 @@ using Android.Graphics;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
+using Microsoft.Maui.Handlers;
 using static Android.Widget.TextView;
 using ALayoutDirection = Android.Views.LayoutDirection;
 using ATextDirection = Android.Views.TextDirection;
@@ -50,6 +51,8 @@ namespace Microsoft.Maui.Platform
 					textView.LongClickable));
 
 				textView.SetTextIsSelectable(true);
+				if (label.Handler is IViewHandler handler)
+					ViewHandler.RememberFocusableForFocusTracking(handler);
 				return;
 			}
 
@@ -234,13 +237,9 @@ namespace Microsoft.Maui.Platform
 			if (label.LineHeight <= 0)
 				return;
 
-			// The line spacing multiplier also scales the font padding that TextView adds to the first line,
-			// making the gap below it larger, so plain text gets the same fixed extra on every line instead.
-			// Spanned text (HTML) keeps the multiplier, which spaces lines of different sizes by their own height.
-			if (!textView.IsTextSpanned() && textView.Paint?.GetFontMetricsInt() is { } fontMetrics)
-				textView.SetLineSpacing((fontMetrics.Descent - fontMetrics.Ascent) * ((float)label.LineHeight - 1), 1);
-			else
-				textView.SetLineSpacing(0, (float)label.LineHeight);
+			// Plain text gets a fixed extra per line, spanned text a multiplier (see PlatformInterop.setLineHeight).
+			// One Java call, without peers for the text and the font metrics.
+			PlatformInterop.SetLineHeight(textView, (float)label.LineHeight);
 		}
 
 		// Plain text is a java.lang.String. "is ISpanned" doesn't work here: in a trimmed app,

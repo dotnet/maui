@@ -115,6 +115,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(3, button.changed);
 		}
 
+		[Fact]
+		public void ParentChangingEventFiresForBuiltInTypeWithoutOverride()
+		{
+			var button = new Button();
+			var firstParent = new StackLayout();
+			ParentChangingEventArgs lastArgs = null;
+			button.ParentChanging += (_, args) => lastArgs = args;
+
+			button.Parent = firstParent;
+			Assert.Null(lastArgs.OldParent);
+			Assert.Same(firstParent, lastArgs.NewParent);
+
+			button.Parent = null;
+			Assert.Same(firstParent, lastArgs.OldParent);
+			Assert.Null(lastArgs.NewParent);
+		}
+
+		[Fact]
+		public void NoControlsTypeOverridesOnParentChanging()
+		{
+			// Element skips creating ParentChangingEventArgs for types in its own assembly when
+			// nothing subscribes to ParentChanging; that is only correct while none of them override it.
+			var overriding = typeof(Element).Assembly.GetTypes()
+				.Where(t => t != typeof(Element) && typeof(Element).IsAssignableFrom(t))
+				.Where(t => t.GetMethod("OnParentChanging", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(ParentChangingEventArgs) }, null) is not null)
+				.Select(t => t.FullName)
+				.ToList();
+
+			Assert.Empty(overriding);
+		}
+
 		public class LifeCycleButton : Button
 		{
 			public int changing = 0;

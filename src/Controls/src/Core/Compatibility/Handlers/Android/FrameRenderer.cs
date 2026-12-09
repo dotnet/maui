@@ -9,14 +9,13 @@ using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
 using AColor = Android.Graphics.Color;
-using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
 	[Obsolete("Frame is obsolete as of .NET 9. Please use Border instead.")]
-	public class FrameRenderer : CardView, IPlatformViewHandler
+	public class FrameRenderer : CardView, IPlatformViewHandler, IVisualTreeElementProvidable
 	{
 		public static IPropertyMapper<Frame, FrameRenderer> Mapper
 			= new PropertyMapper<Frame, FrameRenderer>(ViewRenderer.VisualElementRendererMapper)
@@ -37,7 +36,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		float _defaultElevation = -1f;
 		float _defaultCornerRadius = -1f;
 
-		readonly ARect _clipRect = new();
 		int _height;
 		int _width;
 		readonly Controls.Compatibility.Platform.Android.MotionEventHelper2 _motionEventHelper = new Controls.Compatibility.Platform.Android.MotionEventHelper2();
@@ -183,9 +181,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			if (Element.IsClippedToBounds)
 			{
-				_clipRect.Right = r - l;
-				_clipRect.Bottom = b - t;
-				ClipBounds = _clipRect;
+				// One JNI call, without a Rect peer per view
+				PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
 			}
 			else
 			{
@@ -351,7 +348,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (content == null || _mauiContext == null)
 				return;
 
-			var platformView = content.ToPlatform(_mauiContext);
+			var platformView = content.ToPlatformForHandler(_mauiContext);
 			AddView(platformView);
 		}
 
@@ -383,6 +380,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		object? IViewHandler.ContainerView => _wrapperView;
 
 		IView? IViewHandler.VirtualView => Element;
+
+		IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => Element;
 
 		object IElementHandler.PlatformView => this;
 

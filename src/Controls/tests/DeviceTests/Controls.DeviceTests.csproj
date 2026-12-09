@@ -26,6 +26,8 @@
     <ApplicationId>com.microsoft.maui.controls.devicetests</ApplicationId>
     <ApplicationVersion>1</ApplicationVersion>
     <UseXHarnessSceneManifest>true</UseXHarnessSceneManifest>
+    <!-- PromptSelectionTests observe native prompt actions through NativeElementDiagnostics, which optimized builds trim by default. -->
+    <EnableMauiDiagnostics Condition="'$(EnableMauiDiagnostics)' == ''">true</EnableMauiDiagnostics>
     <MauiAndroidSystemBarsUseMauiChrome Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and '$(MauiAndroidSystemBarsUseMauiChrome)' == ''">true</MauiAndroidSystemBarsUseMauiChrome>
   </PropertyGroup>
 

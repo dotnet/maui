@@ -10,14 +10,48 @@ namespace Microsoft.Maui.Handlers
 	{
 		partial void ConnectingHandler(PlatformView? platformView)
 		{
-			platformView?.FocusChange += OnPlatformViewFocusChange;
+			// An app-supplied view can already be attached when an initial mapper requests focus.
+			if (platformView is not null)
+				RememberAttachedForFocusTracking(platformView);
+		}
+
+		partial void ConnectedHandler(PlatformView platformView)
+		{
+			// Custom handlers can also attach their platform view during ConnectHandler.
+			RememberAttachedForFocusTracking(platformView);
+		}
+
+		void RememberAttachedForFocusTracking(PlatformView platformView)
+		{
+			if (platformView.IsAttachedToWindow)
+			{
+				PlatformFocusTracker.Remember(platformView, this);
+				PlatformFocusTracker.Observe(platformView);
+			}
+		}
+
+		internal static void RememberFocusableForFocusTracking(IViewHandler handler)
+		{
+			if (handler.VirtualView is not null &&
+				handler.PlatformView is PlatformView { Focusable: true } platformView)
+			{
+				PlatformFocusTracker.Remember(platformView, handler);
+				PlatformFocusTracker.Observe(platformView);
+			}
+		}
+
+		internal static void RememberForFocusTracking(IViewHandler handler)
+		{
+			if (handler.PlatformView is PlatformView platformView)
+				PlatformFocusTracker.Remember(platformView, handler);
 		}
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
+			PlatformFocusTracker.Forget(platformView, this);
+
 			if (platformView.IsAlive())
 			{
-				platformView.FocusChange -= OnPlatformViewFocusChange;
 				MauiContextMenu.Remove(platformView);
 
 				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
@@ -270,11 +304,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				ContextFlyoutManager.Attach(handler, platformView);
 			}
-		}
-
-		void OnPlatformViewFocusChange(object? sender, PlatformView.FocusChangeEventArgs e)
-		{
-			VirtualView?.IsFocused = e.HasFocus;
 		}
 
 		internal static void MapSafeAreaEdges(IViewHandler handler, IView view)

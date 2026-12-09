@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -81,6 +82,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			fired = false;
 			fs.Spans.Add(new Span { Text = "bar" });
 			Assert.True(fired);
+		}
+
+		[Fact]
+		public void ReparentingItemTemplateRootClearsOnlyInheritedConstraints()
+		{
+			var label = new Label { WidthRequest = 100 };
+			label.SetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty, true);
+			label.Parent = new CollectionView();
+			label.ComputedConstraint = LayoutConstraint.HorizontallyFixed;
+
+			label.Parent = new VerticalStackLayout();
+
+			Assert.False(label.IsSet(StructuredItemsView.IsItemTemplateRootProperty));
+			Assert.Equal(LayoutConstraint.None, label.ComputedConstraint);
+			Assert.Equal(100, label.WidthRequest);
+			Assert.Equal(LayoutConstraint.HorizontallyFixed, label.Constraint);
 		}
 
 		[Fact]
@@ -173,6 +190,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			label.SetValue(Label.FontSizeProperty, 1.0, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
 			Assert.Equal(2.0, label.FontSize);
+		}
+
+		[Fact]
+		public void DefaultFontSizeComesFromNearestAncestorWithMauiContext()
+		{
+			var label = new Label();
+			var layout = new StackLayout { label };
+			var page = new ContentPage { Content = layout };
+
+			Assert.Equal(0d, label.GetDefaultFontSize());
+
+			var handler = new PageHandlerStub();
+			handler.SetMauiContext(new MauiContext(new MockServiceProvider()));
+			page.Handler = handler;
+
+			Assert.Equal(new MockFontManager().DefaultFontSize, label.GetDefaultFontSize());
+			Assert.Equal(new MockFontManager().DefaultFontSize, label.FontSize);
+		}
+
+		class PageHandlerStub : ViewHandler<ContentPage, object>
+		{
+			public PageHandlerStub() : base(new PropertyMapper<IView>())
+			{
+			}
+
+			protected override object CreatePlatformView() => new object();
 		}
 
 		[Fact]

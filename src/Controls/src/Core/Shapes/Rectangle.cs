@@ -17,8 +17,9 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Rectangle() : base()
 		{
-			Aspect = Stretch.Fill;
 		}
+
+		private protected override Stretch DefaultAspect => Stretch.Fill;
 
 		/// <summary>Bindable property for <see cref="RadiusX"/>.</summary>
 		public static readonly BindableProperty RadiusXProperty =
@@ -77,18 +78,18 @@ namespace Microsoft.Maui.Controls.Shapes
 			return GetPath(GetPathStrokeInset());
 		}
 
-		internal override PathF GetPath(double strokeInset)
-		{
-			var width = WidthForPathComputation;
-			var height = HeightForPathComputation;
+		internal override PathF GetPath(double strokeInset) =>
+			CreatePath(WidthForPathComputation, HeightForPathComputation, strokeInset, Math.Max(RadiusX, RadiusY));
 
+		internal static PathF CreatePath(double width, double height, double strokeInset, double radius)
+		{
 			var path = new PathF();
 
 			float x = (float)strokeInset / 2;
 			float y = (float)strokeInset / 2;
 			float w = (float)(width - strokeInset);
 			float h = (float)(height - strokeInset);
-			float cornerRadius = (float)Math.Max(RadiusX, RadiusY);
+			float cornerRadius = (float)radius;
 
 			// TODO: Create specific Path taking into account RadiusX and RadiusY
 			if (cornerRadius == 0)

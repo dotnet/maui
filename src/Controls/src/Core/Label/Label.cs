@@ -150,21 +150,17 @@ namespace Microsoft.Maui.Controls
 		WeakNotifyPropertyChangingProxy _formattedStringPropertyChangingProxy;
 		WeakNotifyPropertyChangedProxy _formattedStringPropertyChangedProxy;
 
-		~Label()
-		{
-			_formattedStringPropertyChangingProxy?.Unsubscribe();
-			_formattedStringPropertyChangedProxy?.Unsubscribe();
-		}
-
 		void SubscribeFormattedStringPropertyEvents(FormattedString formattedString)
 		{
 			_onFormattedTextChanging ??= OnFormattedTextChanging;
 			_onFormattedTextChanged ??= OnFormattedTextChanged;
 
 			_formattedStringPropertyChangingProxy ??= new();
+			TrackWeakEventProxy(_formattedStringPropertyChangingProxy);
 			_formattedStringPropertyChangingProxy.Subscribe(formattedString, _onFormattedTextChanging);
 
 			_formattedStringPropertyChangedProxy ??= new();
+			TrackWeakEventProxy(_formattedStringPropertyChangedProxy);
 			_formattedStringPropertyChangedProxy.Subscribe(formattedString, _onFormattedTextChanged);
 		}
 
@@ -376,11 +372,11 @@ namespace Microsoft.Maui.Controls
 				GestureController.CompositeGestureRecognizers.Add(new ChildGestureRecognizer() { GestureRecognizer = gestureRecognizer });
 		}
 
-
 		void RemoveSpans(IEnumerable spans)
 		{
 			foreach (Span span in spans)
 			{
+
 				RemoveSpanGestureRecognizers(span.GestureRecognizers);
 				span.GestureRecognizersCollectionChanged -= Span_GestureRecognizer_CollectionChanged;
 			}
@@ -394,11 +390,11 @@ namespace Microsoft.Maui.Controls
 						GestureController.CompositeGestureRecognizers.Remove(spanRecognizer);
 		}
 
-
 		void Span_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			switch (e.Action)
 			{
+
 				case NotifyCollectionChangedAction.Add:
 					SetupSpans(e.NewItems);
 					break;

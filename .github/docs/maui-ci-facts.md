@@ -221,6 +221,8 @@ and `maui-pr-uitests` may not run automatically depending on the changed files.
 - If a build returns **404** even with authenticated access, classify it as
   inaccessible/expired/insufficient data — do not assume unrelated or PR-caused.
 - Helix work-item console output may live behind `helix.dot.net` and Azure Blob URLs.
+  This applies only to **historical** builds; current builds do not submit to Helix
+  (see [Direct device-test results](#direct-device-test-results)).
 
 ## Setup-only retries
 
@@ -239,7 +241,7 @@ Task and job timeouts can end recovery earlier; exhaustion remains a failed step
 - `eng/pipelines/common/provision.yml` covers .NET SDK/tool installation, JDK,
   Xcode selection/provisioning, Android SDK environment discovery and AVD creation.
   Its consumers include UI-test lanes (including Material3), device-test builds,
-  unit/Helix preparation, integration tests and the review gate. Platform and skip
+  unit-test preparation, integration tests and the review gate. Platform and skip
   conditions still determine which operations run.
 - Android common packages, platform APIs and emulator images retry **per package**
   through `src/Provisioning/Provisioning.csproj` and
@@ -254,7 +256,7 @@ Task and job timeouts can end recovery earlier; exhaustion remains a failed step
   or an unusable runtime instead of continuing with a warning.
 - Shared UI/device/template/integration setup also retries artifact downloads and
   separate .NET SDK/workload/tool installation. UI setup additionally retries Node
-  and Appium installation. Windows Helix-device preparation and the legacy
+  and Appium installation. The legacy
   handler/template paths use the same task retry count.
 - The Cake UI runner retries its explicitly separated preparation/build phases
   before invoking the test runner: iOS device preparation, Android APK installation,
@@ -263,9 +265,9 @@ Task and job timeouts can end recovery earlier; exhaustion remains a failed step
 
 This is **not** a retry based on an absent TRX or a zero test count. Test commands,
 NUnit fixture setup/teardown, result reconciliation, publication, and existing
-test-execution retries are unchanged. Android emulator boot, independent review
-gate preparation, and provisioning inside Helix/XHarness workers retain their
-existing policies; shared agent setup does not wrap or resubmit those test runs.
+test-execution retries are unchanged. Android emulator boot and independent review
+gate preparation retain their existing policies; shared agent setup does not wrap or
+resubmit those test runs.
 
 ## Enumerate EVERY failed leg — Build Analysis is NOT exhaustive
 
@@ -292,17 +294,35 @@ existing policies; shared agent setup does not wrap or resubmit those test runs.
 
 ## MAUI-specific quirks
 
-### Windows packaged device-test deployment
+### Direct device-test results
 
-The Helix Windows runner installs the test MSIX and its x64 dependencies in one
+Since November 28, 2026, `maui-pr-devicetests` (and unit tests in `maui-pr`) run
+directly with `dotnet test` on the pipeline agent — no Helix submission and no
+XHarness (`eng/pipelines/common/device-tests-steps.yml`). Each device-test job:
+
+- fails its **Require real nonempty successful TRX** step
+  (`eng/scripts/Assert-TestResults.ps1`) when results are missing, empty or failing;
+- publishes its TRX with `PublishTestResults@2` (`failTaskOnFailedTests`,
+  `failTaskOnMissingResultsFile`), titled `<job name> (attempt N)`;
+- uploads TRX, device logs and binlogs as the
+  `DeviceTests-<stage>-<jobId>-<attempt>` artifact.
+
+So a green device-test job is a real pass, and failures are read like any other leg:
+the failed step's log plus the published test run. The Windows one-host-per-category
+step fails on any non-zero category exit except 8 (no tests in that shard).
+
+### Historical: Windows packaged device-test deployment on Helix
+
+The former Helix Windows runner installed the test MSIX and its x64 dependencies in one
 `Add-AppxPackage` operation with `ForceApplicationShutdown`. On disposable workers,
 Windows apps such as Web Experience can hold shared runtime dependencies open and
 block deployment with `0x80073D02` before any tests start.
 [Microsoft documents](https://learn.microsoft.com/powershell/module/appx/add-appxpackage#-forceapplicationshutdown)
 that this switch shuts down processes associated with the package **or its
 dependencies**; `ForceTargetApplicationShutdown` only covers the target package.
-Keep this behavior scoped to the Helix runner, not local developer deployment.
-Deployment errors still fail the work item and print the Appx deployment log.
+That behavior was scoped to the Helix runner, not local developer deployment;
+deployment errors failed the work item and printed the Appx deployment log. The
+current direct install (`WindowsTestPackage.ps1 -Action Install`) does not use it.
 
 ### Android activity isolation
 
@@ -312,7 +332,14 @@ settings. Assert that the original activity is `RESUMED` before and after
 navigation. `HasWindowFocus` is not a lifecycle check: the notification shade can
 take focus while that same activity remains resumed.
 
-### XHarness exit-0 blind spot
+### Historical: XHarness exit-0 blind spot
+
+> 🕰️ **Historical builds only.** Everything in this subsection describes device-test
+> builds from before the November 28, 2026 direct `dotnet test` migration, which ran on
+> Helix with
+> XHarness. Use it to read old results; current builds have no Helix jobs (see
+> [Direct device-test results](#direct-device-test-results)). The referenced
+> `eng/devices/run-windows-devicetests.cmd` was the Helix Windows runner.
 
 Windows device categories also require complete, parseable xUnit output. The
 Windows runner fails empty/malformed results and abnormal process exits, while
@@ -455,6 +482,24 @@ otherwise production-release validation reports missing signing certificates
 on these analysis-only copies. This classification does not disable `APIScan@2`
 or change signing and validation of the actual release artifacts.
 
+### Banned P/Invokes
+
+The `Pack Windows` job runs the step `Check packages for banned P/Invokes` after it
+has created the packages (after `Pack & Publish` in `maui-pr`). It runs
+`eng/scripts/Assert-NoBannedPInvokes.ps1` on
+`artifacts/packages/<configuration>/Shipping` and fails when an assembly in a
+package imports a C function from `eng/BannedCApis.txt` with P/Invoke. The step
+log lists the assembly (its path shows the target framework), type, method and
+entry point.
+
+- A violation is a real finding, not infrastructure. Don't rerun the job. Remove
+  the import or use a managed alternative.
+- The step also fails when it finds no package, no managed assembly or no
+  P/Invoke at all, or can't read an assembly. Then the packages are incomplete or
+  the script no longer reads them, so fix that instead of ignoring the failure.
+- It reads P/Invoke declarations only. Function pointers and functions looked up
+  at run time (`NativeLibrary.GetExport`, `GetProcAddress`, `dlsym`) are not seen.
+
 ### CodeQL
 
 The CodeQL scans of the official pipeline (SDL Sources, `CodeQL Windows` and
@@ -466,7 +511,7 @@ CodeQL job doesn't mean that a scan happened. See "Reading a run" there.
 **Never sum raw failed counts across test runs.** MAUI UI/device tests repeat the
 same test across:
 
-- **Runtime variants**: CoreCLR and Mono
+- **Runtime variants**: CoreCLR and NativeAOT
 - **Platform versions**: e.g. iOS 18.5 and iOS latest, Android API 30 and API 36
   - iOS `latest` passes the literal selector through to `ios.cake`, which selects
     the newest available installed iOS simulator runtime. Pinned lanes such as
@@ -479,7 +524,7 @@ A single failing test can appear in 4–8+ runs. Summing inflates counts dramati
 **Deduplicate** by grouping on **normalized test name + OS platform** (`android`,
 `ios`, `macos`, `windows`, or `unknown`). "DatePicker_Format_D on iOS" and
 "DatePicker_Format_D on Android" are distinct failures. Collapse retries and runtime
-variants (coreclr/mono) of the same test on the same OS into one. Report retry/run IDs
+variants (CoreCLR/NativeAOT) of the same test on the same OS into one. Report retry/run IDs
 as supporting evidence under the same distinct failure.
 
 ## Baseline comparison (is it already red on the base branch?)
@@ -578,13 +623,13 @@ error XAGRDL0000: Could not GET '...pkgs.dev.azure.com/.../maven/v1/...'
 | `NETSDK1140` rejects the Apple target platform version | `maui-pr` build/pack | Align current Apple target-framework versions and SDK defaults in `Directory.Build.props` with the selected Apple SDK. net11.0 uses 26.5; the RC2 release branch uses 27.0. Preserve previous-.NET compatibility targets. |
 | Xcode 27 rejects native iOS 12.x / mapped macOS 10.15 deployment targets | `maui-pr` native interop archive | On branches using Apple 27, align the native framework and managed iOS minimum to 15.0, already used by app templates. This maps to macOS 12.0 for Mac Catalyst. Do not raise minimums on Apple 26.5 branches solely to match RC2. |
 | Apple `bgen.dll` exits 150 requesting a newer .NET runtime | `maui-pr` Apple binding generation | Keep bootstrap (`global.json`), workload provisioning (`MicrosoftNETSdkPackageVersion`), and SDK provenance pins aligned with a compatible host runtime. SDK `11.0.100-rc.2.26470.103` satisfies the Apple 27 generator's `26465.108` requirement and is already selected on net11.0. |
-| Resizetizer raster test assertions pass but `Dispose` fails with a Windows sharing violation | Helix Windows unit tests | Keep temporary images under `BaseTest.DestinationDirectory` and reuse its bounded, logged cleanup retries from #38124. Dispose raster tools deterministically; preserve all image assertions and let exhausted cleanup retries fail the test. |
+| Resizetizer raster test assertions pass but `Dispose` fails with a Windows sharing violation | Windows unit tests | Keep temporary images under `BaseTest.DestinationDirectory` and reuse its bounded, logged cleanup retries from #38124. Dispose raster tools deterministically; preserve all image assertions and let exhausted cleanup retries fail the test. |
 | `Svg.Animation` / `Svg.SceneGraph` `NU1603`, or `SKPathBuilder` `CS0246` | `maui-pr` restore/build | Release merges can preserve old `eng/Versions.props` pins while importing Skia 4 source and packaging changes. Restore the coordinated SkiaSharp/HarfBuzz/SVG dependency versions, not just the first missing package. |
 | Required Xcode is missing / requested iOS runtime is unavailable | `maui-pr` macOS provisioning | Select an image or agents providing the branch's required Xcode. net11.0 retains Aces with Xcode 26.5; RC2 needs the MAUI pool's Xcode 27 RC agents. Do not fall back to an unrelated Xcode or purge runtimes to repair a version mismatch. The legacy Provisionator task is unavailable in `dnceng-public`; enabling it prevents pipeline startup. |
 | `iOS 27.0 (universal) is not available for download` | `maui-pr` simulator provisioning | Request the `arm64` runtime on Apple Silicon agents; retain `universal` on Intel. Keep all downloads version-pinned. An unavailable download can also return exit code 70, so do not treat every exit 70 as a wedged CoreSimulator or delete installed runtimes. |
-| Helix monitor cannot use `NetCore-Svc-Public` | `maui-pr` release branches | The monitor must use the pipeline's selected Helix submission pool, with its Linux image demand, rather than independently selecting an unauthorized pool from the branch name. |
-| `XHarness timeout` | `maui-pr-devicetests` Helix logs | Test killed by infrastructure; may be transient |
-| `No test result files found` | `maui-pr-devicetests` Helix logs | Tests never ran or app crashed on launch |
+| Helix monitor cannot use `NetCore-Svc-Public` | Historical `maui-pr` release branches (before November 28, 2026) | The monitor must use the pipeline's selected Helix submission pool, with its Linux image demand, rather than independently selecting an unauthorized pool from the branch name. |
+| `XHarness timeout` | Historical `maui-pr-devicetests` Helix logs (before November 28, 2026) | Test killed by infrastructure; may be transient |
+| `No test result files found` / **Require real nonempty successful TRX** fails | `maui-pr-devicetests` | Tests never ran or app crashed on launch; check the job's device logs artifact |
 | UI test screenshot diff | `maui-pr-uitests` | Visual regression; check baseline images |
 | Copilot PAT selection reports every model unavailable almost immediately | Skill evaluation | A failed CLI probe is not proof of missing model entitlement. Copilot CLI 1.0.105 rejects the removed `--no-remote` option before authentication or inference; `--no-remote-export` is still accepted. Verify parser compatibility before changing credentials or models. The evaluator runs its token selector from trusted `main`, not the PR's copy. |
 
@@ -758,7 +803,7 @@ Release CoreCLR Catalyst rerun passed all 1,603 runnable rows with 42 existing
 skips, no failures and a successful native launcher exit. This is local
 full-suite evidence for `9dc989040e`, not proof of Windows or Android success.
 
-Device run 1672894 exposed Android Controls ViewPager crashes on both runtimes.
+Device run 1672894 exposed Android Controls ViewPager crashes.
 A local CoreCLR run of all 13 `ShellLazyStartupTests` reproduced the native
 RecyclerView termination. The fixture's `FinishedDestroying` property returned
 its loading task, its completion sources could run test code inline inside
@@ -769,15 +814,12 @@ deliver window destruction before final handler cleanup. The same 13 native
 rows then passed with no skips; no production animation suppression, fixed
 delay or assertion change was needed. The complete local Release/CoreCLR
 Android Controls suite subsequently passed 1,331 rows with 13 existing skips,
-no failures and matching genuine host/native reports. Both Android runtimes
-still require their own CI evidence.
-The same run's Essentials Mono log identified reactivation of a disposed
+no failures and matching genuine host/native reports.
+The same run's Essentials log identified reactivation of a disposed
 `ActivityLifecycleContextListener`. Test-owned listener disposal now runs on
 the UI thread, after owned recreation activities actually reach `OnDestroy`.
 All nine lifecycle/recreation rows and the complete 424-row Essentials suite
-passed locally on CoreCLR. The local Mono invocation's cross-target restore
-also evaluated `net11.0-ios`, which the SDK rejects for Mono (`NETSDK1242`);
-that invocation is not Mono execution evidence.
+passed locally on CoreCLR.
 
 Run 1673020 completed 32 of 41 jobs successfully. Its additional Windows Core
 termination was not attributed to title-bar pressure: log 928 records
@@ -835,7 +877,7 @@ changing production ownership or collecting garbage. Genuine CI TRX reported
 2,613 passes, one zero-content-height assertion and 40 existing skips; the
 complete local native iOS Core suite after the lifetime fix passed 2,614 rows
 with the same 40 skips (2,654 total).
-That run's Mono General simulator log also captured the previously missing abort
+That run's General simulator log also captured the previously missing abort
 stack: `CustomDataTemplateSelectorSelector.OnSelectTemplate` unboxed a null item
 from `ItemsViewController2.DetermineCellReuseId`, reached through the carousel
 controller. This is a concrete managed exception crossing UIKit, not evidence
@@ -844,11 +886,7 @@ without looping and failed with looping: removing the native view discarded the
 loop-index mapper while UIKit could still request cells. The mapper now remains
 owned until controller disposal, without retaining new native objects or changing
 template selectors. All 12 CarouselView rows passed on native iOS CoreCLR and
-Catalyst. The complete native iOS Mono General shard also passed 1,299 rows with
-14 existing skips (1,313 total), including the former crashing selector and both
-new mapping rows. Switching local runtime flavors required a full rebuild;
-the first incremental Mono attempt aborted at startup with a mismatched
-`System.Private.CoreLib` AOT module and is not counted as test coverage.
+Catalyst.
 The Windows fixture now captures each owned HWND before running its test and
 requires the real `IsWindow` API to report its destruction after native closure,
 before releasing the handler/window scopes. Successful checks log that exact
@@ -1001,7 +1039,7 @@ GitHub check reports for its captured PR head, accepting only the
 all check runs, including earlier same-named reports, within its pagination cap.
 `context.json` exposes their metadata and bounded raw
 title, summary, and text in `buildInsights.reports`. These are untrusted,
-supplementary leads, not a replacement for direct Azure/Helix evidence, the
+supplementary leads, not a replacement for direct AzDO evidence (or Helix evidence in historical builds), the
 local known-issue matcher, or baseline attribution. Collection `complete` does
 not certify pipeline coverage; pending, missing, or truncated reports cannot
 establish that a failure is absent. Collection errors remain explicit, and the
@@ -1030,8 +1068,8 @@ backing **build's own result is `canceled`** regardless of the GitHub check conc
 (`gate.canceledBuildChecks > 0` — broader than the conclusion-based aborted guard: a build
 canceled mid-flight after a leg already posted `FAILURE`/`SUCCESS` slips past that guard, so
 it is capped on the build metadata directly), whenever a **green device-test check could not
-be confirmed `Failed == 0`** (`gate.deviceTestUnverified > 0` — XHarness exits 0 even when
-device tests fail, so a green `maui-pr-devicetests` check is trusted only when a fail count
+be confirmed `Failed == 0`** (`gate.deviceTestUnverified > 0` — in historical Helix builds
+XHarness exited 0 even when device tests failed, so a green `maui-pr-devicetests` check is trusted only when a fail count
 was positively observed all-zero; absent that, it caps to `Needs human investigation`), or
 when a failure can be
 attributed **neither** way — not a clean regression vs base, not pre-existing on base, not a
@@ -1065,5 +1103,7 @@ build. The interactive investigator should apply the same discipline by hand.
 
 ## Escalation
 
-For deep Helix log analysis (recurring failures, machine-specific issues, comparing
-passing vs. failing runs), escalate to the `helix-investigation` skill.
+For builds from before November 28, 2026 only: use the Helix log readers described
+in `.github/skills/run-helix-tests/SKILL.md` for recurring failures, machine-specific
+issues, or comparisons of passing and failing runs. The `helix-investigation`
+skill is not enabled in this repository. Current builds have no Helix jobs.
