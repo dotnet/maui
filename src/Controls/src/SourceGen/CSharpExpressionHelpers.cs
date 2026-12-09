@@ -189,7 +189,7 @@ static class CSharpExpressionHelpers
 			start++;
 
 		int end = start;
-		while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] == ':'))
+		while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] is '_' or ':'))
 			end++;
 
 		if (end <= start)

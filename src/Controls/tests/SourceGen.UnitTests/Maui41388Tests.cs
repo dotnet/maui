@@ -121,6 +121,7 @@ $$"""
 			    </VerticalStackLayout.Resources>
 			    <Label Text="{StaticResource ??}" />
 			    <Label Text="{Asset /images/logo.png}" />
+			    <Label Text="{Binding_Custom /images/custom-logo.png}" />
 			</VerticalStackLayout>
 			""");
 		var code = CodeBehind + """
@@ -132,6 +133,8 @@ $$"""
 				public string ProvideValue(IServiceProvider serviceProvider) => Path ?? string.Empty;
 				object IMarkupExtension.ProvideValue(IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
 			}
+
+			public class Binding_CustomExtension : AssetExtension { }
 			""";
 
 		var (result, generated) = RunGenerator(xaml, code, enableIncrementalHotReload: incrementalHotReload);
@@ -140,6 +143,8 @@ $$"""
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("AssetExtension", generated, StringComparison.Ordinal);
+		Assert.Contains("Binding_CustomExtension", generated, StringComparison.Ordinal);
+		Assert.Contains("\"/images/custom-logo.png\"", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
