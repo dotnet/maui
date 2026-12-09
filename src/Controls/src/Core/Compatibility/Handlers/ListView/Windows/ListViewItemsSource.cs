@@ -31,8 +31,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		internal IEnumerable Source => _source;
 
-		internal bool IsGrouped => _grouped;
-
 		object Wrap(object item) => _grouped && item is IEnumerable group ? new ListViewItemsSource(group) : item;
 
 		void DisposeItem(object item)

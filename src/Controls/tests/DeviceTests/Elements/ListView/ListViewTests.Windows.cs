@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
@@ -17,6 +18,30 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Compatibility)]
 	public class ListViewTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task GroupedListViewExposesOriginalNativeGroupOnCoreClr()
+		{
+			SetupBuilder();
+			var group = new ObservableCollection<string> { "Item" };
+#pragma warning disable CS0618 // Exercise the ListView compatibility renderer.
+			var list = new Microsoft.Maui.Controls.ListView
+			{
+				ItemsSource = new ObservableCollection<ObservableCollection<string>> { group },
+				IsGroupingEnabled = true
+			};
+			var page = new ContentPage { Content = list };
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, _ =>
+			{
+				var native = ((FrameworkElement)page.Handler.PlatformView)
+					.GetFirstDescendant<Microsoft.UI.Xaml.Controls.ListView>();
+				Assert.NotNull(native);
+				var view = Assert.IsAssignableFrom<ICollectionView>(native.ItemsSource);
+				var collectionGroup = WinRT.CastExtensions.As<ICollectionViewGroup>(Assert.Single(view.CollectionGroups));
+				Assert.Same(group, collectionGroup.Group);
+			});
+#pragma warning restore CS0618
+		}
+
 		[Fact]
 		public Task NativeItemsSourceTracksMutationsAndDisposal() => InvokeOnMainThreadAsync(() =>
 		{

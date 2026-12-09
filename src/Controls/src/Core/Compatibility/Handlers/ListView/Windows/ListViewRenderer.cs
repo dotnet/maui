@@ -186,18 +186,22 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			}
 
 			if (isStillTheSameUnderlyingItemsSource && _collectionViewSource != null &&
-				_nativeItemsSource?.IsGrouped == Element.IsGroupingEnabled)
+				_collectionViewSource.IsSourceGrouped == Element.IsGroupingEnabled)
 				return;
 
 			if (_collectionViewSource != null)
 				_collectionViewSource.Source = null;
 
 			_nativeItemsSource?.Dispose();
-			_nativeItemsSource = new ListViewItemsSource(_collection, Element.IsGroupingEnabled);
+			bool isGrouped = Element.IsGroupingEnabled;
+			// Keep the original native group objects when CsWinRT can project them dynamically.
+			_nativeItemsSource = isGrouped && System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported
+				? null
+				: new ListViewItemsSource(_collection, isGrouped);
 			_collectionViewSource = new CollectionViewSource
 			{
-				Source = _nativeItemsSource,
-				IsSourceGrouped = Element.IsGroupingEnabled
+				Source = (object)_nativeItemsSource ?? _collection,
+				IsSourceGrouped = isGrouped
 			};
 
 			List.ItemsSource = _collectionViewSource.View;
@@ -459,7 +463,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			bool grouping = Element.IsGroupingEnabled;
 
-			if (_nativeItemsSource?.IsGrouped != grouping)
+			if (_collectionViewSource?.IsSourceGrouped != grouping)
 				ReloadData();
 
 			var templatedItems = TemplatedItemsView.TemplatedItems;
