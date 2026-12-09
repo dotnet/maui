@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -243,24 +244,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task SharedBackButtonBehaviorDoesNotRetainShell(bool setOnShell)
+		public async Task SharedBackButtonBehaviorUnsubscribesWhenShellIsCollected(bool setOnShell)
 		{
 			var behavior = new BackButtonBehavior();
-			var reference = CreateShellWithSharedBackButtonBehavior(behavior, setOnShell);
+			var subscriberCount = GetPropertyChangedSubscriberCount(behavior);
+			var reference = CreateShellWithSharedBackButtonBehavior(behavior, setOnShell, subscriberCount);
 
 			Assert.False(await reference.WaitForCollect());
+			GC.WaitForPendingFinalizers();
+			Assert.Equal(subscriberCount, GetPropertyChangedSubscriberCount(behavior));
 			GC.KeepAlive(behavior);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference CreateShellWithSharedBackButtonBehavior(BackButtonBehavior behavior, bool setOnShell)
+		static WeakReference CreateShellWithSharedBackButtonBehavior(BackButtonBehavior behavior, bool setOnShell, int subscriberCount)
 		{
 			var page = new ContentPage();
 			var shell = new Shell();
 			Shell.SetBackButtonBehavior(setOnShell ? shell : page, behavior);
 			shell.Items.Add(page);
 			Assert.Same(page, ((ShellToolbar)shell.Toolbar).CurrentPage);
+			Assert.Equal(subscriberCount + 1, GetPropertyChangedSubscriberCount(behavior));
 			return new WeakReference(shell);
+		}
+
+		static int GetPropertyChangedSubscriberCount(BackButtonBehavior behavior)
+		{
+			var field = typeof(BindableObject).GetField(nameof(BindableObject.PropertyChanged), BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(field);
+			var handlers = (PropertyChangedEventHandler)field.GetValue(behavior);
+			return handlers?.GetInvocationList().Length ?? 0;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PreviousBackButtonBehaviorUnsubscribesImmediately(bool replaceBehavior)
+		{
+			var page = new ContentPage();
+			var shell = new Shell();
+			var behavior = new BackButtonBehavior();
+			var subscriberCount = GetPropertyChangedSubscriberCount(behavior);
+			Shell.SetBackButtonBehavior(page, behavior);
+			shell.Items.Add(page);
+			Assert.Equal(subscriberCount + 1, GetPropertyChangedSubscriberCount(behavior));
+
+			Shell.SetBackButtonBehavior(page, replaceBehavior ? new BackButtonBehavior() : null);
+
+			Assert.Equal(subscriberCount, GetPropertyChangedSubscriberCount(behavior));
+			GC.KeepAlive(shell);
 		}
 
 		[Fact]

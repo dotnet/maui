@@ -154,33 +154,46 @@ namespace Microsoft.Maui.Controls
 
 		sealed class BackButtonBehaviorSubscription : IDisposable
 		{
-			readonly WeakReference<BackButtonBehavior> _source;
-			readonly PropertyChangedEventHandler _handler;
+			readonly BackButtonBehaviorListener _listener;
 
 			public BackButtonBehaviorSubscription(BackButtonBehavior source, ShellToolbar toolbar)
 			{
-				_source = new(source);
-				var weakToolbar = new WeakReference<ShellToolbar>(toolbar);
-				// The publisher must not root the toolbar or the object that cleans up the subscription.
-				_handler = (_, _) =>
-				{
-					if (weakToolbar.TryGetTarget(out var target))
-					{
-						target.ApplyChanges();
-					}
-				};
-				source.PropertyChanged += _handler;
+				_listener = new(source, toolbar);
 			}
 
-			~BackButtonBehaviorSubscription() => Unsubscribe();
+			~BackButtonBehaviorSubscription() => _listener?.Unsubscribe();
 
 			public void Dispose()
 			{
-				Unsubscribe();
+				_listener.Unsubscribe();
 				GC.SuppressFinalize(this);
 			}
+		}
 
-			void Unsubscribe()
+		sealed class BackButtonBehaviorListener
+		{
+			readonly WeakReference<BackButtonBehavior> _source;
+			readonly WeakReference<ShellToolbar> _toolbar;
+			readonly PropertyChangedEventHandler _handler;
+
+			public BackButtonBehaviorListener(BackButtonBehavior source, ShellToolbar toolbar)
+			{
+				// The publisher roots this listener so the weak source reference survives subscription finalization.
+				_source = new(source);
+				_toolbar = new(toolbar);
+				_handler = OnPropertyChanged;
+				source.PropertyChanged += _handler;
+			}
+
+			void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+			{
+				if (_toolbar.TryGetTarget(out var toolbar))
+				{
+					toolbar.ApplyChanges();
+				}
+			}
+
+			public void Unsubscribe()
 			{
 				if (_source.TryGetTarget(out var source))
 				{
