@@ -93,8 +93,6 @@ namespace Microsoft.Maui.Layouts
 
 			Definition[] _rows = Array.Empty<Definition>();
 			Definition[] _columns = Array.Empty<Definition>();
-			int _lastRowOffset;
-			int _lastColumnOffset;
 
 			IView[] _childrenToLayOut = Array.Empty<IView>();
 			Cell[] _cells = Array.Empty<Cell>();
@@ -189,8 +187,6 @@ namespace Microsoft.Maui.Layouts
 				InitializeCells();
 
 				MeasureCells();
-				// A reentrant Measure can replace the structure during an ongoing arrange.
-				ResetOffsets();
 			}
 
 			static Definition[] Implied(Definition[] existing)
@@ -694,40 +690,28 @@ namespace Microsoft.Maui.Layouts
 
 			double LeftEdgeOfColumn(int column)
 			{
-				return GetOffset(_columns, column, ref _lastColumnOffset, _columnSpacing);
+				double left = _padding.Left;
+
+				for (int n = 0; n < column; n++)
+				{
+					left += _columns[n].Size;
+					left += _columnSpacing;
+				}
+
+				return left;
 			}
 
 			double TopEdgeOfRow(int row)
 			{
-				return GetOffset(_rows, row, ref _lastRowOffset, _rowSpacing);
-			}
+				double top = _padding.Top;
 
-			static double GetOffset(Definition[] definitions, int index, ref int lastOffset, double spacing)
-			{
-				if (index <= lastOffset)
+				for (int n = 0; n < row; n++)
 				{
-					return definitions[index].Offset;
+					top += _rows[n].Size;
+					top += _rowSpacing;
 				}
 
-				// Preserve the original addition order when extending the cache.
-				var offset = definitions[lastOffset].Offset;
-				for (int n = lastOffset; n < index; n++)
-				{
-					offset += definitions[n].Size;
-					offset += spacing;
-					definitions[n + 1].Offset = offset;
-				}
-
-				lastOffset = index;
-				return offset;
-			}
-
-			void ResetOffsets()
-			{
-				_lastRowOffset = 0;
-				_lastColumnOffset = 0;
-				_rows[0].Offset = _padding.Top;
-				_columns[0].Offset = _padding.Left;
+				return top;
 			}
 
 			void ResolveStars(Definition[] defs, double availableSpace, Func<Cell, bool> cellCheck, Func<Size, double> dimension, double starCount)
@@ -954,8 +938,6 @@ namespace Microsoft.Maui.Layouts
 					ExpandStarDefinitions(_columns, targetSize.Width - _padding.HorizontalThickness, GridMinimumWidth() - _padding.HorizontalThickness,
 						_columnSpacing, _columnStarCount, limitStarRowWidths);
 				}
-
-				ResetOffsets();
 			}
 
 			static void MinimizeStars(Definition[] defs)
@@ -1319,7 +1301,6 @@ namespace Microsoft.Maui.Layouts
 		{
 			readonly GridLength _gridLength;
 			private double _size;
-			public double Offset;
 
 			/// <summary>
 			/// The current size of this definition
@@ -1362,7 +1343,6 @@ namespace Microsoft.Maui.Layouts
 			{
 				_gridLength = gridLength;
 				_size = 0;
-				Offset = 0;
 				MinimumSize = 0;
 
 				if (gridLength.IsAbsolute)

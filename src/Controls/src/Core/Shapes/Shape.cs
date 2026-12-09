@@ -264,7 +264,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
-				RefreshResourcesOnBrushAttachment();
+				OnParentResourcesChanged(this.GetMergedResources());
 				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
 			}
 		}
@@ -300,7 +300,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				TrackWeakEventProxy(_strokeProxy);
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
-				RefreshResourcesOnBrushAttachment();
+				OnParentResourcesChanged(this.GetMergedResources());
 				AddResourceScopeChangedListener(stroke.OnParentResourcesChanged);
 			}
 		}

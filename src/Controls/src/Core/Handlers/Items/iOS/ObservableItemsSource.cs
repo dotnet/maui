@@ -76,8 +76,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public NSIndexPath GetIndexForItem(object item)
 		{
-			int index = ItemsSourceHelper.IndexOf(_itemsSource, item, Count);
-			return index < 0 ? NSIndexPath.Create(-1, -1) : NSIndexPath.Create(_section, index);
+			for (int n = 0; n < Count; n++)
+			{
+				if (Equals(this[n], item))
+				{
+					return NSIndexPath.Create(_section, n);
+				}
+			}
+
+			return NSIndexPath.Create(-1, -1);
 		}
 
 		public int GroupCount => 1;

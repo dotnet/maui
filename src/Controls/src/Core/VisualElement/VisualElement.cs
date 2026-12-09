@@ -364,7 +364,7 @@ namespace Microsoft.Maui.Controls
 				TrackWeakEventProxy(_backgroundProxy);
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
-				RefreshResourcesOnBrushAttachment();
+				OnParentResourcesChanged(this.GetMergedResources());
 				AddResourceScopeChangedListener(background.OnParentResourcesChanged);
 			}
 		}
@@ -1671,36 +1671,25 @@ namespace Microsoft.Maui.Controls
 			if (values == null)
 				return;
 
-			if (!((IResourcesProvider)this).IsResourcesCreated)
+			if (!((IResourcesProvider)this).IsResourcesCreated || Resources.Count == 0)
 			{
 				base.OnParentResourcesChanged(values);
 				return;
 			}
 
-			// Collect keys once without resolving lazy resources (issue #35500).
-			var localKeys = new HashSet<string>(StringComparer.Ordinal);
-			Resources.AddMergedResourceKeysTo(localKeys);
-			if (localKeys.Count == 0)
-			{
-				base.OnParentResourcesChanged(values);
-				return;
-			}
-
-			var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+			var innerKeys = new HashSet<string>(StringComparer.Ordinal);
 			var changedResources = new List<KeyValuePair<string, object>>();
+			// Iterate keys only to avoid resolving lazy resources (issue #35500).
+			foreach (string key in Resources.Keys)
+				innerKeys.Add(key);
 			foreach (KeyValuePair<string, object> value in values)
 			{
-				if (!seenKeys.Add(value.Key))
-					continue;
-				if (!localKeys.Contains(value.Key))
+				if (innerKeys.Add(value.Key))
 					changedResources.Add(value);
-				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal)
-					&& Resources.TryGetValue(value.Key, out var localValue)
-					&& localValue is IList<Style> localStyles
-					&& value.Value is IList<Style> parentStyles)
+				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
 				{
-					var mergedClassStyles = new List<Style>(localStyles);
-					mergedClassStyles.AddRange(parentStyles);
+					var mergedClassStyles = new List<Style>(Resources[value.Key] as List<Style>);
+					mergedClassStyles.AddRange(value.Value as List<Style>);
 					changedResources.Add(new KeyValuePair<string, object>(value.Key, mergedClassStyles));
 				}
 			}
@@ -2391,11 +2380,6 @@ namespace Microsoft.Maui.Controls
 
 		static void ZIndexPropertyChanged(BindableObject bindable, int oldValue, int newValue)
 		{
-			if (bindable is VisualElement { Parent: Layout layout } child)
-			{
-				layout.OnChildZIndexChanged(child, oldValue, newValue);
-			}
-
 			if (bindable is IView view)
 			{
 				view.Handler?.Invoke(nameof(IView.ZIndex));

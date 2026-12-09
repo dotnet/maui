@@ -157,7 +157,7 @@ namespace Microsoft.Maui.Controls
 				TrackWeakEventProxy(_strokeProxy);
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
-				RefreshResourcesOnBrushAttachment();
+				OnParentResourcesChanged(this.GetMergedResources());
 				AddResourceScopeChangedListener(stroke.OnParentResourcesChanged);
 			}
 		}
