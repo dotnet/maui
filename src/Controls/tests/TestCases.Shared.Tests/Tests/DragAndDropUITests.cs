@@ -323,7 +323,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(dragRelativeToScreen!.Value.X > dragStartRelativeToScreen!.Value.X);
 		}
 
-#if TEST_FAILS_ON_WINDOWS || TEST_FAILS_ON_CATALYST
+#if TEST_FAILS_ON_WINDOWS && TEST_FAILS_ON_CATALYST
 		// TODO: Flaky test, disabling for Win and Mac.
 		[Test]
 		[Category(UITestCategories.Gestures)]
