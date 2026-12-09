@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using BenchmarkDotNet.Attributes;
@@ -11,12 +12,14 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 	[MemoryDiagnoser]
 	public class IndicatorViewCountBenchmarker
 	{
-		[Params(100, 1000, 10000)]
+		[Params(10, 1000, 10000)]
 		public int Count { get; set; }
 
 		IndicatorView _indicator;
 		IndicatorView _countableIndicator;
+		IndicatorView _readOnlyIndicator;
 		NotificationSource _source;
+		ReadOnlyNotificationSource _readOnlySource;
 		ObservableCollection<object> _countableSource;
 		NotifyCollectionChangedEventArgs _add;
 		NotifyCollectionChangedEventArgs _remove;
@@ -30,6 +33,8 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			DispatcherProvider.SetCurrent(new BindablePropertyLegacyBenchmarker.InlineDispatcherProvider());
 			_source = new NotificationSource(Count, _item);
 			_indicator = new IndicatorView { ItemsSource = _source };
+			_readOnlySource = new ReadOnlyNotificationSource(Count, _item);
+			_readOnlyIndicator = new IndicatorView { ItemsSource = _readOnlySource };
 			_countableSource = new ObservableCollection<object>();
 			for (int i = 0; i < Count; i++)
 				_countableSource.Add(_item);
@@ -67,6 +72,30 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		}
 
 		[Benchmark]
+		public int ReadOnlyAddRemove()
+		{
+			_readOnlySource.Length++;
+			_readOnlySource.Notify(_add);
+			_readOnlySource.Length--;
+			_readOnlySource.Notify(_remove);
+			return _readOnlyIndicator.Count;
+		}
+
+		[Benchmark]
+		public int ReadOnlyMove()
+		{
+			_readOnlySource.Notify(_move);
+			return _readOnlyIndicator.Count;
+		}
+
+		[Benchmark]
+		public int ReadOnlyReset()
+		{
+			_readOnlySource.Notify(_reset);
+			return _readOnlyIndicator.Count;
+		}
+
+		[Benchmark]
 		public int CountableAddRemove()
 		{
 			_countableSource.Add(_item);
@@ -74,7 +103,7 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			return _countableIndicator.Count;
 		}
 
-		sealed class NotificationSource(int length, object item) : IEnumerable, INotifyCollectionChanged
+		class NotificationSource(int length, object item) : IEnumerable, INotifyCollectionChanged
 		{
 			public int Length = length;
 			public readonly object Item = item;
@@ -88,6 +117,17 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 				public object Current => source.Item;
 				public bool MoveNext() => ++_index < source.Length;
 				public void Reset() => throw new NotSupportedException();
+			}
+		}
+
+		sealed class ReadOnlyNotificationSource(int length, object item) : NotificationSource(length, item), IReadOnlyCollection<object>
+		{
+			public int Count => Length;
+
+			IEnumerator<object> IEnumerable<object>.GetEnumerator()
+			{
+				for (int i = 0; i < Length; i++)
+					yield return Item;
 			}
 		}
 	}
