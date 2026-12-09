@@ -146,8 +146,10 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (handler is WebViewHandler w)
-				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+			if (handler is WebViewHandler webViewHandler)
+			{
+				webViewHandler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+			}
 
 			platformView.UpdateReload(webView);
 		}
