@@ -201,6 +201,29 @@ $$"""
 		Assert.Contains(hidesStaticMember ? "__source.Status.Default" : "global::TestApp.Status.Default", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void SameNamedMemberCanBeInheritedFromBaseInterface(bool incrementalHotReload)
+	{
+		var code = CodeBehind + """
+
+			public interface IBaseViewModel
+			{
+				Size Size { get; }
+			}
+
+			public interface IViewModel : IBaseViewModel { }
+			""";
+		var xaml = Page("""<Label IsVisible="{Size == Size.Large}" />""")
+			.Replace("local:ViewModel", "local:IViewModel", StringComparison.Ordinal);
+		var (result, generated) = RunGenerator(xaml, code, enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(generated);
+		Assert.Contains("__source.Size == global::TestApp.Size.Large", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void ParenthesizedAttachedPropertyAfterComparisonIsNotAnInvocation()
 	{

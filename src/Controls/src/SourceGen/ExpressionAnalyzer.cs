@@ -592,32 +592,50 @@ internal static class ExpressionAnalyzer
 	/// </summary>
 	private static ITypeSymbol? GetTypeAccessedThroughSameNamedMember(ITypeSymbol dataType, string name, string memberName)
 	{
-		for (var current = dataType; current != null; current = current.BaseType)
-		{
-			foreach (var member in current.GetMembers(name))
-			{
-				var memberType = member switch
-				{
-					IPropertySymbol { IsStatic: false } property => property.Type,
-					IFieldSymbol { IsStatic: false } field => field.Type,
-					_ => null
-				};
-				if (memberType == null)
-					continue;
-				if (memberType.Name != name || memberType.TypeKind == TypeKind.Error)
-					return null;
+		var memberType = GetInstanceMemberType(dataType, name);
+		if (memberType == null || memberType.Name != name || memberType.TypeKind == TypeKind.Error)
+			return null;
 
-				for (var candidate = memberType; candidate != null; candidate = candidate.BaseType)
-				{
-					var accessed = candidate.GetMembers(memberName);
-					if (!accessed.IsEmpty)
-						return accessed.All(m => m.IsStatic || m is ITypeSymbol) ? memberType : null;
-				}
-				return null;
+		for (var candidate = memberType; candidate != null; candidate = candidate.BaseType)
+		{
+			var accessed = candidate.GetMembers(memberName);
+			if (!accessed.IsEmpty)
+				return accessed.All(m => m.IsStatic || m is ITypeSymbol) ? memberType : null;
+		}
+
+		return null;
+	}
+
+	private static ITypeSymbol? GetInstanceMemberType(ITypeSymbol type, string name)
+	{
+		for (var current = type; current != null; current = current.BaseType)
+		{
+			if (GetDeclaredInstanceMemberType(current) is { } declared)
+				return declared;
+		}
+
+		if (type.TypeKind == TypeKind.Interface)
+		{
+			foreach (var inherited in type.AllInterfaces)
+			{
+				if (GetDeclaredInstanceMemberType(inherited) is { } declared)
+					return declared;
 			}
 		}
 
 		return null;
+
+		ITypeSymbol? GetDeclaredInstanceMemberType(ITypeSymbol declaringType)
+		{
+			foreach (var member in declaringType.GetMembers(name))
+			{
+				if (member is IPropertySymbol { IsStatic: false } property)
+					return property.Type;
+				if (member is IFieldSymbol { IsStatic: false } field)
+					return field.Type;
+			}
+			return null;
+		}
 	}
 
 	/// <summary>
