@@ -406,44 +406,6 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 		}
 
-		[Fact]
-		public Task CustomLayoutRemoveRefreshesAncestorAfterCommand() =>
-			InvokeOnMainThreadAsync(() =>
-			{
-				var layout = new Grid();
-				var layoutHandler = CreateHandler<InterfaceLayoutHandler>(layout);
-				var button = new Button { Text = "Action" };
-				layout.Add(button);
-				var view = new ContentView { Content = layout };
-				SemanticProperties.SetDescription(view, "Actions");
-				var native = CreateHandler<ContentViewHandler>(view).PlatformView;
-				Assert.Same(layoutHandler, layout.Handler);
-				Assert.False(native.IsAccessibilityElement);
-
-				layout.Remove(button);
-
-				Assert.Empty(layoutHandler.PlatformView!.Subviews);
-				Assert.True(native.IsAccessibilityElement);
-				Assert.False(native.ShouldGroupAccessibilityChildren);
-			});
-
-		sealed class InterfaceLayoutHandler : ViewHandler<ILayout, LayoutView>, ILayoutHandler
-		{
-			public InterfaceLayoutHandler() : base(LayoutHandler.Mapper, LayoutHandler.CommandMapper)
-			{
-			}
-
-			ILayout ILayoutHandler.VirtualView => VirtualView!;
-			LayoutView ILayoutHandler.PlatformView => PlatformView!;
-			protected override LayoutView CreatePlatformView() => new() { CrossPlatformLayout = VirtualView };
-			public void Add(IView view) => PlatformView!.AddSubview(view.ToPlatform(MauiContext!));
-			public void Remove(IView view) => view.ToPlatform().RemoveFromSuperview();
-			public void Clear() => throw new NotSupportedException();
-			public void Insert(int index, IView view) => throw new NotSupportedException();
-			public void Update(int index, IView view) => throw new NotSupportedException();
-			public void UpdateZIndex(IView view) => throw new NotSupportedException();
-		}
-
 		static CommandMapper<ILayout, ILayoutHandler> CreateCommandMapper()
 		{
 			var mapper = new CommandMapper<ILayout, ILayoutHandler>(CommandMapper);
@@ -461,6 +423,44 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			});
 			return mapper;
 		}
+	}
+
+	[Fact]
+	public Task CustomLayoutRemoveRefreshesAncestorAfterCommand() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new Grid();
+			var layoutHandler = CreateHandler<InterfaceLayoutHandler>(layout);
+			var button = new Button { Text = "Action" };
+			layout.Add(button);
+			var view = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(view, "Actions");
+			var native = CreateHandler<ContentViewHandler>(view).PlatformView;
+			Assert.Same(layoutHandler, layout.Handler);
+			Assert.False(native.IsAccessibilityElement);
+
+			layout.Remove(button);
+
+			Assert.Empty(layoutHandler.PlatformView!.Subviews);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class InterfaceLayoutHandler : ViewHandler<ILayout, LayoutView>, ILayoutHandler
+	{
+		public InterfaceLayoutHandler() : base(LayoutHandler.Mapper, LayoutHandler.CommandMapper)
+		{
+		}
+
+		ILayout ILayoutHandler.VirtualView => VirtualView!;
+		LayoutView ILayoutHandler.PlatformView => PlatformView!;
+		protected override LayoutView CreatePlatformView() => new() { CrossPlatformLayout = VirtualView };
+		public void Add(IView view) => PlatformView!.AddSubview(view.ToPlatform(MauiContext!));
+		public void Remove(IView view) => view.ToPlatform().RemoveFromSuperview();
+		public void Clear() => throw new NotSupportedException();
+		public void Insert(int index, IView view) => throw new NotSupportedException();
+		public void Update(int index, IView view) => throw new NotSupportedException();
+		public void UpdateZIndex(IView view) => throw new NotSupportedException();
 	}
 
 	[Fact]
