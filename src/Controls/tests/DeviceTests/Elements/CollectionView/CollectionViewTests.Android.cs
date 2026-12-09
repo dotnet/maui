@@ -1304,22 +1304,31 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var handler = CreateHandler<CustomRowCollectionViewHandler>(itemsView);
-				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(handler.PlatformView));
+				var view = holder.ItemView;
 				using var listener = new TestRowClickListener();
+				var holderClicks = 0;
+				holder.Clicked += (_, _) => holderClicks++;
 				var taps = 0;
 				void OnTap(object sender, ItemTappedEventArgs args) => taps++;
 
-				Assert.False(view.PerformClick());
+				Assert.True(view.PerformClick());
+				Assert.Equal(1, holderClicks);
 				if (hasAppListener)
 					view.SetOnClickListener(listener);
 
 				itemsView.ItemTapped += OnTap;
-				Assert.Equal(hasAppListener, view.PerformClick());
+				handler.PlatformView.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.True(view.PerformClick());
+				Assert.Equal(hasAppListener ? 0 : 1, taps);
+
 				itemsView.ItemTapped -= OnTap;
-				Assert.Equal(hasAppListener, view.HasOnClickListeners);
-				Assert.Equal(hasAppListener, view.Clickable);
-				Assert.Equal(hasAppListener ? 1 : 0, listener.ClickCount);
-				Assert.Equal(0, taps);
+				handler.PlatformView.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.True(view.Clickable);
+				Assert.True(view.PerformClick());
+				Assert.Equal(hasAppListener ? 2 : 0, listener.ClickCount);
+				Assert.Equal(hasAppListener ? 1 : 3, holderClicks);
+				Assert.Equal(hasAppListener ? 0 : 1, taps);
 				if (hasAppListener)
 					view.SetOnClickListener(null);
 			});
