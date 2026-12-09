@@ -651,7 +651,8 @@ namespace Microsoft.Maui.Platform
 			// because this prevents users from scrolling the content inside an editor.
 			if (view is IEntry entry && handler.PlatformView is MauiTextField { ReadOnlyEntryGesturesEnabled: true } textField)
 			{
-				platformView.UserInteractionEnabled = textField.IsEntryInteractionEnabled(entry);
+				platformView.UserInteractionEnabled = textField.IsEntryInteractionEnabled(entry) &&
+					(platformView is not WrapperView || entry.IsEnabled);
 			}
 			else if (view is not IEditor && view is ITextInput textInput)
 			{

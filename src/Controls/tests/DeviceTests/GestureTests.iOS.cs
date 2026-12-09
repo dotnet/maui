@@ -180,13 +180,13 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var entry = new Entry { IsReadOnly = true, IsEnabled = false };
 			entry.GestureRecognizers.Add(new TapGestureRecognizer());
+			if (wrapped)
+				entry.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var handler = CreateReadOnlyGestureEntryHandler(entry);
-				handler.HasContainer = wrapped;
-				if (wrapped)
-					handler.UpdateValue(nameof(IView.InputTransparent));
+				Assert.Equal(wrapped, handler.HasContainer);
 				UIView foreground = handler.ContainerView is { } container ? container : handler.PlatformView;
 				var bounds = new CGRect(0, 0, 100, 40);
 				var point = new CGPoint(50, 20);
@@ -219,6 +219,21 @@ namespace Microsoft.Maui.DeviceTests
 					if (wrapped)
 						Assert.False(handler.ContainerView.UserInteractionEnabled);
 					Assert.Same(sibling, root.HitTest(point, null));
+
+					if (wrapped)
+					{
+						entry.IsReadOnly = false;
+						Assert.False(handler.PlatformView.Enabled);
+						Assert.True(handler.PlatformView.UserInteractionEnabled);
+						Assert.False(handler.ContainerView.UserInteractionEnabled);
+						Assert.Same(sibling, root.HitTest(point, null));
+
+						entry.IsEnabled = true;
+						Assert.True(handler.ContainerView.UserInteractionEnabled);
+						hit = root.HitTest(point, null);
+						Assert.NotNull(hit);
+						Assert.True(hit == foreground || hit.IsDescendantOfView(foreground));
+					}
 				});
 			});
 		}
