@@ -32,8 +32,9 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					const string html = "<html><body>Cookie test</body></html>";
 #if ANDROID
+					var platformView = handler.PlatformView;
+					var originalClient = OperatingSystem.IsAndroidVersionAtLeast(26) ? platformView.WebViewClient : null;
 					using var client = new CookieTestWebViewClient(handler, html);
-					handler.PlatformView.SetWebViewClient(client);
 #elif WINDOWS
 					await handler.PlatformView.EnsureCoreWebView2Async();
 					var coreWebView = handler.PlatformView.CoreWebView2;
@@ -48,6 +49,9 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 					try
 					{
+#if ANDROID
+						platformView.SetWebViewClient(client);
+#endif
 						for (var cycle = 0; cycle < 2; cycle++)
 						{
 							var navigated = new TaskCompletionSource<WebNavigationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -97,6 +101,10 @@ namespace Microsoft.Maui.DeviceTests
 					finally
 					{
 #if ANDROID
+						// Detach the temporary peer before disposing it. Restore the original on API 26+,
+						// where handler teardown reads the active client.
+						platformView.StopLoading();
+						platformView.SetWebViewClient(originalClient);
 						var manager = global::Android.Webkit.CookieManager.Instance;
 						manager.SetCookie(uri.AbsoluteUri, "SecretCookie=; Max-Age=0");
 						manager.SetCookie(uri.AbsoluteUri, "VisibleCookie=; Max-Age=0");
