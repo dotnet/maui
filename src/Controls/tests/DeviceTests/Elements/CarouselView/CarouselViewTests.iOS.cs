@@ -1130,13 +1130,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 0, false)]
-		[InlineData(false, 3, false)]
-		[InlineData(true, 0, false)]
-		[InlineData(true, 3, false)]
-		[InlineData(false, 0, true)]
-		[InlineData(true, 3, true)]
-		public async Task OrientationNotificationWithFixedBoundsRaisesOneScrollRequest(bool loop, int position, bool tracking)
+		[InlineData(false, 0, false, false)]
+		[InlineData(false, 3, false, false)]
+		[InlineData(true, 0, false, false)]
+		[InlineData(true, 3, false, false)]
+		[InlineData(false, 0, true, false)]
+		[InlineData(true, 3, true, false)]
+		[InlineData(false, 0, true, true)]
+		public async Task OrientationNotificationRaisesOneScrollRequest(bool loop, int position, bool tracking, bool resize)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1152,7 +1153,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Loop = loop,
 				Position = position,
-				WidthRequest = 200,
+				WidthRequest = resize ? 300 : 200,
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
@@ -1194,6 +1195,16 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(tracking, controller.IsScrollInteractionActive());
 					Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
 						UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+					if (resize)
+					{
+						var bounds = controller.CollectionView.Bounds;
+						controller.CollectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 20);
+						controller.UpdateResizeState();
+						Assert.Equal(boundsSize.Width, controller.CollectionView.Bounds.Width);
+						Assert.NotEqual(boundsSize, controller.CollectionView.Bounds.Size);
+						// The visible-items invalidation path can cancel restoration before layout completes.
+						Assert.False(controller.IsRotatingOrResizing());
+					}
 					controller.ViewWillLayoutSubviews();
 					controller.ViewDidLayoutSubviews();
 					Assert.Single(requests);
@@ -1216,7 +1227,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(request.IsAnimated);
 				Assert.Same(request, Assert.Single(carousel.ScrollRequests));
 				Assert.Same(request, Assert.Single(handler.ScrollRequests));
-				Assert.Equal(boundsSize, controller.CollectionView.Bounds.Size);
+				if (!resize)
+					Assert.Equal(boundsSize, controller.CollectionView.Bounds.Size);
 				Assert.Equal(position, carousel.Position);
 				Assert.Same(items[position], carousel.CurrentItem);
 				Assert.Equal(0, selectionChanges);

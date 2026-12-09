@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 	{
 		bool _isRotating = false;
 		bool _orientationChangePending;
+		bool _rotationRequestPendingAfterInteraction;
 		bool _isResizing = false;
 		bool _pagingAxisChanged;
 		bool _animateBoundsSelection;
@@ -179,17 +180,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_orientationChangePending = false;
 			await UpdateInitialPosition();
 
-			if (_isRotating || _isResizing)
+			bool restoreBounds = IsRotatingOrResizing();
+			if (_rotationRequestPendingAfterInteraction)
+			{
+				CancelBoundsChangeRestoration();
+				SendSettledRotationScrollRequest(deferNativeScroll: true);
+			}
+			else if (restoreBounds)
 			{
 				BoundsSizeChanged();
 			}
-			else if (orientationChangePending && InitialPositionSet && _gotoPosition < 0 && _scrollToTarget < 0 &&
+			else if (orientationChangePending)
+			{
+				SendSettledRotationScrollRequest(IsScrollInteractionActive());
+			}
+		}
+
+		void SendSettledRotationScrollRequest(bool deferNativeScroll)
+		{
+			if (InitialPositionSet && _gotoPosition < 0 && _scrollToTarget < 0 &&
 				ItemsView is CarouselView carousel && ItemsSource is { } source &&
 				carousel.Position >= 0 && carousel.Position < source.ItemCount &&
 				carousel.Position == _lastSyncedPosition)
 			{
 				// Keep the rotation request extensibility points without arming selection deferral.
-				SendRotationScrollRequest(carousel, carousel.Position, deferNativeScroll: IsScrollInteractionActive());
+				SendRotationScrollRequest(carousel, carousel.Position, deferNativeScroll);
 			}
 		}
 
@@ -213,12 +228,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void BoundsSizeChanged()
 		{
-			if (IsScrollInteractionActive())
-			{
-				CancelBoundsChangeRestoration();
-				return;
-			}
-
 			if (ItemsView is not CarouselView carousel || ItemsSource is null || ItemsSource.ItemCount == 0)
 			{
 				CancelBoundsChangeRestoration();
@@ -357,7 +366,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				CancelPositionDebounce();
 			}
 			//	_isDragging = true;
-			CancelBoundsChangeRestoration();
+			CancelBoundsChangeRestoration(preserveRotationRequest: true);
 			ClearScrollToRange();
 			ItemsView?.SetIsDragging(true);
 		}
@@ -904,7 +913,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (IsScrollInteractionActive())
 			{
-				CancelBoundsChangeRestoration();
+				CancelBoundsChangeRestoration(preserveRotationRequest: true);
 				return false;
 			}
 
@@ -922,9 +931,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return false;
 			}
 
-			if (ItemsSource is null || _positionBeforeBoundsChange >= ItemsSource.ItemCount || IsScrollInteractionActive())
+			if (ItemsSource is null || _positionBeforeBoundsChange >= ItemsSource.ItemCount)
 			{
 				CancelBoundsChangeRestoration();
+				return false;
+			}
+
+			if (IsScrollInteractionActive())
+			{
+				CancelBoundsChangeRestoration(preserveRotationRequest: true);
 				return false;
 			}
 
@@ -978,8 +993,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				panState is UIGestureRecognizerState.Began or UIGestureRecognizerState.Changed;
 		}
 
-		void CancelBoundsChangeRestoration()
+		void CancelBoundsChangeRestoration(bool preserveRotationRequest = false)
 		{
+			_rotationRequestPendingAfterInteraction = preserveRotationRequest &&
+				(_rotationRequestPendingAfterInteraction || _isRotating || _orientationChangePending);
 			_isRotating = false;
 			_isResizing = false;
 			_orientationChangePending = false;
