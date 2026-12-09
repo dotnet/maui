@@ -191,7 +191,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == nameof(Cell.RenderHeight))
 			{
-				UpdateHeight(Cell);
+				var dispatcher = DispatcherQueue;
+				if (dispatcher.HasThreadAccess)
+				{
+					if (ReferenceEquals(Cell, sender))
+						UpdateHeight(Cell);
+				}
+				else
+				{
+					EnqueueHeightUpdate(dispatcher, sender);
+				}
 			}
 #pragma warning disable CS0618 // Type or member is obsolete
 			else if (e.PropertyName == VisualElement.FlowDirectionProperty.PropertyName)
@@ -204,6 +213,15 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
+		}
+
+		void EnqueueHeightUpdate(UI.Dispatching.DispatcherQueue dispatcher, object sender)
+		{
+			dispatcher.TryEnqueue(() =>
+			{
+				if (IsLoaded && ReferenceEquals(Cell, sender))
+					UpdateHeight(Cell);
+			});
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete

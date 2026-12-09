@@ -19,6 +19,44 @@ namespace Microsoft.Maui.DeviceTests
 	public class ListViewTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public Task TableViewCellHeightTracksAppearingWorkerUpdatesAndReload()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(async () =>
+			{
+#pragma warning disable CS0618 // Exercise the TableView compatibility renderer.
+				var cell = new TextCell { Text = "Row", Height = 40 };
+				cell.Appearing += (_, _) => cell.Height = 80;
+				var table = new TableView
+				{
+					HasUnevenRows = true,
+					Root = new TableRoot { new TableSection { cell } }
+				};
+				var handler = CreateHandler(table);
+				try
+				{
+					var nativeCell = new CellControl { Cell = cell };
+					Assert.Equal(80d, nativeCell.Height);
+					await nativeCell.AttachAndRun(async () =>
+					{
+						await Task.Run(() => cell.Height = 96);
+						await AssertEventually(() => nativeCell.Height == 96);
+					}, MauiContext);
+
+					Assert.False(nativeCell.IsLoaded);
+					cell.Height = 112;
+					Assert.Equal(96d, nativeCell.Height);
+					await nativeCell.AttachAndRun(() => Assert.Equal(112d, nativeCell.Height), MauiContext);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+#pragma warning restore CS0618
+			});
+		}
+
+		[Fact]
 		public async Task GroupedListViewExposesOriginalNativeGroupOnCoreClr()
 		{
 			SetupBuilder();
