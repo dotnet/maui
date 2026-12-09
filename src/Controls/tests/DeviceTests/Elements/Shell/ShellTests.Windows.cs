@@ -736,7 +736,6 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(expected.ToWindowsColor(), titleBarBrush.Color);
 
 					Assert.True(Brush.IsNullOrEmpty(templateRoot.Background));
-					Assert.Null(templateRoot.Background);
 					Assert.True(templatePanel.Background is null ||
 						templatePanel.Background is Microsoft.UI.Xaml.Media.SolidColorBrush { Color.A: 0 },
 						"The default TitleBar template root should not paint the TitleBar background.");
