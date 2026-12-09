@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -375,6 +377,169 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// Incremental loading adds items from RemainingItemsThresholdReached. The event must not be
+		// raised during a layout pass, where changing the items corrupted UICollectionView.
+		[Theory(DisplayName = "Horizontal CarouselView Loads Items Incrementally")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewLoadsItemsIncrementally(bool loop)
+		{
+			SetupCarouselViewHandler2();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 10).Select(i => $"Item {i}"));
+			var carouselView = CreateThresholdCarouselView(loop, items);
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			carouselView.RemainingItemsThresholdReached += (_, _) =>
+			{
+				var start = items.Count;
+				for (int i = start; i < start + 10; i++)
+				{
+					items.Add($"Item {i}");
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				Assert.Equal(10, items.Count);
+
+				carouselView.ScrollTo(7, animate: false);
+				await AssertEventually(() => items.Count == 20, message: $"The items weren't loaded at item 7 ({items.Count} items).");
+				await AssertEventually(() => controller.CollectionView.NumberOfItemsInSection(0) == (loop ? 22 : 20),
+					message: $"The collection view has {controller.CollectionView.NumberOfItemsInSection(0)} items.");
+
+				carouselView.ScrollTo(17, animate: false);
+				await AssertEventually(() => items.Count == 30, message: $"The items weren't loaded at item 17 ({items.Count} items).");
+				await AssertEventually(() => controller.CollectionView.NumberOfItemsInSection(0) == (loop ? 32 : 30),
+					message: $"The collection view has {controller.CollectionView.NumberOfItemsInSection(0)} items.");
+			});
+		}
+
+		// The events are raised after the layout pass that reported the scroll. If the items change
+		// in between, the reported indexes no longer match the items, so the threshold isn't checked.
+		[Theory(DisplayName = "Horizontal CarouselView Drops Threshold Check When Scrolled Changes Items")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewDropsThresholdCheckWhenScrolledChangesItems(bool loop)
+		{
+			SetupCarouselViewHandler2();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 10).Select(i => $"Item {i}"));
+			var carouselView = CreateThresholdCarouselView(loop, items);
+			bool moved = false;
+			int thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, e) =>
+			{
+				if (!moved && e.LastVisibleItemIndex == 7)
+				{
+					moved = true;
+					items.Move(7, 0);
+				}
+			};
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+
+				carouselView.ScrollTo(7, animate: false);
+				await AssertEventually(() => moved, message: "Scrolled was not raised for item 7.");
+				await Task.Delay(500);
+
+				Assert.Equal(0, thresholdReachedCount);
+			});
+		}
+
+		// With a peek area, a looping carousel shows the copy of the last item next to the first item
+		// and the copy of the first item next to the last item. Only the real items count.
+		[Fact(DisplayName = "Looping CarouselView With Peek Area Ignores Copied Items For Threshold")]
+		public async Task LoopingCarouselViewWithPeekAreaIgnoresCopiedItemsForThreshold()
+		{
+			SetupCarouselViewHandler2();
+
+			var carouselView = CreateThresholdCarouselView(loop: true);
+			carouselView.PeekAreaInsets = new Thickness(60, 0);
+			ItemsViewScrolledEventArgs lastScrolled = null;
+			int thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, e) => lastScrolled = e;
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+
+				carouselView.ScrollTo(1, animate: false);
+				await AssertEventually(() => lastScrolled?.CenterItemIndex == 1, message: "Scrolled was not raised for item 1.");
+
+				carouselView.ScrollTo(0, animate: false);
+				await AssertEventually(() => lastScrolled?.CenterItemIndex == 0, message: "Scrolled was not raised for item 0.");
+				Assert.Equal(9, lastScrolled.FirstVisibleItemIndex);
+				Assert.Equal(0, thresholdReachedCount);
+
+				carouselView.ScrollTo(9, animate: false);
+				await AssertEventually(() => lastScrolled?.CenterItemIndex == 9, message: "Scrolled was not raised for item 9.");
+				Assert.Equal(0, lastScrolled.LastVisibleItemIndex);
+				await AssertEventually(() => thresholdReachedCount > 0,
+					message: "RemainingItemsThresholdReached was not raised for item 9.");
+			});
+		}
+
+		// A handler can replace the carousel layout with one that scrolls the collection view itself.
+		// Its Scrolled delegate calls must still raise the events.
+		[Fact(DisplayName = "Horizontal CarouselView With Custom Flow Layout Raises RemainingItemsThresholdReached")]
+		public async Task HorizontalCarouselViewWithCustomFlowLayoutRaisesRemainingItemsThresholdReached()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, FlowLayoutCarouselViewHandler2>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var carouselView = CreateThresholdCarouselView(loop: false);
+			int scrolledCount = 0, thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, _) => scrolledCount++;
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<FlowLayoutCarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				Assert.False(controller.UsesOrthogonalSectionScrolling);
+				await AssertEventually(() => controller.CollectionView.VisibleCells.Length > 0,
+					message: "The carousel did not finish its initial layout.");
+
+				controller.CollectionView.SetContentOffset(new CoreGraphics.CGPoint(300 * 7, 0), false);
+
+				Assert.True(scrolledCount > 0, "Scrolled was not raised.");
+				await AssertEventually(() => thresholdReachedCount > 0,
+					message: "RemainingItemsThresholdReached was not raised for item 7.");
+			});
+		}
+
+		public class FlowLayoutCarouselViewHandler2 : CarouselViewHandler2
+		{
+			protected override UIKit.UICollectionViewLayout SelectLayout() =>
+				new UIKit.UICollectionViewFlowLayout
+				{
+					ScrollDirection = UIKit.UICollectionViewScrollDirection.Horizontal,
+					ItemSize = new CoreGraphics.CGSize(300, 100),
+					MinimumLineSpacing = 0,
+				};
+		}
+
+		async Task WaitForInitialPosition(CarouselViewController2 controller)
+		{
+			await AssertEventually(() => controller.InitialPositionSet &&
+				controller.CollectionView.VisibleCells.Length > 0,
+				message: "The carousel did not finish its initial layout.");
+			await WaitForQueuedInitialPositionPasses();
+		}
+
 		void SetupCarouselViewHandler2()
 		{
 			EnsureHandlerCreated(builder =>
@@ -387,13 +552,9 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static CarouselView CreateThresholdCarouselView(bool loop)
+		static CarouselView CreateThresholdCarouselView(bool loop, IEnumerable<string> items = null)
 		{
-			var items = new List<string>();
-			for (int i = 0; i < 10; i++)
-			{
-				items.Add($"Item {i}");
-			}
+			items ??= Enumerable.Range(0, 10).Select(i => $"Item {i}").ToList();
 
 			return new CarouselView
 			{

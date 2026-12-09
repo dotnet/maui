@@ -22,11 +22,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var viewController = ViewController;
 
-			// A horizontal carousel never scrolls the collection view itself; SectionScrolled reports
-			// its swipes. Before the initial position is applied a looping carousel also sits on the
-			// leading copy of the last item, which would report that item as visible.
+			// With the carousel layout, a horizontal carousel never scrolls the collection view itself;
+			// SectionScrolled reports its swipes. Before the initial position is applied a looping
+			// carousel also sits on the leading copy of the last item, which would report that item
+			// as visible.
 			if (viewController?.ItemsView is CarouselView carouselView &&
-				(carouselView.ItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal ||
+				((viewController.UsesOrthogonalSectionScrolling && carouselView.ItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal) ||
 				(carouselView.Loop && !viewController.InitialPositionSet)))
 			{
 				viewController.UpdateIsScrolling(true);
@@ -162,7 +163,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// This runs during a layout pass, where changing the ItemsSource from an event handler
 			// would corrupt the collection view, so raise the events once the pass has finished,
 			// unless the items changed in the meantime and the indexes are no longer valid.
-			var itemCount = source.ItemCount;
+			var itemsVersion = viewController.ItemsVersion;
 			DispatchQueue.MainQueue.DispatchAsync(() =>
 			{
 				var controller = ViewController;
@@ -181,7 +182,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			});
 
 			bool IsCurrent(CarouselViewController2 controller) =>
-				ReferenceEquals(controller.ItemsSource, source) && source.ItemCount == itemCount;
+				ReferenceEquals(controller.ItemsSource, source) && controller.ItemsVersion == itemsVersion;
 		}
 
 		// Called when the carousel jumps without the user scrolling (loop correction, new items

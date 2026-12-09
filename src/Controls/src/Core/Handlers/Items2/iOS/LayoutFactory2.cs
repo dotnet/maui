@@ -428,6 +428,11 @@ internal static class LayoutFactory2
 				? UICollectionLayoutSectionOrthogonalScrollingBehavior.GroupPagingCentered
 				: UICollectionLayoutSectionOrthogonalScrollingBehavior.None;
 
+			if (weakController.TryGetTarget(out var controller))
+			{
+				controller.UsesOrthogonalSectionScrolling = isHorizontal;
+			}
+
 			section.VisibleItemsInvalidationHandler = (items, offset, env) =>
 			{
 				if (!weakItemsView.TryGetTarget(out var itemsView) || !weakController.TryGetTarget(out var cv2Controller))

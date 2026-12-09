@@ -144,6 +144,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.UpdateItemsSource();
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
+			ItemsVersion++;
 			ResetSectionScrollTracking();
 
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
@@ -288,6 +289,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return NSIndexPath.FromItemSection(position, _section);
 		}
 
+		// True while the carousel layout scrolls its items in an orthogonal section, which UIKit
+		// doesn't report through the collection view's Scrolled; false for a custom layout.
+		internal bool UsesOrthogonalSectionScrolling { get; set; }
+
+		// Changes whenever the items change, so a scroll report queued before the change can be dropped.
+		internal int ItemsVersion { get; private set; }
+
 		internal void SectionScrolled(INSCollectionLayoutVisibleItem[] visibleItems, CGPoint offset, CGSize containerSize)
 			=> (Delegator as CarouselViewDelegator2)?.SectionScrolled(visibleItems, offset, containerSize);
 
@@ -338,6 +346,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		void CollectionViewUpdating(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			_isUpdating = true;
+			ItemsVersion++;
 			if (ItemsView is not CarouselView carousel)
 			{
 				return;
