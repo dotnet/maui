@@ -198,7 +198,7 @@ namespace Microsoft.Maui.Media
 			return "x-fast";
 		}
 
-		SemaphoreSlim? semaphore;
+		readonly SemaphoreSlim semaphore = new(1, 1);
 
 		public Task<IEnumerable<Locale>> GetLocalesAsync() =>
 			PlatformGetLocalesAsync();
@@ -226,18 +226,19 @@ namespace Microsoft.Maui.Media
 					throw new ArgumentOutOfRangeException(nameof(options), $"Rate must be >= {RateMin} and <= {RateMax}");
 			}
 
-			if (semaphore == null)
-				semaphore = new SemaphoreSlim(1, 1);
+			await QueueSpeechAsync(() => PlatformSpeakAsync(text, options, cancelToken), cancelToken);
+		}
 
+		internal async Task QueueSpeechAsync(Func<Task> speak, CancellationToken cancelToken)
+		{
+			await semaphore.WaitAsync(cancelToken);
 			try
 			{
-				await semaphore.WaitAsync(cancelToken);
-				await PlatformSpeakAsync(text, options, cancelToken);
+				await speak();
 			}
 			finally
 			{
-				if (semaphore.CurrentCount == 0)
-					semaphore.Release();
+				semaphore.Release();
 			}
 		}
 	}

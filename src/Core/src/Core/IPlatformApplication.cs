@@ -13,6 +13,7 @@ namespace Microsoft.Maui;
 public interface IPlatformApplication
 {
 
+#if !NETSTANDARD2_0
 	/// <summary>
 	/// Gets or sets the current platform application instance.
 	/// </summary>
@@ -49,6 +50,7 @@ public interface IPlatformApplication
 	/// </code>
 	/// </example>
 	public static IPlatformApplication? Current { get; set; }
+#endif
 
 	/// <summary>
 	/// Gets the dependency injection service provider for the platform application.
