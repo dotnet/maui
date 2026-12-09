@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -115,14 +116,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				const string url = "https://example.test/second";
 				const string header = "X-Maui-Test";
-				var handler = CreateHandler(new WebViewStub());
+				var handler = CreateHandler(new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null });
 				var secondView = new MauiWebView(handler);
 				try
 				{
@@ -154,6 +157,36 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.False(requested.Headers.Contains(header));
 						Assert.Equal("\"second HTTPS view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
 						Assert.Same(pending, state.PendingScope);
+					});
+				}
+				finally
+				{
+					secondView.Close();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData("appdir-subresource-test.html")]
+		[InlineData("https://appdir/appdir-subresource-test.html")]
+		public async Task SecondNativeManagedMauiWebViewLoadsAppDir(string url)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(new WebViewStub());
+				var secondView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(secondView, async () =>
+					{
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						secondView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+						secondView.LoadUrl(url);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal(new Uri("https://appdir/appdir-subresource-test.html"), secondView.Source);
 					});
 				}
 				finally
