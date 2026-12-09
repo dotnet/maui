@@ -114,6 +114,40 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetTabBarBackgroundColor(shell, Graphics.Colors.Purple);
 
 				Assert.Same(originalTint, sidebar.ItemTextColor);
+
+				var background = sidebar.Background;
+				Assert.NotNull(background);
+				Shell.SetTabBarForegroundColor(shell, Graphics.Colors.Green);
+				Assert.NotSame(originalTint, sidebar.ItemTextColor);
+				Assert.Same(background, sidebar.Background);
+			});
+		}
+
+		[Fact]
+		public async Task SidebarReplacesGradientOnlyWhenBackgroundChanges()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			var stop = new GradientStop(Graphics.Colors.Red, 0);
+			Shell.SetBackground(shell, new LinearGradientBrush
+			{
+				GradientStops = new GradientStopCollection { stop, new GradientStop(Graphics.Colors.Blue, 1) },
+			});
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar?.Background is not null);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				var background = sidebar.Background;
+
+				Shell.SetTabBarForegroundColor(shell, Graphics.Colors.Green);
+				Assert.Same(background, sidebar.Background);
+
+				stop.Color = Graphics.Colors.Orange;
+				Assert.NotSame(background, sidebar.Background);
 			});
 		}
 

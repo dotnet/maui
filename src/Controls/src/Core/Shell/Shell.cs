@@ -893,9 +893,11 @@ namespace Microsoft.Maui.Controls
 			UpdateAppearanceObserver(registration);
 		}
 
-		void UpdateAppearanceObserver(AppearanceObserverRegistration registration)
+		void UpdateAppearanceObserver(AppearanceObserverRegistration registration, Brush changedBrush = null)
 		{
 			var appearance = GetAppearanceForPivot(registration.Pivot);
+			if (changedBrush is not null && appearance?.UsesBackgroundForTabBar == true)
+				appearance.TabBarBackgroundBrushChanged = ReferenceEquals(appearance.Background, changedBrush);
 			UpdateAppearanceObserverBrush(registration, appearance);
 			UpdateToolbarAppearanceFeatures(registration.Pivot, appearance);
 			registration.Observer.OnAppearanceChanged(appearance);
@@ -919,7 +921,7 @@ namespace Microsoft.Maui.Controls
 
 			if (brushes is { Count: > 0 })
 			{
-				registration.BrushChanged = (_, _) => UpdateAppearanceObserver(registration);
+				registration.BrushChanged = (sender, _) => UpdateAppearanceObserver(registration, sender as Brush);
 				proxies = new List<WeakBrushChangedProxy>(brushes.Count);
 				for (int i = 0; i < brushes.Count; i++)
 				{

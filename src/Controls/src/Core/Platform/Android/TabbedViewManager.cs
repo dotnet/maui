@@ -131,12 +131,13 @@ internal class TabbedViewManager
             OnTabSelected?.Invoke(index);
     }
 
-    internal void UpdateSidebarAppearance()
+    internal void UpdateSidebarAppearance(bool updateBackground = true)
     {
-        _sidebar?.UpdateAppearance(
+        _sidebar?.UpdateForeground(
             IsBottomTabPlacement ? _bottomNavigationView?.ItemTextColor : _tabLayout?.TabTextColors,
-            IsBottomTabPlacement ? _bottomNavigationView?.ItemIconTintList : _tabLayout?.TabIconTint,
-            IsBottomTabPlacement ? _bottomNavigationView?.Background : _tabLayout?.Background);
+            IsBottomTabPlacement ? _bottomNavigationView?.ItemIconTintList : _tabLayout?.TabIconTint);
+        if (updateBackground)
+            UpdateSidebarBackground();
     }
 
     void UpdateSidebarBackground() =>
@@ -1423,9 +1424,7 @@ internal class TabbedViewManager
     internal void UpdateTabItemStyle()
     {
         UpdateStyleForTabItem();
-        _sidebar?.UpdateForeground(
-            IsBottomTabPlacement ? _bottomNavigationView?.ItemTextColor : _tabLayout?.TabTextColors,
-            IsBottomTabPlacement ? _bottomNavigationView?.ItemIconTintList : _tabLayout?.TabIconTint);
+        UpdateSidebarAppearance(updateBackground: false);
     }
 
     void UpdateBarTextColor()

@@ -1017,6 +1017,13 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
         {
+            bool sidebarVisible = _tabbedViewManager?.IsSidebarVisible == true;
+            // A stock tracker keeps the native instance for in-place brush updates.
+            // A custom tracker can mutate the drawable for any appearance input.
+            bool mutatesBackgroundInPlace = sidebarVisible &&
+                (appearance?.TabBarBackgroundBrushChanged == true ||
+                    _appearanceTracker?.GetType() != typeof(ShellBottomNavViewAppearanceTracker));
+            var previousBackground = sidebarVisible && !mutatesBackgroundInPlace ? _bottomNavigationView?.Background : null;
             BottomNavigationViewUtils.UpdateActiveIndicatorColor(_bottomNavigationView);
 
             if (appearance is not null)
@@ -1029,7 +1036,9 @@ namespace Microsoft.Maui.Controls.Handlers
                 ResetAppearance();
                 ResetToolbarAppearance();
             }
-            _tabbedViewManager?.UpdateSidebarAppearance();
+            if (sidebarVisible)
+                _tabbedViewManager?.UpdateSidebarAppearance(mutatesBackgroundInPlace ||
+                    !ReferenceEquals(previousBackground, _bottomNavigationView?.Background));
         }
 
         /// <summary>
