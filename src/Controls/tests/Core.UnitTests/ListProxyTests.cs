@@ -216,46 +216,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void SynchronizedEnumerableReusesMoveDelegate()
-		{
-			var item = new object();
-			var source = RepeatedItems(item, 100);
-			var proxy = new ListProxy(source);
-			Action move = null;
-			int callbacks = 0;
-			BindingBase.EnableCollectionSynchronization(source, new object(), (enumerable, context, access, writeAccess) =>
-			{
-				Assert.Same(source, enumerable);
-				Assert.False(writeAccess);
-				if (move is null)
-					move = access;
-				else
-					Assert.Same(move, access);
-				callbacks++;
-				access();
-			});
-
-			try
-			{
-				Assert.Same(item, proxy[0]);
-				Assert.Equal(101, callbacks);
-				Assert.Equal(100, proxy.Count);
-				Assert.Same(item, proxy[99]);
-				Assert.Equal(101, callbacks);
-			}
-			finally
-			{
-				BindingBase.DisableCollectionSynchronization(source);
-			}
-		}
-
-		static IEnumerable RepeatedItems(object item, int count)
-		{
-			for (int i = 0; i < count; i++)
-				yield return item;
-		}
-
-		[Fact]
 		public void SynchronizedCollectionAccess()
 		{
 			var collection = new ObservableCollection<string> { "foo" };

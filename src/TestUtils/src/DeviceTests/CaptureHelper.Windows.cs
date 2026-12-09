@@ -43,11 +43,7 @@ namespace Microsoft.Maui.DeviceTests
 				var interop = GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>();
 				var itemPointer = interop.CreateForWindow(hwnd, GraphicsCaptureItemGuid);
 				var item = GraphicsCaptureItem.FromAbi(itemPointer);
-				unsafe
-				{
-					// SAFETY: itemPointer is the owned reference returned by CreateForWindow; FromAbi took its own reference, so this releases ours exactly once.
-					_ = Marshal.Release(itemPointer);
-				}
+				Marshal.Release(itemPointer);
 				return item;
 			}
 			catch (ArgumentException ex) when (ex.Message.Contains("Value does not fall within the expected range", StringComparison.Ordinal))
@@ -63,11 +59,7 @@ namespace Microsoft.Maui.DeviceTests
 			var interop = GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>();
 			var itemPointer = interop.CreateForMonitor(hmon, GraphicsCaptureItemGuid);
 			var item = GraphicsCaptureItem.FromAbi(itemPointer);
-			unsafe
-			{
-				// SAFETY: itemPointer is the owned reference returned by CreateForMonitor; FromAbi took its own reference, so this releases ours exactly once.
-				_ = Marshal.Release(itemPointer);
-			}
+			Marshal.Release(itemPointer);
 
 			return item;
 		}
