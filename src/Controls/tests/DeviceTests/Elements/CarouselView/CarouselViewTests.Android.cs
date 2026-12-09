@@ -551,6 +551,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NewScrollSupersedesQueuedSelectionCorrection()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				using var observer = new RemovalObserver(() => carousel.ScrollTo(0, position: ScrollToPosition.Center, animate: false));
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+					items.Add("D");
+					carousel.CurrentItem = "D";
+					items.RemoveAt(0);
+
+					await AssertEventually(() => layout.Targets.IndexOf(3) >= 0 &&
+						layout.Targets.LastIndexOf(0) > layout.Targets.IndexOf(3) &&
+						carousel.Position == 0 && Equals(carousel.CurrentItem, "replacement") && GetPlatformPosition(handler) == 0);
+					Assert.DoesNotContain(2, layout.Targets);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		sealed class RemovalObserver(Action onRemoval) : RecyclerView.AdapterDataObserver
+		{
+			public override void OnItemRangeRemoved(int positionStart, int itemCount) => onRemoval();
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
