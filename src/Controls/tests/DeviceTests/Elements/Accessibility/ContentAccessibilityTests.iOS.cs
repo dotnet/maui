@@ -4,7 +4,9 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
@@ -29,6 +31,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	{
 		AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, true);
 		AppContext.SetSwitch(RuntimeFeature.AccessibilityDirectActivationSwitch, true);
+	}
+
+	protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder builder)
+	{
+		// The base fixture overrides the default Window handler with its stub.
+		builder.ConfigureMauiHandlers(static handlers => handlers.AddControlsHandlers());
+		return base.ConfigureBuilder(builder);
 	}
 
 	public void Dispose()
