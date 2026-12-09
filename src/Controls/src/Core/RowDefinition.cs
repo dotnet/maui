@@ -4,7 +4,7 @@ using System;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Defines the height of a row in a <see cref="Grid"/>.</summary>
-	public sealed class RowDefinition : BindableObject, IDefinition, IGridRowDefinition
+	public sealed class RowDefinition : BindableObject, IDefinition, IDefinitionSizeChangedSource, IGridRowDefinition
 	{
 
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
@@ -33,18 +33,13 @@ namespace Microsoft.Maui.Controls
 
 		internal double MinimumHeight { get; set; } = -1;
 
-		EventHandler _sizeChanged;
+		public event EventHandler SizeChanged;
 
-		public event EventHandler SizeChanged
-		{
-			add
-			{
-				DefinitionSizeChangedSubscribers.PruneUnobserved(_sizeChanged);
-				_sizeChanged += value;
-			}
-			remove => _sizeChanged -= value;
-		}
+		EventHandler IDefinitionSizeChangedSource.SizeChangedHandlers => SizeChanged;
 
-		void OnSizeChanged() => _sizeChanged?.Invoke(this, EventArgs.Empty);
+		bool IDefinitionSizeChangedSource.TryRemoveSizeChangedHandler(EventHandler handler)
+			=> DefinitionSizeChangedSource.TryRemove(ref SizeChanged, handler);
+
+		void OnSizeChanged() => SizeChanged?.Invoke(this, EventArgs.Empty);
 	}
 }

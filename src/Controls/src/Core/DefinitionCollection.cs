@@ -2,36 +2,95 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls
 {
+	/// <summary>A definition whose <see cref="IDefinition.SizeChanged"/> subscribers a <see cref="DefinitionCollection{T}"/> can inspect.</summary>
+	interface IDefinitionSizeChangedSource
+	{
+		EventHandler SizeChangedHandlers { get; }
+
+		/// <summary>Removes one occurrence of <paramref name="handler"/>.</summary>
+		/// <returns><see langword="true"/> if <paramref name="handler"/> was subscribed.</returns>
+		bool TryRemoveSizeChangedHandler(EventHandler handler);
+	}
+
+	static class DefinitionSizeChangedSource
+	{
+		/// <summary>Atomically removes one occurrence of <paramref name="handler"/> from a field-like event.</summary>
+		internal static bool TryRemove(ref EventHandler handlers, EventHandler handler)
+		{
+			var current = Volatile.Read(ref handlers);
+			while (true)
+			{
+				var updated = (EventHandler)Delegate.Remove(current, handler);
+				if (ReferenceEquals(updated, current))
+				{
+					return false;
+				}
+
+				var previous = Interlocked.CompareExchange(ref handlers, updated, current);
+				if (ReferenceEquals(previous, current))
+				{
+					return true;
+				}
+
+				current = previous;
+			}
+		}
+	}
+
 	/// <summary>A collection subscribed to the <see cref="IDefinition.SizeChanged"/> events of its definitions.</summary>
 	interface IDefinitionSizeChangedSubscriber
 	{
-		/// <summary>
-		/// Unsubscribes from the definitions if nothing can observe this collection any more, so a definition
-		/// shared by many grids does not keep every collection it was ever part of alive.
-		/// </summary>
-		void DetachFromItemsIfUnobserved();
+		void OnDefinitionSizeChanged(object sender, EventArgs e);
+
+		/// <summary>Replaces the collection's subscriptions with ones that do not keep it alive.</summary>
+		void SubscribeWeakly();
 	}
 
-	/// <summary>Prunes collections that no longer observe a shared definition.</summary>
-	static class DefinitionSizeChangedSubscribers
+	/// <summary>
+	/// Relays the <see cref="IDefinition.SizeChanged"/> events of a collection's definitions without keeping the collection alive.
+	/// </summary>
+	/// <remarks>
+	/// The proxy references the collection's list, never the collection, so a <see cref="WeakEventProxyFinalizer"/> can
+	/// unsubscribe it from every definition once the collection has been collected.
+	/// </remarks>
+	sealed class DefinitionSizeChangedProxy<T> : IWeakEventProxy where T : IDefinition
 	{
-		/// <summary>Detaches the unobserved collections subscribed to <paramref name="handlers"/>.</summary>
-		/// <remarks>Called before a handler is added, so the event of a shared definition stays bounded by its live collections.</remarks>
-		internal static void PruneUnobserved(EventHandler handlers)
-		{
-			if (handlers is null)
-			{
-				return;
-			}
+		readonly WeakReference<IDefinitionSizeChangedSubscriber> _subscriber;
+		readonly List<T> _items;
 
-			foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+		public DefinitionSizeChangedProxy(IDefinitionSizeChangedSubscriber subscriber, List<T> items)
+		{
+			_subscriber = new WeakReference<IDefinitionSizeChangedSubscriber>(subscriber);
+			_items = items;
+			Handler = OnSizeChanged;
+		}
+
+		public EventHandler Handler { get; }
+
+		void OnSizeChanged(object sender, EventArgs e)
+		{
+			if (_subscriber.TryGetTarget(out var subscriber))
 			{
-				if (handler.Target is IDefinitionSizeChangedSubscriber subscriber)
+				subscriber.OnDefinitionSizeChanged(sender, e);
+			}
+			else if (sender is IDefinition definition)
+			{
+				definition.SizeChanged -= Handler;
+			}
+		}
+
+		public void Unsubscribe()
+		{
+			// Called from the finalizer after the collection was collected, so nothing can modify the list any more.
+			for (int i = 0; i < _items.Count; i++)
+			{
+				if (_items[i] is { } item)
 				{
-					subscriber.DetachFromItemsIfUnobserved();
+					item.SizeChanged -= Handler;
 				}
 			}
 		}
@@ -42,8 +101,12 @@ namespace Microsoft.Maui.Controls
 		readonly List<T> _internalList;
 		WeakEventManager _weakEventManager;
 
-		// Set when an unobserved collection unsubscribed from its definitions; it resubscribes when observed again.
-		bool _itemsDetached;
+		// A definition holds its collections through its SizeChanged event. Nearly every definition belongs to a single
+		// collection and dies with it, so the collection subscribes directly. Once a definition is shared with another
+		// collection, such as a static definition reused by many grids, it may outlive them, so all of its collections
+		// switch to a proxy that holds them weakly and is unsubscribed when they are collected.
+		DefinitionSizeChangedProxy<T> _weakSubscription;
+		WeakEventProxyFinalizer _weakSubscriptionFinalizer;
 
 		// The grid that owns this collection, notified directly instead of through ItemSizeChanged. Subscribing
 		// through WeakEventManager costs a dictionary, a list and a reflected MethodInfo per grid, while nearly
@@ -153,11 +216,7 @@ namespace Microsoft.Maui.Controls
 
 		public event EventHandler ItemSizeChanged
 		{
-			add
-			{
-				AttachToItems();
-				(_weakEventManager ??= new WeakEventManager()).AddEventHandler(value);
-			}
+			add => (_weakEventManager ??= new WeakEventManager()).AddEventHandler(value);
 			remove => _weakEventManager?.RemoveEventHandler(value);
 		}
 
@@ -165,8 +224,6 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> if <paramref name="grid"/> is now the owner; otherwise it must subscribe to <see cref="ItemSizeChanged"/>.</returns>
 		internal bool TryAttachOwner(Grid grid)
 		{
-			AttachToItems();
-
 			if (_owner is not null && _owner.TryGetTarget(out var owner))
 			{
 				return ReferenceEquals(owner, grid);
@@ -197,63 +254,76 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_owner is not null && _owner.TryGetTarget(out var owner) && ReferenceEquals(owner, grid))
 			{
-				// Keep the cleared reference: a collection that had an owner can be pruned from shared definitions.
-				_owner.SetTarget(null);
+				_owner = null;
 				return true;
 			}
 
 			return false;
 		}
 
-		void IDefinitionSizeChangedSubscriber.DetachFromItemsIfUnobserved()
-		{
-			// A collection that never had an owner, such as one a grid has not used yet, is kept subscribed.
-			if (_itemsDetached || _owner is null || _owner.TryGetTarget(out _) ||
-				(_weakEventManager is not null && _weakEventManager.HasSubscriptions(nameof(ItemSizeChanged))))
-			{
-				return;
-			}
-
-			_itemsDetached = true;
-			for (int i = 0; i < _internalList.Count; i++)
-				_internalList[i].SizeChanged -= OnItemSizeChanged;
-		}
-
-		void AttachToItems()
-		{
-			if (!_itemsDetached)
-			{
-				return;
-			}
-
-			_itemsDetached = false;
-			for (int i = 0; i < _internalList.Count; i++)
-				SubscribeToItem(_internalList[i]);
-		}
-
 		void SubscribeToItem(T item)
 		{
-			if (_itemsDetached)
+			if (_weakSubscription is null && IsSharedWithAnotherCollection(item))
 			{
-				return;
+				((IDefinitionSizeChangedSubscriber)this).SubscribeWeakly();
 			}
 
-			item.SizeChanged += OnItemSizeChanged;
-
-			// Subscribing may have pruned this collection from its other definitions.
-			if (_itemsDetached)
-			{
-				item.SizeChanged -= OnItemSizeChanged;
-			}
+			item.SizeChanged += _weakSubscription?.Handler ?? OnItemSizeChanged;
 		}
 
 		void UnsubscribeFromItem(T item)
+			=> item.SizeChanged -= _weakSubscription?.Handler ?? OnItemSizeChanged;
+
+		/// <summary>Whether another collection subscribes to <paramref name="item"/>, which it then subscribes to weakly too.</summary>
+		bool IsSharedWithAnotherCollection(T item)
 		{
-			if (!_itemsDetached)
+			if (item is not IDefinitionSizeChangedSource source || source.SizeChangedHandlers is not { } handlers)
 			{
-				item.SizeChanged -= OnItemSizeChanged;
+				return false;
+			}
+
+			bool shared = false;
+			foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+			{
+				if (handler.Target is IDefinitionSizeChangedSubscriber other && !ReferenceEquals(other, this))
+				{
+					other.SubscribeWeakly();
+					shared = true;
+				}
+				else if (handler.Target is DefinitionSizeChangedProxy<T>)
+				{
+					shared = true;
+				}
+			}
+
+			return shared;
+		}
+
+		void IDefinitionSizeChangedSubscriber.SubscribeWeakly()
+		{
+			if (_weakSubscription is not null)
+			{
+				return;
+			}
+
+			var proxy = new DefinitionSizeChangedProxy<T>(this, _internalList);
+			_weakSubscription = proxy;
+			WeakEventProxyFinalizer.Track(ref _weakSubscriptionFinalizer, proxy);
+
+			// Replace each existing subscription. An item that is not subscribed yet, such as one being added, is skipped.
+			EventHandler strongHandler = OnItemSizeChanged;
+			for (int i = 0; i < _internalList.Count; i++)
+			{
+				var item = _internalList[i];
+				if (item is IDefinitionSizeChangedSource source && source.TryRemoveSizeChangedHandler(strongHandler))
+				{
+					item.SizeChanged += proxy.Handler;
+				}
 			}
 		}
+
+		void IDefinitionSizeChangedSubscriber.OnDefinitionSizeChanged(object sender, EventArgs e)
+			=> OnItemSizeChanged(sender, e);
 
 		void OnItemSizeChanged(object sender, EventArgs e)
 		{
