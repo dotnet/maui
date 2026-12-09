@@ -2,11 +2,12 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
+using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
-using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -20,9 +21,12 @@ namespace Microsoft.Maui.DeviceTests
 	public class TabbedPageMoreCompatibilityTests : ControlsHandlerTestBase
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task OverflowNavigationPageCanKeepItsNativeTabController(bool useTabbedViewHandler)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task SelectingUnwrappedNavigationPageFromMoreUpdatesCurrentPage(
+			bool useTabbedViewHandler, bool useNavigationViewHandler)
 		{
 			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
 				return;
@@ -31,39 +35,53 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				handlers.AddHandler<Page, PageHandler>();
 				handlers.AddHandler<Toolbar, ToolbarHandler>();
-				handlers.AddHandler<NavigationPage, NavigationRenderer>();
+				if (useNavigationViewHandler)
+					handlers.AddHandler<NavigationPage, NavigationViewHandler>();
+				else
+					handlers.AddHandler<NavigationPage, NavigationRenderer>();
 				if (useTabbedViewHandler)
 					handlers.AddHandler<TabbedPage, TabbedViewHandler>();
 				else
 					handlers.AddHandler<TabbedPage, TabbedRenderer>();
 			}));
 
-			await InvokeOnMainThreadAsync(() =>
-			{
-				const string switchName = "Microsoft.Maui.RuntimeFeature.WrapiOSMoreNavigationPageControllers";
-				var previous = RuntimeFeature.WrapiOSMoreNavigationPageControllers;
-				var navigationPage = new NavigationPage(new ContentPage()) { Title = "Overflow" };
-				var tabbedPage = new TabbedPage();
-				for (var i = 1; i <= 5; i++)
-					tabbedPage.Children.Add(new ContentPage { Title = $"Tab {i}" });
-				tabbedPage.Children.Add(navigationPage);
+			var navigationPage = new NavigationPage(new ContentPage()) { Title = "Overflow" };
+			var tabbedPage = new TabbedPage();
+			for (var i = 1; i <= 5; i++)
+				tabbedPage.Children.Add(new ContentPage { Title = $"Tab {i}" });
+			tabbedPage.Children.Add(navigationPage);
+			var navigatedTo = 0;
+			navigationPage.NavigatedTo += (_, _) => navigatedTo++;
 
-				try
+			const string switchName = "Microsoft.Maui.RuntimeFeature.WrapiOSMoreNavigationPageControllers";
+			var previous = RuntimeFeature.WrapiOSMoreNavigationPageControllers;
+			try
+			{
+				AppContext.SetSwitch(switchName, false);
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
 				{
-					AppContext.SetSwitch(switchName, false);
-					var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(tabbedPage.ToHandler(MauiContext));
+					var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(tabbedPage.Handler);
 					var tabBar = Assert.IsAssignableFrom<UITabBarController>(handler.ViewController);
-					var navigation = Assert.IsAssignableFrom<UINavigationController>(
-						((IPlatformViewHandler)navigationPage.Handler).ViewController);
+					IPlatformViewHandler navigationHandler = useNavigationViewHandler
+						? Assert.IsType<NavigationViewHandler>(navigationPage.Handler)
+						: Assert.IsType<NavigationRenderer>(navigationPage.Handler);
+					var navigation = Assert.IsAssignableFrom<UINavigationController>(navigationHandler.ViewController);
 
 					Assert.Same(navigation, tabBar.ViewControllers[5]);
-				}
-				finally
-				{
-					AppContext.SetSwitch(switchName, previous);
-					tabbedPage.DisconnectHandlers();
-				}
-			});
+					Assert.Same(tabbedPage.Children[0], tabbedPage.CurrentPage);
+					Assert.Equal(0, navigatedTo);
+
+					await TabbedPageTests.SelectNativeMoreRowAsync(tabBar, 1);
+
+					await AssertEventually(() => tabbedPage.CurrentPage == navigationPage && navigatedTo > 0,
+						message: "The native More row did not select the overflow NavigationPage and raise NavigatedTo.");
+					Assert.Equal(1, navigatedTo);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
 		}
 	}
 }

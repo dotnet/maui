@@ -201,7 +201,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		static async Task SelectNativeMoreRowAsync(UITabBarController tabBar, int index)
+		internal static async Task SelectNativeMoreRowAsync(UITabBarController tabBar, int index)
 		{
 			var more = tabBar.MoreNavigationController;
 			tabBar.SelectedViewController = more;
