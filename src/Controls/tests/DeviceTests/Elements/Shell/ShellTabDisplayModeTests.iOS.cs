@@ -166,6 +166,22 @@ namespace Microsoft.Maui.DeviceTests
 				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
 				Assert.NotSame(controller.MoreNavigationController, navigation);
 				Assert.Same(nativeDetail, navigation.TopViewController);
+				var moreController = controller.MoreNavigationController;
+				var nativeRoot = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler).ViewController;
+				Assert.False(ReconcileUnchangedStack());
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				bool transferred = false;
+				for (int i = 0; i < 64; i++)
+					transferred |= ReconcileUnchangedStack();
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+				GC.KeepAlive(moreController);
+				Assert.False(transferred);
+				Assert.Equal(0L, allocated);
+
+				bool ReconcileUnchangedStack() =>
+					Controls.Platform.TabBarDisplayModeExtensions.ReconcileMoreNavigationStack(
+						controller, navigation, nativeRoot, overflow.Stack, useMore: false);
+
 				var inserted = new ContentPage { Title = "Inserted" };
 				detail.Navigation.InsertPageBefore(inserted, detail);
 				await AssertEventually(() => inserted.Handler is IPlatformViewHandler { ViewController: { } nativeInserted } &&

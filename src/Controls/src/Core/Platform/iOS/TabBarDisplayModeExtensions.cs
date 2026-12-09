@@ -61,6 +61,12 @@ namespace Microsoft.Maui.Controls.Platform
 			if (top.NavigationController is { } owner && owner != source && owner != destination)
 				return false;
 
+			return TransferStack(more, section, destination, root, pages, useMore);
+		}
+
+		static bool TransferStack(UINavigationController more, UINavigationController section,
+			UINavigationController destination, UIViewController root, IReadOnlyList<Page> pages, bool useMore)
+		{
 			var moreStack = more.ViewControllers ?? Array.Empty<UIViewController>();
 			int moreRootIndex = Array.IndexOf(moreStack, root);
 			int prefixLength = useMore ? (moreRootIndex >= 0 ? moreRootIndex : 1) : 0;
