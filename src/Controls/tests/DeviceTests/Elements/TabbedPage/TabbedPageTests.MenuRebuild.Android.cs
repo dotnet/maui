@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.Content;
+using Android.Content.Res;
 using Android.Graphics.Drawables;
 using Android.Util;
 using Android.Views;
@@ -80,6 +81,41 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(9, addedItemViews);
 				Assert.Same(firstIcon, bottomView.Menu.GetItem(0).Icon);
 				Assert.Equal(1, firstIconUpdates);
+			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task BottomMenuReloadsBuiltInFontIconWhenEffectiveTextSizeChanges(bool autoScaling)
+		{
+			SetupBuilder();
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(bottomTabs: true), async handler =>
+			{
+				var mauiContext = handler.MauiContext;
+				var context = mauiContext.Context;
+				var densityDpi = context.Resources.Configuration.DensityDpi;
+				using var originalConfig = new Configuration { FontScale = 1f, DensityDpi = densityDpi };
+				using var updatedConfig = new Configuration
+				{
+					FontScale = autoScaling ? 2f : 1f,
+					DensityDpi = autoScaling ? densityDpi : densityDpi * 2
+				};
+				using var originalContext = context.CreateConfigurationContext(originalConfig);
+				using var updatedContext = context.CreateConfigurationContext(updatedConfig);
+				using var bottomView = new BottomNavigationView(context);
+				var source = new FontImageSource { Glyph = "M", Size = 24, FontAutoScalingEnabled = autoScaling };
+				var items = new List<(string title, ImageSource icon, bool tabEnabled)> { ("First", source, true) };
+
+				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, new MauiContext(mauiContext.Services, originalContext));
+				var originalWidth = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon).Bitmap.Width;
+
+				items.Add(("Second", null, true));
+				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, new MauiContext(mauiContext.Services, updatedContext));
+				var updatedWidth = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon).Bitmap.Width;
+
+				Assert.True(updatedWidth > originalWidth, $"Expected a wider bitmap, got {originalWidth} -> {updatedWidth}.");
 			});
 		}
 

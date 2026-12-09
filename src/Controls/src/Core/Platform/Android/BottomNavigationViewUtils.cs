@@ -318,6 +318,7 @@ namespace Microsoft.Maui.Controls.Platform
 			internal int RequestVersion;
 			internal ImageSource AppliedSource;
 			internal int AppliedVersion;
+			internal float AppliedTextSize;
 		}
 
 		sealed class IconSourceRevision
@@ -363,16 +364,20 @@ namespace Microsoft.Maui.Controls.Platform
 			var imageSourceService = provider.GetRequiredImageSourceService(source);
 
 			// Custom sources, services, and font managers can change their results without raising SourceChanged.
+			var fontService = imageSourceService as FontImageSourceService;
 			var revision = source.GetType() == typeof(FontImageSource) &&
-				imageSourceService is FontImageSourceService fontService &&
+				fontService is not null &&
 				fontService.GetType() == typeof(FontImageSourceService) &&
 				fontService.FontManager.GetType() == typeof(FontManager)
 				? s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)) : null;
 			// Snapshot before loading so a change during the await cannot mark an old drawable as current.
 			var sourceVersion = revision?.Version ?? 0;
+			var platformContext = context.Context;
+			var textSize = revision is not null ? fontService.GetTextSize((IFontImageSource)source, platformContext) : 0;
 			if (allowReuse && revision is not null &&
 				ReferenceEquals(icon.AppliedSource, source) &&
 				icon.AppliedVersion == sourceVersion &&
+				icon.AppliedTextSize == textSize &&
 				menuItem.Icon is not null)
 			{
 				// SetupMenu reapplies tint once the menu is complete.
@@ -381,7 +386,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var result = await imageSourceService.GetDrawableAsync(
 				source,
-				context.Context);
+				platformContext);
 
 			// A newer request can supersede this load even if it uses the same source instance.
 			if (menuItem.IsAlive() &&
@@ -393,6 +398,7 @@ namespace Microsoft.Maui.Controls.Platform
 				menuItem.SetIcon(result?.Value);
 				icon.AppliedSource = revision is not null && result?.Value is not null ? source : null;
 				icon.AppliedVersion = sourceVersion;
+				icon.AppliedTextSize = textSize;
 				// Let the caller reapply per-item icon tint (e.g. to preserve a
 				// FontImageSource's own Color) now that the drawable is installed.
 				onIconLoaded?.Invoke(menuItem);
