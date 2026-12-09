@@ -35,7 +35,10 @@ namespace Microsoft.Maui.DeviceTests
 				var layout = new LegacyLabelLayout();
 				layout.Children.Add(label);
 				var handler = CreateHandler<LabelHandler>(label);
-				Assert.IsType<MauiTextView>(handler.PlatformView);
+				if (RuntimeFeature.IsAppCompatLabelEnabled)
+					Assert.IsType<MauiTextView>(handler.PlatformView);
+				else
+					Assert.IsType<MauiFrameworkTextView>(handler.PlatformView);
 				Assert.NotEqual(0, (int)(label.Constraint & LayoutConstraint.HorizontallyFixed));
 
 #pragma warning disable CS0618 // Exercise the measure cache used by compatibility layouts.
