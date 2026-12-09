@@ -119,6 +119,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void UnrelatedGlobalRoutesDoNotAddShellTreeSearchAllocations()
+		{
+			var shell = new TestShell(CreateShellItem(shellItemRoute: "item", shellSectionRoute: "section", shellContentRoute: "home"));
+			var content = shell.Items[0].Items[0].Items[0];
+			var uri = CreateUri("//item/section/home");
+
+			long small = Measure(0, 10);
+			long large = Measure(10, 1000);
+
+			Assert.InRange(large - small, -1024, 1024);
+
+			long Measure(int start, int end)
+			{
+				for (int i = start; i < end; i++)
+					Routing.RegisterRoute($"unrelated{i}/details", typeof(ContentPage));
+
+				for (int i = 0; i < 10; i++)
+					Match();
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 10; i++)
+					Match();
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			void Match()
+			{
+				var matches = ShellUriHandler.GenerateRoutePaths(shell, uri);
+				if (matches.Count != 1 || !matches[0].IsFullMatch || matches[0].Content != content ||
+					matches[0].GlobalRouteMatches.Count != 0)
+					throw new InvalidOperationException("The Shell-only URI did not resolve to the expected content.");
+			}
+		}
+
+		[Fact]
 		public void NodeWalkingBasic()
 		{
 			var shell = new TestShell(
