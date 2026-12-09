@@ -1994,7 +1994,7 @@ namespace Microsoft.Maui.Controls
 			using var visibilityRefresh = (propertyName == null || propertyName == IsVisibleProperty.PropertyName)
 				&& Handler?.PlatformView is UIKit.UIView
 				? Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh()
-				: null;
+				: default;
 #endif
 			if (propertyName == null || propertyName == IsVisibleProperty.PropertyName)
 				effectiveVisibilityChanged = UpdateEffectiveVisibility();

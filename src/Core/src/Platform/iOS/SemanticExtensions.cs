@@ -40,6 +40,8 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
 		[ThreadStatic]
+		static bool s_collectContentRoleRefreshes;
+		[ThreadStatic]
 		static UIView? s_mappingExplicitRole;
 
 		internal const string ExcludedWithChildrenPropertyName = "ExcludedWithChildren";
@@ -81,10 +83,30 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static ContentRoleRefreshBatch? BeginContentRoleRefresh() =>
-			s_contentRoleRefreshBatch is null ? s_contentRoleRefreshBatch = new() : null;
+		internal static ContentRoleRefreshScope BeginContentRoleRefresh()
+		{
+			if (s_collectContentRoleRefreshes || !RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+				return default;
 
-		internal sealed class ContentRoleRefreshBatch : IDisposable
+			s_collectContentRoleRefreshes = true;
+			return new(true);
+		}
+
+		internal readonly struct ContentRoleRefreshScope(bool ownsBatch) : IDisposable
+		{
+			public void Dispose()
+			{
+				if (!ownsBatch)
+					return;
+
+				s_collectContentRoleRefreshes = false;
+				var batch = s_contentRoleRefreshBatch;
+				s_contentRoleRefreshBatch = null;
+				batch?.Flush();
+			}
+		}
+
+		sealed class ContentRoleRefreshBatch
 		{
 			HashSet<UIView>? _visited;
 			List<UIView>? _hosts;
@@ -110,9 +132,8 @@ namespace Microsoft.Maui.Platform
 				_hosts?.Reverse(firstHost, _hosts.Count - firstHost);
 			}
 
-			public void Dispose()
+			public void Flush()
 			{
-				s_contentRoleRefreshBatch = null;
 				if (_hosts is null)
 					return;
 
@@ -352,9 +373,10 @@ namespace Microsoft.Maui.Platform
 				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
 				return;
 
-			if (s_contentRoleRefreshBatch is { } batch)
+			if (s_collectContentRoleRefreshes)
 			{
-				batch.Collect(platformView.Superview);
+				if (platformView.Superview is { } parent)
+					(s_contentRoleRefreshBatch ??= new()).Collect(parent);
 				return;
 			}
 

@@ -543,11 +543,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	sealed class MinimumOpacityRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	[Fact]
+	public Task PositiveCompatibilityOpacityDoesNotAllocateRefreshBatches() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			const int updates = 100;
+			var child = new BoxView();
+			using var renderer = CreateHandler<MinimumOpacityRenderer>(child);
+
+			long MeasureOpacityUpdates(bool enabled)
+			{
+				AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, enabled);
+				for (int i = 0; i < updates; i++)
+					child.Opacity = i % 2 == 0 ? 0.75 : 0.5;
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < updates; i++)
+					child.Opacity = i % 2 == 0 ? 0.75 : 0.5;
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			long legacy = MeasureOpacityUpdates(false);
+			long enabled = MeasureOpacityUpdates(true);
+			Assert.True(enabled <= legacy + 8 * updates, $"Enabled: {enabled} bytes, legacy: {legacy} bytes.");
+		});
+
+	sealed class MinimumOpacityRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>, IElementHandler
 	{
 		public MinimumOpacityRenderer() : base(CreateMapper())
 		{
 		}
+
+		object IElementHandler.PlatformView => Control is UIView native ? native : this;
 
 		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
 		{

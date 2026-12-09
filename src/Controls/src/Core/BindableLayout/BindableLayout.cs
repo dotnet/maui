@@ -577,10 +577,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 #if IOS || MACCATALYST
-		static Microsoft.Maui.Platform.SemanticExtensions.ContentRoleRefreshBatch BeginContentRoleRefresh(IBindableLayout layout) =>
+		static Microsoft.Maui.Platform.SemanticExtensions.ContentRoleRefreshScope BeginContentRoleRefresh(IBindableLayout layout) =>
 			layout is IElement { Handler.PlatformView: UIKit.UIView }
 				? Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh()
-				: null;
+				: default;
 #endif
 
 		void ReplaceChild(object item, IBindableLayout layout, IList layoutChildren, int index)
