@@ -1,31 +1,31 @@
 #nullable enable
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner;
 
 public abstract class MauiTestActivity : MauiAppCompatActivity
 {
-	int _started;
+	bool _joinedTestRun;
 	public TaskCompletionSource<NativeTestResult> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	protected override void OnPostResume()
 	{
 		base.OnPostResume();
-		if (Interlocked.Exchange(ref _started, 1) != 0)
+		var instrumentation = MauiTestInstrumentation.Current;
+		instrumentation.CurrentExecutionContext = this;
+		if (_joinedTestRun)
 			return;
 
-		MauiTestInstrumentation.Current.CurrentExecutionContext = this;
-		_ = RunTestsAsync();
+		_joinedTestRun = true;
+		_ = CompleteWithTestRunAsync(instrumentation.StartOrJoinUiTestRun());
 	}
 
-	async Task RunTestsAsync()
+	async Task CompleteWithTestRunAsync(Task<NativeTestResult> testRun)
 	{
 		try
 		{
-			var result = await Task.Run(() => MauiTestInstrumentation.Current.RunTestsAsync());
-			Completion.TrySetResult(result);
+			Completion.TrySetResult(await testRun);
 		}
 		catch (Exception exception)
 		{
@@ -33,7 +33,11 @@ public abstract class MauiTestActivity : MauiAppCompatActivity
 		}
 		finally
 		{
-			RunOnUiThread(Finish);
+			RunOnUiThread(() =>
+			{
+				if (!IsDestroyed)
+					Finish();
+			});
 		}
 	}
 }
