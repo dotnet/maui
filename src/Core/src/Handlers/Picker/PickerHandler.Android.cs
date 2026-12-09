@@ -162,7 +162,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (_clearButtonManager is null && picker is IPickerClearButton { IsClearButtonVisible: true })
 			{
-				_clearButtonManager = new PickerClearButtonManager(platformView, ClearSelection);
+				_clearButtonManager = new PickerClearButtonManager(platformView, this);
 				platformView.ClearButtonManager = _clearButtonManager;
 				if (_dialog is { IsShowing: true })
 					_clearButtonManager.SetDialog(_dialog);
@@ -175,12 +175,6 @@ namespace Microsoft.Maui.Handlers
 				_clearButtonManager = null;
 				manager.Dispose();
 			}
-		}
-
-		void ClearSelection()
-		{
-			VirtualView?.ClearSelection();
-
 		}
 
 		internal static void MapFocus(IPickerHandler handler, IPicker picker, object? args)

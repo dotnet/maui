@@ -135,7 +135,7 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 
 		if (handler._clearButtonManager is null && picker is IPickerClearButton { IsClearButtonVisible: true })
 		{
-			handler._clearButtonManager = new PickerClearButtonManager(platformPicker, handler.ClearSelection);
+			handler._clearButtonManager = new PickerClearButtonManager(platformPicker, handler);
 			platformPicker.ClearButtonManager = handler._clearButtonManager;
 			if (handler._dialog is { IsShowing: true } dialog)
 				handler._clearButtonManager.SetDialog(dialog);
@@ -149,8 +149,6 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 			manager.Dispose();
 		}
 	}
-
-	void ClearSelection() => VirtualView?.ClearSelection();
 
 	public static void MapCharacterSpacing(PickerHandler2 handler, IPicker picker)
 	{

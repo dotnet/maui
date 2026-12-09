@@ -83,6 +83,60 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SyntheticClearCancelDoesNotClearReplacementPicker(bool material) => InvokeOnMainThreadAsync(() =>
+		{
+			var original = new ClearablePickerStub { Items = ["One", "Two"], SelectedIndex = 1 };
+			var replacement = new ClearablePickerStub { Items = ["Replacement"], SelectedIndex = 0 };
+			replacement.PropertyMapperOverrides = new PropertyMapper<IPicker>
+			{
+				[nameof(IPickerClearButton.IsClearButtonVisible)] = static (_, _) => { },
+			};
+			IViewHandler handler = material ? CreateHandler<PickerHandler2>(original) : CreateHandler(original);
+			var platformView = (View)handler.PlatformView;
+			AndroidX.AppCompat.Widget.AppCompatEditText field = platformView switch
+			{
+				MauiPicker legacy => legacy,
+				MauiMaterialPickerTextInputLayout materialView => materialView.Picker,
+				_ => throw new InvalidOperationException("Unexpected Picker platform view."),
+			};
+			using var listener = new ReplaceOnCancelTouchListener(() => handler.SetVirtualView(replacement));
+			try
+			{
+				field.Layout(0, 0, 400, 100);
+				field.SetOnTouchListener(listener);
+				var x = field.LayoutDirection == LayoutDirection.Rtl ? 1 : field.Width - 1;
+				var downTime = SystemClock.UptimeMillis();
+				using var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, x, field.Height / 2, 0);
+				using var up = MotionEvent.Obtain(downTime, downTime + 16, MotionEventActions.Up, x, field.Height / 2, 0);
+
+				field.DispatchTouchEvent(down);
+				Assert.True(field.DispatchTouchEvent(up));
+
+				Assert.Same(replacement, handler.VirtualView);
+				Assert.Equal(1, original.SelectedIndex);
+				Assert.Equal(0, replacement.SelectedIndex);
+			}
+			finally
+			{
+				field.SetOnTouchListener(null);
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+
+		sealed class ReplaceOnCancelTouchListener(Action replace) : Java.Lang.Object, View.IOnTouchListener
+		{
+			public bool OnTouch(View view, MotionEvent motion)
+			{
+				if (motion.ActionMasked == MotionEventActions.Cancel)
+					replace();
+
+				return false;
+			}
+		}
+
 		[Fact]
 		public async Task MenuPopupSelectsAndDismissesWithoutChangingSelectionOnCancel()
 		{

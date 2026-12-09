@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Platform
 	internal sealed class PickerClearButtonManager : IDisposable
 	{
 		readonly AppCompatEditText _view;
-		readonly Action _clearSelection;
+		readonly IElementHandler _handler;
 		PickerClearButtonClickListener? _clickListener;
 		PickerClearAccessibilityCommand? _accessibilityCommand;
 		int _accessibilityActionId = AView.NoId;
@@ -31,10 +31,10 @@ namespace Microsoft.Maui.Platform
 		float _touchDownY;
 		readonly int _touchSlop;
 
-		internal PickerClearButtonManager(AppCompatEditText view, Action clearSelection)
+		internal PickerClearButtonManager(AppCompatEditText view, IElementHandler handler)
 		{
 			_view = view;
-			_clearSelection = clearSelection;
+			_handler = handler;
 			var context = view.Context ?? throw new InvalidOperationException("The picker clear-button manager requires a platform context.");
 			_touchSlop = Math.Max(1, ViewConfiguration.Get(context)?.ScaledTouchSlop ?? 0);
 		}
@@ -42,7 +42,8 @@ namespace Microsoft.Maui.Platform
 		internal void Update(IPicker picker)
 		{
 			var selectedIndex = picker.SelectedIndex;
-			var selectionChanged = ReferenceEquals(_picker, picker) && selectedIndex != _selectedIndex;
+			var samePicker = ReferenceEquals(_picker, picker);
+			var selectionChanged = samePicker && selectedIndex != _selectedIndex;
 			_picker = picker;
 			_selectedIndex = selectedIndex;
 			var clearButtonEnabled = picker is IPickerClearButton { IsClearButtonVisible: true };
@@ -84,7 +85,7 @@ namespace Microsoft.Maui.Platform
 
 			_visible = visible;
 			UpdateAccessibilityAction(visible && picker.IsEnabled && _view.Enabled);
-			if (!visible || !picker.IsEnabled)
+			if (!samePicker || !visible || !picker.IsEnabled)
 				_trackingTouch = false;
 
 			if (_dialog?.GetButton((int)DialogButtonType.Neutral) is { } button)
@@ -135,25 +136,12 @@ namespace Microsoft.Maui.Platform
 				_dialog?.GetButton((int)DialogButtonType.Neutral)?.SetOnClickListener(_clickListener);
 		}
 
-		internal void ClearSelection()
-		{
-			if (_picker is { IsEnabled: true } picker && picker.ShouldShowClearButton())
-				_clearSelection();
-		}
+		internal void ClearSelection() => TryClearSelection(_picker);
 
-		bool TryClearFromAccessibility()
-		{
-			if (!_visible ||
-				!_view.Enabled ||
-				_picker is not { IsEnabled: true } picker ||
-				!picker.ShouldShowClearButton())
-			{
-				return false;
-			}
+		bool TryClearSelection(IPicker? picker) =>
+			picker is not null && ReferenceEquals(_handler.VirtualView, picker) && picker.ClearSelection();
 
-			_clearSelection();
-			return true;
-		}
+		bool TryClearFromAccessibility() => _visible && _view.Enabled && TryClearSelection(_picker);
 
 		void UpdateAccessibilityAction(bool available)
 		{
@@ -216,6 +204,7 @@ namespace Microsoft.Maui.Platform
 
 		internal bool DispatchClearTouch(MotionEvent? motion)
 		{
+			var picker = _picker;
 			if (!TryConsumeClearTouch(motion))
 				return false;
 
@@ -228,7 +217,9 @@ namespace Microsoft.Maui.Platform
 				_view.DispatchTouchEvent(cancel);
 			}
 
-			ClearSelection();
+			// A touch listener can rebind the native field during the synthetic Cancel.
+			if (ReferenceEquals(_picker, picker))
+				TryClearSelection(picker);
 			return true;
 		}
 
