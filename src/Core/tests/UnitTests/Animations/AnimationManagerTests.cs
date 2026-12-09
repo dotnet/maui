@@ -224,6 +224,36 @@ namespace Microsoft.Maui.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void RemovingNullLeavesIndexedAnimationsUnchanged(bool empty)
+		{
+			var ticker = new TestTicker();
+			using var manager = new AnimationManager(ticker);
+			var animations = new Animation[17];
+			for (int i = 0; i < animations.Length; i++)
+			{
+				animations[i] = new Animation();
+				manager.Add(animations[i]);
+			}
+			if (empty)
+				foreach (var animation in animations)
+					manager.Remove(animation);
+
+			manager.Remove(null!);
+
+			Assert.Equal(!empty, ticker.IsRunning);
+			if (!empty)
+			{
+				foreach (var animation in animations[..^1])
+					manager.Remove(animation);
+				Assert.True(ticker.IsRunning);
+				manager.Remove(animations[^1]);
+				Assert.False(ticker.IsRunning);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void MutableEqualityAnimationIsRemovedAfterHashChanges(bool completes)
 		{
 			var ticker = new TestTicker();

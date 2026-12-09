@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Animations
 						_hasCustomAnimationType = false;
 				}
 			}
-			else if (_animationIndices.Remove(animation, out int index))
+			else if (animation is not null && _animationIndices.Remove(animation, out int index))
 			{
 				// Keep insertion order without shifting every subsequent animation.
 				_animations[index] = null;
