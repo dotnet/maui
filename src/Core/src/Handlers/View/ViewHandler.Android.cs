@@ -12,7 +12,10 @@ namespace Microsoft.Maui.Handlers
 		{
 			// An app-supplied view can already be attached when an initial mapper requests focus.
 			if (platformView is not null)
+			{
+				PlatformFocusTracker.StartTracking(platformView, this);
 				RememberAttachedForFocusTracking(platformView);
+			}
 		}
 
 		partial void ConnectedHandler(PlatformView platformView)
@@ -37,6 +40,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				PlatformFocusTracker.Remember(platformView, handler);
 				PlatformFocusTracker.Observe(platformView);
+				PlatformFocusTracker.SubscribeToFocusChangesIfNeeded(platformView);
 			}
 		}
 
@@ -48,7 +52,7 @@ namespace Microsoft.Maui.Handlers
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
-			PlatformFocusTracker.Forget(platformView, this);
+			PlatformFocusTracker.StopTracking(platformView, this);
 
 			if (platformView.IsAlive())
 			{
