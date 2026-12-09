@@ -174,7 +174,7 @@ namespace Microsoft.Maui.Handlers
 			if (sender is not Slider slider)
 				return;
 
-			int horizontal = slider.FlowDirection == FlowDirection.RightToLeft ? -1 : 1;
+			int horizontal = slider.FlowDirection == Microsoft.UI.Xaml.FlowDirection.RightToLeft ? -1 : 1;
 			int direction = e.Key switch
 			{
 				VirtualKey.Left or VirtualKey.GamepadDPadLeft => -horizontal,
