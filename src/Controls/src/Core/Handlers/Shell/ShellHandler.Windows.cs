@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		double? _headerHeight = null;
 		double? _headerOffset = null;
 		Shell _toolbarShell;
+		EventHandler<ShellNavigatedEventArgs> _shellNavigatedHandler;
 
 		protected override ShellView CreatePlatformView()
 		{
@@ -61,7 +62,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		{
 			if (_toolbarShell != null)
 			{
-				_toolbarShell.Navigated -= OnShellNavigated;
+				_toolbarShell.Navigated -= _shellNavigatedHandler;
 				_toolbarShell = null;
 			}
 
@@ -123,12 +124,12 @@ namespace Microsoft.Maui.Controls.Handlers
 		public override void SetVirtualView(IView view)
 		{
 			if (_toolbarShell != null)
-				_toolbarShell.Navigated -= OnShellNavigated;
+				_toolbarShell.Navigated -= _shellNavigatedHandler;
 
 			base.SetVirtualView(view);
 
 			_toolbarShell = (Shell)view;
-			_toolbarShell.Navigated += OnShellNavigated;
+			_toolbarShell.Navigated += _shellNavigatedHandler ??= OnShellNavigated;
 
 			if (PlatformView.Element != view)
 				PlatformView.SetElement((Shell)view);
@@ -136,10 +137,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnShellNavigated(object sender, ShellNavigatedEventArgs args)
 		{
-			if (sender != VirtualView)
+			if (_toolbarShell is not Shell rootShell ||
+				!ReferenceEquals(sender, rootShell) ||
+				!ReferenceEquals(((IElementHandler)this).VirtualView, rootShell))
 				return;
 
-			var toolbarShell = VirtualView;
+			var toolbarShell = rootShell;
 			while (toolbarShell.FindParentOfType<Shell>() is Shell parentShell)
 			{
 				if (parentShell.CurrentPage != toolbarShell)

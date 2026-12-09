@@ -92,6 +92,32 @@ namespace Microsoft.Maui.DeviceTests
 			public Issue30109DetailPage() => Title = "Detail";
 		}
 
+		[Fact]
+		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				void DisconnectOnNavigation(object sender, ShellNavigatedEventArgs args) =>
+					((IElementHandler)handler).DisconnectHandler();
+
+				shell.Navigated += DisconnectOnNavigation;
+				try
+				{
+					// Move the handler's callback after the app subscriber on the same Shell.
+					handler.SetVirtualView(shell);
+					await shell.Navigation.PushAsync(new ContentPage(), false);
+					Assert.Null(((IElementHandler)handler).VirtualView);
+				}
+				finally
+				{
+					shell.Navigated -= DisconnectOnNavigation;
+				}
+			});
+		}
+
 		protected Task CheckFlyoutState(ShellHandler handler, bool desiredState)
 		{
 			Assert.Equal(desiredState, handler.PlatformView.IsPaneOpen);
