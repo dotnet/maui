@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		readonly GroupOffsetTable _groupOffsets = new GroupOffsetTable();
-		bool _hasLiveListGroups;
+		bool _hasLiveCountGroups;
 		bool _buildingGroupOffsets;
 		bool _disposed;
 
@@ -245,7 +245,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool TryGetGroupOffsets(out GroupOffsetTable offsets)
 		{
 			offsets = _groupOffsets;
-			if (_hasLiveListGroups || _buildingGroupOffsets)
+			if (_hasLiveCountGroups || _buildingGroupOffsets)
 				return false;
 
 			if (!offsets.IsValid)
@@ -281,8 +281,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
 					var source = ItemsSourceFactory.Create(list, _groupableItemsView, this);
-					// ListSource wraps IList directly, so its count can change without a notification.
-					_hasLiveListGroups |= list is IList && source is ListSource;
+					// Directly wrapped lists and observables can change before this source sees a notification.
+					_hasLiveCountGroups |= (list is IList && source is ListSource)
+						|| source is ObservableItemsSource { HasLiveCount: true };
 					source.HasFooter = _hasGroupFooters;
 					source.HasHeader = _hasGroupHeaders;
 					_groups.Add(source);
@@ -293,7 +294,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void ClearGroupTracking()
 		{
 			_groupOffsets.Invalidate();
-			_hasLiveListGroups = false;
+			_hasLiveCountGroups = false;
 			var groups = _groups;
 			if (_buildingGroupOffsets)
 				_groups = new List<IItemsViewSource>();

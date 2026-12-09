@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Platform;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests;
@@ -125,8 +126,46 @@ public partial class CollectionViewTests
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task GroupedScrollToPassesAdapterCountGateBeforeSourceProxy(bool growFirstGroup)
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var first = new NonListObservableSource();
+			var second = new NonListObservableSource();
+			first.Items.Add("a");
+			second.Items.Add("b");
+			var view = new CollectionView { IsGrouped = true, ItemsSource = new[] { first, second } };
+			MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource> native = null;
+			var changedGroup = growFirstGroup ? first : second;
+			bool accepted = false;
+			changedGroup.CollectionChanged += (_, _) =>
+			{
+				view.ScrollTo(growFirstGroup ? "b" : "c", animate: false);
+				accepted = native.ScrollHelper.IsJumpPending;
+			};
+			native = Assert.IsType<MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>>(view.ToPlatform(MauiContext));
+			try
+			{
+				Assert.Equal(2, native.GetAdapter().ItemCount);
+				Assert.False(native.ScrollHelper.IsJumpPending);
+
+				changedGroup.Items.Add("c");
+
+				Assert.True(accepted);
+			}
+			finally
+			{
+				view.Handler.DisconnectHandler();
+			}
+		});
+	}
+
 	[Fact]
-	public async Task GroupedCountIsInvalidatedWhenGroupChangesDuringEnumeration()
+	public async Task GroupedCountReadsNewSnapshotAfterGroupChangesDuringEnumeration()
 	{
 		SetupBuilder();
 		await InvokeOnMainThreadAsync(() =>
@@ -144,9 +183,9 @@ public partial class CollectionViewTests
 			using var source = new ObservableGroupedSource(view, notifier);
 			second.MutateOnNextEnumeration = true;
 
+			Assert.Equal(3, source.Count);
 			Assert.Equal(4, source.Count);
-			Assert.Equal(4, source.Count);
-			Assert.Equal(3, second.Enumerations);
+			Assert.Equal(2, second.Enumerations);
 			Assert.Equal((0, 0), source.GetGroupAndIndex(0));
 			Assert.Equal((1, 0), source.GetGroupAndIndex(1));
 			Assert.Equal((1, 2), source.GetGroupAndIndex(3));
