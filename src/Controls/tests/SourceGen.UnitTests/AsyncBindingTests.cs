@@ -334,6 +334,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData(true, "static user => user is { Name: 'ready' } ? 'ready' : 'empty'")]
 	[InlineData(false, "User => User.Name")]
 	[InlineData(true, "(@User) => User.Name")]
+	[InlineData(false, "__context => __context.Name")]
+	[InlineData(true, "__context => { var __context_ = __context; return __context_.Name; }")]
 	[InlineData(false, "static delegate (SelectorUser user) { return user.Name; }")]
 	[InlineData(true, "static delegate (SelectorUser user) { return user.Name; }")]
 	[InlineData(false, "static user => { static string Format() => 'ready'; return Format(); }")]

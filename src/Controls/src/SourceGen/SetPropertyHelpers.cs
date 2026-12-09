@@ -1761,7 +1761,14 @@ static class SetPropertyHelpers
 				referencedBindingContextType.IsReferenceType ? $"({member} as {typeName})" : $"(({typeName}){member})").WithTriviaFrom(member));
 			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable);
 		}
-		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten);
+		var contextParameter = "__context";
+		if (isAsync)
+		{
+			var tokens = ParseBindingExpression(analysis.TransformedExpression).DescendantTokens();
+			while (tokens.Any(token => token.ValueText == contextParameter))
+				contextParameter += "_";
+		}
+		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten, contextParameter: isAsync ? contextParameter : null);
 		var contextualSetterType = (legacySetter ?? tokenSetter)?.Parameters[0].Type;
 		var interpolation = bindBack is not null && HasInterpolationResult(ParseBindingExpression(analysis.TransformedExpression));
 		if (isAsync && bindBack is not null && (resultType is null || interpolation))
@@ -1773,7 +1780,7 @@ static class SetPropertyHelpers
 					passToken: true, getter: analysis, getterIsAsync: true);
 			if (contextualSetter?.Parameters[0].Type is { } expectedType
 				&& (resultType is null || HasContextualInterpolationConversion(expectedType, compilation)))
-				resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewritten, expectedType);
+				resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewritten, expectedType, contextParameter);
 		}
 		if (!isAsync && bindBack is not null && contextualSetterType is not null)
 		{
@@ -1820,7 +1827,7 @@ static class SetPropertyHelpers
 				SyntaxFactory.ThisExpression().WithTriviaFrom(identifier)).ToFullString();
 		}
 		var getter = isAsync
-			? $"asyncGetter: async (__source, __context, ct) => {rewritten}"
+			? $"asyncGetter: async (__source, {contextParameter}, ct) => {rewritten}"
 			: $"getter: __source => ({rewritten}, true)";
 		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation);
 		var subscriber = listeners.Count == 0 ? "null"
