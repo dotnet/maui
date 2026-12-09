@@ -103,6 +103,10 @@ namespace Microsoft.Maui.DeviceTests
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, startDrag: true);
 
 		[Fact]
+		public Task DirectNativeScrollSupersedesPendingGroupHeaderCorrection() =>
+			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, directNativeScroll: true);
+
+		[Fact]
 		public async Task CollapsedGroupHeaderDoesNotStopAnimatedItemScroll()
 		{
 			SetupBuilder();
@@ -142,7 +146,8 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ScrollToGroupAlignsHeaderOfValueTypeGroup(bool animate) =>
 			CheckFirstScrollToGroup(animate, emptyTarget: false, scrollToStart: false, useValueTypeGroups: true);
 
-		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool startDrag = false, bool useValueTypeGroups = false)
+		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool startDrag = false,
+			bool useValueTypeGroups = false, bool directNativeScroll = false)
 		{
 			SetupBuilder();
 
@@ -182,12 +187,22 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					collectionView.ScrollToGroup(targetIndex, animate: false);
 
-				if (scrollToStart || startDrag)
+				if (scrollToStart || startDrag || directNativeScroll)
 				{
 					double requestedOffset = nativeView.ContentOffset.Y;
 					Assert.True(requestedOffset - initialOffset > (double)nativeView.Bounds.Height);
 					double expectedOffset = -nativeView.AdjustedContentInset.Top;
-					if (startDrag)
+					if (directNativeScroll)
+					{
+						nativeView.LayoutIfNeeded();
+						var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
+						Assert.NotNull(header);
+						Assert.False(header.Frame.IsEmpty);
+						expectedOffset = (double)(header.Frame.Y - nativeView.AdjustedContentInset.Top) - 64;
+						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, expectedOffset), false);
+						Assert.NotNull(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+					}
+					else if (startDrag)
 					{
 						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(nativeView.Delegate)
 							.DraggingStarted(nativeView);

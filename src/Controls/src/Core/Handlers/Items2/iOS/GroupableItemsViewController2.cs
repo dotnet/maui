@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Transient: cleared (set to null) immediately after it is invoked, so it is not retained.")]
 		Action _scrollAnimationEndedCallback;
 		int _groupHeaderScrollVersion;
+		bool _groupHeaderScrollCorrectionPending;
 
 		public GroupableItemsViewController2(TItemsView groupableItemsView, UICollectionViewLayout layout)
 			: base(groupableItemsView, layout)
@@ -235,6 +236,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_groupHeaderScrollVersion++;
 			_scrollAnimationEndedCallback = null;
+			_groupHeaderScrollCorrectionPending = false;
 		}
 
 		internal bool TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
@@ -278,7 +280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool TryGetCurrentHeaderFrame(out CGRect frame)
 			{
 				frame = default;
-				collectionView.LayoutIfNeeded();
+				LayoutGroupHeaderIfNeeded(collectionView);
 
 				if (ItemsSource != source ||
 					collectionView.Window is null || collectionView.CollectionViewLayout != layout ||
@@ -325,13 +327,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return true;
 			}
 
-			void QueueCorrection() => DispatchQueue.MainQueue.DispatchAsync(CorrectOffset);
+			void QueueCorrection()
+			{
+				if (!IsCurrentRequest())
+					return;
+
+				_groupHeaderScrollCorrectionPending = true;
+				DispatchQueue.MainQueue.DispatchAsync(CorrectOffset);
+			}
 
 			void CorrectOffset()
 			{
 				if (!IsCurrentRequest())
 					return;
 
+				_groupHeaderScrollCorrectionPending = false;
 				if (corrections++ == maxCorrections || !TryGetCurrentHeaderFrame(out var frame))
 				{
 					Debug.WriteLine("Unable to finish aligning the requested group header.");
@@ -340,6 +350,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				ScrollToHeaderFrame(frame, animated: false);
 			}
+		}
+
+		internal override void NativeScrolled()
+		{
+			// A native scroll that is not part of the request or self-sizing owns the viewport now.
+			if (_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest && !IsInScrollLayout)
+				CancelGroupHeaderScroll();
 		}
 
 		CGPoint GetGroupHeaderOffset(UICollectionView collectionView, CGRect frame)

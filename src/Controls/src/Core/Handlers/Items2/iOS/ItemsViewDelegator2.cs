@@ -39,9 +39,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void Scrolled(UIScrollView scrollView)
 		{
-			if (scrollView is UICollectionView scrolledCollectionView && ViewController is { ScrollAnchor: { } scrollAnchor } controller)
+			if (scrollView is UICollectionView scrolledCollectionView && ViewController is { } controller)
 			{
-				scrollAnchor.Scrolled(scrolledCollectionView, controller.ItemsView as StructuredItemsView,
+				controller.NativeScrolled();
+				controller.ScrollAnchor?.Scrolled(scrolledCollectionView, controller.ItemsView as StructuredItemsView,
 					controller.GetScrollDirection() == UICollectionViewScrollDirection.Vertical);
 			}
 
