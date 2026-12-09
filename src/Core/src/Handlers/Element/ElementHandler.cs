@@ -196,6 +196,8 @@ namespace Microsoft.Maui.Handlers
 				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this)))
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler roleHandler)
 			{
+				bool exclusionChanged = property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName;
+				using var refresh = exclusionChanged ? Platform.SemanticExtensions.BeginContentRoleRefresh() : default;
 				var visibilityView = property == nameof(IView.Visibility) ? PlatformView as UIKit.UIView : null;
 				// An app mapping can affect native accessibility outside the updated branch.
 				if (visibilityView is not null
@@ -211,7 +213,12 @@ namespace Microsoft.Maui.Handlers
 						RefreshAncestorContentRoles();
 				}
 				else
+				{
 					Platform.SemanticExtensions.ContentChanged(roleHandler);
+					// Re-inclusion can leave the remapped host a leaf but still change its ancestor's role.
+					if (exclusionChanged)
+						RefreshAncestorContentRoles();
+				}
 				return;
 			}
 #endif

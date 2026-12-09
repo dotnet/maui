@@ -644,6 +644,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ReincludingAccessibleBorderRefreshesEnclosingContentRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var border = new Border
+			{
+				Content = new BoxView(),
+				GestureRecognizers = { new TapGestureRecognizer() },
+			};
+			SemanticProperties.SetDescription(border, "Action");
+			AutomationProperties.SetExcludedWithChildren(border, true);
+			var view = new ContentView { Content = border };
+			SemanticProperties.SetDescription(view, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(view);
+
+			var native = Assert.IsAssignableFrom<UIView>(border.Handler?.PlatformView);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.True(native.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			int updates = handler.SemanticsUpdates;
+			AutomationProperties.SetExcludedWithChildren(border, false);
+
+			Assert.False(native.AccessibilityElementsHidden);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal(updates + 1, handler.SemanticsUpdates);
+		});
+
+	[Fact]
 	public async Task UpdatingAccessibleButtonTextDoesNotRemapAncestorRole()
 	{
 		var button = new Button { Text = "Action" };
