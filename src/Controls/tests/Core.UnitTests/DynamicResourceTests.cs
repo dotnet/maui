@@ -221,6 +221,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new object[] { Colors.Blue, null }, lateValues);
 		}
 
+		[Fact]
+		public void BrushAttachmentDoesNotSendAnEmptyOrdinaryNotificationToDescendants()
+		{
+			var parent = new ContentView();
+			parent.Resources.Add(new Style(typeof(ContentView)) { Class = "accent" });
+			var owner = new VerticalStackLayout { Parent = parent };
+			var child = new ContentView();
+			child.Resources.Add(new Style(typeof(ContentView)) { Class = "accent" });
+			child.StyleClass = new[] { "accent" };
+			owner.Add(child);
+			var group = new VisualStateGroup { Name = "CommonStates" };
+			group.States.Add(new VisualState { Name = "Normal" });
+			group.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 100.0 } }
+			});
+			VisualStateManager.GetVisualStateGroups(child).Add(group);
+			Assert.True(VisualStateManager.GoToState(child, "Selected"));
+			var notifications = new List<IEnumerable<string>>();
+			((IElementDefinition)child).AddResourcesChangedListener((_, args) =>
+			{
+				notifications.Add(args.Keys);
+				VisualStateManager.GoToState(child, "Selected", force: true);
+			});
+			var widths = new List<double>();
+			child.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.WidthRequest))
+					widths.Add(child.WidthRequest);
+			};
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Style.StyleClassPrefix + "accent", Assert.Single(Assert.Single(notifications)));
+			Assert.Equal(new[] { -1.0, 100.0 }, widths);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
