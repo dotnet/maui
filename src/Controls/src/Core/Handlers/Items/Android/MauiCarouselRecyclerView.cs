@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _disposed;
 		bool? _lastLoopValue;
 		bool _isInternalPositionUpdate;
+		bool _isUpdatingAdapter;
 		bool _isUpdatingCurrentItem;
 		readonly float _touchSlop;
 		float _initialTouchX;
@@ -221,8 +222,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
 			if (oldItemViewAdapter != null && _initialized)
 			{
-				ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, 0);
-				SetCurrentItemFromRenderer(null);
+				_isUpdatingAdapter = true;
+				try
+				{
+					ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, 0);
+					SetCurrentItemFromRenderer(null);
+				}
+				finally
+				{
+					_isUpdatingAdapter = false;
+				}
 			}
 
 			_gotoPosition = -1;
@@ -276,7 +285,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// And at the same time the user is requesting we go to a particular item
 			if (position == -1)
 			{
-				_gotoPosition = -1;
+				if (_gotoPosition != args.Index)
+					_gotoPosition = -1;
 				if (Carousel.Loop)
 					_carouselViewLoopManager.AddPendingScrollTo(args);
 
@@ -564,8 +574,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			int itemCount = 0;
 			int position;
+			bool hasCurrentItem = Carousel.CurrentItem != null;
 
-			if (Carousel.CurrentItem != null)
+			if (hasCurrentItem)
 			{
 				var carouselEnumerator = ItemsView.ItemsSource.GetEnumerator();
 				var items = new List<object>();
@@ -598,13 +609,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			SetCurrentItem(_oldPosition);
 
-			if (Carousel.Loop)
+			if (hasCurrentItem || position != 0 || !_initialized)
 			{
-				UpdateLoopCentering(itemCount);
-			}
-			else
-			{
-				ScrollHelper.JumpScrollToPosition(_oldPosition, Microsoft.Maui.Controls.ScrollToPosition.Center);
+				if (Carousel.Loop)
+				{
+					UpdateLoopCentering(itemCount);
+				}
+				else
+				{
+					ScrollHelper.JumpScrollToPosition(_oldPosition, Microsoft.Maui.Controls.ScrollToPosition.Center);
+				}
 			}
 			_gotoPosition = -1;
 		}
@@ -1015,7 +1029,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void IMauiCarouselRecyclerView.UpdateFromCurrentItem()
 		{
 			// Renderer synchronization is not a new application selection.
-			if (_isUpdatingCurrentItem)
+			if (_isUpdatingCurrentItem || _isUpdatingAdapter)
 			{
 				return;
 			}
@@ -1039,6 +1053,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void IMauiCarouselRecyclerView.UpdateFromPosition()
 		{
+			if (_isUpdatingAdapter)
+			{
+				return;
+			}
+
 			if (!_initialized)
 			{
 				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));

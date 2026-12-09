@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void CheckPendingScrollToEvents(RecyclerView recyclerView)
 		{
-			if (recyclerView is not IMauiRecyclerView<ItemsView> mauiRecyclerView)
+			if (recyclerView is not IMauiRecyclerView<CarouselView> mauiRecyclerView)
 				return;
 
 			if (_pendingScrollTo.TryDequeue(out ScrollToRequestEventArgs scrollToRequestEventArgs))
