@@ -42,9 +42,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override void DisconnectHandler(UIView platformView)
 		{
+			Controller?.SetHostingControllerContainmentEnabled(false);
 			ItemsView.ScrollToRequested -= ScrollToRequested;
 			_layout = null;
-			Controller?.DetachFromHostingController();
 			Controller?.DisposeItemsSource();
 			Controller?.DisposeObserver();
 			base.DisconnectHandler(platformView);
@@ -55,6 +55,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.ConnectHandler(platformView);
 			Controller.CollectionView.BackgroundColor = UIColor.Clear;
 			ItemsView.ScrollToRequested += ScrollToRequested;
+			Controller.SetHostingControllerContainmentEnabled(true);
 		}
 
 		private protected override UIView OnCreatePlatformView()

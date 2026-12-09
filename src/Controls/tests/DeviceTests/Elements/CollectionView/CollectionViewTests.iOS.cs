@@ -38,7 +38,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<PageHandler>(new ContentPage { Content = new Grid() }, pageHandler =>
 			{
 				var host = pageHandler.ViewController;
-				var handler = CreateHandler<CollectionViewHandler2>(new CollectionView());
+				var collectionView = new CollectionView();
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
 				var controller = handler.Controller;
 				var nativeView = handler.PlatformView;
 
@@ -67,6 +68,18 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					Assert.Same(parentedByHost ? host : null, controller.ParentViewController);
+
+					if (disconnectWhileMounted && !parentedByHost)
+					{
+						nativeView.RemoveFromSuperview();
+						Assert.Null(nativeView.Window);
+
+						host.View.AddSubview(nativeView);
+						Assert.NotNull(nativeView.Window);
+						Assert.Null(controller.ParentViewController);
+
+						GC.KeepAlive(collectionView);
+					}
 				}
 				finally
 				{

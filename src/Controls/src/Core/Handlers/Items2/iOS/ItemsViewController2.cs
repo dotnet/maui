@@ -39,6 +39,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _disposed;
 		bool _isReconfiguringItems;
 		bool _isRotating;
+		bool _hostingControllerContainmentEnabled;
 		bool _ownsControllerContainment;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.CarouselViewController2ControllerDoesNotLeakAfterNavigationPop")]
 		NSObject _orientationObserver;
@@ -340,7 +341,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void AttachToHostingController()
 		{
-			if (OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26) ||
+			if (!_hostingControllerContainmentEnabled ||
+				OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26) ||
 				ItemsView is not Microsoft.Maui.Controls.CollectionView ||
 				ParentViewController is not null || ViewIfLoaded?.Superview is not UIView superview ||
 				superview.FindResponder<UIViewController>() is not UIViewController parent || parent == this ||
@@ -355,7 +357,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			DidMoveToParentViewController(parent);
 		}
 
-		internal void DetachFromHostingController()
+		internal void SetHostingControllerContainmentEnabled(bool enabled)
+		{
+			_hostingControllerContainmentEnabled = enabled;
+			if (!enabled)
+			{
+				DetachFromHostingController();
+			}
+		}
+
+		void DetachFromHostingController()
 		{
 			if (!_ownsControllerContainment)
 			{
