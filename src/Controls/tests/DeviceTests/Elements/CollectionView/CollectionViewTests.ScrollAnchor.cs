@@ -1186,9 +1186,18 @@ namespace Microsoft.Maui.DeviceTests
 		class DetachingScrollCollectionView : Microsoft.Maui.Controls.Handlers.Items.MauiCollectionView
 		{
 			public bool DetachOnNextAnimatedScroll { get; set; }
+			public Action AfterNextLayout { get; set; }
 
 			public DetachingScrollCollectionView(CoreGraphics.CGRect frame, UIKit.UICollectionViewLayout layout) : base(frame, layout)
 			{
+			}
+
+			public override void LayoutSubviews()
+			{
+				var callback = AfterNextLayout;
+				AfterNextLayout = null;
+				base.LayoutSubviews();
+				callback?.Invoke();
 			}
 
 			public override void SetContentOffset(CoreGraphics.CGPoint contentOffset, bool animated)

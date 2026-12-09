@@ -99,6 +99,87 @@ namespace Microsoft.Maui.DeviceTests
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: true);
 
 		[Fact]
+		public async Task ScrollToStartFromScrolledSupersedesGroupHeaderPreflight()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
+			}));
+
+			const int targetGroup = 7;
+			var groups = Enumerable.Range(0, 16).Select(_ => new[] { "First", "Second", "Third" }).ToArray();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 250,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 48, Text = "Group header" })
+			};
+
+			await CreateHandlerAndAddToWindow<ReentrantScrollCollectionViewHandler>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<DetachingScrollCollectionView>(handler.Controller.CollectionView);
+				await AssertEventually(() => native.Window is not null && native.Bounds.Height > 0 &&
+					native.NumberOfSections() == groups.Length && native.ContentSize.Height > 2 * native.Bounds.Height);
+				using var headerPath = NSIndexPath.FromItemSection(0, targetGroup);
+				native.SetContentOffset(new CGPoint(native.ContentOffset.X, 80 - native.AdjustedContentInset.Top), false);
+				native.LayoutIfNeeded();
+				Assert.True(native.ContentOffset.Y + native.AdjustedContentInset.Top > 1);
+				Assert.Null(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+				var attributes = native.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath);
+				Assert.NotNull(attributes);
+				Assert.False(attributes.Frame.IsEmpty);
+				Assert.True(attributes.Frame.Y > native.Bounds.Y + native.Bounds.Height);
+
+				bool requestedStart = false;
+				bool duringPreflight = false;
+				void ScrollToStart(object sender, ItemsViewScrolledEventArgs args)
+				{
+					if (!duringPreflight || requestedStart)
+						return;
+
+					requestedStart = true;
+					collectionView.ScrollToStart(animate: false);
+				}
+
+				collectionView.Scrolled += ScrollToStart;
+				try
+				{
+					native.AfterNextLayout = () =>
+					{
+						// Reproduce a synchronous scroll notification from UIKit during layout.
+						Assert.True(handler.Controller.IsInScrollLayout);
+						duringPreflight = true;
+						try
+						{
+							Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(native.Delegate).Scrolled(native);
+						}
+						finally
+						{
+							duringPreflight = false;
+						}
+					};
+					native.SetNeedsLayout();
+					collectionView.ScrollToGroup(targetGroup, animate: false);
+					Assert.True(requestedStart, "The replacement must be requested from Scrolled during preflight.");
+					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top), -1d, 1d);
+
+					var afterCorrection = new TaskCompletionSource<bool>();
+					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
+					await afterCorrection.Task;
+					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top), -1d, 1d);
+				}
+				finally
+				{
+					native.AfterNextLayout = null;
+					collectionView.Scrolled -= ScrollToStart;
+				}
+			});
+		}
+
+		[Fact]
 		public Task DraggingSupersedesPendingGroupHeaderCorrection() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, startDrag: true);
 
