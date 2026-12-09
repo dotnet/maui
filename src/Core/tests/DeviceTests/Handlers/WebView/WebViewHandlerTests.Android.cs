@@ -118,6 +118,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("about:blank#second", false, "about:blank#second")]
 		[InlineData("index.html", true, MauiWebView.AssetBaseUrl + "index.html")]
+		[InlineData("https://example.test/second", true, "https://example.test/second")]
 		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, string expectedUrl)
 		{
 			await InvokeOnMainThreadAsync(() =>
