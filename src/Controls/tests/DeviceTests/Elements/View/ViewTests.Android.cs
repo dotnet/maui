@@ -811,6 +811,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("ContentView")]
 		[InlineData("Layout")]
 		[InlineData("Label")]
+		[InlineData("CheckBox")]
 		public async Task LegacyNativeBlurOrderCommitsStateBeforeUnfocused(string control)
 		{
 			EnsureFocusHandlersCreated();
@@ -822,6 +823,7 @@ namespace Microsoft.Maui.DeviceTests
 					"ContentView" => new ContentView { HeightRequest = 50 },
 					"Layout" => new VerticalStackLayout { HeightRequest = 50 },
 					"Label" => new Label { Text = "Label" },
+					"CheckBox" => new CheckBox(),
 					_ => throw new ArgumentOutOfRangeException(nameof(control))
 				};
 				var other = new ContentView { HeightRequest = 50 };
@@ -858,6 +860,38 @@ namespace Microsoft.Maui.DeviceTests
 						AppContext.SetSwitch(legacyBlurOrder, originalValue);
 					}
 				});
+			});
+		}
+
+		[Fact]
+		public async Task LegacyNativeBlurOrderTracksDetachedFallbackView()
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBox();
+				var handler = CreateHandler<CheckBoxHandler>(checkBox);
+				var platformView = MakeFocusable(checkBox);
+				Assert.False(platformView.IsAttachedToWindow);
+
+				const string legacyBlurOrder = PlatformFocusTracker.UseLegacyNativeBlurOrderSwitch;
+				AppContext.TryGetSwitch(legacyBlurOrder, out var originalValue);
+				AppContext.SetSwitch(legacyBlurOrder, true);
+				try
+				{
+					Assert.True(platformView.RequestFocus());
+					Assert.True(checkBox.IsFocused);
+
+					platformView.Focusable = false;
+					Assert.False(platformView.IsFocused);
+					Assert.False(checkBox.IsFocused);
+				}
+				finally
+				{
+					AppContext.SetSwitch(legacyBlurOrder, originalValue);
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
 		}
 

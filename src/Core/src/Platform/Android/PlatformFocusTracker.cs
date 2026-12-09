@@ -22,13 +22,14 @@ namespace Microsoft.Maui.Platform
 	/// after the view's own listener when the focus is lost, so MAUI platform views normally call
 	/// <see cref="OnFocusChanged"/> before their listeners run. Other focusable platform views can use an early
 	/// subscription if the app has not already installed a listener; otherwise they rely on the global listener.
+	/// Set <c>Microsoft.Maui.Platform.Android.UseLegacyNativeBlurOrder</c> to <see langword="true"/> to run
+	/// native blur listeners before MAUI's Unfocused on ContentView, Layout, Label and window-observed fallback
+	/// views such as CheckBox.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
 		internal const string UseLegacyNativeBlurOrderSwitch = "Microsoft.Maui.Platform.Android.UseLegacyNativeBlurOrder";
 
-		// Set this AppContext switch to true to run native blur listeners before MAUI's Unfocused
-		// on ContentViewGroup, LayoutViewGroup and MauiTextView.
 		internal static bool NotifyBeforeNativeFocusCallback(bool gainFocus) =>
 			gainFocus || !AppContext.TryGetSwitch(UseLegacyNativeBlurOrderSwitch, out var useLegacyOrder) || !useLegacyOrder;
 
@@ -87,9 +88,14 @@ namespace Microsoft.Maui.Platform
 
 		static void OnViewFocusChange(object? sender, AView.FocusChangeEventArgs e)
 		{
-			if (sender is AView view)
+			// Defer legacy blur only when the window observer can report it after the native subscribers run.
+			if (sender is AView view &&
+				(NotifyBeforeNativeFocusCallback(e.HasFocus) || !HasWindowFocusObserver(view)))
 				OnFocusChanged(view, e.HasFocus);
 		}
+
+		static bool HasWindowFocusObserver(AView view) =>
+			view.IsAttachedToWindow && view.ViewTreeObserver is ViewTreeObserver observer && IsObserving(observer);
 
 		internal readonly ref struct ConnectingHandlerScope
 		{
