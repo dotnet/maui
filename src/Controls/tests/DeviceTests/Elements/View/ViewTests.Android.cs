@@ -756,6 +756,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData("ContentView")]
+		[InlineData("Layout")]
 		[InlineData("Label")]
 		[InlineData("CheckBox")]
 		public async Task IsFocusedIsCurrentInNonTextFocusListeners(string control)
@@ -767,6 +768,7 @@ namespace Microsoft.Maui.DeviceTests
 				Microsoft.Maui.Controls.View view = control switch
 				{
 					"ContentView" => new ContentView { HeightRequest = 50 },
+					"Layout" => new VerticalStackLayout { HeightRequest = 50 },
 					"Label" => new Label { Text = "Label" },
 					"CheckBox" => new CheckBox(),
 					_ => throw new ArgumentOutOfRangeException(nameof(control))
@@ -774,19 +776,29 @@ namespace Microsoft.Maui.DeviceTests
 				var other = new ContentView { HeightRequest = 50 };
 				var layout = new VerticalStackLayout { view, other };
 
-				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
 				{
 					var platformView = MakeFocusable(view);
 					var otherPlatformView = MakeFocusable(other);
+					Assert.True(otherPlatformView.RequestFocus());
 					var seen = new List<(bool HasFocus, bool IsFocused)>();
 					platformView.FocusChange += (_, e) => seen.Add((e.HasFocus, view.IsFocused));
 
-					Assert.True(platformView.RequestFocus());
-					await AssertHelpers.AssertEventually(() => view.IsFocused);
-					Assert.True(otherPlatformView.RequestFocus());
-					await AssertHelpers.AssertEventually(() => !view.IsFocused);
-
-					Assert.Equal(new[] { (true, true), (false, false) }, seen);
+					const string legacyBlurOrder = PlatformFocusTracker.UseLegacyNativeBlurOrderSwitch;
+					AppContext.TryGetSwitch(legacyBlurOrder, out var originalValue);
+					AppContext.SetSwitch(legacyBlurOrder, false);
+					try
+					{
+						Assert.True(platformView.RequestFocus());
+						Assert.True(view.IsFocused);
+						Assert.True(otherPlatformView.RequestFocus());
+						Assert.False(view.IsFocused);
+						Assert.Equal(new[] { (true, true), (false, false) }, seen);
+					}
+					finally
+					{
+						AppContext.SetSwitch(legacyBlurOrder, originalValue);
+					}
 
 					((IElementHandler)view.Handler!).DisconnectHandler();
 					Assert.True(platformView.RequestFocus());
