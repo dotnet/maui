@@ -176,9 +176,20 @@ namespace Microsoft.Maui.Handlers
 				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this)))
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler roleHandler)
 			{
+				var visibilityView = property == nameof(IView.Visibility) ? PlatformView as UIKit.UIView : null;
+				// An app mapping can affect native accessibility outside the updated branch.
+				if (visibilityView is not null
+					&& !ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultVisibilityMapping))
+					visibilityView = null;
+				bool wasAccessible = visibilityView is not null
+					&& Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView);
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				if (property == nameof(IView.Visibility))
-					RefreshAncestorContentRoles();
+				{
+					if (visibilityView is null || wasAccessible || !ReferenceEquals(visibilityView, PlatformView)
+						|| Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView))
+						RefreshAncestorContentRoles();
+				}
 				else
 					Platform.SemanticExtensions.ContentChanged(roleHandler);
 				return;

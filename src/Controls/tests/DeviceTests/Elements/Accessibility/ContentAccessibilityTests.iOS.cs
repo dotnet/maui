@@ -903,8 +903,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	[Fact]
-	public Task HidingSiblingsDoesNotRepeatedlyReadTheHiddenPrefix() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HidingSiblingsDoesNotRepeatedlyReadTheHiddenPrefix(bool accessible) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			const int count = 32;
@@ -913,7 +915,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var layout = new VerticalStackLayout();
 			for (int i = 0; i < count; i++)
 			{
-				var child = children[i] = new BoxView();
+				var child = children[i] = new BoxView { AutomationId = accessible ? "Accessible" : null };
 				nativeChildren[i] = CreateHandler<CountedAccessibilityHandler>(child).PlatformView!;
 				layout.Children.Add(child);
 			}
@@ -921,7 +923,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var parent = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(parent, "Items");
 			var nativeParent = CreateHandler<ContentViewHandler>(parent).PlatformView;
-			Assert.False(nativeParent.IsAccessibilityElement);
+			Assert.Equal(!accessible, nativeParent.IsAccessibilityElement);
 
 			foreach (var nativeChild in nativeChildren)
 				nativeChild.HiddenReads = 0;
@@ -929,13 +931,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			for (int i = 0; i < count; i++)
 			{
 				children[i].IsVisible = false;
-				Assert.Equal(i == count - 1, nativeParent.IsAccessibilityElement);
+				Assert.Equal(!accessible || i == count - 1, nativeParent.IsAccessibilityElement);
 			}
 
 			int reads = 0;
 			foreach (var nativeChild in nativeChildren)
 				reads += nativeChild.HiddenReads;
 			Assert.InRange(reads, count, count * 6);
+
+			if (!accessible)
+				SemanticProperties.SetDescription(children[0], "Item");
+			children[0].IsVisible = true;
+			Assert.False(nativeParent.IsAccessibilityElement);
+			children[0].IsVisible = false;
+			Assert.True(nativeParent.IsAccessibilityElement);
 		});
 
 	sealed class CountedAccessibilityHandler : ViewHandler<IView, CountedAccessibilityView>
@@ -944,7 +953,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 		}
 
-		protected override CountedAccessibilityView CreatePlatformView() => new() { IsAccessibilityElement = true };
+		protected override CountedAccessibilityView CreatePlatformView() =>
+			new() { IsAccessibilityElement = VirtualView?.AutomationId == "Accessible" };
 	}
 
 	sealed class CountedAccessibilityView : UIView

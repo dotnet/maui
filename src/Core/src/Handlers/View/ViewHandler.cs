@@ -95,6 +95,10 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IView.Unfocus)] = MapUnfocus,
 		};
 
+#if __IOS__ || MACCATALYST
+		internal static readonly System.Action<IElementHandler, IElement>? DefaultVisibilityMapping = ViewMapper.GetProperty(nameof(IView.Visibility));
+#endif
+
 		bool _hasContainer;
 
 		internal DataFlowDirection DataFlowDirection { get; set; }

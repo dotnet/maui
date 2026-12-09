@@ -500,6 +500,9 @@ namespace Microsoft.Maui.Platform
 				&& (handler.ContainerView is not UIView container || ReferenceEquals(container, view)
 					|| IsAccessibleBranch(container));
 
+		internal static bool IsAccessibleSubtree(IViewHandler handler, UIView view) =>
+			HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0);
+
 		static bool IsAccessibleBranch(UIView view) =>
 			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
 
@@ -546,11 +549,11 @@ namespace Microsoft.Maui.Platform
 					return true;
 			}
 
-			static bool HasAccessibleBranch(UIView view, int parentDepth) =>
-				IsAccessibleBranch(view) && (view.IsAccessibilityElement || HasAccessibleSubview(view, parentDepth + 1));
-
 			return false;
 		}
+
+		static bool HasAccessibleBranch(UIView view, int parentDepth) =>
+			IsAccessibleBranch(view) && (view.IsAccessibilityElement || HasAccessibleSubview(view, parentDepth + 1));
 
 		sealed class SubviewScanPosition
 		{
