@@ -1,3 +1,5 @@
+using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -11,6 +13,87 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 {
 	public class StaticWebAssetsManifestTests
 	{
+		[Fact]
+		public async Task GeneratedManifestRoundTripsEscapedLabelAndIgnoresMetadataOrder()
+		{
+			var valueFirst = await RunManifestGenerator("ValueFirst");
+			var nameFirst = await RunManifestGenerator("NameFirst");
+
+			Assert.Equal(valueFirst.Output, nameFirst.Output);
+			Assert.True(valueFirst.Manifest.TryResolvePhysicalPath(
+				"css/app.abc123.css",
+				out var physicalPath));
+			Assert.Equal("css/café.css", physicalPath);
+
+			var escaped = await RunManifestGenerator("EscapedLabel");
+			Assert.True(escaped.Manifest.TryResolvePhysicalPath(
+				"css/app.abc123.css",
+				out physicalPath));
+			Assert.Equal("css/a b{c}é.css", physicalPath);
+		}
+
+		[Fact]
+		public async Task GeneratedManifestOnlyWarnsForFingerprintedUnextractableEndpoints()
+		{
+			var withoutFingerprint = await RunManifestGenerator("NoFingerprint");
+			var withFingerprint = await RunManifestGenerator("UnextractableFingerprint");
+
+			Assert.DoesNotContain("BLAZORHYBRID0001", withoutFingerprint.StandardOutput, StringComparison.Ordinal);
+			Assert.Contains("BLAZORHYBRID0001", withFingerprint.StandardOutput, StringComparison.Ordinal);
+		}
+
+		private static async Task<(string Output, string StandardOutput, StaticWebAssetsManifest Manifest)>
+			RunManifestGenerator(string fixture)
+		{
+			var outputDirectory = Path.Combine(AppContext.BaseDirectory, "asset-manifest-generator");
+			Directory.CreateDirectory(outputDirectory);
+			var manifestPath = Path.Combine(outputDirectory, fixture + ".json");
+			var targetsPath = Path.Combine(
+				AppContext.BaseDirectory,
+				"Microsoft.AspNetCore.Components.WebView.Maui.targets");
+			var projectPath = Path.Combine(AppContext.BaseDirectory, "AssetManifestGenerator.proj");
+
+			using var process = Process.Start(new ProcessStartInfo("dotnet")
+			{
+				WorkingDirectory = AppContext.BaseDirectory,
+				ArgumentList =
+				{
+					"msbuild",
+					projectPath,
+					"/t:Generate",
+					"/nologo",
+					"/nr:false",
+					$"/p:MauiBlazorTargetsPath={targetsPath}",
+					$"/p:ManifestOutput={manifestPath}",
+					$"/p:Fixture={fixture}",
+				},
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+			}) ?? throw new InvalidOperationException("Could not start dotnet msbuild.");
+
+			var standardOutputTask = process.StandardOutput.ReadToEndAsync();
+			var standardErrorTask = process.StandardError.ReadToEndAsync();
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+			try
+			{
+				await process.WaitForExitAsync(timeout.Token);
+			}
+			catch (OperationCanceledException)
+			{
+				process.Kill(entireProcessTree: true);
+				throw new TimeoutException($"Manifest generator fixture '{fixture}' timed out.");
+			}
+
+			var standardOutput = await standardOutputTask;
+			var standardError = await standardErrorTask;
+			Assert.True(process.ExitCode == 0, $"{standardOutput}{standardError}");
+
+			var output = File.ReadAllText(manifestPath);
+			using var stream = File.OpenRead(manifestPath);
+			return (output, standardOutput, StaticWebAssetsManifest.Parse(stream));
+		}
+
 		static StaticWebAssetsManifest Parse(string json)
 		{
 			using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));

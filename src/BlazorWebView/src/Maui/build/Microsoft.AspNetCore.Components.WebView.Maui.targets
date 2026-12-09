@@ -112,13 +112,13 @@
       <Using Namespace="System.Text" />
       <Using Namespace="System.Text.RegularExpressions" />
       <Code Type="Fragment" Language="cs"><![CDATA[
-        // Extract a named value from the serialized EndpointProperties JSON array. Each property is a
-        // { "Name": "...", "Value": "..." } object; Name and Value are matched independently within each
-        // object, so the result does not depend on the SDK's member ordering. Parsed with regex (rather
-        // than System.Text.Json) so the task runs under both dotnet msbuild and desktop MSBuild.exe.
-        static string ExtractProperty(string propertiesJson, string name)
+        // EndpointProperties is already JSON. Copy the matched value's encoded contents verbatim so that
+        // escapes are neither interpreted as literal backslashes nor escaped a second time. Match complete
+        // strings even inside the object pattern, since an asset label can contain braces or quotes.
+        static string ExtractEncodedProperty(string propertiesJson, string name)
         {
-            foreach (Match obj in Regex.Matches(propertiesJson, "\\{[^{}]*\\}"))
+            const string jsonString = "\"(?:[^\"\\\\]|\\\\.)*\"";
+            foreach (Match obj in Regex.Matches(propertiesJson, "\\{(?:" + jsonString + "|[^{}\"])*\\}"))
             {
                 var text = obj.Value;
                 var nameMatch = Regex.Match(text, "\"Name\"\\s*:\\s*\"(?<n>(?:[^\"\\\\]|\\\\.)*)\"");
@@ -160,7 +160,7 @@
             }
 
             var properties = endpoint.GetMetadata("EndpointProperties") ?? string.Empty;
-            if (!string.IsNullOrEmpty(ExtractProperty(properties, "fingerprint")))
+            if (!string.IsNullOrEmpty(ExtractEncodedProperty(properties, "fingerprint")))
             {
                 sawFingerprintEndpoint = true;
             }
@@ -169,7 +169,7 @@
             var wroteProperty = false;
             foreach (var propertyName in resourceProperties)
             {
-                var value = ExtractProperty(properties, propertyName);
+                var value = ExtractEncodedProperty(properties, propertyName);
                 if (string.IsNullOrEmpty(value))
                 {
                     continue;
@@ -181,7 +181,7 @@
                 }
 
                 props.Append("{\"Name\":\"").Append(JsonEscape(propertyName))
-                     .Append("\",\"Value\":\"").Append(JsonEscape(value)).Append("\"}");
+                     .Append("\",\"Value\":\"").Append(value).Append("\"}");
                 wroteProperty = true;
             }
 
