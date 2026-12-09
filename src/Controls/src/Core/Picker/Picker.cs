@@ -552,8 +552,22 @@ namespace Microsoft.Maui.Controls
 		bool CanMapItemsSourceInBindingOrder =>
 			// A native index echo must not select a replacement while an item binding owns the selection.
 			(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
-			 (SelectedIndex < Items.Count && IsInputOnlySelectionBinding(SelectedItemProperty))) &&
+			 (SelectedIndex < Items.Count && IsInputOnlySelectionBinding(SelectedItemProperty)) ||
+			 HasUnchangedSelectionForItemsReload) &&
 			CanMapIndexInBindingOrder();
+
+		bool HasUnchangedSelectionForItemsReload
+		{
+			get
+			{
+				if (_hasPendingSelectedIndex || _indexRequest is { AppliedImmediately: false })
+					return false;
+
+				var index = SelectedIndex;
+				return index >= 0 && index < Items.Count && ItemsSource is { } items &&
+					SelectedItem is { } item && items.IndexOf(item) == index;
+			}
+		}
 
 		bool CanMapIndexInBindingOrder()
 		{

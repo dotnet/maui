@@ -1534,6 +1534,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void StableTwoWaySelectionMapsReplacementItemsBeforeTitle()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			var previousItem = new string('A', 1);
+			var nextItem = new string('A', 1);
+			var previous = new PickerSelectionContext(new[] { previousItem, "B" }, previousItem) { Caption = "First" };
+			picker.BindingContext = previous;
+			var writes = previous.ItemWrites;
+
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true);
+			var notifications = new List<string>();
+			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => notifications.Add(nameof(Picker.ItemsSource)));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					notifications.Add(args.PropertyName);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(new[] { nextItem, "B" }, nextItem) { Caption = "Second" };
+
+			Assert.Equal(new[] { nameof(Picker.ItemsSource), nameof(Picker.Title) }, notifications);
+			Assert.Equal(writes, previous.ItemWrites);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("A", picker.SelectedItem);
+		}
+
+		[Fact]
 		public void ItemsSourceMappingPreservesAlreadyAppliedItemWhenListShrinks()
 		{
 			var picker = new Picker();
