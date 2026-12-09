@@ -195,6 +195,33 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData("(int, int)", false)]
+	[InlineData("(int, int)", true)]
+	[InlineData("((int, int) Pair, string @class)", false)]
+	[InlineData("((int, int) Pair, string @class)", true)]
+	public void NamedElementPassedToMethodWithTupleTypeArgumentIsNotAStandaloneAttachedProperty(string typeArgument, bool incrementalHotReload)
+	{
+		var xaml = Page($$"""
+			<VerticalStackLayout>
+			    <Entry x:Name="Entry" />
+			    <Label Text="{Helper.Check&lt;{{typeArgument}}&gt;(Entry.Text)}" />
+			</VerticalStackLayout>
+			""");
+		var code = CodeBehind + """
+
+			public static class Helper
+			{
+				public static string Check<T>(string value) => value;
+			}
+			""";
+		var (result, generated) = RunGenerator(xaml, code, enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(generated);
+		Assert.Contains($"Check<{typeArgument}>", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void NamedElementPassedToGenericMethodIsNotAStandaloneAttachedProperty(bool incrementalHotReload)

@@ -2001,6 +2001,7 @@ static class CSharpExpressionHelpers
 	static bool IsGenericMethodName(string code, int closeIndex)
 	{
 		var depth = 0;
+		var tupleDepth = 0;
 		for (var i = closeIndex; i >= 0; i--)
 		{
 			var c = code[i];
@@ -2010,12 +2011,21 @@ static class CSharpExpressionHelpers
 			{
 				if (--depth > 0)
 					continue;
+				if (tupleDepth != 0)
+					return false;
 				i--;
 				while (i >= 0 && char.IsWhiteSpace(code[i]))
 					i--;
 				return i >= 0 && (char.IsLetterOrDigit(code[i]) || code[i] == '_');
 			}
-			else if (!(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '_' or '.' or ',' or '?' or '[' or ']' or ':'))
+			else if (c == ')')
+				tupleDepth++;
+			else if (c == '(')
+			{
+				if (tupleDepth-- == 0)
+					return false;
+			}
+			else if (!(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '_' or '.' or ',' or '?' or '[' or ']' or ':' or '@'))
 				return false;
 		}
 
