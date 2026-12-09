@@ -500,9 +500,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task QueuedCurrentItemUsesItsReplaySnapshot(bool removeEarlierItem)
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task QueuedSelectionUsesItsReplaySnapshot(bool removeEarlierItem, bool selectByPosition, ItemsUpdatingScrollMode updatingMode)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -510,7 +513,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = false,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = updatingMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -527,7 +530,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				carousel.CurrentItem = "D";
+				if (selectByPosition)
+					carousel.Position = 3;
+				else
+					carousel.CurrentItem = "D";
 				if (removeEarlierItem)
 					items.RemoveAt(0);
 				else
@@ -535,7 +541,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(3, recycler.GetAdapter().ItemCount);
 
 				await AssertEventually(() => layout.Targets.Contains(3) && recycler.GetAdapter().ItemCount == items.Count);
-				Assert.Contains((3, 4), positions);
+				if (!selectByPosition)
+					Assert.Contains((3, 4), positions);
 				var expectedPosition = removeEarlierItem ? 2 : 4;
 				await AssertEventually(() => carousel.Position == expectedPosition &&
 					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == expectedPosition);
