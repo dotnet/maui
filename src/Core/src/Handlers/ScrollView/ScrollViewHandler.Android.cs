@@ -69,13 +69,13 @@ namespace Microsoft.Maui.Handlers
 			return Context.FromPixels(platformView.MeasuredWidth, platformView.MeasuredHeight);
 		}
 
-		// A bottom-aligned Grid needs the content height to size its star rows.
+		// Let a bottom-aligned Grid size its star rows to content unless it reserves a minimum height.
 		static bool UsesContentHeightDuringMeasure(IScrollView? view) =>
 			view is
 			{
 				Orientation: ScrollOrientation.Vertical,
 				VerticalLayoutAlignment: Primitives.LayoutAlignment.Fill,
-				Parent: IGridLayout { VerticalLayoutAlignment: Primitives.LayoutAlignment.End }
+				Parent: IGridLayout { VerticalLayoutAlignment: Primitives.LayoutAlignment.End, MinimumHeight: not > 0 }
 			};
 
 		static int AdjustSpecForAlignment(int measureSpec, Primitives.LayoutAlignment alignment)

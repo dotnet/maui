@@ -198,10 +198,13 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID
 		[Theory]
-		[InlineData(80, 140, false)]
-		[InlineData(340, 300, true)]
-		public async Task BottomAlignedGridWrapsShortScrollContentAndScrollsTallContent(
-			int contentHeight, int expectedPopupHeight, bool canScroll)
+		[InlineData(80, 140, false, false, true)]
+		[InlineData(340, 300, true, false, true)]
+		[InlineData(80, 80, false, false, false)]
+		[InlineData(80, 300, false, true, true)]
+		[InlineData(80, 300, false, true, false)]
+		public async Task BottomAlignedGridSizesScrollViewport(
+			int contentHeight, int expectedPopupHeight, bool canScroll, bool reserveMinimumHeight, bool includeHeaderAndFooter)
 		{
 			const int availableWidth = 200;
 			const int availableHeight = 300;
@@ -218,11 +221,19 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				SafeAreaEdges = SafeAreaEdges.None,
 				VerticalOptions = LayoutOptions.End,
-				RowDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) },
-				Children = { header, scrollView, footer }
+				Children = { scrollView }
 			};
-			Grid.SetRow(scrollView, 1);
-			Grid.SetRow(footer, 2);
+			if (reserveMinimumHeight)
+				popup.MinimumHeightRequest = availableHeight;
+
+			if (includeHeaderAndFooter)
+			{
+				popup.RowDefinitions = new RowDefinitionCollection { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) };
+				Grid.SetRow(scrollView, 1);
+				Grid.SetRow(footer, 2);
+				popup.Add(header);
+				popup.Add(footer);
+			}
 
 			var parent = new Grid { SafeAreaEdges = SafeAreaEdges.None, Children = { popup } };
 			SetupBuilder();
@@ -235,9 +246,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(expectedPopupHeight, popup.Height, 2.0);
 				Assert.Equal(availableHeight - expectedPopupHeight, popup.Y, 2.0);
-				Assert.Equal(header.Height, scrollView.Y, 2.0);
-				Assert.Equal(expectedPopupHeight - 2 * headerFooterHeight, scrollView.Height, 2.0);
-				Assert.Equal(popup.Height - footer.Height, footer.Y, 2.0);
+				var inset = includeHeaderAndFooter ? headerFooterHeight : 0;
+				Assert.Equal(inset, scrollView.Y, 2.0);
+				Assert.Equal(expectedPopupHeight - 2 * inset, scrollView.Height, 2.0);
+				if (includeHeaderAndFooter)
+					Assert.Equal(expectedPopupHeight - headerFooterHeight, footer.Y, 2.0);
 
 				var platformView = ((ScrollViewHandler)scrollView.Handler).PlatformView;
 				Assert.Equal(canScroll, platformView.CanScrollVertically(1));
