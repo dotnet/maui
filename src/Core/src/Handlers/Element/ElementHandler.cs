@@ -167,7 +167,7 @@ namespace Microsoft.Maui.Handlers
 				bool mayCrossZero = !wasNonTransparent || (VirtualView is IView view && (float)view.Opacity <= 0);
 				bool useBranchProbe = mayCrossZero && ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultOpacityMapping);
 				bool wasPotentiallyAccessible = useBranchProbe && wasNonTransparent
-					&& Platform.SemanticExtensions.CouldAffectAncestorContentRole(opacityHandler, opacityView);
+					&& Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, opacityView);
 				_mapper?.UpdateProperty(this, VirtualView, property);
 				if (PlatformView is UIKit.UIView updatedView)
 				{
@@ -178,7 +178,7 @@ namespace Microsoft.Maui.Handlers
 						bool isNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, updatedView);
 						if (wasNonTransparent != isNonTransparent
 							&& (!useBranchProbe || (isNonTransparent
-								? Platform.SemanticExtensions.CouldAffectAncestorContentRole(opacityHandler, updatedView)
+								? Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, updatedView)
 								: wasPotentiallyAccessible)))
 							RefreshAncestorContentRoles();
 					}

@@ -135,21 +135,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(hasAccessibleChild, native.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task OpacityChangeRefreshesAncestorWhenItsNativeTraversalReachesTheCutoff() =>
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task DeepBranchUpdatesParentSummaryOnlyWhenItHasAnAccessibleLeaf(bool hasAccessibleChild, bool changeVisibility) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			var child = new BoxView { AutomationId = "DeepDecorative" };
+			var child = new BoxView { AutomationId = hasAccessibleChild ? "DeepActionUnderGrid" : "DeepDecorative" };
 			CreateHandler<DeepNativeWrapperHandler>(child);
 			var parent = new Border { Content = new Grid { child } };
 			SemanticProperties.SetDescription(parent, "Actions");
 			var native = CreateHandler<BorderHandler>(parent).PlatformView;
 
-			Assert.False(native.IsAccessibilityElement);
-			child.Opacity = 0;
+			Assert.Equal(!hasAccessibleChild, native.IsAccessibilityElement);
+			if (changeVisibility)
+				child.IsVisible = false;
+			else
+				child.Opacity = 0;
 			Assert.True(native.IsAccessibilityElement);
-			child.Opacity = 1;
-			Assert.False(native.IsAccessibilityElement);
+			if (changeVisibility)
+				child.IsVisible = true;
+			else
+				child.Opacity = 1;
+			Assert.Equal(!hasAccessibleChild, native.IsAccessibilityElement);
+			Assert.Equal(hasAccessibleChild, native.ShouldGroupAccessibilityChildren);
 		});
 
 	sealed class DeepNativeWrapperHandler : ViewHandler<IView, UIView>
@@ -162,15 +173,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			var root = new UIView();
 			var wrapper = root;
-			// The decorative case has an extra Grid above this root; both put the last wrapper at the cutoff.
-			int wrappers = VirtualView?.AutomationId == "DeepDecorative" ? 30 : 31;
+			// The Grid cases need one fewer wrapper to reach the same depth.
+			int wrappers = VirtualView?.AutomationId is "DeepDecorative" or "DeepActionUnderGrid" ? 30 : 31;
 			for (int i = 0; i < wrappers; i++)
 			{
 				var next = new UIView();
 				wrapper.AddSubview(next);
 				wrapper = next;
 			}
-			if (VirtualView?.AutomationId == "DeepAction")
+			if (VirtualView?.AutomationId is "DeepAction" or "DeepActionUnderGrid")
 				wrapper.AddSubview(new UIButton { IsAccessibilityElement = true });
 			else if (VirtualView?.AutomationId == "DeepDecorative")
 				wrapper.AddSubview(new UIView { IsAccessibilityElement = false });
@@ -1127,19 +1138,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(nativeParent.IsAccessibilityElement);
 		});
 
-	[Fact]
-	public Task ZeroOpacityChangesOnDecorativeSiblingsDoNotRescanParent() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ZeroOpacityChangesOnDecorativeSiblingsDoNotRescanParent(bool wrapChildren) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			const int count = 32;
-			var children = new BoxView[count];
+			var children = new View[count];
 			var nativeChildren = new CountedAccessibilityView[count];
 			var layout = new VerticalStackLayout();
 			for (int i = 0; i < count; i++)
 			{
-				var child = children[i] = new BoxView();
+				var child = new BoxView();
 				nativeChildren[i] = CreateHandler<CountedAccessibilityHandler>(child).PlatformView!;
-				layout.Add(child);
+				children[i] = wrapChildren ? new ContentView { Content = child } : child;
+				layout.Add(children[i]);
 			}
 
 			var parent = new ContentView { Content = layout };
@@ -1153,12 +1167,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			for (int i = 0; i < count; i++)
 			{
 				children[i].Opacity = 0;
-				Assert.True(nativeChildren[i].Alpha == 0);
+				Assert.True(Assert.IsAssignableFrom<UIView>(children[i].Handler?.PlatformView).Alpha == 0);
 			}
 			for (int i = 0; i < count; i++)
 			{
 				children[i].Opacity = 1;
-				Assert.True(nativeChildren[i].Alpha > 0);
+				Assert.True(Assert.IsAssignableFrom<UIView>(children[i].Handler?.PlatformView).Alpha > 0);
 			}
 
 			int reads = 0;
