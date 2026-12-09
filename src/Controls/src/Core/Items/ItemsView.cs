@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -325,6 +326,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		List<WeakReference<View>> _templatedItemViews;
+		ConditionalWeakTable<IVisualTreeElement, View> _unboundTemplateRoots;
 
 		internal void TrackTemplatedItemView(View view)
 		{
@@ -334,6 +336,33 @@ namespace Microsoft.Maui.Controls
 				_templatedItemViews.RemoveAll(reference => !reference.TryGetTarget(out _));
 
 			_templatedItemViews.Add(new(view));
+		}
+
+		internal void PreserveUnboundTemplateRoot(View root)
+		{
+			if (_templatedItemViews is null)
+				return;
+
+			PreserveForDescendants(root, root);
+
+			void PreserveForDescendants(IVisualTreeElement element, View root)
+			{
+				var children = element.GetVisualChildren();
+				for (var i = 0; i < children.Count; i++)
+				{
+					var child = children[i];
+					var roots = _unboundTemplateRoots ??= new();
+					// A surviving descendant must keep its detached root reachable, but
+					// a template tree with no surviving members should still be collectible.
+					if (!roots.TryGetValue(child, out var previousRoot) || !ReferenceEquals(previousRoot, root))
+					{
+						roots.Remove(child);
+						roots.Add(child, root);
+					}
+
+					PreserveForDescendants(child, root);
+				}
+			}
 		}
 
 		internal void DisconnectSupersededTemplatedItemView(View view)
@@ -363,6 +392,8 @@ namespace Microsoft.Maui.Controls
 
 			var references = _templatedItemViews;
 			_templatedItemViews = null;
+			var unboundRoots = _unboundTemplateRoots;
+			_unboundTemplateRoots = null;
 
 			foreach (var reference in references)
 			{
@@ -372,6 +403,8 @@ namespace Microsoft.Maui.Controls
 					traversal?.Contains(view) != true)
 					view.DisconnectHandlers();
 			}
+
+			GC.KeepAlive(unboundRoots);
 		}
 	}
 }

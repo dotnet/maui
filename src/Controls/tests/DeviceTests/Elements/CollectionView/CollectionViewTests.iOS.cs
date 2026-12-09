@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -251,6 +252,48 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(child.Handler);
 				}
 			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerCleansUpDescendantAfterOrdinaryCellUnbind()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var child = new Label { Text = "Item" };
+				var root = UnbindCell(collectionView, child);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.True(IsAlive(root));
+				Assert.NotNull(child.Handler);
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(child.Handler);
+			});
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference<Grid> UnbindCell(CollectionView owner, Label child)
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { child };
+				cell.Bind(new DataTemplate(() => root), new object(), owner);
+				Assert.Same(owner, root.Parent);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Unbind();
+
+				Assert.Null(root.Parent);
+				Assert.Same(childHandler, child.Handler);
+				return new(root);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static bool IsAlive(WeakReference<Grid> root) => root.TryGetTarget(out _);
 		}
 
 		[Fact]

@@ -111,7 +111,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				//view.MeasureInvalidated -= MeasureInvalidated;
 				view.BindingContext = null;
-				(view.Parent as ItemsView)?.RemoveLogicalChild(view);
+				if (view.Parent is ItemsView itemsView)
+				{
+					if (!isSupplementaryView && PlatformView is not GeneralWrapperView)
+						itemsView.PreserveUnboundTemplateRoot(view);
+
+					itemsView.RemoveLogicalChild(view);
+				}
 			}
 		}
 

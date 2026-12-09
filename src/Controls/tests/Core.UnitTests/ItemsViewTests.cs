@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Handlers;
 using Xunit;
@@ -86,6 +87,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { "owner", "cell" }, notifications);
 			Assert.Null(itemsView.Handler);
 			Assert.Null(cell.Handler);
+		}
+
+		[Fact]
+		public void DisconnectingItemsViewCleansUpDescendantOfUnboundTemplate()
+		{
+			var itemsView = new CollectionView { Handler = new TrackingItemsViewHandler() };
+			var child = new Button { Handler = new HandlerStub() };
+			UnbindTemplate(itemsView, child);
+			var unusedRoot = UnbindTemplate(itemsView, null);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(IsAlive(unusedRoot));
+			Assert.NotNull(child.Handler);
+
+			itemsView.Handler.DisconnectHandler();
+
+			Assert.Null(child.Handler);
+			GC.KeepAlive(itemsView);
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static bool IsAlive(WeakReference<ContentView> reference) => reference.TryGetTarget(out _);
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference<ContentView> UnbindTemplate(CollectionView owner, Button child)
+			{
+				child ??= new Button { Handler = new HandlerStub() };
+				var root = new ContentView { Content = child, Handler = new TestContentViewHandler() };
+				owner.AddLogicalChild(root);
+				owner.TrackTemplatedItemView(root);
+				owner.PreserveUnboundTemplateRoot(root);
+				Assert.True(owner.RemoveLogicalChild(root));
+				return new(root);
+			}
 		}
 
 		[Fact]
