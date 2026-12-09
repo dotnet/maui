@@ -876,6 +876,65 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task HidingSiblingsDoesNotRepeatedlyReadTheHiddenPrefix() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			const int count = 32;
+			var children = new BoxView[count];
+			var nativeChildren = new CountedAccessibilityView[count];
+			var layout = new VerticalStackLayout();
+			for (int i = 0; i < count; i++)
+			{
+				var child = children[i] = new BoxView();
+				nativeChildren[i] = CreateHandler<CountedAccessibilityHandler>(child).PlatformView!;
+				layout.Children.Add(child);
+			}
+
+			var parent = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(parent, "Items");
+			var nativeParent = CreateHandler<ContentViewHandler>(parent).PlatformView;
+			Assert.False(nativeParent.IsAccessibilityElement);
+
+			foreach (var nativeChild in nativeChildren)
+				nativeChild.HiddenReads = 0;
+
+			for (int i = 0; i < count; i++)
+			{
+				children[i].IsVisible = false;
+				Assert.Equal(i == count - 1, nativeParent.IsAccessibilityElement);
+			}
+
+			int reads = 0;
+			foreach (var nativeChild in nativeChildren)
+				reads += nativeChild.HiddenReads;
+			Assert.InRange(reads, count, count * 6);
+		});
+
+	sealed class CountedAccessibilityHandler : ViewHandler<IView, CountedAccessibilityView>
+	{
+		public CountedAccessibilityHandler() : base(ViewMapper)
+		{
+		}
+
+		protected override CountedAccessibilityView CreatePlatformView() => new() { IsAccessibilityElement = true };
+	}
+
+	sealed class CountedAccessibilityView : UIView
+	{
+		public int HiddenReads { get; set; }
+
+		public override bool Hidden
+		{
+			get
+			{
+				HiddenReads++;
+				return base.Hidden;
+			}
+			set => base.Hidden = value;
+		}
+	}
+
 	sealed class CountingContentViewHandler : ContentViewHandler
 	{
 		public int SemanticsUpdates { get; private set; }

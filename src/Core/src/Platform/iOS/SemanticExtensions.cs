@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Platform
 	{
 		static readonly ConditionalWeakTable<UIView, ContentSemanticsDefaults> s_contentSemanticsDefaults = new();
 		static readonly ConditionalWeakTable<UIView, ContentRoleDefault> s_contentRoleDefaults = new();
+		static readonly ConditionalWeakTable<UIView, SubviewScanPosition> s_subviewScanPositions = new();
 		static readonly Selector s_accessibilityElementsSelector = new("accessibilityElements");
 		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
 		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
@@ -486,10 +487,23 @@ namespace Microsoft.Maui.Platform
 			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)
 			{
 				var count = subviews.Count;
-				for (nuint i = 0; i < count; i++)
+				s_subviewScanPositions.TryGetValue(platformView, out var position);
+				nuint index = position is not null && position.Index < count ? position.Index : 0;
+				// Start at the last successful index, but re-read native state and wrap
+				// around: app mappings can change visibility or reorder any subview.
+				for (nuint scanned = 0; scanned < count; scanned++)
 				{
-					if (subviews.GetItem<UIView>(i) is { } child && HasAccessibleBranch(child, depth))
+					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleBranch(child, depth))
+					{
+						if (position is not null)
+							position.Index = index;
+						else if (index != 0)
+							s_subviewScanPositions.GetValue(platformView, static _ => new()).Index = index;
 						return true;
+					}
+
+					if (++index == count)
+						index = 0;
 				}
 
 				return false;
@@ -505,6 +519,11 @@ namespace Microsoft.Maui.Platform
 				IsAccessibleBranch(view) && (view.IsAccessibilityElement || HasAccessibleSubview(view, parentDepth + 1));
 
 			return false;
+		}
+
+		sealed class SubviewScanPosition
+		{
+			public nuint Index { get; set; }
 		}
 
 		static NSArray? GetExplicitAccessibilityElements(NSObject container) =>
