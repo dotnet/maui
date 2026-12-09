@@ -18,7 +18,11 @@ using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[CollectionDefinition(nameof(GestureTests), DisableParallelization = true)]
+	public class GestureTestsCollection { }
+
 	[Category(TestCategory.Gesture)]
+	[Collection(nameof(GestureTests))]
 	public class GestureTests : ControlsHandlerTestBase
 	{
 		[Fact]
@@ -133,6 +137,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task UnwrappedReadOnlyEntryRespectsInputTransparentMapper()
+		{
+			var entry = new Entry { IsReadOnly = true };
+			entry.GestureRecognizers.Add(new TapGestureRecognizer());
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateReadOnlyGestureEntryHandler<InputTransparentEntryHandler>(entry);
+				Assert.False(handler.HasContainer);
+				Assert.Same(entry, handler.PlatformView.MauiGestureEntry);
+				Assert.False(handler.PlatformView.UserInteractionEnabled);
+
+				entry.IsReadOnly = false;
+				Assert.False(handler.PlatformView.UserInteractionEnabled);
+
+				entry.IsReadOnly = true;
+				Assert.False(handler.PlatformView.UserInteractionEnabled);
+			});
+		}
+
+		class InputTransparentEntryHandler : EntryHandler
+		{
+			public InputTransparentEntryHandler() : base(CreateMapper())
+			{
+			}
+
+			static IPropertyMapper CreateMapper()
+			{
+				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+				mapper.AppendToMapping(nameof(IView.InputTransparent), static (handler, _) =>
+					handler.PlatformView.UserInteractionEnabled = false);
+				return mapper;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -214,13 +254,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		EntryHandler CreateReadOnlyGestureEntryHandler(Entry entry)
+		EntryHandler CreateReadOnlyGestureEntryHandler(Entry entry) =>
+			CreateReadOnlyGestureEntryHandler<EntryHandler>(entry);
+
+		THandler CreateReadOnlyGestureEntryHandler<THandler>(Entry entry) where THandler : EntryHandler, new()
 		{
 			AppContext.TryGetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, out bool previous);
 			AppContext.SetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, true);
 			try
 			{
-				return CreateHandler<EntryHandler>(entry);
+				return CreateHandler<THandler>(entry);
 			}
 			finally
 			{
