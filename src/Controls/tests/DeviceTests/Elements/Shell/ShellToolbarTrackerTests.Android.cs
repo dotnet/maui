@@ -9,6 +9,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Xunit;
 using AToolbar = AndroidX.AppCompat.Widget.Toolbar;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -58,6 +59,62 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(rootToolbar, GetPlatformToolbar(shell.Handler));
 				Assert.Equal(1, rootToolbar.Menu.Size());
 				Assert.Equal(action.Text, $"{rootToolbar.Menu.GetItem(0).TitleFormatted}");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RetainedToolbarReflectsShellTitleViewChangedOnPushedPage(bool clearTitleView)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellRenderer>();
+			}));
+
+			var page = new ContentPage { Title = "Same title" };
+			var originalTitleView = new Label { Text = "Original title" };
+			var shell = await InvokeOnMainThreadAsync(() =>
+			{
+				var shell = new Shell { FlyoutBehavior = FlyoutBehavior.Disabled, Items = { page } };
+				Shell.SetBackground(shell, new SolidColorBrush(Colors.Blue));
+				Shell.SetTitleView(shell, originalTitleView);
+				return shell;
+			});
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(page);
+				var rootToolbar = GetPlatformToolbar(shell.Handler);
+				Assert.NotNull(rootToolbar);
+				var originalNativeTitleView = Assert.IsAssignableFrom<AView>(originalTitleView.Handler?.PlatformView);
+				Assert.Equal(originalNativeTitleView, GetTitleView(shell.Handler));
+
+				var nextPage = new ContentPage { Title = page.Title };
+				Shell.SetBackButtonBehavior(nextPage, new BackButtonBehavior { IsVisible = false });
+				await shell.Navigation.PushAsync(nextPage, animated: false);
+				await OnNavigatedToAsync(nextPage);
+				var pushedToolbar = GetPlatformToolbar(shell.Handler);
+				Assert.NotNull(pushedToolbar);
+				Assert.NotSame(rootToolbar, pushedToolbar);
+				Assert.Equal(originalNativeTitleView, GetTitleView(shell.Handler));
+
+				var titleView = clearTitleView ? null : new Label { Text = "Replacement title" };
+				if (clearTitleView)
+					shell.ClearValue(Shell.TitleViewProperty);
+				else
+					Shell.SetTitleView(shell, titleView);
+
+				var expectedTitleView = clearTitleView ? null : Assert.IsAssignableFrom<AView>(titleView.Handler?.PlatformView);
+				Assert.Equal(expectedTitleView, GetTitleView(shell.Handler));
+				var expectedTitle = clearTitleView ? page.Title : string.Empty;
+				Assert.Equal(expectedTitle, pushedToolbar.Title ?? string.Empty);
+
+				await shell.Navigation.PopAsync(animated: false);
+				await OnNavigatedToAsync(page);
+				Assert.Same(rootToolbar, GetPlatformToolbar(shell.Handler));
+				Assert.Equal(expectedTitleView, GetTitleView(shell.Handler));
+				Assert.Equal(expectedTitle, rootToolbar.Title ?? string.Empty);
 			});
 		}
 

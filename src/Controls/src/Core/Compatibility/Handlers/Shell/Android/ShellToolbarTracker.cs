@@ -310,9 +310,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_shell?.Toolbar is ShellToolbar shellToolbar &&
 				Page == _shell?.GetCurrentShellPage())
 			{
-				// A retained toolbar may have missed item changes while its page was inactive.
+				// Retained toolbars can miss state changes without a shared toolbar notification on return.
 				if (_toolbar is Toolbar destination)
-					destination.ToolbarItems = shellToolbar.ToolbarItems;
+					ApplyToolbarChanges(shellToolbar, destination);
 
 				UpdateLeftBarButtonItem();
 				UpdateTitleView();
