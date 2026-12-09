@@ -74,10 +74,10 @@ namespace Microsoft.Maui.DeviceTests
 
 					handler.SubmitQuery(platform, platform.Text);
 
-					Assert.Equal(query, searchBar.Text);
+					Assert.Equal(swapBack ? "restored" : query, searchBar.Text);
 					Assert.Equal("replacement", replacement.Text);
 					Assert.Equal(0, submissions);
-					Assert.Same(replace ? replacement : null, ((IElementHandler)handler).VirtualView);
+					Assert.Same(swapBack ? searchBar : replace ? replacement : null, ((IElementHandler)handler).VirtualView);
 
 					handler.SetVirtualView(replacement);
 					handler.SubmitQuery(handler.PlatformView, "next");
@@ -263,6 +263,52 @@ namespace Microsoft.Maui.DeviceTests
 				Path = new PropertyPath(nameof(Button.IsEnabled)),
 				Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
 			};
+		}
+
+		[Fact]
+		public async Task RestoringDeleteButtonCanConnectAnotherSearchBar()
+		{
+			var searchBar = new Controls.SearchBar { ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+			await AttachAndRun(searchBar, async handler =>
+			{
+				var outgoing = handler.PlatformView;
+				await AssertEventually(() => outgoing.IsLoaded);
+				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
+				MauiTextBox.SetIsDeleteButtonEnabled(outgoing, true);
+				searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+				Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(outgoing));
+
+				var replacement = new Controls.SearchBar { Text = "replacement" };
+				var token = outgoing.RegisterPropertyChangedCallback(property, (_, _) => handler.SetVirtualView(replacement));
+				try
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					var current = handler.PlatformView;
+					Assert.NotSame(outgoing, current);
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(handler, replacement.Handler);
+					Assert.Null(searchBar.Handler);
+					var parent = Assert.IsAssignableFrom<Panel>(outgoing.Parent);
+					var focusTarget = new Button();
+					parent.Children.Add(focusTarget);
+					parent.Children.Add(current);
+					try
+					{
+						Assert.True(focusTarget.Focus(FocusState.Programmatic));
+						await AssertEventually(() => current.IsLoaded && !MauiTextBox.GetIsDeleteButtonEnabled(current));
+					}
+					finally
+					{
+						parent.Children.Remove(current);
+						parent.Children.Remove(focusTarget);
+					}
+				}
+				finally
+				{
+					outgoing.UnregisterPropertyChangedCallback(property, token);
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
 		}
 
 		[Fact]

@@ -200,6 +200,9 @@ namespace Microsoft.Maui.Handlers
 				var oldPlatformView = PlatformView;
 				PlatformView = null;
 				DisconnectHandler(oldPlatformView);
+				_handlerState = ElementHandlerState.Disconnected;
+				OnDisconnected(oldPlatformView);
+				return;
 			}
 
 			_handlerState = ElementHandlerState.Disconnected;
@@ -207,6 +210,11 @@ namespace Microsoft.Maui.Handlers
 
 		// Runs while PlatformView is still set, so overrides can use it to unwind platform state.
 		private protected virtual void OnDisconnecting()
+		{
+		}
+
+		// Runs after teardown so native restoration callbacks can attach a new view.
+		private protected virtual void OnDisconnected(object platformView)
 		{
 		}
 	}

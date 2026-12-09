@@ -74,9 +74,13 @@ namespace Microsoft.Maui.Handlers
 			platformView.TextChanged -= OnTextChanged;
 			platformView.GotFocus -= OnGotFocus;
 			platformView.LostFocus -= OnLostFocus;
-			RestoreDeleteButtonEnabled(platformView);
-
 			SetQueryTextBox(null);
+		}
+
+		private protected override void OnDisconnected(object platformView)
+		{
+			base.OnDisconnected(platformView);
+			RestoreDeleteButtonEnabled((AutoSuggestBox)platformView);
 		}
 
 		/// <inheritdoc/>
