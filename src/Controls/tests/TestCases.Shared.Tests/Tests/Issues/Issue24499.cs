@@ -81,5 +81,30 @@ public class Issue24499 : _IssuesUITest
 		App.WaitForElement("Jump 3");
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:Jump 3"), Is.True);
 	}
+
+	[Test]
+	[Category(UITestCategories.CarouselView)]
+	public void ExplicitIndexJumpSurvivesRendererPositionUpdate()
+	{
+		App.WaitForElement("ReloadAndJumpToIndexButton");
+		App.Tap("ReloadAndJumpToIndexButton");
+
+		App.WaitForElement("Index 3");
+		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:Index 3"), Is.True);
+		var itemBounds = App.WaitForElement("Index 3").GetRect();
+		var carouselBounds = App.WaitForElement("IssueCarousel").GetRect();
+		Assert.That(itemBounds.X + itemBounds.Width / 2, Is.EqualTo(carouselBounds.X + carouselBounds.Width / 2).Within(2));
+	}
+
+	[Test]
+	[Category(UITestCategories.CarouselView)]
+	public void ApplicationPositionSelectedDuringNativeUpdateSupersedesPendingJump()
+	{
+		App.WaitForElement("SelectDuringLayoutButton");
+		App.Tap("SelectDuringLayoutButton");
+
+		App.WaitForElement("Native 2");
+		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:1 CurrentItem:Native 2"), Is.True);
+	}
 }
 #endif

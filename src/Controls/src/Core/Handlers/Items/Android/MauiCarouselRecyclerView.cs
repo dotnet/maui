@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		CarouselViewLoopManager _carouselViewLoopManager;
 		int _oldPosition;
 		int _gotoPosition = -1;
+		int? _rendererPosition;
 		int _scrollToCounter = 0;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
@@ -985,7 +986,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_gotoPosition = -1;
 
 			if (_gotoPosition == -1 && carouselPosition != position)
-				Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			{
+				var previousRendererPosition = _rendererPosition;
+				_rendererPosition = position;
+				try
+				{
+					Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+				}
+				finally
+				{
+					_rendererPosition = previousRendererPosition;
+				}
+			}
 		}
 
 		void SetCurrentItem(int carouselPosition)
@@ -1083,7 +1095,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			SupersedePendingScrollTo();
+			// A nested application selection differs from the position Android is reporting.
+			if (carouselPosition != _rendererPosition)
+				SupersedePendingScrollTo();
 
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
 			if (_gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition)
@@ -1151,6 +1165,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				_initialized = true;
 				_isVisible = ItemsView.IsVisible;
+			}
+			else if (Carousel.Loop)
+			{
+				_carouselViewLoopManager.CheckPendingScrollToEvents(this);
 			}
 
 			UpdatePositionFromVisibilityChanges();

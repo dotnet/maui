@@ -13,6 +13,7 @@ public class Issue24499 : ContentPage
 
 		var carousel = new CarouselView
 		{
+			AutomationId = "IssueCarousel",
 			Loop = true,
 			HeightRequest = 200,
 			ItemTemplate = new DataTemplate(() =>
@@ -100,9 +101,35 @@ public class Issue24499 : ContentPage
 			carousel.ScrollTo(items[2], animate: false);
 		};
 
+		var reloadAndJumpToIndex = new Button { Text = "Reload and jump to index", AutomationId = "ReloadAndJumpToIndexButton" };
+		reloadAndJumpToIndex.Clicked += (_, _) =>
+		{
+			carousel.ItemsSource = new[] { "Index 1", "Index 2", "Index 3", "Index 4", "Index 5" };
+			carousel.Position = 4;
+			carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+		};
+
+		var selectDuringLayout = new Button { Text = "Select during native position update", AutomationId = "SelectDuringLayoutButton" };
+		selectDuringLayout.Clicked += (_, _) =>
+		{
+			carousel.ItemsSource = new[] { "Native 1", "Native 2", "Native 3", "Native 4", "Native 5" };
+			carousel.Position = 4;
+			carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+			carousel.PositionChanged += SelectOnNativePosition;
+		};
+
+		void SelectOnNativePosition(object sender, PositionChangedEventArgs args)
+		{
+			if (args.CurrentPosition == 0)
+			{
+				carousel.PositionChanged -= SelectOnNativePosition;
+				carousel.Position = 1;
+			}
+		}
+
 		Content = new VerticalStackLayout
 		{
-			Children = { carousel, statusLabel, directionLabel, goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero, scrollToLast, reloadAndJump }
+			Children = { carousel, statusLabel, directionLabel, goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero, scrollToLast, reloadAndJump, reloadAndJumpToIndex, selectDuringLayout }
 		};
 	}
 

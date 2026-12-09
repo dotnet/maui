@@ -34,6 +34,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void CheckPendingScrollToEvents(RecyclerView recyclerView)
 		{
+			// A jump requested inside OnLayout can be consumed by the layout already in progress.
+			if (recyclerView.IsInLayout)
+				return;
+
 			if (recyclerView is not IMauiRecyclerView<CarouselView> mauiRecyclerView)
 				return;
 
