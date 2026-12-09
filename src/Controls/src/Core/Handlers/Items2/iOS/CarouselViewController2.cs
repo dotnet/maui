@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
-		bool _isReloadingSettledLoopSource;
+		bool _isReloadingSettledSingleton;
 		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "NotifyReset holds the source only during synchronous notification and restores the previous value in finally, including on reentry or exception.")]
 		Items.IItemsViewSource _sourceResetNotificationSource;
@@ -386,10 +386,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_gotoPosition = -1;
 			ClearScrollToRange();
 			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
+			bool deferSingletonSelection = settledLoopReset ||
+				(!needsResetForSelection && resetNativeOffset && ItemsSource?.ItemCount == 1);
 			bool wasResettingSourceOffset = _isResettingSourceOffset;
-			bool wasReloadingSettledLoopSource = _isReloadingSettledLoopSource;
+			bool wasReloadingSettledSingleton = _isReloadingSettledSingleton;
 			_isResettingSourceOffset |= settledLoopReset && ItemsSource?.ItemCount == 1;
-			_isReloadingSettledLoopSource |= settledLoopReset;
+			_isReloadingSettledSingleton |= deferSingletonSelection;
 			try
 			{
 				base.UpdateItemsSource();
@@ -397,7 +399,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			finally
 			{
 				_isResettingSourceOffset = wasResettingSourceOffset;
-				_isReloadingSettledLoopSource = wasReloadingSettledLoopSource;
+				_isReloadingSettledSingleton = wasReloadingSettledSingleton;
 			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
@@ -444,10 +446,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				// A settled looping singleton does not need to publish selection to repair its native offset.
-				bool deferSelection = carousel.Loop
-					? settledLoopReset && resetSource.ItemCount == 1
-					: !resetNativeOffset;
+				// Repairing a settled singleton's native offset need not publish selection synchronously.
+				bool deferSelection = (deferSingletonSelection && resetSource.ItemCount == 1) ||
+					(!carousel.Loop && !resetNativeOffset);
 				if (resetNativeOffset || carousel.Loop)
 				{
 					ScrollToFirstItemAfterSourceReset(publishSelection: !deferSelection);
@@ -1135,7 +1136,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			// A settled reload must not publish the replacement singleton inside the ItemsSource setter.
-			if (_isReloadingSettledLoopSource && ItemsSource?.ItemCount == 1)
+			if (_isReloadingSettledSingleton && ItemsSource?.ItemCount == 1)
 			{
 				return;
 			}

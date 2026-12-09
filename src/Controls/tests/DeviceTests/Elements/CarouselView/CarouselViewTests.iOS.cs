@@ -69,22 +69,24 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1, false, 0)]
-		[InlineData(1, true, 0)]
-		[InlineData(2, false, 0)]
-		[InlineData(2, true, 0)]
-		[InlineData(1, false, 20)]
-		[InlineData(1, true, 20)]
-		[InlineData(2, false, 20)]
-		[InlineData(2, true, 20)]
-		public async Task ReplacingSourceWithLoopSingletonDefersSelection(int initialItemCount, bool assignCurrentItem, int horizontalPeek)
+		[InlineData(true, 1, false, 0)]
+		[InlineData(true, 1, true, 0)]
+		[InlineData(true, 2, false, 0)]
+		[InlineData(true, 2, true, 0)]
+		[InlineData(true, 1, false, 20)]
+		[InlineData(true, 1, true, 20)]
+		[InlineData(true, 2, false, 20)]
+		[InlineData(true, 2, true, 20)]
+		[InlineData(false, 1, false, 20)]
+		[InlineData(false, 1, true, 20)]
+		public async Task ReplacingSourceWithSingletonDefersSelection(bool loop, int initialItemCount, bool assignCurrentItem, int horizontalPeek)
 		{
 			SetupBuilder();
 			var items = initialItemCount == 1 ? new[] { "First" } : new[] { "First", "Second" };
 			var replacement = new[] { "Replacement" };
 			var carousel = new CarouselView
 			{
-				Loop = true,
+				Loop = loop,
 				PeekAreaInsets = new Thickness(horizontalPeek, 0),
 				WidthRequest = 300,
 				HeightRequest = 200,
