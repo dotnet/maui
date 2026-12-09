@@ -679,6 +679,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(true, TriStateCheckbox.IsCheckedVisualState, null)]
+		[InlineData(null, TriStateCheckbox.IsIndeterminateVisualState, true)]
+		public void MissingCheckStateRestoresNormalAndUnappliesPriorSetters(
+			bool? initial, string initialStateName, bool? missing)
+		{
+			var groups = CreateTestStateGroups();
+			var active = new VisualState { Name = initialStateName };
+			active.Setters.Add(new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 });
+			groups[0].States.Add(active);
+
+			var checkbox = new TriStateCheckbox { IsChecked = initial };
+			VisualStateManager.SetVisualStateGroups(checkbox, groups);
+			Assert.Same(active, groups[0].CurrentState);
+			Assert.Equal(0.5, checkbox.Opacity);
+
+			checkbox.IsChecked = missing;
+			Assert.Equal(missing, checkbox.IsChecked);
+			Assert.Equal(NormalStateName, groups[0].CurrentState.Name);
+			Assert.Equal(1, checkbox.Opacity);
+		}
+
+		[Theory]
 		[InlineData(true, TriStateCheckbox.IsCheckedVisualState)]
 		[InlineData(null, TriStateCheckbox.IsIndeterminateVisualState)]
 		public void DisabledVisualStateTakesPrecedenceOverCheckedAndMixed(bool? state, string enabledState)
