@@ -276,6 +276,56 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StaleClearCallbackDoesNotClearSelection(bool reconnect) => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new Picker { Items = { "One" }, SelectedIndex = 0 };
+			var replacement = new Picker { Items = { "Two" }, SelectedIndex = 0, IsClearButtonVisible = true };
+			IElementHandler handler = new ReusingPlatformPickerHandler();
+			handler.SetMauiContext(MauiContext);
+			handler.SetVirtualView(picker);
+			var native = (MauiPicker)handler.PlatformView;
+
+			try
+			{
+				native.ShouldClear += Disconnect;
+				picker.IsClearButtonVisible = true;
+
+				Assert.False(native.ShouldClear(native));
+				Assert.Equal(0, picker.SelectedIndex);
+				Assert.Equal(0, replacement.SelectedIndex);
+				if (reconnect)
+				{
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(native, handler.PlatformView);
+				}
+				else
+					Assert.Null(handler.VirtualView);
+			}
+			finally
+			{
+				native.ShouldClear -= Disconnect;
+				handler.DisconnectHandler();
+			}
+
+			bool Disconnect(UITextField field)
+			{
+				handler.DisconnectHandler();
+				if (reconnect)
+					handler.SetVirtualView(replacement);
+				return false;
+			}
+		});
+
+		sealed class ReusingPlatformPickerHandler : PickerHandler
+		{
+			MauiPicker? _field;
+
+			protected override MauiPicker CreatePlatformView() => _field ??= base.CreatePlatformView();
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

@@ -766,6 +766,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			WeakReference<PickerHandler>? _handler;
 			WeakReference<IPicker>? _virtualView;
+			ClearButtonSubscription? _clearButtonSubscription;
 
 			IPicker? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
@@ -797,19 +798,41 @@ namespace Microsoft.Maui.Handlers
 
 			static bool RejectMenuFieldEditing(UITextField textField) => false;
 
-			public void ConnectClearButton(MauiPicker platformView) => platformView.ShouldClear += OnShouldClear;
-
-			public void DisconnectClearButton(MauiPicker platformView) => platformView.ShouldClear -= OnShouldClear;
-
-			bool OnShouldClear(UITextField textField)
+			public void ConnectClearButton(MauiPicker platformView)
 			{
-				if (Handler is PickerHandler handler &&
-					handler.VirtualView is IPickerClearButton { IsClearButtonVisible: true })
+				var subscription = new ClearButtonSubscription(this);
+				_clearButtonSubscription = subscription;
+				platformView.ShouldClear += subscription.OnShouldClear;
+			}
+
+			public void DisconnectClearButton(MauiPicker platformView)
+			{
+				if (_clearButtonSubscription is not { } subscription)
+					return;
+
+				_clearButtonSubscription = null;
+				platformView.ShouldClear -= subscription.OnShouldClear;
+			}
+
+			bool OnShouldClear(ClearButtonSubscription subscription, UITextField textField)
+			{
+				// A multicast invocation can outlive its subscription, even if the field is reused.
+				if (_clearButtonSubscription != subscription ||
+					Handler is not PickerHandler handler ||
+					!ReferenceEquals(((IElementHandler)handler).PlatformView, textField))
+					return false;
+
+				if (((IElementHandler)handler).VirtualView is IPickerClearButton { IsClearButtonVisible: true })
 				{
 					handler.ClearSelection();
 					return false;
 				}
 				return true;
+			}
+
+			sealed class ClearButtonSubscription(MauiPickerProxy proxy)
+			{
+				public bool OnShouldClear(UITextField textField) => proxy.OnShouldClear(this, textField);
 			}
 
 			public void OnClear(object? sender, EventArgs e) => Handler?.ClearSelection();
