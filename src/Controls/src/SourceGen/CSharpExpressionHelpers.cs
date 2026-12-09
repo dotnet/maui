@@ -459,10 +459,11 @@ static class CSharpExpressionHelpers
 			var token = FindPatternToken(codeWithPattern, position, out var normalized);
 			PatternSyntax? recoveredRight = null;
 			if (token.Parent is BinaryPatternSyntax incomplete &&
-				UnwrapPattern(incomplete.Right) is { ContainsDiagnostics: true } incompleteRight &&
-				incompleteRight is RecursivePatternSyntax or ListPatternSyntax)
+				UnwrapPattern(incomplete.Right) is var incompleteRight &&
+				(incompleteRight is UnaryPatternSyntax ||
+				 incompleteRight is RecursivePatternSyntax or ListPatternSyntax && incompleteRight.ContainsDiagnostics))
 			{
-				// Legacy operators can interrupt an enclosing recursive or list pattern.
+				// Legacy operators can interrupt an enclosing recursive, list or negated pattern.
 				// Retry with the later lowercase words in pattern form.
 				var nestedShadow = new StringBuilder(codeWithPattern);
 				foreach (var later in aliases)
@@ -617,6 +618,14 @@ static class CSharpExpressionHelpers
 			{
 				return true;
 			}
+
+			// A negated subpattern can look like a call to a Boolean method named "not".
+			if (innerPattern is UnaryPatternSyntax { ContainsDiagnostics: false } negation &&
+				UnwrapPattern(negation.Pattern) is BinaryPatternSyntax &&
+				leadingOperand is InvocationExpressionSyntax { Expression: IdentifierNameSyntax notName, ArgumentList.Arguments.Count: 1 } invocation &&
+				notName.Identifier.Text == "not" &&
+				(invocation.ContainsDiagnostics || CannotBeBoolean(invocation.ArgumentList.Arguments[0].Expression)))
+				return true;
 
 			// The logical parse may stop before a negated operand or a property
 			// clause. A complete Boolean operand takes precedence.
