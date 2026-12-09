@@ -196,7 +196,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
 			{
-				shellContent.Dispatcher.DispatchIfRequired(() => UpdateTabAccessibility(shellContent));
+				shellContent.Dispatcher.DispatchIfRequired(() =>
+				{
+					if (AutomationPropertiesProvider.IsUnmaskedAccessibilityTextChange(shellContent, e))
+						UpdateTabAccessibility(shellContent);
+				});
 			}
 			else if (e.PropertyName == ShellContent.ContentProperty.PropertyName)
 			{

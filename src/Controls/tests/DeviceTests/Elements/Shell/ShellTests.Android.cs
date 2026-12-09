@@ -142,6 +142,13 @@ namespace Microsoft.Maui.DeviceTests
 				first.ClearValue(SemanticProperties.HintProperty);
 				Assert.Equal("FirstTab", tabView.ContentDescription);
 
+				first.SetValue(AutomationProperties.LegacyNameProperty, "Home");
+				tabView.ContentDescription = "Account home";
+				SemanticProperties.SetDescription(first, "Shows home");
+				Assert.Equal("Account home", tabView.ContentDescription);
+				first.ClearValue(SemanticProperties.DescriptionProperty);
+				first.ClearValue(AutomationProperties.LegacyNameProperty);
+
 				if (addAfterAttachment)
 				{
 					section.Items.Remove(first);
