@@ -635,6 +635,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #endif
+		[Fact]
+		public async Task ShellHandlerRejectsOnlyActiveTabReselectionDuringNavigationTransition()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26) && !OperatingSystem.IsMacCatalystVersionAtLeast(26))
+				return;
+
+			SetupShellHandlerHierarchy();
+			var root = new ContentPage { Title = "Home" };
+			var home = new Tab { Title = "Home", Items = { new ShellContent { Content = root } } };
+			var settings = new Tab { Title = "Settings", Items = { new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { new TabBar { Items = { home, settings } } } };
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var native = Assert.IsType<Controls.Handlers.ShellSectionHandler>(home.Handler)._navigationController;
+				var other = Assert.IsType<Controls.Handlers.ShellSectionHandler>(settings.Handler)._navigationController;
+				var tabController = native.TabBarController;
+				Assert.NotNull(tabController);
+				Assert.Same(native, tabController.SelectedViewController);
+				Assert.Contains(other, tabController.ViewControllers);
+				Assert.True(settings.IsEnabled);
+
+				await shell.Navigation.PushAsync(new ContentPage(), animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+				await AssertEventually(() => native.GetTransitionCoordinator() is null);
+				var push = shell.Navigation.PushAsync(new ContentPage(), animated: true);
+				try
+				{
+					await AssertEventually(() =>
+					{
+						if (native.GetTransitionCoordinator() is null)
+							return false;
+
+						Assert.False(tabController.ShouldSelectViewController(tabController, native));
+						Assert.True(tabController.ShouldSelectViewController(tabController, other));
+						return true;
+					}, timeout: 2000, interval: 10, message: "The animated push did not establish a UIKit transition coordinator.");
+				}
+				finally
+				{
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+
+				await AssertEventually(() => native.GetTransitionCoordinator() is null);
+				Assert.Equal(3, native.ViewControllers.Length);
+				Assert.Same(native, tabController.SelectedViewController);
+				Assert.True(tabController.ShouldSelectViewController(tabController, native));
+			});
+		}
+
 		[Theory]
 		[InlineData(1, false, ShellNavigationSource.Pop)]
 		[InlineData(1, true, ShellNavigationSource.PopToRoot)]
