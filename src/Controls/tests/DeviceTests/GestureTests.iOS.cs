@@ -173,6 +173,62 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task CustomizedReadOnlyEntryKeepsFocusLifetimeWhenGesturesDisabled()
+		{
+			var entry = new Entry();
+			var unfocusedCount = 0;
+			entry.Unfocused += (_, _) => unfocusedCount++;
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateReadOnlyGestureEntryHandler<CustomizedReadOnlyEntryHandler>(entry, gesturesEnabled: false);
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					Assert.True(entry.Focus());
+					Assert.True(handler.PlatformView.IsFirstResponder);
+					Assert.True(entry.IsFocused);
+
+					entry.IsReadOnly = true;
+
+					Assert.True(handler.PlatformView.UserInteractionEnabled);
+					Assert.True(handler.PlatformView.CanBecomeFirstResponder);
+					Assert.True(handler.PlatformView.IsFirstResponder);
+					Assert.True(entry.IsFocused);
+					Assert.Equal(0, unfocusedCount);
+
+					entry.Unfocus();
+
+					Assert.False(handler.PlatformView.IsFirstResponder);
+					Assert.False(entry.IsFocused);
+					Assert.Equal(1, unfocusedCount);
+				});
+			});
+		}
+
+		class CustomizedReadOnlyEntryHandler : EntryHandler
+		{
+			static readonly IPropertyMapper<IEntry, IEntryHandler> InteractiveMapper = CreateMapper();
+
+			public CustomizedReadOnlyEntryHandler()
+				: base(InteractiveMapper)
+			{
+			}
+
+			static IPropertyMapper<IEntry, IEntryHandler> CreateMapper()
+			{
+				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+				mapper.AppendToMapping(
+					nameof(IEntry.IsReadOnly),
+					static (handler, entry) =>
+					{
+						if (entry.IsReadOnly)
+							handler.PlatformView.UserInteractionEnabled = true;
+					});
+				return mapper;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -272,10 +328,10 @@ namespace Microsoft.Maui.DeviceTests
 		EntryHandler CreateReadOnlyGestureEntryHandler(Entry entry) =>
 			CreateReadOnlyGestureEntryHandler<EntryHandler>(entry);
 
-		THandler CreateReadOnlyGestureEntryHandler<THandler>(Entry entry) where THandler : EntryHandler, new()
+		THandler CreateReadOnlyGestureEntryHandler<THandler>(Entry entry, bool gesturesEnabled = true) where THandler : EntryHandler, new()
 		{
 			AppContext.TryGetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, out bool previous);
-			AppContext.SetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, true);
+			AppContext.SetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, gesturesEnabled);
 			try
 			{
 				return CreateHandler<THandler>(entry);
