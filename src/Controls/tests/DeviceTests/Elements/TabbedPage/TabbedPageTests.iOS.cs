@@ -319,6 +319,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task WrappedMoreNavigationPageUsesReplacementTabBarItem()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var navigationPage = new NavigationPage(new ContentPage()) { Title = "Overflow" };
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" })
+				.Append(navigationPage);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+			{
+				await OnLoadedAsync(tabbedPage.Children[0]);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(
+					((IPlatformViewHandler)navigationPage.Handler).ViewController);
+				var wrapper = tabBar.ViewControllers[5];
+				Assert.Same(navigation, Assert.Single(wrapper.ChildViewControllers));
+				await AssertEventually(() => navigation.TabBarItem?.Title == "Overflow");
+				var originalItem = navigation.TabBarItem;
+				Assert.Same(originalItem, wrapper.TabBarItem);
+
+				navigationPage.Title = "Renamed overflow";
+
+				await AssertEventually(() => navigation.TabBarItem?.Title == "Renamed overflow");
+				var replacementItem = navigation.TabBarItem;
+				Assert.NotSame(originalItem, replacementItem);
+				Assert.Same(wrapper, tabBar.ViewControllers[5]);
+				Assert.Same(replacementItem, wrapper.TabBarItem);
+				Assert.Equal("Renamed overflow", wrapper.TabBarItem.Title);
+			});
+		}
+
+		[Fact]
 		public async Task ReattachingTabbedPageLeavesMoreNavigationDelegatesUntouched()
 		{
 			SetupBuilder();
