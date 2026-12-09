@@ -56,6 +56,8 @@ namespace Microsoft.Maui.Controls.Platform
 			bool _updatingFromPlatform;
 			bool _backProgressActive;
 			bool _dismissRequested;
+			// Material is hiding the sheet to cancel it; moving it to a detent now would stop the dismissal.
+			bool _cancelPending;
 			bool _cancelledByUser;
 			bool _pendingPresentation = true;
 			IElementHandler? _connectedHandler;
@@ -429,7 +431,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			void ApplyConfiguration(bool selectDetent)
 			{
-				if (_modal is null || _behavior is null || Dialog is not BottomSheetDialog dialog || IsDismissed || _dismissRequested || _applyingConfiguration)
+				if (_modal is null || _behavior is null || Dialog is not BottomSheetDialog dialog || IsDismissed || _dismissRequested || _cancelPending || _applyingConfiguration)
 					return;
 
 				// Configuring the behavior can make Material change state on the spot; that is not the user moving the sheet.
@@ -643,6 +645,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 				if (newState == BottomSheetBehavior.StateDragging)
 				{
+					// The user took the sheet out of its hide animation.
+					_cancelPending = false;
 					_pendingProgrammaticState = -1;
 					return;
 				}
@@ -677,6 +681,14 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					_updatingFromPlatform = false;
 				}
+			}
+
+			// Material cancels an animated sheet by hiding it first, and only cancels the dialog once it is hidden. It ignores the
+			// hide when the sheet isn't hideable.
+			void OnCancelRequested(BottomSheetDialog dialog)
+			{
+				if (dialog.DismissWithAnimation && _behavior?.Hideable == true)
+					_cancelPending = true;
 			}
 
 			void OnOutsideTapped()
@@ -816,9 +828,20 @@ namespace Microsoft.Maui.Controls.Platform
 
 			sealed class MauiBottomSheetDialog : BottomSheetDialog
 			{
+				readonly WeakReference<BottomSheetModalFragment> _fragment;
+
 				public MauiBottomSheetDialog(Context context, int theme, BottomSheetModalFragment fragment) : base(context, theme)
 				{
+					_fragment = new(fragment);
 					OnBackPressedDispatcher.AddCallback(new BackCallback(this, fragment));
+				}
+
+				public override void Cancel()
+				{
+					if (_fragment.TryGetTarget(out var fragment))
+						fragment.OnCancelRequested(this);
+
+					base.Cancel();
 				}
 
 				public override bool OnKeyDown(Keycode keyCode, KeyEvent e) =>
