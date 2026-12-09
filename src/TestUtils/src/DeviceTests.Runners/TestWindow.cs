@@ -24,12 +24,13 @@ namespace Microsoft.Maui.TestUtils.DeviceTests.Runners
 		{
 			get
 			{
-				if (s_platformWindow is null)
-				{
 #if __ANDROID__
-					s_platformWindow = MauiTestInstrumentation.Current?.CurrentExecutionContext as PlatformView;
+				if (MauiTestInstrumentation.Current?.CurrentExecutionContext is PlatformView { IsDestroyed: false } currentActivity)
+					return currentActivity;
+
+				if (s_platformWindow is { IsDestroyed: true })
+					s_platformWindow = null;
 #endif
-				}
 
 				if (s_platformWindow is null)
 				{
