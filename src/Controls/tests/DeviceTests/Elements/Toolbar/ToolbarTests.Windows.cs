@@ -239,6 +239,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ToolbarItemPreservesNativeHelpTextOnMaskedSemanticUpdate()
+		{
+			SetupBuilder();
+			var item = new ToolbarItem { Text = "Open" };
+			item.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy actions");
+			var page = new ContentPage { ToolbarItems = { item } };
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = (Toolbar)((IToolbarElement)navigationPage.Window).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var button = Assert.IsType<AppBarButton>(Assert.Single(commandBar.PrimaryCommands));
+				NativeAutomationProperties.SetHelpText(button, "Account actions");
+
+				SemanticProperties.SetHint(item, "Masked semantic hint");
+				Assert.Equal("Account actions", NativeAutomationProperties.GetHelpText(button));
+
+				item.ClearValue(AutomationProperties.LegacyHelpTextProperty);
+				Assert.Equal("Masked semantic hint", NativeAutomationProperties.GetHelpText(button));
+			});
+		}
+
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]
 		public async Task ToolbarFontImageSourceIconIsShownWithText()
 		{

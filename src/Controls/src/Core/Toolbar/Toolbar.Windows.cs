@@ -83,28 +83,32 @@ namespace Microsoft.Maui.Controls
 
 		internal void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (Handler?.PlatformView is not MauiToolbar wh)
-				return;
-
-			var commandBar = wh.CommandBar;
-			if (commandBar == null)
-			{
-				return;
-			}
-
 			var nameChanged = e.IsOneOf(SemanticProperties.DescriptionProperty, AutomationProperties.LegacyNameProperty);
 			var hintChanged = e.IsOneOf(SemanticProperties.HintProperty, AutomationProperties.LegacyHelpTextProperty);
 			if (nameChanged || hintChanged)
 			{
-				if (sender is ToolbarItem item && FindToolbarItemButton(commandBar, item) is AppBarButton button)
+				if (sender is ToolbarItem item)
 				{
-					if (nameChanged)
-						UpdateToolbarItemAutomationName(button, item);
-					if (hintChanged)
-						UpdateToolbarItemAutomationHelpText(button, item);
+					item.Dispatcher.DispatchIfRequired(() =>
+					{
+						if (Handler?.PlatformView is not MauiToolbar currentToolbar ||
+							currentToolbar.CommandBar is not { } currentBar ||
+							FindToolbarItemButton(currentBar, item) is not AppBarButton button)
+							return;
+
+						if (nameChanged && (e.Is(AutomationProperties.LegacyNameProperty) ||
+							item.GetValue(AutomationProperties.LegacyNameProperty) is null))
+							UpdateToolbarItemAutomationName(button, item);
+						if (hintChanged && (e.Is(AutomationProperties.LegacyHelpTextProperty) ||
+							item.GetValue(AutomationProperties.LegacyHelpTextProperty) is null))
+							UpdateToolbarItemAutomationHelpText(button, item);
+					});
 				}
 				return;
 			}
+
+			if (Handler?.PlatformView is not MauiToolbar wh || wh.CommandBar is not { } commandBar)
+				return;
 
 			if (e.PropertyName == nameof(ToolbarItem.BadgeText) ||
 				e.PropertyName == nameof(ToolbarItem.BadgeColor) ||
