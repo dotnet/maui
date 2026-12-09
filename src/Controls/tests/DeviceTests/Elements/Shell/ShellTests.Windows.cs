@@ -312,11 +312,17 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, nestedShell.BackCalls);
 				Assert.Same(detail, detailShell.CurrentPage);
 
-				Shell.SetBackButtonBehavior(detail, new BackButtonBehavior());
+				var detailBehavior = new BackButtonBehavior { AccessibilityLabel = "Return" };
+				Shell.SetBackButtonBehavior(detail, detailBehavior);
+				await AssertEventually(() => GetPlatformToolbar(handler) is { IsBackEnabled: true, NavigationViewBackButton: { } button } &&
+					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == detailBehavior.AccessibilityLabel);
 				Assert.True(window.BackButtonClicked());
-				Assert.Equal(1, calls);
-				Assert.Equal(1, nestedShell.BackCalls);
+				Assert.Equal(2, calls);
+				Assert.Equal(0, nestedShell.BackCalls);
 				Assert.Same(detail, detailShell.CurrentPage);
+
+				detailBehavior.IsEnabled = false;
+				await AssertEventually(() => GetPlatformToolbar(handler) is { IsBackEnabled: false });
 			});
 		}
 
@@ -361,6 +367,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, calls);
 				Assert.Same(detail, nestedShell.CurrentPage);
 
+				Shell.SetBackButtonBehavior(detail, new BackButtonBehavior { AccessibilityLabel = "Return" });
+				await AssertEventually(() => ShowsDetailBack(true));
 				canGoBack = false;
 				command.ChangeCanExecute();
 				await AssertEventually(() => ShowsDetailBack(false));

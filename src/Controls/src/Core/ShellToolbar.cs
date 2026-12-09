@@ -96,7 +96,7 @@ namespace Microsoft.Maui.Controls
 			_drawerToggleVisible = drawerToggleVisible;
 
 #if WINDOWS
-			ApplyWindowsBackButtonState(stack.Count > 1, _backButtonBehavior);
+			ApplyWindowsBackButtonState(stack.Count > 1, _backButtonBehavior, currentPage);
 			UpdateVisibleNestedBackButtonState(currentPage);
 #else
 			BackButtonVisible = backButtonVisible && stack.Count > 1;
@@ -158,18 +158,30 @@ namespace Microsoft.Maui.Controls
 			if (visible.Shell == shell)
 				return Shell.GetEffectiveBackButtonBehavior(currentPage) ?? GetAncestorBackState(shell).Behavior;
 
-			if (visible.Page == null || visible.Page != visible.Shell.CurrentPage ||
-				Shell.GetBackButtonBehavior(visible.Page) != null)
+			if (visible.Page == null || visible.Page != visible.Shell.CurrentPage)
 				return null;
+
+			if (Shell.GetBackButtonBehavior(visible.Page) is { } pageBehavior)
+			{
+				// Appearance-only behaviors on pushed details did not override a command on the enclosing Shell.
+				return pageBehavior.Command == null && visible.Shell.CurrentItem?.CurrentItem?.Stack.Count > 1
+					? GetLegacyNestedBackCommand(shell, currentPage)
+					: null;
+			}
 
 			Shell? owner = visible.Shell;
 			var behavior = Shell.GetBackButtonBehavior(visible.Shell);
 			if (behavior == null)
-				(_, behavior, owner) = GetAncestorBackState(visible.Shell);
+				(_, behavior, owner, _) = GetAncestorBackState(visible.Shell);
 
 			// Preserve commands formerly handled here, including one attached to the Shell about to receive Back.
 			return (owner == shell || owner == currentPage) && behavior?.Command != null ? behavior : null;
 		}
+
+		static BackButtonBehavior? GetLegacyNestedBackCommand(Shell parentShell, Page childShell) =>
+			(Shell.GetBackButtonBehavior(childShell) ?? Shell.GetBackButtonBehavior(parentShell)) is { Command: not null } behavior
+				? behavior
+				: null;
 
 		static (Shell Shell, Page? Page) GetVisibleNestedShell(Shell shell, Page? currentPage)
 		{
@@ -182,11 +194,12 @@ namespace Microsoft.Maui.Controls
 			return (shell, currentPage);
 		}
 
-		static (bool HasBackStack, BackButtonBehavior? Behavior, Shell? Owner) GetAncestorBackState(Shell childShell)
+		static (bool HasBackStack, BackButtonBehavior? Behavior, Shell? Owner, BackButtonBehavior? LegacyCommand) GetAncestorBackState(Shell childShell, bool includeLegacyCommand = false)
 		{
 			var hasBackStack = false;
 			BackButtonBehavior? behavior = null;
 			Shell? owner = null;
+			BackButtonBehavior? legacyCommand = null;
 			for (var parent = childShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
 			{
 				if (parent is not Shell parentShell)
@@ -198,6 +211,10 @@ namespace Microsoft.Maui.Controls
 				if (parentShell.GetCurrentShellPage() != childShell)
 					break;
 
+				// Dispatch starts at the outermost Shell, so its command takes precedence.
+				if (includeLegacyCommand && GetLegacyNestedBackCommand(parentShell, childShell) is { } dispatchBehavior)
+					legacyCommand = dispatchBehavior;
+
 				if (behavior == null && Shell.GetBackButtonBehavior(parentShell) is { } parentBehavior)
 				{
 					behavior = parentBehavior;
@@ -208,23 +225,27 @@ namespace Microsoft.Maui.Controls
 				childShell = parentShell;
 			}
 
-			return (hasBackStack, behavior, owner);
+			return (hasBackStack, behavior, owner, legacyCommand);
 		}
 
-		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior)
+		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior, Page currentPage)
 		{
-			if (!hasBackStack || behavior == null)
+			var hasAppearanceOnlyDetail = hasBackStack && currentPage == _shell.CurrentPage && behavior is { Command: null } &&
+				ReferenceEquals(behavior, Shell.GetBackButtonBehavior(currentPage));
+			BackButtonBehavior? dispatchBehavior = null;
+			if (!hasBackStack || behavior == null || hasAppearanceOnlyDetail)
 			{
-				var ancestor = GetAncestorBackState(_shell);
+				var ancestor = GetAncestorBackState(_shell, hasAppearanceOnlyDetail);
 				// A command intercepts even an inner pop; appearance-only ancestors do not.
 				if (!hasBackStack || ancestor.Behavior?.Command != null)
 					behavior ??= ancestor.Behavior;
 
 				hasBackStack |= ancestor.HasBackStack;
+				dispatchBehavior = ancestor.LegacyCommand;
 			}
 
 			BackButtonVisible = hasBackStack && (behavior?.IsVisible ?? true);
-			BackButtonEnabled = behavior?.IsEnabled ?? true;
+			BackButtonEnabled = (behavior?.IsEnabled ?? true) && (dispatchBehavior?.IsEnabled ?? true);
 			BackButtonAccessibilityLabel = behavior?.AccessibilityLabel;
 		}
 
@@ -236,7 +257,7 @@ namespace Microsoft.Maui.Controls
 			if (shell != _shell && visiblePage != null && visiblePage == shell.CurrentPage &&
 				shell.CurrentItem?.CurrentItem?.Stack.Count is int count && count > 0 &&
 				((IToolbarElement)shell).Toolbar is ShellToolbar toolbar)
-				toolbar.ApplyWindowsBackButtonState(count > 1, Shell.GetEffectiveBackButtonBehavior(visiblePage));
+				toolbar.ApplyWindowsBackButtonState(count > 1, Shell.GetEffectiveBackButtonBehavior(visiblePage), visiblePage);
 		}
 #endif
 
