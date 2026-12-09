@@ -328,11 +328,15 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				bool inputOnlySelection = _itemBindingApplied && itemBinding == _reattachedItemBinding &&
+					indexBinding == _reattachedIndexBinding &&
+					IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 				bool indexIsUnbound = indexBinding is null;
 				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding)
 				{
-					var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
-					return ((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
+					return inputOnlySelection ||
+						((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
 							itemBinding is null) ||
 						(indexIsUnbound && (IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem ||
 							(itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding))));
@@ -340,10 +344,11 @@ namespace Microsoft.Maui.Controls
 
 				return _reattachedItemsSourceBinding is not null &&
 					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
-					(indexIsUnbound
-						? (_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+					(inputOnlySelection ||
+					 (indexIsUnbound
+						? (_reattachedItemBinding == itemBinding &&
 						   IsInputOnlySelectionBinding(SelectedItemProperty)) || CanReconcileWithReattachedItem
-						: GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && CanReconcileWithAppliedIndex(indexBinding));
+						: itemBinding is null && CanReconcileWithAppliedIndex(indexBinding)));
 			}
 		}
 
