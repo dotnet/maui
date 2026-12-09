@@ -365,6 +365,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void UnrelatedGlobalRoutesDoNotAddSectionLeafMatchingAllocations()
+		{
+			const string targetRoute = "details/{id:int}";
+			var shell = new TestShell(CreateShellItem(shellSectionRoute: "section", shellContentRoute: "home"));
+			var section = shell.Items[0].Items[0];
+			var content = section.Items[0];
+			var keys = new HashSet<string>(StringComparer.Ordinal) { targetRoute };
+			Routing.RegisterRoute(targetRoute, typeof(ContentPage));
+
+			long small = Measure(1, 10);
+			long large = Measure(10, 1000);
+
+			// The templated target makes matching probe every unrelated literal first.
+			Assert.InRange(large - small, -1024, 1024);
+
+			long Measure(int start, int end)
+			{
+				for (int i = start; i < end; i++)
+				{
+					string route = "unrelated" + i;
+					Routing.RegisterRoute(route, typeof(ContentPage));
+					keys.Add(route);
+				}
+				for (int i = 0; i < 10; i++)
+					Match();
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 10; i++)
+					Match();
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			void Match()
+			{
+				var builder = new RouteRequestBuilder("section", "section", section, new List<string> { "section", "home", "details", "42" });
+				ShellUriHandler.ExpandOutGlobalRoutes(new List<RouteRequestBuilder> { builder }, keys);
+				if (!builder.IsFullMatch || builder.Content != content ||
+					builder.GlobalRouteMatches.Count != 1 || builder.GlobalRouteMatches[0] != targetRoute)
+					throw new InvalidOperationException("The Shell content and global route did not resolve.");
+			}
+		}
+
+		[Fact]
 		public async Task ShellSectionWithGlobalRouteRelative()
 		{
 			var shell = new Shell();
