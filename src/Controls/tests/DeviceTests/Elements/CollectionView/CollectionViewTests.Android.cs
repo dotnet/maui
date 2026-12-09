@@ -258,6 +258,8 @@ namespace Microsoft.Maui.DeviceTests
 					var empty = Assert.IsType<EmptyViewContentView>(
 						recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView);
 					Assert.True(recyclerView.Height > 0);
+					// This fix covers height only: horizontal EmptyView keeps its existing viewport width,
+					// so a nonzero-width header still places the footer beyond the initial viewport.
 					Assert.InRange(System.Math.Abs(recyclerView.Width - empty.Width), 0, 2);
 
 					if (horizontal)
@@ -284,7 +286,12 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Horizontal);
 				await AssertEmptyViewHeight(true);
 
+				int previousHeight = recyclerView.Height;
+				int resizedHeight = (int)recyclerView.Context.ToPixels(180);
+				Assert.True(System.Math.Abs(previousHeight - resizedHeight) > 2);
 				collectionView.HeightRequest = 180;
+				await AssertEventually(() => recyclerView.Height != previousHeight
+					&& System.Math.Abs(recyclerView.Height - resizedHeight) <= 2);
 				await AssertEmptyViewHeight(true);
 
 				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Vertical);
