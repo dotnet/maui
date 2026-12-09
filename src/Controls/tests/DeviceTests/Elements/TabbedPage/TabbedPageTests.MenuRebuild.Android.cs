@@ -209,8 +209,10 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task OlderBottomMenuIconRequestDoesNotOverwriteNewerRequestForSameSource()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OlderBottomMenuIconRequestDoesNotOverwriteNewerRequestForSameSource(bool clearIconBetweenRequests)
 		{
 			var firstResult = new TaskCompletionSource<IImageSourceServiceResult<Drawable>>(TaskCreationOptions.RunContinuationsAsynchronously);
 			var secondResult = new TaskCompletionSource<IImageSourceServiceResult<Drawable>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -226,6 +228,9 @@ namespace Microsoft.Maui.DeviceTests
 				var icon = new FontImageSource { Glyph = "A" };
 				var callbacks = new List<int>();
 				var older = BottomNavigationViewUtils.SetMenuItemIcon(item, icon, mauiContext, onIconLoaded: _ => callbacks.Add(1));
+				if (clearIconBetweenRequests)
+					await BottomNavigationViewUtils.SetMenuItemIcon(item, null, mauiContext);
+
 				var newer = BottomNavigationViewUtils.SetMenuItemIcon(item, icon, mauiContext, onIconLoaded: _ => callbacks.Add(2));
 				Assert.Equal(2, requestCount);
 
