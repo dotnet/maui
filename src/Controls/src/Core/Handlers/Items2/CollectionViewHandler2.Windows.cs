@@ -303,6 +303,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		UpdatePlatformSelection();
 	}
 
+	internal void RestoreSelectionAfterGroupedReorder() => UpdatePlatformSelection();
+
 	/// <summary>
 	/// Handles changes to the platform (WinUI) selection and synchronizes them to the virtual view.
 	/// </summary>
