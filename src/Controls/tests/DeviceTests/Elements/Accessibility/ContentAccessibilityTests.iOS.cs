@@ -748,13 +748,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	[Fact]
-	public Task PositiveCompatibilityOpacityDoesNotAllocateRefreshBatches() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task PositiveCompatibilityOpacityDoesNotAllocateForContentRoles(bool useFrame) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			const int updates = 100;
-			var child = new BoxView();
-			using var renderer = CreateHandler<MinimumOpacityRenderer>(child);
+#pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
+			VisualElement child = useFrame ? new Frame() : new BoxView();
+			using UIView renderer = child is Frame frame
+				? CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame)
+				: CreateHandler<MinimumOpacityRenderer>((BoxView)child);
+#pragma warning restore CS0618
 
 			long MeasureOpacityUpdates(bool enabled)
 			{

@@ -360,7 +360,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #endif
 				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
 #if IOS || MACCATALYST
-				if (!affectsRole || !ReferenceEquals(Element, element) || ((IElementHandler)this).PlatformView is not PlatformView platformView)
+				if (!affectsRole || !ReferenceEquals(Element, element))
+					return;
+
+				if (opacityView is not null && ReferenceEquals(opacityView.Superview, this)
+					&& wasWrapperNonTransparent == (Alpha > 0) && wasNativeNonTransparent == (opacityView.Alpha > 0))
+					return;
+
+				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
 					return;
 
 				// Derived renderers and event subscribers can change the native role after the mapper.
@@ -369,9 +376,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					ContentSemantics.RefreshContentSemantics(this);
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
 				}
-				else if (isVisibility || isAutomationRole
-					|| (isOpacity && (!ReferenceEquals(opacityView, platformView)
-						|| wasWrapperNonTransparent != (Alpha > 0) || wasNativeNonTransparent != (platformView.Alpha > 0)))
+				else if (isVisibility || isAutomationRole || isOpacity
 					|| (isSemantics && (!wasAccessibleLeaf || !ReferenceEquals(previousView, platformView)
 						|| !ContentSemantics.IsAccessibleLeaf(this, platformView))))
 				{
