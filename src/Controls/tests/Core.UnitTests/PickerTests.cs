@@ -3912,6 +3912,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ManualItemDuringRebindingWritesOnlyToIndependentSources(bool explicitBinding)
+		{
+			var picker = new Picker();
+			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y") { Caption = "First" };
+			var independentSource = new PickerSelectionContext(null, "Y");
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
+				BindingMode.TwoWay, source: explicitBinding ? independentSource : null));
+			picker.BindingContext = previous;
+			Assert.Equal("Y", picker.SelectedItem);
+			var previousWrites = previous.ItemWrites;
+			var next = new PickerSelectionContext(new[] { "B", "C" }, "B") { Caption = "Second" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName != nameof(Picker.Title))
+					return;
+
+				picker.SelectedItem = "C";
+				Assert.Equal("C", picker.SelectedItem);
+				Assert.Equal(explicitBinding ? "C" : "Y", independentSource.SelectedItem);
+				Assert.Equal("Y", previous.SelectedItem);
+				Assert.Equal(0, next.ItemWrites);
+			};
+
+			picker.BindingContext = next;
+
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal("Y", previous.SelectedItem);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(explicitBinding ? "C" : "B", picker.SelectedItem);
+		}
+
 		sealed class PickerItemConverter : IMultiValueConverter
 		{
 			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[0];

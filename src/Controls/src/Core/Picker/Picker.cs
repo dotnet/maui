@@ -394,14 +394,15 @@ namespace Microsoft.Maui.Controls
 					_itemSelectedAfterIndexRequest = true;
 			}
 
-			if (property == SelectedItemProperty && specificity == SetterSpecificity.FromHandler &&
+			if (property == SelectedItemProperty &&
+				(specificity == SetterSpecificity.FromHandler || specificity == SetterSpecificity.ManualValueSetter) &&
 				!_itemBindingApplied && GetContext(property)?.Bindings.GetValue() is { } itemBinding &&
 				itemBinding != _reattachedItemBinding)
 			{
 				var (implicitWrite, independentWrite) = GetSelectionBindingWrites(itemBinding, property.DefaultBindingMode);
 				if (implicitWrite)
 				{
-					// A manual index can update the item before its binding has switched contexts.
+					// An app can select an item before its binding has switched contexts.
 					privateAttributes |= independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
 						: SetValuePrivateFlags.SkipSourceUpdate;
 				}
