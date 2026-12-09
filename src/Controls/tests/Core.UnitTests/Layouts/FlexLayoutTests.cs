@@ -573,5 +573,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(view.Frame.Width, handlerMeasuredWidth);
 			Assert.Equal(360, handlerMeasuredWidth);
 		}
+
+		[Fact]
+		public void WrappedExplicitBordersWithMarginAreMeasuredAtRequestedHeight_Issue41519()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout
+			{
+				Direction = FlexDirection.Row,
+				Wrap = FlexWrap.Wrap,
+				AlignItems = FlexAlignItems.Center
+			};
+			var flexLayout = (IFlexLayout)controlsFlexLayout;
+
+			root.Add(controlsFlexLayout);
+			var borders = new Border[6];
+			var measuredHeights = new double[6];
+			for (var i = 0; i < borders.Length; i++)
+			{
+				var index = i;
+				var handler = Substitute.For<IViewHandler>();
+				handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+					.Returns(args =>
+					{
+						measuredHeights[index] = args.ArgAt<double>(1);
+						return new Size(100, Math.Min(100, measuredHeights[index]));
+					});
+
+				borders[i] = new Border
+				{
+					WidthRequest = 100,
+					HeightRequest = 100,
+					Margin = new Thickness(10),
+					Handler = handler
+				};
+				flexLayout.Add(borders[i]);
+			}
+
+			_ = flexLayout.CrossPlatformMeasure(400, 240);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 400, 240));
+
+			Assert.True(flexLayout.GetFlexFrame(borders[3]).Y > flexLayout.GetFlexFrame(borders[0]).Y);
+			Assert.All(measuredHeights, height => Assert.True(height >= 100, $"Expected at least 100, got {height}"));
+		}
 	}
 }
