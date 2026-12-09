@@ -1882,6 +1882,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			bindable.SetBinding(property, binding);
 			bindable.BindingContext = vm;
 
+			var grandchild = child.Model;
+			var callsBeforeGrandchildChange = getterCalls;
+			grandchild.Text = "Grandchild updated";
+			Assert.Equal(callsBeforeGrandchildChange + (useSentinel ? 0 : 1), getterCalls);
+
 			child.Text = "Updated";
 			Assert.Equal("Updated", bindable.GetValue(property));
 			vm.Model = null;
@@ -1889,6 +1894,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var callsAfterRemoval = getterCalls;
 			child.Text = "Detached";
+			grandchild.Text = "Grandchild detached";
 			Assert.Equal(callsAfterRemoval, getterCalls);
 
 			if (useSentinel)

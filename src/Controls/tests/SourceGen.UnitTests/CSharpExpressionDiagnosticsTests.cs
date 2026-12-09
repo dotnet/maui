@@ -3429,6 +3429,55 @@ namespace Repro.Views
 		Assert.DoesNotContain("global::Repro.Resources.Holder.Gold", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("Child.Inner.Name + Child?.Inner.Name", "__source.Child.Inner")]
+	[InlineData("Child?.Inner.Name + Child.Inner.Name", "__source.Child?.Inner")]
+	[InlineData("Child?.Inner?.Name + Child.Inner.Name", "__source.Child?.Inner")]
+	public void MixedConditionalPaths_SubscribeOnce(string expression, string expectedParent)
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+"""
+namespace TestApp;
+public class Node
+{
+	public Node Child { get; set; }
+	public Node Inner { get; set; }
+	public string Name { get; set; }
+}
+""", cancellationToken: TestContext.Current.CancellationToken));
+		var analysis = ExpressionAnalyzer.Analyze(expression,
+			dataType: compilation.GetTypeByMetadataName("TestApp.Node"), compilation: compilation);
+
+		Assert.Equal(3, analysis.Handlers.Count);
+		var handler = Assert.Single(analysis.Handlers, h => h.PropertyName == "Name");
+		Assert.Equal(expectedParent, handler.ParentExpression);
+		Assert.Contains(expectedParent.Contains("?.", StringComparison.Ordinal) ? " is { } __p0" : " is var __p0",
+			ExpressionAnalyzer.GetHandlerPartGetterBody(handler), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NullableConditionalPaths_KeepDistinctReceivers()
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+"""
+namespace TestApp;
+public class ViewModel { public Holder? Child { get; set; } }
+public struct Holder
+{
+	public Node Value { get; set; }
+	public string Name { get; set; }
+}
+public class Node { public string Name { get; set; } }
+""", cancellationToken: TestContext.Current.CancellationToken));
+		var analysis = ExpressionAnalyzer.Analyze("Child.Value.Name + Child?.Value.Name",
+			dataType: compilation.GetTypeByMetadataName("TestApp.ViewModel"), compilation: compilation);
+
+		var handlers = analysis.Handlers.Where(h => h.PropertyName == "Name").ToArray();
+		Assert.Equal(2, handlers.Length);
+		Assert.Equal("__source.Child.Value", handlers[0].ParentExpression);
+		Assert.Equal("__source.Child?.Value", handlers[1].ParentExpression);
+	}
+
 	[Fact]
 	public void NullableValueSegment_HandlerGettersCompile()
 	{

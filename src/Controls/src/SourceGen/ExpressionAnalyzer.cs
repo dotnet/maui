@@ -341,7 +341,7 @@ internal static class ExpressionAnalyzer
 		}
 
 		// Extract handlers from the transformed expression (which no longer has this.X)
-		var handlers = ExtractHandlers(transformedExpression, sourceParameterName);
+		var handlers = ExtractHandlers(transformedExpression, sourceParameterName, dataType);
 
 		// Filter handlers to only include:
 		// 1. Top-level handlers (parent == __source) where property exists on DataType.
@@ -569,8 +569,9 @@ internal static class ExpressionAnalyzer
 	/// </summary>
 	/// <param name="expression">The C# expression (e.g., "User.Address.City")</param>
 	/// <param name="sourceParameterName">The lambda parameter name (e.g., "__source")</param>
+	/// <param name="dataType">The source type used to identify equivalent subscription paths.</param>
 	/// <returns>List of handlers for INPC subscription</returns>
-	public static List<BindingHandler> ExtractHandlers(string expression, string sourceParameterName = "__source")
+	public static List<BindingHandler> ExtractHandlers(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null)
 	{
 		var handlers = new List<BindingHandler>();
 
@@ -625,7 +626,7 @@ internal static class ExpressionAnalyzer
 		}
 
 		// Deduplicate handlers (same parent + property)
-		return DeduplicateHandlers(handlers);
+		return DeduplicateHandlers(handlers, sourceParameterName, dataType);
 	}
 
 	/// <summary>
@@ -666,7 +667,36 @@ internal static class ExpressionAnalyzer
 		return sb.ToString();
 	}
 
-	private static string GetHandlerKey(BindingHandler handler) => handler.ParentExpression + "|" + handler.PropertyName;
+	private static string GetHandlerKey(BindingHandler handler, string sourceParameterName, ITypeSymbol? dataType)
+	{
+		var prefix = sourceParameterName + ".";
+		if (dataType == null || handler.ParentExpression.IndexOf('?') < 0
+			|| !handler.ParentExpression.StartsWith(prefix, StringComparison.Ordinal))
+			return handler.ParentExpression + "|" + handler.PropertyName;
+
+		var key = new StringBuilder(sourceParameterName);
+		ITypeSymbol? currentType = dataType;
+		foreach (var segment in handler.ParentExpression.Substring(prefix.Length).Split('.'))
+		{
+			var name = segment.TrimEnd('?');
+			currentType = currentType?.GetAllMembers(name, context: null).FirstOrDefault() switch
+			{
+				IPropertySymbol property => property.Type,
+				IFieldSymbol field => field.Type,
+				_ => null
+			};
+			key.Append('.').Append(name);
+			if (segment.EndsWith("?", StringComparison.Ordinal))
+			{
+				// Only reference receivers have equivalent ordinary and conditional accesses.
+				if (currentType?.IsReferenceType != true)
+					key.Append('?');
+				if (currentType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+					currentType = nullable.TypeArguments[0];
+			}
+		}
+		return key.Append('|').Append(handler.PropertyName).ToString();
+	}
 
 	/// <summary>
 	/// Recursively collects all MemberAccessExpressionSyntax, MemberBindingExpressionSyntax and IdentifierNameSyntax nodes.
@@ -777,16 +807,16 @@ internal static class ExpressionAnalyzer
 	}
 
 	/// <summary>
-	/// Removes duplicate handlers (same parent expression and property name).
+	/// Removes duplicate subscriptions while preserving the first handler's getter semantics.
 	/// </summary>
-	private static List<BindingHandler> DeduplicateHandlers(List<BindingHandler> handlers)
+	private static List<BindingHandler> DeduplicateHandlers(List<BindingHandler> handlers, string sourceParameterName, ITypeSymbol? dataType)
 	{
 		var seen = new HashSet<string>();
 		var result = new List<BindingHandler>();
 
 		foreach (var handler in handlers)
 		{
-			if (seen.Add(GetHandlerKey(handler)))
+			if (seen.Add(GetHandlerKey(handler, sourceParameterName, dataType)))
 			{
 				result.Add(handler);
 			}
