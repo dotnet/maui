@@ -58,7 +58,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(children, item.MenuItemsSource);
 				if (shellItem)
 				{
-					Assert.Same(originalContent, item.Content);
+					var child = Assert.IsType<Controls.Platform.ShellFlyoutItemView>(item.Content);
+					Assert.Same(originalContent, child);
 					Assert.True(item.IsSelected);
 				}
 				else
