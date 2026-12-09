@@ -55,7 +55,46 @@ public class Issue24499 : ContentPage
 			}
 		}
 
-		Content = new VerticalStackLayout { Children = { carousel, goToLastItem, reloadItems, selectTwice, selectDuringReset } };
+		var statusLabel = new Label { AutomationId = "StatusLabel" };
+		void UpdateStatus() => statusLabel.Text = $"Position:{carousel.Position} CurrentItem:{carousel.CurrentItem}";
+		carousel.PositionChanged += (_, _) => UpdateStatus();
+		carousel.CurrentItemChanged += (_, _) => UpdateStatus();
+
+		var selectPositionThenItem = new Button { Text = "Reload, select position then item", AutomationId = "SelectPositionThenItemButton" };
+		selectPositionThenItem.Clicked += (_, _) =>
+		{
+			var items = new[] { "Item 1", "Item 2", "Item 3", "Item 4", "Item 5" };
+			carousel.ItemsSource = items;
+			carousel.Position = 4;
+			carousel.CurrentItem = items[2];
+		};
+
+		var reloadAtZero = new Button { Text = "Reload at zero", AutomationId = "ReloadAtZeroButton" };
+		reloadAtZero.Clicked += (_, _) => carousel.ItemsSource = new[] { "Wrap 1", "Wrap 2", "Wrap 3", "Wrap 4", "Wrap 5" };
+
+		var directionLabel = new Label { AutomationId = "DirectionLabel" };
+		var trackScroll = false;
+		double scrolledDelta = 0;
+		carousel.Scrolled += (_, args) =>
+		{
+			if (!trackScroll)
+				return;
+			scrolledDelta += args.HorizontalDelta;
+			directionLabel.Text = scrolledDelta < 0 ? "Backward" : "Forward";
+		};
+
+		var scrollToLast = new Button { Text = "Animate to last item", AutomationId = "ScrollToLastButton" };
+		scrollToLast.Clicked += (_, _) =>
+		{
+			scrolledDelta = 0;
+			trackScroll = true;
+			carousel.ScrollTo(4, position: ScrollToPosition.Center, animate: true);
+		};
+
+		Content = new VerticalStackLayout
+		{
+			Children = { carousel, statusLabel, directionLabel, goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero, scrollToLast }
+		};
 	}
 
 	sealed class CarouselViewModel : INotifyPropertyChanged

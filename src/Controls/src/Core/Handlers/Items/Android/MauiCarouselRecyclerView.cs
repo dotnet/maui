@@ -577,9 +577,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			int position;
-			bool hasCurrentItem = Carousel.CurrentItem != null;
 
-			if (hasCurrentItem)
+			if (Carousel.CurrentItem != null)
 			{
 				var carouselEnumerator = ItemsView.ItemsSource.GetEnumerator();
 				var items = new List<object>();
@@ -607,16 +606,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			SetCurrentItem(_oldPosition);
 
-			if (hasCurrentItem || position != 0 || !_initialized)
+			if (Carousel.Loop)
 			{
-				if (Carousel.Loop)
-				{
-					UpdateLoopCentering(itemCount);
-				}
-				else
-				{
-					ScrollHelper.JumpScrollToPosition(_oldPosition, Microsoft.Maui.Controls.ScrollToPosition.Center);
-				}
+				UpdateLoopCentering(itemCount);
+			}
+			else
+			{
+				ScrollHelper.JumpScrollToPosition(_oldPosition, Microsoft.Maui.Controls.ScrollToPosition.Center);
 			}
 			_gotoPosition = -1;
 		}
@@ -1042,6 +1038,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var currentItemPosition = ItemsViewAdapter.ItemsSource.GetPosition(Carousel.CurrentItem);
 			var carouselPosition = Carousel.Position;
 
+			if (currentItemPosition >= 0)
+				SupersedePendingScrollTo();
+
 			if (_gotoPosition == -1 && currentItemPosition != carouselPosition)
 			{
 				_gotoPosition = currentItemPosition;
@@ -1084,15 +1083,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var canScroll = !Carousel.IsDragging && !Carousel.IsScrolling;
-			if (canScroll && _initialized && Carousel.Loop && _carouselViewLoopManager.HasPendingScrollTo)
-			{
-				_carouselViewLoopManager.ClearPendingScrollTo();
-				_gotoPosition = -1;
-			}
+			SupersedePendingScrollTo();
 
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
-			if (_gotoPosition == -1 && canScroll && centerPosition != carouselPosition)
+			if (_gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition)
 			{
 				if (_initialized)
 				{
@@ -1102,6 +1096,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges);
 			}
 			SetCurrentItem(carouselPosition);
+		}
+
+		// A newer application selection replaces a loop scroll that is still waiting for layout.
+		void SupersedePendingScrollTo()
+		{
+			if (_initialized && Carousel.Loop && _carouselViewLoopManager.HasPendingScrollTo
+				&& !Carousel.IsDragging && !Carousel.IsScrolling)
+			{
+				_carouselViewLoopManager.ClearPendingScrollTo();
+				_gotoPosition = -1;
+			}
 		}
 
 		void ScrollToItemPosition(int position, bool shouldAnimate)

@@ -46,5 +46,29 @@ public class Issue24499 : _IssuesUITest
 		App.Tap("SelectDuringResetButton");
 		App.WaitForElement("Reset 3");
 	}
+
+	[Test]
+	[Category(UITestCategories.CarouselView)]
+	public void LatestCurrentItemWinsOverDeferredPosition()
+	{
+		App.WaitForElement("SelectPositionThenItemButton");
+		App.Tap("SelectPositionThenItemButton");
+
+		App.WaitForElement("Item 3");
+		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:Item 3"), Is.True);
+	}
+
+	[Test]
+	[Category(UITestCategories.CarouselView)]
+	public void ReloadAtZeroKeepsNearestWraparound()
+	{
+		App.WaitForElement("ReloadAtZeroButton");
+		App.Tap("ReloadAtZeroButton");
+		App.WaitForElement("Wrap 1");
+
+		App.Tap("ScrollToLastButton");
+		App.WaitForElement("Wrap 5");
+		Assert.That(App.WaitForTextToBePresentInElement("DirectionLabel", "Backward"), Is.True);
+	}
 }
 #endif
