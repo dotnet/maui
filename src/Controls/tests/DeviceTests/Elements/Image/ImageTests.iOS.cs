@@ -89,29 +89,19 @@ namespace Microsoft.Maui.DeviceTests
 				for (var i = 0; i < 4; i++)
 				{
 					var mainQueueTurn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-					var scanEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					var collectedDuringScan = false;
 					before = GC.GetTotalAllocatedBytes(precise: true);
 					DispatchQueue.MainQueue.DispatchAsync(() => mainQueueTurn.SetResult());
 					var responsive = mainQueueTurn.Task.WaitAsync(TimeSpan.FromSeconds(5));
-					var scan = bitmap.AssertDoesNotContainColor(absent, region =>
+					var scan = bitmap.AssertDoesNotContainColor(absent, withinRectModifier: null, logger: null, onScanInProgress: () =>
 					{
-						scanEntered.SetResult();
-						return region;
+						var generation = GC.MaxGeneration;
+						var collectionsBefore = GC.CollectionCount(generation);
+						GC.Collect(generation, GCCollectionMode.Forced, blocking: true);
+						collectedDuringScan = GC.CollectionCount(generation) > collectionsBefore;
 					});
-					var collection = Task.Run(async () =>
-					{
-						await Task.WhenAny(scanEntered.Task, scan);
-						for (var attempt = 0; attempt < 4; attempt++)
-						{
-							GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
-							if (scan.IsCompleted)
-								break;
-
-							await Task.Yield();
-						}
-					});
-					await Task.WhenAll(scan, collection, responsive);
-					Assert.True(scanEntered.Task.IsCompletedSuccessfully);
+					await Task.WhenAll(scan, responsive);
+					Assert.True(collectedDuringScan, "Expected a full collection between scanned pixels.");
 					AssertWithinAllocationBudget(before, $"Full scan {i + 1}");
 				}
 
