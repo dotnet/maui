@@ -17,8 +17,6 @@ namespace Microsoft.Maui.Controls
 		ToolbarTracker _toolbarTracker = new ToolbarTracker();
 #if WINDOWS
 		MenuBarTracker _menuBarTracker = new MenuBarTracker();
-		BindingExpression.WeakPropertyChangedProxy? _ancestorBackToolbarSubscription;
-		PropertyChangedEventHandler? _ancestorBackToolbarChanged;
 #endif
 		bool _drawerToggleVisible;
 
@@ -71,11 +69,6 @@ namespace Microsoft.Maui.Controls
 
 			UpdateBackbuttonBehavior();
 
-#if WINDOWS
-			var ancestorBackToolbar = currentPage != null ? FindAncestorBackToolbar() : null;
-			TrackAncestorBackToolbar(_backButtonBehavior == null ? ancestorBackToolbar : null);
-#endif
-
 			if (currentPage == null)
 				return;
 
@@ -92,34 +85,24 @@ namespace Microsoft.Maui.Controls
 			if (stack.Count > 1)
 				previousPage = stack[stack.Count - 1];
 
-			bool backButtonVisible = true;
-
-			if (_backButtonBehavior != null)
-			{
-				backButtonVisible = _backButtonBehavior.IsVisible;
-			}
-
 			var flyoutBehavior = (_shell as IFlyoutView).FlyoutBehavior;
 #if WINDOWS
 			var drawerToggleVisible = flyoutBehavior is FlyoutBehavior.Flyout;
 #else
+			var backButtonVisible = _backButtonBehavior?.IsVisible ?? true;
 			var drawerToggleVisible = flyoutBehavior is FlyoutBehavior.Flyout && (stack.Count <= 1 || !backButtonVisible);
 #endif
 			var drawerToggleVisibleChanged = _drawerToggleVisible != drawerToggleVisible;
 			_drawerToggleVisible = drawerToggleVisible;
 
-			var hasBackStack = stack.Count > 1;
 #if WINDOWS
-			hasBackStack |= ancestorBackToolbar != null;
-			if (ancestorBackToolbar != null && _backButtonBehavior == null)
-				UseAncestorBackState(ancestorBackToolbar);
-			else
+			ApplyWindowsBackButtonState(stack.Count > 1, _backButtonBehavior);
+			UpdateVisibleNestedBackButtonState(currentPage);
+#else
+			BackButtonVisible = backButtonVisible && stack.Count > 1;
+			BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
+			BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
 #endif
-			{
-				BackButtonVisible = backButtonVisible && hasBackStack;
-				BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
-				BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
-			}
 			ToolbarItems = _toolbarTracker.ToolbarItems;
 
 			// Notified after BackButtonVisible (which takes precedence in the navigation slot) so that
@@ -169,9 +152,12 @@ namespace Microsoft.Maui.Controls
 		}
 
 #if WINDOWS
-		internal BackButtonBehavior? GetAncestorBackButtonBehavior()
+		internal BackButtonBehavior? GetAncestorBackButtonBehavior() => GetAncestorBackState().Behavior;
+
+		(bool HasBackStack, BackButtonBehavior? Behavior) GetAncestorBackState()
 		{
 			var childShell = _shell;
+			var hasBackStack = false;
 			BackButtonBehavior? behavior = null;
 			for (var parent = childShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
 			{
@@ -179,71 +165,47 @@ namespace Microsoft.Maui.Controls
 					continue;
 
 				if (parentShell.CurrentPage != childShell)
-					return null;
+					return default;
 
 				if (parentShell.GetCurrentShellPage() != childShell)
 					break;
 
 				behavior ??= Shell.GetBackButtonBehavior(parentShell);
+				hasBackStack |= parentShell.CurrentItem?.CurrentItem?.Stack.Count > 1;
 				childShell = parentShell;
 			}
 
-			return behavior;
+			return (hasBackStack, behavior);
 		}
 
-		Toolbar? FindAncestorBackToolbar()
+		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior)
 		{
-			if (_shell.CurrentItem?.CurrentItem?.Stack.Count != 1)
-				return null;
-
-			var childShell = _shell;
-			Toolbar? backToolbar = null;
-			for (var parent = childShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
+			if (!hasBackStack)
 			{
-				if (parent is not Shell parentShell)
-					continue;
-
-				if (parentShell.CurrentPage != childShell)
-					return null;
-
-				if (parentShell.GetCurrentShellPage() != childShell)
-					break;
-
-				if (backToolbar == null && parentShell.CurrentItem?.CurrentItem?.Stack.Count > 1)
-					backToolbar = ((IToolbarElement)parentShell).Toolbar as Toolbar;
-
-				childShell = parentShell;
+				var ancestor = GetAncestorBackState();
+				hasBackStack = ancestor.HasBackStack;
+				behavior ??= ancestor.Behavior;
 			}
 
-			return backToolbar;
+			BackButtonVisible = hasBackStack && (behavior?.IsVisible ?? true);
+			BackButtonEnabled = behavior?.IsEnabled ?? true;
+			BackButtonAccessibilityLabel = behavior?.AccessibilityLabel;
 		}
 
-		void TrackAncestorBackToolbar(Toolbar? toolbar)
+		void UpdateVisibleNestedBackButtonState(Page currentPage)
 		{
-			if (_ancestorBackToolbarSubscription?.TryGetSource(out var source) == true && ReferenceEquals(source, toolbar))
-				return;
-
-			_ancestorBackToolbarSubscription?.Unsubscribe();
-			if (toolbar != null)
+			var shell = _shell;
+			while (currentPage is Shell nestedShell && shell.CurrentPage == nestedShell)
 			{
-				_ancestorBackToolbarChanged ??= OnAncestorBackToolbarChanged;
-				(_ancestorBackToolbarSubscription ??= new()).Subscribe(toolbar, _ancestorBackToolbarChanged);
+				shell = nestedShell;
+				currentPage = shell.GetCurrentShellPage();
 			}
-		}
 
-		void OnAncestorBackToolbarChanged(object? sender, PropertyChangedEventArgs args)
-		{
-			if (_backButtonBehavior == null &&
-				args.PropertyName is nameof(BackButtonVisible) or nameof(BackButtonEnabled) or nameof(BackButtonAccessibilityLabel) &&
-				sender is Toolbar toolbar && ReferenceEquals(toolbar, FindAncestorBackToolbar()))
-				UseAncestorBackState(toolbar);
-		}
-
-		void UseAncestorBackState(Toolbar toolbar)
-		{
-			BackButtonVisible = toolbar.BackButtonVisible;
-			BackButtonEnabled = toolbar.BackButtonEnabled;
-			BackButtonAccessibilityLabel = toolbar.BackButtonAccessibilityLabel;
+			// Refresh the visible root directly; a retained intermediate toolbar may not have refreshed yet.
+			if (shell != _shell && currentPage != null && currentPage == shell.CurrentPage &&
+				shell.CurrentItem?.CurrentItem?.Stack.Count == 1 &&
+				((IToolbarElement)shell).Toolbar is ShellToolbar toolbar)
+				toolbar.ApplyWindowsBackButtonState(false, Shell.GetBackButtonBehavior(currentPage) ?? Shell.GetBackButtonBehavior(shell));
 		}
 #endif
 

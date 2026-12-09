@@ -308,6 +308,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NestedShellInheritsBackBehaviorFromRootOnlyIntermediateShell()
+		{
+			const string intermediateLabel = "Intermediate back";
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var leaf = new ContentPage { Title = "Leaf" };
+			var deepestShell = new Shell { Items = { leaf } };
+			var behaviorOwner = new Shell { Items = { deepestShell } };
+			var middleShell = new Shell { Items = { behaviorOwner } };
+			var calls = 0;
+			var behavior = new BackButtonBehavior
+			{
+				AccessibilityLabel = intermediateLabel,
+				Command = new Command(() => calls++),
+				IsEnabled = false
+			};
+			Shell.SetBackButtonBehavior(behaviorOwner, behavior);
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(middleShell, false);
+				await AssertEventually(() => ShowsInheritedBack(false));
+
+				var window = (IWindow)shell.Window;
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(0, calls);
+				Assert.Same(middleShell, shell.CurrentPage);
+
+				behavior.IsEnabled = true;
+				await AssertEventually(() => ShowsInheritedBack(true));
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, calls);
+				Assert.Same(middleShell, shell.CurrentPage);
+
+				var cover = new ContentPage { Title = "Cover" };
+				await shell.Navigation.PushAsync(cover, false);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == cover.Title);
+				var replacement = new BackButtonBehavior
+				{
+					AccessibilityLabel = "Replacement back",
+					IsEnabled = false
+				};
+				Shell.SetBackButtonBehavior(behaviorOwner, replacement);
+
+				Assert.Same(cover, await shell.Navigation.PopAsync(false));
+				await AssertEventually(() => ShowsInheritedBack(false, replacement.AccessibilityLabel));
+				replacement.IsEnabled = true;
+				await AssertEventually(() => ShowsInheritedBack(true, replacement.AccessibilityLabel));
+
+				bool ShowsInheritedBack(bool isEnabled, string label = intermediateLabel) =>
+					IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { NavigationViewBackButton: { } button } toolbar &&
+					toolbar.Title == leaf.Title && toolbar.IsBackEnabled == isEnabled &&
+					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == label;
+			});
+		}
+
+		[Fact]
 		public async Task HiddenNestedShellNavigationLeavesVisibleToolbarInPlace()
 		{
 			SetupBuilder();
