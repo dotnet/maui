@@ -297,6 +297,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public void Bind(DataTemplate template, object bindingContext, ItemsView itemsView)
 		{
+			var ownerHandler = itemsView.Handler;
 			View virtualView = null;
 			if (CurrentTemplate != template)
 			{
@@ -308,15 +309,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				virtualView = existingView;
 			}
 
-			BindVirtualView(virtualView, bindingContext, itemsView, false);
+			BindVirtualView(virtualView, bindingContext, itemsView, false, ownerHandler);
 		}
 
 		public void Bind(View virtualView, ItemsView itemsView)
 		{
-			BindVirtualView(virtualView, itemsView.BindingContext, itemsView, true);
+			BindVirtualView(virtualView, itemsView.BindingContext, itemsView, true, ownerHandler: null);
 		}
 
-		void BindVirtualView(View virtualView, object bindingContext, ItemsView itemsView, bool needsContainer)
+		void BindVirtualView(View virtualView, object bindingContext, ItemsView itemsView, bool needsContainer, IElementHandler ownerHandler)
 		{
 			ResetArrangeState();
 
@@ -336,12 +337,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (PlatformHandler is null && virtualView is not null)
 			{
+				if (AbortBeforeAttachment())
+					return;
+
 				// Match CV1 by applying bindings before creating the platform tree.
 				virtualView.BindingContext = bindingContext;
+
+				if (AbortBeforeAttachment())
+					return;
 
 				var mauiContext = itemsView.FindMauiContext()!;
 
 				var nativeView = virtualView.ToPlatform(mauiContext);
+
+				// Wait for handler realization to complete before making the root visible to teardown.
+				if (AbortBeforeAttachment())
+					return;
 
 				if (needsContainer)
 				{
@@ -353,14 +364,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				PlatformHandler = virtualView.Handler as IPlatformViewHandler;
+				if (!needsContainer)
+					itemsView.TrackTemplatedItemView(virtualView);
+
 				SetupPlatformView(PlatformView, needsContainer);
 				ContentView.MarkAsCrossPlatformLayoutBacking();
 
-				itemsView.AddLogicalChild(virtualView);
-
-				if (!needsContainer)
+				if (!OwnerHandlerChanged(itemsView, ownerHandler))
+					itemsView.AddLogicalChild(virtualView);
+				if (OwnerHandlerChanged(itemsView, ownerHandler))
 				{
-					itemsView.TrackTemplatedItemView(virtualView);
+					ReleasePlatformView(nativeView);
+					return;
 				}
 
 				if (this.Selected)
@@ -382,7 +397,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_bound = true;
 			((IPlatformMeasureInvalidationController)this).InvalidateMeasure();
 			this.UpdateAccessibilityTraits(itemsView);
+
+			bool AbortBeforeAttachment()
+			{
+				if (!OwnerHandlerChanged(itemsView, ownerHandler))
+					return false;
+
+				if (virtualView.Parent is null || ReferenceEquals(virtualView.Parent, itemsView))
+					virtualView.DisconnectHandlers();
+				return true;
+			}
 		}
+
+		static bool OwnerHandlerChanged(ItemsView itemsView, IElementHandler ownerHandler) =>
+			ownerHandler is not null && !ReferenceEquals(itemsView.Handler, ownerHandler);
 
 		void ReleasePlatformView(UIView platformView)
 		{

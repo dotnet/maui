@@ -182,6 +182,77 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task DisconnectingOwnerDuringSupplementaryBindDisconnectsOnlyTemplateHandlers(bool templated, bool duringRealization)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var child = new Label { Text = "Header" };
+				var header = new Grid { child };
+				var disconnected = false;
+				UIView attachedPlatformView = null;
+
+				void DisconnectOwner()
+				{
+					if (disconnected)
+						return;
+
+					disconnected = true;
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+					((IElementHandler)handler).DisconnectHandler();
+					if (templated && !duringRealization)
+					{
+						Assert.Null(header.Handler);
+						Assert.Null(child.Handler);
+					}
+				}
+
+				if (duringRealization)
+					child.HandlerChanged += (_, _) => DisconnectOwner();
+				else
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, header))
+						{
+							attachedPlatformView = cell.PlatformView;
+							Assert.Same(cell.ContentView, attachedPlatformView.Superview);
+							DisconnectOwner();
+						}
+					};
+
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				else
+					cell.Bind(header, collectionView);
+
+				Assert.True(disconnected);
+				Assert.Null(collectionView.Handler);
+				if (templated)
+				{
+					Assert.Null(header.Handler);
+					Assert.Null(child.Handler);
+					Assert.Null(cell.PlatformView);
+					if (duringRealization)
+						Assert.Null(header.Parent);
+					else
+						Assert.Null(attachedPlatformView.Superview);
+				}
+				else
+				{
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemainingItemsThresholdLoadsPagesWhileScrolling()
 		{
