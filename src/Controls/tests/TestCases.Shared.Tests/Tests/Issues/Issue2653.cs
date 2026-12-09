@@ -1,4 +1,4 @@
-﻿#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS // https://github.com/dotnet/maui/issues/39956
+﻿#if TEST_FAILS_ON_CATALYST // https://github.com/dotnet/maui/issues/39956
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -19,14 +19,13 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 
 		[Test]
 		[Category(UITestCategories.Layout)]
-		[FailsOnAllPlatformsWhenRunningOnXamarinUITest]
 		public void ZIndexWhenInsertingChildren()
 		{
-			App.WaitForNoElement(ButtonText);
+			App.WaitForElement(ButtonText);
 			App.Tap(ButtonText);
 			App.Tap(ButtonText);
 			App.Tap(TestForButtonClicked);
-			App.WaitForNoElement(Success);
+			App.WaitForElement(Success);
 		}
 	}
 }

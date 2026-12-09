@@ -5,6 +5,7 @@
 	public class Bugzilla44176 : TestContentPage
 	{
 		bool _flag;
+		int _tapCount;
 
 		protected override void Init()
 		{
@@ -99,7 +100,7 @@
 			{
 				Command = new Command(() =>
 				{
-					result.Text = !isParent ? "Child" : "Parent";
+					result.Text = $"{++_tapCount}: {(isParent ? "Parent" : "Child")}";
 				})
 			};
 			view.GestureRecognizers.Add(tapGestureRecognizer);

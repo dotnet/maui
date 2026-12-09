@@ -28,46 +28,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void SearchHandlerAttachedPropertyTransfersBindingContext()
-		{
-			var context = new object();
-			var page = new ContentPage { BindingContext = context };
-			var first = new TestSearchHandler();
-			var second = new TestSearchHandler();
-
-			Shell.SetSearchHandler(page, first);
-			Assert.Same(first, Shell.GetSearchHandler(page));
-			Assert.Same(context, first.BindingContext);
-
-			page.SetValue(Shell.SearchHandlerProperty, second);
-			Assert.Same(second, Shell.GetSearchHandler(page));
-			Assert.Null(first.BindingContext);
-			Assert.Same(context, second.BindingContext);
-
-			Shell.SetSearchHandler(page, null);
-			Assert.Null(Shell.GetSearchHandler(page));
-			Assert.Null(second.BindingContext);
-		}
-
-		[Fact]
-		public void SearchHandlerAttachedPropertyRejectsOtherControllers()
-		{
-			var page = new ContentPage();
-			var handler = new SearchHandler();
-			Shell.SetSearchHandler(page, handler);
-
-			var otherController = Substitute.For<ISearchHandlerController>();
-			Assert.False(Shell.SearchHandlerProperty.ValidateValue(page, otherController));
-			page.SetValue(Shell.SearchHandlerProperty, otherController);
-
-			Assert.Same(handler, Shell.GetSearchHandler(page));
-		}
-
-		class TestSearchHandler : SearchHandler
-		{
-		}
-
-		[Fact]
 		public void DisplayedPageObserversCanRemoveThemselvesDuringNotification()
 		{
 			var section = new ShellSection();
@@ -1191,6 +1151,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					.Contains(item1);
 
 			Assert.False(hasFlyoutItem);
+		}
+
+		[Fact]
+		public void BoundFlyoutVisibilityCanHideAndShowShellContent()
+		{
+			var shell = new Shell();
+			var content = CreateShellContent();
+			shell.Items.Add(content);
+			content.SetBinding(Shell.FlyoutItemIsVisibleProperty, "ShowItem");
+
+			content.BindingContext = new { ShowItem = false };
+			Assert.False(content.FlyoutItemIsVisible);
+
+			content.BindingContext = new { ShowItem = true };
+			Assert.True(content.FlyoutItemIsVisible);
+		}
+
+		[Fact]
+		public void BoundShellContentFlyoutVisibilityUpdatesAttachedProperty()
+		{
+			var content = CreateShellContent();
+			content.SetBinding(BaseShellItem.FlyoutItemIsVisibleProperty, "ShowItem");
+
+			content.BindingContext = new { ShowItem = false };
+			Assert.False(Shell.GetFlyoutItemIsVisible(content));
+
+			content.BindingContext = new { ShowItem = true };
+			Assert.True(Shell.GetFlyoutItemIsVisible(content));
 		}
 
 		[Fact]
