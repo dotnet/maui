@@ -1015,6 +1015,10 @@ steps:
       git config user.name "github-actions[bot]"
       git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       BASE_SHA="$(git rev-parse "refs/remotes/origin/${BASE_REF}")"
+      # push_to_pull_request_branch checks every commit in origin/<base>..<branch> against allowed-files, and on
+      # workflow_dispatch the safe-outputs server takes <base> from DEFAULT_BRANCH (main). A net11 PR's history then
+      # includes every net11-only commit, so the push is rejected; point it at the PR's base instead.
+      echo "DEFAULT_BRANCH=${BASE_REF}" >> "${GITHUB_ENV}"
       if [ "${MERGE_MODE}" = "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
         git commit -q --no-edit -m "Merge ${BASE_REF} into ${HEAD_REF}" -m "Merged by MAUI Autopilot to resolve merge conflicts."
       elif [ "${SOURCE}" = "conflicts" ] && [ "${MERGE_MODE}" != "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && ! git diff --cached --quiet; then
