@@ -13,6 +13,8 @@ namespace Microsoft.Maui.Controls
 		Shell _shell;
 		Page? _currentPage;
 		BackButtonBehavior? _backButtonBehavior;
+		readonly WeakNotifyPropertyChangedProxy _backButtonBehaviorProxy = new();
+		readonly PropertyChangedEventHandler _backButtonBehaviorChanged;
 		ToolbarTracker _toolbarTracker = new ToolbarTracker();
 #if WINDOWS
 		MenuBarTracker _menuBarTracker = new MenuBarTracker();
@@ -26,6 +28,7 @@ namespace Microsoft.Maui.Controls
 			_drawerToggleVisible = true;
 			BackButtonVisible = false;
 			_shell = shell;
+			_backButtonBehaviorChanged = OnBackButtonCommandPropertyChanged;
 			shell.Navigated += (_, __) => ApplyChanges();
 			shell.PropertyChanged += (_, p) =>
 			{
@@ -51,6 +54,8 @@ namespace Microsoft.Maui.Controls
 #endif
 		}
 
+		~ShellToolbar() => _backButtonBehaviorProxy.Unsubscribe();
+
 		internal void ApplyChanges()
 		{
 			var currentPage = _shell.GetCurrentShellPage();
@@ -65,6 +70,8 @@ namespace Microsoft.Maui.Controls
 				if (_currentPage != null)
 					_currentPage.PropertyChanged += OnCurrentPagePropertyChanged;
 			}
+
+			UpdateBackbuttonBehavior();
 
 			if (currentPage == null)
 				return;
@@ -82,7 +89,6 @@ namespace Microsoft.Maui.Controls
 			if (stack.Count > 1)
 				previousPage = stack[stack.Count - 1];
 
-			UpdateBackbuttonBehavior();
 			bool backButtonVisible = true;
 
 			if (_backButtonBehavior != null)
@@ -145,13 +151,12 @@ namespace Microsoft.Maui.Controls
 			if (bbb == _backButtonBehavior)
 				return;
 
-			if (_backButtonBehavior != null)
-				_backButtonBehavior.PropertyChanged -= OnBackButtonCommandPropertyChanged;
+			_backButtonBehaviorProxy.Unsubscribe();
 
 			_backButtonBehavior = bbb;
 
 			if (_backButtonBehavior != null)
-				_backButtonBehavior.PropertyChanged += OnBackButtonCommandPropertyChanged;
+				_backButtonBehaviorProxy.Subscribe(_backButtonBehavior, _backButtonBehaviorChanged);
 		}
 
 		void OnBackButtonCommandPropertyChanged(object? sender, PropertyChangedEventArgs e)

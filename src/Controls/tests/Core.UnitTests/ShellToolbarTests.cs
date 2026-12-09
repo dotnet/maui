@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
@@ -207,6 +208,83 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(toolBar.IsVisible);
 			page.ClearValue(Shell.NavBarIsVisibleProperty);
 			Assert.True(toolBar.IsVisible); // back to default
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SharedBackButtonBehaviorDoesNotRetainShell(bool setOnShell)
+		{
+			var behavior = new BackButtonBehavior();
+			var reference = CreateShellWithSharedBackButtonBehavior(behavior, setOnShell);
+
+			Assert.False(await reference.WaitForCollect());
+			GC.KeepAlive(behavior);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateShellWithSharedBackButtonBehavior(BackButtonBehavior behavior, bool setOnShell)
+		{
+			var page = new ContentPage();
+			var shell = new Shell();
+			Shell.SetBackButtonBehavior(setOnShell ? shell : page, behavior);
+			shell.Items.Add(page);
+			return new WeakReference(shell);
+		}
+
+		[Fact]
+		public async Task BackButtonBehaviorReleasedWhenCurrentPageRemoved()
+		{
+			var shell = new Shell();
+			var reference = RemovePageWithBackButtonBehavior(shell);
+
+			Assert.Null(((ShellToolbar)shell.Toolbar).CurrentPage);
+			Assert.False(await reference.WaitForCollect());
+			GC.KeepAlive(shell);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference RemovePageWithBackButtonBehavior(Shell shell)
+		{
+			var behavior = new BackButtonBehavior();
+			var page = new ContentPage();
+			Shell.SetBackButtonBehavior(page, behavior);
+			var content = new ShellContent { Content = page };
+			shell.Items.Add(content);
+			content.Content = null;
+			((ShellToolbar)shell.Toolbar).ApplyChanges();
+			Shell.SetBackButtonBehavior(page, null);
+			return new WeakReference(behavior);
+		}
+
+		[Fact]
+		public void BackButtonBehaviorUpdatesAfterGarbageCollectionAndReplacement()
+		{
+			var page = new ContentPage();
+			var shell = new Shell();
+			var behavior = new BackButtonBehavior();
+			Shell.SetBackButtonBehavior(page, behavior);
+			shell.Items.Add(page);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			behavior.IsEnabled = false;
+			Assert.False(shell.Toolbar.BackButtonEnabled);
+
+			var replacement = new BackButtonBehavior();
+			Shell.SetBackButtonBehavior(page, replacement);
+			Assert.True(shell.Toolbar.BackButtonEnabled);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			replacement.IsEnabled = false;
+			Assert.False(shell.Toolbar.BackButtonEnabled);
+			replacement.AccessibilityLabel = "Return";
+			Assert.Equal("Return", shell.Toolbar.BackButtonAccessibilityLabel);
 		}
 
 		[Fact]
