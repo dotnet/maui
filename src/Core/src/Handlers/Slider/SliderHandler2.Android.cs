@@ -31,7 +31,7 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
 
     protected override Slider CreatePlatformView()
     {
-        return new SteppedMaterialSlider(MauiMaterialContextThemeWrapper.Create(Context), () => VirtualView)
+        return new SteppedMaterialSlider(MauiMaterialContextThemeWrapper.Create(Context), () => (this as IElementHandler).VirtualView as ISlider)
         {
             DuplicateParentStateEnabled = false,
             LabelBehavior = LabelFormatter.LabelGone,

@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override SeekBar CreatePlatformView()
 		{
-			return new SteppedSeekBar(Context, () => VirtualView)
+			return new SteppedSeekBar(Context, () => (this as IElementHandler).VirtualView as ISlider)
 			{
 				DuplicateParentStateEnabled = false,
 				Max = (int)SliderExtensions.PlatformMaxValue

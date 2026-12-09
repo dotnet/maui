@@ -167,24 +167,24 @@ namespace Microsoft.Maui.Handlers
 			{
 				VirtualView.Value = e.NewValue;
 			}
+		}
 
-			void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+		void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+		{
+			if (sender is not Slider slider)
+				return;
+
+			int horizontal = slider.FlowDirection == FlowDirection.RightToLeft ? -1 : 1;
+			int direction = e.Key switch
 			{
-				if (sender is not Slider slider)
-					return;
-
-				int horizontal = slider.FlowDirection == FlowDirection.RightToLeft ? -1 : 1;
-				int direction = e.Key switch
-				{
-					VirtualKey.Left or VirtualKey.GamepadDPadLeft => -horizontal,
-					VirtualKey.Right or VirtualKey.GamepadDPadRight => horizontal,
-					VirtualKey.Up or VirtualKey.GamepadDPadUp => 1,
-					VirtualKey.Down or VirtualKey.GamepadDPadDown => -1,
-					_ => 0
-				};
-				if (!e.Handled && direction != 0 && SliderSteps.TryMove(VirtualView, direction))
-					e.Handled = true;
-			}
+				VirtualKey.Left or VirtualKey.GamepadDPadLeft => -horizontal,
+				VirtualKey.Right or VirtualKey.GamepadDPadRight => horizontal,
+				VirtualKey.Up or VirtualKey.GamepadDPadUp => 1,
+				VirtualKey.Down or VirtualKey.GamepadDPadDown => -1,
+				_ => 0
+			};
+			if (!e.Handled && direction != 0 && SliderSteps.TryMove(VirtualView, direction))
+				e.Handled = true;
 		}
 
 		void OnPointerPressed(object? sender, PointerRoutedEventArgs e)
