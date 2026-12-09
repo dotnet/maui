@@ -626,11 +626,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding)))
 				: element is Grid { Count: 0 }
 					? element.HasBindingsOtherThan(static (property, binding) =>
-						(property == VisualElement.OpacityProperty || property == VisualElement.HeightRequestProperty) &&
+						(property == VisualElement.OpacityProperty ||
+						 property == VisualElement.InputTransparentProperty ||
+						 property == VisualElement.HeightRequestProperty) &&
 						HasExplicitSource(binding))
 					: element is VerticalStackLayout { Count: 0 }
 						? element.HasBindingsOtherThan(static (property, binding) =>
-							(property == VisualElement.OpacityProperty || property == VisualElement.InputTransparentProperty) &&
+							(property == VisualElement.OpacityProperty ||
+							 property == VisualElement.InputTransparentProperty ||
+							 property == VisualElement.BackgroundColorProperty) &&
 							HasExplicitSource(binding))
 						: element.HasBindingsOtherThan();
 			if (hasBindings)
