@@ -33,8 +33,18 @@ namespace Microsoft.Maui.Controls
 
 		internal double MinimumHeight { get; set; } = -1;
 
-		public event EventHandler SizeChanged;
+		EventHandler _sizeChanged;
 
-		void OnSizeChanged() => SizeChanged?.Invoke(this, EventArgs.Empty);
+		public event EventHandler SizeChanged
+		{
+			add
+			{
+				DefinitionSizeChangedSubscribers.PruneUnobserved(_sizeChanged);
+				_sizeChanged += value;
+			}
+			remove => _sizeChanged -= value;
+		}
+
+		void OnSizeChanged() => _sizeChanged?.Invoke(this, EventArgs.Empty);
 	}
 }

@@ -5,10 +5,45 @@ using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls
 {
-	public class DefinitionCollection<T> : IList<T>, ICollection<T> where T : IDefinition
+	/// <summary>A collection subscribed to the <see cref="IDefinition.SizeChanged"/> events of its definitions.</summary>
+	interface IDefinitionSizeChangedSubscriber
+	{
+		/// <summary>
+		/// Unsubscribes from the definitions if nothing can observe this collection any more, so a definition
+		/// shared by many grids does not keep every collection it was ever part of alive.
+		/// </summary>
+		void DetachFromItemsIfUnobserved();
+	}
+
+	/// <summary>Prunes collections that no longer observe a shared definition.</summary>
+	static class DefinitionSizeChangedSubscribers
+	{
+		/// <summary>Detaches the unobserved collections subscribed to <paramref name="handlers"/>.</summary>
+		/// <remarks>Called before a handler is added, so the event of a shared definition stays bounded by its live collections.</remarks>
+		internal static void PruneUnobserved(EventHandler handlers)
+		{
+			if (handlers is null)
+			{
+				return;
+			}
+
+			foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+			{
+				if (handler.Target is IDefinitionSizeChangedSubscriber subscriber)
+				{
+					subscriber.DetachFromItemsIfUnobserved();
+				}
+			}
+		}
+	}
+
+	public class DefinitionCollection<T> : IList<T>, ICollection<T>, IDefinitionSizeChangedSubscriber where T : IDefinition
 	{
 		readonly List<T> _internalList;
 		WeakEventManager _weakEventManager;
+
+		// Set when an unobserved collection unsubscribed from its definitions; it resubscribes when observed again.
+		bool _itemsDetached;
 
 		// The grid that owns this collection, notified directly instead of through ItemSizeChanged. Subscribing
 		// through WeakEventManager costs a dictionary, a list and a reflected MethodInfo per grid, while nearly
@@ -25,20 +60,20 @@ namespace Microsoft.Maui.Controls
 		{
 			_internalList = copy ? new List<T>(items) : items;
 			for (int i = 0; i < _internalList.Count; i++)
-				_internalList[i].SizeChanged += OnItemSizeChanged;
+				SubscribeToItem(_internalList[i]);
 		}
 
 		public void Add(T item)
 		{
 			_internalList.Add(item);
-			item.SizeChanged += OnItemSizeChanged;
+			SubscribeToItem(item);
 			OnItemSizeChanged(this, EventArgs.Empty);
 		}
 
 		public void Clear()
 		{
 			foreach (T item in _internalList)
-				item.SizeChanged -= OnItemSizeChanged;
+				UnsubscribeFromItem(item);
 			_internalList.Clear();
 			OnItemSizeChanged(this, EventArgs.Empty);
 		}
@@ -65,7 +100,7 @@ namespace Microsoft.Maui.Controls
 
 		public bool Remove(T item)
 		{
-			item.SizeChanged -= OnItemSizeChanged;
+			UnsubscribeFromItem(item);
 			bool success = _internalList.Remove(item);
 			if (success)
 				OnItemSizeChanged(this, EventArgs.Empty);
@@ -90,7 +125,7 @@ namespace Microsoft.Maui.Controls
 		public void Insert(int index, T item)
 		{
 			_internalList.Insert(index, item);
-			item.SizeChanged += OnItemSizeChanged;
+			SubscribeToItem(item);
 			OnItemSizeChanged(this, EventArgs.Empty);
 		}
 
@@ -100,10 +135,10 @@ namespace Microsoft.Maui.Controls
 			set
 			{
 				if (index < _internalList.Count && index >= 0 && _internalList[index] != null)
-					_internalList[index].SizeChanged -= OnItemSizeChanged;
+					UnsubscribeFromItem(_internalList[index]);
 
 				_internalList[index] = value;
-				value.SizeChanged += OnItemSizeChanged;
+				SubscribeToItem(value);
 				OnItemSizeChanged(this, EventArgs.Empty);
 			}
 		}
@@ -112,13 +147,17 @@ namespace Microsoft.Maui.Controls
 		{
 			T item = _internalList[index];
 			_internalList.RemoveAt(index);
-			item.SizeChanged -= OnItemSizeChanged;
+			UnsubscribeFromItem(item);
 			OnItemSizeChanged(this, EventArgs.Empty);
 		}
 
 		public event EventHandler ItemSizeChanged
 		{
-			add => (_weakEventManager ??= new WeakEventManager()).AddEventHandler(value);
+			add
+			{
+				AttachToItems();
+				(_weakEventManager ??= new WeakEventManager()).AddEventHandler(value);
+			}
 			remove => _weakEventManager?.RemoveEventHandler(value);
 		}
 
@@ -126,6 +165,8 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> if <paramref name="grid"/> is now the owner; otherwise it must subscribe to <see cref="ItemSizeChanged"/>.</returns>
 		internal bool TryAttachOwner(Grid grid)
 		{
+			AttachToItems();
+
 			if (_owner is not null && _owner.TryGetTarget(out var owner))
 			{
 				return ReferenceEquals(owner, grid);
@@ -156,11 +197,62 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_owner is not null && _owner.TryGetTarget(out var owner) && ReferenceEquals(owner, grid))
 			{
-				_owner = null;
+				// Keep the cleared reference: a collection that had an owner can be pruned from shared definitions.
+				_owner.SetTarget(null);
 				return true;
 			}
 
 			return false;
+		}
+
+		void IDefinitionSizeChangedSubscriber.DetachFromItemsIfUnobserved()
+		{
+			// A collection that never had an owner, such as one a grid has not used yet, is kept subscribed.
+			if (_itemsDetached || _owner is null || _owner.TryGetTarget(out _) ||
+				(_weakEventManager is not null && _weakEventManager.HasSubscriptions(nameof(ItemSizeChanged))))
+			{
+				return;
+			}
+
+			_itemsDetached = true;
+			for (int i = 0; i < _internalList.Count; i++)
+				_internalList[i].SizeChanged -= OnItemSizeChanged;
+		}
+
+		void AttachToItems()
+		{
+			if (!_itemsDetached)
+			{
+				return;
+			}
+
+			_itemsDetached = false;
+			for (int i = 0; i < _internalList.Count; i++)
+				SubscribeToItem(_internalList[i]);
+		}
+
+		void SubscribeToItem(T item)
+		{
+			if (_itemsDetached)
+			{
+				return;
+			}
+
+			item.SizeChanged += OnItemSizeChanged;
+
+			// Subscribing may have pruned this collection from its other definitions.
+			if (_itemsDetached)
+			{
+				item.SizeChanged -= OnItemSizeChanged;
+			}
+		}
+
+		void UnsubscribeFromItem(T item)
+		{
+			if (!_itemsDetached)
+			{
+				item.SizeChanged -= OnItemSizeChanged;
+			}
 		}
 
 		void OnItemSizeChanged(object sender, EventArgs e)
