@@ -110,6 +110,45 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ContentRoleKeepsTraversalBeyondTheNativeSubviewScanLimit(bool hasAccessibleChild) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView { AutomationId = hasAccessibleChild ? "DeepAction" : null };
+			CreateHandler<DeepNativeWrapperHandler>(child);
+			var parent = new Border { Content = child };
+			SemanticProperties.SetDescription(parent, "Actions");
+			var native = CreateHandler<BorderHandler>(parent).PlatformView;
+
+			Assert.Equal(!hasAccessibleChild, native.IsAccessibilityElement);
+			Assert.Equal(hasAccessibleChild, native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class DeepNativeWrapperHandler : ViewHandler<IView, UIView>
+	{
+		public DeepNativeWrapperHandler() : base(ViewMapper)
+		{
+		}
+
+		protected override UIView CreatePlatformView()
+		{
+			var root = new UIView();
+			var wrapper = root;
+			// The root is at depth one, so the last wrapper sits at the cutoff.
+			for (int i = 0; i < 31; i++)
+			{
+				var next = new UIView();
+				wrapper.AddSubview(next);
+				wrapper = next;
+			}
+			if (VirtualView?.AutomationId == "DeepAction")
+				wrapper.AddSubview(new UIButton { IsAccessibilityElement = true });
+			return root;
+		}
+	}
+
 	[Fact]
 	public async Task AccessibleGesturesChangeContentAccessibilityRole()
 	{

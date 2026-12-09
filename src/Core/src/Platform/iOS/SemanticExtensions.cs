@@ -508,7 +508,7 @@ namespace Microsoft.Maui.Platform
 
 		static bool HasAccessibleSubview(UIView platformView, int depth)
 		{
-			if (depth >= MaxAccessibleSubviewDepth || platformView.AccessibilityElementsHidden)
+			if (platformView.AccessibilityElementsHidden)
 				return false;
 
 			// Even an empty explicit array replaces UIKit's subview traversal.
@@ -521,6 +521,10 @@ namespace Microsoft.Maui.Platform
 			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)
 			{
 				var count = subviews.Count;
+				// Unexamined descendants might be accessible; don't turn their ancestor into a leaf.
+				if (depth >= MaxAccessibleSubviewDepth)
+					return count != 0;
+
 				s_subviewScanPositions.TryGetValue(platformView, out var position);
 				nuint index = position is not null && position.Index < count ? position.Index : 0;
 				// Start at the last successful index, but re-read native state and wrap
@@ -543,7 +547,11 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			foreach (var child in platformView.Subviews)
+			var children = platformView.Subviews;
+			if (depth >= MaxAccessibleSubviewDepth)
+				return children.Length != 0;
+
+			foreach (var child in children)
 			{
 				if (HasAccessibleBranch(child, depth))
 					return true;
@@ -566,10 +574,10 @@ namespace Microsoft.Maui.Platform
 
 		static bool HasAccessibleElement(NSArray elements, int depth)
 		{
-			if (depth >= MaxAccessibleSubviewDepth)
-				return false;
-
 			var count = elements.Count;
+			if (depth >= MaxAccessibleSubviewDepth)
+				return count != 0;
+
 			for (nuint i = 0; i < count; i++)
 			{
 				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth))
@@ -600,7 +608,7 @@ namespace Microsoft.Maui.Platform
 		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild)
 		{
 			hasAccessibleChild = false;
-			if (depth >= MaxAccessibleSubviewDepth || !container.RespondsToSelector(s_accessibilityElementCountSelector)
+			if (!container.RespondsToSelector(s_accessibilityElementCountSelector)
 				|| !container.RespondsToSelector(s_accessibilityElementAtIndexSelector))
 				return false;
 
@@ -611,18 +619,31 @@ namespace Microsoft.Maui.Platform
 				return false;
 
 			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
-			for (nint i = 0; count != nint.MaxValue && i < count; i++)
+			if (count < 0 || count == nint.MaxValue)
 			{
-				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
-				if (IsAccessibleEntry(entry, depth))
+				GC.KeepAlive(container);
+				return false;
+			}
+
+			if (depth >= MaxAccessibleSubviewDepth)
+			{
+				hasAccessibleChild = count != 0;
+			}
+			else
+			{
+				for (nint i = 0; i < count; i++)
 				{
-					hasAccessibleChild = true;
-					break;
+					var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
+					if (IsAccessibleEntry(entry, depth))
+					{
+						hasAccessibleChild = true;
+						break;
+					}
 				}
 			}
 
 			GC.KeepAlive(container);
-			return count >= 0 && count != nint.MaxValue;
+			return true;
 		}
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "object_getClass")]
