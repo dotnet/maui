@@ -602,6 +602,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// Toggling Loop adds or removes the copies of the first and last items, which moves the section
+		// offset by a page. That move is not a scroll: Scrolled must not report it as a delta.
+		[Theory(DisplayName = "Toggling Loop Doesn't Report The Offset Change As A Scroll")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task TogglingLoopDoesNotReportOffsetChangeAsAScroll(bool loop)
+		{
+			SetupCarouselViewHandler2();
+
+			var carouselView = CreateThresholdCarouselView(loop);
+			var scrolled = new List<ItemsViewScrolledEventArgs>();
+			carouselView.Scrolled += (_, e) => scrolled.Add(e);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				await Task.Delay(300);
+
+				scrolled.Clear();
+				carouselView.Loop = !loop;
+				await Task.Delay(500);
+
+				Assert.Equal(0, carouselView.Position);
+				Assert.All(scrolled, e => Assert.True(e.HorizontalDelta == 0 && e.VerticalDelta == 0,
+					$"Toggling Loop reported a scroll delta of ({e.HorizontalDelta}, {e.VerticalDelta}) at offset {e.HorizontalOffset}."));
+			});
+		}
+
 		static UIKit.UIScrollView FindSectionScrollView(UIKit.UIView view)
 		{
 			foreach (var subview in view.Subviews)
