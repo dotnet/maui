@@ -257,6 +257,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task BottomAlignedGridFillsScrollContentWhenArrangedViewportExceedsDesiredHeight()
+		{
+			const int availableWidth = 200;
+			const int popupHeight = 300;
+			const int headerFooterHeight = 30;
+			const int contentHeight = 80;
+			const int viewportHeight = popupHeight - 2 * headerFooterHeight;
+
+			var content = new VerticalStackLayout
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				VerticalOptions = LayoutOptions.Fill,
+				Children = { new Label { Text = "Scroll content", HeightRequest = contentHeight } }
+			};
+			var scrollView = new ScrollView { SafeAreaEdges = SafeAreaEdges.None, Content = content };
+			var footer = new Label { Text = "Footer", HeightRequest = headerFooterHeight };
+			var popup = new Grid
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				VerticalOptions = LayoutOptions.End,
+				HeightRequest = popupHeight,
+				RowDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) },
+				Children = { new Label { Text = "Header", HeightRequest = headerFooterHeight }, scrollView, footer }
+			};
+			Grid.SetRow(scrollView, 1);
+			Grid.SetRow(footer, 2);
+			var parent = new Grid { SafeAreaEdges = SafeAreaEdges.None, Children = { popup } };
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CreateHandler<LayoutHandler>(parent);
+				((IView)parent).Measure(availableWidth, popupHeight);
+				Assert.Equal(contentHeight, ((IView)scrollView).DesiredSize.Height, 2.0);
+
+				((IView)parent).Arrange(new Rect(0, 0, availableWidth, popupHeight));
+
+				Assert.Equal(viewportHeight, scrollView.Height, 2.0);
+				Assert.Equal(viewportHeight, content.Height, 2.0);
+			});
+		}
+
 		[Theory]
 		[InlineData(ScrollOrientation.Horizontal)]
 		[InlineData(ScrollOrientation.Both)]
