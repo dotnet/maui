@@ -117,6 +117,11 @@ namespace Microsoft.Maui.DeviceTests
 				flyout.ClearValue(SemanticProperties.HintProperty);
 				Assert.NotEqual("Updated menu", button.AccessibilityLabel);
 				Assert.NotEqual("Updated hint", button.AccessibilityHint);
+
+				button.AccessibilityHint = "Replacement actions";
+				await Task.Run(() => flyout.SetValue(AutomationProperties.LegacyNameProperty, "Account menu"));
+				await AssertHelpers.AssertEventually(() => button.AccessibilityLabel == "Account menu");
+				Assert.Equal("Replacement actions", button.AccessibilityHint);
 			});
 		}
 	}

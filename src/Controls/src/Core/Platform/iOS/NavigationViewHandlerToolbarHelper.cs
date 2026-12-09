@@ -583,27 +583,40 @@ namespace Microsoft.Maui.Controls
         {
             var defaultLabel = button.AccessibilityLabel;
             var defaultHint = button.AccessibilityHint;
-            UpdateAccessibility(flyoutPage);
+            UpdateLabel(flyoutPage);
+            UpdateHint(flyoutPage);
 
             _flyoutAccessibilityProxy ??= new();
+            var version = _flyoutButtonVersion;
             _flyoutAccessibilityHandler = (sender, args) =>
             {
-                if (sender is FlyoutPage page &&
-                    (args.Is(SemanticProperties.DescriptionProperty) || args.Is(SemanticProperties.HintProperty) ||
-                     args.Is(AutomationProperties.LegacyNameProperty) || args.Is(AutomationProperties.LegacyHelpTextProperty)))
+                var nameChanged = args.IsOneOf(SemanticProperties.DescriptionProperty, AutomationProperties.LegacyNameProperty);
+                var hintChanged = args.IsOneOf(SemanticProperties.HintProperty, AutomationProperties.LegacyHelpTextProperty);
+                if (sender is FlyoutPage page && (nameChanged || hintChanged))
                 {
-                    UpdateAccessibility(page);
+                    page.Dispatcher.DispatchIfRequired(() =>
+                    {
+                        if (version != _flyoutButtonVersion || NavigationItem.LeftBarButtonItem != button)
+                            return;
+
+                        if (nameChanged && (args.Is(AutomationProperties.LegacyNameProperty) ||
+                            page.GetValue(AutomationProperties.LegacyNameProperty) is null))
+                            UpdateLabel(page);
+                        if (hintChanged && (args.Is(AutomationProperties.LegacyHelpTextProperty) ||
+                            page.GetValue(AutomationProperties.LegacyHelpTextProperty) is null))
+                            UpdateHint(page);
+                    });
                 }
             };
             _flyoutAccessibilityProxy.Subscribe(flyoutPage, _flyoutAccessibilityHandler);
 
-            void UpdateAccessibility(FlyoutPage page)
-            {
+            void UpdateLabel(FlyoutPage page) =>
                 button.AccessibilityLabel = page.GetValue(AutomationProperties.LegacyNameProperty)
                     ?? SemanticProperties.GetDescription(page) ?? defaultLabel;
+
+            void UpdateHint(FlyoutPage page) =>
                 button.AccessibilityHint = page.GetValue(AutomationProperties.LegacyHelpTextProperty)
                     ?? SemanticProperties.GetHint(page) ?? defaultHint;
-            }
         }
 
         static FlyoutPage? FindParentFlyoutPage(Page page)
