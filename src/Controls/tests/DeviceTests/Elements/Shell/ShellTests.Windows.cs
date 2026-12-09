@@ -212,6 +212,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NestedShellTabSwitchUsesTheActiveRootToolbarItems()
+		{
+			SetupBuilder();
+			var firstAction = new ToolbarItem { Text = "First action" };
+			var secondAction = new ToolbarItem { Text = "Second action" };
+			var firstPage = new ContentPage { Title = "First", ToolbarItems = { firstAction } };
+			var secondPage = new ContentPage { Title = "Second", ToolbarItems = { secondAction } };
+			var tabs = new TabBar { Items = { firstPage, secondPage } };
+			var nestedShell = new Shell { Title = "Nested", Items = { tabs } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(nestedShell, false);
+				await AssertEventually(() => ShowsAction(firstAction));
+
+				tabs.CurrentItem = tabs.Items[1];
+				await AssertEventually(() => ShowsAction(secondAction));
+				Assert.True(IsBackButtonVisible(handler));
+
+				var replacementAction = new ToolbarItem { Text = "Replacement action" };
+				secondPage.ToolbarItems[0] = replacementAction;
+				await AssertEventually(() => ShowsAction(replacementAction));
+
+				bool ShowsAction(ToolbarItem action) =>
+					GetPlatformToolbar(handler)?.CommandBar?.PrimaryCommands is { Count: 1 } commands &&
+					commands[0] is AppBarButton button && ReferenceEquals(action, button.DataContext);
+			});
+		}
+
 		protected Task CheckFlyoutState(ShellHandler handler, bool desiredState)
 		{
 			Assert.Equal(desiredState, handler.PlatformView.IsPaneOpen);
