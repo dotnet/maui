@@ -1445,6 +1445,14 @@ namespace Microsoft.Maui.DeviceTests
 				view.ScrollToStart(animate: false);
 			}, reachesAppend: false, expectedFirst: 0);
 
+		[Fact]
+		public Task AnchorModeEndSupersedesDeferredScrollToQueuedAppend() =>
+			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset, (view, _) =>
+			{
+				view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				view.AnchorMode = ScrollAnchorMode.End;
+			}, reachesAppend: true, expectAnchored: true);
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -1586,7 +1594,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		Task AssertScrollToQueuedAppend(ItemsUpdatingScrollMode updatingMode, Action<CollectionView, string> scroll,
-			bool reachesAppend, int? expectedFirst = null)
+			bool reachesAppend, int? expectedFirst = null, bool expectAnchored = false)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var view = CreateCollectionView(items);
@@ -1621,6 +1629,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(100, manager.FindLastVisibleItemPosition());
 				else
 					Assert.Equal(expectedFirst ?? firstVisible, manager.FindFirstVisibleItemPosition());
+				if (expectAnchored)
+					Assert.True(view.IsAnchored);
 			});
 		}
 
