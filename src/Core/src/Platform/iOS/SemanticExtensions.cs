@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using Foundation;
 using Microsoft.Maui.Handlers;
@@ -25,6 +26,12 @@ namespace Microsoft.Maui.Platform
 		static readonly ConditionalWeakTable<UIView, ContentRoleDefault> s_contentRoleDefaults = new();
 		static readonly ConditionalWeakTable<UIView, SubviewScanPosition> s_subviewScanPositions = new();
 		static readonly Selector s_accessibilityElementsSelector = new("accessibilityElements");
+		static readonly Selector s_accessibilityElementCountSelector = new("accessibilityElementCount");
+		static readonly Selector s_accessibilityElementAtIndexSelector = new("accessibilityElementAtIndex:");
+		static readonly IntPtr s_defaultViewAccessibilityCount = GetMethodImplementation(
+			Class.GetHandle("UIView"), s_accessibilityElementCountSelector.Handle);
+		static readonly IntPtr s_defaultObjectAccessibilityCount = GetMethodImplementation(
+			Class.GetHandle("NSObject"), s_accessibilityElementCountSelector.Handle);
 		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
 		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
 		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
@@ -482,6 +489,8 @@ namespace Microsoft.Maui.Platform
 			// Even an empty explicit array replaces UIKit's subview traversal.
 			if (GetExplicitAccessibilityElements(platformView) is { } elements)
 				return HasAccessibleElement(elements, depth);
+			if (TryGetAccessibleIndexedChildren(platformView, depth, out bool hasAccessibleChild))
+				return hasAccessibleChild;
 
 			// The typed Subviews getter marshals every child, even when the first one qualifies.
 			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)
@@ -538,25 +547,70 @@ namespace Microsoft.Maui.Platform
 			var count = elements.Count;
 			for (nuint i = 0; i < count; i++)
 			{
-				var entry = elements.GetItem<NSObject>(i);
-				if (entry is UIView view)
-				{
-					if (IsAccessibleBranch(view) && (view.IsAccessibilityElement || HasAccessibleSubview(view, depth + 1)))
-						return true;
-				}
-				else if (entry is not null)
-				{
-					if (entry is UIAccessibilityElement element ? element.IsAccessibilityElement
-						: entry.RespondsToSelector(s_isAccessibilityElementSelector)
-							&& entry.ValueForKey(s_isAccessibilityElementKey) is NSNumber { BoolValue: true })
-						return true;
-					if (GetExplicitAccessibilityElements(entry) is { } children && HasAccessibleElement(children, depth + 1))
-						return true;
-				}
+				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth))
+					return true;
 			}
 
 			return false;
 		}
+
+		static bool IsAccessibleEntry(NSObject? entry, int depth)
+		{
+			if (entry is UIView view)
+				return IsAccessibleBranch(view) && (view.IsAccessibilityElement || HasAccessibleSubview(view, depth + 1));
+
+			if (entry is null)
+				return false;
+
+			if (entry is UIAccessibilityElement element ? element.IsAccessibilityElement
+				: entry.RespondsToSelector(s_isAccessibilityElementSelector)
+					&& entry.ValueForKey(s_isAccessibilityElementKey) is NSNumber { BoolValue: true })
+				return true;
+
+			return GetExplicitAccessibilityElements(entry) is { } children
+				? HasAccessibleElement(children, depth + 1)
+				: TryGetAccessibleIndexedChildren(entry, depth + 1, out bool hasAccessibleChild) && hasAccessibleChild;
+		}
+
+		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild)
+		{
+			hasAccessibleChild = false;
+			if (depth >= MaxAccessibleSubviewDepth || !container.RespondsToSelector(s_accessibilityElementCountSelector)
+				|| !container.RespondsToSelector(s_accessibilityElementAtIndexSelector))
+				return false;
+
+			var handle = container.Handle;
+			// UIKit's inherited default is not an explicit container, even if it returns zero.
+			var defaultCount = container is UIView ? s_defaultViewAccessibilityCount : s_defaultObjectAccessibilityCount;
+			if (GetMethodImplementation(GetObjectClass(handle), s_accessibilityElementCountSelector.Handle) == defaultCount)
+				return false;
+
+			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
+			for (nint i = 0; count != nint.MaxValue && i < count; i++)
+			{
+				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
+				if (IsAccessibleEntry(entry, depth))
+				{
+					hasAccessibleChild = true;
+					break;
+				}
+			}
+
+			GC.KeepAlive(container);
+			return count >= 0 && count != nint.MaxValue;
+		}
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "object_getClass")]
+		static extern IntPtr GetObjectClass(IntPtr instance);
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "class_getMethodImplementation")]
+		static extern IntPtr GetMethodImplementation(IntPtr type, IntPtr selector);
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static extern nint SendAccessibilityElementCount(IntPtr instance, IntPtr selector);
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static extern IntPtr SendAccessibilityElementAtIndex(IntPtr instance, IntPtr selector, nint index);
 
 		sealed class ContentRoleDefault(bool value)
 		{

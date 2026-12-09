@@ -1066,6 +1066,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Eligible", true)]
 	[InlineData("Ineligible", false)]
 	[InlineData("Empty", false)]
+	[InlineData("Indexed", true)]
+	[InlineData("IndexedEmpty", false)]
 	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements(string mode, bool hasAccessibleChild)
 	{
 		var child = new BoxView { AutomationId = mode };
@@ -1078,7 +1080,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			Assert.Same(childHandler, child.Handler);
 			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
-			Assert.Equal(mode == "Empty", childHandler.PlatformView.Subviews.Length != 0);
+			Assert.Equal(mode is "Empty" or "IndexedEmpty", childHandler.PlatformView.Subviews.Length != 0);
 			Assert.Equal(!hasAccessibleChild, parentHandler.PlatformView.IsAccessibilityElement);
 			Assert.Equal(hasAccessibleChild, parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
@@ -1092,6 +1094,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		protected override UIView CreatePlatformView()
 		{
+			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty")
+				return new IndexedAccessibilityContainer(VirtualView.AutomationId == "IndexedEmpty");
+
 			var view = new UIView();
 			using var key = new Foundation.NSString("accessibilityElements");
 			using var entry = new UIAccessibilityElement(view)
@@ -1107,6 +1112,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			view.SetValueForKey(elements, key);
 			return view;
 		}
+	}
+
+	sealed class IndexedAccessibilityContainer : UIView
+	{
+		readonly UIAccessibilityElement? _entry;
+
+		public IndexedAccessibilityContainer(bool empty)
+		{
+			if (empty)
+				AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
+			else
+				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = true };
+		}
+
+		[Foundation.Export("accessibilityElementCount")]
+		public nint GetIndexedAccessibilityCount() => _entry is null ? 0 : 1;
+
+		[Foundation.Export("accessibilityElementAtIndex:")]
+		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) => index == 0 ? _entry : null;
 	}
 
 	[Fact]
