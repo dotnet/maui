@@ -115,10 +115,9 @@ if ([int]$context.prNumber -ne $PrNumber) { throw 'The collected context belongs
 # /review run-ui-tests (UI tests), /review run-device-tests (device tests) or /review run-tests
 # (both, in one comment); the trusted context says which.
 $combined = $context.PSObject.Properties['suite'] -and $context.suite -ceq 'all'
-# @() keeps a single suite an array: an if expression unwraps it to a string, and $suites[0] would be its first letter.
-$suites = @(if ($combined) {
-    $context.suites | Where-Object { $_ -cin @('ui', 'device') } | Select-Object -Unique
-} elseif ($context.PSObject.Properties['suite'] -and $context.suite -ceq 'device') { 'device' } else { 'ui' })
+$suites = if ($combined) {
+    @($context.suites | Where-Object { $_ -cin @('ui', 'device') } | Select-Object -Unique)
+} elseif ($context.PSObject.Properties['suite'] -and $context.suite -ceq 'device') { @('device') } else { @('ui') }
 if (-not $suites.Count) { throw 'The collected context names no test suite to run.' }
 $definitionOverride = $DefinitionId
 $proposals = Get-Proposals
