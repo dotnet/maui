@@ -136,7 +136,7 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ImageSourceBindingTracksAsynchronousCompletion() => InvokeOnMainThreadAsync(async () =>
 		{
 			var completion = new TaskCompletionSource<Microsoft.UI.Xaml.Media.ImageSource>();
-			var context = new ImageConverter.ImageSourceContext(completion.Task);
+			var context = new ImageSourceContext(completion.Task);
 			var image = new Microsoft.UI.Xaml.Controls.Image();
 			image.SetBinding(Microsoft.UI.Xaml.Controls.Image.SourceProperty, new WBinding { Source = context, Path = new PropertyPath("Value") });
 			Assert.Null(image.Source);
