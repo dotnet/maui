@@ -55,7 +55,9 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			return;
 
 		// Check if it's a C# expression
-		if (CSharpExpressionHelpers.IsExpression(trimmed, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
+		if (CSharpExpressionHelpers.IsExpression(trimmed,
+			name => TryResolveMarkupType(name, node.NamespaceResolver, out _),
+			name => TryResolveMarkupType(name, node.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation)))
 		{
 			// Async lambda event handlers are not supported
 			if (CSharpExpressionHelpers.IsAsyncLambdaEventHandler(trimmed))
@@ -95,8 +97,9 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		// Check if this is a C# expression (consolidates all detection logic)
 		var classification = CSharpExpressionHelpers.ClassifyExpression(
 			markupString, 
-			name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
-			name => CanResolveAsProperty(name, thisType, dataType));
+			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out _),
+			name => CanResolveAsProperty(name, thisType, dataType),
+			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation));
 
 		// Report ambiguity warning if both markup extension and property exist
 		if (classification.IsAmbiguous && classification.Name != null)
@@ -210,17 +213,17 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		return true;
 	}
 
-	bool TryResolveMarkupExtensionType(string name, IXmlNamespaceResolver nsResolver)
+	bool TryResolveMarkupType(string name, IXmlNamespaceResolver nsResolver, out INamedTypeSymbol? type)
 	{
 		// Try to resolve FooExtension first, then Foo
 		var namespaceUri = nsResolver.LookupNamespace("") ?? "";
 		
 		var xmlTypeExt = new XmlType(namespaceUri, name + "Extension", null);
-		if (xmlTypeExt.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out _))
+		if (xmlTypeExt.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out type))
 			return true;
 
 		var xmlType = new XmlType(namespaceUri, name, null);
-		if (xmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out _))
+		if (xmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out type))
 			return true;
 
 		return false;

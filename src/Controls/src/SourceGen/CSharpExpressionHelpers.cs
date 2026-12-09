@@ -97,10 +97,10 @@ static class CSharpExpressionHelpers
 		@"{\s*\w+\s*\(",
 		RegexOptions.Compiled);
 
-	// Pattern to detect member access: {Identifier.Identifier} (not a namespace-qualified markup extension)
+	// Pattern to detect member access: {Identifier.Identifier} or {Identifier .Identifier} (not a namespace-qualified markup extension)
 	// This distinguishes C# property access like {User.Name} from markup extensions like {local:MyExtension}
 	static readonly Regex MemberAccessPattern = new Regex(
-		@"^\{\s*\w+\.\w+",  // Must have letter.letter (not letter:letter which is namespace)
+		@"^\{\s*\w+(?:\.\w|\s*\.\s*[A-Za-z_@])",  // Must have letter.letter (not letter:letter which is namespace)
 		RegexOptions.Compiled);
 
 	/// <summary>
@@ -128,8 +128,12 @@ static class CSharpExpressionHelpers
 	/// Determines if the value is an implicit C# expression detected by unambiguous syntax.
 	/// </summary>
 	/// <param name="value">The markup string to check.</param>
-	/// <param name="canResolveMarkupExtension">Optional callback to check if a name resolves to a markup extension type.</param>
-	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension)
+	/// <param name="canResolveMarkupExtension">Optional callback to check if a name resolves to a type usable in markup syntax.</param>
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
+	/// The positional argument of such a type is never classified as C# ({StaticResource ??}, {Asset /logo.png}).
+	/// </param>
+	public static bool IsImplicitExpression(string? value, Func<string, bool>? canResolveMarkupExtension, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		if (string.IsNullOrEmpty(value))
 			return false;
@@ -144,7 +148,7 @@ static class CSharpExpressionHelpers
 
 		// If it looks like a markup extension call (starts with known or resolvable extension name), 
 		// don't treat it as an implicit expression even if it contains operators
-		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension))
+		if (StartsWithMarkupExtension(trimmed, canResolveMarkupExtension, acceptsPositionalMarkup))
 			return false;
 
 		// Check for patterns at the start that are unambiguously C#
@@ -176,7 +180,7 @@ static class CSharpExpressionHelpers
 	/// <summary>
 	/// Checks if the markup string starts with a known or resolvable markup extension name.
 	/// </summary>
-	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null)
+	static bool StartsWithMarkupExtension(string trimmed, Func<string, bool>? canResolveMarkupExtension = null, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		// Extract the first identifier after the opening brace
 		// Pattern: {Identifier or {Identifier ... or {prefix:Identifier
@@ -185,7 +189,7 @@ static class CSharpExpressionHelpers
 			start++;
 
 		int end = start;
-		while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] == ':'))
+		while (end < trimmed.Length && (char.IsLetterOrDigit(trimmed[end]) || trimmed[end] is '_' or ':'))
 			end++;
 
 		if (end <= start)
@@ -206,13 +210,83 @@ static class CSharpExpressionHelpers
 			return true;
 		}
 
+		// A markup extension name is followed by whitespace, ',' or '}'. Anything else (member access,
+		// invocation, indexer, operator) means the identifier is the start of a C# expression, even if
+		// it also names a type (e.g. {Size==Size.Large}, {Trip?.IsCurrent}).
+		if (IsFollowedByCSharpSyntax(trimmed, end))
+			return false;
+
 		// Check known extensions first (fast path)
 		if (IsKnownMarkupExtensionName(identifier))
 			return true;
 
+		// Operator-like text can be positional markup content ({Asset /logo.png}, {FontImageSource ?}).
+		if (acceptsPositionalMarkup != null && acceptsPositionalMarkup(identifier))
+			return true;
+
+		// Without positional markup content, operators can indicate a same-named property ({Size > Size.Small}).
+		if (IsFollowedByCSharpOperator(trimmed, end))
+			return false;
+
 		// Check if the type can be resolved as a markup extension via semantic lookup
 		if (canResolveMarkupExtension != null && canResolveMarkupExtension(identifier))
 			return true;
+
+		return false;
+	}
+
+	static bool IsFollowedByCSharpSyntax(string trimmed, int end)
+	{
+		if (end >= trimmed.Length)
+			return false;
+
+		var next = trimmed[end];
+		return next != '}' && next != ',' && !char.IsWhiteSpace(next);
+	}
+
+	static readonly string[] CSharpOnlyBinaryOperators = { "==", "!=", "&&", "||", "??", "?.", "<=", ">=", "=>" };
+
+	// Single-character binary operators that can't start a positional argument.
+	// '+' and '-' are excluded here because they can start a signed number ({local:Offset -1}).
+	const string CSharpSingleCharBinaryOperators = "<>*/%&|^?";
+
+	static readonly string[] OperatorWordAliases = { "AND", "OR", "LT", "GT", "LTE", "GTE" };
+
+	static bool IsFollowedByCSharpOperator(string trimmed, int end)
+	{
+		while (end < trimmed.Length && char.IsWhiteSpace(trimmed[end]))
+			end++;
+		if (end >= trimmed.Length)
+			return false;
+
+		foreach (var op in CSharpOnlyBinaryOperators)
+		{
+			if (string.CompareOrdinal(trimmed, end, op, 0, op.Length) == 0)
+				return true;
+		}
+
+		var next = trimmed[end];
+		if (next == '.')
+		{
+			var afterDot = end + 1;
+			while (afterDot < trimmed.Length && char.IsWhiteSpace(trimmed[afterDot]))
+				afterDot++;
+			return afterDot < trimmed.Length && (char.IsLetter(trimmed[afterDot]) || trimmed[afterDot] == '_' || trimmed[afterDot] == '@');
+		}
+
+		if (CSharpSingleCharBinaryOperators.IndexOf(next) >= 0)
+			return true;
+
+		if ((next == '+' || next == '-') && end + 1 < trimmed.Length && char.IsWhiteSpace(trimmed[end + 1]))
+			return true;
+
+		foreach (var alias in OperatorWordAliases)
+		{
+			var aliasEnd = end + alias.Length;
+			if (aliasEnd < trimmed.Length && char.IsWhiteSpace(trimmed[aliasEnd])
+				&& string.Compare(trimmed, end, alias, 0, alias.Length, StringComparison.OrdinalIgnoreCase) == 0)
+				return true;
+		}
 
 		return false;
 	}
@@ -247,10 +321,13 @@ static class CSharpExpressionHelpers
 	/// Callback to check if a bare identifier can be resolved as a markup extension type.
 	/// Only called for non-prefixed bare identifiers that aren't known markup extensions.
 	/// </param>
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
+	/// </param>
 	/// <returns>True if the markup should be treated as a C# expression, false for markup extension.</returns>
-	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension)
+	public static bool IsExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
-		return ClassifyExpression(markupString, canResolveMarkupExtension, null).IsExpression;
+		return ClassifyExpression(markupString, canResolveMarkupExtension, null, acceptsPositionalMarkup).IsExpression;
 	}
 
 	/// <summary>
@@ -264,8 +341,11 @@ static class CSharpExpressionHelpers
 	/// Optional callback to check if a bare identifier can be resolved as a property.
 	/// Used for detecting ambiguity between markup extensions and properties.
 	/// </param>
+	/// <param name="acceptsPositionalMarkup">
+	/// Optional callback to check if a name resolves to a markup extension or a type with a XAML content property.
+	/// </param>
 	/// <returns>Classification result including ambiguity information.</returns>
-	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty)
+	public static BareIdentifierResult ClassifyExpression(string? markupString, Func<string, bool> canResolveMarkupExtension, Func<string, bool>? canResolveProperty, Func<string, bool>? acceptsPositionalMarkup = null)
 	{
 		if (string.IsNullOrEmpty(markupString))
 			return new BareIdentifierResult { IsExpression = false };
@@ -276,7 +356,7 @@ static class CSharpExpressionHelpers
 
 		// Unambiguous C# syntax (operators, method calls, etc.)
 		// Pass the resolver to handle custom markup extensions properly
-		if (IsImplicitExpression(markupString, canResolveMarkupExtension))
+		if (IsImplicitExpression(markupString, canResolveMarkupExtension, acceptsPositionalMarkup))
 			return new BareIdentifierResult { IsExpression = true };
 
 		// Bare identifiers need special handling
@@ -2168,10 +2248,12 @@ static class CSharpExpressionHelpers
 
 	public static bool TryGetStandaloneAttachedProperty(string code, Compilation compilation, out string attachedProperty)
 	{
+		ExpressionSyntax? syntax = null;
 		foreach (Match match in MatchesOutsideLiteralSegments(code, AttachedPropertyPattern))
 		{
 			if (!match.Groups["target"].Success
-				&& IsAttachedProperty(match.Groups["member"].Value, compilation))
+				&& IsAttachedProperty(match.Groups["member"].Value, compilation)
+				&& !IsInvocationArgumentList(code, match.Index, ref syntax))
 			{
 				attachedProperty = match.Value;
 				return true;
@@ -2180,6 +2262,27 @@ static class CSharpExpressionHelpers
 
 		attachedProperty = string.Empty;
 		return false;
+	}
+
+	// A '(' preceded by an identifier, ')', ']' or a generic argument list opens an argument list
+	// (e.g. String.IsNullOrEmpty(Entry.Text), Helper.Identity<string>(Entry.Text)), not the standalone
+	// attached property syntax (Grid.Row).
+	static bool IsInvocationArgumentList(string code, int openParenIndex, ref ExpressionSyntax? syntax)
+	{
+		var i = openParenIndex - 1;
+		while (i >= 0 && char.IsWhiteSpace(code[i]))
+			i--;
+		if (i < 0)
+			return false;
+		var c = code[i];
+		if (char.IsLetterOrDigit(c) || c is '_' or ')' or ']')
+			return true;
+
+		// Roslyn can distinguish generic calls (including comments) from comparisons.
+		syntax ??= SyntaxFactory.ParseExpression(code);
+		return syntax.FindToken(openParenIndex).Parent is ArgumentListSyntax args
+			&& args.OpenParenToken.SpanStart == openParenIndex
+			&& args.Parent is InvocationExpressionSyntax or ObjectCreationExpressionSyntax;
 	}
 
 	/// <summary>
