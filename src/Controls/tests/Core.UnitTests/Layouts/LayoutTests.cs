@@ -152,6 +152,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			}
 		}
 
+		[Fact]
+		public void ResourceChangedDuringClearReachesLastChildAfterReentrantDetach()
+		{
+			var layout = new IndexRecordingLayout();
+			layout.Resources["size"] = 10.0;
+			var children = new Label[50];
+			for (int i = 0; i < children.Length; i++)
+			{
+				var child = new Label();
+				child.SetDynamicResource(Label.FontSizeProperty, "size");
+				children[i] = child;
+				layout.Add(child);
+			}
+
+			bool reentered = false;
+			children[^1].ParentChanging += (_, args) =>
+			{
+				if (args.NewParent is null && !reentered)
+				{
+					reentered = true;
+					children[^1].Parent = null;
+				}
+			};
+			layout.Removed = (_, index) =>
+			{
+				if (index == 1)
+				{
+					Assert.Same(layout, children[0].Parent);
+					layout.Resources["size"] = 20.0;
+				}
+			};
+
+			layout.Clear();
+
+			Assert.True(reentered);
+			Assert.Equal(20.0, children[0].FontSize);
+			Assert.Equal(10.0, children[1].FontSize);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

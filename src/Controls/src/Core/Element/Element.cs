@@ -527,14 +527,15 @@ namespace Microsoft.Maui.Controls
 			if (_changeHandlers == null)
 				return;
 
-			if (listener is Element)
+			if (listener is Element child)
 			{
 				// While this element defers removals, the entry is left in place: the removed child
 				// no longer has this element as its real parent, which is how it is skipped and
 				// later removed (see EndDeferringResourcesChangedListenerRemovals).
 				if (ReferenceEquals(t_deferringListenerRemovals, this))
 				{
-					t_deferredListenerRemovalCount++;
+					if (ReferenceEquals(child.TryGetRealParent(false), this))
+						t_deferredListenerRemovalCount++;
 					return;
 				}
 
