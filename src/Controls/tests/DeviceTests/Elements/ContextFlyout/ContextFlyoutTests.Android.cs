@@ -602,6 +602,87 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+		[Fact(DisplayName = "Native context menu flyouts avoid app item IDs, including submenu IDs")]
+		public async Task NativeContextMenuFlyoutAvoidsAppItemIds()
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Target" };
+			var flyoutClicks = 0;
+			var copy = new MenuFlyoutItem { Text = "Copy" };
+			copy.Clicked += (_, _) => flyoutClicks++;
+			FlyoutBase.SetContextFlyout(label, new MenuFlyout { copy });
+
+			await WithTouchTrackerAsync(() => AttachAndRun(label, handler =>
+			{
+				const int appItemId = ContextFlyoutManager.FirstMenuId;
+				const int appSubItemId = appItemId + 1;
+				var view = (AView)handler.PlatformView!;
+				var activity = view.Context!.GetActivity()!;
+				var manager = ContextFlyoutManager.Get(view)!;
+				using var appClicks = new NativeMenuClickRecorder();
+				IContextMenu? createdMenu = null;
+				IMenuItem? appItem = null;
+				IMenuItem? appSubItem = null;
+				void AddAppItems(object? sender, AView.CreateContextMenuEventArgs args)
+				{
+					var menu = args.Menu!;
+					createdMenu = menu;
+					appItem = menu.Add(0, appItemId, 0, "App")!;
+					appItem.SetOnMenuItemClickListener(appClicks);
+					var submenu = menu.AddSubMenu(0, 1, 0, "App submenu")!;
+					appSubItem = submenu.Add(0, appSubItemId, 0, "App action")!;
+					appSubItem.SetOnMenuItemClickListener(appClicks);
+				}
+
+				var wasLongClickable = view.LongClickable;
+				view.ContextMenuCreated += AddAppItems;
+				try
+				{
+					Assert.True(manager.Show());
+					var menu = manager.Menu;
+					Assert.NotNull(menu);
+					Assert.Same(createdMenu, menu);
+					var nativeCopy = FindItem(menu, "Copy");
+
+					Assert.NotEqual(appItemId, nativeCopy.ItemId);
+					Assert.NotEqual(appSubItemId, nativeCopy.ItemId);
+					Assert.Equal(appItem, menu.FindItem(appItemId));
+					Assert.Equal(appSubItem, menu.FindItem(appSubItemId));
+					Assert.Equal(nativeCopy, menu.FindItem(nativeCopy.ItemId));
+
+					Assert.True(menu.PerformIdentifierAction(appItemId, 0));
+					Assert.True(menu.PerformIdentifierAction(appSubItemId, 0));
+					Assert.Equal(new[] { appItemId, appSubItemId }, appClicks.ItemIds);
+					Assert.Equal(0, flyoutClicks);
+
+					Assert.True(menu.PerformIdentifierAction(nativeCopy.ItemId, 0));
+					Assert.Equal(1, flyoutClicks);
+					Assert.Equal(2, appClicks.ItemIds.Count);
+				}
+				finally
+				{
+					view.ContextMenuCreated -= AddAppItems;
+					view.LongClickable = wasLongClickable;
+					appItem?.SetOnMenuItemClickListener(null);
+					appSubItem?.SetOnMenuItemClickListener(null);
+					manager.Dismiss();
+					if (createdMenu is not null)
+						activity.CloseContextMenu();
+				}
+			}));
+		}
+
+		sealed class NativeMenuClickRecorder : Java.Lang.Object, IMenuItemOnMenuItemClickListener
+		{
+			public List<int> ItemIds { get; } = new();
+
+			public bool OnMenuItemClick(IMenuItem item)
+			{
+				ItemIds.Add(item.ItemId);
+				return true;
+			}
+		}
+
 		[Fact(DisplayName = "Text toolbars show the flyout items; the app's own toolbar callbacks keep working")]
 		public async Task TextToolbarsShowFlyoutItems()
 		{
