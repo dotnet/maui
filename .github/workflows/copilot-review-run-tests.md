@@ -162,12 +162,12 @@ jobs:
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
-                  if (/429 Too Many Requests/.test(log)) rateLimited = true;
+                  if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$/m.test(log)) rateLimited = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 Too Many Requests$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
@@ -198,7 +198,9 @@ jobs:
             const number = Number(process.env.PR_NUMBER);
             if (!Number.isSafeInteger(number) || number < 1) return;
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
-            if (!labels.some(l => l.name === 's/autopilot-running')) {
+            // A PR merged or closed during the step ends the loop: no retry, and no Retrying comment.
+            const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (!labels.some(l => l.name === 's/autopilot-running') || pull.state !== 'open') {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;

@@ -44,8 +44,9 @@ head and does the next step:
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. If it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
-| Test run could not complete (before this `/review autopilot`) | Request the tests again |
-| Test run could not complete (again) | Done: comment, remove the label; the result notes the tests could not run |
+| Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
+| Test run still could not complete after 3 hours | Stop for a maintainer decision |
+| Tests on the current head fail after the loop finished as ready (for example a later `/review run-tests` after new commits) | The loop reopens: `s/autopilot-running` comes back and it fixes the failures |
 
 Each step starts `maui-expert-autopilot` again when it finishes, while the PR has `s/autopilot-running`:
 
@@ -77,7 +78,11 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   `noop`, it reads the round's own comment instead, so a comment reporting an incomplete attempt also gets the retry.
   If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
-- **Waiting for the Copilot API rate limit**: a 429. Later waits update this comment instead of pinging again.
+- **Waiting for the Copilot API rate limit**: a 429 (`429 Too Many Requests` or `429 quota exceeded`). Later waits update this comment instead of pinging again.
+
+When GitHub's secondary rate limit on content creation (`"code":"abuse"`) is the only reason safe outputs failed, the
+round's fix was already published and only some thread replies were lost. The loop posts no comment and doesn't retry
+the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
@@ -88,7 +93,7 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   branch whose workflow files differ from `main`, as every `net11` branch does. A base-fix PR may change `src/` or, for a dependency version conflict,
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
   branch to include the fix before commenting `/review autopilot` again.
-  When the base can't be built on the Linux runner (for example a missing iOS or Android workload), the round
+  When the base can't be built on the Linux runner (for example an iOS or Mac Catalyst target framework), the round
   can still prove a base break from source identity: the failing file and lines are identical at the merge base
   and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
   of the base branch shows the same diagnostic at the same location. If that evidence isn't available, the round
@@ -130,7 +135,18 @@ The main agent (GPT-6.2 Sol) writes down the items to fix. Then:
 The thread reply names the model whose fix was kept, and any idea it adopted from another model.
 Runner setup creates private .NET runtime and CLI-home directories under `/tmp/gh-aw/autopilot`, so first-run
 initialization does not depend on the host's `/run/user/<uid>` directory existing inside the agent container.
-The runner has no .NET workloads, so the prompt gives a workload-free recipe for `SourceGen.UnitTests`: restore it
+Runner setup also provisions the Android workload into that SDK with the repository's own
+`src/DotNet/DotNet.csproj`, run from a separate worktree of the trusted base branch, never from PR code. Without it
+the bare SDK stops every Android target framework with NETSDK1147, which misleadingly names `wasm-tools`: the SDK's
+current band ships only the emscripten and mono toolchain manifests, so it can't find the Android one. The same
+step points `JAVA_HOME` at JDK 21 and builds the base's `Controls.Maps` for Android once, filling
+`GRADLE_USER_HOME` and `XamarinBuildDownloadDir` under `/tmp/gh-aw/autopilot` with the Gradle distribution, Maven
+artifacts and Google Play Services files that the agent firewall would otherwise block. Rounds can then compile
+Android target frameworks, including the Android device-test projects after building
+`Microsoft.Maui.BuildTasks.slnf`. Measured on `ubuntu-latest`, this adds about two and a half minutes and 3 GB of
+disk. iOS and Mac Catalyst workloads can't be installed on Linux, so those target frameworks still don't build,
+and no device or UI test runs here. The step is best effort: if it fails, rounds keep the plain SDK.
+For `SourceGen.UnitTests` the prompt gives a recipe that avoids platform target frameworks: restore it
 for the .NET TFM only, restore its netstandard2.0 generators separately, then run `dotnet test --no-restore`.
 Restore CodeFixes only if its project exists in the candidate checkout. Enable metadata updates for Hot Reload
 tests. Pass the private restore cache as `NuGetPackageRoot` to the test and reference diagnostic so MSBuild
@@ -164,7 +180,21 @@ How the fixes are published:
 - **Fork PRs whose author allows edits by maintainers** (and whose branch isn't the fork's default branch): the round
   commits on the PR head, and the `publish_direct` job pushes the commits to the contributor's branch with
   `AUTOPILOT_PUSH_TOKEN`. gh-aw can't push to contributor forks itself.
-- **Behind the base:** before an expert review or a test run, a PR branch that is behind its base (and has no
+- **Findings without an inline anchor:** the expert review lists them in its body (under "findings without an
+  inline anchor") instead of only in run artifacts. The fix round reads the latest review body and fixes them too.
+  For older reviews that only link the run, setup appends them from that run's `expert-publication-<run>` artifact.
+- **Failed test evidence:** for a tests fix round, setup lists every failed test of each linked build (Azure DevOps
+  `resultsbybuild`, then each result's own record) with its message and the top of its stack trace.
+- **One NuGet package root:** setup and the agent share `NUGET_PACKAGES` under `$DOTNET_CLI_HOME`, so the
+  agent reuses the packages setup restored and MSBuild can't read a different root than restore wrote.
+- **Stalled loops:** each step starts the next with one `workflow_dispatch`. When GitHub loses that run (left queued, or
+  `startup_failure`), [`maui-expert-autopilot-watchdog`](../workflows/maui-expert-autopilot-watchdog.yml) resumes it: every 30 minutes
+  it dispatches the loop again for PRs with `s/autopilot-running` and no Autopilot activity for 2.5 hours. A selected
+  test run still in Azure DevOps is not a stall.
+- **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
+  next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
+- **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
+  about the PR, and a fix round on an old base rediscovers base breaks already fixed upstream), a PR branch that is behind its base (and has no
   conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
   twice per `/review autopilot`, so a busy base doesn't keep restarting the review. Fork PRs are updated only when
