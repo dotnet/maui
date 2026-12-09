@@ -159,13 +159,13 @@ namespace Microsoft.Maui.TestCases.Tests
 		public void ValidateEmptyViewReappears_WhenObservableCollectionIsReplacedWithNull(string emptyViewOption, string emptyViewText)
 		{
 			ApplyOptions(emptyViewOption, "ItemsSourceObservableCollection");
-			App.WaitForElement("Apple");
+			App.WaitForElement("Banana");
 			App.WaitForNoElement(emptyViewText);
 
-			App.WaitForElement("ClearItemsSource");
-			App.Tap("ClearItemsSource");
+			App.WaitForElement("Clear Items");
+			App.Tap("Clear Items");
 			App.WaitForElement(emptyViewText);
-			App.WaitForNoElement("Apple");
+			App.WaitForNoElement("Banana");
 		}
 
 		[Test]
