@@ -280,7 +280,14 @@ namespace Microsoft.Maui.Controls
 			flexLayout.InvalidateMeasure();
 		}
 
-		readonly Dictionary<IView, FlexInfo> _viewInfo = new();
+		// Only non-BindableObject children store their attached values here, so create it on first use.
+		Dictionary<IView, FlexInfo> _viewInfo;
+
+		FlexInfo GetViewInfo(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view, "key");
+			return _viewInfo is not null ? _viewInfo[view] : throw new KeyNotFoundException();
+		}
 
 		class FlexInfo
 		{
@@ -297,7 +304,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<int>)OrderProperty),
-				_ => _viewInfo[view].Order,
+				_ => GetViewInfo(view).Order,
 			};
 		}
 
@@ -309,7 +316,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<int>)OrderProperty, order);
 					break;
 				default:
-					_viewInfo[view].Order = order;
+					GetViewInfo(view).Order = order;
 					break;
 			}
 		}
@@ -319,7 +326,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<float>)GrowProperty),
-				_ => _viewInfo[view].Grow,
+				_ => GetViewInfo(view).Grow,
 			};
 		}
 
@@ -331,7 +338,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<float>)GrowProperty, grow);
 					break;
 				default:
-					_viewInfo[view].Grow = grow;
+					GetViewInfo(view).Grow = grow;
 					break;
 			}
 		}
@@ -341,7 +348,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<float>)ShrinkProperty),
-				_ => _viewInfo[view].Shrink,
+				_ => GetViewInfo(view).Shrink,
 			};
 		}
 
@@ -353,7 +360,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<float>)ShrinkProperty, shrink);
 					break;
 				default:
-					_viewInfo[view].Shrink = shrink;
+					GetViewInfo(view).Shrink = shrink;
 					break;
 			}
 		}
@@ -363,7 +370,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty),
-				_ => _viewInfo[view].AlignSelf,
+				_ => GetViewInfo(view).AlignSelf,
 			};
 		}
 
@@ -375,7 +382,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty, alignSelf);
 					break;
 				default:
-					_viewInfo[view].AlignSelf = alignSelf;
+					GetViewInfo(view).AlignSelf = alignSelf;
 					break;
 			}
 		}
@@ -385,7 +392,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<FlexBasis>)BasisProperty),
-				_ => _viewInfo[view].Basis,
+				_ => GetViewInfo(view).Basis,
 			};
 		}
 
@@ -397,7 +404,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<FlexBasis>)BasisProperty, basis);
 					break;
 				default:
-					_viewInfo[view].Basis = basis;
+					GetViewInfo(view).Basis = basis;
 					break;
 			}
 		}
@@ -407,7 +414,7 @@ namespace Microsoft.Maui.Controls
 			return view switch
 			{
 				BindableObject bo => bo.GetValue((BindableProperty<Flex.Item>)FlexItemProperty),
-				_ => _viewInfo[view].FlexItem,
+				_ => GetViewInfo(view).FlexItem,
 			};
 		}
 
@@ -419,7 +426,7 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<Flex.Item>)FlexItemProperty, flexItem);
 					break;
 				default:
-					_viewInfo[view].FlexItem = flexItem;
+					GetViewInfo(view).FlexItem = flexItem;
 					break;
 			}
 		}
@@ -527,7 +534,7 @@ namespace Microsoft.Maui.Controls
 			{
 				// If this is a pure Core IView, we need to track all the flex properties
 				// locally because we don't have attached properties for them
-				_viewInfo.Add(child, new FlexInfo());
+				(_viewInfo ??= new()).Add(child, new FlexInfo());
 			}
 
 			var item = (child as FlexLayout)?._root ?? new Flex.Item();
@@ -629,7 +636,7 @@ namespace Microsoft.Maui.Controls
 					bo.ClearValue(FlexItemProperty);
 					break;
 				default:
-					_viewInfo.Remove(child);
+					_viewInfo?.Remove(child);
 					break;
 			}
 		}

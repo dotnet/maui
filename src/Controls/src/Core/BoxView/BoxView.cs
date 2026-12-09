@@ -119,7 +119,7 @@ namespace Microsoft.Maui.Controls
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				OnParentResourcesChanged(this.GetMergedResources());
-				((IElementDefinition)this).AddResourcesChangedListener(fill.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
 			}
 		}
 

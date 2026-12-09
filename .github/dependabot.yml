@@ -42,6 +42,7 @@ updates:
         - "Microsoft.Graphics.Win2D"
         - "Microsoft.Windows.SDK.BuildTools"
         - "Microsoft.Windows.SDK.BuildTools.WinApp"
+        - "Microsoft.Windows.SDK.BuildTools.MSIX"
         - "Microsoft.WindowsAppSDK"
         - "Microsoft.Web.WebView2"
     xunit:
@@ -72,6 +73,7 @@ updates:
         - "Microsoft.Graphics.Win2D"
         - "Microsoft.Windows.SDK.BuildTools"
         - "Microsoft.Windows.SDK.BuildTools.WinApp"
+        - "Microsoft.Windows.SDK.BuildTools.MSIX"
         - "Microsoft.WindowsAppSDK"
         - "Microsoft.Web.WebView2"
         - "xunit"
@@ -137,6 +139,7 @@ updates:
         - "Microsoft.Graphics.Win2D"
         - "Microsoft.Windows.SDK.BuildTools"
         - "Microsoft.Windows.SDK.BuildTools.WinApp"
+        - "Microsoft.Windows.SDK.BuildTools.MSIX"
         - "Microsoft.WindowsAppSDK"
         - "Microsoft.Web.WebView2"
     xunit:
@@ -167,6 +170,7 @@ updates:
         - "Microsoft.Graphics.Win2D"
         - "Microsoft.Windows.SDK.BuildTools"
         - "Microsoft.Windows.SDK.BuildTools.WinApp"
+        - "Microsoft.Windows.SDK.BuildTools.MSIX"
         - "Microsoft.WindowsAppSDK"
         - "Microsoft.Web.WebView2"
         - "xunit"

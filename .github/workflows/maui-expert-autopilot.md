@@ -43,8 +43,48 @@ on:
     issues: write
     pull-requests: write
   steps:
+    # A new /review autopilot either can't help (no src/ changes: fixes may only touch src/) or waits for a slot:
+    # about 45 loops at once trip GitHub's secondary rate limits and waste whole rounds. The watchdog starts queued loops.
+    - name: Check the PR can start a loop now
+      id: gate
+      if: github.event_name == 'issue_comment'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const MAX_LOOPS = 20;
+          const repo = context.repo;
+          const number = context.payload.issue?.number;
+          const body = context.payload.comment?.body || '';
+          if (!number || !context.payload.issue?.pull_request || !/^\s*\/review\s+autopilot\s*$/i.test(body)) return;
+          const login = context.payload.comment.user?.login || '';
+          const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username: login }).catch(() => ({ data: {} }));
+          if (!['admin', 'maintain', 'write'].includes(permission.permission)) return;
+          const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+          if (pr.state !== 'open' || pr.labels.some(l => l.name === 's/autopilot-running')) return;
+          const status = async (title, text, label, color, description) => {
+            for (const c of (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
+              .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
+              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+            for (const l of pr.labels.filter(l => l.name.startsWith('s/autopilot-')))
+              await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: l.name }).catch(() => {});
+            await github.rest.issues.createLabel({ ...repo, name: label, color, description }).catch(() => {});
+            await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [label] });
+            await github.rest.issues.createComment({ ...repo, issue_number: number,
+              body: `## MAUI Autopilot \u2014 ${title}\n\n@${login} ${text}\n\n<!-- maui-expert-autopilot-status -->` });
+            core.setOutput('skip', 'true');
+          };
+          const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
+          if (!files.some(f => /^src\//.test(f.filename)))
+            return status('Not started', '\u274c This PR changes no files under `src/`, and Autopilot can only fix files there. A maintainer reviews it instead.',
+              's/autopilot-needs-maintainer-decision', 'B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue');
+          const { data: running } = await github.rest.search.issuesAndPullRequests({
+            q: `repo:${repo.owner}/${repo.repo} is:pr is:open label:s/autopilot-running`, per_page: 1 });
+          if (running.total_count >= MAX_LOOPS)
+            return status('Queued', `${running.total_count} Autopilot loops are already running. This one starts automatically when one finishes (checked every 30 minutes); remove \`s/autopilot-queued\` to cancel.`,
+              's/autopilot-queued', 'EDEDED', 'MAUI Autopilot: waiting for a free loop slot');
     - name: Decide the next step of the loop
       id: state
+      if: steps.gate.outputs.skip != 'true'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         # A maintainer's token that can push to fork PR branches and merges that bring in workflow changes.
@@ -73,13 +113,14 @@ on:
               await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(e => core.warning(`Could not hide ${c.id}: ${e.message}`));
             return github.rest.issues.createComment({ ...repo, issue_number: number, body: `${body}\n\n<!-- ${marker} -->` });
           };
-          // Phase labels: exactly one of these sits next to s/autopilot-running while the loop runs.
+          // Phase labels: one sits next to s/autopilot-running while the loop runs.
           const PHASES = {
             reviewing: ['FBCA04', 'MAUI Autopilot: MAUI expert review in progress'],
             fixing: ['D93F0B', 'MAUI Autopilot: fixing review findings or failing tests (GPT-6.2 Sol, MAI Code 2)'],
             testing: ['1D76DB', 'MAUI Autopilot: relevant UI/device tests are being selected or run'],
             'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished: expert review clean and tests passed; waiting for maintainer review'],
             'needs-maintainer-decision': ['B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue'],
+            paused: ['C5DEF5', 'MAUI Autopilot paused; /review autopilot resumes'],
           };
           const current = new Set(pr.labels.map(l => l.name));
           const setPhase = async phase => {
@@ -140,7 +181,12 @@ on:
               return core.info('A newer /review autopilot command supersedes this one.');
             }
           } else if (kicked) {
-            if (!hasLabel) { await stopLoop(''); return core.info(`#${number}: the loop is not running.`); }
+            if (!hasLabel) {
+              // Removed mid-loop: leave a trace.
+              const mid = [...current].some(n => /^s\/autopilot-(rev|fix|tes|ret|rat|wai.*y$)/.test(n));
+              await stopLoop(mid ? '## MAUI Autopilot — Paused\n\nThe loop was paused. Comment `/review autopilot` to resume.' : '', mid ? 'paused' : '');
+              return core.info(`#${number}: not running.`);
+            }
             let owner = await ownerOf(number);
             if (!owner.login && originOf(pr)) owner = await ownerOf(originOf(pr));
             requester = owner.login;
@@ -159,7 +205,7 @@ on:
             return;
           }
 
-          // Unresolved threads from trusted reviewers that maui-expert-autopilot hasn't answered, on any head.
+          // Unanswered unresolved threads from trusted reviewers, on any head.
           const TRUSTED_BOTS = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
           const openReviewThreads = async () => {
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -167,7 +213,7 @@ on:
                 isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...repo, number });
             const threads = repository.pullRequest.reviewThreads.nodes;
             const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
-            // Replies from an earlier run don't count: a new /review autopilot reconsiders every open thread.
+            // Replies from before this loop don't count.
             const answered = c => isAutopilot(c) && (c.createdAt || '') >= loopStart;
             const open = threads.filter(t => {
               const first = t.comments.nodes[0];
@@ -320,7 +366,7 @@ on:
               '</details>',
             ].join('\n'));
           }
-          // Review, test and fix on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          // Rebase (or merge) a branch that is behind its base, then run on the new head. At most twice per loop.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
@@ -617,13 +663,16 @@ jobs:
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
               const lines = [];
-              let rateLimited = false, registryDown = false;
+              let rateLimited = false, registryDown = false, githubLimited = false;
               try {
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
                   if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
+                  // GitHub's secondary rate limit on content creation, when it is the only reason safe outputs failed.
+                  const rejected = log.match(/✗ Message \d+ \([a-z_]+\) failed:[^\n]*/g) || [];
+                  if (job.name === 'safe_outputs') githubLimited = rejected.length > 0 && rejected.every(l => /"code":"abuse"|secondary rate limit/.test(l));
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
@@ -635,7 +684,7 @@ jobs:
                   }
                 }
               } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
-              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown };
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, githubLimited };
             };
             const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
@@ -741,6 +790,17 @@ jobs:
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: process.env.OPUS_RUN || '' } });
               return core.info(`#${number}: ghcr.io unavailable; trying again.`);
+            }
+            // GitHub's secondary rate limit rejected replies after the agent's work was published (many loops replying at
+            // once). Re-running the fix round would redo that work: wait for the limit, then continue the loop.
+            if (jobFailed && errors.githubLimited && process.env.AGENT_RESULT === 'success' && process.env.PUBLISH_DIRECT_RESULT !== 'failure' &&
+                labels.some(l => l.name === LABEL)) {
+              core.info('GitHub\'s secondary rate limit rejected safe outputs; waiting 15 minutes before the next round.');
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              const moved = current.head.sha !== process.env.HEAD_SHA;
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: moved ? '' : process.env.OPUS_RUN || '' } });
+              return core.info(`#${number}: GitHub rate limited the replies; the loop continues.`);
             }
             // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
             if (failed && rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
@@ -1015,6 +1075,10 @@ steps:
       git config user.name "github-actions[bot]"
       git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       BASE_SHA="$(git rev-parse "refs/remotes/origin/${BASE_REF}")"
+      # push_to_pull_request_branch checks every commit in origin/<base>..<branch> against allowed-files, and on
+      # workflow_dispatch the safe-outputs server takes <base> from DEFAULT_BRANCH (main). A net11 PR's history then
+      # includes every net11-only commit, so the push is rejected; point it at the PR's base instead.
+      echo "DEFAULT_BRANCH=${BASE_REF}" >> "${GITHUB_ENV}"
       if [ "${MERGE_MODE}" = "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
         git commit -q --no-edit -m "Merge ${BASE_REF} into ${HEAD_REF}" -m "Merged by MAUI Autopilot to resolve merge conflicts."
       elif [ "${SOURCE}" = "conflicts" ] && [ "${MERGE_MODE}" != "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && ! git diff --cached --quiet; then
