@@ -7,4 +7,7 @@ WebAuthNGetCancellationId
 WebAuthNCancelCurrentOperation
 WebAuthNGetErrorName
 CoCreateInstance
+CoInitializeEx
+CoUninitialize
+RPC_E_CHANGED_MODE
 INetworkListManager

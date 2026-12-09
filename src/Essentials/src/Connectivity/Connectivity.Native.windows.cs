@@ -1,5 +1,6 @@
 using System;
 using Windows.Win32;
+using Windows.Win32.Foundation;
 using Windows.Win32.Networking.NetworkListManager;
 using Windows.Win32.System.Com;
 
@@ -7,7 +8,31 @@ namespace Microsoft.Maui.Networking
 {
 	internal static class ConnectivityNativeHelper
 	{
-		internal static unsafe NLM_CONNECTIVITY GetConnectivity()
+		internal static NLM_CONNECTIVITY GetConnectivity()
+		{
+			HRESULT initialization;
+			// SAFETY: COM reserves the first parameter; it must be null.
+			unsafe
+			{
+				initialization = PInvoke.CoInitializeEx(null, COINIT.COINIT_MULTITHREADED);
+			}
+			// An existing STA can use the network list manager without changing its apartment.
+			if (initialization != PInvoke.RPC_E_CHANGED_MODE)
+				initialization.ThrowOnFailure();
+
+			try
+			{
+				return GetApartmentConnectivity();
+			}
+			finally
+			{
+				// Both S_OK and S_FALSE acquire a COM initialization reference.
+				if (initialization.Succeeded)
+					PInvoke.CoUninitialize();
+			}
+		}
+
+		static unsafe NLM_CONNECTIVITY GetApartmentConnectivity()
 		{
 			var classId = new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B");
 			INetworkListManager* networkList = null;
