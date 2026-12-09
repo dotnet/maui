@@ -59,9 +59,9 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 		if (property is null || property == WindowRootView.WindowTitleMarginProperty)
 		{
 			if (rootView is null)
-				panel.ClearValue(FrameworkElement.MarginProperty);
+				TemplatePropertyValues.Clear(panel, FrameworkElement.MarginProperty);
 			else
-				panel.Margin = rootView.WindowTitleMargin;
+				TemplatePropertyValues.Set(panel, FrameworkElement.MarginProperty, rootView.WindowTitleMargin);
 
 			if (property is not null)
 				return;
@@ -76,27 +76,25 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 				if (property is not null && property != WindowRootView.WindowTitleIconVisibilityProperty)
 					continue;
 
-				if (rootView is null)
-					icon.ClearValue(UIElement.VisibilityProperty);
-				else
-					icon.Visibility = rootView.WindowTitleIconVisibility;
+				TemplatePropertyValues.Set(icon, UIElement.VisibilityProperty,
+					rootView?.WindowTitleIconVisibility ?? Visibility.Collapsed, initialValue: Visibility.Collapsed);
 			}
 			else if (child is TextBlock { Name: "AppTitle" } title)
 			{
 				if (property is null || property == WindowRootView.TitleProperty)
 				{
 					if (rootView is null)
-						title.ClearValue(TextBlock.TextProperty);
+						TemplatePropertyValues.Clear(title, TextBlock.TextProperty);
 					else
-						title.Text = rootView.WindowTitle;
+						TemplatePropertyValues.Set(title, TextBlock.TextProperty, rootView.WindowTitle);
 				}
 
 				if (property is null || property == WindowRootView.WindowTitleForegroundProperty)
 				{
 					if (rootView?.WindowTitleForeground is { } foreground)
-						title.Foreground = foreground;
+						TemplatePropertyValues.Set(title, TextBlock.ForegroundProperty, foreground);
 					else
-						title.ClearValue(TextBlock.ForegroundProperty);
+						TemplatePropertyValues.Clear(title, TextBlock.ForegroundProperty);
 				}
 			}
 		}
@@ -107,17 +105,17 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 		if (property is null || property == WindowRootView.WindowTitleBarContentControlVisibilityProperty)
 		{
 			if (rootView is null)
-				target.ClearValue(UIElement.VisibilityProperty);
+				TemplatePropertyValues.Clear(target, UIElement.VisibilityProperty);
 			else
-				target.Visibility = rootView.WindowTitleBarContentControlVisibility;
+				TemplatePropertyValues.Set(target, UIElement.VisibilityProperty, rootView.WindowTitleBarContentControlVisibility);
 		}
 
 		if (property is null || property == WindowRootView.WindowTitleBarContentControlMinHeightProperty)
 		{
 			if (rootView is null)
-				target.ClearValue(FrameworkElement.MinHeightProperty);
+				TemplatePropertyValues.Clear(target, FrameworkElement.MinHeightProperty);
 			else
-				target.MinHeight = rootView.WindowTitleBarContentControlMinHeight;
+				TemplatePropertyValues.Set(target, FrameworkElement.MinHeightProperty, rootView.WindowTitleBarContentControlMinHeight);
 		}
 	}
 
