@@ -105,8 +105,10 @@ namespace Microsoft.Maui.Platform
 		public virtual void DecidePolicy(WKWebView webView, WKNavigationAction navigationAction, Action<WKNavigationActionPolicy> decisionHandler)
 		{
 			var handler = Handler;
+			var mauiWebView = webView as MauiWKWebView;
 
-			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
+			if (handler is null || !handler.IsConnected() ||
+				(handler.PlatformView != webView && mauiWebView?.IsIndependentView(handler) != true))
 			{
 				decisionHandler.Invoke(WKNavigationActionPolicy.Cancel);
 				return;
@@ -123,8 +125,7 @@ namespace Microsoft.Maui.Platform
 
 			var request = navigationAction.Request;
 			var lastUrl = request.Url?.ToString() ?? string.Empty;
-			var webViewHandler = handler as WebViewHandler;
-			var mauiWebView = webView as MauiWKWebView;
+			var webViewHandler = platformView == webView ? handler as WebViewHandler : null;
 			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion;
 
 			// The request loaded again without leaked request headers, in place of the one cancelled below:
@@ -167,14 +168,15 @@ namespace Microsoft.Maui.Platform
 			_lastEvent = navEvent;
 
 			bool cancel = virtualView.Navigating(navEvent, lastUrl);
-			if (!handler.IsConnected() || handler.PlatformView != webView || handler.VirtualView != virtualView ||
+			if (!handler.IsConnected() || handler.PlatformView != platformView || handler.VirtualView != virtualView ||
 				navigationVersion != (mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion))
 			{
 				decisionHandler(WKNavigationActionPolicy.Cancel);
 				return;
 			}
 
-			platformView.UpdateCanGoBackForward(virtualView);
+			if (platformView == webView)
+				platformView.UpdateCanGoBackForward(virtualView);
 
 			// Handle target="_blank" links - when TargetFrame is null, the link is meant to open in a new window
 			if (navigationAction.TargetFrame == null)

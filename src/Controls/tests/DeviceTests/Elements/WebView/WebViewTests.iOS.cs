@@ -341,9 +341,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SecondNativeManagedWebViewLoadsHttpUrlWithoutCookiesToSync(bool withEmptyCookieContainer)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task SecondNativeManagedWebViewLoadsHttpUrlWithoutCookiesToSync(bool withCookieContainer, bool withUnrelatedCookie)
 		{
 			SetupBuilder();
 
@@ -353,8 +354,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				WidthRequest = 100,
 				HeightRequest = 100,
-				Cookies = withEmptyCookieContainer ? new CookieContainer() : null,
+				Cookies = withCookieContainer ? new CookieContainer() : null,
 			};
+			if (withUnrelatedCookie)
+				webView.Cookies!.Add(new Uri("https://unrelated.example.test"), new Cookie("MauiOther", "present", "/"));
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
@@ -366,6 +369,30 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					view.LoadUrl(url);
 					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+				});
+			});
+		}
+
+		[Fact]
+		public async Task SecondWebViewWithDefaultDelegateAllowsNativeNavigation()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/plain";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			bool navigating = false;
+			webView.Navigating += (_, args) => navigating |= args.Url == url;
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var view = new MauiWKWebView(handler);
+				using var request = new NSUrlRequest(new NSUrl(url));
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadRequest(request);
+					await AssertHelpers.AssertEventually(() => !view.IsLoading && view.Url?.AbsoluteString == url);
+					Assert.True(navigating);
 				});
 			});
 		}

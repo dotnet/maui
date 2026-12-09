@@ -181,6 +181,10 @@ namespace Microsoft.Maui.Platform
 		internal int LoadVersion => _loadVersion;
 		internal int NavigationVersion => _navigationVersion;
 
+		internal bool IsIndependentView(IWebViewHandler handler) =>
+			!_hasDisconnected && _handler.TryGetTarget(out var owner) && ReferenceEquals(handler, owner) &&
+			handler.PlatformView is { } attachedView && !ReferenceEquals(attachedView, this);
+
 		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version, bool allowDuringCreation) =>
 			_loadVersion == version &&
 			ReferenceEquals(handler.VirtualView, view) &&
@@ -200,16 +204,18 @@ namespace Microsoft.Maui.Platform
 				if (handler is null || view is null || !IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
 					// Native-managed loads must not change the handler's cookies or request headers.
-					if (!_hasDisconnected && headers is null && NavigationDelegate is not MauiWebViewNavigationDelegate &&
+					if (!_hasDisconnected && headers is not { Count: > 0 } &&
+						(NavigationDelegate is not MauiWebViewNavigationDelegate ||
+							(handler is not null && IsIndependentView(handler))) &&
 						!string.IsNullOrEmpty(url))
 					{
 						if (!Uri.TryCreate(url, UriKind.Absolute, out var nativeUri))
 							LoadBundledFile(url, handler);
 						else if ((nativeUri.IsFile && nativeUri.Host.Length == 0) ||
-							(view is not null && ((IElementHandler?)handler)?.PlatformView is WKWebView owner &&
-								!ReferenceEquals(owner, this) &&
-								(view.Cookies is null || (view.Cookies is { Count: 0 } &&
-									(nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps)))))
+							(view is not null && handler is not null && IsIndependentView(handler) &&
+								(view.Cookies is not { } cookies ||
+									((nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps) &&
+										cookies.GetCookies(nativeUri).Count == 0))))
 							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
 					}
 
