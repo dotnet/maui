@@ -17,7 +17,6 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		static readonly ConditionalWeakTable<ListViewBase, StrongBox<WSize>> EstimatedItemSizes = new();
 
-		ListViewBase _owner;
 		VisualElement _visualElement;
 		IViewHandler _handler;
 		DataTemplate _currentTemplate;
@@ -354,12 +353,10 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_handler is null)
 			{
 				// Reuse a realized item's size to reduce changes to the estimated scroll extent.
-				var estimatedSize = GetEstimatedItemSize();
-
 				if (double.IsFinite(availableSize.Width) && !double.IsFinite(availableSize.Height))
-					return new WSize(availableSize.Width, estimatedSize?.Height ?? 32);
+					return new WSize(availableSize.Width, GetEstimatedItemSize()?.Height ?? 32);
 				else if (!double.IsFinite(availableSize.Width) && double.IsFinite(availableSize.Height))
-					return new WSize(estimatedSize?.Width ?? 88, availableSize.Height);
+					return new WSize(GetEstimatedItemSize()?.Width ?? 88, availableSize.Height);
 
 				return base.MeasureOverride(availableSize);
 			}
@@ -413,11 +410,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		ListViewBase GetOwner()
 		{
-			if (_owner is not null)
-			{
-				return _owner;
-			}
-
+			// An ancestor can move to another list without changing this control's immediate parent.
 			DependencyObject parent = VisualTreeHelper.GetParent(this);
 
 			while (parent is not null and not ListViewBase)
@@ -425,7 +418,7 @@ namespace Microsoft.Maui.Controls.Platform
 				parent = VisualTreeHelper.GetParent(parent);
 			}
 
-			return _owner = parent as ListViewBase;
+			return parent as ListViewBase;
 		}
 
 		double Max(double requested, double available)

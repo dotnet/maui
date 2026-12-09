@@ -11,6 +11,7 @@ using Microsoft.Maui.Controls.Handlers.Items2;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Xunit;
@@ -82,6 +83,86 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					placeholder.FormsDataContext = null;
 					handler.PlatformView.Header = null;
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 140)]
+		[InlineData(true, 88)]
+		public async Task LegacyItemEstimateFollowsNativeListAfterReparenting(bool moveToCarousel, int expectedWidth)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<CarouselView, CarouselViewHandler>();
+			}));
+
+			var items = Enumerable.Range(0, 20).ToArray();
+			static Controls.DataTemplate SizedTemplate(double width) =>
+				new(() => new Grid { WidthRequest = width, HeightRequest = 60 });
+
+			CollectionView CreateCollectionView(double itemWidth) => new()
+			{
+				WidthRequest = 400,
+				HeightRequest = 100,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				ItemsSource = items,
+				ItemTemplate = SizedTemplate(itemWidth)
+			};
+
+			var source = CreateCollectionView(230);
+			ItemsView destination = moveToCarousel ? new CarouselView
+			{
+				WidthRequest = 400,
+				HeightRequest = 100,
+				ItemsSource = items,
+				ItemTemplate = SizedTemplate(140)
+			} : CreateCollectionView(140);
+			var layout = new VerticalStackLayout { source, destination };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var sourceList = Assert.IsType<CollectionViewHandler>(source.Handler).PlatformView;
+				var destinationList = moveToCarousel
+					? Assert.IsType<CarouselViewHandler>(destination.Handler).PlatformView
+					: Assert.IsType<CollectionViewHandler>(destination.Handler).PlatformView;
+				var placeholder = new ItemContentControl();
+				// Move an ancestor so the placeholder's immediate parent stays the same.
+				var header = new UI.Xaml.Controls.Border { Child = placeholder };
+
+				double MeasureWidth()
+				{
+					Assert.Null(placeholder.Content);
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, 100));
+					return placeholder.DesiredSize.Width;
+				}
+
+				static bool HasMeasuredRow(UI.Xaml.Controls.ListViewBase list, int width) =>
+					list.GetChildren<ItemContentControl>().Any(item =>
+						item.Content is not null && Math.Abs(item.DesiredSize.Width - width) <= 1);
+
+				try
+				{
+					sourceList.Header = header;
+					await AssertEventually(() => placeholder.IsLoaded &&
+						ReferenceEquals(placeholder.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), sourceList) &&
+						HasMeasuredRow(sourceList, 230) && (moveToCarousel || HasMeasuredRow(destinationList, 140)));
+					Assert.InRange(MeasureWidth(), 229, 231);
+
+					sourceList.Header = null;
+					await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(header) is null);
+					destinationList.Header = header;
+					await AssertEventually(() => placeholder.IsLoaded &&
+						ReferenceEquals(placeholder.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), destinationList));
+					Assert.InRange(MeasureWidth(), expectedWidth - 1, expectedWidth + 1);
+				}
+				finally
+				{
+					sourceList.Header = null;
+					destinationList.Header = null;
 				}
 			});
 		}
