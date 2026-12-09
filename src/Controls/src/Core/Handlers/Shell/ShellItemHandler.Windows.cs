@@ -40,6 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		(bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(WGrid Pane, Color? Selected, Color? Unselected, Color? Indicator, Color? Disabled)? _sidebarForeground;
+		(WGrid Pane, Color? Color)? _sidebarBackground;
 
 		public ShellItemHandler() : base(Mapper, CommandMapper)
 		{
@@ -932,6 +933,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			var snapshot = _sidebarAppearanceBeforeOptIn;
 			_sidebarAppearanceBeforeOptIn = null;
 			_sidebarForeground = null;
+			_sidebarBackground = null;
 			snapshot?.Restore();
 		}
 
@@ -1013,18 +1015,32 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				if (_sidebarAppearanceBeforeOptIn?.IsFor(pane) != true)
 					_sidebarAppearanceBeforeOptIn = new(pane);
-				mauiNavView.UpdateTabSidebarBackground(backgroundColor);
-				_sidebarAppearanceBeforeOptIn.RecordAppliedBackground();
+				var snapshot = _sidebarAppearanceBeforeOptIn;
+				var background = (pane, appearance.EffectiveTabBarBackgroundColor);
+				if (_sidebarBackground != background)
+				{
+					_sidebarBackground = background;
+					mauiNavView.UpdateTabSidebarBackground(backgroundColor);
+					if (!ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView) ||
+						((IElementHandler)this).VirtualView is null ||
+						!ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
+						return;
+					snapshot.RecordAppliedBackground();
+				}
 				var foreground = (pane, selected, unselected, indicator, disabled);
 				if (_sidebarForeground != foreground)
 				{
 					_sidebarForeground = foreground;
 					mauiNavView.UpdateTabSidebarForeground(selectedColor, unselectedColor, indicatorColor, disabledColor);
-					_sidebarAppearanceBeforeOptIn.RecordAppliedForeground();
+					if (ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
+						snapshot.RecordAppliedForeground();
 				}
 			}
 			else
+			{
 				_sidebarForeground = null;
+				_sidebarBackground = null;
+			}
 		}
 
 		void OnApplyTemplateFinished(object? sender, EventArgs e)

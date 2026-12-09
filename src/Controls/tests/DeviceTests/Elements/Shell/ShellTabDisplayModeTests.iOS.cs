@@ -98,9 +98,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
@@ -120,7 +122,7 @@ namespace Microsoft.Maui.DeviceTests
 					tabs.Items.Add(new Tab { Title = page.Title, Items = { new ShellContent { Content = page } } });
 				}
 				shell.Items.Add(tabs);
-				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarDisplayMode(shell, resizeAutomatic ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar);
 			});
 
 			await CreateHandlerAndAddToWindow(shell, async () =>
@@ -141,13 +143,42 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController,
 					navigation.TopViewController);
-				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
-				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				if (resizeAutomatic)
+					controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Compact;
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+
+				var more = controller.MoreNavigationController;
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				var nativeRoot = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == nativeDetail);
+				using var backSender = new UIButton();
+				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
+				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
+					more.TopViewController == nativeRoot);
+
+				var nextDetail = new ContentPage { Title = "Next detail" };
+				int backCalls = 0;
+				Shell.SetBackButtonBehavior(nextDetail, new BackButtonBehavior { Command = new Command(() => backCalls++) });
+				await root.Navigation.PushAsync(nextDetail, false);
+				var nextNativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(nextDetail.Handler).ViewController;
+				var retainedAction = Assert.IsType<UIAction>(nextNativeDetail.NavigationItem.BackAction);
+				if (resizeAutomatic)
+					controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+				await AssertEventually(() => navigation.TopViewController == nextNativeDetail);
 				Assert.Same(navigation, controller.SelectedViewController);
-				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController,
-					navigation.TopViewController);
-				await detail.Navigation.PopAsync(false);
-				Assert.Same(root, shell.CurrentPage);
+				backSender.SendAction(retainedAction);
+				await AssertEventually(() => backCalls == 1);
+				Assert.Same(nextDetail, shell.CurrentPage);
+				Assert.Same(nextNativeDetail, navigation.TopViewController);
+
+				Shell.SetBackButtonBehavior(nextDetail, null);
+				backSender.SendAction(retainedAction);
+				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
+					navigation.TopViewController == nativeRoot);
 			});
 		}
 

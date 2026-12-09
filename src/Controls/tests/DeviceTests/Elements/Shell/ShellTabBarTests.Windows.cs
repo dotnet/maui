@@ -103,6 +103,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SidebarForegroundChangesKeepBackgroundBrush()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarBackgroundColor(shell, Colors.Purple);
+			}, async shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid?.Background is not null);
+				var background = nav.PaneContentGrid.Background;
+
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+				Shell.SetTabBarForegroundColor(shell, Colors.Green);
+
+				Assert.Same(background, nav.PaneContentGrid.Background);
+			});
+		}
+
+		[Fact]
+		public async Task SidebarBackgroundCallbackCanDisconnectHandler()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar), async shell =>
+			{
+				var item = shell.CurrentItem;
+				var handler = item.Handler;
+				var nav = Assert.IsType<MauiNavigationView>(handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				bool disconnected = false;
+				long token = pane.RegisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, (_, _) =>
+				{
+					if (disconnected)
+						return;
+					disconnected = true;
+					handler.DisconnectHandler();
+				});
+				try
+				{
+					Shell.SetTabBarBackgroundColor(shell, Colors.Pink);
+					Assert.True(disconnected);
+					Assert.Null(item.Handler);
+				}
+				finally
+				{
+					pane.UnregisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task TabBarDisplayModePreservesSelectionAndVisibility()
 		{
 			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar),

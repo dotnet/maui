@@ -868,7 +868,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				// UINavigationItem.BackAction requires iOS 16.0+; UIAction.Create requires iOS 14.0+.
 				if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
 				{
-					viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
+					SetMoreNavigationBackAction(viewController);
 				}
 				CompleteMoreNavigationAfterTransition(tabBarController, viewController);
 			}
@@ -944,6 +944,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			return this;
 		}
 
+		void SetMoreNavigationBackAction(UIViewController controller)
+		{
+			if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+				controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
+		}
+
 		internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
 		{
 			if (_reconcilingMoreStack || !_isInMoreTab || _renderer?.ViewController is not { } root)
@@ -955,6 +961,14 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (!controller.ReconcileMoreNavigationStack(this, root, ShellSection.Stack, useMore))
 					return false;
 
+				if (useMore)
+				{
+					for (int i = 1; i < ShellSection.Stack.Count; i++)
+					{
+						if (ShellSection.Stack[i]?.Handler is IPlatformViewHandler { ViewController: { } pageController })
+							SetMoreNavigationBackAction(pageController);
+					}
+				}
 				_pendingViewControllers = null;
 				return true;
 			}

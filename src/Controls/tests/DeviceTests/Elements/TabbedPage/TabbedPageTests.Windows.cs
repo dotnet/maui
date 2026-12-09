@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -45,6 +46,103 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(nav.PinPaneDisplayModeTo);
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
 				Assert.False(nav.IsPaneOpen);
+			});
+		}
+
+		[Fact]
+		public async Task DefaultTabsKeepNativeCollectionObserversAcrossPages()
+		{
+			SetupBuilder();
+			var first = new TabbedPage { Children = { new ContentPage() } };
+			var second = CreateBasicTabbedPage();
+			var navigation = new NavigationPage(first);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.MenuItemsSource is INotifyCollectionChanged);
+				var source = Assert.IsAssignableFrom<INotifyCollectionChanged>(nav.MenuItemsSource);
+				int additions = 0;
+				NotifyCollectionChangedEventHandler changed = (_, args) =>
+				{
+					if (args.Action == NotifyCollectionChangedAction.Add)
+						additions++;
+				};
+				source.CollectionChanged += changed;
+				try
+				{
+					await navigation.PushAsync(second, false);
+					Assert.Same(source, nav.MenuItemsSource);
+					Assert.True(additions > 0);
+					await navigation.PopAsync(false);
+					Assert.Same(source, nav.MenuItemsSource);
+				}
+				finally
+				{
+					source.CollectionChanged -= changed;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task InitialPaneModeCallbackCanDisconnectTabbedPageHandler()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(new ContentPage())), async windowHandler =>
+			{
+				var nav = GetMauiNavigationView(windowHandler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var tabs = CreateBasicTabbedPage();
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var handler = new TabbedViewHandler();
+				handler.SetMauiContext(windowHandler.MauiContext);
+				bool disconnected = false;
+				long token = nav.RegisterPropertyChangedCallback(UI.Xaml.Controls.NavigationView.PaneDisplayModeProperty, (_, _) =>
+				{
+					if (nav.PaneDisplayMode != UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left || disconnected)
+						return;
+					disconnected = true;
+					handler.DisconnectHandler();
+				});
+				try
+				{
+					tabs.Handler = handler;
+					Assert.True(disconnected);
+					Assert.Null(tabs.Handler);
+				}
+				finally
+				{
+					nav.UnregisterPropertyChangedCallback(UI.Xaml.Controls.NavigationView.PaneDisplayModeProperty, token);
+					tabs.Handler = null;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToDefaultPreservesLivePaneAndOriginalTopForeground()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarBackgroundColor = Colors.Blue;
+			tabs.SelectedTabColor = Colors.Orange;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.PaneContentGrid is not null);
+				var topBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				nav.TopNavArea.Resources[key] = topBrush;
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var pane = nav.PaneContentGrid;
+				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+				pane.Background = liveBrush;
+				pane.Resources[key] = liveBrush;
+				tabs.UnselectedTabColor = Colors.Green;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Same(liveBrush, pane.Background);
+				Assert.Same(liveBrush, pane.Resources[key]);
+				Assert.Same(topBrush, nav.TopNavArea.Resources[key]);
 			});
 		}
 

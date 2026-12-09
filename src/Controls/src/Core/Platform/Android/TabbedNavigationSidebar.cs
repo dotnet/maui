@@ -502,6 +502,8 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			_view.UpdateBackground(brush);
 		else if (source?.BarBackgroundColor is Graphics.Color color)
 			_view.SetBackgroundColor(color.ToPlatform());
+		else if (background is ColorChangeRevealDrawable reveal)
+			_view.SetBackgroundColor(reveal.EndColor);
 		else
 		{
 			using var state = background?.GetConstantState();

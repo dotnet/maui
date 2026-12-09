@@ -114,6 +114,7 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetTabBarBackgroundColor(shell, Graphics.Colors.Purple);
 
 				Assert.Same(originalTint, sidebar.ItemTextColor);
+				AssertBackgroundColor(sidebar, Graphics.Colors.Purple);
 
 				var background = sidebar.Background;
 				Assert.NotNull(background);
@@ -121,6 +122,36 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotSame(originalTint, sidebar.ItemTextColor);
 				Assert.Same(background, sidebar.Background);
 			});
+		}
+
+		[Fact]
+		public async Task SwitchingToSidebarRendersShellBackgroundColor()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			Shell.SetTabBarBackgroundColor(shell, Graphics.Colors.Orange);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar is not null);
+				AssertBackgroundColor(Assert.IsType<NavigationView>(handler.Sidebar), Graphics.Colors.Orange);
+			});
+		}
+
+		static void AssertBackgroundColor(NavigationView sidebar, Graphics.Color color)
+		{
+			var background = sidebar.Background;
+			Assert.NotNull(background);
+			var config = global::Android.Graphics.Bitmap.Config.Argb8888;
+			Assert.NotNull(config);
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(1, 1, config);
+			using var canvas = new global::Android.Graphics.Canvas(bitmap);
+			background.SetBounds(0, 0, 1, 1);
+			background.Draw(canvas);
+			Assert.Equal(color.ToPlatform().ToArgb(), bitmap.GetPixel(0, 0));
 		}
 
 		[Fact]

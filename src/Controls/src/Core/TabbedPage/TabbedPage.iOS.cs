@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (!ReferenceEquals(((IElementHandler)handler).VirtualView, view) ||
 				((IElementHandler)handler).PlatformView is not UIView ||
-				GetManager(handler) is not { TabBarController.Handle: not 0 } manager)
+				GetManager(handler) is not { } manager ||
+				manager.TabBarController.Handle == IntPtr.Zero)
 				return;
 
 			manager.TabBarController.UpdateTabBarDisplayMode(view.TabBarDisplayMode, manager.DisplayMode);

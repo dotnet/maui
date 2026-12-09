@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
+		(StackPanel Area, TabBarDisplayModeExtensions.ForegroundSnapshot Foreground)? _topForegroundBeforeOptIn;
 		Page? _displayedPage;
 		ObservableCollection<NavigationViewItemViewModel>? _tabItems;
 		WFrame NavigationFrame => _navigationFrame ?? throw new ArgumentNullException(nameof(NavigationFrame));
@@ -196,6 +197,7 @@ namespace Microsoft.Maui.Controls
 			_paneBeforeOptIn = null;
 			_sidebarAppearanceBeforeOptIn = null;
 			_topBackgroundBeforeOptIn = null;
+			_topForegroundBeforeOptIn = null;
 			_pendingBarBackgroundMapping = null;
 		}
 
@@ -270,6 +272,7 @@ namespace Microsoft.Maui.Controls
 				navigationView.SelectedItem = null;
 				RestoreSidebarAppearance();
 				RestoreTopBackground(navigationView);
+				RestoreTopForeground(navigationView);
 				navigationView.PinPaneDisplayModeTo = null;
 				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
 				if (_paneBeforeOptIn is { } pane)
@@ -302,23 +305,25 @@ namespace Microsoft.Maui.Controls
 
 		void SetupNavigationView()
 		{
-			if (_navigationView == null)
+			if (_navigationView is not { } navigationView || Handler is not { } handler)
 				return;
 
 			if (TabBarDisplayMode == TabBarDisplayMode.Default)
-				SetLegacyTabPaneMode(_navigationView);
+				SetLegacyTabPaneMode(navigationView);
 			else
-				ApplyTabBarDisplayMode(_navigationView);
-			_navigationView.SizeChanged -= OnNavigationViewSizeChanged;
-			_navigationView.SizeChanged += OnNavigationViewSizeChanged;
+				ApplyTabBarDisplayMode(navigationView);
+			if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
+				return;
+			navigationView.SizeChanged -= OnNavigationViewSizeChanged;
+			navigationView.SizeChanged += OnNavigationViewSizeChanged;
 
-			_navigationView.MenuItemTemplate = (UI.Xaml.DataTemplate)WApp.Current.Resources["TabBarNavigationViewMenuItem"];
+			navigationView.MenuItemTemplate = (UI.Xaml.DataTemplate)WApp.Current.Resources["TabBarNavigationViewMenuItem"];
 
-			if (_navigationView.TopNavArea != null)
+			if (navigationView.TopNavArea != null)
 				UpdateValuesWaitingForNavigationView();
 			else
 			{
-				_navigationView.OnApplyTemplateFinished += OnApplyTemplateFinished;
+				navigationView.OnApplyTemplateFinished += OnApplyTemplateFinished;
 			}
 		}
 
@@ -384,6 +389,7 @@ namespace Microsoft.Maui.Controls
 				_replayingAdaptiveBackground = wasReplaying;
 			}
 			UpdateMappedTabColors();
+			_topForegroundBeforeOptIn?.Foreground.RecordAppliedValues();
 		}
 
 		void UpdateMappedTabColors()
@@ -489,7 +495,12 @@ namespace Microsoft.Maui.Controls
 			var background = BarBackground ?? BarBackgroundColor?.AsPaint();
 			navigationView.UpdateTopNavAreaBackground(background);
 			if (TabBarDisplayMode != TabBarDisplayMode.Default)
+			{
+				var snapshot = _sidebarAppearanceBeforeOptIn;
 				navigationView.UpdateTabSidebarBackground(background);
+				if (ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
+					snapshot?.RecordAppliedBackground();
+			}
 		}
 
 		internal static void MapTabBarDisplayMode(ITabbedViewHandler handler, TabbedPage view)
@@ -497,7 +508,8 @@ namespace Microsoft.Maui.Controls
 			if (view.GetActiveTabNavigationView() is { } navigationView)
 			{
 				view.ApplyTabBarDisplayMode(navigationView);
-				if (view.TabBarDisplayMode != TabBarDisplayMode.Default)
+				if (view.GetActiveTabNavigationView() == navigationView &&
+					ReferenceEquals(view.Handler, handler) && view.TabBarDisplayMode != TabBarDisplayMode.Default)
 					view.UpdateMappedTabAppearance();
 			}
 		}
@@ -514,6 +526,7 @@ namespace Microsoft.Maui.Controls
 				_paneBeforeOptIn = null;
 				RestoreSidebarAppearance();
 				RestoreTopBackground(navigationView);
+				RestoreTopForeground(navigationView);
 				navigationView.PinPaneDisplayModeTo = null;
 				navigationView.PaneDisplayMode = pane.Mode;
 				navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
@@ -525,6 +538,8 @@ namespace Microsoft.Maui.Controls
 				navigationView.IsPaneToggleButtonVisible, navigationView.IsPaneOpen);
 			if (navigationView.TopNavArea is { } top && !ReferenceEquals(_topBackgroundBeforeOptIn?.Area, top))
 				_topBackgroundBeforeOptIn = (top, new(top, StackPanel.BackgroundProperty), BarBackground, BarBackgroundColor);
+			if (navigationView.TopNavArea is { } topArea && !ReferenceEquals(_topForegroundBeforeOptIn?.Area, topArea))
+				_topForegroundBeforeOptIn = (topArea, new(topArea, top: true));
 			if (TabBarDisplayModeExtensions.GetTabPaneDisplayMode(mode, navigationView.ActualWidth) == NavigationViewPaneDisplayMode.Left)
 			{
 				if (navigationView.PaneContentGrid is { } paneGrid && _sidebarAppearanceBeforeOptIn?.IsFor(paneGrid) != true)
@@ -558,6 +573,14 @@ namespace Microsoft.Maui.Controls
 				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
 		}
 
+		void RestoreTopForeground(MauiNavigationView navigationView)
+		{
+			var snapshot = _topForegroundBeforeOptIn;
+			_topForegroundBeforeOptIn = null;
+			if (snapshot is { } prior && ReferenceEquals(prior.Area, navigationView.TopNavArea))
+				prior.Foreground.Restore();
+		}
+
 		MauiNavigationView? GetActiveTabNavigationView() =>
 			!_hasDisappeared && _navigationView is { } navigationView && OwnsNavigationView(navigationView) ? navigationView : null;
 
@@ -580,8 +603,13 @@ namespace Microsoft.Maui.Controls
 			if (!adaptive || updateSelected)
 				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
 			if (adaptive && (updateSelected || updateUnselected || updateIndicator))
+			{
+				var snapshot = _sidebarAppearanceBeforeOptIn;
 				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
 					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator);
+				if (ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
+					snapshot?.RecordAppliedForeground(updateSelected, updateUnselected, updateIndicator);
+			}
 		}
 
 		internal static void MapBarTextColor(ITabbedViewHandler handler, TabbedPage view)
@@ -605,9 +633,11 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view.GetActiveTabNavigationView() is { } navigationView)
 			{
-				// Each page owns its collection, including when empty. Reusing the root's
-				// collection would let a popped page reset the next page's presentation.
-				var items = view._tabItems ??= new ObservableCollection<NavigationViewItemViewModel>();
+				// Preserve collection observers across pages. Ownership is tracked separately
+				// so a covered or popped page cannot change the active page's tabs.
+				var items = navigationView.MenuItemsSource as ObservableCollection<NavigationViewItemViewModel>
+					?? view._tabItems ?? new ObservableCollection<NavigationViewItemViewModel>();
+				view._tabItems = items;
 				if (!ReferenceEquals(navigationView.MenuItemsSource, items))
 					navigationView.MenuItemsSource = items;
 

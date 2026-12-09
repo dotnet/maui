@@ -1056,7 +1056,7 @@ namespace Microsoft.Maui.Controls.Handlers
                         moreNavigationController.PushViewController(pageViewController, animated);
                         if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
                         {
-                            pageViewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
+                            SetMoreNavigationBackAction(pageViewController);
                         }
                     },
                     () => completionSource?.TrySetResult(true));
@@ -1648,6 +1648,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
         bool _reconcilingMoreStack;
 
+        void SetMoreNavigationBackAction(UIViewController controller)
+        {
+            if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+                controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
+        }
+
         internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
         {
             if (_reconcilingMoreStack || !_isInMoreTab || ((IElementHandler)this).VirtualView is not ShellSection section ||
@@ -1660,6 +1666,14 @@ namespace Microsoft.Maui.Controls.Handlers
                 if (!controller.ReconcileMoreNavigationStack(_navigationController, root, section.Stack, useMore))
                     return false;
 
+                if (useMore)
+                {
+                    for (int i = 1; i < section.Stack.Count; i++)
+                    {
+                        if (section.Stack[i]?.Handler is IPlatformViewHandler { ViewController: { } pageController })
+                            SetMoreNavigationBackAction(pageController);
+                    }
+                }
                 _navManager?.ClearPendingViewControllers();
                 if (_navigationController.TopViewController is { } top)
                     _navManager?.UpdateTopVCCache(top);

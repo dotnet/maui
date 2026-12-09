@@ -17,6 +17,15 @@ namespace Microsoft.Maui.Controls.Platform
 			"NavigationViewItemForegroundDisabled", "NavigationViewSelectionIndicatorForeground"
 		];
 
+		static readonly string[] s_topForegroundKeys =
+		[
+			"TopNavigationViewItemForeground", "TopNavigationViewItemForegroundPointerOver", "TopNavigationViewItemForegroundPressed",
+			"NavigationViewItemForeground", "NavigationViewItemForegroundPointerOver", "NavigationViewItemForegroundPressed",
+			"TopNavigationViewItemForegroundDisabled", "TopNavigationViewItemForegroundSelected",
+			"TopNavigationViewItemForegroundSelectedPointerOver", "TopNavigationViewItemForegroundSelectedPressed",
+			"TopNavigationViewItemForegroundSelectedDisabled", "NavigationViewSelectionIndicatorForeground"
+		];
+
 		internal static NavigationViewPaneDisplayMode GetTabPaneDisplayMode(TabBarDisplayMode mode, double width, bool visible = true) =>
 			!visible ? NavigationViewPaneDisplayMode.LeftMinimal :
 			mode == TabBarDisplayMode.Sidebar || (mode == TabBarDisplayMode.Automatic && width >= 840)
@@ -96,24 +105,68 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		internal sealed class ForegroundSnapshot
+		{
+			readonly FrameworkElement _target;
+			readonly string[] _keys;
+			readonly Dictionary<string, object?> _resources = new();
+			object?[]? _appliedResources;
+			int _appliedMask;
+
+			internal ForegroundSnapshot(FrameworkElement target, bool top = false)
+			{
+				_target = target;
+				_keys = top ? s_topForegroundKeys : s_sidebarForegroundKeys;
+				foreach (var entry in target.Resources)
+				{
+					if (entry.Key is string key && System.Array.IndexOf(_keys, key) >= 0)
+						_resources.Add(key, entry.Value);
+				}
+			}
+
+			internal void RecordAppliedValues(int start = 0, int count = -1)
+			{
+				var applied = _appliedResources ??= new object?[_keys.Length];
+				int end = count < 0 ? applied.Length : start + count;
+				for (int i = start; i < end; i++)
+				{
+					applied[i] = GetResource(_keys[i]);
+					_appliedMask |= 1 << i;
+				}
+			}
+
+			object? GetResource(string key) => _target.Resources.TryGetValue(key, out var value) ? value : DependencyProperty.UnsetValue;
+
+			internal void Restore()
+			{
+				for (int i = 0; i < _keys.Length; i++)
+				{
+					string key = _keys[i];
+					if ((_appliedMask & (1 << i)) == 0 ||
+						_appliedResources is not { } applied || !ReferenceEquals(applied[i], GetResource(key)))
+						continue;
+					if (_resources.TryGetValue(key, out var resource))
+						_target.Resources[key] = resource;
+					else
+						_target.Resources.Remove(key);
+				}
+				_target.RefreshThemeResources();
+			}
+		}
+
 		internal sealed class SidebarAppearanceSnapshot
 		{
 			readonly WGrid _pane;
 			readonly BackgroundSnapshot _background;
-			readonly Dictionary<string, object?> _resources = new();
+			readonly ForegroundSnapshot _foreground;
 			object? _appliedBackground;
 			bool _hasAppliedBackground;
-			object?[]? _appliedResources;
 
 			internal SidebarAppearanceSnapshot(WGrid pane)
 			{
 				_pane = pane;
 				_background = new(pane, WGrid.BackgroundProperty);
-				foreach (var entry in pane.Resources)
-				{
-					if (entry.Key is string key && System.Array.IndexOf(s_sidebarForegroundKeys, key) >= 0)
-						_resources.Add(key, entry.Value);
-				}
+				_foreground = new(pane);
 			}
 
 			internal bool IsFor(WGrid pane) => ReferenceEquals(_pane, pane);
@@ -124,31 +177,25 @@ namespace Microsoft.Maui.Controls.Platform
 				_hasAppliedBackground = true;
 			}
 
-			internal void RecordAppliedForeground()
+			internal void RecordAppliedForeground(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true)
 			{
-				var applied = _appliedResources ??= new object?[s_sidebarForegroundKeys.Length];
-				for (int i = 0; i < applied.Length; i++)
-					applied[i] = GetResource(s_sidebarForegroundKeys[i]);
+				if (updateUnselected)
+				{
+					_foreground.RecordAppliedValues(0, 3);
+					_foreground.RecordAppliedValues(6, 1);
+				}
+				if (updateSelected)
+					_foreground.RecordAppliedValues(3, 3);
+				if (updateIndicator)
+					_foreground.RecordAppliedValues(7, 1);
 			}
-
-			object? GetResource(string key) => _pane.Resources.TryGetValue(key, out var value) ? value : DependencyProperty.UnsetValue;
 
 			internal void Restore()
 			{
 				if (!_hasAppliedBackground || ReferenceEquals(_appliedBackground, _pane.ReadLocalValue(WGrid.BackgroundProperty)))
 					_background.Restore();
 
-				for (int i = 0; i < s_sidebarForegroundKeys.Length; i++)
-				{
-					string key = s_sidebarForegroundKeys[i];
-					if (_appliedResources is { } applied && !ReferenceEquals(applied[i], GetResource(key)))
-						continue;
-					if (_resources.TryGetValue(key, out var resource))
-						_pane.Resources[key] = resource;
-					else
-						_pane.Resources.Remove(key);
-				}
-				_pane.RefreshThemeResources();
+				_foreground.Restore();
 			}
 		}
 	}
