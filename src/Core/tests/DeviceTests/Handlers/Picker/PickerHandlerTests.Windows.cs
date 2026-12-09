@@ -15,6 +15,47 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class PickerHandlerTests
 	{
 		[Fact]
+		public async Task HeaderPreservesReplacementTextBindingAcrossTitleChangesAndReload()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var template = Assert.IsType<UI.Xaml.DataTemplate>(UI.Xaml.Application.Current.Resources["ComboBoxHeader"]);
+				var header = Assert.IsType<TextBlock>(template.LoadContent());
+				var picker = new NotifyingPickerStub { Title = "Initial title" };
+				header.DataContext = picker;
+				var host = new Border { Child = header };
+				await AssertionExtensions.AttachAndRun(host, async () =>
+				{
+					Assert.Equal(picker.Title, header.Text);
+					var caption = new TextBlock { Text = "Custom caption" };
+					header.SetBinding(TextBlock.TextProperty, new UI.Xaml.Data.Binding
+					{
+						Source = caption,
+						Path = new UI.Xaml.PropertyPath(nameof(TextBlock.Text))
+					});
+					Assert.Equal(caption.Text, header.Text);
+					picker.Title = "Updated title";
+					picker.NotifyPropertyChanged(nameof(IPicker.Title));
+					Assert.Equal(caption.Text, header.Text);
+
+					var unloaded = header.OnUnloadedAsync();
+					host.Child = null;
+					await unloaded;
+					picker.Title = "Title changed while unloaded";
+					picker.NotifyPropertyChanged(nameof(IPicker.Title));
+					var loaded = header.OnLoadedAsync();
+					host.Child = header;
+					await loaded;
+
+					Assert.Equal(caption.Text, header.Text);
+					caption.Text = "Updated caption";
+					Assert.NotNull(header.GetBindingExpression(TextBlock.TextProperty));
+					Assert.Equal(caption.Text, header.Text);
+				}, MauiContext);
+			});
+		}
+
+		[Fact]
 		public async Task HeaderTracksCustomPickerWithoutWinRTBindingMetadata()
 		{
 			var picker = new NotifyingPickerStub
@@ -35,11 +76,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(picker.CharacterSpacing.ToEm(), header.CharacterSpacing);
 				Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
 
-				header.Text = "Custom title";
 				picker.TitleColor = Colors.Blue;
 				picker.NotifyPropertyChanged(nameof(IPicker.TitleColor));
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
-				Assert.Equal("Custom title", header.Text);
+				Assert.Equal(picker.Title, header.Text);
 
 				const double spacing = 4;
 				await Task.Run(() =>
@@ -48,11 +88,11 @@ namespace Microsoft.Maui.DeviceTests
 					picker.NotifyPropertyChanged(nameof(IPicker.CharacterSpacing));
 				});
 				await AssertEventually(() => header.CharacterSpacing == spacing.ToEm());
-				Assert.Equal("Custom title", header.Text);
+				Assert.Equal(picker.Title, header.Text);
 
 				picker.Title = "Updated title";
 				picker.NotifyPropertyChanged(nameof(IPicker.SelectedIndex));
-				Assert.Equal("Custom title", header.Text);
+				Assert.Equal("Initial title", header.Text);
 				picker.NotifyPropertyChanged(nameof(IPicker.Title));
 				Assert.Equal(picker.Title, header.Text);
 

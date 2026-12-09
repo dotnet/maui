@@ -101,17 +101,17 @@ internal sealed partial class MauiComboBoxHeader : DependencyObject
 			{
 				var all = string.IsNullOrEmpty(property);
 				if (all || property == nameof(IPicker.Title))
-					_header.Text = picker.Title;
+					TemplatePropertyValues.Set(_header, TextBlock.TextProperty, picker.Title);
 				if (all || property == nameof(IPicker.CharacterSpacing))
-					_header.CharacterSpacing = picker.CharacterSpacing.ToEm();
+					TemplatePropertyValues.Set(_header, TextBlock.CharacterSpacingProperty, picker.CharacterSpacing.ToEm());
 				if (all || property == nameof(IPicker.TitleColor))
-					_header.Foreground = (Brush)s_colorConverter.Convert(picker.TitleColor, typeof(Brush), "DefaultTextForegroundThemeBrush", string.Empty);
+					TemplatePropertyValues.Set(_header, TextBlock.ForegroundProperty, s_colorConverter.Convert(picker.TitleColor, typeof(Brush), "DefaultTextForegroundThemeBrush", string.Empty));
 			}
 			else
 			{
-				_header.ClearValue(TextBlock.TextProperty);
-				_header.ClearValue(TextBlock.CharacterSpacingProperty);
-				_header.ClearValue(TextBlock.ForegroundProperty);
+				TemplatePropertyValues.Clear(_header, TextBlock.TextProperty);
+				TemplatePropertyValues.Clear(_header, TextBlock.CharacterSpacingProperty);
+				TemplatePropertyValues.Clear(_header, TextBlock.ForegroundProperty);
 			}
 		}
 	}
