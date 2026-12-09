@@ -99,9 +99,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			{
 				switch (trigger)
 				{
-					case "Spacing": grid.RowSpacing = 10; break;
-					case "Definition": row.Height = new GridLength(60); break;
-					case "VirtualChildRow": grid.SetRow(virtualChild, 1); break;
+					case "Spacing":
+						grid.RowSpacing = 10;
+						break;
+					case "Definition":
+						row.Height = new GridLength(60);
+						break;
+					case "VirtualChildRow":
+						grid.SetRow(virtualChild, 1);
+						break;
 				}
 			}
 
@@ -482,6 +488,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			// Ensure that the ColumnDefinition isn't collected during the test
 			GC.KeepAlive(columnDefinition);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task SharedDefinitionsDoNotRetainCollectionsOfCollectedGrids()
+		{
+			// Long-lived definitions shared by many grids, like a static RowDefinition in C# markup.
+			var row = new RowDefinition();
+			var column = new ColumnDefinition();
+			var collections = CreateGridsSharingDefinitions(row, column, 10);
+
+			await TestHelpers.Collect();
+
+			// The next subscription to a shared definition prunes collections whose grid was collected.
+			var grid = new Grid { RowDefinitions = { row }, ColumnDefinitions = { column } };
+			await TestHelpers.Collect();
+
+			foreach (var collection in collections)
+			{
+				Assert.False(await collection.WaitForCollect(), "Definition collection of a collected Grid should not be alive!");
+			}
+
+			var handler = ListenForInvalidation(grid);
+			row.Height = new GridLength(42);
+			AssertInvalidated(handler);
+			handler = ListenForInvalidation(grid);
+			column.Width = new GridLength(42);
+			AssertInvalidated(handler);
+
+			GC.KeepAlive(row);
+			GC.KeepAlive(column);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static List<WeakReference> CreateGridsSharingDefinitions(RowDefinition row, ColumnDefinition column, int count)
+		{
+			var collections = new List<WeakReference>();
+			for (int i = 0; i < count; i++)
+			{
+				var grid = new Grid { RowDefinitions = { row }, ColumnDefinitions = { column } };
+				collections.Add(new(grid.RowDefinitions));
+				collections.Add(new(grid.ColumnDefinitions));
+			}
+			return collections;
 		}
 
 		[Fact]
