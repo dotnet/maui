@@ -115,6 +115,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ForwardingSourceUsesPublisherNotificationCount()
+		{
+			var source = new MenuItemCollection
+			{
+				new MenuItem(),
+				new MenuItem(),
+				new MenuItem(),
+			};
+			var indicator = new IndicatorView { ItemsSource = source };
+			var notifiedCounts = new List<int>();
+			indicator.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(IndicatorView.Count))
+					notifiedCounts.Add(indicator.Count);
+			};
+
+			source.Add(new MenuItem());
+			source.Clear();
+
+			Assert.Equal(0, indicator.Count);
+			Assert.Equal(new[] { 4, 0 }, notifiedCounts);
+		}
+
+		[Fact]
+		public void ForwardingSourceCountsItselfWhenPublisherIsNotEnumerable()
+		{
+			var source = new ForwardingNotifyingEnumerable();
+			var indicator = new IndicatorView { ItemsSource = source };
+
+			source.Add("four");
+
+			Assert.Equal(4, indicator.Count);
+		}
+
+		[Fact]
 		public void ReplacingSourceUpdatesCountAndUnsubscribesOldSource()
 		{
 			var first = new NotifyingEnumerable();
@@ -190,6 +225,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Enumerations++;
 				return Items.GetEnumerator();
 			}
+		}
+
+		sealed class ForwardingNotifyingEnumerable : IEnumerable, INotifyCollectionChanged
+		{
+			readonly CollectionChangePublisher _publisher = new();
+			readonly List<string> _items = new() { "one", "two", "three" };
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => _publisher.CollectionChanged += value;
+				remove => _publisher.CollectionChanged -= value;
+			}
+
+			public void Add(string item)
+			{
+				_items.Add(item);
+				_publisher.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item, _items.Count - 1));
+			}
+
+			public IEnumerator GetEnumerator() => _items.GetEnumerator();
+		}
+
+		sealed class CollectionChangePublisher : INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+			public void Notify(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
 		}
 
 		sealed class CountableNotifyingEnumerable : NotifyingEnumerable, IReadOnlyCollection<string>
