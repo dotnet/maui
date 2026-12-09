@@ -721,8 +721,8 @@ public class ShellFeatureTests : _GalleryUITest
 	{
 		App.WaitForElement(Options);
 		App.Tap(Options);
-		App.WaitForElement("FlyoutIcon");
-		App.Tap("FlyoutIcon");
+		App.WaitForElement("FlyoutIconCoffee");
+		App.Tap("FlyoutIconCoffee");
 		App.WaitForElement("FlowDirectionRTL");
 		App.Tap("FlowDirectionRTL");
 		App.WaitForElement(Apply);
