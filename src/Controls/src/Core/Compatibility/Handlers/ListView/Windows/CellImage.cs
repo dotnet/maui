@@ -33,9 +33,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		sealed class ImageObserver
 		{
 			readonly WImage _image;
+			readonly ImageSourceServiceResultManager _loads = new();
 			ImageSource? _source;
-			CancellationTokenSource? _pending;
-			IImageSourceServiceResult<WImageSource>? _result;
 
 			public ImageObserver(WImage image)
 			{
@@ -47,12 +46,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			public void UpdateSource()
 			{
 				Unsubscribe();
-				CancelLoad();
 				if (_image.IsLoaded)
-				{
 					Subscribe();
-					Load();
-				}
+				Load();
 			}
 
 			void Subscribe()
@@ -81,76 +77,79 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			void OnUnloaded(object sender, RoutedEventArgs args)
 			{
+				if (_image.IsLoaded)
+					return;
+
 				Unsubscribe();
-				CancelLoad();
+				Load();
 			}
 
 			void OnImageSourceChanged(object? sender, EventArgs args)
 			{
 				if (_image.DispatcherQueue.HasThreadAccess)
-					Load();
+					LoadCurrentSource();
 				else
-				{
 					// TryEnqueue fails only when the dispatcher is shutting down; there is nothing left to update.
-					_image.DispatcherQueue.TryEnqueue(() =>
-					{
-						if (ReferenceEquals(sender, _source))
-							Load();
-					});
-				}
-			}
+					_image.DispatcherQueue.TryEnqueue(LoadCurrentSource);
 
-			void CancelLoad()
-			{
-				var pending = _pending;
-				_pending = null;
-				pending?.Cancel();
-				_image.Source = null;
-				_result?.Dispose();
-				_result = null;
+				void LoadCurrentSource()
+				{
+					if (_image.IsLoaded && ReferenceEquals(sender, _source))
+						Load();
+				}
 			}
 
 			void Load()
 			{
-				CancelLoad();
-				if (_source is not ImageSource source)
-					return;
+				var token = _loads.BeginLoad();
+				try
+				{
+					// Releasing the previous result can synchronously start another load.
+					if (_loads.Token == token)
+					{
+						_image.Source = null;
+						// The cell can load before it has a MAUI context; the next change or Loaded tries again.
+						if (_loads.Token == token && _source is { } source && source.FindMauiContext(true) is { } context)
+						{
+							LoadAsync(source, context, token).FireAndForget(context.CreateLogger<CellImage>());
+							return;
+						}
+					}
+				}
+				catch
+				{
+					_loads.CompleteLoad(null, token);
+					throw;
+				}
 
-				// The cell can be loaded before its element is attached to a MAUI context; it reloads on the next change or Loaded.
-				if (source.FindMauiContext(true) is not IMauiContext context)
-					return;
-
-				var pending = new CancellationTokenSource();
-				_pending = pending;
-				LoadAsync(source, context, pending).FireAndForget(context.CreateLogger<CellImage>());
+				_loads.CompleteLoad(null, token);
 			}
 
-			async Task LoadAsync(ImageSource source, IMauiContext context, CancellationTokenSource pending)
+			async Task LoadAsync(ImageSource source, IMauiContext context, CancellationToken token)
 			{
+				IImageSourceServiceResult<WImageSource>? result = null;
 				try
 				{
 					var provider = context.Services.GetRequiredService<IImageSourceServiceProvider>();
 					var service = provider.GetRequiredImageSourceService(source);
 					var scale = context.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1f;
-					var result = await service.GetImageSourceAsync(source, scale, pending.Token);
-					// A source can mutate or be assigned again while an earlier load is still completing.
-					if (!ReferenceEquals(_pending, pending) || pending.IsCancellationRequested)
+					result = await service.GetImageSourceAsync(source, scale, token);
+					if (result is not null)
 					{
-						result?.Dispose();
-						return;
+						var image = result.Value;
+						if (_loads.TrySetResult(result, token))
+						{
+							result = null;
+							_image.Source = image;
+						}
 					}
-
-					_result = result;
-					_image.Source = result?.Value;
 				}
-				catch (OperationCanceledException) when (pending.IsCancellationRequested)
+				catch (OperationCanceledException) when (token.IsCancellationRequested)
 				{
 				}
 				finally
 				{
-					if (ReferenceEquals(_pending, pending))
-						_pending = null;
-					pending.Dispose();
+					_loads.CompleteLoad(result, token);
 				}
 			}
 		}

@@ -93,6 +93,7 @@ public class ImageCellTests : ControlsHandlerTestBase
 	[InlineData("Reassign")]
 	[InlineData("Clear")]
 	[InlineData("Unload")]
+	[InlineData("ReentrantDispose")]
 	public async Task MutableCellImagesCancelAndDisposeObsoleteLoads(string update)
 	{
 		var service = new CellImageService();
@@ -103,6 +104,9 @@ public class ImageCellTests : ControlsHandlerTestBase
 		await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
 		{
 			var font = new FontImageSource { Glyph = "X", Parent = button };
+			if (update == "ReentrantDispose")
+				service.Pending = Task.FromResult<IImageSourceServiceResult<WImageSource>?>(
+					new ImageSourceServiceResult(new WriteableBitmap(12, 18), () => font.Glyph = "Reentrant"));
 #pragma warning disable CS0618 // ImageCell is the legacy control under test.
 			var cell = new ImageCell { ImageSource = font };
 #pragma warning restore CS0618
@@ -118,6 +122,21 @@ public class ImageCellTests : ControlsHandlerTestBase
 			var firstBitmap = image.Source;
 			var initialLoads = service.LoadCount;
 			Assert.True(initialLoads > 0);
+
+			if (update == "ReentrantDispose")
+			{
+				var replacement = new ImageSourceServiceResult(new WriteableBitmap(37, 43));
+				service.Pending = Task.FromResult<IImageSourceServiceResult<WImageSource>?>(replacement);
+				font.Glyph = "Y";
+				Assert.Equal(initialLoads + 1, service.LoadCount);
+				Assert.Same(replacement.Value, image.Source);
+				Assert.False(replacement.IsDisposed);
+
+				service.Pending = null;
+				font.Glyph = "Z";
+				Assert.True(replacement.IsDisposed);
+				return;
+			}
 
 			font.Glyph = "Y";
 			Assert.Equal(initialLoads + 1, service.LoadCount);
