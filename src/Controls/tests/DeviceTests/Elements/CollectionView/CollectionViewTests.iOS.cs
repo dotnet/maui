@@ -23,8 +23,10 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
-		[Fact]
-		public async Task ReplacingCallerOwnedSupplementaryViewClearsContextBeforeRemovingChild()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingSupplementaryViewClearsContextBeforeRemovingChild(bool templated)
 		{
 			SetupBuilder();
 			var context = new object();
@@ -39,11 +41,16 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				var child = new Label { Text = "Old header" };
 				var header = new Grid { child };
-				cell.Bind(header, collectionView);
+				HandlerProperties.SetDisconnectPolicy(header, HandlerDisconnectPolicy.Manual);
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), context, collectionView);
+				else
+					cell.Bind(header, collectionView);
 				Assert.Same(context, header.BindingContext);
 				Assert.Same(collectionView, header.Parent);
 				var childHandler = child.Handler;
 				Assert.NotNull(childHandler);
+				var headerHandler = header.Handler;
 				var oldPlatformView = cell.PlatformView;
 
 				var notifications = new List<string>();
@@ -68,6 +75,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new[] { nameof(header.BindingContextChanged), nameof(collectionView.ChildRemoved) }, notifications);
 				Assert.Null(header.Parent);
 				Assert.Null(oldPlatformView.Superview);
+				Assert.Same(headerHandler, header.Handler);
 				Assert.Same(childHandler, child.Handler);
 			});
 		}
@@ -100,7 +108,10 @@ namespace Microsoft.Maui.DeviceTests
 							root.BindingContextChanged += (sender, _) =>
 							{
 								if (sender is Grid { BindingContext: null } detachedRoot)
+								{
+									collectionView.RemoveLogicalChild(detachedRoot);
 									newParent.AddLogicalChild(detachedRoot);
+								}
 							};
 						}
 
@@ -145,15 +156,18 @@ namespace Microsoft.Maui.DeviceTests
 				var childHandler = child.Handler;
 				Assert.NotNull(headerHandler);
 				Assert.NotNull(childHandler);
+				var oldPlatformView = cell.PlatformView;
 
 				var newContext = new object();
 				var newParent = new Grid();
+				using var newPlatformParent = new UIView();
 				collectionView.ChildRemoved += (_, args) =>
 				{
 					if (ReferenceEquals(args.Element, header))
 					{
 						newParent.AddLogicalChild(header);
 						header.BindingContext = newContext;
+						newPlatformParent.AddSubview(oldPlatformView);
 					}
 				};
 
@@ -164,6 +178,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(newContext, child.BindingContext);
 				Assert.Same(headerHandler, header.Handler);
 				Assert.Same(childHandler, child.Handler);
+				Assert.Same(newPlatformParent, oldPlatformView.Superview);
 			});
 		}
 

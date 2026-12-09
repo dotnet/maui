@@ -326,25 +326,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				var oldPlatformView = PlatformView;
 				var callerOwned = oldPlatformView is GeneralWrapperView;
-				if (callerOwned)
-				{
-					// Caller-owned content observes the context clear before it is detached.
-					oldElement.BindingContext = null;
-					itemsView.RemoveLogicalChild(oldElement);
-				}
-
-				PlatformHandler = null;
-				PlatformView = null;
-				oldPlatformView?.RemoveFromSuperview();
+				oldElement.BindingContext = null;
+				itemsView.RemoveLogicalChild(oldElement);
+				ReleasePlatformView(oldPlatformView);
 
 				if (!callerOwned)
-				{
-					itemsView.RemoveLogicalChild(oldElement);
-					if (oldElement.Parent is null)
-						oldElement.BindingContext = null;
-
 					itemsView.DisconnectSupersededTemplatedItemView(oldElement);
-				}
 			}
 
 			if (PlatformHandler is null && virtualView is not null)
@@ -395,6 +382,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_bound = true;
 			((IPlatformMeasureInvalidationController)this).InvalidateMeasure();
 			this.UpdateAccessibilityTraits(itemsView);
+		}
+
+		void ReleasePlatformView(UIView platformView)
+		{
+			if (ReferenceEquals(PlatformView, platformView))
+			{
+				PlatformHandler = null;
+				PlatformView = null;
+			}
+
+			if (platformView is not null && platformView.Superview == ContentView)
+				platformView.RemoveFromSuperview();
 		}
 
 		void ArrangeVirtualView(IView virtualView, Size size)
