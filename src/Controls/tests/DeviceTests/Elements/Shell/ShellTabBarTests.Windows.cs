@@ -25,6 +25,38 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Fact]
+		public async Task PrependedDisplayModeMappingCanDisconnectShellItemHandler()
+		{
+			SetupBuilder();
+			var tabs = new DisconnectingTabBar
+			{
+				Items = { new ShellContent { Content = new ContentPage() }, new ShellContent { Content = new ContentPage() } },
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabs));
+			await CreateHandlerAndAddToWindow(shell, () =>
+			{
+				Assert.IsType<ShellItemHandler>(tabs.Handler);
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+				Assert.Null(tabs.Handler);
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class DisconnectingTabBar : TabBar, IPropertyMapperView
+		{
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
+				mapper.PrependToMapping(Shell.TabBarDisplayModeProperty.PropertyName, (handler, item) =>
+				{
+					if (Shell.GetTabBarDisplayMode(item) == TabBarDisplayMode.Sidebar)
+						((IElementHandler)handler).DisconnectHandler();
+				});
+				return mapper;
+			}
+		}
+
+		[Fact]
 		public async Task SidebarBackgroundChangesDoNotReplaceForegroundResources()
 		{
 			await RunShellTabBarTests(shell =>

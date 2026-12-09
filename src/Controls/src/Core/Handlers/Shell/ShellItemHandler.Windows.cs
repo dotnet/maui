@@ -896,7 +896,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void UpdateTabBarVisibility(IShellItemController item)
 		{
-			if (PlatformView is not MauiNavigationView mauiNavView)
+			if (((IElementHandler)this).PlatformView is not MauiNavigationView mauiNavView ||
+				!ReferenceEquals(((IElementHandler)this).VirtualView, item))
 			{
 				return;
 			}
