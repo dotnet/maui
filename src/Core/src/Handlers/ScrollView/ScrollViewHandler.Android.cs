@@ -55,19 +55,19 @@ namespace Microsoft.Maui.Handlers
 
 			if (platformView.FillViewport)
 			{
-				/*	With FillViewport active, the Android ScrollView will measure the content at least once; if it is 
-					smaller than the ScrollView's viewport, it measure a second time at the size of the viewport
-					so that the content can properly fill the whole viewport. But it will only do this if the measurespec
-					is set to Exactly. So if we want our ScrollView to Fill the space in the scroll direction, we need to
-					adjust the MeasureSpec accordingly. If the ScrollView is not set to Fill, we can just leave the spec
-					alone and the ScrollView will size to its content as usual. */
+				// Preserve AtMost in the scrolling direction so a parent measuring its natural
+				// size (for example, an Auto,*,Auto Grid) can still see the content's desired size.
 
 				var orientation = virtualView.Orientation;
 
-				if (!double.IsInfinity(widthConstraint))
+				if (!double.IsInfinity(widthConstraint) &&
+					orientation != ScrollOrientation.Horizontal &&
+					orientation != ScrollOrientation.Both)
 					widthSpec = AdjustSpecForAlignment(widthSpec, virtualView.HorizontalLayoutAlignment);
 
-				if (!double.IsInfinity(heightConstraint))
+				if (!double.IsInfinity(heightConstraint) &&
+					orientation != ScrollOrientation.Vertical &&
+					orientation != ScrollOrientation.Both)
 					heightSpec = AdjustSpecForAlignment(heightSpec, virtualView.VerticalLayoutAlignment);
 			}
 

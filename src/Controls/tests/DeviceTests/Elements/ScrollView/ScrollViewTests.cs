@@ -196,6 +196,55 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(expectedHeight, parentLayout.Height, 2.0);
 		}
 
+#if ANDROID
+		[Theory]
+		[InlineData(80, 140, false)]
+		[InlineData(340, 300, true)]
+		public async Task BottomAlignedGridWrapsShortScrollContentAndScrollsTallContent(
+			int contentHeight, int expectedPopupHeight, bool canScroll)
+		{
+			const int availableWidth = 200;
+			const int availableHeight = 300;
+			const int headerFooterHeight = 30;
+
+			var header = new Label { Text = "Header", HeightRequest = headerFooterHeight };
+			var footer = new Label { Text = "Footer", HeightRequest = headerFooterHeight };
+			var scrollView = new ScrollView
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				Content = new Label { Text = "Scroll content", HeightRequest = contentHeight }
+			};
+			var popup = new Grid
+			{
+				SafeAreaEdges = SafeAreaEdges.None,
+				VerticalOptions = LayoutOptions.End,
+				RowDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) },
+				Children = { header, scrollView, footer }
+			};
+			Grid.SetRow(scrollView, 1);
+			Grid.SetRow(footer, 2);
+
+			var parent = new Grid { SafeAreaEdges = SafeAreaEdges.None, Children = { popup } };
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CreateHandler<LayoutHandler>(parent);
+				((IView)parent).Measure(availableWidth, availableHeight);
+				((IView)parent).Arrange(new Rect(0, 0, availableWidth, availableHeight));
+
+				Assert.Equal(expectedPopupHeight, popup.Height, 2.0);
+				Assert.Equal(availableHeight - expectedPopupHeight, popup.Y, 2.0);
+				Assert.Equal(header.Height, scrollView.Y, 2.0);
+				Assert.Equal(expectedPopupHeight - 2 * headerFooterHeight, scrollView.Height, 2.0);
+				Assert.Equal(popup.Height - footer.Height, footer.Y, 2.0);
+
+				var platformView = ((ScrollViewHandler)scrollView.Handler).PlatformView;
+				Assert.Equal(canScroll, platformView.CanScrollVertically(1));
+			});
+		}
+#endif
+
 		void SetupBuilder()
 		{
 			EnsureHandlerCreated(builder =>
