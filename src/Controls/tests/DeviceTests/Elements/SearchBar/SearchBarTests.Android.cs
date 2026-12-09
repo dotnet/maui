@@ -12,11 +12,13 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
-		[Fact]
-		public Task Material3TextWriteMovesUnfocusedCaretToEnd() =>
+		[Theory]
+		[InlineData(int.MaxValue, "updated")]
+		[InlineData(4, "upda")]
+		public Task Material3TextWriteMovesUnfocusedCaretToEnd(int maxLength, string expectedText) =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				var searchBar = new SearchBar { Text = "before" };
+				var searchBar = new SearchBar { Text = "old", MaxLength = maxLength };
 				var previousMapper = SearchBarHandler2.Mapper;
 				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper)
 				{
@@ -43,8 +45,8 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.True(seededSelection);
 					Assert.Same(searchBar, handler.VirtualView);
-					Assert.Equal("updated", handler.QueryEditor.Text);
-					Assert.Equal(searchBar.Text.Length, handler.QueryEditor.SelectionStart);
+					Assert.Equal(expectedText, handler.QueryEditor.Text);
+					Assert.Equal(expectedText.Length, handler.QueryEditor.SelectionStart);
 					Assert.Equal(handler.QueryEditor.SelectionStart, handler.QueryEditor.SelectionEnd);
 				}
 				finally
@@ -55,7 +57,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				void OnTextChanged(object sender, global::Android.Text.TextChangedEventArgs args)
 				{
-					if (seededSelection || args.Text?.ToString() != "updated")
+					if (seededSelection || args.Text?.ToString() != expectedText)
 						return;
 
 					seededSelection = true;
@@ -64,9 +66,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task Material3TextWritePreservesReplacementSearchBarSelection(bool reattachOriginal) =>
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public Task Material3TextWritePreservesSupersedingSelection(bool replaceAttachment, bool restoreOutgoingText) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var original = new SearchBar { Text = "original" };
@@ -85,13 +89,26 @@ namespace Microsoft.Maui.DeviceTests
 					replaceOnTextChanged = false;
 					Assert.Equal("outgoing", handler.QueryEditor.Text);
 					var editor = handler.QueryEditor;
-					handler.SetVirtualView(replacement);
-					if (reattachOriginal)
-						handler.SetVirtualView(original);
+					if (replaceAttachment)
+					{
+						handler.SetVirtualView(replacement);
+						if (restoreOutgoingText)
+							handler.SetVirtualView(original);
+					}
+					else
+					{
+						editor.Text = replacement.Text;
+						if (restoreOutgoingText)
+							editor.Text = "outgoing";
+						editor.SetSelection(1, 3);
+					}
 					Assert.Same(editor, handler.QueryEditor);
-					var attached = reattachOriginal ? original : replacement;
-					attached.CursorPosition = 1;
-					attached.SelectionLength = 2;
+					if (replaceAttachment)
+					{
+						var attached = restoreOutgoingText ? original : replacement;
+						attached.CursorPosition = 1;
+						attached.SelectionLength = 2;
+					}
 					Assert.Equal(1, editor.SelectionStart);
 					Assert.Equal(3, editor.SelectionEnd);
 				});
@@ -114,13 +131,16 @@ namespace Microsoft.Maui.DeviceTests
 					replaceOnTextChanged = true;
 					original.Text = "outgoing";
 
-					var attached = reattachOriginal ? original : replacement;
+					var attached = replaceAttachment && !restoreOutgoingText ? replacement : original;
 					Assert.Same(attached, handler.VirtualView);
-					Assert.Equal(reattachOriginal ? "outgoing" : "replacement", handler.QueryEditor.Text);
+					Assert.Equal(restoreOutgoingText ? "outgoing" : "replacement", handler.QueryEditor.Text);
 					Assert.Equal(1, handler.QueryEditor.SelectionStart);
 					Assert.Equal(3, handler.QueryEditor.SelectionEnd);
-					Assert.Equal(1, attached.CursorPosition);
-					Assert.Equal(2, attached.SelectionLength);
+					if (replaceAttachment)
+					{
+						Assert.Equal(1, attached.CursorPosition);
+						Assert.Equal(2, attached.SelectionLength);
+					}
 				}
 				finally
 				{

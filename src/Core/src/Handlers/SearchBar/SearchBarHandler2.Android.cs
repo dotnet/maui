@@ -47,6 +47,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     public EditText? QueryEditor => PlatformView?.EditText;
 
     internal int AttachmentVersion { get; private set; }
+    internal int TextChangeVersion { get; private set; }
 
     private protected override bool StopMappingOnAttachmentChange => CancelBulkMappingOnAttachmentChange;
 
@@ -303,6 +304,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
             return;
         }
 
+        TextChangeVersion++;
         var newText = editText.Text ?? string.Empty;
         platformView.OnQueryTextChanged(newText.Length != 0);
         searchBar.UpdateText(newText);

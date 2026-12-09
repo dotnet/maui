@@ -27,13 +27,14 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var attachmentVersion = handler.AttachmentVersion;
+			var textVersion = handler.TextChangeVersion;
 			var (oldText, newText) = Platform.EditTextExtensions.GetTexts(editor, searchBar.Text, searchBar);
 			if (oldText != newText)
 			{
 				editor.Text = newText;
 
-				// The native text notification can reattach the handler before selection is updated.
-				if (!IsCurrentAttachment())
+				// Native text callbacks can replace the attachment or edit before selection is updated.
+				if (!IsCurrentAttachment() || unchecked(handler.TextChangeVersion - textVersion) > 1)
 					return;
 
 				editor.SetSelection(Math.Min(newText.Length, editor.Text.Length));
