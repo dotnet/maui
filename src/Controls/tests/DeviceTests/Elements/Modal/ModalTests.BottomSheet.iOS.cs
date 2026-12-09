@@ -222,10 +222,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// The height a detent sets: on iOS 26 and later a short sheet floats above the bottom edge, while a taller one is attached
+		// to it and also covers the bottom safe area.
 		static (double Width, double Height) GetNativeBottomSheetSize(Page sheet)
 		{
-			var size = GetSheetWrapper(sheet).View!.Frame.Size;
-			return (size.Width, size.Height);
+			var view = GetSheetWrapper(sheet).View!;
+			return (view.Frame.Width, view.Frame.Height - view.SafeAreaInsets.Bottom);
 		}
 #endif
 	}
