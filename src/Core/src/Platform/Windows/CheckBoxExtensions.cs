@@ -79,6 +79,7 @@ namespace Microsoft.Maui.Platform
 			var resources = checkBox.Resources;
 			if (tint is not null && (brush is null || !ReferenceEquals(tint.Resources, resources)))
 			{
+				s_triStateTints.Remove(checkBox);
 				tint.RestoreResources();
 				if (ReferenceEquals(checkBox.ReadLocalValue(Control.ForegroundProperty), tint.AppliedBrush))
 				{
@@ -89,8 +90,11 @@ namespace Microsoft.Maui.Platform
 					else
 						checkBox.SetValue(Control.ForegroundProperty, tint.OriginalForeground);
 				}
-				s_triStateTints.Remove(checkBox);
+				// Foreground callbacks can install a new override while the old one is being restored.
+				if (s_triStateTints.TryGetValue(checkBox, out _))
+					return;
 				tint = null;
+				resources = checkBox.Resources;
 			}
 
 			if (brush is not null)

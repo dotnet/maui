@@ -827,6 +827,60 @@ namespace Microsoft.Maui.DeviceTests
 			return pixels;
 		}
 #elif WINDOWS
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RestoringForegroundPreservesOverrideInstalledByNativeCallback(bool replaceResources) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string fill = "CheckBoxCheckBackgroundFillIndeterminate";
+				const string addedFill = "CheckBoxCheckBackgroundFillIndeterminateDisabled";
+				var original = new NativeSolidColorBrush(Microsoft.UI.Colors.Red);
+				var native = new NativeCheckBox { Foreground = original };
+				var originalResources = native.Resources;
+				originalResources[fill] = original;
+				var checkbox = new TriStateCheckbox { Color = Graphics.Colors.Blue };
+				var handler = CreateWindowsFactoryHandler(checkbox, native);
+				var property = NativeCheckBox.ForegroundProperty;
+				bool reapplied = false;
+				var token = native.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (!reapplied && ReferenceEquals(original, native.Foreground))
+					{
+						reapplied = true;
+						checkbox.Color = Graphics.Colors.Green;
+					}
+				});
+				try
+				{
+					if (replaceResources)
+					{
+						native.Resources = new Microsoft.UI.Xaml.ResourceDictionary { [fill] = original };
+						handler.UpdateValue(nameof(ITriStateCheckbox.Foreground));
+						Assert.Same(original, originalResources[fill]);
+					}
+					else
+					{
+						checkbox.ClearValue(TriStateCheckbox.ColorProperty);
+					}
+
+					Assert.True(reapplied);
+					Assert.Equal(Graphics.Colors.Green, checkbox.Color);
+					Assert.Equal(Microsoft.UI.Colors.Green, Assert.IsType<NativeSolidColorBrush>(native.Foreground).Color);
+					Assert.Same(native.Foreground, native.Resources[fill]);
+
+					checkbox.ClearValue(TriStateCheckbox.ColorProperty);
+					Assert.Same(original, native.Foreground);
+					Assert.Same(original, native.Resources[fill]);
+					Assert.False(native.Resources.ContainsKey(addedFill));
+				}
+				finally
+				{
+					native.UnregisterPropertyChangedCallback(property, token);
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		[Fact]
 		public Task DisconnectAllowsManagedColorUpdateFromNativeForegroundCallback() =>
 			InvokeOnMainThreadAsync(() =>
