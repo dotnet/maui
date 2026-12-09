@@ -1169,6 +1169,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void BoundShellContentFlyoutVisibilityUpdatesAttachedProperty()
+		{
+			var content = CreateShellContent();
+			content.SetBinding(BaseShellItem.FlyoutItemIsVisibleProperty, "ShowItem");
+
+			content.BindingContext = new { ShowItem = false };
+			Assert.False(Shell.GetFlyoutItemIsVisible(content));
+
+			content.BindingContext = new { ShowItem = true };
+			Assert.True(Shell.GetFlyoutItemIsVisible(content));
+		}
+
+		[Fact]
 		public async Task ShellContentCollectionClear()
 		{
 			var shell = new Shell();
