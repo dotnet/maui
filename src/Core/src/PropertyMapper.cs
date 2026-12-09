@@ -318,16 +318,16 @@ namespace Microsoft.Maui
 			TryUpdatePropertyCore(key, viewHandler, virtualView);
 		}
 
-		internal bool TryUpdatePropertyCore(string key, IElementHandler viewHandler, IElement virtualView)
+		internal bool TryUpdatePropertyCore(string key, IElementHandler viewHandler, IElement virtualView, bool isChainedFallback = false)
 		{
 			if (!MappingCustomization.HasFrameworkCapture)
-				return TryUpdateCurrentProperty(key, viewHandler, virtualView);
+				return TryUpdateCurrentProperty(key, viewHandler, virtualView, isChainedFallback);
 
 			using var scope = new MappingCustomization.FrameworkCaptureScope();
-			return TryUpdateCurrentProperty(key, viewHandler, virtualView);
+			return TryUpdateCurrentProperty(key, viewHandler, virtualView, isChainedFallback);
 		}
 
-		bool TryUpdateCurrentProperty(string key, IElementHandler viewHandler, IElement virtualView)
+		bool TryUpdateCurrentProperty(string key, IElementHandler viewHandler, IElement virtualView, bool isChainedFallback)
 		{
 			var cachedMappers = Merged.CachedMappers;
 			if (cachedMappers.TryGetValue(key, out var action))
@@ -337,16 +337,16 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 					if (!HandlerInstrumentation.HasListeners)
 					{
-						InvokeMapping(action, viewHandler, virtualView);
+						InvokeMapping(action, viewHandler, virtualView, isChainedFallback);
 						return true;
 					}
 
 					using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, key))
 					{
-						InvokeMapping(action, viewHandler, virtualView);
+						InvokeMapping(action, viewHandler, virtualView, isChainedFallback);
 					}
 #else
-					InvokeMapping(action, viewHandler, virtualView);
+					InvokeMapping(action, viewHandler, virtualView, isChainedFallback);
 #endif
 
 					return true;
@@ -369,16 +369,16 @@ namespace Microsoft.Maui
 #if HANDLER_INSTRUMENTATION
 				if (!HandlerInstrumentation.HasListeners)
 				{
-					InvokeMapping(mapper, viewHandler, virtualView);
+					InvokeMapping(mapper, viewHandler, virtualView, isChainedFallback);
 					return true;
 				}
 
 				using (HandlerInstrumentation.StartWhenListening("MapProperty", viewHandler, virtualView, key))
 				{
-					InvokeMapping(mapper, viewHandler, virtualView);
+					InvokeMapping(mapper, viewHandler, virtualView, isChainedFallback);
 				}
 #else
-				InvokeMapping(mapper, viewHandler, virtualView);
+				InvokeMapping(mapper, viewHandler, virtualView, isChainedFallback);
 #endif
 
 				return true;
@@ -402,7 +402,7 @@ namespace Microsoft.Maui
 				// Try to leverage our internal method which uses merged mappers
 				if (chain is PropertyMapper propertyMapper)
 				{
-					if (propertyMapper.TryUpdatePropertyCore(key, viewHandler, virtualView))
+					if (propertyMapper.TryUpdatePropertyCore(key, viewHandler, virtualView, isChainedFallback: true))
 					{
 						break;
 					}
@@ -620,9 +620,16 @@ namespace Microsoft.Maui
 			return merged;
 		}
 
-		static void InvokeMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
+		static void InvokeMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view, bool isChainedFallback = false)
 		{
 #if IOS || MACCATALYST
+			// A type-mismatch fallback is part of the current customization, not a new property update.
+			if (isChainedFallback)
+			{
+				InvokeMappingComposition(mapping, handler, view);
+				return;
+			}
+
 			// A dispatched alias can invoke a captured mapping even on its first registration,
 			// before it has a MappingCustomization of its own.
 			var button = (handler as Handlers.IImageButtonHandler)?.PlatformView as Platform.MauiImageButton;

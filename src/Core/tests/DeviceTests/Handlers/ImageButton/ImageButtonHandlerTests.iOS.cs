@@ -252,6 +252,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task TypedCornerRadiusFallbackPreservesConditionalOverride()
+		{
+			var key = nameof(IButtonStroke.CornerRadius);
+			var labelMapper = new PropertyMapper<ILabel, IViewHandler>(ImageButtonHandler.Mapper);
+			labelMapper.AppendToMapping(key, static (_, _) => { });
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(labelMapper);
+			var observedRadius = -1d;
+			mapper.AppendToMapping(key, (handler, _) =>
+			{
+				var layer = handler.PlatformView.Layer;
+				observedRadius = (double)layer.CornerRadius;
+				if (observedRadius != 10)
+					layer.CornerRadius = 10;
+			});
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+
+			return GetValueAsync(imageButton, handler =>
+			{
+				var button = handler.PlatformView;
+				button.Bounds = new CGRect(0, 0, 20, 20);
+				imageButton.CornerRadius = 30;
+				handler.UpdateValue(key);
+				Assert.Equal(30, observedRadius, Precision);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+
+				button.Bounds = new CGRect(0, 0, 40, 40);
+				Assert.Equal(10, (double)button.Layer.CornerRadius, Precision);
+				return true;
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
