@@ -106,7 +106,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				var error = await Assert.ThrowsAsync<XunitException>(() => bitmap.AssertDoesNotContainColor(present));
-				Assert.Contains("was found at point 0, 0", error.Message);
+				Assert.Contains("was found at point 0, 0", error.Message, StringComparison.Ordinal);
 
 				static void AssertWithinAllocationBudget(long before, string scan)
 				{
