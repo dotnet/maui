@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -25,11 +26,13 @@ internal sealed partial class MauiComboBoxHeader : DependencyObject
 	{
 		static readonly ColorConverter s_colorConverter = new();
 		readonly TextBlock _header;
+		readonly DispatcherQueue _dispatcher;
 		INotifyPropertyChanged? _notifier;
 
 		public HeaderObserver(TextBlock header)
 		{
 			_header = header;
+			_dispatcher = header.DispatcherQueue;
 			header.Loaded += OnLoaded;
 			header.Unloaded += OnUnloaded;
 		}
@@ -48,7 +51,11 @@ internal sealed partial class MauiComboBoxHeader : DependencyObject
 			UpdateHeader();
 		}
 
-		void OnUnloaded(object sender, RoutedEventArgs args) => Unsubscribe();
+		void OnUnloaded(object sender, RoutedEventArgs args)
+		{
+			if (!_header.IsLoaded)
+				Unsubscribe();
+		}
 
 		void Subscribe()
 		{
@@ -70,21 +77,35 @@ internal sealed partial class MauiComboBoxHeader : DependencyObject
 
 		void OnPickerPropertyChanged(object? sender, PropertyChangedEventArgs args)
 		{
-			if (string.IsNullOrEmpty(args.PropertyName) ||
-				args.PropertyName is nameof(IPicker.Title) or nameof(IPicker.CharacterSpacing) or nameof(IPicker.TitleColor))
+			var property = args.PropertyName;
+			if (!string.IsNullOrEmpty(property) &&
+				property is not (nameof(IPicker.Title) or nameof(IPicker.CharacterSpacing) or nameof(IPicker.TitleColor)))
+				return;
+
+			if (_dispatcher.HasThreadAccess)
+				UpdateCurrentPicker();
+			else
+				_dispatcher.TryEnqueue(UpdateCurrentPicker);
+
+			void UpdateCurrentPicker()
 			{
-				UpdateHeader();
+				if (_header.IsLoaded && ReferenceEquals(sender, _notifier))
+					UpdateHeader(property);
 			}
 		}
 
-		void UpdateHeader()
+		void UpdateHeader(string? property = null)
 		{
 			// Read through IPicker so custom implementations do not need WinRT binding metadata.
 			if (GetPicker(_header) is IPicker picker)
 			{
-				_header.Text = picker.Title;
-				_header.CharacterSpacing = picker.CharacterSpacing.ToEm();
-				_header.Foreground = (Brush)s_colorConverter.Convert(picker.TitleColor, typeof(Brush), "DefaultTextForegroundThemeBrush", string.Empty);
+				var all = string.IsNullOrEmpty(property);
+				if (all || property == nameof(IPicker.Title))
+					_header.Text = picker.Title;
+				if (all || property == nameof(IPicker.CharacterSpacing))
+					_header.CharacterSpacing = picker.CharacterSpacing.ToEm();
+				if (all || property == nameof(IPicker.TitleColor))
+					_header.Foreground = (Brush)s_colorConverter.Convert(picker.TitleColor, typeof(Brush), "DefaultTextForegroundThemeBrush", string.Empty);
 			}
 			else
 			{

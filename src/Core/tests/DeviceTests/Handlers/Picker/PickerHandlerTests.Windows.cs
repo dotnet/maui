@@ -35,14 +35,26 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(picker.CharacterSpacing.ToEm(), header.CharacterSpacing);
 				Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
 
-				picker.Title = "Updated title";
+				header.Text = "Custom title";
 				picker.TitleColor = Colors.Blue;
-				picker.CharacterSpacing = 4;
-				picker.NotifyPropertyChanged(string.Empty);
-
-				Assert.Equal(picker.Title, header.Text);
-				Assert.Equal(picker.CharacterSpacing.ToEm(), header.CharacterSpacing);
+				picker.NotifyPropertyChanged(nameof(IPicker.TitleColor));
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
+				Assert.Equal("Custom title", header.Text);
+
+				const double spacing = 4;
+				await Task.Run(() =>
+				{
+					picker.CharacterSpacing = spacing;
+					picker.NotifyPropertyChanged(nameof(IPicker.CharacterSpacing));
+				});
+				await AssertEventually(() => header.CharacterSpacing == spacing.ToEm());
+				Assert.Equal("Custom title", header.Text);
+
+				picker.Title = "Updated title";
+				picker.NotifyPropertyChanged(nameof(IPicker.SelectedIndex));
+				Assert.Equal("Custom title", header.Text);
+				picker.NotifyPropertyChanged(nameof(IPicker.Title));
+				Assert.Equal(picker.Title, header.Text);
 
 				var replacement = new NotifyingPickerStub { Title = "Replacement", TitleColor = Colors.Green };
 				MauiComboBoxHeader.SetPicker(header, replacement);
