@@ -808,6 +808,15 @@ namespace Microsoft.Maui.DeviceTests
 			var updatedColor = Color.FromArgb("#85FF0000");
 			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
 			var titleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = translucentColor };
+			titleBar.Resources.Add(new Controls.Style(typeof(Controls.Grid))
+			{
+				Setters =
+				{
+					new Controls.Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Blue },
+					new Controls.Setter { Property = VisualElement.BackgroundProperty, Value = new SolidColorBrush(Colors.Green) },
+					new Controls.Setter { Property = Controls.Grid.RowSpacingProperty, Value = 7d },
+				}
+			});
 			var window = new Microsoft.Maui.Controls.Window(shell) { TitleBar = titleBar };
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
@@ -820,6 +829,7 @@ namespace Microsoft.Maui.DeviceTests
 				var titleBarPanel = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.Panel>(titleBar.Handler!.PlatformView);
 				var templateRoot = Assert.IsType<Controls.Grid>((titleBar as IContentView).PresentedContent);
 				var templatePanel = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.Panel>(templateRoot.Handler!.PlatformView);
+				Assert.Equal(7d, templateRoot.RowSpacing);
 
 				void AssertSingleBackgroundLayer(Color expected)
 				{
@@ -829,6 +839,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(expected.ToWindowsColor(), titleBarBrush.Color);
 
 					Assert.True(Brush.IsNullOrEmpty(templateRoot.Background));
+					Assert.Null(templateRoot.BackgroundColor);
 					Assert.True(templatePanel.Background is null ||
 						templatePanel.Background is Microsoft.UI.Xaml.Media.SolidColorBrush { Color.A: 0 },
 						"The default TitleBar template root should not paint the TitleBar background.");
