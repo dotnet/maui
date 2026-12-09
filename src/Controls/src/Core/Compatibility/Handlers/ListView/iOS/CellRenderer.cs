@@ -162,19 +162,36 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			var args = new PropertyChangedEventArgs(property);
 			if (((IElementHandler)this).VirtualView is Cell cell &&
 				((IElementHandler)this).PlatformView is UITableViewCell nativeCell &&
-				(nativeCell switch
-				{
-					CellTableViewCell ctv => ReferenceEquals(ctv.Cell, cell),
-					ViewCellRenderer.ViewTableCell vtv => ReferenceEquals(vtv.ViewCell, cell),
-					_ => false
-				}))
+				(args.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
+					AutomationProperties.LegacyNameProperty, AutomationProperties.LegacyHelpTextProperty,
+					AutomationProperties.IsInAccessibleTreeProperty) ||
+				 args.Is(AutomationProperties.ExcludedWithChildrenProperty)))
 			{
-				if (args.Is(SemanticProperties.DescriptionProperty) || args.Is(SemanticProperties.HintProperty) ||
-					args.Is(AutomationProperties.LegacyNameProperty) || args.Is(AutomationProperties.LegacyHelpTextProperty) ||
-					args.Is(AutomationProperties.IsInAccessibleTreeProperty) || args.Is(AutomationProperties.ExcludedWithChildrenProperty))
+				cell.Dispatcher.DispatchIfRequired(() =>
 				{
-					SetAccessibility(nativeCell, cell);
-				}
+					if (!ReferenceEquals(((IElementHandler)this).VirtualView, cell) ||
+						!ReferenceEquals(((IElementHandler)this).PlatformView, nativeCell) ||
+						!ReferenceEquals(nativeCell switch
+						{
+							CellTableViewCell ctv => ctv.Cell,
+							ViewCellRenderer.ViewTableCell vtv => vtv.ViewCell,
+							_ => null
+						}, cell))
+						return;
+
+					if (string.IsNullOrEmpty(property))
+						SetAccessibility(nativeCell, cell);
+					else if (args.Is(AutomationProperties.IsInAccessibleTreeProperty))
+						nativeCell.IsAccessibilityElement = AutomationProperties.GetIsInAccessibleTree(cell) == true;
+					else if (args.Is(AutomationProperties.ExcludedWithChildrenProperty))
+						nativeCell.AccessibilityElementsHidden = AutomationProperties.GetExcludedWithChildren(cell) == true;
+					else if (args.Is(AutomationProperties.LegacyNameProperty) ||
+						(args.Is(SemanticProperties.DescriptionProperty) && cell.GetValue(AutomationProperties.LegacyNameProperty) is null))
+						nativeCell.AccessibilityLabel = cell.GetValue(AutomationProperties.LegacyNameProperty) ?? SemanticProperties.GetDescription(cell);
+					else if (args.Is(AutomationProperties.LegacyHelpTextProperty) ||
+						(args.Is(SemanticProperties.HintProperty) && cell.GetValue(AutomationProperties.LegacyHelpTextProperty) is null))
+						nativeCell.AccessibilityHint = cell.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? SemanticProperties.GetHint(cell);
+				});
 			}
 
 			if (VirtualView is BindableObject bindableObject &&

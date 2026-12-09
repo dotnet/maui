@@ -40,6 +40,25 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task HintUpdatePreservesNativeCellAccessibility() => InvokeOnMainThreadAsync(() =>
+		{
+			using var table = new UITableView();
+			var cell = new TextCell { TableView = table };
+			var renderer = new TextCellRenderer();
+			renderer.SetVirtualView(cell);
+			using var nativeCell = renderer.PlatformView;
+			nativeCell.IsAccessibilityElement = true;
+			nativeCell.AccessibilityLabel = "Native label";
+
+			SemanticProperties.SetHint(cell, "Updated hint");
+
+			Assert.True(nativeCell.IsAccessibilityElement);
+			Assert.Equal("Native label", nativeCell.AccessibilityLabel);
+			Assert.Equal("Updated hint", nativeCell.AccessibilityHint);
+			renderer.DisconnectHandler();
+		});
+
+		[Fact]
 		public Task RecycledTextCellIgnoresPreviousOwnersSemanticChanges() => InvokeOnMainThreadAsync(() =>
 		{
 			using var table = new UITableView();
