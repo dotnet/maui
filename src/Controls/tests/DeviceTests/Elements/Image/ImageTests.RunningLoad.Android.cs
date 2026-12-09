@@ -15,18 +15,26 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		[Fact]
 		public Task DrawableResourceIsNotReplacedByTheLoadItInterrupted() =>
-			ReplacePendingGlideLoad("blue.png");
+			ReplacePendingGlideLoad(GlideReplacement.DrawableResource);
 
 		[Fact]
 		public Task NullSourceIsNotReplacedByTheLoadItInterrupted() =>
-			ReplacePendingGlideLoad(null);
+			ReplacePendingGlideLoad(GlideReplacement.Null);
 
 		[Theory]
-		[InlineData("blue.png", false)]
-		[InlineData(null, false)]
-		[InlineData("blue.png", true)]
-		[InlineData(null, true)]
-		public async Task SourceCanBeReplacedFromGlideCompletion(string replacement, bool queueGlideLoad)
+		[InlineData(GlideReplacement.EmptyFile)]
+		[InlineData(GlideReplacement.EmptyUri)]
+		public Task EmptySourceIsNotReplacedByTheLoadItInterrupted(GlideReplacement replacement) =>
+			ReplacePendingGlideLoad(replacement);
+
+		[Theory]
+		[InlineData(GlideReplacement.DrawableResource, false)]
+		[InlineData(GlideReplacement.Null, false)]
+		[InlineData(GlideReplacement.DrawableResource, true)]
+		[InlineData(GlideReplacement.Null, true)]
+		[InlineData(GlideReplacement.EmptyFile, true)]
+		[InlineData(GlideReplacement.EmptyUri, true)]
+		public async Task SourceCanBeReplacedFromGlideCompletion(GlideReplacement replacement, bool queueGlideLoad)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<Image, PendingLoadImageHandler>()));
@@ -66,7 +74,7 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.False(deferredLoad.IsCompleted);
 						}
 
-						image.Source = replacement is null ? null : ImageSource.FromFile(replacement);
+						image.Source = CreateReplacementSource(replacement);
 						await handler.SourceLoad;
 						await deferredLoad;
 					}, default, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
@@ -78,7 +86,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await replacementLoad.WaitAsync(TimeSpan.FromSeconds(5));
 
-				if (replacement is null)
+				if (replacement != GlideReplacement.DrawableResource)
 					Assert.Null(view.Drawable);
 				else
 					await view.AssertContainsColor(Colors.Blue, MauiContext);
@@ -145,7 +153,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		async Task ReplacePendingGlideLoad(string replacement)
+		async Task ReplacePendingGlideLoad(GlideReplacement replacement)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<Image, PendingLoadImageHandler>()));
@@ -172,7 +180,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(request.IsRunning);
 					Assert.False(load.IsCompleted);
 
-					image.Source = replacement is null ? null : ImageSource.FromFile(replacement);
+					image.Source = CreateReplacementSource(replacement);
 
 					Assert.Null(view.GetTag(tagId));
 					Assert.True(request.IsCleared);
@@ -187,12 +195,29 @@ namespace Microsoft.Maui.DeviceTests
 					glide.OnStart();
 				}
 
-				if (replacement is null)
+				if (replacement != GlideReplacement.DrawableResource)
 					Assert.Null(view.Drawable);
 				else
 					await view.AssertContainsColor(Colors.Blue, MauiContext);
 			});
 		}
+
+		public enum GlideReplacement
+		{
+			DrawableResource,
+			Null,
+			EmptyFile,
+			EmptyUri
+		}
+
+		static ImageSource CreateReplacementSource(GlideReplacement replacement) => replacement switch
+		{
+			GlideReplacement.DrawableResource => ImageSource.FromFile("blue.png"),
+			GlideReplacement.Null => null,
+			GlideReplacement.EmptyFile => new FileImageSource { File = "" },
+			GlideReplacement.EmptyUri => new UriImageSource(),
+			_ => throw new ArgumentOutOfRangeException(nameof(replacement))
+		};
 
 		sealed class PendingLoadImageHandler : ImageHandler
 		{
