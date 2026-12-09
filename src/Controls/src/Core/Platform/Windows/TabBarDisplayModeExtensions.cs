@@ -87,6 +87,26 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		internal readonly struct BackgroundSnapshot(FrameworkElement target, DependencyProperty property)
+		{
+			readonly object? _localBackground = target.ReadLocalValue(property);
+			readonly WBinding? _backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
+
+			internal void Restore()
+			{
+				if (target.GetBindingExpression(property)?.ParentBinding is { } current &&
+					!ReferenceEquals(current, _backgroundBinding))
+					return;
+
+				if (_backgroundBinding is not null)
+					target.SetBinding(property, _backgroundBinding);
+				else if (ReferenceEquals(_localBackground, DependencyProperty.UnsetValue))
+					target.ClearValue(property);
+				else
+					target.SetValue(property, _localBackground);
+			}
+		}
+
 		internal sealed class SidebarAppearanceSnapshot
 		{
 			readonly WGrid _pane;

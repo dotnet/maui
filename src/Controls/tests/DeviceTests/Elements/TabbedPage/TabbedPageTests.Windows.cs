@@ -253,10 +253,39 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => nav.TopNavArea is not null);
 				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
 
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
+
 				await navigation.PushAsync(new ContentPage(), false);
 				tabs.BarBackgroundColor = Colors.Orange;
 				await navigation.PopAsync(false);
 				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToDefaultKeepsRefreshedMutableBarBackground()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			var stop = new GradientStop(Colors.Blue, 0);
+			tabs.BarBackground = new LinearGradientBrush
+			{
+				GradientStops = new GradientStopCollection { stop, new GradientStop(Colors.Red, 1) },
+			};
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea?.Background is UI.Xaml.Media.LinearGradientBrush);
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				stop.Color = Colors.Orange;
+				tabs.Handler.UpdateValue(nameof(TabbedPage.BarBackground));
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				var gradient = Assert.IsType<UI.Xaml.Media.LinearGradientBrush>(nav.TopNavArea.Background);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), gradient.GradientStops[0].Color);
 			});
 		}
 
