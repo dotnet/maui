@@ -15,7 +15,7 @@
 
 			<Label Text="Tap the red box below. Then tap the green area outside the box. If 'Success' is visible below, this test has passed."></Label>
 
-			<Label Grid.Row="1" Text="Running..." x:Name="Result"></Label>
+			<Label Grid.Row="1" Text="Running..." x:Name="Result" AutomationId="Result"></Label>
             
             <cmp:Grid Grid.Row="2" BackgroundColor="Blue" VerticalOptions="FillAndExpand" HorizontalOptions="FillAndExpand" 
 				AutomationId="TapGrid">
