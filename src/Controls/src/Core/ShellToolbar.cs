@@ -213,11 +213,14 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior)
 		{
-			if (!hasBackStack)
+			if (!hasBackStack || behavior == null)
 			{
 				var ancestor = GetAncestorBackState(_shell);
-				hasBackStack = ancestor.HasBackStack;
-				behavior ??= ancestor.Behavior;
+				// A command intercepts even an inner pop; appearance-only ancestors do not.
+				if (!hasBackStack || ancestor.Behavior?.Command != null)
+					behavior ??= ancestor.Behavior;
+
+				hasBackStack |= ancestor.HasBackStack;
 			}
 
 			BackButtonVisible = hasBackStack && (behavior?.IsVisible ?? true);
@@ -229,11 +232,11 @@ namespace Microsoft.Maui.Controls
 		{
 			var (shell, visiblePage) = GetVisibleNestedShell(_shell, currentPage);
 
-			// Refresh the visible root directly; a retained intermediate toolbar may not have refreshed yet.
+			// Refresh the visible toolbar directly; a retained intermediate toolbar may not have refreshed yet.
 			if (shell != _shell && visiblePage != null && visiblePage == shell.CurrentPage &&
-				shell.CurrentItem?.CurrentItem?.Stack.Count == 1 &&
+				shell.CurrentItem?.CurrentItem?.Stack.Count is int count && count > 0 &&
 				((IToolbarElement)shell).Toolbar is ShellToolbar toolbar)
-				toolbar.ApplyWindowsBackButtonState(false, Shell.GetEffectiveBackButtonBehavior(visiblePage));
+				toolbar.ApplyWindowsBackButtonState(count > 1, Shell.GetEffectiveBackButtonBehavior(visiblePage));
 		}
 #endif
 

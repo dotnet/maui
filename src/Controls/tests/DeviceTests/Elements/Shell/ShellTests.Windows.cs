@@ -337,7 +337,9 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
 			var calls = 0;
-			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = new Command(() => calls++) });
+			var canGoBack = false;
+			var command = new Command(() => calls++, () => canGoBack);
+			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = command });
 			var nestedShell = new Issue30109NestedShell();
 			var detail = new ContentPage { Title = "Nested detail" };
 
@@ -345,12 +347,30 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await shell.Navigation.PushAsync(nestedShell, false);
 				await nestedShell.Navigation.PushAsync(detail, false);
-				await AssertEventually(() => IsBackButtonVisible(handler) &&
-					GetPlatformToolbar(handler)?.Title == detail.Title);
+				await AssertEventually(() => ShowsDetailBack(false));
 
-				Assert.True(((IWindow)shell.Window).BackButtonClicked());
+				var window = (IWindow)shell.Window;
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(0, calls);
+				Assert.Same(detail, nestedShell.CurrentPage);
+
+				canGoBack = true;
+				command.ChangeCanExecute();
+				await AssertEventually(() => ShowsDetailBack(true));
+				Assert.True(window.BackButtonClicked());
 				Assert.Equal(1, calls);
 				Assert.Same(detail, nestedShell.CurrentPage);
+
+				canGoBack = false;
+				command.ChangeCanExecute();
+				await AssertEventually(() => ShowsDetailBack(false));
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, calls);
+				Assert.Same(detail, nestedShell.CurrentPage);
+
+				bool ShowsDetailBack(bool enabled) =>
+					IsBackButtonVisible(handler) && GetPlatformToolbar(handler) is { } toolbar &&
+					toolbar.Title == detail.Title && toolbar.IsBackEnabled == enabled;
 			});
 		}
 
