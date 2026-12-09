@@ -216,7 +216,8 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 #if __IOS__ || MACCATALYST
-			if (this is LayoutHandler && command is nameof(ILayoutHandler.Add) or nameof(ILayoutHandler.Remove)
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is ILayoutHandler
+				&& command is nameof(ILayoutHandler.Add) or nameof(ILayoutHandler.Remove)
 				or nameof(ILayoutHandler.Insert) or nameof(ILayoutHandler.Update) or nameof(ILayoutHandler.Clear))
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
