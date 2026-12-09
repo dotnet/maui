@@ -159,6 +159,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 			}
 
+			(collectionView as MauiCollectionView)?.InvalidateAccessibilityContent();
 			return cell;
 		}
 
@@ -1067,6 +1068,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal virtual void CellDisplayingEndedFromDelegate(UICollectionViewCell cell, NSIndexPath indexPath)
 		{
+			(CollectionView as MauiCollectionView)?.InvalidateAccessibilityContent();
 			if (cell is TemplatedCell templatedCell &&
 				(templatedCell.PlatformHandler?.VirtualView as View)?.BindingContext is object bindingContext)
 			{
