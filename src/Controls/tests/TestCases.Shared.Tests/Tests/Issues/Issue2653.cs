@@ -19,14 +19,13 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 
 		[Test]
 		[Category(UITestCategories.Layout)]
-		[FailsOnAllPlatformsWhenRunningOnXamarinUITest]
 		public void ZIndexWhenInsertingChildren()
 		{
-			App.WaitForNoElement(ButtonText);
+			App.WaitForElement(ButtonText);
 			App.Tap(ButtonText);
 			App.Tap(ButtonText);
 			App.Tap(TestForButtonClicked);
-			App.WaitForNoElement(Success);
+			App.WaitForElement(Success);
 		}
 	}
 }

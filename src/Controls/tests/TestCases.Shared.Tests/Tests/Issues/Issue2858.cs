@@ -19,7 +19,6 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 
 		[Test]
 		[Category(UITestCategories.Layout)]
-		[FailsOnAllPlatformsWhenRunningOnXamarinUITest]
 		public void CascadeInputTransparentGrids()
 		{
 			App.WaitForElement(InnerGrid);

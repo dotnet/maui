@@ -15,65 +15,37 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 
 		[Test]
 		[Category(UITestCategories.Layout)]
-		[FailsOnAllPlatformsWhenRunningOnXamarinUITest]
 		public void Bugzilla44176Test()
 		{
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Parent");
+			var tapCount = 0;
+			var containers = new[] { "grid", "contentView", "stackLayout" };
 
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Parent");
+			void VerifyTaps(string expectedRecipient)
+			{
+				foreach (var container in containers)
+				{
+					var bounds = App.WaitForElement(container).GetRect();
+					App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
+					App.WaitForElement($"{++tapCount}: {expectedRecipient}");
+				}
+			}
 
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Parent");
+			VerifyTaps("Parent");
 
 			App.WaitForElement("color");
 			App.Tap("color");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Parent");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Parent");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Parent");
+			VerifyTaps("Parent");
 
 			App.WaitForElement("nontransparent");
 			App.Tap("nontransparent");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Child");
+			VerifyTaps("Child");
 
 			App.WaitForElement("color");
 			App.Tap("color");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Child");
+			VerifyTaps("Child");
 		}
 	}
 }
