@@ -186,10 +186,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else if (orientationChangePending && InitialPositionSet && _gotoPosition < 0 && _scrollToTarget < 0 &&
 				ItemsView is CarouselView carousel && ItemsSource is { } source &&
 				carousel.Position >= 0 && carousel.Position < source.ItemCount &&
-				carousel.Position == _lastSyncedPosition && !IsScrollInteractionActive())
+				carousel.Position == _lastSyncedPosition)
 			{
 				// Keep the rotation request extensibility points without arming selection deferral.
-				SendRotationScrollRequest(carousel, carousel.Position);
+				SendRotationScrollRequest(carousel, carousel.Position, deferNativeScroll: IsScrollInteractionActive());
 			}
 		}
 

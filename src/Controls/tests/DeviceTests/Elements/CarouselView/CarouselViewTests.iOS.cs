@@ -1130,11 +1130,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 0)]
-		[InlineData(false, 3)]
-		[InlineData(true, 0)]
-		[InlineData(true, 3)]
-		public async Task OrientationNotificationWithFixedBoundsRaisesOneScrollRequest(bool loop, int position)
+		[InlineData(false, 0, false)]
+		[InlineData(false, 3, false)]
+		[InlineData(true, 0, false)]
+		[InlineData(true, 3, false)]
+		[InlineData(false, 0, true)]
+		[InlineData(true, 3, true)]
+		public async Task OrientationNotificationWithFixedBoundsRaisesOneScrollRequest(bool loop, int position, bool tracking)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1169,6 +1171,7 @@ namespace Microsoft.Maui.DeviceTests
 				var requests = new List<ScrollToRequestEventArgs>();
 				int selectionChanges = 0;
 				bool deferredDuringRequest = false;
+				bool nativeScrollDeferred = false;
 				carousel.ScrollRequests.Clear();
 				handler.ScrollRequests.Clear();
 				carousel.PositionChanged += (_, _) => selectionChanges++;
@@ -1176,13 +1179,33 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.ScrollToRequested += (_, args) =>
 				{
 					deferredDuringRequest |= controller.IsRotatingOrResizing() || controller.PositionBeforeBoundsChange >= 0;
+					nativeScrollDeferred = controller.ShouldDeferBoundsRestorationScroll(args);
 					requests.Add(args);
 				};
 
-				Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
-					UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
-				controller.ViewWillLayoutSubviews();
-				controller.ViewDidLayoutSubviews();
+				using var scroller = new InteractingCarouselScrollView();
+				if (tracking)
+				{
+					controller.CollectionView.AddSubview(scroller);
+					scroller.InteractionState = "Tracking";
+				}
+				try
+				{
+					Assert.Equal(tracking, controller.IsScrollInteractionActive());
+					Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
+						UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+					controller.ViewWillLayoutSubviews();
+					controller.ViewDidLayoutSubviews();
+					Assert.Single(requests);
+					Assert.Equal(tracking, nativeScrollDeferred);
+				}
+				finally
+				{
+					if (tracking)
+					{
+						scroller.RemoveFromSuperview();
+					}
+				}
 				controller.ViewWillLayoutSubviews();
 				controller.ViewDidLayoutSubviews();
 
