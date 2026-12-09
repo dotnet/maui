@@ -366,6 +366,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task WindowsBackButtonRestoresNativeNameWhenOverrideClearsOrToolbarChanges()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var root = new ContentPage { Title = "Nested root" };
+			var nestedShell = new Shell { Items = { root } };
+			var cover = new ContentPage { Title = "Outer detail" };
+			var behavior = new BackButtonBehavior { AccessibilityLabel = "Custom Back name" };
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(nestedShell, false);
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { NavigationViewBackButton: not null } toolbar && toolbar.Title == root.Title);
+				var nestedToolbar = GetPlatformToolbar(handler);
+				var button = nestedToolbar.NavigationViewBackButton;
+				var nativeName = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button);
+				Assert.NotEqual(behavior.AccessibilityLabel, nativeName);
+
+				Shell.SetBackButtonBehavior(root, behavior);
+				await AssertEventually(() => ShowsBackName(root, behavior.AccessibilityLabel));
+				root.ClearValue(Shell.BackButtonBehaviorProperty);
+				await AssertEventually(() => ShowsBackName(root, nativeName));
+
+				Shell.SetBackButtonBehavior(root, behavior);
+				await AssertEventually(() => ShowsBackName(root, behavior.AccessibilityLabel));
+				await shell.Navigation.PushAsync(cover, false);
+				await AssertEventually(() => ShowsBackName(cover, nativeName));
+				Assert.NotSame(nestedToolbar, GetPlatformToolbar(handler));
+
+				bool ShowsBackName(Page page, string name) =>
+					IsBackButtonVisible(handler) && GetPlatformToolbar(handler) is { } toolbar &&
+					toolbar.Title == page.Title && ReferenceEquals(toolbar.NavigationViewBackButton, button) &&
+					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == name;
+			});
+		}
+
+		[Fact]
 		public async Task HiddenNestedShellNavigationLeavesVisibleToolbarInPlace()
 		{
 			SetupBuilder();
