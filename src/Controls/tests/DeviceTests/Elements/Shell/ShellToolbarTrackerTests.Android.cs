@@ -87,8 +87,7 @@ namespace Microsoft.Maui.DeviceTests
 				await OnNavigatedToAsync(page);
 				var rootToolbar = GetPlatformToolbar(shell.Handler);
 				Assert.NotNull(rootToolbar);
-				var originalNativeTitleView = Assert.IsAssignableFrom<AView>(originalTitleView.Handler?.PlatformView);
-				Assert.Equal(originalNativeTitleView, GetTitleView(shell.Handler));
+				Assert.Equal(Assert.IsAssignableFrom<AView>(originalTitleView.Handler?.PlatformView), GetTitleView(shell.Handler));
 
 				var nextPage = new ContentPage { Title = page.Title };
 				Shell.SetBackButtonBehavior(nextPage, new BackButtonBehavior { IsVisible = false });
@@ -97,7 +96,7 @@ namespace Microsoft.Maui.DeviceTests
 				var pushedToolbar = GetPlatformToolbar(shell.Handler);
 				Assert.NotNull(pushedToolbar);
 				Assert.NotSame(rootToolbar, pushedToolbar);
-				Assert.Equal(originalNativeTitleView, GetTitleView(shell.Handler));
+				Assert.Equal(Assert.IsAssignableFrom<AView>(originalTitleView.Handler?.PlatformView), GetTitleView(shell.Handler));
 
 				var titleView = clearTitleView ? null : new Label { Text = "Replacement title" };
 				if (clearTitleView)
@@ -113,7 +112,9 @@ namespace Microsoft.Maui.DeviceTests
 				await shell.Navigation.PopAsync(animated: false);
 				await OnNavigatedToAsync(page);
 				Assert.Same(rootToolbar, GetPlatformToolbar(shell.Handler));
-				Assert.Equal(expectedTitleView, GetTitleView(shell.Handler));
+				Assert.Equal(
+					clearTitleView ? null : Assert.IsAssignableFrom<AView>(titleView.Handler?.PlatformView),
+					GetTitleView(shell.Handler));
 				Assert.Equal(expectedTitle, rootToolbar.Title ?? string.Empty);
 			});
 		}
