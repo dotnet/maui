@@ -146,14 +146,16 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(cover, await shell.Navigation.PopAsync(false));
 				await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == detail.Title);
 
+				var backBehavior = new BackButtonBehavior { IsVisible = false, IsEnabled = false };
+				Shell.SetBackButtonBehavior(shell, backBehavior);
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: true } toolbar && toolbar.Title == detail.Title);
+
 				Assert.True(((IWindow)shell.Window).BackButtonClicked());
 				await AssertEventually(() => nestedShell.Navigation.NavigationStack.Count == 1);
 				Assert.Same(nestedShell, shell.CurrentPage);
-				await AssertEventually(ShowsNestedRootTitleView);
+				await AssertEventually(() => HasNestedRootTitleView() && !IsBackButtonVisible(handler));
 
-				var backBehavior = new BackButtonBehavior { IsVisible = false, IsEnabled = false };
-				Shell.SetBackButtonBehavior(shell, backBehavior);
-				await AssertEventually(() => !IsBackButtonVisible(handler));
 				backBehavior.IsVisible = true;
 				await AssertEventually(() => IsBackButtonVisible(handler) &&
 					GetPlatformToolbar(handler) is { IsBackEnabled: false });
@@ -165,7 +167,9 @@ namespace Microsoft.Maui.DeviceTests
 					!IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == "Home");
 
 				bool ShowsNestedRootTitleView() =>
-					IsBackButtonVisible(handler) &&
+					IsBackButtonVisible(handler) && HasNestedRootTitleView();
+
+				bool HasNestedRootTitleView() =>
 					titleView.Handler?.PlatformView is object platformTitleView &&
 					ReferenceEquals(GetPlatformToolbar(handler)?.TitleView, platformTitleView);
 			});
