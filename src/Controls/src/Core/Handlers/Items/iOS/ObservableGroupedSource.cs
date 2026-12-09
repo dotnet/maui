@@ -448,7 +448,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var group = _groupSource[groupIndex];
 			if (!_materializeDeferredGroups || group is not IEnumerable items || !IsDeferredGroup(group))
+			{
+				InvalidateDeferredGroup(groupIndex);
 				return group;
+			}
 
 			// A deferred group may produce different item instances on every enumeration.
 			// Index by occurrence so a group boxed by an IList indexer keeps its displayed rows.

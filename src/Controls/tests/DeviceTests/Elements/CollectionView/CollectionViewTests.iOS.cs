@@ -1807,11 +1807,12 @@ namespace Microsoft.Maui.DeviceTests
 		#pragma warning restore CS0618
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task InvalidatingDeferredGroupsReleasesReplacedGroupsAndItems(bool resetSibling)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task ReplacingDeferredGroupReleasesCachedGroupAndItems(bool resetSibling, bool readReplacement)
 		{
-			var (controller, source, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateReplacedDeferredGroup(resetSibling));
+			var (controller, source, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateReplacedDeferredGroup(resetSibling, readReplacement));
 			try
 			{
 				await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
@@ -1829,7 +1830,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static (UICollectionViewController Controller, ObservableGroupedSource Source, WeakReference Group, WeakReference Item)
-			CreateReplacedDeferredGroup(bool resetSibling)
+			CreateReplacedDeferredGroup(bool resetSibling, bool readReplacement)
 		{
 			var group = Enumerable.Range(0, 1).Select(_ => new object());
 			var sibling = new ObservableCollection<object> { new object() };
@@ -1841,7 +1842,11 @@ namespace Microsoft.Maui.DeviceTests
 			var item = source[index];
 			Assert.Same(item, source[index]);
 			groups[0] = new[] { new object() };
-			if (resetSibling)
+			if (readReplacement)
+			{
+				Assert.Equal(1, source.ItemCountInGroup(0));
+			}
+			else if (resetSibling)
 			{
 				sibling.Clear();
 				Assert.Empty(sibling);
