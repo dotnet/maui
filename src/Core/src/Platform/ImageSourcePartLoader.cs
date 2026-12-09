@@ -62,11 +62,7 @@ namespace Microsoft.Maui.Platform
 			var token = SourceManager.BeginLoad();
 			var imageSource = Setter.ImageSourcePart;
 
-#if ANDROID
-			if (imageSource?.Source is { IsEmpty: false })
-#else
 			if (imageSource?.Source is not null)
-#endif
 			{
 #if IOS || ANDROID || WINDOWS
 				_imageSourceServiceProvider ??= handler.GetRequiredService<IImageSourceServiceProvider>();

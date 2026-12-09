@@ -1,5 +1,8 @@
 ﻿using System;
+using System.Threading;
 using System.Threading.Tasks;
+using Android.Content;
+using Android.Graphics.Drawables;
 using Android.Runtime;
 using Bumptech.Glide;
 using Bumptech.Glide.Request;
@@ -26,6 +29,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(GlideReplacement.EmptyUri)]
 		public Task EmptySourceIsNotReplacedByTheLoadItInterrupted(GlideReplacement replacement) =>
 			ReplacePendingGlideLoad(replacement);
+
+		[Fact]
+		public Task EmptyFileSourceUsesCustomFallbackBeforeAndAfterGlideLoad() =>
+			ReplacePendingGlideLoad(GlideReplacement.EmptyFile, useEmptyFileFallback: true);
 
 		[Theory]
 		[InlineData(GlideReplacement.DrawableResource, false)]
@@ -153,15 +160,30 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		async Task ReplacePendingGlideLoad(GlideReplacement replacement)
+		async Task ReplacePendingGlideLoad(GlideReplacement replacement, bool useEmptyFileFallback = false)
 		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<Image, PendingLoadImageHandler>()));
-			var image = new Image { Source = "green.png", WidthRequest = 50, HeightRequest = 50 };
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Image, PendingLoadImageHandler>());
+				if (useEmptyFileFallback)
+					builder.ConfigureImageSources(services => services.AddService<IFileImageSource>(static _ => new EmptyFileFallbackService()));
+			});
+			var image = new Image
+			{
+				Source = useEmptyFileFallback ? CreateReplacementSource(replacement) : ImageSource.FromFile("green.png"),
+				WidthRequest = 50,
+				HeightRequest = 50
+			};
 
 			await CreateHandlerAndAddToWindow<PendingLoadImageHandler>(image, async handler =>
 			{
 				var view = handler.PlatformView;
+				if (useEmptyFileFallback)
+				{
+					await handler.SourceLoad.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(global::Android.Graphics.Color.Blue, Assert.IsType<ColorDrawable>(view.Drawable).Color);
+				}
+
 				var context = view.Context;
 				var tagId = context.Resources.GetIdentifier("glide_custom_view_target_tag", "id", context.PackageName);
 				Assert.NotEqual(0, tagId);
@@ -195,7 +217,9 @@ namespace Microsoft.Maui.DeviceTests
 					glide.OnStart();
 				}
 
-				if (replacement != GlideReplacement.DrawableResource)
+				if (useEmptyFileFallback)
+					Assert.Equal(global::Android.Graphics.Color.Blue, Assert.IsType<ColorDrawable>(view.Drawable).Color);
+				else if (replacement != GlideReplacement.DrawableResource)
 					Assert.Null(view.Drawable);
 				else
 					await view.AssertContainsColor(Colors.Blue, MauiContext);
@@ -218,6 +242,18 @@ namespace Microsoft.Maui.DeviceTests
 			GlideReplacement.EmptyUri => new UriImageSource(),
 			_ => throw new ArgumentOutOfRangeException(nameof(replacement))
 		};
+
+		sealed class EmptyFileFallbackService : ImageSourceService, IImageSourceService<IFileImageSource>
+		{
+			public override Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
+				IImageSource imageSource, Context context, CancellationToken cancellationToken = default)
+			{
+				Assert.Equal("", Assert.IsAssignableFrom<IFileImageSource>(imageSource).File);
+				var drawable = new ColorDrawable(global::Android.Graphics.Color.Blue);
+				return Task.FromResult<IImageSourceServiceResult<Drawable>>(
+					new ImageSourceServiceResult(drawable, drawable.Dispose));
+			}
+		}
 
 		sealed class PendingLoadImageHandler : ImageHandler
 		{
