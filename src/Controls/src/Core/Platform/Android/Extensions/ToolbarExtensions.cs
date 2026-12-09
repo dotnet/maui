@@ -992,15 +992,20 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (!string.IsNullOrEmpty(e.PropertyName) && AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
 			{
-				int menuIndex = currentToolbarItems.IndexOf(toolbarItem);
-				if (menuIndex >= 0 && menuIndex < currentMenuItems.Count && currentMenuItems[menuIndex].IsAlive())
+				toolbarItem.Dispatcher.DispatchIfRequired(() =>
 				{
+					int menuIndex = currentToolbarItems.IndexOf(toolbarItem);
+					if (menuIndex < 0 || menuIndex >= currentMenuItems.Count ||
+						!toolbar.IsAlive() || !currentMenuItems[menuIndex].IsAlive())
+						return;
+
 					var menuItem = currentMenuItems[menuIndex];
-					menuItem.SetTitleOrContentDescription(toolbarItem);
+					if (AutomationPropertiesProvider.IsUnmaskedAccessibilityTextChange(toolbarItem, e))
+						menuItem.SetTitleOrContentDescription(toolbarItem);
 					if (toolbarItem.Order != ToolbarItemOrder.Secondary &&
 						e.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty))
 						SetSemanticProperties(toolbarItem, toolbar.FindViewById(menuItem.ItemId));
-				}
+				});
 				return;
 			}
 

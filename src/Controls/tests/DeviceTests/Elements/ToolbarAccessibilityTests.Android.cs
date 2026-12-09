@@ -106,6 +106,35 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task MaskedSemanticDescriptionPreservesSecondaryMenuDescription() => InvokeOnMainThreadAsync(() =>
+		{
+			var item = new ToolbarItem { Text = "Open", Order = ToolbarItemOrder.Secondary };
+			item.SetValue(AutomationProperties.LegacyNameProperty, "Account");
+			using var toolbar = new AToolbar(MauiContext.Context);
+			List<IMenuItem> nativeItems = [];
+			List<ToolbarItem> toolbarItems = [];
+			void OnItemChanged(object sender, PropertyChangedEventArgs e) =>
+				toolbar.OnToolbarItemPropertyChanged(e, item, toolbarItems, MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+
+			try
+			{
+				toolbar.UpdateMenuItems([item], MauiContext, null, OnItemChanged, nativeItems, toolbarItems);
+				var nativeItem = Assert.Single(nativeItems);
+				AndroidX.Core.View.MenuItemCompat.SetContentDescription(nativeItem, "Native description");
+
+				SemanticProperties.SetDescription(item, "Open settings");
+				Assert.Equal("Native description", AndroidX.Core.View.MenuItemCompat.GetContentDescription(nativeItem)?.ToString());
+
+				item.ClearValue(AutomationProperties.LegacyNameProperty);
+				Assert.Equal("Open. Open settings", AndroidX.Core.View.MenuItemCompat.GetContentDescription(nativeItem)?.ToString());
+			}
+			finally
+			{
+				item.PropertyChanged -= OnItemChanged;
+			}
+		});
+
+		[Fact]
 		public Task PrimaryToolbarButtonKeepsAppAccessibilityDelegate() => InvokeOnMainThreadAsync(() =>
 		{
 			var item = new ToolbarItem { Text = "Open", Order = ToolbarItemOrder.Primary };
