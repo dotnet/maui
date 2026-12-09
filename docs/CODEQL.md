@@ -54,7 +54,9 @@ There is no pack, signing, workload build or publishing.
   templates are not in the database. Java is traced through the Gradle build of
   `src/Core/AndroidNative`, which the Android build of
   `src/Core/src/Core.csproj` runs.
-- The stage depends on `Pack` and runs whatever the result of `Pack` is. It only
+- The stage depends on `Pack` and runs whatever the result of `Pack` is, so a
+  failure in a step that it doesn't need (the workload signing or the check for
+  banned P/Invokes in `Pack Windows`, for example) doesn't stop it. It only
   needs the artifact of `Pack macOS` (the runtime manifest packages that the
   provisioning restores, see [#40320]). When `Pack macOS` fails, the job fails
   at "Download Mac Native Binaries", before CodeQL starts, so it doesn't use up
@@ -113,9 +115,10 @@ parameter, which is the pool of the `DevSkim` stage.
    every platform. When `Pack macOS` fails, for example when `main` doesn't
    compile for iOS, it can't scan. From 2026-12-01 to 2026-12-03, `Pack macOS`
    failed in 24 official builds of `main` in a row, and the nightly builds of
-   2026-12-02 and 2026-12-03 didn't scan. The first Windows scan ran in the
-   nightly build of 2026-12-04, once `main` compiled again. Between 2026-09-01
-   and 2026-12-04, `Pack macOS` succeeded in 89 of the 95 nightly builds, and it
+   2026-12-02 and 2026-12-03 didn't scan. `main` compiled again on 2026-12-03.
+   Up to 2026-12-09, `Pack macOS` has not failed again, and the Windows scan ran
+   in the nightly builds of 2026-12-04 and 2026-12-07. Between 2026-09-01 and
+   2026-12-09, `Pack macOS` succeeded in 94 of the 100 nightly builds, and it
    was never red for more than 2 nights in a row. The Linux scan only reads the
    source files, so it scans whatever the state of `main` is, with less complete
    databases ([#41155]).
