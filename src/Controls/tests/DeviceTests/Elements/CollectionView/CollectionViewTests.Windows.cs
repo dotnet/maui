@@ -160,6 +160,70 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task CollectionView2ScrollToGroupAlignsEmptyGroupHeader(bool byObject, bool animate)
+		{
+			SetupBuilderCollectionView2();
+
+			var first = Enumerable.Range(0, 30).ToArray();
+			var empty = Array.Empty<int>();
+			var last = Enumerable.Range(30, 30).ToArray();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = new[] { first, empty, last },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 48, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableHeight: > 0 } &&
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 });
+				var scroll = native.ScrollViewerControl;
+				var repeater = native.ItemsRepeaterControl;
+				int emptyHeaderIndex = first.Length + 1;
+				Assert.Null(repeater.TryGetElement(emptyHeaderIndex));
+
+				var scrollCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				scroll.ViewChanged += OnScrollCompleted;
+				try
+				{
+					if (byObject)
+						collectionView.ScrollToGroup(empty, animate);
+					else
+						collectionView.ScrollToGroup(1, animate);
+
+					await scrollCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() =>
+						scroll.VerticalOffset > 1 && scroll.VerticalOffset < scroll.ScrollableHeight - 1 &&
+						repeater.TryGetElement(emptyHeaderIndex) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 } header &&
+						Math.Abs(header.TransformToVisual(scroll).TransformPoint(default).Y) <= 1, timeout: 5000);
+				}
+				finally
+				{
+					scroll.ViewChanged -= OnScrollCompleted;
+				}
+
+				var context = Assert.IsType<ItemTemplateContext2>(repeater.ItemsSourceView.GetAt(emptyHeaderIndex));
+				Assert.True(context.IsHeader);
+				Assert.Same(empty, context.Item);
+
+				void OnScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (!args.IsIntermediate && scroll.VerticalOffset > 1)
+						scrollCompleted.TrySetResult();
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(SnapPointsType.None, false)]
 		[InlineData(SnapPointsType.MandatorySingle, false)]
 		[InlineData(SnapPointsType.MandatorySingle, true)]
