@@ -256,5 +256,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(4567, vslResult.Width);
 			Assert.Equal(4567, vslResult.Height);
 		}
+
+		[Theory]
+		[InlineData(typeof(Grid))]
+		[InlineData(typeof(AbsoluteLayout))]
+		[InlineData(typeof(FlexLayout))]
+		public void NonBindableChildInfoIsCreatedOnlyForNonBindableChildren(Type layoutType)
+		{
+			var layout = (Layout)Activator.CreateInstance(layoutType)!;
+			var field = layoutType.GetField("_viewInfo", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+			var child0 = new Button();
+			var child1 = new Label();
+			layout.Add(child0);
+			layout.Insert(0, child1);
+			layout[1] = new Button();
+			layout.RemoveAt(0);
+			layout.Clear();
+
+			Assert.Null(field.GetValue(layout));
+
+			var view = Substitute.For<IView>();
+			layout.Add(view);
+
+			Assert.NotNull(field.GetValue(layout));
+
+			switch (layout)
+			{
+				case Grid grid:
+					grid.SetRow(view, 2);
+					Assert.Equal(2, grid.GetRow(view));
+					break;
+				case AbsoluteLayout absoluteLayout:
+					absoluteLayout.SetLayoutFlags(view, AbsoluteLayoutFlags.All);
+					Assert.Equal(AbsoluteLayoutFlags.All, absoluteLayout.GetLayoutFlags(view));
+					break;
+				case FlexLayout flexLayout:
+					flexLayout.SetOrder(view, 3);
+					Assert.Equal(3, flexLayout.GetOrder(view));
+					break;
+			}
+
+			layout.Remove(view);
+			layout.Clear();
+		}
 	}
 }
