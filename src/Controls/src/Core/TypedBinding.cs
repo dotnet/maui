@@ -582,7 +582,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 						//clear out previous subscription
 						Listener.Unsubscribe();
-						Listener.Subscribe(value, handler);
+						if (value != null)
+							Listener.Subscribe(value, handler);
 					}
 				}
 			}
@@ -622,17 +623,18 @@ namespace Microsoft.Maui.Controls.Internals
 					continue;
 				var part = _handlers[i].PartGetter(sourceObject);
 				if (part == null)
+				{
+					// Later getters in an ordered path may dereference the missing part.
+					Unsubscribe(i);
 					break;
-				var inpc = part as INotifyPropertyChanged;
-				if (inpc == null)
-					continue;
-				_handlers[i].Part = (inpc);
+				}
+				_handlers[i].Part = part as INotifyPropertyChanged;
 			}
 		}
 
-		void Unsubscribe()
+		void Unsubscribe(int startIndex = 0)
 		{
-			for (var i = 0; i < _handlers.Length; i++)
+			for (var i = startIndex; i < _handlers.Length; i++)
 				_handlers[i]?.Listener.Unsubscribe();
 		}
 	}

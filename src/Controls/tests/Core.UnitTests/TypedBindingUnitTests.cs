@@ -1858,6 +1858,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedBinding_NestedProperty_UnsubscribesWhenIntermediateBecomesNull(bool useSentinel)
+		{
+			var child = new ComplexMockViewModel { Text = "Child", Model = new ComplexMockViewModel() };
+			var vm = new ComplexMockViewModel { Model = child, Text = "Fallback" };
+			var getterCalls = 0;
+			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), null);
+			var binding = new TypedBinding<ComplexMockViewModel, string>(
+				source =>
+				{
+					getterCalls++;
+					return (source.Model?.Text ?? source.Text, true);
+				},
+				null,
+				[
+					new(static source => source, nameof(ComplexMockViewModel.Model)),
+					new(source => (object)source.Model ?? (useSentinel ? "" : null), nameof(ComplexMockViewModel.Text)),
+					new(source => useSentinel ? source : source.Model.Model, nameof(ComplexMockViewModel.Text))
+				]);
+			var bindable = new MockBindable();
+			bindable.SetBinding(property, binding);
+			bindable.BindingContext = vm;
+
+			child.Text = "Updated";
+			Assert.Equal("Updated", bindable.GetValue(property));
+			vm.Model = null;
+			Assert.Equal("Fallback", bindable.GetValue(property));
+
+			var callsAfterRemoval = getterCalls;
+			child.Text = "Detached";
+			Assert.Equal(callsAfterRemoval, getterCalls);
+
+			if (useSentinel)
+			{
+				vm.Text = "New fallback";
+				Assert.Equal("New fallback", bindable.GetValue(property));
+			}
+		}
+
+		[Theory]
 		[InlineData(BindingMode.OneWay)]
 		[InlineData(BindingMode.OneTime)]
 		[InlineData(BindingMode.TwoWay)]
