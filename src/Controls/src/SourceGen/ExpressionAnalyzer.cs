@@ -568,7 +568,7 @@ internal static class ExpressionAnalyzer
 			if (node is GenericNameSyntax generic
 				&& generic.Parent is InvocationExpressionSyntax invocationWithTypeArguments
 				&& invocationWithTypeArguments.Expression == generic
-				&& !IsCallbackLocal(generic, generic.Identifier.ValueText)
+				&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(generic)
 				&& MemberResolver.HasMember(dataType, generic.Identifier.Text, includeMethods: true, compilation))
 			{
 				identifiersToTransform.Add((generic.Identifier.SpanStart, generic.Identifier.Span.Length,
@@ -578,7 +578,7 @@ internal static class ExpressionAnalyzer
 			{
 				var identifierName = identifier.Identifier.Text;
 
-				if (IsCallbackLocal(identifier, identifier.Identifier.ValueText))
+				if (CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier))
 					continue;
 
 				// Skip if it's a captured variable
@@ -634,33 +634,6 @@ internal static class ExpressionAnalyzer
 		}
 
 		return result;
-	}
-
-	static bool IsCallbackLocal(SimpleNameSyntax identifier, string name)
-	{
-		return identifier.Ancestors().Any(node => node switch
-		{
-			SimpleLambdaExpressionSyntax lambda => lambda.Parameter.Identifier.ValueText == name,
-			ParenthesizedLambdaExpressionSyntax lambda => HasParameter(lambda.ParameterList),
-			AnonymousMethodExpressionSyntax method => HasParameter(method.ParameterList),
-			LocalFunctionStatementSyntax function => HasParameter(function.ParameterList),
-			ForStatementSyntax loop => loop.Declaration?.Variables.Any(variable => variable.Identifier.ValueText == name) == true,
-			ForEachStatementSyntax loop => loop.Statement.Span.Contains(identifier.Span)
-				&& loop.Identifier.ValueText == name,
-			ForEachVariableStatementSyntax loop => loop.Statement.Span.Contains(identifier.Span)
-				&& loop.Variable.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>()
-					.Any(variable => variable.Identifier.ValueText == name),
-			BlockSyntax block => block.Statements.Any(statement => statement switch
-			{
-				LocalDeclarationStatementSyntax declaration => declaration.Declaration.Variables.Any(variable => variable.Identifier.ValueText == name),
-				LocalFunctionStatementSyntax function => function.Identifier.ValueText == name,
-				_ => false,
-			}),
-			_ => false,
-		});
-
-		bool HasParameter(ParameterListSyntax? parameters)
-			=> parameters?.Parameters.Any(parameter => parameter.Identifier.ValueText == name) == true;
 	}
 
 	/// <summary>

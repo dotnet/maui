@@ -334,6 +334,10 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData(true, "static user => user is { Name: 'ready' } ? 'ready' : 'empty'")]
 	[InlineData(false, "User => User.Name")]
 	[InlineData(true, "(@User) => User.Name")]
+	[InlineData(false, "user => user is { } User ? User.Name : 'empty'")]
+	[InlineData(true, "user => user is { } User ? User.Name : 'empty'")]
+	[InlineData(false, "_ => (from User in QueryUsers select User.Name).First")]
+	[InlineData(true, "_ => (from QueryUsers in QueryUsers select QueryUsers into User select User.Name).First")]
 	[InlineData(false, "__context => __context.Name")]
 	[InlineData(true, "__context => { var __context_ = __context; return __context_.Name; }")]
 	[InlineData(false, "static delegate (SelectorUser user) { return user.Name; }")]
@@ -349,6 +353,14 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	public void ExplicitAsyncGetterPreservesNestedCallback(bool bindingPath, string selector)
 	{
 		var code = ModelCode.Replace("using System;", "using System;\nusing SelectorUser = Test.User;", StringComparison.Ordinal)
+			.Replace("namespace Test;", """
+			namespace Test;
+			public sealed class QuerySource<T>(T value)
+			{
+				public QuerySource<TResult> Select<TResult>(Func<T, TResult> selector) => new(selector(value));
+				public T First => value;
+			}
+			""", StringComparison.Ordinal)
 			.Replace("public string Name => User.Name;", """
 			public string Name => User.Name;
 			public Task<string> ReadWithSelector(Func<User, string> selector) => Task.FromResult(selector(new User()));
@@ -357,6 +369,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public int OuterUserReads { get; private set; }
 			public User User { get { OuterUserReads++; return new() { Name = "outer" }; } }
 			public User[] Users => [new User()];
+			public QuerySource<User> QueryUsers => new(new User());
 			public (User, int)[] UserPairs => [(new User(), 0)];
 			public int Limit => 3;
 			""", StringComparison.Ordinal);

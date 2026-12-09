@@ -2518,7 +2518,14 @@ static class CSharpExpressionHelpers
 			return false;
 
 		var safePosition = Math.Max(0, Math.Min(position, root.FullSpan.End - 1));
-		var node = root.FindToken(safePosition).Parent;
+		return HasEnclosingLocalOrParameter(root.FindToken(safePosition).Parent, safePosition, identifier);
+	}
+
+	internal static bool HasEnclosingLocalOrParameter(SimpleNameSyntax name)
+		=> HasEnclosingLocalOrParameter(name, name.SpanStart, name.Identifier.ValueText);
+
+	static bool HasEnclosingLocalOrParameter(SyntaxNode? node, int safePosition, string identifier)
+	{
 		SyntaxNode? previousNode = null;
 		while (node != null)
 		{
