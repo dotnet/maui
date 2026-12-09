@@ -73,13 +73,14 @@ on:
               await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(e => core.warning(`Could not hide ${c.id}: ${e.message}`));
             return github.rest.issues.createComment({ ...repo, issue_number: number, body: `${body}\n\n<!-- ${marker} -->` });
           };
-          // Phase labels: exactly one of these sits next to s/autopilot-running while the loop runs.
+          // Phase labels: one sits next to s/autopilot-running while the loop runs.
           const PHASES = {
             reviewing: ['FBCA04', 'MAUI Autopilot: MAUI expert review in progress'],
             fixing: ['D93F0B', 'MAUI Autopilot: fixing review findings or failing tests (GPT-6.2 Sol, MAI Code 2)'],
             testing: ['1D76DB', 'MAUI Autopilot: relevant UI/device tests are being selected or run'],
             'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished: expert review clean and tests passed; waiting for maintainer review'],
             'needs-maintainer-decision': ['B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue'],
+            paused: ['C5DEF5', 'MAUI Autopilot paused; /review autopilot resumes'],
           };
           const current = new Set(pr.labels.map(l => l.name));
           const setPhase = async phase => {
@@ -140,7 +141,12 @@ on:
               return core.info('A newer /review autopilot command supersedes this one.');
             }
           } else if (kicked) {
-            if (!hasLabel) { await stopLoop(''); return core.info(`#${number}: the loop is not running.`); }
+            if (!hasLabel) {
+              // Removed mid-loop: leave a trace.
+              const mid = [...current].some(n => /^s\/autopilot-(rev|fix|tes|ret|rat|wai.*y$)/.test(n));
+              await stopLoop(mid ? '## MAUI Autopilot — Paused\n\nThe loop was paused. Comment `/review autopilot` to resume.' : '', mid ? 'paused' : '');
+              return core.info(`#${number}: not running.`);
+            }
             let owner = await ownerOf(number);
             if (!owner.login && originOf(pr)) owner = await ownerOf(originOf(pr));
             requester = owner.login;
@@ -159,7 +165,7 @@ on:
             return;
           }
 
-          // Unresolved threads from trusted reviewers that maui-expert-autopilot hasn't answered, on any head.
+          // Unanswered unresolved threads from trusted reviewers, on any head.
           const TRUSTED_BOTS = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
           const openReviewThreads = async () => {
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -167,7 +173,7 @@ on:
                 isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...repo, number });
             const threads = repository.pullRequest.reviewThreads.nodes;
             const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
-            // Replies from an earlier run don't count: a new /review autopilot reconsiders every open thread.
+            // Replies from before this loop don't count.
             const answered = c => isAutopilot(c) && (c.createdAt || '') >= loopStart;
             const open = threads.filter(t => {
               const first = t.comments.nodes[0];
@@ -320,7 +326,7 @@ on:
               '</details>',
             ].join('\n'));
           }
-          // Review, test and fix on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          // Rebase (or merge) a branch that is behind its base, then run on the new head. At most twice per loop.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
