@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Platform
 		MauiToolbar? _toolbar;
 		MenuBar? _menuBar;
 		ITitleBar? _titleBar;
+		long? _titleBarVisibilityToken;
 		FrameworkElement? _appTitleBar;
 		bool _hasTitleBarImage;
 		ViewManagement.UISettings _viewSettings;
@@ -362,6 +363,7 @@ namespace Microsoft.Maui.Platform
 			if (newContent is RootNavigationView mnv)
 			{
 				NavigationViewControl = mnv;
+				NavigationViewControl.SetHasCustomTitleBar(_titleBar is not null);
 				UpdateNavigationViewTitleBarClip();
 				NavigationViewControl.DisplayModeChanged += OnNavigationViewControlDisplayModeChanged;
 				NavigationViewControl.BackRequested += OnNavigationViewBackRequested;
@@ -460,6 +462,11 @@ namespace Microsoft.Maui.Platform
 			if (WindowTitleBarContent is not null)
 			{
 				WindowTitleBarContent.LayoutUpdated -= PlatformView_LayoutUpdated;
+				if (_titleBarVisibilityToken is long token)
+				{
+					WindowTitleBarContent.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, token);
+					_titleBarVisibilityToken = null;
+				}
 			}
 
 			if (_titleBar is INotifyPropertyChanged p)
@@ -468,6 +475,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_titleBar = titlebar;
+			NavigationViewControl?.SetHasCustomTitleBar(_titleBar is not null);
 			UpdateNavigationViewTitleBarClip();
 
 			if (_titleBar is null || mauiContext is null)
@@ -498,6 +506,8 @@ namespace Microsoft.Maui.Platform
 				handler.PlatformView is not null)
 			{
 				WindowTitleBarContent = handler.PlatformView;
+				_titleBarVisibilityToken = WindowTitleBarContent.RegisterPropertyChangedCallback(
+					UIElement.VisibilityProperty, OnTitleBarVisibilityChanged);
 
 				// This will handle all size changed events when leading/trailing/main content
 				// changes size or is added
@@ -518,7 +528,14 @@ namespace Microsoft.Maui.Platform
 
 				UpdateBackgroundColorForButtons();
 				SetTitleBarInputElements();
+				UpdateNavigationViewTitleBarClip();
 			}
+		}
+
+		void OnTitleBarVisibilityChanged(DependencyObject sender, DependencyProperty property)
+		{
+			UpdateNavigationViewTitleBarClip();
+			UpdateBackgroundColorForButtons();
 		}
 
 		internal void SetTitleBarVisibility(UI.Xaml.Visibility visibility)
@@ -541,7 +558,8 @@ namespace Microsoft.Maui.Platform
 		{
 			if (NavigationViewControl is not null)
 			{
-				NavigationViewControl.ClipSplitViewForTitleBar = _titleBar is { Opacity: > 0 } titleBar &&
+				NavigationViewControl.ClipSplitViewForTitleBar = _titleBar is
+					{ Visibility: Microsoft.Maui.Visibility.Visible, Opacity: > 0 } titleBar &&
 					HasVisibleTitleBarBackground(titleBar.Background);
 			}
 		}
@@ -589,7 +607,7 @@ namespace Microsoft.Maui.Platform
 		{
 			if (NavigationViewControl?.ButtonHolderGrid is not null)
 			{
-				if (_titleBar?.Background is SolidPaint bg)
+				if (_titleBar is { Visibility: Microsoft.Maui.Visibility.Visible, Background: SolidPaint bg })
 				{
 					NavigationViewControl.ButtonHolderGrid.Background = new SolidColorBrush(bg.Color.ToWindowsColor());
 				}

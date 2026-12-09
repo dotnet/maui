@@ -2017,6 +2017,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "An initially hidden title bar does not clip the Shell flyout or color its button until shown")]
+        public async Task InitiallyHiddenTitleBarClipsShellFlyoutOnlyWhenShown()
+        {
+            SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+                handlers.AddHandler<IContentView, ContentViewHandler>()));
+ 
+            var shell = await CreateShellAsync(shell =>
+            {
+                shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+                shell.Items.Add(new ContentPage());
+            });
+            var window = new Microsoft.Maui.Controls.Window(shell);
+ 
+            await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+            {
+                var rootView = GetWindowRootView(handler);
+                var navigationView = Assert.IsAssignableFrom<RootNavigationView>(rootView.NavigationViewControl);
+                shell.FlyoutIsPresented = true;
+                await AssertEventually(() => navigationView.IsPaneOpen &&
+                    navigationView.RootSplitView is { ActualHeight: > 0 });
+                var splitView = Assert.IsAssignableFrom<SplitView>(navigationView.RootSplitView);
+                var originalClip = splitView.Clip;
+ 
+                var titleBar = new Microsoft.Maui.Controls.TitleBar { IsVisible = false, BackgroundColor = Colors.Red };
+                window.TitleBar = titleBar;
+                await AssertEventually(() => ReferenceEquals(rootView.TitleBar, titleBar) &&
+                    rootView.WindowTitleBarContent?.Visibility == UI.Xaml.Visibility.Collapsed);
+                rootView.UpdateLayout();
+                Assert.True(navigationView.IsPaneOpen);
+                Assert.Same(originalClip, splitView.Clip);
+                Assert.Equal(0, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(navigationView.ButtonHolderGrid!.Background).Color.A);
+ 
+                titleBar.IsVisible = true;
+                await AssertEventually(() => rootView.AppTitleBarActualHeight > 0 &&
+                    splitView.Clip is WRectangleGeometry clip &&
+                    !ReferenceEquals(clip, originalClip) &&
+                    Math.Abs(clip.Rect.Y - rootView.AppTitleBarActualHeight) < 1);
+                Assert.Equal(Colors.Red.ToWindowsColor(),
+                    Assert.IsType<UI.Xaml.Media.SolidColorBrush>(navigationView.ButtonHolderGrid!.Background).Color);
+            });
+        }
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
