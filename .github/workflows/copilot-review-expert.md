@@ -125,8 +125,6 @@ env:
   GH_AW_MODELS_JSON_PATH: /tmp/gh-aw/models.json
 
 model: gpt-6.1-sol
-max-ai-credits: -1
-max-daily-ai-credits: -1
 # v0.86.2 has no off switch for turn/cache-miss caps.
 max-turns: 2147483647
 max-turn-cache-misses: 2147483647
@@ -465,6 +463,8 @@ concurrency:
   queue: max
 
 timeout-minutes: 90
+max-ai-credits: 1500
+max-daily-ai-credits: 15000
 
 steps:
   - name: Checkout trusted reviewer, rules, and history
