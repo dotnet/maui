@@ -651,6 +651,7 @@ static class CSharpExpressionHelpers
 	static bool CannotBeBoolean(ExpressionSyntax expression) => expression switch
 	{
 		PredefinedTypeSyntax => true,
+		DefaultExpressionSyntax { Type: PredefinedTypeSyntax type } => !type.Keyword.IsKind(SyntaxKind.BoolKeyword),
 		ParenthesizedExpressionSyntax parenthesized => CannotBeBoolean(parenthesized.Expression),
 		BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression
 			=> CannotBeBoolean(binary.Left) || CannotBeBoolean(binary.Right),
@@ -669,6 +670,11 @@ static class CSharpExpressionHelpers
 
 	static bool IsNumericConstantExpression(ExpressionSyntax expression) => expression switch
 	{
+		MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax type, Name: IdentifierNameSyntax name }
+			when type.Keyword.Kind() is SyntaxKind.ByteKeyword or SyntaxKind.SByteKeyword or SyntaxKind.ShortKeyword or SyntaxKind.UShortKeyword
+				or SyntaxKind.IntKeyword or SyntaxKind.UIntKeyword or SyntaxKind.LongKeyword or SyntaxKind.ULongKeyword
+				or SyntaxKind.FloatKeyword or SyntaxKind.DoubleKeyword or SyntaxKind.DecimalKeyword or SyntaxKind.CharKeyword
+			=> name.Identifier.ValueText is "MinValue" or "MaxValue" or "Epsilon" or "NaN" or "PositiveInfinity" or "NegativeInfinity",
 		ParenthesizedExpressionSyntax parenthesized => IsNumericConstantExpression(parenthesized.Expression),
 		PrefixUnaryExpressionSyntax unary when unary.Kind() is SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression
 			or SyntaxKind.BitwiseNotExpression
