@@ -282,6 +282,40 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset()
+	{
+		CollectionView2MemoryTests.SetupHandlers(this);
+		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(CreateProjectionWithRetiredGroup);
+		try
+		{
+			await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
+			GC.KeepAlive(owner);
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(projection.CleanUp);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference Group, WeakReference Item)
+		CreateProjectionWithRetiredGroup()
+	{
+		var owner = new CollectionView();
+		var item = new object();
+		var retired = new ObservableCollection<object> { item };
+		var sibling = new ObservableCollection<object> { new object() };
+		var groups = new List<ObservableCollection<object>> { retired, sibling };
+		var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+		Assert.Equal(2, projection.Count);
+
+		groups.RemoveAt(0);
+		sibling.Clear();
+		Assert.Empty(projection);
+		return (owner, projection, new WeakReference(retired), new WeakReference(item));
+	}
+
+	[Fact]
 	public async Task RecycledItemRebindsWhileOwnerRemainsAlive()
 	{
 		CollectionView2MemoryTests.SetupHandlers(this);

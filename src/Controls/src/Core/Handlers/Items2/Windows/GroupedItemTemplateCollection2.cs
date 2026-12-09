@@ -251,7 +251,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		if (group is not IList || !CanApplyGroupItemsChange(e))
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
 
@@ -331,7 +331,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		if (insertIndex < 0 || insertIndex > Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
 		var newItems = new List<object?>(e.NewItems.Count);
@@ -357,7 +357,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		int removeIndex = flatIndex + e.OldStartingIndex;
 		if (removeIndex < 0 || removeIndex + e.OldItems.Count > Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
 		var removedItems = new List<object?>(e.OldItems.Count);
@@ -382,7 +382,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		int replaceIndex = flatIndex + e.NewStartingIndex;
 		if (replaceIndex < 0 || replaceIndex + e.NewItems.Count - 1 >= Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
 		var oldItems = new List<object?>(e.NewItems.Count);
@@ -412,7 +412,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		int newIndex = flatIndex + e.NewStartingIndex;
 		if (oldIndex < 0 || oldIndex >= Items.Count || newIndex < 0 || newIndex > Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
 		var movedItems = new List<object?>(e.OldItems.Count);
@@ -441,21 +441,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Add, movedItems, newIndex));
-	}
-
-	void ResetWithoutResubscribe()
-	{
-		if (_updatingGroupItems)
-		{
-			_resetAfterGroupUpdate = true;
-			return;
-		}
-
-		_suppressNotifications = true;
-		RebuildFlatList();
-		_suppressNotifications = false;
-
-		OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 	}
 
 	void Reset()
