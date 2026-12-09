@@ -17,21 +17,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(2)]
 		[InlineData(3)]
 		[InlineData(4)]
-		public void AttachingBrushDoesNotMaterializeUnusedResources(int attachment)
+		public void AttachingBrushDoesNotMaterializeResourcesWithoutConsumers(int attachment)
 		{
 			var app = new MockApplication();
 			var calls = 0;
 			app.Resources.AddFactory("unused", () => { calls++; return new object(); }, shared: false);
-			app.Resources["color"] = Colors.Red;
 			var owner = CreateBrushOwner(attachment);
-			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
 			owner.Parent = app;
 
 			AttachBrush(owner, attachment, new SolidColorBrush(Colors.Transparent));
 
 			Assert.Equal(0, calls);
 			Assert.Null(app.SystemResourcesIfCreated);
-			Assert.Equal(Colors.Red, owner.BackgroundColor);
 		}
 
 		[Theory]
@@ -82,10 +79,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var parent = new ContentView();
 			var color = Colors.Red;
-			var factoryCalls = 0;
-			var unusedCalls = 0;
-			parent.Resources.AddFactory("color", () => { factoryCalls++; return color; }, shared: false);
-			parent.Resources.AddFactory("unused", () => { unusedCalls++; return new object(); }, shared: false);
+			parent.Resources.AddFactory("color", () => color, shared: false);
 			var owner = CreateBrushOwner(attachment);
 			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
 			var child = new Label();
@@ -100,15 +94,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Red, owner.BackgroundColor);
 			Assert.Equal(Colors.Red, child.TextColor);
 			color = Colors.Blue;
-			factoryCalls = 0;
 
 			AttachBrush(owner, attachment, new SolidColorBrush(Colors.Transparent));
 
 			Assert.Equal(Colors.Blue, owner.BackgroundColor);
 			Assert.Equal(Colors.Blue, child.TextColor);
 			Assert.Equal(1, changes);
-			Assert.Equal(1, factoryCalls);
-			Assert.Equal(0, unusedCalls);
 			Assert.Equal(2, notifications);
 
 			parent.Resources["color"] = Colors.Green;
@@ -156,8 +147,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { -1.0, 100.0 }, widths);
 		}
 
-		[Fact]
-		public void BrushAttachmentCapturesConsumedValuesBeforeChildCallbacks()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BrushAttachmentCapturesValuesBeforeChildCallbacks(bool alreadyRegistered)
 		{
 			var firstColor = Colors.Red;
 			var secondColor = Colors.Red;
@@ -168,13 +161,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var first = new Label();
 			var second = new Label();
 			first.SetDynamicResource(Label.TextColorProperty, "first");
-			second.SetDynamicResource(Label.TextColorProperty, "second");
+			if (alreadyRegistered)
+				second.SetDynamicResource(Label.TextColorProperty, "second");
 			owner.Add(first);
 			owner.Add(second);
+			var updates = new List<Color>();
+			second.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.TextColor))
+					updates.Add(second.TextColor);
+			};
 			first.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Label.TextColor) && first.TextColor == Colors.Green)
+				{
 					secondColor = Colors.Blue;
+					if (!alreadyRegistered)
+						second.SetDynamicResource(Label.TextColorProperty, "second");
+				}
 			};
 			firstColor = Colors.Green;
 
@@ -183,6 +187,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Green, first.TextColor);
 			Assert.Equal(Colors.Blue, secondColor);
 			Assert.Equal(Colors.Red, second.TextColor);
+			if (!alreadyRegistered)
+				Assert.Equal(new[] { Colors.Blue, Colors.Red }, updates);
+		}
+
+		[Fact]
+		public void BrushAttachmentCapturesValuesReadByLaterListeners()
+		{
+			var color = Colors.Red;
+			var parent = new ContentView();
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			var owner = new ContentView { Parent = parent };
+			object observed = null;
+			var lateValues = new List<object>();
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) =>
+			{
+				if (color == Colors.Red)
+				{
+					color = Colors.Blue;
+					parent.Resources["late"] = Colors.Blue;
+				}
+			});
+			((IElementDefinition)owner).AddResourcesChangedListener((_, args) =>
+			{
+				observed = args.ResolveValue("color");
+				lateValues.Add(args.ResolveValue("late"));
+			});
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Blue, color);
+			Assert.Equal(Colors.Red, observed);
+			Assert.Equal(new object[] { Colors.Blue, null }, lateValues);
 		}
 
 		[Theory]

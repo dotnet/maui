@@ -22,9 +22,8 @@ namespace Microsoft.Maui.Controls
 		readonly ResourceDictionary _shadowingResources;
 		readonly ResourceScopeChangedEventArgs _outer;
 		readonly string[] _mergedStyleClasses;
-		readonly bool _includeMergedDictionaries;
 
-		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses, bool includeMergedDictionaries = false)
+		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses)
 			: base(keys, resolver)
 		{
 			keys.Owner = this;
@@ -32,7 +31,6 @@ namespace Microsoft.Maui.Controls
 			_shadowingResources = shadowingResources;
 			_outer = outer;
 			_mergedStyleClasses = mergedStyleClasses;
-			_includeMergedDictionaries = includeMergedDictionaries;
 		}
 
 		/// <param name="scope">The new parent.</param>
@@ -41,8 +39,8 @@ namespace Microsoft.Maui.Controls
 			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null, null);
 
 		/// <summary>Returns the notification as seen below an element that defines <paramref name="resources"/>.</summary>
-		public ResourceScopeChangedEventArgs ShadowedBy(ResourceDictionary resources, string[] mergedStyleClasses, bool includeMergedDictionaries = false)
-			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, resources, this, mergedStyleClasses, includeMergedDictionaries);
+		public ResourceScopeChangedEventArgs ShadowedBy(ResourceDictionary resources, string[] mergedStyleClasses)
+			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, resources, this, mergedStyleClasses);
 
 		public bool IsMergedStyleClassPhase => _shadowingResources is null && _mergedStyleClasses is not null;
 
@@ -82,7 +80,7 @@ namespace Microsoft.Maui.Controls
 			{
 				for (var e = this; e._shadowingResources is not null; e = e._outer)
 				{
-					if (e.ShadowsOrdinaryKey(key))
+					if (e._shadowingResources.KeysContains(key))
 						return false;
 				}
 			}
@@ -91,10 +89,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool WasMergedHere(string key) => _mergedStyleClasses is not null && Array.IndexOf(_mergedStyleClasses, key) >= 0;
-
-		bool ShadowsOrdinaryKey(string key) => _includeMergedDictionaries
-			? _shadowingResources.ContainsMergedResourceKey(key)
-			: _shadowingResources.KeysContains(key);
 
 		/// <summary>Sorts keys the receiver reached in <see cref="ResourcesChangedEventArgs.Keys"/> order.</summary>
 		public void SortInMergedResourceKeyOrder(string[] keys, int count, int pendingCount = 0)
@@ -132,7 +126,7 @@ namespace Microsoft.Maui.Controls
 			var keys = new List<string>();
 			foreach (var key in _outer.Keys)
 			{
-				if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal) ? !WasMergedHere(key) : !ShadowsOrdinaryKey(key))
+				if (key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal) ? !WasMergedHere(key) : !_shadowingResources.KeysContains(key))
 					keys.Add(key);
 			}
 

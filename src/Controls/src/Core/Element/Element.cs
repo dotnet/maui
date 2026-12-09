@@ -984,9 +984,6 @@ namespace Microsoft.Maui.Controls
 		/// DynamicResource keys are checked, instead of every key of the new ancestor chain.
 		/// </summary>
 		internal virtual void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
-			=> ApplyResourceScopeChange(e);
-
-		void ApplyResourceScopeChange(ResourceScopeChangedEventArgs e)
 		{
 			if (HasResourcesChangedListeners)
 				InvokeResourcesChangedHandlers(e);
@@ -1151,83 +1148,27 @@ namespace Microsoft.Maui.Controls
 
 		internal void RefreshResourcesOnBrushAttachment()
 		{
-			if ((!HasResourcesChangedListeners && _dynamicResources.IsEmpty && AppThemeSetterValues is null)
-				|| !this.HasResourceScope())
+			if (!this.HasResourceScope())
 				return;
 
-			RefreshBrushResourceConsumers();
-		}
-
-		void RefreshBrushResourceConsumers()
-		{
-			Dictionary<string, object> resolved = new(StringComparer.Ordinal);
-			var change = ResourceScopeChangedEventArgs.Create(this, Resolve);
-			bool hasLocalResources = false;
-			if (this is VisualElement && this is IResourcesProvider { IsResourcesCreated: true } provider)
+			if (!HasResourcesChangedListeners && AppThemeSetterValues is null)
 			{
-				var resources = provider.Resources;
-				hasLocalResources = resources.GetMergedResourceKeyCountEstimate() > 0;
-				if (hasLocalResources)
-					change = change.ShadowedBy(resources, null, includeMergedDictionaries: true);
-			}
-
-			CaptureBrushResourceKeys(change, resolved);
-			if (resolved.Count == 0 && hasLocalResources && !change.Keys.Any())
-				return;
-
-			var keys = resolved.Keys.ToArray();
-			change.SortInMergedResourceKeyOrder(keys, keys.Length);
-			foreach (var key in keys)
-				resolved[key] = ResolveResourceKey(key);
-
-			// The owner already filtered its local resources. Do not run the parent-change style phase again.
-			ApplyResourceScopeChange(change);
-
-			// Explicit listeners can still request other keys from the notification.
-			object Resolve(string key)
-			{
-				if (!resolved.TryGetValue(key, out var value))
+				// Implicit-style registrations alone do not require a refresh if none are in scope.
+				bool hasMatchingResource = false;
+				foreach (var registration in _dynamicResources)
 				{
-					value = ResolveResourceKey(key);
-					resolved.Add(key, value);
+					if (registration.Key is { } key && this.DefinesResourceKey(key))
+					{
+						hasMatchingResource = true;
+						break;
+					}
 				}
-				return value;
-			}
-		}
-
-		void CaptureBrushResourceKeys(ResourceScopeChangedEventArgs change, Dictionary<string, object> keys)
-		{
-			foreach (var registration in _dynamicResources)
-			{
-				if (registration.Key is { } key && !keys.ContainsKey(key) && change.Reaches(key))
-					keys.Add(key, null);
+				if (!hasMatchingResource)
+					return;
 			}
 
-			if (AppThemeSetterValues is not null && change.Reaches(AppThemeBinding.AppThemeResource))
-				keys.TryAdd(AppThemeBinding.AppThemeResource, null);
-
-			if (!HasResourcesChangedListeners)
-				return;
-
-			bool hasDeferredRemovals = ReferenceEquals(t_deferringListenerRemovals, this) && t_deferredListenerRemovalCount > 0;
-			foreach (var (listener, _) in _changeHandlers)
-			{
-				if (listener is Action<object, ResourcesChangedEventArgs> callback)
-				{
-					if (callback.Target is Brush brush)
-						brush.CaptureBrushResourceKeys(change, keys);
-					else if (callback.Target is AppThemeBinding && change.Reaches(AppThemeBinding.AppThemeResource))
-						keys.TryAdd(AppThemeBinding.AppThemeResource, null);
-					continue;
-				}
-				if (listener is not Element child || (hasDeferredRemovals && !IsCurrentResourceListener(child)))
-					continue;
-
-				var childChange = change;
-				if (child is VisualElement && child is IResourcesProvider { IsResourcesCreated: true } provider && provider.Resources.Count != 0)
-					childChange = change.ShadowedBy(provider.Resources, null);
-				child.CaptureBrushResourceKeys(childChange, keys);
-			}
+			// Callbacks can consume keys that had no registrations before this refresh.
+			OnParentResourcesChanged(this.GetMergedResources());
 		}
 
 		object ResolveResourceKey(string key)
