@@ -66,15 +66,48 @@ namespace Microsoft.Maui.Controls
 			bool enableRelativeShellRoutes = shellNavigationParameters.EnableRelativeShellRoutes;
 			ShellNavigatingEventArgs deferredArgs = shellNavigationParameters.DeferredArgs;
 
+			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
 			bool navigationRequestComputedLocally = navigationRequest is null;
-			navigationRequest ??= ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+			navigationRequest ??= isRelativePopping
+				? ResolveRelativePopRequest()
+				: ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
 
 			int leadingPops = ShellUriHandler.CountLeadingDotDotSegments(state.FullLocation);
 
-			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
 			var parameters = shellNavigationParameters.Parameters ?? new ShellRouteParameters();
 
 			ShellNavigationSource source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
+
+			ShellNavigationRequest ResolveRelativePopRequest()
+			{
+				var registrations = new List<(Page Page, string Route, Page PreviousPage)>();
+				try
+				{
+					foreach (var page in Routing.GetPushedPages(_shell))
+					{
+						var route = Routing.GetRoute(page);
+						if (Routing.IsUserDefined(route))
+						{
+							continue;
+						}
+
+						var previousPage = Routing.RegisterImplicitPageRoute(page);
+						registrations.Add((page, route, previousPage));
+					}
+
+					return ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+				}
+				finally
+				{
+					// Restore only temporary entries before Navigating can cancel or defer.
+					// Reverse order also restores routes shared by more than one stack entry.
+					for (int index = registrations.Count - 1; index >= 0; index--)
+					{
+						var registration = registrations[index];
+						Routing.UnregisterImplicitPageRoute(registration.Page, registration.Route, registration.PreviousPage);
+					}
+				}
+			}
 
 			// A relative pop ("..") resolves to an absolute target based on the stack as it
 			// is right now; the awaits below can let a concurrent navigation pop that stack
@@ -90,7 +123,7 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem != relativePopOrigin)
 					return;
 
-				navigationRequest = ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+				navigationRequest = ResolveRelativePopRequest();
 				source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
 			}
 
@@ -214,7 +247,11 @@ namespace Microsoft.Maui.Controls
 				modalStackPreBuilt = true;
 
 				bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-				await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+				if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping))
+				{
+					await CompleteNavigationAsync();
+					return;
+				}
 			}
 
 			if (shellItem != null)
@@ -307,17 +344,25 @@ namespace Microsoft.Maui.Controls
 				await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
 			}
 
-			// Setting the current item isn't an async operation but it triggers an async
-			// navigation path. So this waits until that's finished before returning from GotoAsync
-			if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
-				await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
+			await CompleteNavigationAsync();
 
-			(_shell as IShellController).UpdateCurrentState(source);
-			_accumulateNavigatedEvents = false;
+			async Task CompleteNavigationAsync()
+			{
+				// Setting the current item can trigger async navigation.
+				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask is Task pendingNavigation)
+				{
+					await pendingNavigation;
+				}
 
-			// this can be null in the event that no navigation actually took place!
-			if (_accumulatedEvent != null)
-				HandleNavigated(_accumulatedEvent);
+				// A canceled modal pop can leave earlier stack changes in place.
+				(_shell as IShellController).UpdateCurrentState(source);
+				_accumulateNavigatedEvents = false;
+
+				if (_accumulatedEvent != null)
+				{
+					HandleNavigated(_accumulatedEvent);
+				}
+			}
 		}
 
 		ActionDisposable _waitingForWindow;

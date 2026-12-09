@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Handlers.Items2;
 using Microsoft.Maui.Controls.Shapes;
@@ -94,6 +96,130 @@ namespace Microsoft.Maui.DeviceTests
 					((IElementHandler)handler).DisconnectHandler();
 				}
 			});
+		}
+
+		[Fact]
+		public async Task EmptyViewIsVisibleAfterResettingHeaderFooterAndLayout()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 }
+			};
+			var collectionPage = new ContentPage
+			{
+				Content = new Grid { Children = { collectionView } }
+			};
+			var shell = await InvokeOnMainThreadAsync(() => new Shell
+			{
+				Items = { new ShellContent { Content = collectionPage } }
+			});
+			const string optionsRoute = "Issue41055Options";
+			Routing.RegisterRoute(optionsRoute, typeof(ContentPage));
+
+			try
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async _ =>
+				{
+					await OnLoadedAsync(collectionPage);
+					await AssertEventually(() =>
+						collectionView.Handler is CollectionViewHandler2 handler &&
+						handler.Controller.CollectionView.Window is not null &&
+						handler.Controller.CollectionView.Bounds.Width > 0 &&
+						handler.Controller.CollectionView.Bounds.Height > 0,
+						message: "The CollectionView should be displayed before opening the options page.");
+
+					await shell.GoToAsync(optionsRoute);
+					collectionView.Header = "CollectionView Header(String)";
+					await Task.Yield();
+					collectionView.Footer = "CollectionView Footer(String)";
+					await Task.Yield();
+					var initialEmptyView = new Grid
+					{
+						Background = Colors.LightGray,
+						Padding = 10,
+						Children = { new Label { Text = "No Items Available(Grid View)", TextColor = Colors.Blue, VerticalOptions = LayoutOptions.Center } }
+					};
+					collectionView.EmptyView = initialEmptyView;
+					await Task.Yield();
+					collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { ItemSpacing = 12 };
+
+					await shell.GoToAsync("..");
+					Assert.Same(collectionPage, shell.CurrentPage);
+					await AssertEventually(() =>
+						collectionView.Handler is CollectionViewHandler2 handler &&
+						handler.Controller.CollectionView.Window is not null &&
+						handler.Controller.CollectionView.Bounds.Width > 0 &&
+						handler.Controller.CollectionView.Bounds.Height > 0 &&
+						initialEmptyView.Handler?.PlatformView is UIView { Window: not null },
+						message: "The initial EmptyView should be attached before resetting the CollectionView.");
+
+					await shell.GoToAsync(optionsRoute);
+					collectionView.Header = null;
+					collectionView.Footer = null;
+					collectionView.EmptyView = null;
+					collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 12 };
+					await Task.Yield();
+
+					var emptyLabel = new Label
+					{
+						Text = "No Items Available(Grid View)",
+						TextColor = Colors.Blue,
+						VerticalOptions = LayoutOptions.Center
+					};
+					collectionView.EmptyView = new Grid { Background = Colors.LightGray, Padding = 10, Children = { emptyLabel } };
+
+					await shell.GoToAsync("..");
+					Assert.Same(collectionPage, shell.CurrentPage);
+					await AssertEventually(() =>
+					{
+						if (collectionView.Handler is not CollectionViewHandler2 handler ||
+							emptyLabel.Handler?.PlatformView is not UIView nativeLabel)
+							return false;
+
+						var nativeCollection = handler.Controller.CollectionView;
+						if (nativeCollection.Window is null || nativeLabel.Window != nativeCollection.Window ||
+							nativeLabel.Bounds.Width <= 0 || nativeLabel.Bounds.Height <= 0)
+							return false;
+
+						var labelCenter = new CGPoint(
+							nativeLabel.Bounds.X + nativeLabel.Bounds.Width / 2,
+							nativeLabel.Bounds.Y + nativeLabel.Bounds.Height / 2);
+						var inCollection = false;
+						for (UIView ancestor = nativeLabel; ancestor is not null; ancestor = ancestor.Superview)
+						{
+							if (ancestor.Hidden || ancestor.Alpha <= 0)
+								return false;
+							if (ancestor == nativeCollection)
+								inCollection = true;
+							if (ancestor.ClipsToBounds)
+							{
+								var point = nativeLabel.ConvertPointToView(labelCenter, ancestor);
+								var clip = ancestor.Bounds;
+								if (point.X < clip.X || point.X >= clip.X + clip.Width ||
+									point.Y < clip.Y || point.Y >= clip.Y + clip.Height)
+									return false;
+							}
+						}
+
+						var center = nativeLabel.ConvertPointToView(labelCenter, nativeCollection);
+						var bounds = nativeCollection.Bounds;
+						return inCollection &&
+							center.X >= bounds.X && center.X < bounds.X + bounds.Width &&
+							center.Y >= bounds.Y && center.Y < bounds.Y + bounds.Height;
+					}, timeout: 3000, message: "The reassigned EmptyView should be visible inside the CollectionView.");
+				});
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(optionsRoute);
+			}
 		}
 
 		[Fact]
@@ -191,6 +317,66 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(4, pageCount);
 					Assert.Equal(50, items.Count);
 					Assert.Equal(50, (int)handler.Controller.CollectionView.NumberOfItemsInSection(0));
+				});
+			});
+		}
+
+		[Fact(DisplayName = "Changing Grid Span Only Binds Visible Items")]
+		public async Task ChangingGridSpanOnlyBindsVisibleItems()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				});
+			});
+
+			const double itemHeight = 200;
+			const double collectionViewHeight = 600;
+			int maxBoundIndex = -1;
+
+			var layout = new GridItemsLayout(1, ItemsLayoutOrientation.Vertical);
+			var collectionView = new CollectionView
+			{
+				HeightRequest = collectionViewHeight,
+				WidthRequest = 300,
+				ItemsLayout = layout,
+				ItemsSource = Enumerable.Range(0, 200).ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = itemHeight };
+					label.BindingContextChanged += (_, _) =>
+					{
+						if (label.BindingContext is int index)
+							maxBoundIndex = Math.Max(maxBoundIndex, index);
+					};
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() => handler.Controller.CollectionView.VisibleCells.Length > 0,
+					message: "The CollectionView did not render any cells.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					maxBoundIndex = -1;
+					layout.Span = 3;
+				});
+
+				await Task.Delay(500);
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					// Only the visible rows (plus a small buffer) should be bound. With the previous
+					// hardcoded 30pt estimate UIKit bound ~collectionViewHeight / 30 rows of items.
+					var visibleRows = (int)Math.Ceiling(collectionViewHeight / itemHeight);
+					var maxAllowedIndex = (visibleRows + 2) * layout.Span;
+
+					Assert.InRange(maxBoundIndex, 0, maxAllowedIndex - 1);
 				});
 			});
 		}
@@ -569,6 +755,278 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task EmptyViewTemplateRespectsRequestedSize(bool replaceCustomEmptyView, bool hasHeaderAndFooter)
+		{
+			SetupBuilder();
+
+			Grid templateContent = null;
+			var template = new DataTemplate(() =>
+			{
+				templateContent = new Grid
+				{
+					WidthRequest = 240,
+					HeightRequest = 120,
+					HorizontalOptions = LayoutOptions.Center,
+					VerticalOptions = LayoutOptions.Center,
+					Children = { new Label { Text = "No items" } }
+				};
+				return templateContent;
+			});
+
+			var customEmptyView = new Grid
+			{
+				WidthRequest = 180,
+				HeightRequest = 80,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center
+			};
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 400,
+				ItemsSource = Array.Empty<string>(),
+				EmptyView = replaceCustomEmptyView ? customEmptyView : null,
+				EmptyViewTemplate = replaceCustomEmptyView ? null : template,
+				Header = hasHeaderAndFooter ? new Label { Text = "Header", HeightRequest = 50 } : null,
+				Footer = hasHeaderAndFooter ? new Label { Text = "Footer", HeightRequest = 30 } : null
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var nativeCollectionView = handler.Controller.CollectionView;
+
+				if (replaceCustomEmptyView)
+				{
+					await AssertEventually(() => customEmptyView.Handler?.PlatformView is UIView view &&
+						view.Bounds.Width > 0 && view.Bounds.Height > 0);
+
+					collectionView.EmptyView = null;
+					collectionView.EmptyViewTemplate = template;
+				}
+
+				await AssertEventually(() => templateContent?.Handler?.PlatformView is UIView view &&
+					view.Bounds.Width > 0 && view.Bounds.Height > 0);
+
+				if (hasHeaderAndFooter)
+				{
+					await AssertEventually(() =>
+						nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height > 0 &&
+						nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height > 0);
+				}
+
+				nativeCollectionView.SetNeedsLayout();
+				nativeCollectionView.LayoutIfNeeded();
+
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					nativeCollectionView.Frame = new CGRect(40, 60, 300, 400);
+					handler.Controller.LayoutEmptyView();
+
+					var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler.PlatformView);
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+
+					var headerHeight = hasHeaderAndFooter
+						? nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag).Frame.Height
+						: 0;
+					var footerHeight = hasHeaderAndFooter
+						? nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag).Frame.Height
+						: 0;
+					Assert.Equal(nativeCollectionView.Bounds.X + nativeCollectionView.Bounds.Width / 2,
+						nativeContent.Center.X, 1);
+					Assert.Equal(headerHeight +
+						(nativeCollectionView.Bounds.Height - headerHeight - footerHeight) / 2,
+						nativeContent.Center.Y, 1);
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					handler.Controller.LayoutEmptyView();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmptyViewTemplateUsesCollectionCoordinatesInOffsetRtlView(bool alignStart)
+		{
+			SetupBuilder();
+
+			var templateContent = new Grid();
+			if (alignStart)
+			{
+				templateContent.WidthRequest = 120;
+				templateContent.HorizontalOptions = LayoutOptions.Start;
+			}
+
+			var collectionView = new CollectionView
+			{
+				FlowDirection = FlowDirection.RightToLeft,
+				WidthRequest = 300,
+				HeightRequest = 400,
+				ItemsSource = Array.Empty<string>(),
+				EmptyViewTemplate = new DataTemplate(() => templateContent)
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				await AssertEventually(() => templateContent.Handler?.PlatformView is UIView view &&
+					view.Bounds.Width > 0 && view.Bounds.Height > 0);
+
+				var controller = handler.Controller;
+				var nativeCollectionView = controller.CollectionView;
+				Assert.Equal(UIUserInterfaceLayoutDirection.RightToLeft, nativeCollectionView.EffectiveUserInterfaceLayoutDirection);
+
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					nativeCollectionView.Frame = new CGRect(40, originalFrame.Y, 300, 400);
+					controller.LayoutEmptyView();
+
+					var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler?.PlatformView);
+					var expectedWidth = alignStart ? 120 : 300;
+					Assert.Equal(expectedWidth, nativeContent.Bounds.Width, 1);
+					Assert.Equal(nativeCollectionView.Bounds.Right - expectedWidth / 2.0, nativeContent.Center.X, 1);
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					controller.LayoutEmptyView();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmptyViewTemplatePreservesEmptySlotMeasurement(bool hasHeaderAndFooter)
+		{
+			SetupBuilder();
+
+			var templateContent = new Grid { WidthRequest = 240, HeightRequest = 120 };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Array.Empty<string>(),
+				EmptyView = new Grid { WidthRequest = 180, HeightRequest = 80 },
+				Header = hasHeaderAndFooter ? new Label { Text = "Header", HeightRequest = 50 } : null,
+				Footer = hasHeaderAndFooter ? new Label { Text = "Footer", HeightRequest = 30 } : null
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var controller = handler.Controller;
+				var nativeCollectionView = controller.CollectionView;
+
+				if (hasHeaderAndFooter)
+				{
+					await AssertEventually(() =>
+						nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height > 0 &&
+						nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height > 0);
+				}
+
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					// Supply a viewport without masking GetDesiredSize with a HeightRequest.
+					nativeCollectionView.Frame = new CGRect(0, 0, 300, 400);
+					var emptySlot = controller.LayoutEmptyView();
+					var expectedHeight = hasHeaderAndFooter ? 320 : 400;
+					Assert.Equal(expectedHeight, emptySlot.Height, 1);
+					var customViewSize = handler.GetDesiredSize(300, double.PositiveInfinity);
+					Assert.Equal(expectedHeight, customViewSize.Height, 1);
+
+					collectionView.EmptyView = null;
+					collectionView.EmptyViewTemplate = new DataTemplate(() => templateContent);
+					controller.LayoutEmptyView();
+
+					var templateSize = handler.GetDesiredSize(300, double.PositiveInfinity);
+					Assert.Equal(customViewSize, templateSize);
+					var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler.PlatformView);
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					controller.LayoutEmptyView();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EmptyViewTemplateCollapsesAndRestoresWithEmptySlot(bool collapseWidth)
+		{
+			SetupBuilder();
+
+			var templateContent = new Grid { WidthRequest = 240, HeightRequest = 120 };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 400,
+				ItemsSource = Array.Empty<string>(),
+				EmptyViewTemplate = new DataTemplate(() => templateContent),
+				Header = new Label { Text = "Header", HeightRequest = 50 },
+				Footer = new Label { Text = "Footer", HeightRequest = 30 }
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var controller = handler.Controller;
+				var nativeCollectionView = controller.CollectionView;
+				await AssertEventually(() => templateContent.Handler?.PlatformView is UIView view &&
+					view.Bounds.Width > 0 && view.Bounds.Height > 0 &&
+					nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height > 0 &&
+					nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height > 0);
+
+				var nativeContent = Assert.IsAssignableFrom<UIView>(templateContent.Handler.PlatformView);
+				var originalFrame = nativeCollectionView.Frame;
+				try
+				{
+					controller.LayoutEmptyView();
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+
+					var header = nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag);
+					var footer = nativeCollectionView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
+					nativeCollectionView.Frame = collapseWidth
+						? new CGRect(originalFrame.X, originalFrame.Y, 0, originalFrame.Height)
+						: new CGRect(originalFrame.X, originalFrame.Y, originalFrame.Width, header.Frame.Height + footer.Frame.Height);
+					var emptySlot = controller.LayoutEmptyView();
+
+					Assert.Equal(0, collapseWidth ? nativeContent.Bounds.Width : nativeContent.Bounds.Height);
+					Assert.Equal(emptySlot.Size.ToSize(), controller.GetSize());
+
+					nativeCollectionView.Frame = originalFrame;
+					var restoredSlot = controller.LayoutEmptyView();
+					Assert.Equal(240, nativeContent.Bounds.Width, 1);
+					Assert.Equal(120, nativeContent.Bounds.Height, 1);
+					Assert.Equal(restoredSlot.Size.ToSize(), controller.GetSize());
+				}
+				finally
+				{
+					nativeCollectionView.Frame = originalFrame;
+					controller.LayoutEmptyView();
 				}
 			});
 		}
@@ -1409,6 +1867,60 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.False(weakHandler.IsAlive, "CollectionViewHandler2 should have been garbage collected");
 		}
 
+		[Theory(DisplayName = "Native CollectionView Does Not Leak After Incremental Inserts and Navigation Pop (Issue 40857)")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeCollectionViewDoesNotLeakAfterIncrementalInsertsAndNavigationPop(bool withHeader)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				});
+			});
+
+			var navPage = new NavigationPage(new ContentPage());
+			await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+			{
+				var nativeReference = await PushCollectionViewAndAddItemsThenPop(navPage, withHeader);
+				await AssertionExtensions.WaitForGC(nativeReference);
+			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static async Task<WeakReference> PushCollectionViewAndAddItemsThenPop(NavigationPage navPage, bool withHeader)
+		{
+			const int itemCount = 20;
+			var items = new ObservableCollection<string>();
+			var collectionView = new CollectionView
+			{
+				Header = withHeader ? new Label { Text = "Header" } : null,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(static () => new Label())
+			};
+
+			await navPage.PushAsync(new ContentPage { Content = collectionView });
+
+			var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+			var native = handler.Controller.CollectionView;
+			await AssertEventually(() => native.Window is not null && !native.Bounds.IsEmpty,
+				message: "The empty native CollectionView should be displayed before items are added.");
+
+			for (int i = 0; i < itemCount; i++)
+			{
+				items.Add($"Item {i}");
+			}
+
+			await AssertEventually(() => native.NumberOfItemsInSection(0) == itemCount && native.VisibleCells.Length > 0,
+				message: "UIKit should display cells for the incrementally added items before the page is popped.");
+
+			var nativeReference = new WeakReference(native);
+			await navPage.PopAsync();
+			return nativeReference;
+		}
+
 		/// <summary>
 		/// Simulates what a developer might do with a Page/View
 		/// </summary>
@@ -1750,6 +2262,182 @@ namespace Microsoft.Maui.DeviceTests
 				});
 
 				Assert.Null(exception);
+			});
+		}
+
+		[Fact(DisplayName = "Vertical grid estimates unmeasured items with the measured item height")]
+		public async Task VerticalGridEstimatesUnmeasuredItemsWithMeasuredHeight()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Range(1, 300).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = 200 })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+
+				// This item is far from the visible area, so it only has the estimated height
+				await AssertEventually(() => nativeCollectionView.CollectionViewLayout
+					.LayoutAttributesForItem(NSIndexPath.FromItemSection(299, 0))?.Frame.Height == 200);
+			});
+		}
+
+		[Fact]
+		public async Task VerticalGridRefreshesEstimateWhenVisibleItemsGrow()
+		{
+			SetupBuilder();
+
+			const double initialHeight = 80;
+			const double grownHeight = 200;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Range(1, 300).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = initialHeight })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var layout = nativeCollectionView.CollectionViewLayout;
+				using var firstItem = NSIndexPath.FromItemSection(0, 0);
+				using var distantItem = NSIndexPath.FromItemSection(299, 0);
+
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == initialHeight,
+					message: "The initial item height should become the estimate for unmeasured items.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var cell = Assert.IsType<TemplatedCell2>(nativeCollectionView.CellForItem(firstItem));
+					var item = Assert.IsType<Grid>(cell.PlatformHandler?.VirtualView);
+					item.HeightRequest = grownHeight;
+				});
+
+				await AssertEventually(() => nativeCollectionView.CellForItem(firstItem)?.Frame.Height == grownHeight,
+					message: "The visible cell must remeasure after growing.");
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == grownHeight,
+					message: "Growing visible items should refresh the estimate used by unmeasured items.");
+			});
+		}
+
+		[Fact]
+		public async Task VerticalGridShowsAllColumnsWhenScrollingBack()
+		{
+			SetupBuilder();
+
+			const int span = 3;
+			const double itemHeight = 200;
+			var items = Enumerable.Range(1, 150).Select(i => $"Item {i}").ToArray();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(span, ItemsLayoutOrientation.Vertical),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = itemHeight, VerticalTextAlignment = TextAlignment.Center };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				using var distantItem = NSIndexPath.FromItemSection(120, 0);
+
+				bool ShowsFirstRow()
+				{
+					var visibleItems = nativeCollectionView.IndexPathsForVisibleItems;
+					for (int column = 0; column < span; column++)
+					{
+						var indexPath = visibleItems.FirstOrDefault(path => path.Section == 0 && path.Item == column);
+						if (indexPath is null ||
+							nativeCollectionView.CellForItem(indexPath) is not TemplatedCell2 cell ||
+							cell.PlatformHandler?.VirtualView is not Label label || label.Text != items[column])
+						{
+							return false;
+						}
+					}
+
+					return true;
+				}
+
+				await AssertEventually(ShowsFirstRow, message: "All three columns should display before scrolling.");
+				var firstItem = nativeCollectionView.IndexPathsForVisibleItems.First(path => path.Section == 0 && path.Item == 0);
+				var firstCell = nativeCollectionView.CellForItem(firstItem);
+				var returnOffset = new CGPoint((double)nativeCollectionView.ContentOffset.X, (double)firstCell.Frame.Top + itemHeight / 2);
+
+				nativeCollectionView.ScrollToItem(distantItem, UICollectionViewScrollPosition.Top, false);
+				await AssertEventually(() => nativeCollectionView.IndexPathsForVisibleItems.Any(path => path.Item >= 120) &&
+					!nativeCollectionView.IndexPathsForVisibleItems.Any(path => path.Item < span),
+					message: "Scrolling down should move the first row off screen.");
+
+				// Return directly to a partial row, where a 30-point placeholder would be above the viewport.
+				nativeCollectionView.SetContentOffset(returnOffset, false);
+				await AssertEventually(ShowsFirstRow, message: "All three columns should display their original content after scrolling back.");
+			});
+		}
+
+		[Fact]
+		public async Task VerticalGridDoesNotUseHeaderHeightAsItemEstimate()
+		{
+			SetupBuilder();
+
+			const double headerHeight = 300;
+			const double defaultEstimate = 30;
+			const double tallItemHeight = 200;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 500,
+				WidthRequest = 300,
+				ItemsLayout = new GridItemsLayout(3, ItemsLayoutOrientation.Vertical),
+				ItemsSource = Enumerable.Repeat(20d, 150).Concat(Enumerable.Repeat(tallItemHeight, 150)).ToArray(),
+				Header = new Grid { HeightRequest = headerHeight },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new Grid();
+					item.SetBinding(VisualElement.HeightRequestProperty, ".");
+					return item;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var layout = nativeCollectionView.CollectionViewLayout;
+				UICollectionViewLayoutAttributes headerAttributes = null;
+				await AssertEventually(() =>
+				{
+					headerAttributes = layout.LayoutAttributesForElementsInRect(nativeCollectionView.Bounds)?
+						.FirstOrDefault(attributes => attributes.RepresentedElementCategory == UICollectionElementCategory.SupplementaryView &&
+							attributes.Frame.Height == headerHeight);
+					return headerAttributes is not null;
+				}, message: "The header must be measured before checking the item estimate.");
+
+				// Exercise the supplementary callback even if UIKit doesn't deliver it during this layout pass.
+				layout.ShouldInvalidateLayout(headerAttributes, headerAttributes);
+				layout.InvalidateLayout();
+				nativeCollectionView.LayoutIfNeeded();
+
+				using var distantItem = NSIndexPath.FromItemSection(299, 0);
+				// Only short items have been seen, so an incorrectly learned header height cannot be overwritten.
+				Assert.Equal(defaultEstimate, (double?)layout.LayoutAttributesForItem(distantItem)?.Frame.Height);
+
+				using var tallItem = NSIndexPath.FromItemSection(180, 0);
+				nativeCollectionView.ScrollToItem(tallItem, UICollectionViewScrollPosition.Top, false);
+				await AssertEventually(() => layout.LayoutAttributesForItem(distantItem)?.Frame.Height == tallItemHeight,
+					message: "The first eligible item measurement should replace the default estimate.");
 			});
 		}
 	}

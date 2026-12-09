@@ -47,7 +47,7 @@ static class CSharpExpressionHelpers
 			@"|\s*nameof\s*\(" +             // nameof: {nameof(...
 			@"|\s*default\s*\(" +            // default: {default(...
 			@"|\s*sizeof\s*\(" +             // sizeof: {sizeof(...
-			@"|\s*\.[A-Za-z_]" +             // Dot prefix for binding: {.Name
+			@"|\s*\.@?[A-Za-z_]" +           // Dot prefix for binding: {.Name or .@keyword
 			@"|\s*this\." +                  // this. prefix for local: {this.Foo
 			@"|\s*BindingContext\." +        // BindingContext. prefix for binding: {BindingContext.Foo
 			@"|\s*[A-Za-z_]\w*\.\(" +        // Attached BP target syntax: {target.(Grid.Row)
@@ -1596,6 +1596,176 @@ static class CSharpExpressionHelpers
 			currentType = currentType.BaseType;
 		}
 		return null;
+	}
+
+	/// <summary>
+	/// Removes the <c>.</c> BindingContext shorthand prefix (e.g. <c>.Name</c>) wherever it appears
+	/// in an expression, not only at its start: <c>!.IsBusy</c> becomes <c>!IsBusy</c> and
+	/// <c>.A &amp;&amp; .B</c> becomes <c>A &amp;&amp; B</c>. Member access (<c>a.B</c>, <c>(x).B</c>,
+	/// <c>a?.B</c>, <c>a!.B</c>, <c>Foo&lt;T&gt;.B</c>), ranges (<c>..</c>) and numeric literals (<c>.5</c>) are left untouched.
+	/// </summary>
+	/// <param name="keepLeading">When true, a prefix at the very start of the expression is preserved.</param>
+	internal static string StripBindingContextDotPrefixes(string code, bool keepLeading = false)
+		=> StripBindingContextDotPrefixes(code, out _, keepLeading);
+
+	/// <inheritdoc cref="StripBindingContextDotPrefixes(string, bool)"/>
+	/// <param name="prefixedIdentifiers">
+	/// The identifiers written with the prefix (including a preserved leading one). They explicitly
+	/// reference the BindingContext and must not be resolved against the page.
+	/// </param>
+	/// <param name="receiver">When supplied, inserts this receiver before each shorthand dot instead of removing it.</param>
+	internal static string StripBindingContextDotPrefixes(string code, out HashSet<string>? prefixedIdentifiers, bool keepLeading = false, string? receiver = null)
+	{
+		prefixedIdentifiers = null;
+		if (string.IsNullOrEmpty(code) || code.IndexOf('.') < 0)
+			return code;
+
+		HashSet<string>? identifiers = null;
+		List<int>? positions = null;
+		CollectPrefixes(code, 0, keepLeading);
+		prefixedIdentifiers = identifiers;
+
+		if (positions == null)
+			return code;
+
+		var sb = new StringBuilder(code);
+		for (int i = positions.Count - 1; i >= 0; i--)
+		{
+			if (receiver == null)
+				sb.Remove(positions[i], 1);
+			else
+				sb.Insert(positions[i], receiver);
+		}
+		return sb.ToString();
+
+		void CollectPrefixes(string expression, int offset, bool preserveLeading)
+		{
+			var tokens = SyntaxFactory.ParseTokens(expression).Where(t => !t.IsKind(SyntaxKind.EndOfFileToken)).ToList();
+			for (int i = 0; i < tokens.Count; i++)
+			{
+				var token = tokens[i];
+				if (token.IsKind(SyntaxKind.InterpolatedStringToken) && token.Text.IndexOf('.') >= 0
+					&& SyntaxFactory.ParseExpression(token.Text) is InterpolatedStringExpressionSyntax interpolated)
+				{
+					foreach (var content in interpolated.Contents)
+					{
+						if (content is not InterpolationSyntax hole || hole.CloseBraceToken.IsMissing)
+							continue;
+
+						// Expression.Span may omit the shorthand dot as skipped trivia during error recovery.
+						var start = hole.OpenBraceToken.Span.End;
+						var end = hole.AlignmentClause?.CommaToken.SpanStart
+							?? hole.FormatClause?.ColonToken.SpanStart
+							?? hole.CloseBraceToken.SpanStart;
+						CollectPrefixes(token.Text.Substring(start, end - start), offset + token.SpanStart + start, false);
+					}
+				}
+				else if (token.IsKind(SyntaxKind.DotToken)
+					&& i + 1 < tokens.Count
+					&& tokens[i + 1].IsKind(SyntaxKind.IdentifierToken)
+					&& (i == 0 || !EndsOperand(expression, tokens, i - 1, token)))
+				{
+					(identifiers ??= new HashSet<string>(StringComparer.Ordinal)).Add(tokens[i + 1].ValueText);
+					if (i != 0 || !preserveLeading)
+						(positions ??= new List<int>()).Add(offset + token.SpanStart);
+				}
+			}
+		}
+
+		static bool EndsOperand(string expression, List<SyntaxToken> tokens, int index, SyntaxToken dot)
+		{
+			// These operators end an operand only when used postfix.
+			while (tokens[index].Kind() is SyntaxKind.ExclamationToken or SyntaxKind.PlusPlusToken or SyntaxKind.MinusMinusToken)
+			{
+				dot = tokens[index];
+				if (--index < 0)
+					return false;
+			}
+
+			var token = tokens[index];
+			var adjacent = token.Span.End == dot.SpanStart;
+			switch (token.Kind())
+			{
+				case SyntaxKind.IdentifierToken:
+				case SyntaxKind.NumericLiteralToken:
+				case SyntaxKind.StringLiteralToken:
+				case SyntaxKind.SingleLineRawStringLiteralToken:
+				case SyntaxKind.MultiLineRawStringLiteralToken:
+				case SyntaxKind.Utf8StringLiteralToken:
+				case SyntaxKind.Utf8SingleLineRawStringLiteralToken:
+				case SyntaxKind.Utf8MultiLineRawStringLiteralToken:
+				case SyntaxKind.CharacterLiteralToken:
+				case SyntaxKind.InterpolatedStringToken:
+				case SyntaxKind.InterpolatedStringEndToken:
+				case SyntaxKind.CloseBracketToken:
+				case SyntaxKind.CloseBraceToken:
+				case SyntaxKind.ThisKeyword:
+				case SyntaxKind.BaseKeyword:
+				case SyntaxKind.TrueKeyword:
+				case SyntaxKind.FalseKeyword:
+				case SyntaxKind.NullKeyword:
+					return true;
+				case SyntaxKind.CloseParenToken:
+					return !ClosesUnambiguousCast(expression, tokens, index);
+				// a?.B (conditional access) only when written without a space
+				case SyntaxKind.QuestionToken:
+					return adjacent;
+				// As in C#, a following dot disambiguates a valid type argument list, regardless of trivia.
+				case SyntaxKind.GreaterThanToken:
+					return ClosesTypeArgumentList(expression, tokens, index);
+				default:
+					return SyntaxFacts.IsPredefinedType(token.Kind());
+			}
+		}
+
+		static bool ClosesUnambiguousCast(string expression, List<SyntaxToken> tokens, int index)
+		{
+			var depth = 1;
+			for (int j = index - 1; j >= 0; j--)
+			{
+				if (tokens[j].IsKind(SyntaxKind.CloseParenToken))
+					depth++;
+				else if (tokens[j].IsKind(SyntaxKind.OpenParenToken) && --depth == 0)
+				{
+					if (j > 0)
+					{
+						var preceding = tokens[j - 1];
+						if (preceding.Kind() is SyntaxKind.TypeOfKeyword or SyntaxKind.DefaultKeyword or SyntaxKind.SizeOfKeyword
+							|| preceding.Text == "nameof")
+							return false;
+					}
+
+					var start = tokens[j].Span.End;
+					var type = expression.Substring(start, tokens[index].SpanStart - start);
+					// If the contents can be a value, preserve ordinary member access, e.g. (value).Member.
+					var typeSyntax = SyntaxFactory.ParseTypeName(type);
+					return !typeSyntax.ContainsDiagnostics
+						&& (typeSyntax is PredefinedTypeSyntax || SyntaxFactory.ParseExpression(type).ContainsDiagnostics);
+				}
+			}
+			return false;
+		}
+
+		static bool ClosesTypeArgumentList(string expression, List<SyntaxToken> tokens, int index)
+		{
+			var depth = 0;
+			for (int j = index; j >= 0; j--)
+			{
+				if (tokens[j].IsKind(SyntaxKind.GreaterThanToken))
+					depth++;
+				else if (tokens[j].IsKind(SyntaxKind.LessThanToken) && --depth == 0)
+				{
+					if (j == 0 || !tokens[j - 1].IsKind(SyntaxKind.IdentifierToken))
+						return false;
+
+					// Let Roslyn validate the full type grammar, including nested and tuple type arguments.
+					var start = tokens[j - 1].SpanStart;
+					var length = tokens[index].Span.End - start;
+					return SyntaxFactory.ParseTypeName(expression.Substring(start, length)) is GenericNameSyntax { ContainsDiagnostics: false };
+				}
+			}
+			return false;
+		}
 	}
 
 	/// <summary>

@@ -330,7 +330,7 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping)
+		async Task<bool> PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -441,6 +441,7 @@ namespace Microsoft.Maui.Controls
 						// We use this inside ModalNavigationManager to indicate that we're going to be popping multiple
 						// modal pages so we don't want it to fire any appearing events
 						IsPoppingModalStack = true;
+						bool modalAppearingWasSuppressed = false;
 
 						while (navStack.Count > popCount && Navigation.ModalStack.Count > 0)
 						{
@@ -461,7 +462,21 @@ namespace Microsoft.Maui.Controls
 
 							if (Navigation.ModalStack.Contains(navStack[navStack.Count - 1]))
 							{
-								await PopModalAsync(isAnimated);
+								bool suppressAppearing = IsPoppingModalStack && IsVisibleSection;
+								// A canceled pop leaves the modal on the stack, so retrying cannot make progress.
+								if (await PopModalAsync(isAnimated) is null)
+								{
+									IsPoppingModalStack = false;
+									// The modal exposed by a previous pop is now the final destination.
+									if (modalAppearingWasSuppressed && IsVisibleSection && Navigation.ModalStack.Count > 0)
+									{
+										Navigation.ModalStack[Navigation.ModalStack.Count - 1].SendAppearing();
+									}
+
+									return false;
+								}
+
+								modalAppearingWasSuppressed = suppressAppearing;
 							}
 							else if (Navigation.ModalStack.Count > 0)
 							{
@@ -494,6 +509,8 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
+
+			return true;
 
 			void RemoveExcessPathsWithinTheRoute()
 			{
@@ -543,7 +560,7 @@ namespace Microsoft.Maui.Controls
 			return content;
 		}
 
-		internal async Task GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping)
+		internal async Task<bool> GoToAsync(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, bool isRelativePopping)
 		{
 			List<string> globalRoutes = request.Request.GlobalRoutes;
 			List<string> resolvedRoutes = request.Request.ResolvedGlobalRoutes;
@@ -554,10 +571,13 @@ namespace Microsoft.Maui.Controls
 				else
 					await OnPopToRootAsync(animate ?? true);
 
-				return;
+				return true;
 			}
 
-			await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping);
+			if (!await PrepareCurrentStackForBeingReplaced(request, queryData, services, animate, globalRoutes, resolvedRoutes, isRelativePopping))
+			{
+				return false;
+			}
 
 			List<Page> modalPageStacks = new List<Page>();
 			List<Page> nonModalPageStacks = new List<Page>();
@@ -629,9 +649,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			await PushStackOfPages(nonModalPageStacks, animate);
+			return true;
 		}
 
-		Task PopModalAsync(bool isAnimated)
+		Task<Page> PopModalAsync(bool isAnimated)
 		{
 			if (Navigation is NavigationImpl shellSectionProxy)
 				return shellSectionProxy.PopModalInnerAsync(isAnimated);
@@ -1027,15 +1048,15 @@ namespace Microsoft.Maui.Controls
 			if (this is IShellSectionController sectionController)
 			{
 				CurrentItem?.SendDisappearing();
-				var presentedPage = sectionController.PresentedPage;
-				if (presentedPage is not null)
+
+				if (IsVisibleSection)
 				{
-					// Don't send disappearing to a modal page if we're switching ShellItems
-					// The modal belongs to the new ShellItem, not the old one being disappeared
-					if (IsVisibleSection)
-					{
-						presentedPage.SendDisappearing();
-					}
+					sectionController.PresentedPage?.SendDisappearing();
+				}
+				else if (_navStack.Count > 1)
+				{
+					// PresentedPage can resolve to the new section's modal. Use this section's own stack instead.
+					_navStack[_navStack.Count - 1].SendDisappearing();
 				}
 			}
 		}

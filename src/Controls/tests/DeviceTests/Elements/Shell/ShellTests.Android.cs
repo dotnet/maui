@@ -1,8 +1,12 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Android.Views;
+using AndroidX.AppCompat.Graphics.Drawable;
 using Android.Views.Animations;
+using AndroidX.AppCompat.App;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -13,6 +17,7 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Shape;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
@@ -25,13 +30,172 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AActivity = Android.App.Activity;
+using AActivityAttribute = Android.App.ActivityAttribute;
 using AAnimation = Android.Views.Animations.Animation;
+using ABundle = Android.OS.Bundle;
 using AFragment = AndroidX.Fragment.App.Fragment;
 using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
+using AFrameLayout = Android.Widget.FrameLayout;
+using AIntent = Android.Content.Intent;
 using AView = Android.Views.View;
+using ShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
+using ShellItemHandler = Microsoft.Maui.Controls.Handlers.ShellItemHandler;
+using ShellSectionHandler = Microsoft.Maui.Controls.Handlers.ShellSectionHandler;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[Category(TestCategory.Shell)]
+	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellHandler)]
+	public class ShellStoppedStartupTests : ControlsHandlerTestBase
+	{
+		static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(15);
+
+		[Fact]
+		public Task FirstPageLoadsWhenShellAttachesWithFragmentStateSaved()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellHandler>();
+				handlers.AddHandler<ShellItem, ShellItemHandler>();
+				handlers.AddHandler<ShellSection, ShellSectionHandler>();
+				// The default test stub never calls SetContentView on the test activity.
+				handlers.AddHandler<Controls.Window, WindowHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var activity = await ShellStoppedStartupActivity.LaunchAsync(MauiContext.Context.GetActivity());
+				ShellStoppedStartupActivity cover = null;
+				Controls.Window window = null;
+				IServiceScope scope = null;
+				try
+				{
+					await WaitForStartupStepAsync(activity.ContentHostAttached.Task, "The test activity's content host did not attach.");
+					var manager = activity.SupportFragmentManager;
+					Assert.Empty(manager.Fragments);
+
+					var label = new Label { Text = "Shell content" };
+					var page = new ContentPage { Content = label };
+					var shell = new Shell { Items = { page } };
+					window = new Controls.Window(shell);
+					var context = MauiContext.MakeWindowScope(activity, out scope);
+					activity.SetWindowHandler(window, context);
+
+					Assert.Same(activity, Assert.IsType<WindowHandler>(window.Handler).PlatformView);
+					var handler = Assert.IsType<ShellHandler>(shell.Handler);
+					Assert.Empty(manager.Fragments);
+					Assert.False(handler.PlatformView.IsAttachedToWindow);
+
+					using var savedState = new ABundle();
+					activity.SaveStateForTest(savedState);
+					Assert.True(manager.IsStateSaved);
+					activity.AttachHeldContent();
+					Assert.True(handler.PlatformView.IsAttachedToWindow);
+					Assert.True(manager.IsStateSaved);
+					Assert.Empty(manager.Fragments);
+
+					cover = await ShellStoppedStartupActivity.LaunchAsync(activity);
+					cover.Finish();
+
+					await WaitForStartupStepAsync(activity.ResumedAgain.Task, "The test activity did not resume after closing the covering activity.");
+					Assert.False(manager.IsStateSaved);
+					await OnLoadedAsync(label, StartupTimeout);
+					Assert.True(((AView)label.Handler.PlatformView).IsAttachedToWindow);
+					Assert.NotEmpty(manager.Fragments);
+				}
+				finally
+				{
+					cover?.Finish();
+					window?.Handler?.DisconnectHandler();
+					activity.Finish();
+					scope?.Dispose();
+				}
+			});
+		}
+
+		static async Task WaitForStartupStepAsync(Task step, string message)
+		{
+			try
+			{
+				await step.WaitAsync(StartupTimeout);
+			}
+			catch (TimeoutException ex)
+			{
+				throw new TimeoutException(message, ex);
+			}
+		}
+	}
+
+	[AActivityAttribute(Theme = "@style/Maui.MainTheme.NoActionBar", Exported = false)]
+	public class ShellStoppedStartupActivity : AppCompatActivity
+	{
+		static TaskCompletionSource<ShellStoppedStartupActivity> _launch;
+		AFrameLayout _contentHost;
+		AView _heldContent;
+		bool _hasResumed;
+
+		internal TaskCompletionSource ContentHostAttached { get; } =
+			new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		internal TaskCompletionSource ResumedAgain { get; } =
+			new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		internal static async Task<ShellStoppedStartupActivity> LaunchAsync(AActivity host)
+		{
+			var launch = new TaskCompletionSource<ShellStoppedStartupActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_launch = launch;
+			try
+			{
+				using var intent = new AIntent(host, typeof(ShellStoppedStartupActivity));
+				host.StartActivity(intent);
+				return await launch.Task.WaitAsync(TimeSpan.FromSeconds(15));
+			}
+			finally
+			{
+				_launch = null;
+			}
+		}
+
+		protected override void OnCreate(ABundle savedInstanceState)
+		{
+			base.OnCreate(savedInstanceState);
+			_contentHost = new AFrameLayout(this);
+			_contentHost.OnLoaded(() => ContentHostAttached.TrySetResult());
+			base.SetContentView(_contentHost);
+		}
+
+		protected override void OnPostResume()
+		{
+			base.OnPostResume();
+			if (_hasResumed)
+			{
+				ResumedAgain.TrySetResult();
+			}
+			else
+			{
+				_hasResumed = true;
+				_launch?.TrySetResult(this);
+			}
+		}
+
+		public override void SetContentView(AView view) => _heldContent = view;
+
+		// Save real AndroidX fragment state without depending on a covered window staying attached.
+		internal void SaveStateForTest(ABundle state) => base.OnSaveInstanceState(state);
+
+		internal void AttachHeldContent()
+		{
+			if (_heldContent is not { } view)
+				throw new InvalidOperationException("The test activity did not receive a MAUI root view.");
+
+			_heldContent = null;
+			_contentHost.AddView(view);
+		}
+	}
+
 	[Category(TestCategory.Shell)]
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
@@ -863,6 +1027,157 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.False(GetDrawnBounds(backButtonBitmap).IsEmpty);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ThrowingNavigationIconStreamFallsBackToDefault(bool useBackButton)
+		{
+			SetupBuilder();
+
+			var rootPage = new ContentPage();
+			var customIcon = new FontImageSource { Glyph = "\u2039" };
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { rootPage } };
+				shell.FlyoutBehavior = useBackButton ? FlyoutBehavior.Disabled : FlyoutBehavior.Flyout;
+				if (!useBackButton)
+					shell.FlyoutIcon = customIcon;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(rootPage);
+
+				var backButton = new BackButtonBehavior { IconOverride = customIcon };
+				if (useBackButton)
+				{
+					var detailPage = new ContentPage();
+					Shell.SetBackButtonBehavior(detailPage, backButton);
+					await shell.Navigation.PushAsync(detailPage);
+				}
+
+				// Start from a custom icon so the fallback check cannot pass on the initial default.
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() != typeof(DrawerArrowDrawable));
+
+				var streamRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var failingIcon = ImageSource.FromStream(_ =>
+				{
+					streamRequested.TrySetResult();
+					return Task.FromException<Stream>(new IOException("Simulated navigation icon load failure."));
+				});
+
+				if (useBackButton)
+					backButton.IconOverride = failingIcon;
+				else
+					shell.FlyoutIcon = failingIcon;
+
+				await AssertEventually(() => streamRequested.Task.IsCompleted,
+					message: "Shell did not request the failing icon stream.");
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() == typeof(DrawerArrowDrawable) && icon.Progress == (useBackButton ? 1f : 0f),
+					message: "Shell did not restore the default navigation icon after the stream failed.");
+			});
+		}
+
+		[Fact]
+		public async Task SupersededNavigationIconCancellationDoesNotReplaceNewIcon()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { page } };
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+
+				var firstRequestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var firstRequestCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var replacementRequestServed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var iconBytes = CreateTestIconBytes();
+				var requestCount = 0;
+				var iconSource = ImageSource.FromStream(async cancellationToken =>
+				{
+					var request = Interlocked.Increment(ref requestCount);
+					if (request == 1)
+					{
+						firstRequestStarted.TrySetResult();
+						try
+						{
+							await Task.Delay(Timeout.Infinite, cancellationToken);
+						}
+						catch (OperationCanceledException)
+						{
+							firstRequestCanceled.TrySetResult();
+							throw;
+						}
+					}
+
+					replacementRequestServed.TrySetResult();
+					return new MemoryStream(iconBytes);
+				});
+
+				shell.FlyoutIcon = iconSource;
+				await AssertEventually(() => firstRequestStarted.Task.IsCompleted,
+					message: "Shell did not start the first icon load.");
+
+				Shell.SetForegroundColor(shell, Colors.Red);
+
+				await AssertEventually(() => firstRequestCanceled.Task.IsCompleted,
+					message: "The foreground-color update did not cancel the superseded icon load.");
+				await AssertEventually(() => replacementRequestServed.Task.IsCompleted,
+					message: "Shell did not serve the replacement icon request.");
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() != typeof(DrawerArrowDrawable),
+					message: "The replacement icon was not installed after the superseded load was canceled.");
+			});
+		}
+
+		[Fact]
+		public async Task CurrentNavigationIconCancellationFallsBackToDefault()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { page } };
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+
+				var streamRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				shell.FlyoutIcon = ImageSource.FromStream(_ =>
+				{
+					streamRequested.TrySetResult();
+					return Task.FromException<Stream>(new OperationCanceledException("Simulated current icon-load cancellation."));
+				});
+
+				await AssertEventually(() => streamRequested.Task.IsCompleted,
+					message: "Shell did not request the canceled icon stream.");
+				await AssertEventually(() => GetShellToolbar(shell.Handler)?.NavigationIcon is DrawerArrowDrawable icon &&
+					icon.GetType() == typeof(DrawerArrowDrawable) && icon.Progress == 0f,
+					message: "Shell did not restore the default hamburger icon after the current load was canceled.");
+			});
+		}
+
+		static byte[] CreateTestIconBytes()
+		{
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(1, 1, global::Android.Graphics.Bitmap.Config.Argb8888);
+			bitmap.EraseColor(global::Android.Graphics.Color.Red);
+			using var stream = new MemoryStream();
+			bitmap.Compress(global::Android.Graphics.Bitmap.CompressFormat.Png, 100, stream);
+			return stream.ToArray();
 		}
 
 		static global::Android.Graphics.Rect GetDrawnBounds(global::Android.Graphics.Bitmap bitmap)

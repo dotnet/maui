@@ -642,6 +642,9 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_canvas.Save();
 
+			if (textFlow == TextFlow.ClipBounds)
+				_canvas.ClipRect(x, y, x + width, y + height);
+
 			var alignment = Layout.Alignment.AlignNormal;
 			if (horizAlignment == HorizontalAlignment.Center)
 			{

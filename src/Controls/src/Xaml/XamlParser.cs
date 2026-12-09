@@ -403,7 +403,7 @@ namespace Microsoft.Maui.Controls.Xaml
 		{
 			Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
 			var xmlnsDefinitions = new List<(Assembly Source, XmlnsDefinitionAttribute Definition)>();
-			var xmlnsPrefixes = new List<XmlnsPrefixAttribute>();
+			var xmlnsPrefixes = new List<(Assembly Source, XmlnsPrefixAttribute Prefix)>();
 			foreach (var assembly in assemblies)
 			{
 				try
@@ -422,7 +422,7 @@ namespace Microsoft.Maui.Controls.Xaml
 
 					foreach (XmlnsPrefixAttribute attribute in assembly.GetCustomAttributes(typeof(XmlnsPrefixAttribute), false))
 					{
-						xmlnsPrefixes.Add(attribute);
+						xmlnsPrefixes.Add((assembly, attribute));
 					}
 				}
 				catch (Exception ex)
@@ -432,8 +432,15 @@ namespace Microsoft.Maui.Controls.Xaml
 					Debug.WriteLine($"Failed to parse Assembly Attribute: {ex.ToString()}");
 				}
 			}
+			var definedXmlNamespaces = new HashSet<string>(xmlnsDefinitions.Select(d => d.Definition.XmlNamespace), StringComparer.Ordinal);
+			var normalizedPrefixes = new List<XmlnsPrefixAttribute>(xmlnsPrefixes.Count);
+			foreach (var (source, prefix) in xmlnsPrefixes)
+			{
+				var xmlNamespace = XmlnsHelper.NormalizePrefixXmlNamespace(prefix.XmlNamespace, source.GetName().Name, definedXmlNamespaces.Contains);
+				normalizedPrefixes.Add(xmlNamespace == prefix.XmlNamespace ? prefix : new XmlnsPrefixAttribute(xmlNamespace, prefix.Prefix));
+			}
 			s_xmlnsDefinitions = new XmlnsDefinitionsSnapshot(xmlnsDefinitions);
-			s_xmlnsPrefixes = xmlnsPrefixes;
+			s_xmlnsPrefixes = normalizedPrefixes;
 		}
 
 #if NET
