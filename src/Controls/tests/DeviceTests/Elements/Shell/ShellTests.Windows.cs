@@ -285,6 +285,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task OuterShellBackCommandStillHandlesBackFromNestedDetail()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var calls = 0;
+			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = new Command(() => calls++) });
+			var nestedShell = new Issue30109NestedShell();
+			var detail = new ContentPage { Title = "Nested detail" };
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(nestedShell, false);
+				await nestedShell.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler)?.Title == detail.Title);
+
+				Assert.True(((IWindow)shell.Window).BackButtonClicked());
+				Assert.Equal(1, calls);
+				Assert.Same(detail, nestedShell.CurrentPage);
+			});
+		}
+
+		[Fact]
 		public async Task HiddenNestedShellNavigationLeavesVisibleToolbarInPlace()
 		{
 			SetupBuilder();
