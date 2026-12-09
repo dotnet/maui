@@ -447,8 +447,9 @@ namespace Microsoft.Maui.DeviceTests
 			var native = handler.PlatformView;
 			Assert.False(native.ShouldClear(native));
 			Assert.Equal(-1, picker.SelectedIndex);
-			((IElementHandler)handler).DisconnectHandler();
-			Assert.Null(handler.VirtualView);
+			IElementHandler elementHandler = handler;
+			elementHandler.DisconnectHandler();
+			Assert.Null(elementHandler.VirtualView);
 			return (handler, new WeakReference(picker));
 		}
 
