@@ -545,6 +545,81 @@ namespace Microsoft.Maui.DeviceTests
 				: base.SelectLayout();
 		}
 
+		// Swiping past the last or first item lands on a copy of an item, and the carousel then
+		// jumps to the real item. That jump is not a scroll: Scrolled must report one page per swipe.
+		[Fact(DisplayName = "Looping CarouselView Doesn't Report Loop Correction As A Scroll")]
+		public async Task LoopingCarouselViewDoesNotReportLoopCorrectionAsAScroll()
+		{
+			SetupCarouselViewHandler2();
+
+			var carouselView = CreateThresholdCarouselView(loop: true);
+			var scrolled = new List<ItemsViewScrolledEventArgs>();
+			carouselView.Scrolled += (_, e) => scrolled.Add(e);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+
+				// The section scrolls in a scroll view that UIKit adds inside the collection view.
+				var sectionScrollView = FindSectionScrollView(controller.CollectionView);
+				Assert.NotNull(sectionScrollView);
+				var pageWidth = sectionScrollView.Bounds.Width;
+
+				// Rows: 0 is the copy of item 9, 1-10 are items 0-9, 11 is the copy of item 0.
+				// The first report after loading has no earlier offset to compare with.
+				await SwipeToRow(2, expectedItem: 1, expectedDelta: null);
+				await SwipeToRow(1, expectedItem: 0, expectedDelta: -pageWidth);
+				await SwipeToRow(0, expectedItem: 9, expectedDelta: -pageWidth);
+				await SwipeToRow(9, expectedItem: 8, expectedDelta: -pageWidth);
+				await SwipeToRow(10, expectedItem: 9, expectedDelta: pageWidth);
+				await SwipeToRow(11, expectedItem: 0, expectedDelta: pageWidth);
+				await SwipeToRow(2, expectedItem: 1, expectedDelta: pageWidth);
+
+				async Task SwipeToRow(int row, int expectedItem, double? expectedDelta)
+				{
+					// After the loop correction the section is on the real item, so step from there.
+					var currentRow = Math.Round(sectionScrollView.ContentOffset.X / pageWidth);
+					if (expectedDelta is double delta)
+					{
+						Assert.Equal(row - Math.Sign(delta), currentRow);
+					}
+
+					scrolled.Clear();
+					sectionScrollView.SetContentOffset(new CoreGraphics.CGPoint(row * pageWidth, 0), false);
+					await AssertEventually(() => scrolled.Count > 0 && scrolled[^1].CenterItemIndex == expectedItem,
+						message: $"Scrolled was not raised for item {expectedItem} (got {string.Join(", ", scrolled.Select(e => e.CenterItemIndex))}).");
+					await Task.Delay(300);
+
+					Assert.All(scrolled, e => Assert.True(Math.Abs(e.HorizontalDelta) <= pageWidth + 1,
+						$"Scrolled reported a delta of {e.HorizontalDelta} for one page of {pageWidth}."));
+					if (expectedDelta is double totalDelta)
+					{
+						Assert.True(Math.Abs(totalDelta - scrolled.Sum(e => e.HorizontalDelta)) < 1,
+							$"Swiping to row {row} reported deltas [{string.Join(", ", scrolled.Select(e => $"{e.CenterItemIndex}:{e.HorizontalDelta}@{e.HorizontalOffset}"))}], expected {totalDelta} in total.");
+					}
+				}
+			});
+		}
+
+		static UIKit.UIScrollView FindSectionScrollView(UIKit.UIView view)
+		{
+			foreach (var subview in view.Subviews)
+			{
+				if (subview is UIKit.UIScrollView scrollView && subview is not UIKit.UICollectionView)
+				{
+					return scrollView;
+				}
+
+				if (FindSectionScrollView(subview) is { } nested)
+				{
+					return nested;
+				}
+			}
+
+			return null;
+		}
+
 		async Task WaitForInitialPosition(CarouselViewController2 controller)
 		{
 			await AssertEventually(() => controller.InitialPositionSet &&

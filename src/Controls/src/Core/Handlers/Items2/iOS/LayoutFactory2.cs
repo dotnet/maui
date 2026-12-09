@@ -468,6 +468,7 @@ internal static class LayoutFactory2
 				}
 
 				var pageIndex = (int)page;
+				var visiblePageIndex = pageIndex;
 				var carouselPosition = pageIndex;
 
 				if (itemsView.Loop && cv2Controller.ItemsSource is ILoopItemsViewSource loopSource)
@@ -507,12 +508,23 @@ internal static class LayoutFactory2
 						// Keep the loop correction aligned with the active axis so vertical carousels
 						// jump back into the real range using Top instead of a horizontal anchor.
 						//This will move the carousel to fake the loop
-						cv2Controller.BeginLoopCorrection();
+						// Only a move from a copy of an item to the item itself is a jump; scrolling to
+						// the page that is already showing doesn't move the section.
+						var isLoopCorrection = pageIndex != visiblePageIndex;
+						if (isLoopCorrection)
+						{
+							cv2Controller.BeginLoopCorrection();
+						}
+
 						cv2Controller.CollectionView.ScrollToItem(
 							NSIndexPath.FromItemSection(pageIndex, 0),
 							isHorizontal ? UICollectionViewScrollPosition.Left : UICollectionViewScrollPosition.Top,
 							false);
-						cv2Controller.EndLoopCorrection();
+
+						if (isLoopCorrection)
+						{
+							cv2Controller.EndLoopCorrection();
+						}
 					}
 				}
 
