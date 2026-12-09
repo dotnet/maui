@@ -7,14 +7,7 @@
             x:Name="navViewItem"
             platform:NavigationViewItemBinding.ViewModel="{Binding}">
             <NavigationViewItem.InfoBadge>
-                <InfoBadge>
-                    <InfoBadge.Style>
-                        <Style TargetType="InfoBadge">
-                            <Setter Property="Background" Value="{ThemeResource InfoBadgeBackground}" />
-                            <Setter Property="Foreground" Value="{ThemeResource InfoBadgeForeground}" />
-                        </Style>
-                    </InfoBadge.Style>
-                </InfoBadge>
+                <InfoBadge />
             </NavigationViewItem.InfoBadge>
         </NavigationViewItem>
     </DataTemplate>

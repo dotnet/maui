@@ -42,6 +42,11 @@ namespace Microsoft.Maui.DeviceTests
 				var originalContent = item.Content;
 				if (shellItem)
 					item.IsSelected = true;
+				else
+					item.Resources[typeof(UI.Xaml.Controls.InfoBadge)] = new UI.Xaml.Style(typeof(UI.Xaml.Controls.InfoBadge))
+					{
+						Setters = { new UI.Xaml.Setter(UI.Xaml.FrameworkElement.WidthProperty, 123d) },
+					};
 				var model = new NavigationViewItemViewModel { Content = "First", IsEnabled = true, Data = button };
 				item.DataContext = model;
 				handler.PlatformView.Content = item;
@@ -78,6 +83,8 @@ namespace Microsoft.Maui.DeviceTests
 						item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.BackgroundProperty));
 					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue,
 						item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.ForegroundProperty));
+					await AssertEventually(() => item.InfoBadge.Width == 123d &&
+						item.InfoBadge.Background is not null && item.InfoBadge.Foreground is not null);
 					Assert.False(item.IsEnabled);
 					Assert.True(item.IsSelected);
 					item.IsSelected = false;
