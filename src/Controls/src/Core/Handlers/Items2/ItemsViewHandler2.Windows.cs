@@ -383,9 +383,12 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			ItemsView is GroupableItemsView groupable && groupable.IsGrouped &&
 			IsItemsSourceGrouped(itemsSource))
 		{
+			HasUntemplatedGroupedRows = true;
 			return new CollectionViewSource
 			{
-				Source = new GroupedItemTemplateCollection2(itemsSource, null, null, null, Element),
+				Source = groupable.IsItemTapEnabled
+					? new GroupedItemTemplateCollection2(itemsSource, null, null, null, Element)
+					: FlattenGroupedItemsSource(itemsSource),
 				IsSourceGrouped = false
 			};
 		}
@@ -423,6 +426,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	internal GroupedItemTemplateCollection2? GroupedRows =>
 		_collectionViewSource?.Source as GroupedItemTemplateCollection2;
+
+	internal bool HasUntemplatedGroupedRows { get; private set; }
 
 	protected virtual void UpdateItemsSource()
 	{
@@ -489,6 +494,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void CleanUpCollectionViewSource()
 	{
+		HasUntemplatedGroupedRows = false;
+
 		if (PlatformView is MauiItemsView mauiItemsViewClean)
 		{
 			mauiItemsViewClean.FlatTemplateCollection = null;

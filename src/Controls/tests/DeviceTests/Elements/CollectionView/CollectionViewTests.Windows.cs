@@ -511,6 +511,59 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedGroupingObservesChangesOnlyWithItemTapEnabled()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ObservableCollection<string> { "A" };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				group.Add("B");
+				Assert.Equal(1, rows.Count);
+
+				collectionView.ItemTapped += OnTap;
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(2, rows.Count);
+				group.Add("C");
+				Assert.Equal(3, rows.Count);
+
+				collectionView.ItemTapped -= OnTap;
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				group.Add("D");
+				Assert.Equal(3, rows.Count);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TapObserverChangesDoNotRebuildOtherItemSources(bool grouped)
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new object[] { new[] { "A" } } : new[] { "A" },
+				ItemTemplate = grouped ? new DataTemplate(() => new Label()) : null
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var rows = handler.PlatformView.ItemsSource;
+				collectionView.ItemTapped += OnTap;
+				Assert.Same(rows, handler.PlatformView.ItemsSource);
+				collectionView.ItemTapped -= OnTap;
+				Assert.Same(rows, handler.PlatformView.ItemsSource);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingKeepsRepeatedRowsInSyncWithObservableChanges()
 		{
 			SetupBuilderCollectionView2();

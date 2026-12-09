@@ -109,6 +109,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	internal static void MapIsItemTapEnabled(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
+		if (handler.HasUntemplatedGroupedRows && (handler.GroupedRows is not null) != itemsView.IsItemTapEnabled)
+		{
+			handler.UpdateItemsSource();
+		}
+
 		handler.UpdateItemInvokedEnabled();
 	}
 
