@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Platform
 
 			double stepping = 1;
 
-			if (slider is ISteppedSlider { StepWidth: double width } && SliderSteps.TryCreate(slider, out _))
+			if (slider is ISteppedSlider { StepSize: double width } && SliderSteps.TryCreate(slider, out _))
 			{
 				double count = difference / width;
 				// For an off-grid endpoint, keep WinUI's sampling finer than the logical grid.

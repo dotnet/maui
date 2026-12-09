@@ -2,7 +2,7 @@ namespace Microsoft.Maui
 {
 	internal interface ISteppedSlider : ISlider
 	{
-		double? StepWidth { get; }
+		double? StepSize { get; }
 		void SetStepValue(double value);
 	}
 }

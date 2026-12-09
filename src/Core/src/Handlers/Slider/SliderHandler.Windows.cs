@@ -80,7 +80,7 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView is not Slider platform)
 				return;
 
-			bool stepped = slider is ISteppedSlider { StepWidth: not null };
+			bool stepped = slider is ISteppedSlider { StepSize: not null };
 			if (handler is SliderHandler actual && (stepped || actual._wasStepped))
 			{
 				bool wasUpdating = actual._updatingStepValue;

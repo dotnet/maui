@@ -9,7 +9,7 @@ using Microsoft.Maui.Handlers;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>
-	/// Represents a horizontal bar that a user can slide to select a value from a continuous range.
+	/// Represents a horizontal bar that lets users select a value from a continuous range or a set of discrete stops.
 	/// </summary>
 	/// <remarks>
 	/// The <see cref="Slider"/> control allows users to select a numeric value by moving a thumb along a track.
@@ -62,9 +62,9 @@ namespace Microsoft.Maui.Controls
 				slider.RecoerceValue();
 			});
 
-		/// <summary>Bindable property for <see cref="StepWidth"/>.</summary>
-		public static readonly BindableProperty StepWidthProperty = BindableProperty.Create(
-			nameof(StepWidth), typeof(double?), typeof(Slider), null,
+		/// <summary>Bindable property for <see cref="StepSize"/>.</summary>
+		public static readonly BindableProperty StepSizeProperty = BindableProperty.Create(
+			nameof(StepSize), typeof(double?), typeof(Slider), null,
 			validateValue: (_, value) => value is null || value is double width && width > 0 && SliderSteps.IsFinite(width),
 			propertyChanged: (bindable, _, _) => ((Slider)bindable).RecoerceValue(stepChanged: true));
 
@@ -95,7 +95,7 @@ namespace Microsoft.Maui.Controls
 			try
 			{
 				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
-				if (stepChanged || StepWidth.HasValue)
+				if (stepChanged || StepSize.HasValue)
 					SetValue(ValueProperty, requested, SetterSpecificity.FromHandler);
 				else
 					Value = requested;
@@ -255,10 +255,10 @@ namespace Microsoft.Maui.Controls
 		/// <see cref="Minimum"/>, with ties going to the higher stop. <see cref="Maximum"/> is
 		/// always selectable. The default, <see langword="null"/>, leaves stepping disabled.
 		/// </remarks>
-		public double? StepWidth
+		public double? StepSize
 		{
-			get => (double?)GetValue(StepWidthProperty);
-			set => SetValue(StepWidthProperty, value);
+			get => (double?)GetValue(StepSizeProperty);
+			set => SetValue(StepSizeProperty, value);
 		}
 
 		/// <summary>
@@ -266,6 +266,7 @@ namespace Microsoft.Maui.Controls
 		/// This is a bindable property.
 		/// </summary>
 		/// <value>The current value, clamped between <see cref="Minimum"/> and <see cref="Maximum"/>. The default is 0.</value>
+		/// <remarks>When <see cref="StepSize"/> is set, the value snaps to the nearest selectable stop.</remarks>
 		public double Value
 		{
 			get { return GetValue((BindableProperty<double>)ValueProperty); }

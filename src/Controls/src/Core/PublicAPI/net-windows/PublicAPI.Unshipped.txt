@@ -1,7 +1,7 @@
 #nullable enable
-Microsoft.Maui.Controls.Slider.StepWidth.get -> double?
-Microsoft.Maui.Controls.Slider.StepWidth.set -> void
-~static readonly Microsoft.Maui.Controls.Slider.StepWidthProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.Slider.StepSize.get -> double?
+Microsoft.Maui.Controls.Slider.StepSize.set -> void
+~static readonly Microsoft.Maui.Controls.Slider.StepSizeProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.ScrollAnchorMode
 ~static Microsoft.Maui.Controls.FlyoutBase.GetMenu(Microsoft.Maui.Controls.BindableObject bindable) -> Microsoft.Maui.Controls.MenuFlyout
 ~static Microsoft.Maui.Controls.FlyoutBase.SetMenu(Microsoft.Maui.Controls.BindableObject bindable, Microsoft.Maui.Controls.MenuFlyout value) -> void

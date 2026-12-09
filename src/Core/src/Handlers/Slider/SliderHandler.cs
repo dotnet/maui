@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ISlider.ThumbColor)] = MapThumbColor,
 			[nameof(ISlider.ThumbImageSource)] = MapThumbImageSource,
 			[nameof(ISlider.Value)] = MapValue,
-			[nameof(ISteppedSlider.StepWidth)] = (handler, slider) =>
+			[nameof(ISteppedSlider.StepSize)] = (handler, slider) =>
 			{
 				handler.UpdateValue(nameof(ISlider.Minimum));
 				handler.UpdateValue(nameof(ISlider.Maximum));

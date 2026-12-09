@@ -20,7 +20,7 @@ namespace Microsoft.Maui
 
 		internal static bool TryCreate(ISlider slider, out SliderSteps steps)
 		{
-			if (slider is ISteppedSlider { StepWidth: double width } &&
+			if (slider is ISteppedSlider { StepSize: double width } &&
 				IsFinite(slider.Minimum) && IsFinite(slider.Maximum) && slider.Minimum <= slider.Maximum)
 			{
 				steps = new(slider.Minimum, slider.Maximum, width);
