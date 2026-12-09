@@ -42,9 +42,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task QuerySubmissionDoesNotNotifyAfterAttachmentChanges(bool replace) =>
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task QuerySubmissionDoesNotNotifyAfterAttachmentChanges(bool replace, bool swapBack) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				const string query = "native";
@@ -61,7 +62,14 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					if (replace)
+					{
 						handler.SetVirtualView(replacement);
+						if (swapBack)
+						{
+							searchBar.Text = "restored";
+							handler.SetVirtualView(searchBar);
+						}
+					}
 					else
 						((IElementHandler)handler).DisconnectHandler();
 				});

@@ -445,10 +445,12 @@ namespace Microsoft.Maui.Handlers
 
 			// Modifies the text of the control if it does not match the query.
 			// This is possible because OnTextChanged is fired with a delay
+			var attachmentVersion = _attachmentVersion;
 			if (queryText != searchBar.Text)
 				searchBar.Text = queryText;
 
-			if (ReferenceEquals(sender, handler.PlatformView) && ReferenceEquals(searchBar, handler.VirtualView))
+			if (attachmentVersion == _attachmentVersion &&
+				ReferenceEquals(sender, handler.PlatformView) && ReferenceEquals(searchBar, handler.VirtualView))
 				searchBar.SearchButtonPressed();
 		}
 
