@@ -3,26 +3,22 @@
 
 #nullable enable
 
-using System;
-
 namespace Microsoft.AspNetCore.Components.WebView
 {
 	internal static class QueryStringHelper
 	{
+		static readonly char[] s_queryOrFragmentDelimiters = new[] { '?', '#' };
+
 		public static string RemovePossibleQueryString(string? url)
 		{
 			if (string.IsNullOrEmpty(url))
 			{
 				return string.Empty;
 			}
-			var indexOfQueryString = url.IndexOf('?', StringComparison.Ordinal);
-			var indexOfFragment = url.IndexOf('#', StringComparison.Ordinal);
-			var indexOfSuffix = indexOfQueryString == -1
-				? indexOfFragment
-				: indexOfFragment == -1 ? indexOfQueryString : Math.Min(indexOfQueryString, indexOfFragment);
-			return (indexOfSuffix == -1)
+			var delimiterIndex = url.IndexOfAny(s_queryOrFragmentDelimiters);
+			return (delimiterIndex == -1)
 				? url
-				: url.Substring(0, indexOfSuffix);
+				: url.Substring(0, delimiterIndex);
 		}
 	}
 }

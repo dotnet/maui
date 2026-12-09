@@ -599,14 +599,45 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		Task _waitForModalToFinishTask = Task.CompletedTask;
+		Task _waitForModalPopToFinishTask = Task.CompletedTask;
 
 		public async Task<Page?> PopModalAsync(bool animated)
 		{
+			await WaitForModalTransitionsAsync();
+
 			if (_modalPages.Count <= 0)
 				throw new InvalidOperationException("PopModalAsync failed because modal stack is currently empty.");
 
-			await _waitForModalToFinishTask;
+			// Lifecycle callbacks can request another modal before the platform dismissal starts.
+			var popFinished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_waitForModalPopToFinishTask = popFinished.Task;
 
+			try
+			{
+				return await PopModalCoreAsync(animated, popFinished);
+			}
+			finally
+			{
+				popFinished.TrySetResult(true);
+			}
+		}
+
+		async Task WaitForModalTransitionsAsync()
+		{
+			Task popTask;
+			Task presentationTask;
+			do
+			{
+				popTask = _waitForModalPopToFinishTask;
+				presentationTask = _waitForModalToFinishTask;
+				await popTask;
+				await presentationTask;
+			}
+			while (popTask != _waitForModalPopToFinishTask || presentationTask != _waitForModalToFinishTask);
+		}
+
+		async Task<Page?> PopModalCoreAsync(bool animated, TaskCompletionSource<bool> popFinished)
+		{
 			Page modal = _modalPages[_modalPages.Count - 1].Page;
 
 			if (_window.OnModalPopping(modal))
@@ -658,6 +689,8 @@ namespace Microsoft.Maui.Controls.Platform
 				_pendingPopAnimations.Remove(modal);
 
 			modal.Parent?.RemoveLogicalChild(modal);
+			// Preserve reentrant navigation from ModalPopped once the dismissal is finished.
+			popFinished.SetResult(true);
 			_window.OnModalPopped(modal);
 
 			if (FireLifeCycleEvents)
@@ -674,7 +707,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public async Task PushModalAsync(Page modal, bool animated)
 		{
-			await _waitForModalToFinishTask;
+			await WaitForModalTransitionsAsync();
 
 			_window.OnModalPushing(modal);
 
