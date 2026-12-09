@@ -100,7 +100,17 @@ namespace Microsoft.Maui.Handlers
 					{
 						var provider = context.Services.GetRequiredService<IImageSourceServiceProvider>();
 						var service = provider.GetRequiredImageSourceService(source);
-						result = await service.GetDrawableAsync(source, context.Context!, cancellationToken);
+						var load = service.GetDrawableAsync(source, context.Context!, cancellationToken);
+						try
+						{
+							result = await load.WaitAsync(cancellationToken);
+						}
+						catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+						{
+							// The provider can finish after the presentation has stopped waiting.
+							_ = DisposeAbandonedIconAsync(load, context.CreateLogger<ButtonMenu>());
+							throw;
+						}
 					}
 					catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 					{
@@ -109,6 +119,22 @@ namespace Microsoft.Maui.Handlers
 					catch (Exception ex)
 					{
 						context.CreateLogger<ButtonMenu>()?.LogWarning(ex, "Unable to load button menu item icon.");
+					}
+
+					static async Task DisposeAbandonedIconAsync(Task<IImageSourceServiceResult<Drawable>?> load, ILogger? logger)
+					{
+						try
+						{
+							using var result = await load;
+						}
+						catch (OperationCanceledException) when (load.IsCanceled)
+						{
+							// The provider also canceled; there is no result to dispose.
+						}
+						catch (Exception ex)
+						{
+							logger?.LogWarning(ex, "Unable to complete an abandoned button menu item icon load.");
+						}
 					}
 
 					if (_popup != popup || cancellationToken.IsCancellationRequested)

@@ -3,10 +3,12 @@ using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Android.Graphics.Drawables;
 using Android.Runtime;
 using AndroidX.AppCompat.View.Menu;
 using AndroidX.Core.View;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -353,6 +355,72 @@ namespace Microsoft.Maui.DeviceTests
 					release.TrySetResult();
 				}
 			});
+		}
+
+		[Theory]
+		[InlineData(false, "clear")]
+		[InlineData(true, "clear")]
+		[InlineData(false, "replace")]
+		[InlineData(true, "replace")]
+		[InlineData(false, "disconnect")]
+		[InlineData(true, "disconnect")]
+		public async Task MenuTeardownStopsWaitingForIconThatIgnoresCancellation(bool imageButton, string teardown)
+		{
+			var service = new PendingMenuIconService();
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IFontImageSource>(_ => service)));
+
+			View button = imageButton ? new ImageButton() : new Button();
+			FlyoutBase.SetMenu(button, new MenuFlyout
+			{
+				new MenuFlyoutItem { Text = "Pending", IconImageSource = new FontImageSource { Glyph = "X" } }
+			});
+
+			await AttachAndRun(button, async handler =>
+			{
+				var controller = GetMenuController(handler);
+				var showAsync = controller.GetType().GetMethod("ShowAsync", BindingFlags.Instance | BindingFlags.NonPublic);
+				var presentation = Assert.IsAssignableFrom<Task>(showAsync.Invoke(controller, null));
+				var timeout = TimeSpan.FromSeconds(5);
+				var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				using var drawable = new ColorDrawable();
+				using var icon = new ImageSourceServiceResult(drawable, () => disposed.SetResult());
+
+				try
+				{
+					var token = await service.Started.Task.WaitAsync(timeout);
+					Assert.False(token.IsCancellationRequested);
+					if (teardown == "disconnect")
+						handler.DisconnectHandler();
+					else
+						FlyoutBase.SetMenu(button, teardown == "replace" ? new MenuFlyout() : null);
+					Assert.True(token.IsCancellationRequested);
+					await presentation.WaitAsync(timeout);
+					Assert.False(service.Result.Task.IsCompleted);
+
+					service.Result.SetResult(icon);
+					await disposed.Task.WaitAsync(timeout);
+					Assert.Null(GetPopup(controller));
+				}
+				finally
+				{
+					service.Result.TrySetResult(null);
+					await presentation.WaitAsync(timeout);
+				}
+			});
+		}
+
+		sealed class PendingMenuIconService : ImageSourceService, IImageSourceService<IFontImageSource>
+		{
+			public TaskCompletionSource<CancellationToken> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			public TaskCompletionSource<IImageSourceServiceResult<Drawable>> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public override Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
+				IImageSource imageSource, global::Android.Content.Context context, CancellationToken cancellationToken = default)
+			{
+				Started.SetResult(cancellationToken);
+				return Result.Task;
+			}
 		}
 
 		[Theory]
