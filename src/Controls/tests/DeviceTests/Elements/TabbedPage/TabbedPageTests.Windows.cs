@@ -61,12 +61,28 @@ namespace Microsoft.Maui.DeviceTests
 					var child = Assert.IsType<Controls.Platform.ShellFlyoutItemView>(item.Content);
 					Assert.Same(originalContent, child);
 					Assert.True(item.IsSelected);
+					Assert.True(child.IsSelected);
+					item.IsSelected = false;
+					Assert.False(child.IsSelected);
+					item.IsSelected = true;
+					var newChild = new Controls.Platform.ShellFlyoutItemView();
+					item.Content = newChild;
+					Assert.True(newChild.IsSelected);
 				}
 				else
 				{
 					model.Content = "Updated";
 					model.AutomationId = "UpdatedId";
-					model.BadgeText = "7";
+					var nativeBackground = new WSolidColorBrush(UI.Colors.Green);
+					item.Background = nativeBackground;
+					item.IsEnabled = false;
+					UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(item, UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+					await Task.Run(() => model.BadgeText = "7");
+					await AssertionExtensions.AssertEventually(() => item.InfoBadge.Value == 7);
+					Assert.Same(nativeBackground, item.Background);
+					Assert.False(item.IsEnabled);
+					Assert.Equal(UI.Xaml.Automation.Peers.AccessibilityView.Raw,
+						UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(item));
 					var badgeBackground = new WSolidColorBrush(UI.Colors.Red);
 					var badgeForeground = new WSolidColorBrush(UI.Colors.Blue);
 					model.BadgeBackground = badgeBackground;
