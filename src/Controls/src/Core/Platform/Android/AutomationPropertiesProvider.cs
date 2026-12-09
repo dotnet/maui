@@ -283,6 +283,11 @@ namespace Microsoft.Maui.Controls.Platform
 			e.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
 				AutomationProperties.LegacyNameProperty, AutomationProperties.LegacyHelpTextProperty);
 
+		internal static bool IsUnmaskedAccessibilityTextChange(BindableObject element, PropertyChangedEventArgs e) =>
+			e.IsOneOf(AutomationProperties.LegacyNameProperty, AutomationProperties.LegacyHelpTextProperty) ||
+			(e.Is(SemanticProperties.DescriptionProperty) && element.GetValue(AutomationProperties.LegacyNameProperty) is null) ||
+			(e.Is(SemanticProperties.HintProperty) && element.GetValue(AutomationProperties.LegacyHelpTextProperty) is null);
+
 		internal static void SetupDefaults(AView control, ref string defaultContentDescription)
 		{
 			string hint = null;

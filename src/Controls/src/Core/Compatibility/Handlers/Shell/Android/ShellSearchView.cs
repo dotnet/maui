@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Graphics;
@@ -347,19 +348,59 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		}
 
 		void OnQueryIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
-			UpdateIconDescription(sender, e, _queryIcon, _searchButton);
+			DispatchIconDescriptionUpdate(sender, e, SearchHandler.QueryIconProperty);
 
 		void OnClearIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
-			UpdateIconDescription(sender, e, _clearIcon, _clearButton);
+			DispatchIconDescriptionUpdate(sender, e, SearchHandler.ClearIconProperty);
 
 		void OnClearPlaceholderIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
-			UpdateIconDescription(sender, e, _clearPlaceholderIcon, _clearPlaceholderButton);
+			DispatchIconDescriptionUpdate(sender, e, SearchHandler.ClearPlaceholderIconProperty);
 
-		void UpdateIconDescription(object sender, PropertyChangedEventArgs e, ImageSource image, AImageButton button)
+		void DispatchIconDescriptionUpdate(object sender, PropertyChangedEventArgs e, BindableProperty iconProperty)
 		{
-			if (!_disposed && ReferenceEquals(sender, image) &&
-				AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
-				AutomationPropertiesProvider.SetBasicContentDescription(button, image, null);
+			if (sender is not ImageSource image || !AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+				return;
+
+			var handler = SearchHandler;
+			if (handler is null)
+				return;
+
+			handler.Dispatcher.DispatchIfRequired(() =>
+			{
+				if (_disposed || !ReferenceEquals(handler, SearchHandler) ||
+					!ReferenceEquals(image, handler.GetValue(iconProperty)) ||
+					!AutomationPropertiesProvider.IsUnmaskedAccessibilityTextChange(image, e))
+					return;
+
+				var button = iconProperty == SearchHandler.QueryIconProperty ? _searchButton
+					: iconProperty == SearchHandler.ClearIconProperty ? _clearButton : _clearPlaceholderButton;
+				UpdateIconDescription(button, image);
+			});
+		}
+
+		readonly ConditionalWeakTable<AImageButton, IconDescription> _iconDescriptions = new();
+
+		sealed record IconDescription(string Original, string Applied);
+
+		void UpdateIconDescription(AImageButton button, ImageSource image)
+		{
+			var value = image is null ? null : AutomationPropertiesProvider.ConcatenateNameAndHelpText(image);
+			if (string.IsNullOrWhiteSpace(value))
+				value = image?.AutomationId;
+			var current = button.ContentDescription;
+			_iconDescriptions.TryGetValue(button, out var previous);
+			_iconDescriptions.Remove(button);
+
+			if (string.IsNullOrWhiteSpace(value))
+			{
+				if (previous is not null && current == previous.Applied)
+					button.ContentDescription = previous.Original;
+				return;
+			}
+
+			var original = previous is not null && current == previous.Applied ? previous.Original : current;
+			_iconDescriptions.Add(button, new(original, value));
+			button.ContentDescription = value;
 		}
 
 		void ApplyImageSource(AImageButton button, ImageSource image, int defaultImage, AColor? tint = null)
@@ -378,10 +419,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 			}
 
-			if (image is null)
-				button.ContentDescription = null;
-			else
-				AutomationPropertiesProvider.SetBasicContentDescription(button, image, null);
+			UpdateIconDescription(button, image);
 
 			if (image is not null)
 			{

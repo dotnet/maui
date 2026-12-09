@@ -624,6 +624,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				searchHandler.QueryIcon = null;
 				Assert.True(string.IsNullOrEmpty(searchButton.ContentDescription));
+
+				searchHandler.QueryIcon = replacement;
+				searchButton.ContentDescription = "Search accounts";
+				searchHandler.QueryIcon = null;
+				Assert.Equal("Search accounts", searchButton.ContentDescription);
 			});
 		}
 
