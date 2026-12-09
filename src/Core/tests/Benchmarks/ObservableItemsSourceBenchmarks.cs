@@ -4,7 +4,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using System.Threading;
 using BenchmarkDotNet.Attributes;
 using Microsoft.Maui.Controls.Handlers.Items;
 
@@ -16,8 +15,6 @@ public class ObservableItemsSourceBenchmarks
 	IEnumerable _source = null!;
 	object _target = null!;
 	int _count;
-	long _cachedCount;
-	int _collectionVersion;
 
 	[Params(10, 100, 1000, 10000)]
 	public int N { get; set; }
@@ -34,9 +31,6 @@ public class ObservableItemsSourceBenchmarks
 		_target = items[N - 1];
 		_source = UseList ? items : new ObservableEnumerable(items);
 		_count = N;
-		_cachedCount = -1;
-		_collectionVersion = 0;
-		AfterCount();
 	}
 
 	// Copy of the iOS lookup algorithm at 3c8059e012c400d6041c15bebee7960959eb682f.
@@ -57,16 +51,12 @@ public class ObservableItemsSourceBenchmarks
 	[Benchmark]
 	public int AfterLookup() => ItemsSourceHelper.IndexOf(_source, _target, _count);
 
-	// Mirrors the Android count cache; mutation invalidation is covered by device tests.
+	// Mirrors Android's live count without materializing the elements of an enumerable.
 	[Benchmark]
 	public int AfterCount()
 	{
 		if (_source is ICollection collection)
 			return collection.Count;
-		int version = Volatile.Read(ref _collectionVersion);
-		long cached = Interlocked.Read(ref _cachedCount);
-		if ((int)(cached >> 32) == version)
-			return (int)cached;
 		int count = 0;
 		var enumerator = _source.GetEnumerator();
 		try
@@ -78,7 +68,6 @@ public class ObservableItemsSourceBenchmarks
 		{
 			(enumerator as IDisposable)?.Dispose();
 		}
-		Interlocked.Exchange(ref _cachedCount, ((long)version << 32) | (uint)count);
 		return count;
 	}
 

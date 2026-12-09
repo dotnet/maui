@@ -33,9 +33,6 @@ public partial class CollectionViewTests
 			void Verify(int count, object item, int position)
 			{
 				Assert.Equal(count + 2, source.Count);
-				int enumerations = items.Enumerations;
-				Assert.Equal(count + 2, source.Count);
-				Assert.Equal(enumerations, items.Enumerations);
 				Assert.Equal(position, source.GetPosition(item));
 				if (position >= 0)
 					Assert.Equal(item, source.GetItem(position));
@@ -75,7 +72,7 @@ public partial class CollectionViewTests
 	}
 
 	[Fact]
-	public async Task CountIsInvalidatedWhenSourceChangesDuringEnumeration()
+	public async Task CountReadsNewSnapshotAfterSourceChangesDuringEnumeration()
 	{
 		SetupBuilder();
 		await InvokeOnMainThreadAsync(() =>
@@ -92,12 +89,12 @@ public partial class CollectionViewTests
 			Assert.Equal(2, source.Count);
 			Assert.Equal(3, source.Count);
 			Assert.Equal(3, source.Count);
-			Assert.Equal(2, items.Enumerations);
+			Assert.Equal(3, items.Enumerations);
 		});
 	}
 
 	[Fact]
-	public async Task PositionIsLiveInSubscriberBeforeSourceProxy()
+	public async Task CountAndPositionAreLiveInSubscriberBeforeSourceProxy()
 	{
 		SetupBuilder();
 		await InvokeOnMainThreadAsync(() =>
@@ -105,25 +102,26 @@ public partial class CollectionViewTests
 			var items = new NonListObservableSource();
 			items.Items.Add("a");
 			items.Items.Add("b");
-			ObservableItemsSource source = null;
+			var view = new CollectionView { ItemsSource = items, Header = "Header" };
+			ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource> adapter = null;
 			int position = -1;
 			int count = -1;
 			items.CollectionChanged += (_, e) =>
 			{
 				if (e.Action == NotifyCollectionChangedAction.Add)
 				{
-					position = source.GetPosition("c");
-					count = source.Count;
+					count = adapter.ItemCount;
+					position = adapter.GetPositionForItem("c");
 				}
 			};
-			source = new ObservableItemsSource(items, Application.Current, new MockCollectionChangedNotifier()) { HasHeader = true };
-			Assert.Equal(3, source.Count);
-
-			items.Items.Add("c");
+			using (adapter = new ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource>(view))
+			{
+				Assert.Equal(3, adapter.ItemCount);
+				items.Items.Add("c");
+			}
 
 			Assert.Equal(3, position);
 			Assert.Equal(4, count);
-			source.Dispose();
 		});
 	}
 
@@ -148,7 +146,7 @@ public partial class CollectionViewTests
 
 			Assert.Equal(4, source.Count);
 			Assert.Equal(4, source.Count);
-			Assert.Equal(2, second.Enumerations);
+			Assert.Equal(3, second.Enumerations);
 			Assert.Equal((0, 0), source.GetGroupAndIndex(0));
 			Assert.Equal((1, 0), source.GetGroupAndIndex(1));
 			Assert.Equal((1, 2), source.GetGroupAndIndex(3));
@@ -189,7 +187,6 @@ public partial class CollectionViewTests
 	sealed class NonListObservableSource : IEnumerable, INotifyCollectionChanged
 	{
 		public ObservableCollection<object> Items { get; } = new();
-		public int Enumerations { get; private set; }
 
 		public event NotifyCollectionChangedEventHandler CollectionChanged
 		{
@@ -197,11 +194,7 @@ public partial class CollectionViewTests
 			remove => Items.CollectionChanged -= value;
 		}
 
-		public IEnumerator GetEnumerator()
-		{
-			Enumerations++;
-			return ((IEnumerable)Items).GetEnumerator();
-		}
+		public IEnumerator GetEnumerator() => ((IEnumerable)Items).GetEnumerator();
 	}
 
 	sealed class CountingCurrentSource : IEnumerable, INotifyCollectionChanged

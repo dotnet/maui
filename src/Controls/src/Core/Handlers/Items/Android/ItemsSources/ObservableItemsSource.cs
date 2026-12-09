@@ -2,7 +2,6 @@
 using System;
 using System.Collections;
 using System.Collections.Specialized;
-using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -14,8 +13,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
-		long _itemsCount = -1;
-		int _collectionVersion;
 		bool _disposed;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -40,6 +37,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public bool ObserveChanges { get; set; } = true;
 
+		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
+
 		public void Dispose()
 		{
 			Dispose(true);
@@ -57,26 +56,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			// A subscriber registered before this proxy observes a mutation before our version
-			// changes. Search the live sequence instead of a cached count in that callback.
 			if (_itemsSource is not IList)
 			{
-				int version = Volatile.Read(ref _collectionVersion);
 				int position = 0;
-				int foundPosition = -1;
 				foreach (object candidate in _itemsSource)
 				{
-					if (foundPosition < 0 && (candidate == item || (candidate != null && item != null && candidate.Equals(item))))
-						foundPosition = position;
+					if (candidate == item || (candidate != null && item != null && candidate.Equals(item)))
+						return AdjustPositionForHeader(position);
 					position++;
 				}
 
-				// Only cache this result if no proxy-observed mutation occurred during enumeration.
-				// This is still useful in an earlier subscriber, because the proxy has not incremented
-				// its version yet and the caller's immediate ItemCount gate must see the live count.
-				if (Volatile.Read(ref _collectionVersion) == version)
-					Interlocked.Exchange(ref _itemsCount, ((long)version << 32) | (uint)position);
-				return foundPosition < 0 ? -1 : AdjustPositionForHeader(foundPosition);
+				return -1;
 			}
 
 			for (int n = 0; n < ItemsCount(); n++)
@@ -133,9 +123,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
-			// Reordering suppresses notifications, not changes to the underlying source.
-			Interlocked.Increment(ref _collectionVersion);
-
 			if (!ObserveChanges)
 			{
 				return;
@@ -258,11 +245,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is ICollection collection)
 				return collection.Count;
 
-			int version = Volatile.Read(ref _collectionVersion);
-			long cached = Interlocked.Read(ref _itemsCount);
-			if ((int)(cached >> 32) == version)
-				return (int)cached;
-
+			// An earlier CollectionChanged subscriber can read the adapter's count before this proxy runs.
 			int count = 0;
 			var enumerator = _itemsSource.GetEnumerator();
 			try
@@ -274,8 +257,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				(enumerator as IDisposable)?.Dispose();
 			}
-			// A notification during enumeration must not make this count valid for the new version.
-			Interlocked.Exchange(ref _itemsCount, ((long)version << 32) | (uint)count);
 			return count;
 		}
 
