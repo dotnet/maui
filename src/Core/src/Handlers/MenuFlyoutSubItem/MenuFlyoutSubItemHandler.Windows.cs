@@ -38,7 +38,8 @@ namespace Microsoft.Maui.Handlers
 
 		void OnTapped(object sender, UI.Xaml.Input.TappedRoutedEventArgs e)
 		{
-			VirtualView.Clicked();
+			if (VirtualView is { } item && ButtonMenu.GetPrimaryOwner(item) is not { IsEnabled: false })
+				item.Clicked();
 		}
 
 		public static void MapText(IMenuFlyoutSubItemHandler handler, IMenuFlyoutSubItem view)

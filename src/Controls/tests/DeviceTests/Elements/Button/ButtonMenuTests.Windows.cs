@@ -122,6 +122,80 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task OpenFlyoutDoesNotDispatchWhileOwnerIsDisabled(bool imageButton, bool useCanExecute)
+		{
+			var commands = 0;
+			var clicks = 0;
+			var canExecute = true;
+			var ownerCommand = new Command(() => { }, () => canExecute);
+			View button = imageButton ? new ImageButton { Command = ownerCommand } : new Button { Command = ownerCommand };
+			var item = new MenuFlyoutItem { Text = "Open", Command = new Command(() => commands++) };
+			item.Clicked += (_, _) => clicks++;
+			var menu = new MenuFlyout { item };
+			FlyoutBase.SetMenu(button, menu);
+			return imageButton
+				? CreateHandlerAndAddToWindow<ImageButtonHandler>(button, CheckFlyout)
+				: CreateHandlerAndAddToWindow<ButtonHandler>(button, CheckFlyout);
+
+			async Task CheckFlyout(IViewHandler handler)
+			{
+				var native = Assert.IsAssignableFrom<NativeButton>(handler.PlatformView);
+				var invokeButton = Assert.IsAssignableFrom<IInvokeProvider>(
+					new ButtonAutomationPeer(native).GetPattern(PatternInterface.Invoke));
+				var flyout = Assert.IsType<NativeMenuFlyout>(native.Flyout);
+				var nativeItem = Assert.IsType<NativeMenuFlyoutItem>(Assert.Single(flyout.Items));
+				var nativeClicks = 0;
+				nativeItem.Click += (_, _) => nativeClicks++;
+				try
+				{
+					invokeButton.Invoke();
+					await AssertEventually(() => flyout.IsOpen && nativeItem.IsLoaded);
+					var peer = FrameworkElementAutomationPeer.CreatePeerForElement(nativeItem);
+					SetEnabled(false);
+					Assert.False(button.IsEnabled);
+					Assert.True(item.IsEnabled);
+					Assert.True(peer.IsEnabled());
+					Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+					await AssertEventually(() => nativeClicks == 1 && !flyout.IsOpen);
+					Assert.Equal(0, commands);
+					Assert.Equal(0, clicks);
+
+					SetEnabled(true);
+					invokeButton.Invoke();
+					await AssertEventually(() => flyout.IsOpen && nativeItem.IsLoaded);
+					peer = FrameworkElementAutomationPeer.CreatePeerForElement(nativeItem);
+					Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+					await AssertEventually(() => nativeClicks == 2 && !flyout.IsOpen);
+					Assert.Equal(1, commands);
+					Assert.Equal(1, clicks);
+				}
+				finally
+				{
+					flyout.Hide();
+					await AssertEventually(() => !flyout.IsOpen);
+					button.ClearValue(FlyoutBase.MenuProperty);
+				}
+			}
+
+			void SetEnabled(bool value)
+			{
+				if (useCanExecute)
+				{
+					canExecute = value;
+					ownerCommand.ChangeCanExecute();
+				}
+				else
+				{
+					button.IsEnabled = value;
+				}
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(false, true, false)]
 		[InlineData(true, false, false)]
