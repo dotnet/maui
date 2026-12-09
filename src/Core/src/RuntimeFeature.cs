@@ -159,6 +159,14 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
 
+#if NET9_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}")]
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+#endif
+		internal static bool IsWindowsCollectionViewReflectiveMoveEnabled =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}", out bool isEnabled)
+				|| isEnabled;
+
 #if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]
 #endif

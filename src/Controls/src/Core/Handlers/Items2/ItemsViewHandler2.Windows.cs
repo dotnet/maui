@@ -478,6 +478,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// PerformReorder to skip the MoveItemAndSyncSource fast path for grouped lists.
 			mauiItemsViewFlat.FlatTemplateCollection =
 				_collectionViewSource?.Source as ObservableItemTemplateCollection2;
+			mauiItemsViewFlat.GroupedTemplateCollection =
+				_collectionViewSource?.Source as GroupedItemTemplateCollection2;
 		}
 
 		// Now safely null the old Source — PlatformView no longer references it,
@@ -499,6 +501,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		if (PlatformView is MauiItemsView mauiItemsViewClean)
 		{
 			mauiItemsViewClean.FlatTemplateCollection = null;
+			mauiItemsViewClean.GroupedTemplateCollection = null;
 		}
 
 		// Clean up the recycle pool in the old ItemFactory to release pooled elements

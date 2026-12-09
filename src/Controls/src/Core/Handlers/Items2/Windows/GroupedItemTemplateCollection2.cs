@@ -25,6 +25,7 @@ internal partial class GroupedItemTemplateCollection2 : ObservableCollection<Ite
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
 	bool _suppressNotifications;
+	(IList Group, int Index, ItemTemplateContext2 Context)? _reorderedItem;
 
 	~GroupedItemTemplateCollection2() => CleanUp();
 
@@ -281,7 +282,17 @@ internal partial class GroupedItemTemplateCollection2 : ObservableCollection<Ite
 		_suppressNotifications = true;
 		foreach (var item in e.NewItems)
 		{
-			var newItem = CreateItemContext(item);
+			ItemTemplateContext2 newItem;
+			if (_reorderedItem is { } move && ReferenceEquals(move.Group, groupList) &&
+				e.NewItems.Count == 1 && move.Index == e.NewStartingIndex && Equals(move.Context.Item, item))
+			{
+				newItem = move.Context;
+				_reorderedItem = null;
+			}
+			else
+			{
+				newItem = CreateItemContext(item);
+			}
 			newItems.Add(newItem);
 			Items.Insert(insertIndex++, newItem);
 		}
@@ -289,6 +300,28 @@ internal partial class GroupedItemTemplateCollection2 : ObservableCollection<Ite
 
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Add, newItems, insertIndex - newItems.Count));
+	}
+
+	internal void ReorderGroupWithRemoveAndInsert(IList group, int oldIndex, int newIndex)
+	{
+		var item = group[oldIndex];
+		int flatStart = GetFlatIndexForGroupItems(group);
+		int oldFlatIndex = flatStart + oldIndex;
+		var context = flatStart >= 0 && oldFlatIndex < Items.Count ? Items[oldFlatIndex] : null;
+		group.RemoveAt(oldIndex);
+		int insertIndex = Math.Clamp(newIndex, 0, group.Count);
+
+		// Only the adapter reuses the context; source subscribers still receive Remove and Add.
+		var previousReorderedItem = _reorderedItem;
+		_reorderedItem = context is not null ? (group, insertIndex, context) : null;
+		try
+		{
+			group.Insert(insertIndex, item);
+		}
+		finally
+		{
+			_reorderedItem = previousReorderedItem;
+		}
 	}
 
 	void HandleGroupItemsRemove(NotifyCollectionChangedEventArgs e, int flatIndex)
