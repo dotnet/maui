@@ -607,9 +607,11 @@ static class CSharpExpressionHelpers
 			while (operand is ParenthesizedExpressionSyntax parenthesized)
 				operand = parenthesized.Expression;
 
+			var leadingOperand = GetLeadingLogicalOperand(operand);
+
 			// Like source qualification, treat a member in scope as potentially shadowing nameof.
 			if (innerPattern is ConstantPatternSyntax && compilation is not null &&
-				operand is InvocationExpressionSyntax { Expression: IdentifierNameSyntax name, ArgumentList.Arguments.Count: 1 } &&
+				leadingOperand is InvocationExpressionSyntax { Expression: IdentifierNameSyntax name, ArgumentList.Arguments.Count: 1 } &&
 				IsNameOfInvocation(name) &&
 				!HasMemberInExpressionScope(legacyCode, name.SpanStart, "nameof", dataType, rootType, compilation, includeMethods: true, syntaxRoot: legacyExpression))
 			{
@@ -630,6 +632,20 @@ static class CSharpExpressionHelpers
 			|| innerPattern is RecursivePatternSyntax { Type: null, PropertyPatternClause: null, PositionalPatternClause: { Subpatterns.Count: > 0 } positional }
 				&& positional.Subpatterns[0].Pattern is RelationalPatternSyntax
 			|| innerPattern is ListPatternSyntax or RecursivePatternSyntax or TypePatternSyntax && !innerPattern.ContainsDiagnostics;
+	}
+
+	static ExpressionSyntax GetLeadingLogicalOperand(ExpressionSyntax expression)
+	{
+		while (true)
+		{
+			if (expression is ParenthesizedExpressionSyntax parenthesized)
+				expression = parenthesized.Expression;
+			else if (expression is BinaryExpressionSyntax binary &&
+				binary.Kind() is SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression)
+				expression = binary.Left;
+			else
+				return expression;
+		}
 	}
 
 	static bool CannotBeBoolean(ExpressionSyntax expression) => expression switch
