@@ -136,13 +136,27 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnShellNavigated(object sender, ShellNavigatedEventArgs args)
 		{
-			if (sender != VirtualView ||
-				VirtualView.FindParentOfType<Shell>() is Shell parentShell && parentShell.CurrentPage != VirtualView)
+			if (sender != VirtualView)
 				return;
 
-			var toolbar = ((IToolbarElement)VirtualView).Toolbar?.Handler?.PlatformView;
+			var toolbarShell = VirtualView;
+			while (toolbarShell.FindParentOfType<Shell>() is Shell parentShell)
+			{
+				if (parentShell.CurrentPage != toolbarShell)
+					return;
+
+				// A nested Shell at its root has nothing of its own to pop, so the parent Shell's toolbar must own Back.
+				if (toolbarShell.Navigation.NavigationStack.Count > 1)
+					break;
+
+				toolbarShell = parentShell;
+			}
+
+			var toolbar = ((IToolbarElement)toolbarShell).Toolbar?.Handler?.PlatformView;
 			if (toolbar == null || !ReferenceEquals(toolbar, MauiContext.GetNavigationRootManager().Toolbar))
-				UpdateValue(nameof(IToolbarElement.Toolbar));
+			{
+				toolbarShell.Handler?.UpdateValue(nameof(IToolbarElement.Toolbar));
+			}
 		}
 
 		public static void MapFlyoutBackdrop(ShellHandler handler, Shell view)
