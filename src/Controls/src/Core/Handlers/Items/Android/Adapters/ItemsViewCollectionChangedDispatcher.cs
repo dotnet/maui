@@ -55,25 +55,89 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal int GetIndexAfterPendingChanges(Action request, int index, object? item)
+		internal int GetIndexAfterPendingChanges(Action request, int index, object? item, List<object> snapshot)
 		{
 			List<NotifyCollectionChangedEventArgs>? changes = null;
+			var start = -1;
+			var lastIndexlessAdd = -1;
 			lock (_pending)
 			{
 				// The request's index already includes every change ahead of its queue entry.
-				var foundRequest = false;
 				foreach (var pending in _pending)
 				{
-					if (!foundRequest)
-						foundRequest = ReferenceEquals(pending.Action, request);
-					else if (pending.Change is { } change)
+					if (ReferenceEquals(pending.Action, request))
+						start = changes?.Count ?? 0;
+					if (pending.Change is { } change)
+					{
+						if (start >= 0 && change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs
+							{ OriginalChange.Action: NotifyCollectionChangedAction.Add })
+							lastIndexlessAdd = changes?.Count ?? 0;
 						(changes ??= new()).Add(change);
+					}
 				}
-				if (!foundRequest)
-					return -1;
 			}
 
-			return MapIndexThroughChanges(index, item, changes);
+			if (start < 0)
+				return -1;
+			if (changes is null)
+				return index;
+
+			// Only indexless additions need the exact snapshot before their notification.
+			var before = lastIndexlessAdd >= 0 ? new List<object?>(snapshot) : null;
+			for (int i = 0; i < changes.Count; i++)
+			{
+				var change = changes[i];
+				if (i >= start)
+				{
+					index = MapIndex(index, item, change, before);
+					if (index < 0)
+						return -1;
+				}
+				if (before is not null)
+				{
+					if (i == lastIndexlessAdd)
+						before = null;
+					else
+						AdvanceSnapshot(before, change);
+				}
+			}
+			return index;
+		}
+
+		static void AdvanceSnapshot(List<object?> snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs reset)
+			{
+				snapshot.Clear();
+				AddSnapshotRange(snapshot, 0, reset.Items);
+				return;
+			}
+
+			if (change.Action == NotifyCollectionChangedAction.Move)
+			{
+				var count = change.OldItems!.Count;
+				var moved = snapshot.GetRange(change.OldStartingIndex, count);
+				snapshot.RemoveRange(change.OldStartingIndex, count);
+				snapshot.InsertRange(change.NewStartingIndex, moved);
+				return;
+			}
+
+			if (change.OldItems is { } oldItems)
+				snapshot.RemoveRange(change.OldStartingIndex, oldItems.Count);
+			if (change.NewItems is { } newItems)
+				AddSnapshotRange(snapshot, change.NewStartingIndex, newItems);
+		}
+
+		static void AddSnapshotRange(List<object?> snapshot, int index, IList items)
+		{
+			if (items.Count == 1)
+				snapshot.Insert(index, items[0]);
+			else
+			{
+				var range = new object?[items.Count];
+				items.CopyTo(range, 0);
+				snapshot.InsertRange(index, range);
+			}
 		}
 
 		internal void DispatchMappedIndexAfterPendingChanges(int index, object? item, Action<int> apply)
@@ -108,7 +172,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return index;
 		}
 
-		static int MapIndex(int index, object? item, NotifyCollectionChangedEventArgs change)
+		static int MapIndex(int index, object? item, NotifyCollectionChangedEventArgs change, IList? before = null)
 		{
 			var start = change.OldStartingIndex;
 			var end = start + (change.OldItems?.Count ?? 0);
@@ -143,7 +207,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (original is { Action: NotifyCollectionChangedAction.Add, NewItems: { } added })
 					{
 						// A uniquely located insertion preserves occurrences even when the target repeats.
-						var insertion = MarshalingObservableCollection.FindUniqueRange(reset.Items, added);
+						var insertion = before is null
+							? MarshalingObservableCollection.FindUniqueRange(reset.Items, added)
+							: MarshalingObservableCollection.FindInsertionIndex(before, reset.Items, added);
 						if (insertion >= 0)
 						{
 							var mapped = index >= insertion ? index + added.Count : index;

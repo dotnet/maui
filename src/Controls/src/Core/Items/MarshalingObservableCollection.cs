@@ -300,7 +300,7 @@ namespace Microsoft.Maui.Controls
 				return null;
 
 			// Include any unchanged edge items from the original notification, which may need to rebind.
-			var lastStart = Math.Min(MatchingPrefix(items), Count - length);
+			var lastStart = Math.Min(MatchingPrefix(this, items), Count - length);
 			var end = Count - 1;
 			while (end >= 0 && SameItem(this[end], items[end]))
 				end--;
@@ -312,17 +312,22 @@ namespace Microsoft.Maui.Controls
 
 		NotifyCollectionChangedEventArgs RecoverAdd(IList items, IList added)
 		{
-			var count = added.Count;
-			if (count == 0 || items.Count - Count != count)
-				return null;
+			var index = FindInsertionIndex(this, items, added);
+			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
+		}
 
-			var lastStart = MatchingPrefix(items);
-			var firstStart = Count;
-			while (firstStart > 0 && SameItem(this[firstStart - 1], items[firstStart - 1 + count]))
+		internal static int FindInsertionIndex(IList before, IList after, IList added)
+		{
+			var count = added.Count;
+			if (count == 0 || after.Count - before.Count != count)
+				return -1;
+
+			var lastStart = MatchingPrefix(before, after);
+			var firstStart = before.Count;
+			while (firstStart > 0 && SameItem(before[firstStart - 1], after[firstStart - 1 + count]))
 				firstStart--;
 
-			var index = FindUniqueMatch(new MatchSequence(items), new MatchSequence(added), firstStart, lastStart);
-			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
+			return FindUniqueMatch(new MatchSequence(after), new MatchSequence(added), firstStart, lastStart);
 		}
 
 		internal static int FindUniqueRange(IList items, IList range) => range.Count == 0 ? -1 :
@@ -374,10 +379,10 @@ namespace Microsoft.Maui.Controls
 			return matched + 1;
 		}
 
-		int MatchingPrefix(IList items)
+		static int MatchingPrefix(IList before, IList after)
 		{
 			int index = 0;
-			while (index < Count && SameItem(this[index], items[index]))
+			while (index < before.Count && SameItem(before[index], after[index]))
 				index++;
 			return index;
 		}

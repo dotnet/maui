@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
 
 		internal IEnumerable OriginalCollection => (_itemsSource as MarshalingObservableCollection)?.OriginalCollection;
+		internal MarshalingObservableCollection Snapshot => _itemsSource as MarshalingObservableCollection;
 
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 

@@ -462,19 +462,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var rebuiltPosition = -1;
 					var rebuiltScrollIndex = -1;
 					var preserveItem = false;
-					if (observableItemsSource is ObservableItemsSource { OriginalCollection: { } items })
+					if (observableItemsSource is ObservableItemsSource { OriginalCollection: { } items, Snapshot: { } snapshot })
 					{
 						if (HasPendingPosition())
 						{
 							var pending = _pendingPosition.Value;
-							rebuiltPosition = GetRebuildIndex(items, pending.Replay, pending.Position, pending.Item);
+							rebuiltPosition = GetRebuildIndex(items, pending.Replay, pending.Position, pending.Item, snapshot);
 						}
 						else if (HasPendingItemRequest())
 						{
 							var pending = _pendingItemRequest;
 							if (pending.Scroll is { Mode: ScrollToMode.Position } scroll)
 							{
-								rebuiltScrollIndex = GetRebuildIndex(items, pending.Replay, scroll.Index, pending.Item);
+								rebuiltScrollIndex = GetRebuildIndex(items, pending.Replay, scroll.Index, pending.Item, snapshot);
 								preserveItem = rebuiltScrollIndex >= 0;
 							}
 							else
@@ -1223,9 +1223,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		int GetRebuildIndex(System.Collections.IEnumerable items, Action replay, int position, object item)
+		int GetRebuildIndex(System.Collections.IEnumerable items, Action replay, int position, object item, MarshalingObservableCollection snapshot)
 		{
-			var index = ItemsViewAdapter.CollectionChangedDispatcher.GetIndexAfterPendingChanges(replay, position, item);
+			var index = ItemsViewAdapter.CollectionChangedDispatcher.GetIndexAfterPendingChanges(replay, position, item, snapshot);
 			return TryGetItemAt(items, index, out var current) &&
 				ItemsViewCollectionChangedDispatcher.SameSnapshotItem(current, item) ? index : -1;
 		}

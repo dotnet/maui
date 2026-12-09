@@ -816,6 +816,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("PrependAfterIndexedScroll", 4, "D")]
 		[InlineData("PrependWithoutIndex", 4, "D")]
 		[InlineData("PrependWithoutIndexWithDuplicate", 4, "D")]
+		[InlineData("PrependRepeatedItemWithoutIndex", 5, "D")]
+		[InlineData("PrependRepeatedItemAfterQueuedReplacement", 5, "D")]
 		[InlineData("RemoveWithoutIndex", 1, "D")]
 		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
@@ -824,8 +826,12 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var removeTarget = mutation == "RemoveSelectedDuplicate";
-			var repeatedTarget = mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
-			var items = new LoopingReplayItems { "A", removeTarget || mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
+			var queuedReplacement = mutation == "PrependRepeatedItemAfterQueuedReplacement";
+			var repeatedPrepend = queuedReplacement || mutation == "PrependRepeatedItemWithoutIndex";
+			var repeatedTarget = repeatedPrepend || mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
+			var items = repeatedPrepend
+				? new LoopingReplayItems { "A", queuedReplacement ? "B" : "X", "D", "C" }
+				: new LoopingReplayItems { "A", removeTarget || mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -860,6 +866,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
 					items.Add("D");
+					if (queuedReplacement)
+						items[1] = "X";
 					if (mutation == "PrependAfterIndexedScroll")
 					{
 						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
@@ -867,10 +875,10 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 					{
-						carousel.Position = 3;
+						carousel.Position = items.Count - 1;
 						if (removeTarget)
 							items.RemoveAt(3);
-						else if (mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
+						else if (repeatedPrepend || mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
 							items.PrependWithoutIndex("X");
 						else if (mutation == "ReplaceWithoutIndexKeepingTarget")
 							items.ReplaceFirstOfPairWithoutIndex(2, "X");
