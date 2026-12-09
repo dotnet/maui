@@ -204,6 +204,14 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (args.SelectedItem == null || !ReferenceEquals(args.SelectedItem, sender.SelectedItem))
 				return;
 
+			// WinUI hides More when the overflow briefly empties but can leave it hidden after the tab swap.
+			if (sender.PaneDisplayMode == NavigationViewPaneDisplayMode.Top &&
+				_overflowMenuItemsHost?.ItemsSourceView is { Count: > 0 } &&
+				sender.TemplateSettings.OverflowButtonVisibility == UI.Xaml.Visibility.Collapsed)
+			{
+				sender.TemplateSettings.SetValue(NavigationViewTemplateSettings.OverflowButtonVisibilityProperty, UI.Xaml.Visibility.Visible);
+			}
+
 			var selectedItem = (NavigationViewItemViewModel)args.SelectedItem;
 
 			if (selectedItem.Data is ShellSection shellSection && VirtualView.Parent is Shell shell)
