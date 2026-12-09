@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CoreAnimation;
@@ -294,6 +295,43 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(applied);
 				Assert.Equal(UIColor.Red, native.BackgroundColor);
 			});
+		}
+
+		[Fact]
+		public Task PendingBackgroundImageDoesNotRetainDisconnectedCheckbox()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(services =>
+				services.AddService<IDelayedBackgroundImageSource>(_ => new DelayedBackgroundImageService())));
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var source = new DelayedBackgroundImageSource();
+				var checkbox = StartBackgroundLoadAndDisconnect(source);
+				await source.WaitForLoadAsync();
+				try
+				{
+					GC.Collect();
+					GC.WaitForPendingFinalizers();
+					GC.Collect();
+					Assert.False(checkbox.IsAlive);
+				}
+				finally
+				{
+					using var image = new UIImage();
+					using var result = await source.CompleteAsync(image);
+					Assert.True(result.IsDisposed);
+				}
+			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		WeakReference StartBackgroundLoadAndDisconnect(DelayedBackgroundImageSource source)
+		{
+			var checkbox = new TriStateCheckbox();
+			var handler = (IElementHandler)CreateHandler<TriStateCheckboxHandler>(checkbox);
+			checkbox.Background = new ImageBrush(source);
+			handler.DisconnectHandler();
+			Assert.Null(handler.VirtualView);
+			return new WeakReference(checkbox);
 		}
 
 		interface IDelayedBackgroundImageSource : IImageSource

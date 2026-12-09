@@ -76,10 +76,12 @@ namespace Microsoft.Maui.Handlers
 		void MapImageBackground(MauiCheckBox platformView, ITriStateCheckbox checkbox, IImageSource source, uint request)
 		{
 			var handler = (IElementHandler)this;
+			var view = new WeakReference<ITriStateCheckbox>(checkbox);
 			var provider = this.GetRequiredService<IImageSourceServiceProvider>();
 			platformView.UpdateBackgroundImageSourceAsync(source, provider,
 				layer => ApplyBackground(platformView, UIColor.Clear, layer),
-				() => request == _backgroundRequest && ReferenceEquals(handler.VirtualView, checkbox) &&
+				() => request == _backgroundRequest && view.TryGetTarget(out var target) &&
+					ReferenceEquals(handler.VirtualView, target) &&
 					ReferenceEquals(handler.PlatformView, platformView)).FireAndForget(this);
 		}
 
