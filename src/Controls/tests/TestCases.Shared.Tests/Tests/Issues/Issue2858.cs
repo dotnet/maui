@@ -23,16 +23,25 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[Category(UITestCategories.Layout)]
 		public void CascadeInputTransparentGrids()
 		{
-			App.WaitForElement(InnerGrid);
-			App.Tap(InnerGrid);
+			void TapAt(float x, float y)
+			{
+				if (Device == TestDevice.Windows)
+					App.ClickCoordinates(x, y);
+				else
+					App.TapCoordinates(x, y);
+			}
 
+			var red = App.WaitForElement(InnerGrid).GetRect();
 			var green = App.WaitForElement(OuterGrid).GetRect();
+			Assert.That(red.Y, Is.GreaterThan(green.Y), "A green strip must be visible above the red box.");
+
+			TapAt(red.CenterX(), red.CenterY());
 			Assert.That(App.WaitForTextEqualToElement(Result, Success, timeout: TimeSpan.FromSeconds(1)), Is.False,
 				"The red-box tap should not register, even if the gesture is dispatched after the tap returns.");
 			Assert.That(App.WaitForElement(Result).GetText(), Is.EqualTo("Running..."),
 				"The red box should block the tap from reaching the underlying grid.");
 
-			App.TapCoordinates(green.CenterX(), green.Y + 20);
+			TapAt(red.CenterX(), (green.Y + red.Y) / 2f);
 			Assert.That(App.WaitForTextEqualToElement(Result, Success), Is.True,
 				"The tap outside the red box should reach the underlying grid.");
 		}
