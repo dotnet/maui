@@ -253,6 +253,7 @@ namespace Microsoft.Maui.Controls
 			if (window._batchFrameUpdate == 0)
 			{
 				window.SizeChanged?.Invoke(window, EventArgs.Empty);
+				window.EvaluateMediaQueries();
 			}
 		}
 
@@ -283,7 +284,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void EvaluateMediaQueries()
+		internal void EvaluateMediaQueries()
 		{
 			if (Page == null || Width <= 0 || Height <= 0)
 				return;
@@ -773,6 +774,8 @@ namespace Microsoft.Maui.Controls
 			{
 				newShell.PropertyChanged += ShellPropertyChanged;
 			}
+
+			EvaluateMediaQueries();
 
 			if (oldPage?.IsLoaded == true)
 			{

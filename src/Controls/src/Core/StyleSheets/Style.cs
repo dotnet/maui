@@ -16,8 +16,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		public IDictionary<string, string> Declarations { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 		internal HashSet<string> ImportantDeclarations { get; set; }
-		internal static Dictionary<KeyValuePair<string, string>, object> ConvertedValues = new Dictionary<KeyValuePair<string, string>, object>();
-		Dictionary<KeyValuePair<string, string>, object> convertedValues => ConvertedValues;
+		// Keyed by target property (not CSS property name): the same CSS value can convert to different
+		// types for different BindableProperties (e.g. "red" for Color vs Brush).
+		internal static readonly Dictionary<(BindableProperty Property, string Value), object> ConvertedValues = new Dictionary<(BindableProperty, string), object>();
 
 		public static Style Parse(CssReader reader, char stopChar = '\0')
 		{
@@ -193,7 +194,25 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return true;
 		}
 
-		public void Apply(VisualElement styleable, Selector.SelectorSpecificity selectorSpecificity = default, bool inheriting = false, IDictionary<string, string> variables = null)
+		/// <summary>
+		/// Normalizes CSS keyword values that have no direct MAUI type-converter equivalent.
+		/// </summary>
+		internal static string NormalizeValue(string propertyName, string value)
+		{
+			if (string.Equals(propertyName, "font-weight", StringComparison.Ordinal))
+			{
+				var v = value.Trim();
+				if (string.Equals(v, "bold", StringComparison.OrdinalIgnoreCase) || string.Equals(v, "bolder", StringComparison.OrdinalIgnoreCase))
+					return "Bold";
+				if (string.Equals(v, "normal", StringComparison.OrdinalIgnoreCase) || string.Equals(v, "lighter", StringComparison.OrdinalIgnoreCase))
+					return "None";
+				if (int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var weight))
+					return weight >= 600 ? "Bold" : "None";
+			}
+			return value;
+		}
+
+		public void Apply(VisualElement styleable, Selector.SelectorSpecificity selectorSpecificity = default, bool inheriting = false, IDictionary<string, string> variables = null, CssAppliedValueTracker tracker = null)
 		{
 			if (!RuntimeFeature.IsCssEnabled)
 				throw new NotSupportedException(
@@ -217,7 +236,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					continue;
 
 				// Resolve calc(), rem, em units to plain numeric values
-				resolvedValue = CssValueResolver.ResolveUnits(resolvedValue);
+				resolvedValue = NormalizeValue(decl.Key, CssValueResolver.ResolveUnits(resolvedValue));
 
 				// !important boosts specificity to max CSS values
 				bool isImportant = ImportantDeclarations != null && ImportantDeclarations.Contains(decl.Key);
@@ -225,14 +244,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				byte classSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Class;
 				byte typeSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Type;
 
+				var specificity = new SetterSpecificity(SetterSpecificity.StyleImplicit, idSpec, classSpec, typeSpec);
+
 				if (string.Equals(resolvedValue, "initial", StringComparison.OrdinalIgnoreCase))
-					styleable.SetValue(property, property.DefaultValue, new SetterSpecificity(SetterSpecificity.StyleImplicit, idSpec, classSpec, typeSpec));
+				{
+					styleable.SetValue(property, property.DefaultValue, specificity);
+					tracker?.TrackValue(styleable, property, specificity);
+				}
 				else if (string.Equals(resolvedValue, "inherit", StringComparison.OrdinalIgnoreCase))
 				{
 					// Inherit from parent: walk up the visual tree to find the current value
 					var parent = (styleable as Element)?.Parent as VisualElement;
 					var inheritedValue = parent != null ? parent.GetValue(property) : property.DefaultValue;
-					styleable.SetValue(property, inheritedValue, new SetterSpecificity(SetterSpecificity.StyleImplicit, idSpec, classSpec, typeSpec));
+					styleable.SetValue(property, inheritedValue, specificity);
+					tracker?.TrackValue(styleable, property, specificity);
 				}
 				else if (string.Equals(resolvedValue, "unset", StringComparison.OrdinalIgnoreCase))
 				{
@@ -243,10 +268,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				else
 				{
 					object value;
-					var resolvedDecl = new KeyValuePair<string, string>(decl.Key, resolvedValue);
-					if (!convertedValues.TryGetValue(resolvedDecl, out value))
-						convertedValues[resolvedDecl] = (value = Convert(styleable, resolvedValue, property));
-					styleable.SetValue(property, value, new SetterSpecificity(SetterSpecificity.StyleImplicit, idSpec, classSpec, typeSpec));
+					var cacheKey = (property, resolvedValue);
+					lock (ConvertedValues)
+					{
+						if (!ConvertedValues.TryGetValue(cacheKey, out value))
+							ConvertedValues[cacheKey] = value = Convert(styleable, resolvedValue, property);
+					}
+					styleable.SetValue(property, value, specificity);
+					tracker?.TrackValue(styleable, property, specificity);
 				}
 			}
 
@@ -255,7 +284,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				var ve = child as VisualElement;
 				if (ve == null)
 					continue;
-				Apply(ve, inheriting: true, variables: variables);
+				Apply(ve, inheriting: true, variables: variables, tracker: tracker);
 			}
 		}
 

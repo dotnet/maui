@@ -730,6 +730,160 @@ label { color: red; }
 
 			Assert.Equal(Colors.Blue, label.TextColor);
 		}
+
+		[Fact]
+		public void MediaQuery_DeactivationRevertsToBaseValue()
+		{
+			var css = @"
+label { color: red; }
+@media (min-width: 768px) {
+  label { color: blue; }
+}
+";
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString(css));
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			app.LoadPage(page);
+
+			page.EvaluateMediaQueriesAndReapply(1024, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			page.EvaluateMediaQueriesAndReapply(500, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void MediaQuery_DeactivationClearsValueWithoutBaseRule()
+		{
+			var css = @"
+@media (min-width: 768px) {
+  label { color: blue; }
+}
+";
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString(css));
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			app.LoadPage(page);
+
+			page.EvaluateMediaQueriesAndReapply(1024, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			page.EvaluateMediaQueriesAndReapply(500, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Label.TextColorProperty.DefaultValue, label.TextColor);
+		}
+
+		[Fact]
+		public void MediaQuery_VariablesDeclaredInActiveGroupOverrideBase()
+		{
+			var css = @"
+:root { --fg: red; }
+label { color: var(--fg); }
+@media (min-width: 768px) {
+  :root { --fg: blue; }
+}
+";
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString(css));
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			app.LoadPage(page);
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			page.EvaluateMediaQueriesAndReapply(1024, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			page.EvaluateMediaQueriesAndReapply(500, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void MediaQuery_DescendantSheetsAreReevaluated()
+		{
+			var css = @"
+label { color: red; }
+@media (min-width: 768px) {
+  label { color: blue; }
+}
+";
+			var app = new MockApplication();
+			var label = new Label();
+			var view = new ContentView { Content = label };
+			view.Resources.Add(StyleSheet.FromString(css));
+			var page = new ContentPage { Content = view };
+			app.LoadPage(page);
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			page.EvaluateMediaQueriesAndReapply(1024, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
+		public void CssVariableCycleUsesFallback()
+		{
+			var vars = new Dictionary<string, string> { ["--a"] = "var(--b)", ["--b"] = "var(--a)" };
+			Assert.Equal("green", CssVariableResolver.Resolve("var(--a, green)", vars));
+			Assert.Null(CssVariableResolver.Resolve("var(--a)", vars));
+		}
+
+		[Fact]
+		public void CssVariableMissingWithoutFallbackInvalidatesWholeValue()
+		{
+			Assert.Null(CssVariableResolver.Resolve("1 var(--missing) 2", new Dictionary<string, string>()));
+		}
+
+		[Fact]
+		public void CssVariableWithInvalidValueIsNotApplied()
+		{
+			var css = @"label { color: red; } label.x { color: var(--missing); }";
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString(css));
+			var label = new Label { StyleClass = new[] { "x" } };
+			app.LoadPage(new ContentPage { Content = label });
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Theory]
+		[InlineData("bolder", FontAttributes.Bold)]
+		[InlineData("700", FontAttributes.Bold)]
+		[InlineData("lighter", FontAttributes.None)]
+		[InlineData("300", FontAttributes.None)]
+		[InlineData("normal", FontAttributes.None)]
+		public void FontWeightKeywordsAndNumbersMapToFontAttributes(string weight, FontAttributes expected)
+		{
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString($"label {{ font-weight: {weight}; }}"));
+			var label = new Label { FontAttributes = FontAttributes.Italic };
+			label.ClearValue(Label.FontAttributesProperty);
+			app.LoadPage(new ContentPage { Content = label });
+			Assert.Equal(expected, label.FontAttributes);
+		}
+
+		[Fact]
+		public void SameValueConvertedPerProperty()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString("label { rotate: 5; z-index: 5; }"));
+			var label = new Label();
+			app.LoadPage(new ContentPage { Content = label });
+			Assert.Equal(5d, label.Rotation);
+			Assert.Equal(5, label.ZIndex);
+		}
+
+		[Fact]
+		public void CompiledStyleSheetsAreKeyedByAssembly()
+		{
+			var path = "Styles/" + Guid.NewGuid().ToString("N") + ".css";
+			var thisAssembly = typeof(StyleTests).Assembly;
+			StyleSheet.RegisterCompiled(StyleSheet.GetCompiledKey(thisAssembly, path),
+				() => StyleSheet.CreateCompiled(new[] { new CompiledCssRule("label", new[] { new KeyValuePair<string, string>("color", "red") }) }));
+
+			var sheet = StyleSheet.FromResource(path, thisAssembly);
+			Assert.Single(sheet.Styles);
+			Assert.NotSame(sheet, StyleSheet.FromResource(path, thisAssembly));
+			Assert.NotEqual(StyleSheet.GetCompiledKey(thisAssembly, path), StyleSheet.GetCompiledKey(typeof(StyleSheet).Assembly, path));
+		}
 	}
 
 	// All CSS-related tests share this collection to prevent parallel execution,

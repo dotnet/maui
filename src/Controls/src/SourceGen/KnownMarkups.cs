@@ -321,11 +321,11 @@ internal class KnownMarkups
 		{
 			// Parse inline CSS at compile time and emit compiled stylesheet
 			var styleContent = (styleNode as ValueNode)!.Value as string ?? "";
-			var (rules, _, _) = Css.CssParser.Parse(styleContent);
+			var (rules, mediaGroups, _) = Css.CssParser.Parse(styleContent);
 
-			if (rules.Count > 0)
+			if (rules.Count > 0 || mediaGroups.Count > 0)
 			{
-				value = Css.CssInlineEmitter.EmitInline(rules);
+				value = Css.CssInlineEmitter.EmitInline(rules, mediaGroups);
 				return true;
 			}
 
@@ -967,7 +967,7 @@ internal class KnownMarkups
 		{
 			if (targetNode is null)
 				return null;
-				
+
 			if (targetNode is ValueNode vn)
 			{
 				// For ValueNode, convert directly using the property type
@@ -984,7 +984,7 @@ internal class KnownMarkups
 				var local = getNodeValue(targetNode, propertyType);
 				return local.ValueAccessor;
 			}
-			
+
 			return null;
 		}
 
@@ -1018,8 +1018,8 @@ internal class KnownMarkups
 		// At least one value must be set
 		if (lightValue is null && darkValue is null && defaultValue is null)
 		{
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, 
-				LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""), 
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+				LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, ""),
 				"AppThemeBindingExtension requires a non-null value to be specified for at least one theme or Default"));
 			value = string.Empty;
 			return false;
@@ -1027,13 +1027,13 @@ internal class KnownMarkups
 
 		// Build the AppThemeBinding initialization expression
 		var parts = new List<string>();
-		
+
 		if (lightValue is not null)
 			parts.Add($"Light = {lightValue}");
-		
+
 		if (darkValue is not null)
 			parts.Add($"Dark = {darkValue}");
-		
+
 		if (defaultValue is not null)
 			parts.Add($"Default = {defaultValue}");
 
@@ -1062,7 +1062,7 @@ internal class KnownMarkups
 
 		var key = (string)keyValueNode.Value;
 		var resource = GetResourceNode(eNode, context, key);
-		
+
 		// Try to find the variable in current context or parent contexts (for lambda context)
 		ILocalValue? variable = null;
 		if (resource != null)
@@ -1075,13 +1075,13 @@ internal class KnownMarkups
 				ctx = ctx.ParentContext;
 			}
 		}
-		
+
 		if (resource is null || variable is null)
 		{
 			// Resource not in Variables - might be a lazy resource
 			var lazyResource = GetResourceNodeIncludingLazy(eNode, context, key);
-			if (lazyResource != null 
-				&& lazyResource.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var lazyType) 
+			if (lazyResource != null
+				&& lazyResource.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var lazyType)
 				&& lazyType != null)
 			{
 				// Find the Resources property accessor by walking up to find the element with Resources
@@ -1095,13 +1095,13 @@ internal class KnownMarkups
 					{
 						actualType = provideValueReturnType;
 					}
-					
+
 					returnType = actualType;
 					value = $"({actualType.ToFQDisplayString()}){resourcesAccessor}[\"{key}\"]";
 					return true;
 				}
 			}
-			
+
 			returnType = context.Compilation.ObjectType;
 			value = string.Empty;
 			return false;

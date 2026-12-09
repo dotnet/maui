@@ -48,7 +48,41 @@ namespace Microsoft.Maui.Controls
 		internal void ApplyStyleSheets()
 		{
 			var sheets = CollectStyleSheets();
+			EvaluateNewMediaQueries(sheets);
 			ApplyStyleSheets(sheets, this);
+		}
+
+		/// <summary>
+		/// Evaluates @media conditions of sheets that came into scope after the window was sized,
+		/// so they don't wait for the next window resize or theme change.
+		/// </summary>
+		void EvaluateNewMediaQueries(List<StyleSheet> sheets)
+		{
+			Window window = null;
+			bool lookedUpWindow = false;
+			foreach (var sheet in sheets)
+			{
+				if (sheet.HasEvaluatedMediaQueries || sheet.MediaGroups == null || sheet.MediaGroups.Count == 0)
+					continue;
+
+				if (!lookedUpWindow)
+				{
+					lookedUpWindow = true;
+					for (Element e = this; e != null; e = e.Parent)
+					{
+						if (e is Window w)
+						{
+							window = w;
+							break;
+						}
+					}
+				}
+
+				if (window == null || window.Width <= 0 || window.Height <= 0)
+					return;
+
+				sheet.EvaluateMediaQueries(window.Width, window.Height, Application.Current?.RequestedTheme ?? AppTheme.Unspecified);
+			}
 		}
 
 		/// <summary>
@@ -64,6 +98,21 @@ namespace Microsoft.Maui.Controls
 			{
 				if (sheet.EvaluateMediaQueries(windowWidth, windowHeight, appTheme))
 					anyChanged = true;
+			}
+
+			// Sheets declared on descendants (e.g. a ContentView's resources) carry @media rules too
+			HashSet<StyleSheet> evaluated = null;
+			foreach (var descendant in Descendants())
+			{
+				var descendantSheets = (descendant as IResourcesProvider)?.GetStyleSheets();
+				if (descendantSheets == null)
+					continue;
+				foreach (var sheet in descendantSheets)
+				{
+					evaluated ??= new HashSet<StyleSheet>(sheets);
+					if (evaluated.Add(sheet) && sheet.EvaluateMediaQueries(windowWidth, windowHeight, appTheme))
+						anyChanged = true;
+				}
 			}
 			if (anyChanged)
 				ApplyStyleSheets(sheets, this);
@@ -84,6 +133,15 @@ namespace Microsoft.Maui.Controls
 			return sheets;
 		}
 
+		static void MergeVariables(ref Dictionary<string, string> mergedVariables, Dictionary<string, string> vars)
+		{
+			if (vars == null || vars.Count == 0)
+				return;
+			mergedVariables ??= new Dictionary<string, string>(StringComparer.Ordinal);
+			foreach (var kvp in vars)
+				mergedVariables[kvp.Key] = kvp.Value;
+		}
+
 		void ApplyStyleSheets(List<StyleSheet> sheets, IVisualTreeElement element)
 		{
 			// Merge CSS custom properties from all sheets (parent sheets first, child sheets override)
@@ -92,13 +150,17 @@ namespace Microsoft.Maui.Controls
 			{
 				for (var i = sheets.Count - 1; i >= 0; i--)
 				{
-					var vars = sheets[i].Variables;
-					if (vars != null && vars.Count > 0)
+					MergeVariables(ref mergedVariables, sheets[i].Variables);
+
+					// Variables declared in active @media blocks override the sheet's base variables
+					var mediaGroups = sheets[i].MediaGroups;
+					if (mediaGroups != null)
 					{
-						if (mergedVariables == null)
-							mergedVariables = new Dictionary<string, string>(StringComparer.Ordinal);
-						foreach (var kvp in vars)
-							mergedVariables[kvp.Key] = kvp.Value;
+						foreach (var mg in mediaGroups)
+						{
+							if (mg.IsActive)
+								MergeVariables(ref mergedVariables, mg.Variables);
+						}
 					}
 				}
 			}
@@ -116,6 +178,8 @@ namespace Microsoft.Maui.Controls
 				var childSheets = resourceProvider?.GetStyleSheets();
 				if (childSheets?.Any() ?? false)
 				{
+					if (child is Element childElement)
+						childElement.EvaluateNewMediaQueries(new List<StyleSheet>(childSheets));
 					mergedSheets = new List<StyleSheet>(childSheets);
 					mergedSheets.AddRange(sheets);
 				}

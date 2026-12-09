@@ -50,7 +50,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (expr.StartsWith("(", StringComparison.Ordinal) && expr.EndsWith(")", StringComparison.Ordinal))
 				expr = expr.Substring(1, expr.Length - 2).Trim();
 
-			int colonIdx = expr.IndexOf(':', StringComparison.Ordinal);
+			int colonIdx = expr.IndexOf(":", StringComparison.Ordinal);
 			if (colonIdx < 0)
 				return false;
 

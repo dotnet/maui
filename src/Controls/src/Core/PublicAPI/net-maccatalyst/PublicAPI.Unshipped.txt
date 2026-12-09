@@ -354,8 +354,7 @@ static Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup.operator ==(Mic
 static Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.operator !=(Microsoft.Maui.Controls.StyleSheets.CompiledCssRule left, Microsoft.Maui.Controls.StyleSheets.CompiledCssRule right) -> bool
 static Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.operator ==(Microsoft.Maui.Controls.StyleSheets.CompiledCssRule left, Microsoft.Maui.Controls.StyleSheets.CompiledCssRule right) -> bool
 ~Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup.CompiledCssMediaGroup(string condition, Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[] rules) -> void
-~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations) -> void
-~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations, string[] importantProperties) -> void
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations, string[] importantProperties = null) -> void
 ~override Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup.Equals(object obj) -> bool
 ~override Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.Equals(object obj) -> bool
 ~readonly Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup.Condition -> string

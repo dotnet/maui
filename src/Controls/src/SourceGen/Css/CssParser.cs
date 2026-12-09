@@ -79,6 +79,7 @@ static class CssParser
 	{
 		var declarations = new List<KeyValuePair<string, string>>();
 		var importantProps = new HashSet<string>();
+		block = BlankComments(block);
 		int pos = 0;
 		int line = baseLine;
 		int col = 1;
@@ -104,12 +105,13 @@ static class CssParser
 			{
 				if (!string.IsNullOrWhiteSpace(name))
 					diagnostics.Add(new CssDiagnostic(CssDiagnosticSeverity.Warning, $"Expected ':' after property name '{name}'.", line, col));
-				if (pos < block.Length && block[pos] == ';')
+				// Always consume the stop character (';' or a stray '}') so the loop makes progress.
+				if (pos < block.Length)
 				{
 					pos++;
 					col++;
-					SkipWhiteSpaceAndComments(block, ref pos, ref line, ref col);
 				}
+				SkipWhiteSpaceAndComments(block, ref pos, ref line, ref col);
 				continue;
 			}
 
@@ -152,7 +154,7 @@ static class CssParser
 				}
 			}
 
-			if (pos < block.Length && block[pos] == ';')
+			if (pos < block.Length && (block[pos] == ';' || block[pos] == '}'))
 			{
 				pos++;
 				col++;
@@ -162,6 +164,33 @@ static class CssParser
 		}
 
 		return (declarations, importantProps);
+	}
+
+	/// <summary>Replaces <c>/* ... */</c> comments with spaces, preserving newlines so line numbers stay accurate.</summary>
+	static string BlankComments(string text)
+	{
+		if (text.IndexOf("/*", StringComparison.Ordinal) < 0)
+			return text;
+
+		var chars = text.ToCharArray();
+		int i = 0;
+		while (i < chars.Length - 1)
+		{
+			if (chars[i] == '/' && chars[i + 1] == '*')
+			{
+				int end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+				int stop = end < 0 ? chars.Length : end + 2;
+				for (int j = i; j < stop; j++)
+				{
+					if (chars[j] != '\n')
+						chars[j] = ' ';
+				}
+				i = stop;
+				continue;
+			}
+			i++;
+		}
+		return new string(chars);
 	}
 
 	static bool TryExpandShorthand(List<KeyValuePair<string, string>> decls, HashSet<string> importantProps, string name, string value, bool important)

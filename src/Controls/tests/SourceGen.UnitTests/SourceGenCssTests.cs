@@ -220,7 +220,7 @@ stacklayout > label { font-size: 20; }
 	}
 
 	[Fact]
-	public void CompiledCss_WithVariables_ResolvedAtCompileTime()
+	public void CompiledCss_WithVariables_PreservedForRuntimeResolution()
 	{
 		var css =
 """
@@ -243,24 +243,18 @@ label { color: var(--missing, blue); }
 		Assert.Contains("#FF5733", compiledSource, StringComparison.Ordinal);
 		Assert.Contains("--text-color", compiledSource, StringComparison.Ordinal);
 
-		// var() references should be RESOLVED to their values at compile time
-		Assert.DoesNotContain("var(--primary)", compiledSource, StringComparison.Ordinal);
-		Assert.DoesNotContain("var(--text-color)", compiledSource, StringComparison.Ordinal);
-		Assert.DoesNotContain("var(--missing, blue)", compiledSource, StringComparison.Ordinal);
-
-		// The resolved values should appear directly in declarations
-		// .card background-color should be #FF5733, color should be white
-		// label color should be blue (fallback for --missing)
-		Assert.Contains("blue", compiledSource, StringComparison.Ordinal);
+		// var() references are kept and resolved at runtime, where variables from other stylesheets are in scope
+		Assert.Contains("var(--primary)", compiledSource, StringComparison.Ordinal);
+		Assert.Contains("var(--text-color)", compiledSource, StringComparison.Ordinal);
+		Assert.Contains("var(--missing, blue)", compiledSource, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void CompiledCss_RecursiveVariables_ResolvedAtCompileTime()
+	public void CompiledCss_CrossFileVariableReference_IsNotBlanked()
 	{
 		var css =
 """
-:root { --base: green; --primary: var(--base); }
-label { color: var(--primary); }
+label { color: var(--defined-in-another-file); }
 """;
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
 		var cssFile = new AdditionalCssFile("Recursive.css", css, ManifestResourceName: "MyApp.Recursive.css", TargetPath: "Recursive.css");
@@ -271,12 +265,8 @@ label { color: var(--primary); }
 		var compiledSource = result.Results.Single().GeneratedSources
 			.Single(gs => gs.HintName.Contains("compiled", StringComparison.Ordinal)).SourceText.ToString();
 
-		// var(--primary) and var(--base) should both be resolved to "green"
-		Assert.DoesNotContain("var(--primary)", compiledSource, StringComparison.Ordinal);
-		Assert.DoesNotContain("var(--base)", compiledSource, StringComparison.Ordinal);
-
-		// "green" should appear as the resolved value for both the --primary declaration and label color
-		Assert.Contains("green", compiledSource, StringComparison.Ordinal);
+		// A variable declared in another stylesheet must survive compilation so the runtime can resolve it
+		Assert.Contains("var(--defined-in-another-file)", compiledSource, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -416,12 +406,77 @@ label { background-color: var(--bg); }
 		var compiledSource = result.Results.Single().GeneratedSources
 			.Single(gs => gs.HintName.Contains("compiled", StringComparison.Ordinal)).SourceText.ToString();
 
-		// Base label should have resolved var(--bg) → "white"
-		Assert.DoesNotContain("var(--bg)", compiledSource, StringComparison.Ordinal);
+		// var(--bg) is resolved at runtime so the @media override of --bg can take effect
+		Assert.Contains("var(--bg)", compiledSource, StringComparison.Ordinal);
 		Assert.Contains("white", compiledSource, StringComparison.Ordinal);
 
 		// Media group with dark theme condition
 		Assert.Contains("prefers-color-scheme: dark", compiledSource, StringComparison.Ordinal);
 		Assert.Contains("#222", compiledSource, StringComparison.Ordinal);
+	}
+	[Fact]
+	public void CompiledCss_ImportantWithVariable_KeepsImportantProperties()
+	{
+		var css =
+"""
+:root { --c: red; }
+label { color: var(--c) !important; }
+""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
+		var cssFile = new AdditionalCssFile("ImportantVar.css", css, ManifestResourceName: "MyApp.ImportantVar.css", TargetPath: "ImportantVar.css");
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, cssFile);
+
+		Assert.False(result.Diagnostics.Any());
+
+		var compiledSource = result.Results.Single().GeneratedSources
+			.Single(gs => gs.HintName.Contains("compiled", StringComparison.Ordinal)).SourceText.ToString();
+
+		Assert.Contains("new string[] { \"color\" }", compiledSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async System.Threading.Tasks.Task CompiledCss_CommentInsideValue_DoesNotHang()
+	{
+		var css =
+"""
+label { color: red /* note; with } braces */; font-size: 14; }
+button { color: blue; }
+""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
+		var cssFile = new AdditionalCssFile("CommentValue.css", css, ManifestResourceName: "MyApp.CommentValue.css", TargetPath: "CommentValue.css");
+
+		var run = System.Threading.Tasks.Task.Run(() => SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, cssFile));
+		var completed = await System.Threading.Tasks.Task.WhenAny(run, System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(30)));
+		Assert.True(completed == run, "Generator did not complete");
+
+		var compiledSource = (await run).Results.Single().GeneratedSources
+			.Single(gs => gs.HintName.Contains("compiled", StringComparison.Ordinal)).SourceText.ToString();
+
+		Assert.DoesNotContain("note", compiledSource, StringComparison.Ordinal);
+		Assert.Contains("\"red\"", compiledSource, StringComparison.Ordinal);
+		Assert.Contains("\"font-size\"", compiledSource, StringComparison.Ordinal);
+		Assert.Contains("\"blue\"", compiledSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CompiledCss_SameFileNameInDifferentFolders_GeneratesDistinctClasses()
+	{
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
+		var cssA = new AdditionalCssFile("Views/app.css", "label { color: red; }", ManifestResourceName: "MyApp.Views.app.css", TargetPath: "Views/app.css");
+		var cssB = new AdditionalCssFile("Styles/app.css", "label { color: blue; }", ManifestResourceName: "MyApp.Styles.app.css", TargetPath: "Styles/app.css");
+		// RunGenerator asserts that the output compiles, i.e. no duplicate type definitions
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, [cssA, cssB]);
+
+		Assert.False(result.Diagnostics.Any());
+
+		var compiled = result.Results.Single().GeneratedSources
+			.Where(gs => gs.HintName.Contains("compiled", StringComparison.Ordinal))
+			.Select(gs => gs.SourceText.ToString())
+			.ToArray();
+		Assert.Equal(2, compiled.Length);
+
+		static string ClassName(string source)
+			=> System.Text.RegularExpressions.Regex.Match(source, @"internal static class (\w+)").Groups[1].Value;
+		Assert.NotEqual(ClassName(compiled[0]), ClassName(compiled[1]));
 	}
 }
