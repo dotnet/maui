@@ -224,6 +224,50 @@ $$"""
 		Assert.Contains("__source.Size == global::TestApp.Size.Large", generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void SameNamedMethodReceiverRespectsOverloadResolution(bool useInstanceOverloads, bool incrementalHotReload)
+	{
+		var code = CodeBehind.Replace("public Size Size { get; set; }", """
+			public Status Status { get; } = new();
+			public int Count { get; set; }
+			""", StringComparison.Ordinal) + """
+
+			public class Status
+			{
+				public static bool Check(int count) => count > 0;
+				public bool Check(string value = "") => value.Length > 0;
+				public static bool CheckStatic<T>(T value) => value is not null;
+			}
+
+			public struct Score
+			{
+				public static implicit operator int(Score value) => 1;
+			}
+			""";
+		var expression = "Status.Check(Count) AND Status.Check(new Score())";
+		if (useInstanceOverloads)
+			expression += " AND Status.Check('text') AND Status.Check() AND Status.CheckStatic('text')";
+		var xaml = Page($$"""<Label IsVisible="{ {{expression}} }" />""");
+		var (result, generated) = RunGenerator(xaml, code, enableIncrementalHotReload: incrementalHotReload);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(generated);
+		Assert.Contains("global::TestApp.Status.Check(__source.Count)", generated, StringComparison.Ordinal);
+		Assert.Contains("global::TestApp.Status.Check(new Score())", generated, StringComparison.Ordinal);
+		if (useInstanceOverloads)
+		{
+			Assert.Contains("__source.Status.Check(\"text\")", generated, StringComparison.Ordinal);
+			Assert.Contains("__source.Status.Check()", generated, StringComparison.Ordinal);
+			Assert.Contains("global::TestApp.Status.CheckStatic(\"text\")", generated, StringComparison.Ordinal);
+		}
+		else
+			Assert.DoesNotContain("__source.Status", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void ParenthesizedAttachedPropertyAfterComparisonIsNotAnInvocation()
 	{
