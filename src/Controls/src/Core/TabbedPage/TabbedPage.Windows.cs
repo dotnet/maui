@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls
 		bool _connectedToHandler;
 		bool _hasDisappeared;
 		bool _mappingInitialBarBackground;
+		string? _pendingBarBackgroundMapping;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		Page? _displayedPage;
@@ -192,6 +193,7 @@ namespace Microsoft.Maui.Controls
 			_tabItems = null;
 			_paneBeforeOptIn = null;
 			_sidebarAppearanceBeforeOptIn = null;
+			_pendingBarBackgroundMapping = null;
 		}
 
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
@@ -200,7 +202,18 @@ namespace Microsoft.Maui.Controls
 			if (_navigationView is { } navigationView && Handler is { } handler)
 			{
 				if (TabBarDisplayMode == TabBarDisplayMode.Default)
+				{
 					SetLegacyTabPaneMode(navigationView);
+					if (_pendingBarBackgroundMapping is { } property)
+					{
+						_pendingBarBackgroundMapping = null;
+						UpdateInitialBarBackground(handler, property);
+						if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
+							return;
+					}
+				}
+				else
+					_pendingBarBackgroundMapping = null;
 
 				// The shared root NavigationView still shows the previous TabbedPage's
 				// tabs after a pop, so re-sync to this page's children first. Without
@@ -319,15 +332,7 @@ namespace Microsoft.Maui.Controls
 
 			if (TabBarDisplayMode == TabBarDisplayMode.Default)
 			{
-				_mappingInitialBarBackground = true;
-				try
-				{
-					Handler?.UpdateValue(nameof(TabbedPage.BarBackground));
-				}
-				finally
-				{
-					_mappingInitialBarBackground = false;
-				}
+				UpdateInitialBarBackground(handler, nameof(BarBackground));
 				UpdateMappedItemsSource(navigationView);
 				UpdateMappedTabColors();
 			}
@@ -347,6 +352,19 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 				NavigateToPage(CurrentPage);
+		}
+
+		void UpdateInitialBarBackground(IElementHandler handler, string property)
+		{
+			_mappingInitialBarBackground = true;
+			try
+			{
+				handler.UpdateValue(property);
+			}
+			finally
+			{
+				_mappingInitialBarBackground = false;
+			}
 		}
 
 		void UpdateMappedTabAppearance()
@@ -437,17 +455,24 @@ namespace Microsoft.Maui.Controls
 				UpdateCurrentPageContent(page);
 		}
 
-		internal static void MapBarBackground(ITabbedViewHandler handler, TabbedPage view)
+		internal static void MapBarBackground(ITabbedViewHandler handler, TabbedPage view) =>
+			view.UpdateBarBackground(nameof(BarBackground));
+
+		void UpdateBarBackground(string property)
 		{
-			var navigationView = view._mappingInitialBarBackground && !view._hasDisappeared
-				? view._navigationView
-				: view.GetActiveTabNavigationView();
+			if (_hasDisappeared)
+			{
+				_pendingBarBackgroundMapping = property;
+				return;
+			}
+
+			var navigationView = _mappingInitialBarBackground ? _navigationView : GetActiveTabNavigationView();
 			if (navigationView is null)
 				return;
 
-			var background = view.BarBackground ?? view.BarBackgroundColor?.AsPaint();
+			var background = BarBackground ?? BarBackgroundColor?.AsPaint();
 			navigationView.UpdateTopNavAreaBackground(background);
-			if (view.TabBarDisplayMode != TabBarDisplayMode.Default)
+			if (TabBarDisplayMode != TabBarDisplayMode.Default)
 				navigationView.UpdateTabSidebarBackground(background);
 		}
 
@@ -510,7 +535,7 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapBarBackgroundColor(ITabbedViewHandler handler, TabbedPage view)
 		{
-			MapBarBackground(handler, view);
+			view.UpdateBarBackground(nameof(BarBackgroundColor));
 		}
 
 		void UpdateBarTextColor(bool updateSelected = true, bool updateUnselected = true)

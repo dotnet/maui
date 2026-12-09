@@ -254,6 +254,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
 
 				await navigation.PushAsync(new ContentPage(), false);
+				tabs.BarBackgroundColor = Colors.Orange;
 				await navigation.PopAsync(false);
 				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
 			});
@@ -347,9 +348,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(nav.SelectedItem);
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
 
+				tabs.BarBackgroundColor = Colors.Blue;
 				await navigation.PopAsync(false);
 				Assert.IsType<UI.Xaml.Controls.NavigationViewItem>(nav.SelectedItem);
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Background).Color);
 			});
 		}
 
