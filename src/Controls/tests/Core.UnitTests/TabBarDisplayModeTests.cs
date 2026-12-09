@@ -1,3 +1,4 @@
+using System;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -65,14 +66,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(TabBarDisplayMode.Automatic, Shell.GetTabBarDisplayMode(shell));
 		}
 
+		[Fact]
+		public void ChangingShellModeSkipsAnItemRemovedByAnotherItemsMapper()
+		{
+			var shell = new Shell();
+			var first = new TabBar { Items = { new ShellContent { Content = new ContentPage() } } };
+			var removed = new TabBar { Items = { new ShellContent { Content = new ContentPage() } } };
+			var last = new TabBar { Items = { new ShellContent { Content = new ContentPage() } } };
+			shell.Items.Add(first);
+			shell.Items.Add(removed);
+			shell.Items.Add(last);
+			var firstHandler = new ModeReadingHandler();
+			var removedHandler = new ModeReadingHandler();
+			var lastHandler = new ModeReadingHandler();
+			first.Handler = firstHandler;
+			removed.Handler = removedHandler;
+			last.Handler = lastHandler;
+			firstHandler.OnModeUpdate = () => shell.Items.Remove(removed);
+
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+			Assert.DoesNotContain(removed, shell.Items);
+			Assert.Equal(TabBarDisplayMode.Default, removedHandler.LastMode);
+			Assert.Equal(TabBarDisplayMode.Sidebar, lastHandler.LastMode);
+		}
+
 		sealed class ModeReadingHandler : ElementHandlerStub
 		{
 			public TabBarDisplayMode LastMode { get; private set; }
+			public Action OnModeUpdate { get; set; }
 
 			public override void UpdateValue(string property)
 			{
 				if (property == Shell.TabBarDisplayModeProperty.PropertyName && VirtualView is ShellItem item)
+				{
 					LastMode = Shell.GetEffectiveTabBarDisplayMode(item);
+					OnModeUpdate?.Invoke();
+				}
 			}
 		}
 	}

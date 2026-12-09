@@ -30,8 +30,14 @@ namespace Microsoft.Maui.Controls
 		{
 			if (bindable is Shell shell)
 			{
-				foreach (var item in shell.Items)
-					item.Handler?.UpdateValue(TabBarDisplayModeProperty.PropertyName);
+				var items = new ShellItem[shell.Items.Count];
+				shell.Items.CopyTo(items, 0);
+
+				foreach (var item in items)
+				{
+					if (ReferenceEquals(item.Parent, shell) && shell.Items.Contains(item))
+						item.Handler?.UpdateValue(TabBarDisplayModeProperty.PropertyName);
+				}
 			}
 			// A ShellItem's own property notification updates its handler. Compatibility
 			// renderers observe the Shell and ShellItem directly.
