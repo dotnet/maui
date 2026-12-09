@@ -339,14 +339,12 @@ function Get-ExpertExpectedDimensions {
     if ($start -lt 0 -or $end -le $start) { throw 'Canonical dimension routing is missing.' }
     $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
         [Text.Encoding]::UTF8.GetBytes($rulebook.Substring($start, $end - $start)))).ToLowerInvariant()
-    if ($hash -cne 'fe74b82c57f28093ec9c532efc38d7b127cc55754963a0e776d785362171c1f8') {
+    if ($hash -cne 'f565395e12e0814f60273f6dbfa05e9051949972f6eb2630721f8078570688b6') {
         throw 'Canonical routing changed; update the trusted dimension mapping before reviewing.'
     }
     $rules = @(
         @{ pattern = '^src/Core/src/Layouts/'; ids = @(1, 2, 5) }
         @{ pattern = '^src/Core/src/Handlers/'; ids = @(3, 7, 4) }
-        @{ pattern = '^src/Core/src/(PropertyMapper|CommandMapper)[^/]*\.cs$|^src/Core/src/MappingCustomizationSequence\.cs$'; ids = @(3) }
-        @{ pattern = '^src/(Core|Controls)/tests/(.+/)?[^/]*Mapper[^/]*Tests\.cs$'; ids = @(3) }
         @{ pattern = '^src/Core/src/Platform/Android/'; ids = @(11, 8, 22) }
         @{ pattern = '^src/Core/src/Platform/iOS/'; ids = @(15, 2, 11, 23) }
         @{ pattern = '^src/Core/src/Platform/Windows/'; ids = @(14, 8, 24) }
@@ -356,7 +354,6 @@ function Get-ExpertExpectedDimensions {
         @{ pattern = '^src/Controls/src/Core/Handlers/Items/(iOS/|[^/]+\.iOS\.cs$)'; ids = @(19) }
         @{ pattern = '^src/Controls/src/Core/Items/[^/]+\.cs$'; ids = @(21, 12, 6) }
         @{ pattern = '^src/Controls/src/Core/Handlers/(?!Items(?:2)?/)'; ids = @(3, 9, 10) }
-        @{ pattern = '^src/Controls/src/Core/(.+/)?[^/]+\.Mapper\.cs$'; ids = @(3) }
         @{ pattern = '^src/Controls/src/Core/(Handlers/)?Shell/'; ids = @(25, 5, 6) }
         @{ pattern = '^src/Controls/src/Core/(View|Page|Layout|VisualElement|Element)/'; ids = @(7, 4, 12) }
         @{ pattern = '^src/Controls/src/Core/[^/]*Gesture[^/]*/'; ids = @(28, 5) }
@@ -484,21 +481,12 @@ function Invoke-ExpertGather {
     })
     $riskDirectory = Join-Path $OutputDirectory 'regression-check'
     if ($implementationPaths.Count) {
-        # It makes one or more sequential gh calls per recent PR touching each file, which can exceed the
-        # collector step's 10-minute limit on long-lived files. Bound it so the review proceeds with a recorded gap.
-        $riskArguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'Find-RegressionRisks.ps1'),
-            '-PRNumber', $PRNumber, '-Repo', $Repository, '-BaseBranch', $base,
-            '-DiffFile', (Join-Path $OutputDirectory 'pr.diff'), '-StrictEvidence',
-            '-ChangedPathsFile', (Join-Path $OutputDirectory 'changed-paths.json'), '-OutputDir', $riskDirectory)
-        $riskProcess = Start-Process -FilePath 'pwsh' -ArgumentList $riskArguments -NoNewWindow -PassThru `
-            -RedirectStandardOutput (Join-Path $OutputDirectory 'regression-collection.log') `
-            -RedirectStandardError (Join-Path $OutputDirectory 'regression-collection.err.log')
-        $null = $riskProcess.Handle
-        $riskFinished = $riskProcess.WaitForExit(300000)
-        if (-not $riskFinished) { $riskProcess.Kill($true); $riskProcess.WaitForExit() }
-        if (-not $riskFinished) {
-            $gaps.Add('Historical regression cross-reference exceeded its 5-minute bound; do not infer CLEAN from missing evidence.')
-        } elseif ($riskProcess.ExitCode -ne 0) {
+        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Find-RegressionRisks.ps1') `
+            -PRNumber $PRNumber -Repo $Repository -BaseBranch $base `
+            -DiffFile (Join-Path $OutputDirectory 'pr.diff') -StrictEvidence `
+            -ChangedPathsFile (Join-Path $OutputDirectory 'changed-paths.json') `
+            -OutputDir $riskDirectory *> (Join-Path $OutputDirectory 'regression-collection.log')
+        if ($LASTEXITCODE -ne 0) {
             $gaps.Add('Historical regression cross-reference failed; do not infer CLEAN from missing evidence.')
         } else {
             $risks = Read-ExpertJson (Join-Path $riskDirectory 'risks.json')
@@ -798,14 +786,7 @@ function Invoke-ExpertPrepare {
             $body += "`n`nPreviously reported findings were not duplicated."
         }
         if ($unplaced.Count) {
-            # Listed here so the author and MAUI Autopilot's fix round can act on them; the body is sanitized below.
-            $body += "`n`n<details><summary>$($unplaced.Count) $(if ($unplaced.Count -eq 1) { 'finding' } else { 'findings' }) without an inline anchor</summary>`n"
-            foreach ($text in $unplaced) {
-                $item = ([string]$text).Trim() -replace '(\r?\n)+', ' '
-                if ($item.Length -gt 3000) { $item = $item.Substring(0, 3000) + '...' }
-                $body += "`n- $item"
-            }
-            $body += "`n`n</details>"
+            $body += "`n`n$($unplaced.Count) findings could not be attached inline; retained in [run artifacts]($runUrl)."
         }
         $receipt.review_body = Get-ExpertPublicationBody $body
         $receipt.finding_count = $findingCount
