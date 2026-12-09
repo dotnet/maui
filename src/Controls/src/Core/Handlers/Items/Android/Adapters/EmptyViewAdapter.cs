@@ -440,11 +440,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			parent.Post(() =>
 			{
 				_customSideReportPending = false;
-				for (int i = 0, count = parent.ChildCount; i < count; i++)
+				if (parent.GetLayoutManager() is not { } layoutManager)
+					return;
+
+				for (int i = 0, count = layoutManager.ChildCount; i < count; i++)
 				{
-					var view = parent.GetChildAt(i);
-					if (view is not (SideItemContentView or SideTextView) &&
-						parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == this)
+					var view = layoutManager.GetChildAt(i);
+					if (parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == this)
 					{
 						ReportSideSize(parent, holder);
 					}

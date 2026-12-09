@@ -974,10 +974,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ItemsLayoutOrientation.Horizontal, false)]
-		[InlineData(ItemsLayoutOrientation.Vertical, false)]
-		[InlineData(ItemsLayoutOrientation.Vertical, true)]
-		public async Task EmptyViewRecoversCustomSideSizeAfterSameSizeRebind(ItemsLayoutOrientation orientation, bool useFooter)
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, true)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true, true)]
+		public async Task EmptyViewRecoversCustomSideSizeAfterSameSizeRebind(ItemsLayoutOrientation orientation, bool useFooter, bool useProtectedFactory)
 		{
 			SetupBuilder();
 			bool vertical = orientation == ItemsLayoutOrientation.Vertical;
@@ -1008,7 +1010,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				var originalAdapter = recyclerView.GetAdapter();
 				var originalAnimator = recyclerView.GetItemAnimator();
-				using var adapter = new ReusableCustomSideAdapter(collectionView)
+				using var adapter = new ReusableCustomSideAdapter(collectionView, useProtectedFactory)
 				{
 					Header = collectionView.Header,
 					HeaderTemplate = collectionView.HeaderTemplate,
@@ -1048,7 +1050,35 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.Footer = replacement;
 					else
 						adapter.Header = replacement;
-					adapter.NotifyItemChanged(sidePosition);
+					if (useProtectedFactory)
+					{
+						// Measure only the EmptyView so the side's native OnMeasure cannot refill the cache.
+						recyclerView.SuppressLayout(true);
+						try
+						{
+							adapter.OnBindViewHolder(holder, sidePosition);
+							var empty = recyclerView.FindViewHolderForAdapterPosition(emptyPosition).ItemView;
+							int MeasureEmptyView()
+							{
+								empty.ForceLayout();
+								empty.Measure(0, 0); // EmptyView measures against the viewport, not these specs.
+								return vertical ? empty.MeasuredHeight : empty.MeasuredWidth;
+							}
+
+							Assert.Equal(0, MeasureEmptyView());
+							await DrainPostedSideReport(recyclerView);
+							int available = SideSize(recyclerView) - sideSize;
+							Assert.InRange(MeasureEmptyView(), available - 1, available + 1);
+						}
+						finally
+						{
+							recyclerView.SuppressLayout(false);
+						}
+					}
+					else
+					{
+						adapter.NotifyItemChanged(sidePosition);
+					}
 					await AssertEventually(() => ReferenceEquals(holder.View.BindingContext, replacement));
 					Assert.Same(holder, recyclerView.FindViewHolderForAdapterPosition(sidePosition));
 					Assert.Equal(sideSize, SideSize(holder.ItemView));
@@ -1069,7 +1099,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ReusableCustomSideAdapter(CollectionView collectionView) : EmptyViewAdapter(collectionView)
+		sealed class ReusableCustomSideAdapter(CollectionView collectionView, bool useProtectedFactory) : EmptyViewAdapter(collectionView)
 		{
 			const int SideViewType = -1000;
 
@@ -1077,10 +1107,16 @@ namespace Microsoft.Maui.DeviceTests
 
 			public override int GetItemViewType(int position) => position == SidePosition ? SideViewType : base.GetItemViewType(position);
 
-			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
-				viewType == SideViewType
-					? new TemplatedItemViewHolder(new ItemContentView(parent.Context), HeaderTemplate ?? FooterTemplate, isSelectionEnabled: false)
-					: base.OnCreateViewHolder(parent, viewType);
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
+			{
+				if (viewType != SideViewType)
+					return base.OnCreateViewHolder(parent, viewType);
+
+				var template = HeaderTemplate ?? FooterTemplate;
+				return useProtectedFactory
+					? CreateHeaderFooterViewHolder(Header ?? Footer, template, parent.Context)
+					: new TemplatedItemViewHolder(new ItemContentView(parent.Context), template, isSelectionEnabled: false);
+			}
 
 			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
 			{
@@ -1092,6 +1128,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed record HeaderFooterSize(double Size);
+
+		static async Task DrainPostedSideReport(RecyclerView recyclerView)
+		{
+			var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Assert.True(recyclerView.Post(posted.SetResult));
+			await posted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		}
 
 		[Theory]
 		[InlineData(false)]
