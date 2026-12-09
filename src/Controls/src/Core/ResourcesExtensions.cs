@@ -174,6 +174,31 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
+		/// Returns every value defined for <paramref name="key"/> along the lookup chain used by
+		/// <see cref="TryGetResource"/>, nearest first.
+		/// </summary>
+		internal static IEnumerable<object> GetResourcesAlongParentChain(this IElementDefinition element, string key)
+		{
+			var visitedCurrentApplication = false;
+			object value;
+			while (element != null)
+			{
+				if (element is IResourcesProvider ve && ve.IsResourcesCreated && ve.Resources.TryGetValue(key, out value))
+					yield return value;
+				if (element is Application app)
+				{
+					visitedCurrentApplication |= app == Application.Current;
+					if (app.SystemResources != null && app.SystemResources.TryGetValue(key, out value))
+						yield return value;
+				}
+				element = element.Parent;
+			}
+
+			if (!visitedCurrentApplication && Application.Current != null && ((IResourcesProvider)Application.Current).IsResourcesCreated && Application.Current.Resources.TryGetValue(key, out value))
+				yield return value;
+		}
+
+		/// <summary>
 		/// Merges style class resources across the entire parent chain.
 		/// Style classes with the same key at different levels must be combined into a single list.
 		/// </summary>

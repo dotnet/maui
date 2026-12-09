@@ -1,4 +1,5 @@
-﻿using System.Collections.ObjectModel;
+﻿using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
@@ -103,6 +104,263 @@ namespace Microsoft.Maui.DeviceTests
 				var platformPosition = GetPlatformPosition(handler);
 				Assert.True(CheckPosition(platformPosition, position));
 			});
+		}
+
+		[Fact]
+		public async Task ScrollToItemWithLoopSnapsToRequestedItem()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<CarouselItem>(Enumerable.Range(0, 17)
+				.Select(index => new CarouselItem(index)));
+			const int targetIndex = 8;
+			var target = items[targetIndex];
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					GetPlatformPosition(handler) >= items.Count &&
+					GetPlatformPosition(handler) % items.Count == 0,
+					message: "The carousel did not settle on the first item in the loop.");
+
+				var expectedAdapterPosition = GetPlatformPosition(handler) + targetIndex;
+				var positions = new List<PositionChangedEventArgs>();
+				var currentItems = new List<CurrentItemChangedEventArgs>();
+				carousel.PositionChanged += (_, args) => positions.Add(args);
+				carousel.CurrentItemChanged += (_, args) => currentItems.Add(args);
+
+				carousel.ScrollTo(target, position: ScrollToPosition.MakeVisible, animate: true);
+
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, target) &&
+					GetPlatformPosition(handler) == expectedAdapterPosition,
+					message: "The carousel did not snap to the nearest copy of the requested item.");
+
+				var positionChange = Assert.Single(positions);
+				Assert.Equal(0, positionChange.PreviousPosition);
+				Assert.Equal(targetIndex, positionChange.CurrentPosition);
+				var itemChange = Assert.Single(currentItems);
+				Assert.Same(items[0], itemChange.PreviousItem);
+				Assert.Same(target, itemChange.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, ScrollToPosition.MakeVisible)]
+		[InlineData(true, ScrollToPosition.MakeVisible)]
+		[InlineData(true, ScrollToPosition.Start)]
+		public async Task ScrollToItemWithLoopSettlesOnLatestRequest(bool supersede, ScrollToPosition alignment)
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 17).Select(index => new CarouselItem(index)).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => carousel.Position == 0 &&
+					GetPlatformPosition(handler) >= items.Length &&
+					GetPlatformPosition(handler) % items.Length == 0);
+
+				var initialAdapterPosition = GetPlatformPosition(handler);
+				carousel.ScrollTo(items[8]);
+				if (supersede && alignment == ScrollToPosition.Start)
+				{
+					var layoutManager = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+					await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateSettling &&
+						layoutManager.IsSmoothScrolling, interval: 16,
+						message: "The original item scroll did not start.");
+					carousel.ScrollTo(items[1], position: alignment, animate: false);
+					Assert.False(layoutManager.IsSmoothScrolling);
+				}
+				else if (supersede)
+				{
+					carousel.ScrollTo(items[1], animate: false);
+				}
+
+				var targetIndex = supersede ? 1 : 8;
+				bool IsAtTarget() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, items[targetIndex]) &&
+					GetPlatformPosition(handler) == initialAdapterPosition + targetIndex;
+
+				await AssertEventually(IsAtTarget, timeout: 5000);
+				if (alignment == ScrollToPosition.Start)
+				{
+					await Task.Delay(500);
+					Assert.True(IsAtTarget(), "The canceled animation changed the settled selection.");
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ScrollToStartWithLoopStopsMotionFromCurrentItemChanged()
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 17).Select(index => new CarouselItem(index)).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { SnapPointsType = SnapPointsType.None },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					GetPlatformPosition(handler) >= items.Length &&
+					GetPlatformPosition(handler) % items.Length == 0);
+
+				var expectedAdapterPosition = GetPlatformPosition(handler) + 1;
+				var layoutManager = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				var replaced = false;
+				var wasMoving = false;
+				var stopped = false;
+				carousel.CurrentItemChanged += (_, args) =>
+				{
+					if (replaced || !ReferenceEquals(args.CurrentItem, items[8]))
+						return;
+
+					replaced = true;
+					wasMoving = recyclerView.ScrollState == RecyclerView.ScrollStateSettling || layoutManager.IsSmoothScrolling;
+					carousel.ScrollTo(items[1], position: ScrollToPosition.Start, animate: false);
+					stopped = recyclerView.ScrollState == RecyclerView.ScrollStateIdle && !layoutManager.IsSmoothScrolling;
+				};
+
+				carousel.ScrollTo(items[8]);
+				await AssertEventually(() => replaced);
+				Assert.True(wasMoving, "The original animation was not active when the target was selected.");
+				Assert.True(stopped, "The Start jump did not stop the original animation.");
+				await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
+					GetPlatformPosition(handler) == expectedAdapterPosition);
+			});
+		}
+
+		[Fact]
+		public async Task ScrollToItemWithLoopResolvesDeferredItemAfterReordering()
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 9).Select(index => new CarouselItem(index)).ToArray();
+			var target = items[3];
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await RunDeferredScrollTest(carousel, items, target, () =>
+			{
+				carousel.ScrollTo(target, position: ScrollToPosition.Center);
+				(items[1], items[3]) = (items[3], items[1]);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NewerScrollToItemWithLoopSupersedesDeferredRequest(bool duringFirstScroll)
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 9).Select(index => new CarouselItem(index)).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await RunDeferredScrollTest(carousel, items, items[1], () =>
+			{
+				carousel.ScrollTo(items[3], animate: false);
+
+				if (duringFirstScroll)
+				{
+					carousel.Scrolled += RequestLatestItem;
+				}
+				else
+				{
+					carousel.ScrollTo(items[1], animate: false);
+				}
+			});
+
+			void RequestLatestItem(object sender, ItemsViewScrolledEventArgs args)
+			{
+				if (args.CenterItemIndex < 0)
+				{
+					return;
+				}
+
+				carousel.Scrolled -= RequestLatestItem;
+				carousel.ScrollTo(items[1], animate: false);
+			}
+		}
+
+		Task RunDeferredScrollTest(CarouselView carousel, CarouselItem[] items, CarouselItem target, System.Action queueRequests)
+		{
+			CarouselViewHandler queuedHandler = null;
+			// Queue on the window's handler before MAUI measures or arranges it.
+			carousel.HandlerChanged += OnHandlerChanged;
+			return CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, handler =>
+			{
+				Assert.Same(queuedHandler, handler);
+				return AssertDeferredScrollReachedItem(handler, carousel, items, target);
+			});
+
+			void OnHandlerChanged(object sender, System.EventArgs args)
+			{
+				if (carousel.Handler is not CarouselViewHandler handler)
+				{
+					return;
+				}
+
+				carousel.HandlerChanged -= OnHandlerChanged;
+				Assert.Equal(0, handler.PlatformView.ChildCount);
+				queueRequests();
+				queuedHandler = handler;
+			}
+		}
+
+		async Task AssertDeferredScrollReachedItem(CarouselViewHandler handler, CarouselView carousel, CarouselItem[] items, CarouselItem target)
+		{
+			var recyclerView = handler.PlatformView;
+			var reachedTarget = await Wait(() =>
+				recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+				carousel.Position == 1 &&
+				ReferenceEquals(carousel.CurrentItem, target) &&
+				GetPlatformPosition(handler) % items.Length == 1);
+
+			Assert.True(reachedTarget,
+				$"Expected the deferred scroll to reach position 1. Position: {carousel.Position}, " +
+				$"current item index: {System.Array.IndexOf(items, carousel.CurrentItem)}, adapter position: {GetPlatformPosition(handler)}, " +
+				$"scroll state: {recyclerView.ScrollState}, viewport: {recyclerView.Width}x{recyclerView.Height}, children: {recyclerView.ChildCount}.");
 		}
 
 		[Theory]

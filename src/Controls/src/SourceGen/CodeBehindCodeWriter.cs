@@ -193,14 +193,14 @@ static class CodeBehindCodeWriter
 			else if ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen)
 			{
 				InitComp("InitializeComponent", partialsignature: true);
-				//generate InitCompRuntime for HotReload fallback
-				if (projItem.EnableDiagnostics)
+				if (projItem.EnableLegacyHotReload)
 					InitComp("InitializeComponentRuntime");
 			}
 		}
 		else
 		{
-			if ((xamlInflators & XamlInflator.Runtime) == XamlInflator.Runtime || projItem.EnableDiagnostics)
+			if ((xamlInflators & XamlInflator.Runtime) == XamlInflator.Runtime
+				|| ((xamlInflators & XamlInflator.SourceGen) == XamlInflator.SourceGen && projItem.EnableLegacyHotReload))
 				InitComp("InitializeComponentRuntime");
 			if ((xamlInflators & XamlInflator.XamlC) == XamlInflator.XamlC)
 				InitComp("InitializeComponentXamlC", empty: true);
@@ -523,7 +523,11 @@ static class CodeBehindCodeWriter
 			return false;
 		}
 
-		namedFields = GetNamedFields(root, nsmgr, compilation, xmlnsCache, typeCache, cancellationToken, reportDiagnostic);
+		// The root element is the x:Class instance, so its x:Name field gets the x:Class type (not the base element type).
+		(string type, XmlType xmlType)? rootField = rootClass != null
+			? ($"global::{(string.IsNullOrEmpty(rootClrNamespace) ? "" : rootClrNamespace + ".")}{rootType}", new ClrXmlType(rootClrNamespace ?? "", rootType!))
+			: null;
+		namedFields = GetNamedFields(root, nsmgr, compilation, xmlnsCache, typeCache, cancellationToken, reportDiagnostic, rootField);
 		var typeArguments = GetAttributeValue(root, "TypeArguments", XamlParser.X2006Uri, XamlParser.X2009Uri);
 		baseType = new XmlType(root.NamespaceURI, root.LocalName, typeArguments != null ? TypeArgumentsParser.ParseExpression(typeArguments, nsmgr, null) : null).GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache);
 
@@ -628,7 +632,7 @@ static class CodeBehindCodeWriter
 		!string.IsNullOrWhiteSpace(name)
 		&& (SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None);
 
-	static IEnumerable<(string name, string type, string accessModifier, XmlType xmlType, string xamlName)> GetNamedFields(XmlNode root, XmlNamespaceManager nsmgr, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, CancellationToken cancellationToken, Action<Diagnostic>? reportDiagnostic)
+	static IEnumerable<(string name, string type, string accessModifier, XmlType xmlType, string xamlName)> GetNamedFields(XmlNode root, XmlNamespaceManager nsmgr, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, CancellationToken cancellationToken, Action<Diagnostic>? reportDiagnostic, (string type, XmlType xmlType)? rootField)
 	{
 		var xPrefix = nsmgr.LookupPrefix(XamlParser.X2006Uri) ?? nsmgr.LookupPrefix(XamlParser.X2009Uri);
 		if (xPrefix == null)
@@ -658,8 +662,19 @@ static class CodeBehindCodeWriter
 			if (!accessModifiers.Contains(accessModifier)) //quick validation
 				accessModifier = "private";
 
+			string fieldType;
+			// Fields visible outside the assembly keep the element type: changing their type would break separately compiled consumers.
+			if (node == root && rootField is { } rf && accessModifier is "private" or "internal")
+			{
+				fieldType = rf.type;
+				// Hot Reload consumers resolve the field contract from this XmlType, so it must match the declared type.
+				xmlType = rf.xmlType;
+			}
+			else
+				fieldType = xmlType.GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache)?.ToFQDisplayString() ?? "";
+
 			// Fields use trimmed identifiers, but runtime namescope lookups must preserve the XAML name.
-			yield return (xamlName.Trim(), xmlType.GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache)?.ToFQDisplayString() ?? "", accessModifier, xmlType, xamlName);
+			yield return (xamlName.Trim(), fieldType, accessModifier, xmlType, xamlName);
 		}
 	}
 

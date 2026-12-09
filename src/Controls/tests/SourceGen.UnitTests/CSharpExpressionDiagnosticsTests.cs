@@ -3429,6 +3429,372 @@ namespace Repro.Views
 		Assert.DoesNotContain("global::Repro.Resources.Holder.Gold", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("{ViewModel.IsBusy}")]
+	[InlineData("{ViewModel.IsBusy == false}")]
+	[InlineData("{ViewModel.IsBusy AND ViewModel.IsReady}")]
+	public void DataTypeIsPageItself_NoAmbiguousError(string expression)
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.SelfDataTypePage"
+             x:DataType="local:SelfDataTypePage">
+    <ActivityIndicator IsRunning="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class SelfDataTypeViewModel
+{
+	public bool IsBusy { get; set; }
+	public bool IsReady { get; set; }
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class SelfDataTypePage : ContentPage
+{
+	public SelfDataTypeViewModel ViewModel { get; } = new();
+	public SelfDataTypePage()
+	{
+		InitializeComponent();
+		BindingContext = this;
+	}
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIX2008");
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains("__source.ViewModel", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{!.IsBusy}", "!__source.IsBusy")]
+	[InlineData("{.IsBusy AND .IsReady}", "__source.IsBusy && __source.IsReady")]
+	[InlineData("{.IsBusy == false AND !.IsReady}", "__source.IsBusy == false && !__source.IsReady")]
+	[InlineData("{string.IsNullOrEmpty(.Name)}", "string.IsNullOrEmpty(__source.Name)")]
+	[InlineData("{(.Name ?? 'x') == 'x'}", "(__source.Name ?? \"x\") == \"x\"")]
+	[InlineData("{Name=='a@b'}", "__source.Name==\"a@b\"")]
+	[InlineData("{User! .Name == 'x'}", "__source.User! .Name == \"x\"")]
+	[InlineData("{User !.Name == 'x'}", "__source.User !.Name == \"x\"")]
+	[InlineData("{User /* before */ ! /* after */ .Name == 'x'}", "__source.User /* before */ ! /* after */ .Name == \"x\"")]
+	[InlineData("{= new[] { 1, 2 }.Length + Offset > 0}", "new[] { 1, 2 }.Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;abc&quot;&quot;&quot;.Length + Offset > 0}", "\"\"\"abc\"\"\".Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;&#10;abc&#10;&quot;&quot;&quot;.Length + Offset > 0}", "\"\"\"\nabc\n\"\"\".Length + __source.Offset")]
+	[InlineData("{= &quot;abc&quot;u8.Length + Offset > 0}", "\"abc\"u8.Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;abc&quot;&quot;&quot;u8.Length + Offset > 0}", "\"\"\"abc\"\"\"u8.Length + __source.Offset")]
+	[InlineData("{= &quot;&quot;&quot;&#10;abc&#10;&quot;&quot;&quot;u8.Length + Offset > 0}", "\"\"\"\nabc\n\"\"\"u8.Length + __source.Offset")]
+	[InlineData("{= Offset++.ToString() == '1'}", "__source.Offset++.ToString() == \"1\"")]
+	[InlineData("{= Offset-- /* trivia */ .ToString() == '1'}", "__source.Offset-- /* trivia */ .ToString() == \"1\"")]
+	[InlineData("{= (int).Amount > 0}", "(int)__source.Amount > 0")]
+	[InlineData("{= (User).Name == 'x'}", "(__source.User).Name == \"x\"")]
+	[InlineData("{Name + typeof(int).Name == 'x'}", "__source.Name + typeof(int).Name == \"x\"")]
+	[InlineData("{default(int).ToString() == Name}", "default(int).ToString() == __source.Name")]
+	[InlineData("{.IsReady AND .@checked}", "__source.IsReady && __source.@checked")]
+	[InlineData("{.@checked}", "__source.@checked")]
+	public void DotPrefix_NotAtStart_BindsToBindingContext(string expression, string expectedGetter)
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.DotPrefixPage"
+             x:DataType="local:DotPrefixViewModel">
+    <Label IsVisible="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class DotPrefixViewModel : INotifyPropertyChanged
+{
+	public bool IsBusy { get; set; }
+	public bool IsReady { get; set; }
+	public string? Name { get; set; }
+	public DotPrefixViewModel? User { get; set; }
+	public int Offset { get; set; }
+	public decimal Amount { get; set; }
+	public bool @checked { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class DotPrefixPage : ContentPage
+{
+	public DotPrefixPage() => InitializeComponent();
+	public bool @checked { get; set; }
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains(expectedGetter, output, StringComparison.Ordinal);
+		if (expression.Contains(".@checked", StringComparison.Ordinal))
+			Assert.Contains("new(static __source => __source, \"checked\")", output, StringComparison.Ordinal);
+		if (expression == "{.@checked}")
+			Assert.Contains("(__source, __value) => __source.@checked = __value", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("{.Count >.Limit}", "__source.Count >__source.Limit")]
+	[InlineData("{.Count >= .Limit}", "__source.Count >= __source.Limit")]
+	[InlineData("{= Count + global::TestApp.Cache&lt;int&gt; /* trivia */ .Value > 0}", "__source.Count + global::TestApp.Cache<int> /* trivia */ .Value > 0")]
+	[InlineData("{= Count + global::TestApp.Cache&lt;(int, int)&gt;.Value > 0}", "__source.Count + global::TestApp.Cache<(int, int)>.Value > 0")]
+	[InlineData("{this.Title != .Title}", "__capture_Title != __source.Title")]
+	[InlineData("{.Title != this.Title}", "__source.Title != __capture_Title")]
+	[InlineData("{this.Title != $'Title: {.Title,10:.units}'}", "__capture_Title != $\"Title: {__source.Title,10:.units}\"")]
+	public void DotPrefix_NotAtStart_PreservesBindingContextResolution(string expression, string expectedGetter)
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.DotPrefixPage"
+             x:DataType="local:DotPrefixViewModel">
+    <Label IsVisible="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class DotPrefixViewModel : INotifyPropertyChanged
+{
+	public int Count { get; set; }
+	public int Limit { get; set; }
+	public string? Title { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+public static class Cache<T>
+{
+	public static int Value => 1;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class DotPrefixPage : ContentPage
+{
+	public DotPrefixPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains(expectedGetter, output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("this.Format", "Format")]
+	[InlineData("Format", "Decorate")]
+	public void DotPrefix_InPageMethodArgument_UpdatesFromBindingContext(string method, string capturedMethod)
+	{
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.FormatPage"
+             x:DataType="local:FormatViewModel">
+    <Label Text="{.Title + {{method}}(.Suffix) + this.{{capturedMethod}}(this.Title)}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class FormatViewModel : INotifyPropertyChanged
+{
+	public string Title { get; set; } = "View model";
+	public string Suffix { get; set; } = "Source suffix";
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class FormatPage : ContentPage
+{
+	public FormatPage() => InitializeComponent();
+	public string Suffix { get; set; } = "Page suffix";
+	string Format(string value) => "[" + value + "]";
+	string Decorate(string value) => "(" + value + ")";
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains($"var __capture_{capturedMethod} = this.{capturedMethod}(this.Title);", output, StringComparison.Ordinal);
+		Assert.Contains($"__source => (__source.Title + this.Format(__source.Suffix) + __capture_{capturedMethod}, true)", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"Suffix\")", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void DotPrefix_SourceMethodInPageCallWithCapture_KeepsBinding()
+	{
+		var xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.FormatPage"
+             x:DataType="local:FormatViewModel">
+    <Label Text="{this.Format(.GetName(), this.Title)}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class FormatViewModel
+{
+	public string GetName() => "View model";
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class FormatPage : ContentPage
+{
+	public FormatPage() => InitializeComponent();
+	string Format(string name, string title) => name + title;
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains("__source => (this.Format(__source.GetName(), __capture_Title), true)", output, StringComparison.Ordinal);
+		Assert.DoesNotContain(".GetName(), this.Title", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("Format")]
+	[InlineData("this.Format")]
+	public void DotPrefix_OutsidePageMethodArgument_PreservesCapture(string method)
+	{
+		var xaml =
+$$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.FormatPage"
+             x:DataType="local:FormatViewModel">
+    <Label Text="{.Title + {{method}}(Title) + {{method}}(.Title)}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class FormatViewModel
+{
+	public string Title { get; set; } = "View model";
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class FormatPage : ContentPage
+{
+	public FormatPage() => InitializeComponent();
+	string Format(string value) => "[" + value + "]";
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.NotNull(output);
+		Assert.Contains("var __capture_Format = this.Format(Title);", output, StringComparison.Ordinal);
+		Assert.Contains("__source => (__source.Title + __capture_Format + this.Format(__source.Title), true)", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void DotPrefix_NotAtStart_MemberOnlyOnPage_DoesNotBindToPage()
+	{
+		// https://github.com/dotnet/maui/issues/41382
+		// '.PageOnly' explicitly targets the BindingContext, so it must not silently fall back to the page member.
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.DotPrefixPage"
+             x:DataType="local:DotPrefixViewModel">
+    <Label IsVisible="{!.PageOnly}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class DotPrefixViewModel : INotifyPropertyChanged
+{
+	public bool IsBusy { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class DotPrefixPage : ContentPage
+{
+	public bool PageOnly { get; set; }
+	public DotPrefixPage() => InitializeComponent();
+}
+""";
+
+		var (_, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
+
+		Assert.NotNull(output);
+		Assert.Contains("!__source.PageOnly", output, StringComparison.Ordinal);
+	}
+
 	static void AssertEachSetBindingContains(string output, int expectedCount, string requiredSnippet, params string[] expectedBindingExpressions)
 	{
 		var matches = System.Text.RegularExpressions.Regex.Matches(output, @"\bSetBinding\s*\(");
@@ -3467,5 +3833,99 @@ namespace Repro.Views
 				|| d.Location.SourceTree?.FilePath?.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase) == true)
 			.ToArray();
 		Assert.Empty(compileErrors);
+	}
+
+	[Theory]
+	[InlineData("{Root.ShowDetails}")]
+	[InlineData("{!Root.ShowDetails}")]
+	[InlineData("{Root.ShowDetails ? 'Details' : 'Summary'}")]
+	public void RootXName_IsTypedAsXClass(string expression)
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.RootNamePage"
+             x:Name="Root"
+             x:DataType="local:RootNameViewModel">
+    <Label x:Name="label" Text="{expression}" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class RootNameViewModel
+{
+	public string Title { get; set; } = "";
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class RootNamePage : ContentPage
+{
+	public static readonly BindableProperty ShowDetailsProperty =
+		BindableProperty.Create(nameof(ShowDetails), typeof(bool), typeof(RootNamePage), false);
+
+	public bool ShowDetails
+	{
+		get => (bool)GetValue(ShowDetailsProperty);
+		set => SetValue(ShowDetailsProperty, value);
+	}
+
+	public RootNamePage() => InitializeComponent();
+}
+""";
+
+		var (result, _) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var generated = string.Join("\n", result.Results.SelectMany(r => r.GeneratedSources).Select(s => s.SourceText.ToString()));
+		Assert.Contains("global::TestApp.RootNamePage Root;", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Label label;", generated, StringComparison.Ordinal);
+	}
+
+	// Root fields visible outside the assembly keep the element type so separately compiled consumers don't break.
+	[Theory]
+	[InlineData("public")]
+	[InlineData("protected")]
+	public void RootXName_WithExternallyVisibleFieldModifier_KeepsElementType(string fieldModifier)
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="TestApp.RootNamePage"
+             x:Name="Root"
+             x:FieldModifier="{fieldModifier}">
+    <Label Text="Hello" />
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class RootNamePage : ContentPage
+{
+	public RootNamePage() => InitializeComponent();
+}
+""";
+
+		var (result, _) = RunGenerator(xaml, codeBehind);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var generated = string.Join("\n", result.Results.SelectMany(r => r.GeneratedSources).Select(s => s.SourceText.ToString()));
+		Assert.Contains($"{fieldModifier} global::Microsoft.Maui.Controls.ContentPage Root;", generated, StringComparison.Ordinal);
 	}
 }
