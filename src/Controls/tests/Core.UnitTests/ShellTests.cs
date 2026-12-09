@@ -1154,6 +1154,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FlyoutItemIsVisibleBindingRemainsActiveAfterChangingToFalse()
+		{
+			var shell = new Shell();
+			var content = CreateShellContent();
+			var visibilitySource = new Label();
+			content.BindingContext = visibilitySource;
+			content.SetBinding(Shell.FlyoutItemIsVisibleProperty, nameof(VisualElement.IsVisible));
+			shell.Items.Add(content);
+
+			var shellController = (IShellController)shell;
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = false;
+			Assert.DoesNotContain(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = true;
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+		}
+
+		[Fact]
 		public async Task ShellContentCollectionClear()
 		{
 			var shell = new Shell();

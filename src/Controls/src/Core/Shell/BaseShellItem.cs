@@ -311,7 +311,10 @@ namespace Microsoft.Maui.Controls
 
 		static void OnFlyoutItemIsVisibleChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			Shell.SetFlyoutItemIsVisible(bindable, (bool)newValue);
+			if (Shell.GetFlyoutItemIsVisible(bindable) != (bool)newValue)
+			{
+				Shell.SetFlyoutItemIsVisible(bindable, (bool)newValue);
+			}
 		}
 
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
