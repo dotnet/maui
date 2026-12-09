@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// Same adapter type as in MapSelectionMode
 			var adapter = PlatformView.GetAdapter() as ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>;
-			adapter?.UpdateSelectionMode();
+			adapter?.UpdateItemTapEnabled();
 		}
 	}
 }

@@ -77,7 +77,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateSelectionMode()
 		{
-			// Update click listeners for all currently visible ViewHolders when SelectionMode or item tapping changes
+			var selectionEnabled = ItemsView.SelectionMode != SelectionMode.None;
+			foreach (var holder in _currentViewHolders)
+			{
+				if (holder.UsesAdapterClickPolicy)
+					UpdateClickListener(holder);
+				else
+					holder.UpdateClickListener(selectionEnabled);
+			}
+		}
+
+		internal void UpdateItemTapEnabled()
+		{
 			for (int i = 0; i < _currentViewHolders.Count; i++)
 			{
 				UpdateClickListener(_currentViewHolders[i]);

@@ -1348,6 +1348,40 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task SelectionModeRefreshesCustomViewHolderClickListener()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomRowCollectionViewHandler>();
+			}));
+
+			var itemsView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CustomRowCollectionViewHandler>(itemsView);
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(handler.PlatformView));
+				var clicks = 0;
+				holder.Clicked += (_, _) => clicks++;
+				Assert.False(holder.ItemView.PerformClick());
+
+				itemsView.SelectionMode = SelectionMode.Single;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal("Item", itemsView.SelectedItem);
+				Assert.Equal(1, clicks);
+
+				itemsView.SelectionMode = SelectionMode.None;
+				Assert.False(holder.ItemView.PerformClick());
+				Assert.Equal(1, clicks);
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView SelectionMode Single → Multiple keeps click listeners")]
 		public async Task SelectionModeSingleToMultipleKeepsClickListeners()
 		{
