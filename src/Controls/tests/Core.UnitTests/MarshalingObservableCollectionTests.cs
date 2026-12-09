@@ -333,6 +333,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Fact]
+		public Task IndexlessRemoveResetRetainsRemovalProvenance() => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new RangeCollection { 0, 1, 2 };
+			var collection = new MarshalingObservableCollection.OwnedSnapshot(source, dispatcher);
+			NotifyCollectionChangedEventArgs change = null;
+			collection.CollectionChanged += (_, args) => change = args;
+
+			await Task.Run(() => source.ChangeWithoutIndex(NotifyCollectionChangedAction.Remove));
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				var reset = Assert.IsType<MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs>(change);
+				Assert.NotNull(reset.OriginalChange);
+				Assert.Equal(NotifyCollectionChangedAction.Remove, reset.OriginalChange.Action);
+				Assert.Equal(new[] { 0 }, reset.OriginalChange.OldItems.Cast<int>());
+				Assert.Equal(new object[] { 1, 2 }, collection);
+			});
+		});
+
 		[Theory]
 		[InlineData(1, false)]
 		[InlineData(2, false)]

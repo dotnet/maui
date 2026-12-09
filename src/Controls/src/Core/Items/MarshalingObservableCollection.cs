@@ -125,6 +125,7 @@ namespace Microsoft.Maui.Controls
 				{
 					NotifyCollectionChangedAction.Add when _recoverIndexlessAdd => args,
 					NotifyCollectionChangedAction.Replace when _recoverIndexlessReplace => args,
+					NotifyCollectionChangedAction.Remove when this is OwnedSnapshot => args,
 					_ => null,
 				};
 				args = new ResetNotifyCollectionChangedEventArgs(items, originalChange);
@@ -323,6 +324,9 @@ namespace Microsoft.Maui.Controls
 			var index = FindUniqueMatch(new MatchSequence(items), new MatchSequence(added), firstStart, lastStart);
 			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
 		}
+
+		internal static int FindUniqueRange(IList items, IList range) => range.Count == 0 ? -1 :
+			FindUniqueMatch(new MatchSequence(items), new MatchSequence(range), 0, items.Count - range.Count);
 
 		static int FindUniqueMatch(MatchSequence items, MatchSequence expected, int firstStart, int lastStart)
 		{

@@ -140,6 +140,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return index >= newStart ? index + newCount : index;
 				case NotifyCollectionChangedAction.Reset when
 					change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: { } original } reset:
+					if (original is { Action: NotifyCollectionChangedAction.Add, NewItems: { } added })
+					{
+						// A uniquely located insertion preserves occurrences even when the target repeats.
+						var insertion = MarshalingObservableCollection.FindUniqueRange(reset.Items, added);
+						if (insertion >= 0)
+						{
+							var mapped = index >= insertion ? index + added.Count : index;
+							return mapped < reset.Items.Count && SameSnapshotItem(reset.Items[mapped], item) ? mapped : -1;
+						}
+					}
+
 					// An indexless replacement can retain a unique occurrence within its payload.
 					if (HasSnapshotItem(original.OldItems, item) &&
 						(original.Action != NotifyCollectionChangedAction.Replace ||

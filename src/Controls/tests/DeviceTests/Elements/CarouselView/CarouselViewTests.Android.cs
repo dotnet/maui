@@ -815,6 +815,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("IntroduceEarlierDuplicate", 3, "D")]
 		[InlineData("PrependAfterIndexedScroll", 4, "D")]
 		[InlineData("PrependWithoutIndex", 4, "D")]
+		[InlineData("PrependWithoutIndexWithDuplicate", 4, "D")]
+		[InlineData("RemoveWithoutIndex", 1, "D")]
 		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
 		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
@@ -822,7 +824,8 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var removeTarget = mutation == "RemoveSelectedDuplicate";
-			var items = new LoopingReplayItems { "A", removeTarget ? "D" : "B", "C" };
+			var repeatedTarget = mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
+			var items = new LoopingReplayItems { "A", removeTarget || mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -846,26 +849,36 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
 				var originalAdapter = recycler.GetAdapter();
 
-				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
-				items.Add("D");
-				if (mutation == "PrependAfterIndexedScroll")
+				if (mutation == "RemoveWithoutIndex")
 				{
-					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
-					items.Insert(0, "X");
+					Task.Run(() => items.RemoveAt(0)).GetAwaiter().GetResult();
+					items.Add("D");
+					carousel.Position = 2;
+					items.RemoveWithoutIndex(0);
 				}
 				else
 				{
-					carousel.Position = 3;
-					if (removeTarget)
-						items.RemoveAt(3);
-					else if (mutation == "PrependWithoutIndex")
-						items.PrependWithoutIndex("X");
-					else if (mutation == "ReplaceWithoutIndexKeepingTarget")
-						items.ReplaceFirstOfPairWithoutIndex(2, "X");
-					else if (mutation == "ReorderWithinReplacement")
-						items.SwapAdjacentWithReplace(2);
+					Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+					items.Add("D");
+					if (mutation == "PrependAfterIndexedScroll")
+					{
+						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+						items.Insert(0, "X");
+					}
 					else
-						items[1] = "D";
+					{
+						carousel.Position = 3;
+						if (removeTarget)
+							items.RemoveAt(3);
+						else if (mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
+							items.PrependWithoutIndex("X");
+						else if (mutation == "ReplaceWithoutIndexKeepingTarget")
+							items.ReplaceFirstOfPairWithoutIndex(2, "X");
+						else if (mutation == "ReorderWithinReplacement")
+							items.SwapAdjacentWithReplace(2);
+						else
+							items[1] = "D";
+					}
 				}
 
 				Assert.Same(originalAdapter, recycler.GetAdapter());
@@ -875,7 +888,7 @@ namespace Microsoft.Maui.DeviceTests
 					// Managed loop reporting looks up BindingContext, which cannot distinguish equal occurrences.
 					return recycler.GetAdapter() != originalAdapter && cell?.View is Label label &&
 						recycler.GetChildAdapterPosition(cell) % items.Count == expectedPosition &&
-						(mutation == "IntroduceEarlierDuplicate" || carousel.Position == expectedPosition) &&
+						(repeatedTarget || carousel.Position == expectedPosition) &&
 						Equals(carousel.CurrentItem, expectedItem) && label.Text == expectedItem;
 				});
 			});
@@ -883,6 +896,13 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class LoopingReplayItems : ObservableCollection<string>
 		{
+			public void RemoveWithoutIndex(int index)
+			{
+				var item = Items[index];
+				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
+			}
+
 			public void PrependWithoutIndex(string item)
 			{
 				Items.Insert(0, item);

@@ -148,7 +148,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					throw new ArgumentOutOfRangeException();
 			}
 			// A snapshot refresh may still represent an Add or Replace to CarouselView.
-			CollectionItemsSourceChanged?.Invoke(this, logicalChange ?? args);
+			CollectionItemsSourceChanged?.Invoke(this,
+				logicalChange is { Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace } ? logicalChange : args);
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
