@@ -43,6 +43,16 @@ public class Issue22539 : _IssuesUITest
 		{
 			App.Tap("RestoreWindow");
 		}
+
+		App.RetryAssert(() =>
+		{
+			Assert.That(App.FindElements("RecipeSearchTab").Any(tab => tab.IsDisplayed()), Is.True,
+				"Recipe Search must be visible directly in the widened tab bar.");
+			Assert.That(App.FindElements("MyRecipesTab").Any(tab => tab.IsDisplayed()), Is.True,
+				"My Recipes must be visible directly in the widened tab bar.");
+			Assert.That(App.FindElements("TopNavOverflowButton").Any(button => button.IsDisplayed()), Is.False,
+				"More must be hidden once both tabs fit.");
+		});
 	}
 }
 #endif
