@@ -616,14 +616,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					property == VisualElement.ZIndexProperty ||
 					property == Element.AutomationIdProperty ||
 					// A direct source supplies the height before the template gets its binding context.
-					(property == VisualElement.HeightRequestProperty && binding is
-						Binding { Source: not null and not RelativeBindingSource } or
-						TypedBindingBase { Source: not null and not RelativeBindingSource }))
-				: element is Grid { Count: 0 } or VerticalStackLayout { Count: 0 }
-					? element.HasBindingsOtherThan(static (property, binding) => property == VisualElement.OpacityProperty && binding is
-						Binding { Source: not null and not RelativeBindingSource } or
-						TypedBindingBase { Source: not null and not RelativeBindingSource })
-					: element.HasBindingsOtherThan();
+					(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding)))
+				: element is Grid { Count: 0 }
+					? element.HasBindingsOtherThan(static (property, binding) =>
+						(property == VisualElement.OpacityProperty || property == VisualElement.HeightRequestProperty) &&
+						HasExplicitSource(binding))
+					: element is VerticalStackLayout { Count: 0 }
+						? element.HasBindingsOtherThan(static (property, binding) =>
+							(property == VisualElement.OpacityProperty || property == VisualElement.InputTransparentProperty) &&
+							HasExplicitSource(binding))
+						: element.HasBindingsOtherThan();
 			if (hasBindings)
 				return true;
 
@@ -636,6 +638,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			return false;
 		}
+
+		static bool HasExplicitSource(BindingBase binding) => binding is
+			Binding { Source: not null and not RelativeBindingSource } or
+			TypedBindingBase { Source: not null and not RelativeBindingSource };
 
 		sealed class SideItemContentView(Context context) : ItemContentView(context)
 		{

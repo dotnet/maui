@@ -501,11 +501,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false)]
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
@@ -573,10 +575,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource)
+		[InlineData(false, false, null)]
+		[InlineData(true, false, null)]
+		[InlineData(false, true, null)]
+		[InlineData(false, false, typeof(VerticalStackLayout))]
+		[InlineData(false, false, typeof(FooterGrid))]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -595,7 +599,9 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = useRelativeSource ? null : model,
 				FooterTemplate = new DataTemplate(() =>
 				{
-					var footer = new Grid();
+					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(FooterGrid) ? new FooterGrid()
+						: new Grid();
 					if (useVisualState)
 					{
 						VisualStateManager.SetVisualStateGroups(footer, new VisualStateGroupList
