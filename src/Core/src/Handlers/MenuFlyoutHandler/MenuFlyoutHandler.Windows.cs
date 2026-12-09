@@ -51,23 +51,32 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void PopulateItems(IList<IMenuElement> items, IList<MenuFlyoutItemBase> nativeItems, IMauiContext context)
 		{
-			var resolved = new List<MenuFlyoutItemBase>();
 			var attached = new List<(IMenuElement Item, IElementHandler Handler)>();
 			IMenuElement[] snapshot;
 			bool detachedItem;
+			bool changed;
 			do
 			{
+				nativeItems.Clear();
 				snapshot = items.ToArray();
-				resolved.Clear();
+				changed = false;
 				foreach (var item in snapshot)
 				{
-					if (!items.Contains(item))
-						continue;
-
 					var hadHandler = item.Handler is not null;
-					resolved.Add((MenuFlyoutItemBase)item.ToPlatform(context));
+					var nativeItem = (MenuFlyoutItemBase)item.ToPlatform(context);
 					if (!hadHandler && item.Handler is { } handler)
 						attached.Add((item, handler));
+
+					// Restart before mapping more items if a callback invalidated the prefix.
+					changed = !snapshot.SequenceEqual(items, ReferenceEqualityComparer.Instance);
+					if (changed)
+						break;
+
+					nativeItems.Add(nativeItem);
+					// Native collection callbacks can also invalidate the prefix.
+					changed = !snapshot.SequenceEqual(items, ReferenceEqualityComparer.Instance);
+					if (changed)
+						break;
 				}
 
 				detachedItem = false;
@@ -84,13 +93,8 @@ namespace Microsoft.Maui.Handlers
 						detachedItem = true;
 					}
 				}
-				// Attaching handlers can mutate the virtual list. Publish only a stable snapshot.
 			}
-			while (detachedItem || !snapshot.SequenceEqual(items, ReferenceEqualityComparer.Instance));
-
-			nativeItems.Clear();
-			foreach (var item in resolved)
-				nativeItems.Add(item);
+			while (detachedItem || changed || !snapshot.SequenceEqual(items, ReferenceEqualityComparer.Instance));
 		}
 
 		public void Add(IMenuElement view)
