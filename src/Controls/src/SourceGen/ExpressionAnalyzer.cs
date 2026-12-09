@@ -372,7 +372,7 @@ internal static class ExpressionAnalyzer
 
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOf('.');
-				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
+				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx).TrimEnd('?') : afterSource;
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
 			}).ToList();
 		}
@@ -425,7 +425,8 @@ internal static class ExpressionAnalyzer
 		if (!handler.ParentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
 			return chain;
 
-		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Split('.'));
+		foreach (var segment in handler.ParentExpression.Substring(sourcePrefix.Length).Split('.'))
+			chain.Add(segment.TrimEnd('?'));
 		chain.Add(handler.PropertyName);
 		return chain;
 	}
@@ -520,8 +521,9 @@ internal static class ExpressionAnalyzer
 				if (capturedIdentifiers.Contains(identifierName))
 					continue;
 
-				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
-				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
+				// Member names after `.` or `?.` are not root identifiers.
+				if (identifier.Parent is MemberBindingExpressionSyntax
+					|| (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier))
 					continue;
 
 				// Skip if it's part of a global:: alias-qualified name
@@ -633,8 +635,8 @@ internal static class ExpressionAnalyzer
 	/// part on one path (e.g. A in "A?.Name ?? B?.Name") must not prevent subscribing to another path.
 	/// So nested parts are read null-safely, and a null intermediate yields a non-null object that
 	/// doesn't implement INotifyPropertyChanged, which TypedBinding skips instead of stopping.
-	/// `is var` keeps each member's declared type (a `{ }` pattern would unwrap Nullable&lt;T&gt; and break
-	/// an explicit `.Value` segment), and the `(object)` null check compiles for any type, value types included.
+	/// Use a `{ }` pattern for a `?.` receiver to unwrap Nullable&lt;T&gt; as C# does. For an ordinary
+	/// `.` receiver, `is var` preserves the declared type for accesses such as explicit `.Value`.
 	/// e.g. "__source.A.B" becomes
 	/// "__source.A is var __p0 &amp;&amp; (object?)__p0 != null &amp;&amp; __p0!.B is var __p1 &amp;&amp; (object?)__p1 != null ? __p1! : (object)\"\"".
 	/// </summary>
@@ -651,9 +653,14 @@ internal static class ExpressionAnalyzer
 		{
 			if (i > 0)
 				sb.Append(" && ");
-			sb.Append(current).Append(i > 0 ? "!." : ".").Append(members[i]).Append(" is var __p").Append(i);
+			var member = members[i];
+			var isConditionalReceiver = member.EndsWith("?", StringComparison.Ordinal);
+			sb.Append(current).Append(i > 0 ? "!." : ".")
+				.Append(member, 0, isConditionalReceiver ? member.Length - 1 : member.Length)
+				.Append(isConditionalReceiver ? " is { } __p" : " is var __p").Append(i);
 			current = "__p" + i;
-			sb.Append(" && (object?)").Append(current).Append(" != null");
+			if (!isConditionalReceiver)
+				sb.Append(" && (object?)").Append(current).Append(" != null");
 		}
 		sb.Append(" ? ").Append(current).Append("! : (object)\"\"");
 		return sb.ToString();
@@ -685,12 +692,11 @@ internal static class ExpressionAnalyzer
 
 	/// <summary>
 	/// Builds a property chain from a member access or null-conditional member binding expression.
-	/// Returns the chain from root to leaf (e.g., ["User", "Address", "City"]), treating `?.` like `.`
-	/// so that "User?.Address?.City" yields the same chain as "User.Address.City".
+	/// Returns the chain from root to leaf, preserving the access operator before each member.
 	/// </summary>
-	private static List<string> BuildPropertyChain(ExpressionSyntax memberAccess)
+	private static List<(string Name, bool IsConditional)> BuildPropertyChain(ExpressionSyntax memberAccess)
 	{
-		var chain = new List<string>();
+		var chain = new List<(string Name, bool IsConditional)>();
 		ExpressionSyntax? current = memberAccess;
 
 		while (true)
@@ -700,13 +706,13 @@ internal static class ExpressionAnalyzer
 				// Only include if accessing a simple name (property/field)
 				if (ma.Name is SimpleNameSyntax simpleName)
 				{
-					chain.Insert(0, simpleName.Identifier.Text);
+					chain.Insert(0, (simpleName.Identifier.Text, false));
 				}
 				current = ma.Expression;
 			}
 			else if (current is MemberBindingExpressionSyntax mb)
 			{
-				chain.Insert(0, mb.Name.Identifier.Text);
+				chain.Insert(0, (mb.Name.Identifier.Text, true));
 				current = GetMemberBindingTarget(mb);
 			}
 			else
@@ -718,11 +724,11 @@ internal static class ExpressionAnalyzer
 		// The root should be an identifier (the first property after the source) or global::Namespace root
 		if (current is IdentifierNameSyntax rootIdentifier)
 		{
-			chain.Insert(0, rootIdentifier.Identifier.Text);
+			chain.Insert(0, (rootIdentifier.Identifier.Text, false));
 		}
 		else if (current is AliasQualifiedNameSyntax aliasQualified)
 		{
-			chain.Insert(0, aliasQualified.ToString());
+			chain.Insert(0, (aliasQualified.ToString(), false));
 		}
 
 		return chain;
@@ -747,7 +753,7 @@ internal static class ExpressionAnalyzer
 	/// <summary>
 	/// Adds handlers for each level of a property chain.
 	/// </summary>
-	private static void AddHandlersForChain(List<BindingHandler> handlers, List<string> chain, string sourceParameterName)
+	private static void AddHandlersForChain(List<BindingHandler> handlers, List<(string Name, bool IsConditional)> chain, string sourceParameterName)
 	{
 		if (chain.Count == 0)
 			return;
@@ -762,11 +768,11 @@ internal static class ExpressionAnalyzer
 		var parentPath = sourceParameterName;
 		for (int i = 0; i < chain.Count; i++)
 		{
-			var propertyName = chain[i];
+			var (propertyName, isConditional) = chain[i];
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level
-			parentPath = parentPath + "." + propertyName;
+			parentPath += (isConditional && i > 0 ? "?." : ".") + propertyName;
 		}
 	}
 

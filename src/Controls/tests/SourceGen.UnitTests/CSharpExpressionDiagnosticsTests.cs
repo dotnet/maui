@@ -3444,6 +3444,9 @@ namespace Repro.Views
              x:DataType="local:NullableValueViewModel">
     <VerticalStackLayout>
         <Label Text="{Timestamp.Value.Year}" />
+        <Label Text="{Timestamp?.Date.Year ?? 0}" />
+        <Label Text="{Timestamp?.Date.Date.Year ?? 0}" />
+        <Label Text="{Child?.Timestamp?.Date.Year ?? 0}" />
         <Label Text="{Child?.Location.X ?? -1}" />
     </VerticalStackLayout>
 </ContentPage>
@@ -3462,6 +3465,7 @@ namespace TestApp;
 public class NullableValueChild
 {
 	public Point Location { get; set; }
+	public DateTime? Timestamp { get; set; }
 }
 
 public class NullableValueViewModel : INotifyPropertyChanged
