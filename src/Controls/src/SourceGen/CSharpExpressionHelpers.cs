@@ -483,8 +483,9 @@ static class CSharpExpressionHelpers
 			// Keep the legacy logical operator whenever its right operand could be Boolean.
 			// In particular, an identifier or even 'false' may be valid in both interpretations.
 			if (token.SpanStart == position && token.Parent is BinaryPatternSyntax pattern &&
-				(pattern.Ancestors().Any(static node => node is PropertyPatternClauseSyntax or PositionalPatternClauseSyntax) ||
-				 IsUnambiguousPatternCombinator(pattern.Right, legacyCode, position)))
+				(pattern.Ancestors().Any(static node => node is PropertyPatternClauseSyntax or PositionalPatternClauseSyntax)
+					? !CanBeLegacyConstantPattern(legacyCode, position)
+					: IsUnambiguousPatternCombinator(pattern.Right, legacyCode, position)))
 			{
 				preserved.Add(position);
 			}
@@ -542,6 +543,17 @@ static class CSharpExpressionHelpers
 		while (pattern is ParenthesizedPatternSyntax parenthesized)
 			pattern = parenthesized.Pattern;
 		return pattern;
+	}
+
+	static bool CanBeLegacyConstantPattern(string legacyCode, int position)
+	{
+		// Inside a property or positional pattern, parentheses can turn the legacy
+		// logical expression into a constant pattern instead of a pattern combinator.
+		var token = SyntaxFactory.ParseExpression(legacyCode).FindToken(position);
+		return token.SpanStart == position && token.Parent is BinaryExpressionSyntax logical && logical.OperatorToken == token &&
+			!CannotBeBoolean(logical) &&
+			logical.Ancestors().OfType<ConstantPatternSyntax>()
+				.Any(static constant => constant.Expression is ParenthesizedExpressionSyntax && !constant.ContainsDiagnostics);
 	}
 
 	static bool IsUnambiguousPatternCombinator(PatternSyntax right, string legacyCode, int position)

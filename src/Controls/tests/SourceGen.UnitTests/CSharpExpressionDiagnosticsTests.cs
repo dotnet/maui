@@ -3577,6 +3577,10 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Name is null or { Length: GT 0 and LT 10 } AND HasData}\" />", " is null or { Length: > 0 and < 10 } && __source.HasData")]
 	[InlineData("<Label IsVisible=\"{= (Name is null or { Length: GT 0 and LT 10 }) and HasData}\" />", " is null or { Length: > 0 and < 10 }) && __source.HasData")]
 	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { IsReady: true or false }}\" />", " is null or PatternCombinatorViewModel { IsReady: true or false }")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or false) }}\" />", " is { Flag: (true || false) }")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or PatternHelper.FalseFlag) }}\" />", " is { Flag: (true || PatternHelper.FalseFlag) }")]
+	[InlineData("<Label IsVisible=\"{= Child is ((true or false), (true and false))}\" />", " is ((true || false), (true && false))")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true and not false) }}\" />", " is { Flag: (true and not false) }")]
 	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternCombinatorViewModel { }}\" />", " is null or global::TestApp.PatternCombinatorViewModel { }")]
 	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternPoint(&gt; 0, &gt; 0)}\" />", " is null or global::TestApp.PatternPoint(> 0, > 0)")]
 	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternPoint(&gt; 0 and LT 10, &gt; 0)}\" />", " is null or global::TestApp.PatternPoint(> 0 and < 10, > 0)")]
@@ -3610,9 +3614,11 @@ public static class PatternHelper
 {
 	public static int Count => 5;
 	public static bool HasData => true;
+	public const bool FalseFlag = false;
 }
 
 public record PatternPoint(int X, int Y);
+public record PatternChild(bool Flag, bool Other);
 
 public class PatternCombinatorViewModel : INotifyPropertyChanged
 {
@@ -3623,6 +3629,7 @@ public class PatternCombinatorViewModel : INotifyPropertyChanged
 	public bool And { get; set; }
 	public bool Or { get; set; }
 	public object? Value { get; set; }
+	public PatternChild? Child { get; set; }
 	public bool not(int value) => Count == value;
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
