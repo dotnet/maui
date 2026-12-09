@@ -107,8 +107,13 @@ try {
             $project = $projects[0].FullName
             foreach ($buildConfiguration in $Configuration) {
                 $properties = @("-p:TargetFrameworks=$framework", "-p:Configuration=$buildConfiguration")
-                if ($template -ne 'mauilib' -and $framework -match '-ios$') {
-                    $properties += '-p:RuntimeIdentifier=iossimulator-arm64'
+                if ($template -ne 'mauilib') {
+                    if ($framework -like 'net12.0-ios*') {
+                        $properties += '-p:RuntimeIdentifier=iossimulator-arm64'
+                    }
+                    elseif ($framework -like 'net12.0-maccatalyst*') {
+                        $properties += '-p:RuntimeIdentifier=maccatalyst-arm64'
+                    }
                 }
                 $log = Join-Path $LogDirectory "$name-$buildConfiguration.binlog"
                 Write-Host "Building $template $framework $buildConfiguration without the MAUI workload."
