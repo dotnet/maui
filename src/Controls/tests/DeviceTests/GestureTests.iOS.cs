@@ -218,13 +218,8 @@ namespace Microsoft.Maui.DeviceTests
 			static IPropertyMapper<IEntry, IEntryHandler> CreateMapper()
 			{
 				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
-				mapper.AppendToMapping(
-					nameof(IEntry.IsReadOnly),
-					static (handler, entry) =>
-					{
-						if (entry.IsReadOnly)
-							handler.PlatformView.UserInteractionEnabled = true;
-					});
+				mapper[nameof(IEntry.IsReadOnly)] = static (handler, entry) =>
+					handler.PlatformView.IsReadOnly = entry.IsReadOnly;
 				return mapper;
 			}
 		}
