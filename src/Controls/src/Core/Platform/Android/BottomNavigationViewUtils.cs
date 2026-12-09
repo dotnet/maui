@@ -132,6 +132,17 @@ namespace Microsoft.Maui.Controls.Platform
 			BottomNavigationView bottomView,
 			IMauiContext mauiContext,
 			Action<IReadOnlyList<IMenuItem>> menuItemsUpdated = null,
+			Action<IMenuItem> onIconLoaded = null) =>
+			await SetupMenuAsync(menu, maxBottomItems, items, currentIndex, bottomView, mauiContext, menuItemsUpdated, onIconLoaded);
+
+		internal static async Task SetupMenuAsync(
+			IMenu menu,
+			int maxBottomItems,
+			List<(string title, ImageSource icon, bool tabEnabled)> items,
+			int currentIndex,
+			BottomNavigationView bottomView,
+			IMauiContext mauiContext,
+			Action<IReadOnlyList<IMenuItem>> menuItemsUpdated = null,
 			Action<IMenuItem> onIconLoaded = null)
 		{
 			maxBottomItems = Math.Min(maxBottomItems, MaxBottomNavigationItems);

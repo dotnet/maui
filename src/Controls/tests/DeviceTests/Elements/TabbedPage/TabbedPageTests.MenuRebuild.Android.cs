@@ -45,35 +45,41 @@ namespace Microsoft.Maui.DeviceTests
 				for (int i = 0; i < 4; i++)
 					items.Add(($"Tab {i + 1}", new FontImageSource { Glyph = "●", Size = 24, Color = Colors.Black }, true));
 
-				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
+				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
 
 				Assert.Equal(4, bottomView.Menu.Size());
 				Assert.Equal(4, addedItemViews);
-				await AssertEventually(() =>
-					bottomView.Menu.GetItem(0).Icon is not null &&
-					bottomView.Menu.GetItem(1).Icon is not null &&
-					bottomView.Menu.GetItem(2).Icon is not null &&
-					bottomView.Menu.GetItem(3).Icon is not null);
 				var itemViews = new global::Android.Views.View[menuView.ChildCount];
 				for (int i = 0; i < itemViews.Length; i++)
 					itemViews[i] = menuView.GetChildAt(i);
 
-				var firstIcon = bottomView.Menu.GetItem(0).Icon;
-				Assert.NotNull(firstIcon);
+				var firstIcon = Assert.IsAssignableFrom<Drawable>(bottomView.Menu.GetItem(0).Icon);
+				var firstIconUpdates = 0;
+				void OnIconLoaded(IMenuItem item)
+				{
+					if (item.ItemId == 0)
+						firstIconUpdates++;
+				}
 
-				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext);
+				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext, onIconLoaded: OnIconLoaded);
 
 				Assert.Equal(4, addedItemViews);
 				Assert.Equal(itemViews.Length, menuView.ChildCount);
 				for (int i = 0; i < itemViews.Length; i++)
 					Assert.Same(itemViews[i], menuView.GetChildAt(i));
+				Assert.True(bottomView.Menu.GetItem(1).IsChecked);
 				Assert.Same(firstIcon, bottomView.Menu.GetItem(0).Icon);
+				Assert.Equal(1, firstIconUpdates); // Retint only; no load completion.
 
 				items.Add(("Fifth", null, true));
-				BottomNavigationViewUtils.SetupMenu(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext);
+				firstIconUpdates = 0;
+				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 1, bottomView, mauiContext, onIconLoaded: OnIconLoaded);
 
 				Assert.Equal(5, bottomView.Menu.Size());
+				Assert.Equal(5, menuView.ChildCount);
+				Assert.Equal(9, addedItemViews);
 				Assert.Same(firstIcon, bottomView.Menu.GetItem(0).Icon);
+				Assert.Equal(1, firstIconUpdates);
 			});
 		}
 
