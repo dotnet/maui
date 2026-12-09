@@ -395,14 +395,14 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateEstimatedItemSize(WSize desiredSize)
 		{
-			if (FormsContainer is not CollectionView || desiredSize.Width <= 0 || desiredSize.Height <= 0
+			if (FormsContainer is not CollectionView collectionView || desiredSize.Width <= 0 || desiredSize.Height <= 0
 				|| DataContext is ItemTemplateContext { IsHeaderOrFooter: true } or GroupHeaderItemTemplateContext or GroupFooterItemTemplateContext
 				|| !double.IsFinite(desiredSize.Width) || !double.IsFinite(desiredSize.Height))
 			{
 				return;
 			}
 
-			if (GetOwner() is ListViewBase owner)
+			if (collectionView.Handler?.PlatformView is ListViewBase owner && ReferenceEquals(owner, GetOwner()))
 			{
 				EstimatedItemSizes.GetOrCreateValue(owner).Value = desiredSize;
 			}

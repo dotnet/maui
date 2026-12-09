@@ -90,7 +90,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, 140)]
 		[InlineData(true, 88)]
-		public async Task LegacyItemEstimateFollowsNativeListAfterReparenting(bool moveToCarousel, int expectedWidth)
+		public async Task LegacyItemEstimateFollowsNativeListAfterReparentingWithoutOverwritingIt(bool moveToCarousel, int expectedWidth)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -129,15 +129,15 @@ namespace Microsoft.Maui.DeviceTests
 					? Assert.IsType<CarouselViewHandler>(destination.Handler).PlatformView
 					: Assert.IsType<CollectionViewHandler>(destination.Handler).PlatformView;
 				var placeholder = new ItemContentControl();
-				// Move an ancestor so the placeholder's immediate parent stays the same.
-				var header = new UI.Xaml.Controls.Border { Child = placeholder };
+				var realizedItem = new ItemContentControl();
+				// Move an ancestor so the items' immediate parent stays the same.
+				var header = new UI.Xaml.Controls.Grid { Children = { placeholder, realizedItem } };
 
-				double MeasureWidth()
+				static double MeasureWidth(ItemContentControl item)
 				{
-					Assert.Null(placeholder.Content);
-					placeholder.InvalidateMeasure();
-					placeholder.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, 100));
-					return placeholder.DesiredSize.Width;
+					item.InvalidateMeasure();
+					item.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, 100));
+					return item.DesiredSize.Width;
 				}
 
 				static bool HasMeasuredRow(UI.Xaml.Controls.ListViewBase list, int width) =>
@@ -147,20 +147,36 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					sourceList.Header = header;
-					await AssertEventually(() => placeholder.IsLoaded &&
+					await AssertEventually(() => placeholder.IsLoaded && realizedItem.IsLoaded &&
 						ReferenceEquals(placeholder.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), sourceList) &&
 						HasMeasuredRow(sourceList, 230) && (moveToCarousel || HasMeasuredRow(destinationList, 140)));
-					Assert.InRange(MeasureWidth(), 229, 231);
+					Assert.Null(placeholder.Content);
+					Assert.InRange(MeasureWidth(placeholder), 229, 231);
+
+					realizedItem.FormsDataTemplate = SizedTemplate(260);
+					realizedItem.FormsContainer = source;
+					realizedItem.FormsDataContext = items[0];
+					realizedItem.MauiContext = source.Handler.MauiContext;
+					Assert.NotNull(realizedItem.Content);
+					Assert.InRange(MeasureWidth(realizedItem), 259, 261);
+					Assert.InRange(MeasureWidth(placeholder), 259, 261);
 
 					sourceList.Header = null;
 					await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(header) is null);
 					destinationList.Header = header;
-					await AssertEventually(() => placeholder.IsLoaded &&
-						ReferenceEquals(placeholder.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), destinationList));
-					Assert.InRange(MeasureWidth(), expectedWidth - 1, expectedWidth + 1);
+					await AssertEventually(() => placeholder.IsLoaded && realizedItem.IsLoaded &&
+						ReferenceEquals(placeholder.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), destinationList) &&
+						ReferenceEquals(realizedItem.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), destinationList));
+					Assert.Same(source, realizedItem.FormsContainer);
+					Assert.NotNull(realizedItem.Content);
+					Assert.Null(placeholder.Content);
+					Assert.InRange(MeasureWidth(realizedItem), 259, 261);
+					// Read immediately so a destination row cannot overwrite an incorrect estimate.
+					Assert.InRange(MeasureWidth(placeholder), expectedWidth - 1, expectedWidth + 1);
 				}
 				finally
 				{
+					realizedItem.FormsDataContext = null;
 					sourceList.Header = null;
 					destinationList.Header = null;
 				}
