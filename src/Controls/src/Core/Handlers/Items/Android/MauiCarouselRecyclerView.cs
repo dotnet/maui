@@ -295,7 +295,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_carouselViewLoopManager.ClearPendingScrollTo();
+			CancelPendingScrollTo();
 
 			if (args.IsAnimated)
 			{
@@ -1101,8 +1101,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// A newer application selection replaces a loop scroll that is still waiting for layout.
 		void SupersedePendingScrollTo()
 		{
-			if (_initialized && Carousel.Loop && _carouselViewLoopManager.HasPendingScrollTo
-				&& !Carousel.IsDragging && !Carousel.IsScrolling)
+			if (_initialized && Carousel.Loop && !Carousel.IsDragging && !Carousel.IsScrolling)
+			{
+				CancelPendingScrollTo();
+			}
+		}
+
+		void CancelPendingScrollTo()
+		{
+			// Replay removes the request before calling ScrollTo, so it keeps its target.
+			if (_carouselViewLoopManager.HasPendingScrollTo)
 			{
 				_carouselViewLoopManager.ClearPendingScrollTo();
 				_gotoPosition = -1;

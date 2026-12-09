@@ -91,9 +91,18 @@ public class Issue24499 : ContentPage
 			carousel.ScrollTo(4, position: ScrollToPosition.Center, animate: true);
 		};
 
+		var reloadAndJump = new Button { Text = "Reload and jump to item", AutomationId = "ReloadAndJumpButton" };
+		reloadAndJump.Clicked += (_, _) =>
+		{
+			var items = new[] { "Jump 1", "Jump 2", "Jump 3", "Jump 4", "Jump 5" };
+			carousel.ItemsSource = items;
+			carousel.Position = 4;
+			carousel.ScrollTo(items[2], animate: false);
+		};
+
 		Content = new VerticalStackLayout
 		{
-			Children = { carousel, statusLabel, directionLabel, goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero, scrollToLast }
+			Children = { carousel, statusLabel, directionLabel, goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero, scrollToLast, reloadAndJump }
 		};
 	}
 

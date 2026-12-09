@@ -70,5 +70,16 @@ public class Issue24499 : _IssuesUITest
 		App.WaitForElement("Wrap 5");
 		Assert.That(App.WaitForTextToBePresentInElement("DirectionLabel", "Backward"), Is.True);
 	}
+
+	[Test]
+	[Category(UITestCategories.CarouselView)]
+	public void ExplicitItemJumpSupersedesDeferredPosition()
+	{
+		App.WaitForElement("ReloadAndJumpButton");
+		App.Tap("ReloadAndJumpButton");
+
+		App.WaitForElement("Jump 3");
+		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:Jump 3"), Is.True);
+	}
 }
 #endif
