@@ -1345,33 +1345,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var item = source.GetItem(originalIndex);
 			adapter.CollectionChangedDispatcher.DispatchMappedIndexAfterPendingChanges(originalIndex, item, index =>
 			{
-				if (index == originalIndex || index < 0 || index >= source.Count ||
+				if (index < 0 || index >= source.Count ||
 					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(source.GetItem(index), item) ||
 					!IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) ||
 					(scroll == null && !Equals(Carousel.CurrentItem, item)))
 					return;
 
-				// Native layout may not have consumed the original jump when the item moves.
-				var adjusted = scroll != null
-					? new ScrollToRequestEventArgs(index, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated)
-					: new SelectionReplayScrollRequest(index, animate);
-				var position = DetermineTargetPosition(adjusted);
-				if (position < 0 || position >= adapter.ItemCount)
-					return;
-
-				if (scroll == null)
+				if (index != originalIndex)
 				{
-					SetReplayPosition(index);
-					if (!IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) ||
-						Carousel.Position != index || !Equals(Carousel.CurrentItem, item))
+					// Native layout may not have consumed the original jump when the item moves.
+					var adjusted = scroll != null
+						? new ScrollToRequestEventArgs(index, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated)
+						: new SelectionReplayScrollRequest(index, animate);
+					var position = DetermineTargetPosition(adjusted);
+					if (position < 0 || position >= adapter.ItemCount)
 						return;
+
+					if (scroll == null)
+					{
+						SetReplayPosition(index);
+						if (!IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) ||
+							Carousel.Position != index || !Equals(Carousel.CurrentItem, item))
+							return;
+					}
+
+					_gotoPosition = -1;
+					_noNeedForScroll = false;
+					_isInternalPositionUpdate = false;
+					_scrollToCounter++;
+					ApplyScrollTo(adjusted, position);
 				}
 
-				_gotoPosition = -1;
-				_noNeedForScroll = false;
-				_isInternalPositionUpdate = false;
-				_scrollToCounter++;
-				ApplyScrollTo(adjusted, position);
+				// The correction itself can queue more collection changes via PositionChanged.
+				if (IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
+					adapter.CollectionChangedDispatcher.HasPendingChanges)
+					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate);
 			});
 		}
 
