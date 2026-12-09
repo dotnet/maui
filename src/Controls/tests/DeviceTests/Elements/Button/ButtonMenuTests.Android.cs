@@ -117,6 +117,47 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task OpenSubmenuDoesNotDispatchStaleChildWhileSubmenuIsDisabled(bool imageButton)
+		{
+			View button = imageButton ? new ImageButton() : new Button();
+			var clicks = 0;
+			var item = new HandlerlessMenuItem(() => clicks++);
+			var submenu = new MenuFlyoutSubItem { Text = "More" };
+			submenu.Add(item);
+			var menu = new MenuFlyout { submenu };
+			FlyoutBase.SetMenu(button, menu);
+
+			await AttachAndRun(button, async handler =>
+			{
+				var native = Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView);
+				var open = await OpenSubmenu();
+
+				submenu.IsEnabled = false;
+				Assert.True(item.IsEnabled);
+				Assert.True(open.GetItem(0).IsEnabled);
+				Assert.Same(menu, FlyoutBase.GetMenu(button));
+				Assert.False(open.PerformIdentifierAction(open.GetItem(0).ItemId, 0));
+				Assert.Equal(0, clicks);
+
+				submenu.IsEnabled = true;
+				open = await OpenSubmenu();
+				Assert.True(open.PerformIdentifierAction(open.GetItem(0).ItemId, 0));
+				Assert.Equal(1, clicks);
+
+				async Task<global::Android.Views.ISubMenu> OpenSubmenu()
+				{
+					native.PerformClick();
+					var popup = await WaitForPopup(handler);
+					var parent = popup.Menu.GetItem(0);
+					Assert.True(popup.Menu.PerformIdentifierAction(parent.ItemId, 0));
+					return Assert.IsAssignableFrom<global::Android.Views.ISubMenu>(parent.SubMenu);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task FailedIconDoesNotPreventNativeMenuSelection(bool imageButton)
 		{
 			View button = imageButton ? new ImageButton() : new Button();

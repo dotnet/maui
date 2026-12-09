@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -8,6 +9,23 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Button)]
 	public partial class ButtonMenuTests : ControlsHandlerTestBase
 	{
+#if ANDROID || IOS || MACCATALYST
+#nullable enable
+		sealed class HandlerlessMenuItem(Action? clicked = null) : Element, IMenuFlyoutItem
+		{
+			public string Text => "Open";
+			public Graphics.Color TextColor => Graphics.Colors.Black;
+			public Font Font => Font.Default;
+			public double CharacterSpacing => 0;
+			public bool IsEnabled => true;
+			public IImageSource? Source => null;
+			public bool IsAnimationPlaying => false;
+			public void UpdateIsLoading(bool isLoading) { }
+			public void Clicked() => clicked?.Invoke();
+		}
+#nullable restore
+#endif
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

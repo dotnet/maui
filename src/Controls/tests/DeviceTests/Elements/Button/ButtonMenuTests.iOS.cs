@@ -82,19 +82,6 @@ namespace Microsoft.Maui.DeviceTests
 				GC.KeepAlive(button);
 			});
 
-		sealed class HandlerlessMenuItem : Element, IMenuFlyoutItem
-		{
-			public string Text => "Open";
-			public Graphics.Color TextColor => Graphics.Colors.Black;
-			public Font Font => Font.Default;
-			public double CharacterSpacing => 0;
-			public bool IsEnabled => true;
-			public IImageSource? Source => null;
-			public bool IsAnimationPlaying => false;
-			public void UpdateIsLoading(bool isLoading) { }
-			public void Clicked() { }
-		}
-
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -410,6 +397,45 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(open.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
 					native.SendAction(open);
 					Assert.Equal(1, selections);
+					GC.KeepAlive(menu);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task AppleStaleChildActionDoesNotDispatchWhileSubmenuIsDisabled(bool imageButton) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				View button = imageButton ? new ImageButton() : new Button();
+				var clicks = 0;
+				var item = new HandlerlessMenuItem(() => clicks++);
+				var submenu = new MenuFlyoutSubItem { Text = "More" };
+				submenu.Add(item);
+				var menu = new MenuFlyout { submenu };
+				FlyoutBase.SetMenu(button, menu);
+				IViewHandler handler = imageButton ? CreateHandler<ImageButtonHandler>(button) : CreateHandler<ButtonHandler>(button);
+				try
+				{
+					var native = Assert.IsAssignableFrom<UIButton>(handler.PlatformView);
+					var section = Assert.IsType<UIMenu>(Assert.Single(ButtonMenu.ResolveElements(new(menu), new(handler))));
+					var snapshot = Assert.IsType<UIMenu>(Assert.Single(section.Children));
+					var action = Assert.IsType<UIAction>(Assert.Single(snapshot.Children));
+					Assert.False(action.Attributes.HasFlag(UIMenuElementAttributes.Disabled));
+
+					submenu.IsEnabled = false;
+					Assert.True(item.IsEnabled);
+					Assert.Same(menu, FlyoutBase.GetMenu(button));
+					native.SendAction(action);
+					Assert.Equal(0, clicks);
+
+					submenu.IsEnabled = true;
+					native.SendAction(action);
+					Assert.Equal(1, clicks);
 					GC.KeepAlive(menu);
 				}
 				finally
