@@ -819,7 +819,8 @@ namespace Microsoft.Maui.Controls.Platform
 				_handler.VirtualView is View activatableView &&
 				(activatableView is global::Microsoft.Maui.ILayout
 					? addedButtonTrait
-					: Microsoft.Maui.Platform.SemanticExtensions.UsesContentSemantics(mauiView, activatableView)
+					: RuntimeFeature.IsAccessibilityDirectActivationEnabled
+						&& Microsoft.Maui.Platform.SemanticExtensions.IsContentSemanticsHost(mauiView, activatableView)
 						&& activatableView.HasAccessibleTapGesture()))
 			{
 				ConnectAccessibilityActivateCallback(mauiView);

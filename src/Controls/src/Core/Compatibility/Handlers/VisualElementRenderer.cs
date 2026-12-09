@@ -332,8 +332,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (Element is IElement element)
 			{
 #if IOS || MACCATALYST
-				bool isSemantics = property == nameof(IView.Semantics);
-				bool isOpacity = property == nameof(IView.Opacity);
+				bool enabled = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+				bool isSemantics = enabled && property == nameof(IView.Semantics);
+				bool isOpacity = enabled && property == nameof(IView.Opacity);
 				bool isVisibility = property == nameof(IView.Visibility);
 				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
 				var previousView = isSemantics || isOpacity ? ((IElementHandler)this).PlatformView as PlatformView : null;
@@ -341,8 +342,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool wasNonTransparent = isOpacity && previousView is not null && ContentSemantics.IsNonTransparent(this, previousView);
 				bool contentChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
 					|| (property == nameof(IContentView.Content) && element is IContentView);
-				bool affectsRole = contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole;
-				using var refresh = affectsRole ? ContentSemantics.BeginContentRoleRefresh() : null;
+				bool affectsRole = enabled && (contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
+				using var refresh = affectsRole ? ContentSemantics.BeginContentRoleRefresh() : default;
 #endif
 				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
 #if IOS || MACCATALYST

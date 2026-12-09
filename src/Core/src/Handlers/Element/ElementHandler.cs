@@ -148,7 +148,8 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 #if __IOS__ || MACCATALYST
-			if (property == nameof(IView.Semantics) && this is IViewHandler handler && PlatformView is UIKit.UIView platformView)
+			if (property == nameof(IView.Semantics) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& this is IViewHandler handler && PlatformView is UIKit.UIView platformView)
 			{
 				bool wasAccessibleLeaf = Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
 				_mapper?.UpdateProperty(this, VirtualView, property);
@@ -159,7 +160,8 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (property == nameof(IView.Opacity) && this is IViewHandler opacityHandler && PlatformView is UIKit.UIView opacityView)
+			if (property == nameof(IView.Opacity) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& this is IViewHandler opacityHandler && PlatformView is UIKit.UIView opacityView)
 			{
 				bool wasNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, opacityView);
 				_mapper?.UpdateProperty(this, VirtualView, property);
@@ -170,8 +172,9 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (this is IViewHandler roleHandler && (property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
-				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this))))
+			if ((property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
+				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this)))
+				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler roleHandler)
 			{
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				if (property == nameof(IView.Visibility))

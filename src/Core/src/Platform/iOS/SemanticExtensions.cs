@@ -50,8 +50,8 @@ namespace Microsoft.Maui.Platform
 		internal static void ContentMapped(IViewHandler handler)
 		{
 			// ElementHandler refreshes after app mappings; keep direct mapper calls working too.
-			if (!RefreshesAfterContentMapping(handler)
-				|| (!handler.IsMappingProperties() && !IsMappingContentRole(handler, nameof(IContentView.Content))))
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && (!RefreshesAfterContentMapping(handler)
+				|| (!handler.IsMappingProperties() && !IsMappingContentRole(handler, nameof(IContentView.Content)))))
 				ContentChanged(handler);
 		}
 
@@ -339,7 +339,7 @@ namespace Microsoft.Maui.Platform
 
 		internal static void RefreshAncestorContentRoles(UIView platformView)
 		{
-			if (ReferenceEquals(s_mappingExplicitRole, platformView)
+			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || ReferenceEquals(s_mappingExplicitRole, platformView)
 				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
 				return;
 
@@ -395,6 +395,9 @@ namespace Microsoft.Maui.Platform
 		}
 
 		internal static bool UsesContentSemantics(UIView platformView, IView view) =>
+			RuntimeFeature.IsAccessibilityContentHierarchyEnabled && IsContentSemanticsHost(platformView, view);
+
+		internal static bool IsContentSemanticsHost(UIView platformView, IView view) =>
 			view is IContentView and not ILayout && platformView is not (UIControl or SemanticSwitchContentView);
 
 		static bool HasContentSemantics(Semantics semantics) =>

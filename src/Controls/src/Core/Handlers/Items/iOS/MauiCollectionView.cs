@@ -240,7 +240,7 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 	// default (true) after UIKit reconfigures the embedded scroller.
 	internal void InvalidateAccessibilityContent()
 	{
-		if (_accessibilityContentChanged)
+		if (_accessibilityContentChanged || !RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
 			return;
 
 		_accessibilityContentChanged = true;

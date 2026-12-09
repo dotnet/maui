@@ -204,6 +204,25 @@ namespace Microsoft.Maui
 			set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}", value);
 		}
 
+		internal const string AccessibilityContentHierarchySwitch = $"{FeatureSwitchPrefix}.{nameof(IsAccessibilityContentHierarchyEnabled)}";
+		internal const string AccessibilityDirectActivationSwitch = $"{FeatureSwitchPrefix}.{nameof(IsAccessibilityDirectActivationEnabled)}";
+
+		// Preserve curated parent summaries on iOS and Mac Catalyst unless the app
+		// opts in to traversing independently accessible descendants instead.
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition(AccessibilityContentHierarchySwitch)]
+#endif
+		internal static bool IsAccessibilityContentHierarchyEnabled =>
+			AppContext.TryGetSwitch(AccessibilityContentHierarchySwitch, out bool enabled) && enabled;
+
+		// UIKit dispatches native tap recognizers by default. Opt in to direct MAUI
+		// activation for content hosts where UIKit's simulated touch is unreliable.
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition(AccessibilityDirectActivationSwitch)]
+#endif
+		internal static bool IsAccessibilityDirectActivationEnabled =>
+			AppContext.TryGetSwitch(AccessibilityDirectActivationSwitch, out bool enabled) && enabled;
+
 #pragma warning restore IL4000
 
 #if NET9_0_OR_GREATER

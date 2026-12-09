@@ -8,14 +8,65 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
+using ContentView = Microsoft.Maui.Controls.ContentView;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests;
 
-[Category(TestCategory.Accessibility)]
-[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
-public class ContentAccessibilityTests : ControlsHandlerTestBase
+[CollectionDefinition(nameof(ContentAccessibilityTests), DisableParallelization = true)]
+public class ContentAccessibilityTestCollection
 {
+}
+
+[Category(TestCategory.Accessibility)]
+[Collection(nameof(ContentAccessibilityTests))]
+public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
+{
+	readonly bool _previousContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+	readonly bool _previousDirectActivation = RuntimeFeature.IsAccessibilityDirectActivationEnabled;
+
+	public ContentAccessibilityTests()
+	{
+		AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, true);
+		AppContext.SetSwitch(RuntimeFeature.AccessibilityDirectActivationSwitch, true);
+	}
+
+	public void Dispose()
+	{
+		AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, _previousContentHierarchy);
+		AppContext.SetSwitch(RuntimeFeature.AccessibilityDirectActivationSwitch, _previousDirectActivation);
+	}
+
+	[Fact]
+	public Task WithoutOptInContentKeepsItsLegacySummary() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, false);
+
+			var summary = new ContentView { Content = new Label { Text = "$10" } };
+			SemanticProperties.SetDescription(summary, "Balance: ten dollars");
+			SemanticProperties.SetHint(summary, "Account balance");
+			var nativeSummary = CreateHandler<ContentViewHandler>(summary).PlatformView;
+			Assert.True(nativeSummary.IsAccessibilityElement);
+			Assert.Equal("Balance: ten dollars", nativeSummary.AccessibilityLabel);
+			Assert.Equal("Account balance", nativeSummary.AccessibilityHint);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DirectActivationIsIndependentOfTheContentHierarchy(bool directActivation) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, !directActivation);
+			AppContext.SetSwitch(RuntimeFeature.AccessibilityDirectActivationSwitch, directActivation);
+			var action = new Border { Content = new Label { Text = "Action" }, GestureRecognizers = { new TapGestureRecognizer() } };
+			SemanticProperties.SetDescription(action, "Action");
+			var nativeAction = CreateHandler<BorderHandler>(action).PlatformView;
+			Assert.True(nativeAction.IsAccessibilityElement);
+			Assert.Equal(directActivation, nativeAction.AccessibilityActivateCallback is not null);
+		});
+
 	[Fact]
 	public async Task RadioButtonWithoutSemanticTextKeepsNativeAccessibility()
 	{
