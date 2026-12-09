@@ -143,16 +143,18 @@ namespace Microsoft.Maui.Controls.Handlers
 				return;
 
 			var toolbarShell = rootShell;
-			while (toolbarShell.FindParentOfType<Shell>() is Shell parentShell)
+			for (var parent = rootShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
 			{
-				if (parentShell.CurrentPage != toolbarShell)
+				if (parent is not Shell parentShell)
+					continue;
+
+				if (parentShell.CurrentPage != rootShell)
 					return;
 
-				// A nested Shell at its root has nothing of its own to pop, so the parent Shell's toolbar must own Back.
-				if (toolbarShell.Navigation.NavigationStack.Count > 1)
-					break;
+				if (toolbarShell == rootShell && rootShell.CurrentItem?.CurrentItem?.Stack.Count is not > 1)
+					toolbarShell = parentShell;
 
-				toolbarShell = parentShell;
+				rootShell = parentShell;
 			}
 
 			var toolbar = ((IToolbarElement)toolbarShell).Toolbar?.Handler?.PlatformView;

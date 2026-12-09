@@ -118,6 +118,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HiddenNestedShellNavigationLeavesVisibleToolbarInPlace()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
+			var middleShell = new Issue30109NestedShell();
+			var innerShell = new Issue30109NestedShell();
+			var cover = new ContentPage { Title = "Outer detail" };
+			var detail = new ContentPage { Title = "Inner detail" };
+			var hiddenDetail = new ContentPage { Title = "Hidden detail" };
+			Routing.SetRoute(hiddenDetail, "Issue30109HiddenDetail");
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(middleShell, false);
+				await middleShell.Navigation.PushAsync(innerShell, false);
+				await innerShell.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => GetPlatformToolbar(handler).Title == detail.Title);
+				var innerToolbar = GetPlatformToolbar(handler);
+
+				await shell.Navigation.PushAsync(cover, false);
+				await AssertEventually(() => GetPlatformToolbar(handler).Title == cover.Title);
+				var visibleToolbar = GetPlatformToolbar(handler);
+				Assert.NotSame(innerToolbar, visibleToolbar);
+				var innerHandler = innerShell.Handler;
+				var observedInsert = false;
+				innerShell.Navigated += (_, args) => observedInsert |= args.Source == ShellNavigationSource.Insert;
+
+				// A hidden frame cannot load a new destination; change its back stack without replacing the current page.
+				innerShell.Navigation.InsertPageBefore(hiddenDetail, detail);
+
+				Assert.True(observedInsert);
+				Assert.Same(detail, innerShell.CurrentPage);
+				Assert.NotNull(innerHandler);
+				Assert.Same(innerHandler, innerShell.Handler);
+				Assert.Same(visibleToolbar, GetPlatformToolbar(handler));
+				Assert.Equal(cover.Title, visibleToolbar.Title);
+				Assert.True(IsBackButtonVisible(handler));
+			});
+		}
+
 		protected Task CheckFlyoutState(ShellHandler handler, bool desiredState)
 		{
 			Assert.Equal(desiredState, handler.PlatformView.IsPaneOpen);
