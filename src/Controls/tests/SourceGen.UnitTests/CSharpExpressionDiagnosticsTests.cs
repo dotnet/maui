@@ -3575,6 +3575,7 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Value switch { 0 or true => true, _ => false }}\" />", " switch { 0 or true =>")]
 	[InlineData("<Label IsVisible=\"{= Name is null or { Length: &gt; 0 }}\" />", " is null or { Length: > 0 }")]
 	[InlineData("<Label IsVisible=\"{= Name is null or { Length: GT 0 and LT 10 } AND HasData}\" />", " is null or { Length: > 0 and < 10 } && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{= Name is null or { Length: GT 0 and LT 10 } and HasData}\" />", " is null or { Length: > 0 and < 10 } && __source.HasData")]
 	[InlineData("<Label IsVisible=\"{= (Name is null or { Length: GT 0 and LT 10 }) and HasData}\" />", " is null or { Length: > 0 and < 10 }) && __source.HasData")]
 	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { IsReady: true or false }}\" />", " is null or PatternCombinatorViewModel { IsReady: true or false }")]
 	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or false) }}\" />", " is { Flag: (true || false) }")]
@@ -3591,6 +3592,7 @@ public partial class NullConditionalPage : ContentPage
 	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
 	[InlineData("<Label IsVisible=\"{= Name is null or ([_, _])}\" />", " is null or ([_, _])")]
 	[InlineData("<Label IsVisible=\"{= Values is null or [ GT 0 and LT 10 ]}\" />", " is null or [ > 0 and < 10 ]")]
+	[InlineData("<Label IsVisible=\"{= Values is null or [ GT 0 and LT 10 ] and HasData}\" />", " is null or [ > 0 and < 10 ] && __source.HasData")]
 	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment)
 	{
 		var xaml =

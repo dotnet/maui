@@ -454,6 +454,7 @@ static class CSharpExpressionHelpers
 			shadow.Remove(position, alias.Keyword.Length).Insert(position, alias.Keyword);
 			var codeWithPattern = shadow.ToString();
 			var token = FindPatternToken(codeWithPattern, position, out var normalized);
+			PatternSyntax? recoveredRight = null;
 			if (token.Parent is BinaryPatternSyntax incomplete &&
 				UnwrapPattern(incomplete.Right) is { ContainsDiagnostics: true } incompleteRight &&
 				incompleteRight is RecursivePatternSyntax or ListPatternSyntax)
@@ -469,13 +470,20 @@ static class CSharpExpressionHelpers
 				}
 
 				var nestedToken = FindPatternToken(nestedShadow.ToString(), position, out var normalizedNested);
-				if (nestedToken.SpanStart == position && nestedToken.Parent is BinaryPatternSyntax nested &&
-					nested.Right.SpanStart == incomplete.Right.SpanStart &&
-					UnwrapPattern(nested.Right) is { ContainsDiagnostics: false } nestedRight &&
-					nestedRight.RawKind == incompleteRight.RawKind)
+				if (nestedToken.SpanStart == position && nestedToken.Parent is BinaryPatternSyntax nested)
 				{
-					token = nestedToken;
-					normalized = normalizedNested;
+					var operand = nested.Right;
+					// A trailing 'and' may have been parsed as a tighter combinator on this operand.
+					while (operand is BinaryPatternSyntax binary)
+						operand = binary.Left;
+					if (operand.SpanStart == incomplete.Right.SpanStart &&
+						UnwrapPattern(operand) is { ContainsDiagnostics: false } nestedRight &&
+						nestedRight.RawKind == incompleteRight.RawKind)
+					{
+						token = nestedToken;
+						normalized = normalizedNested;
+						recoveredRight = operand;
+					}
 				}
 			}
 
@@ -487,7 +495,7 @@ static class CSharpExpressionHelpers
 			if (token.SpanStart == position && token.Parent is BinaryPatternSyntax pattern &&
 				(pattern.Ancestors().Any(static node => node is PropertyPatternClauseSyntax or PositionalPatternClauseSyntax)
 					? !CanBeLegacyConstantPattern(legacyCode, position)
-					: IsUnambiguousPatternCombinator(pattern.Right, legacyCode, position)))
+					: IsUnambiguousPatternCombinator(recoveredRight ?? pattern.Right, legacyCode, position)))
 			{
 				preserved.Add(position);
 			}
