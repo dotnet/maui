@@ -339,7 +339,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool enabled = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 				bool isSemantics = enabled && property == nameof(IView.Semantics);
 				bool isOpacity = enabled && property == nameof(IView.Opacity);
-				bool isVisibility = property == nameof(IView.Visibility);
+				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
 				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
 				var previousView = isSemantics ? ((IElementHandler)this).PlatformView as PlatformView : null;
 				bool wasAccessibleLeaf = isSemantics && previousView is not null && ContentSemantics.IsAccessibleLeaf(this, previousView);

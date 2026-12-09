@@ -119,6 +119,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task AncestorRoleUsesFinalRendererIsVisibleCallbackState() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var inner = new BoxView { IsVisible = false };
+			var renderer = CreateHandler<CallbackExcludingRenderer>(inner);
+			var outer = new ContentView { Content = inner };
+			SemanticProperties.SetDescription(outer, "Actions");
+			var handler = CreateHandler<ContentViewHandler>(outer);
+			var native = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(native.IsAccessibilityElement);
+
+			renderer.ExcludeOnProperty = nameof(VisualElement.IsVisible);
+			inner.IsVisible = true;
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
