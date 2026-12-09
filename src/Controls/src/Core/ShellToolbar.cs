@@ -152,13 +152,41 @@ namespace Microsoft.Maui.Controls
 		}
 
 #if WINDOWS
-		internal BackButtonBehavior? GetAncestorBackButtonBehavior() => GetAncestorBackState().Behavior;
-
-		(bool HasBackStack, BackButtonBehavior? Behavior) GetAncestorBackState()
+		internal static BackButtonBehavior? GetWindowsBackButtonDispatchBehavior(Shell shell, Page currentPage)
 		{
-			var childShell = _shell;
+			var visible = GetVisibleNestedShell(shell, currentPage);
+			if (visible.Shell == shell)
+				return Shell.GetEffectiveBackButtonBehavior(currentPage) ?? GetAncestorBackState(shell).Behavior;
+
+			if (visible.Page == null || visible.Page != visible.Shell.CurrentPage ||
+				Shell.GetBackButtonBehavior(visible.Page) != null)
+				return null;
+
+			Shell? owner = visible.Shell;
+			var behavior = Shell.GetBackButtonBehavior(visible.Shell);
+			if (behavior == null)
+				(_, behavior, owner) = GetAncestorBackState(visible.Shell);
+
+			// Preserve commands formerly handled here, including one attached to the Shell about to receive Back.
+			return (owner == shell || owner == currentPage) && behavior?.Command != null ? behavior : null;
+		}
+
+		static (Shell Shell, Page? Page) GetVisibleNestedShell(Shell shell, Page? currentPage)
+		{
+			while (currentPage is Shell nestedShell && shell.CurrentPage == nestedShell)
+			{
+				shell = nestedShell;
+				currentPage = shell.GetCurrentShellPage();
+			}
+
+			return (shell, currentPage);
+		}
+
+		static (bool HasBackStack, BackButtonBehavior? Behavior, Shell? Owner) GetAncestorBackState(Shell childShell)
+		{
 			var hasBackStack = false;
 			BackButtonBehavior? behavior = null;
+			Shell? owner = null;
 			for (var parent = childShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
 			{
 				if (parent is not Shell parentShell)
@@ -170,19 +198,24 @@ namespace Microsoft.Maui.Controls
 				if (parentShell.GetCurrentShellPage() != childShell)
 					break;
 
-				behavior ??= Shell.GetBackButtonBehavior(parentShell);
+				if (behavior == null && Shell.GetBackButtonBehavior(parentShell) is { } parentBehavior)
+				{
+					behavior = parentBehavior;
+					owner = parentShell;
+				}
+
 				hasBackStack |= parentShell.CurrentItem?.CurrentItem?.Stack.Count > 1;
 				childShell = parentShell;
 			}
 
-			return (hasBackStack, behavior);
+			return (hasBackStack, behavior, owner);
 		}
 
 		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior)
 		{
 			if (!hasBackStack)
 			{
-				var ancestor = GetAncestorBackState();
+				var ancestor = GetAncestorBackState(_shell);
 				hasBackStack = ancestor.HasBackStack;
 				behavior ??= ancestor.Behavior;
 			}
@@ -194,18 +227,13 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateVisibleNestedBackButtonState(Page currentPage)
 		{
-			var shell = _shell;
-			while (currentPage is Shell nestedShell && shell.CurrentPage == nestedShell)
-			{
-				shell = nestedShell;
-				currentPage = shell.GetCurrentShellPage();
-			}
+			var (shell, visiblePage) = GetVisibleNestedShell(_shell, currentPage);
 
 			// Refresh the visible root directly; a retained intermediate toolbar may not have refreshed yet.
-			if (shell != _shell && currentPage != null && currentPage == shell.CurrentPage &&
+			if (shell != _shell && visiblePage != null && visiblePage == shell.CurrentPage &&
 				shell.CurrentItem?.CurrentItem?.Stack.Count == 1 &&
 				((IToolbarElement)shell).Toolbar is ShellToolbar toolbar)
-				toolbar.ApplyWindowsBackButtonState(false, Shell.GetBackButtonBehavior(currentPage) ?? Shell.GetBackButtonBehavior(shell));
+				toolbar.ApplyWindowsBackButtonState(false, Shell.GetEffectiveBackButtonBehavior(visiblePage));
 		}
 #endif
 

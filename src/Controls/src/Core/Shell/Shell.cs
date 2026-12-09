@@ -1831,14 +1831,9 @@ namespace Microsoft.Maui.Controls
 #if WINDOWS || !PLATFORM
 #if WINDOWS
 			var visiblePage = GetVisiblePage();
-			var isCurrentShellPage = visiblePage is Page && visiblePage == GetCurrentShellPage();
-			// A visible nested Shell supplies the toolbar and handles Back before its parent.
-			var backButtonBehavior = isCurrentShellPage && visiblePage is Shell
-				? null
+			var backButtonBehavior = visiblePage is Page currentPage && currentPage == GetCurrentShellPage()
+				? ShellToolbar.GetWindowsBackButtonDispatchBehavior(this, currentPage)
 				: GetEffectiveBackButtonBehavior(visiblePage);
-			if (backButtonBehavior == null && isCurrentShellPage && visiblePage is not Shell &&
-				Toolbar is ShellToolbar shellToolbar)
-				backButtonBehavior = shellToolbar.GetAncestorBackButtonBehavior();
 #else
 			var backButtonBehavior = GetEffectiveBackButtonBehavior(GetVisiblePage());
 #endif

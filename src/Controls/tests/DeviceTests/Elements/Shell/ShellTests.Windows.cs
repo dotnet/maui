@@ -284,6 +284,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task InheritedShellBackCommandRunsBeforeNestedShellOverride(bool commandOnIntermediateShell)
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var calls = 0;
+			var nestedShell = new BackInterceptingShell();
+			var commandOwner = commandOnIntermediateShell ? nestedShell : shell;
+			Shell.SetBackButtonBehavior(commandOwner, new BackButtonBehavior { Command = new Command(() => calls++) });
+			var detailShell = commandOnIntermediateShell ? new Issue30109NestedShell() : nestedShell;
+			var detail = new ContentPage { Title = "Nested detail" };
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(nestedShell, false);
+				if (commandOnIntermediateShell)
+					await nestedShell.Navigation.PushAsync(detailShell, false);
+				await detailShell.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
+
+				var window = (IWindow)shell.Window;
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, calls);
+				Assert.Equal(0, nestedShell.BackCalls);
+				Assert.Same(detail, detailShell.CurrentPage);
+
+				Shell.SetBackButtonBehavior(detail, new BackButtonBehavior());
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, calls);
+				Assert.Equal(1, nestedShell.BackCalls);
+				Assert.Same(detail, detailShell.CurrentPage);
+			});
+		}
+
+		sealed class BackInterceptingShell : Issue30109NestedShell
+		{
+			public int BackCalls { get; private set; }
+
+			protected override bool OnBackButtonPressed()
+			{
+				BackCalls++;
+				return true;
+			}
+		}
+
 		[Fact]
 		public async Task OuterShellBackCommandStillHandlesBackFromNestedDetail()
 		{
