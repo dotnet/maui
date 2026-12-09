@@ -541,10 +541,27 @@ namespace Microsoft.Maui.Platform
 		{
 			if (NavigationViewControl is not null)
 			{
-				// An unset or fully transparent solid background can show the flyout underneath.
-				NavigationViewControl.ClipSplitViewForTitleBar = _titleBar?.Background is { } background &&
-					background is not SolidPaint { Color: { Alpha: 0 } };
+				NavigationViewControl.ClipSplitViewForTitleBar = HasVisibleTitleBarBackground(_titleBar?.Background);
 			}
+		}
+
+		static bool HasVisibleTitleBarBackground(Paint? background)
+		{
+			if (background is null or SolidPaint { Color.Alpha: 0 })
+				return false;
+
+			if (background is GradientPaint gradient)
+			{
+				foreach (var stop in gradient.GradientStops)
+				{
+					if (stop is not { Color.Alpha: 0 })
+						return true;
+				}
+
+				return false;
+			}
+
+			return true;
 		}
 
 		private void TitlebarPropChanged_PropertyChanged(object? sender, PropertyChangedEventArgs e)

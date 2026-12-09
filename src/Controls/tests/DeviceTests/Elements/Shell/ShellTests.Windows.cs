@@ -626,6 +626,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "A title bar gradient clips the Shell flyout only when a stop is visible")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TransparentTitleBarGradientPreservesShellFlyoutClip(bool radial)
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<IContentView, ContentViewHandler>()));
+
+			var transparent = Color.FromArgb("#00FFFFFF");
+			var translucent = Color.FromArgb("#85FFFFFF");
+			var start = new GradientStop(transparent, 0);
+			var end = new GradientStop(transparent, 1);
+			GradientBrush brush = radial ? new RadialGradientBrush() : new LinearGradientBrush();
+			brush.GradientStops.Add(start);
+			brush.GradientStops.Add(end);
+			var varyingStop = radial ? start : end;
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.Items.Add(new ContentPage());
+			});
+			var window = new Microsoft.Maui.Controls.Window(shell);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				var rootView = GetWindowRootView(handler);
+				var navigationView = Assert.IsAssignableFrom<RootNavigationView>(rootView.NavigationViewControl);
+				shell.FlyoutIsPresented = true;
+				await AssertEventually(() => navigationView.IsPaneOpen && navigationView.RootSplitView is { ActualHeight: > 0 });
+				var splitView = navigationView.RootSplitView;
+				var originalClip = splitView.Clip;
+
+				window.TitleBar = new Microsoft.Maui.Controls.TitleBar { Background = brush };
+				await AssertEventually(() => rootView.AppTitleBarActualHeight > 0);
+				Assert.Same(originalClip, splitView.Clip);
+
+				varyingStop.Color = translucent;
+				await AssertEventually(() => splitView.Clip is WRectangleGeometry &&
+					!ReferenceEquals(originalClip, splitView.Clip));
+				var titleBarClip = splitView.Clip;
+
+				varyingStop.Color = transparent;
+				await AssertEventually(() => ReferenceEquals(originalClip, splitView.Clip));
+				varyingStop.Color = translucent;
+				await AssertEventually(() => ReferenceEquals(titleBarClip, splitView.Clip));
+			});
+		}
+
 		[Fact(DisplayName = "Custom title bar clip updates after replacing the page while hidden")]
 		public async Task CustomTitleBarClipUpdatesAfterPageReplacement()
 		{
