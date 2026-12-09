@@ -161,10 +161,10 @@ namespace Microsoft.Maui.Controls
 			if (visible.Page == null || visible.Page != visible.Shell.CurrentPage)
 				return null;
 
-			if (Shell.GetBackButtonBehavior(visible.Page) is { } pageBehavior)
+			if (Shell.GetBackButtonBehavior(visible.Page) != null)
 			{
-				// Appearance-only behaviors on pushed details did not override a command on the enclosing Shell.
-				return pageBehavior.Command == null && visible.Shell.CurrentItem?.CurrentItem?.Stack.Count > 1
+				// Back reached the enclosing Shell before the pushed detail, even if both had commands.
+				return visible.Shell.CurrentItem?.CurrentItem?.Stack.Count > 1
 					? GetLegacyNestedBackCommand(shell, currentPage)
 					: null;
 			}
@@ -230,12 +230,12 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior, Page currentPage)
 		{
-			var hasAppearanceOnlyDetail = hasBackStack && currentPage == _shell.CurrentPage && behavior is { Command: null } &&
+			var hasDetailBehavior = hasBackStack && currentPage == _shell.CurrentPage && behavior != null &&
 				ReferenceEquals(behavior, Shell.GetBackButtonBehavior(currentPage));
 			BackButtonBehavior? dispatchBehavior = null;
-			if (!hasBackStack || behavior == null || hasAppearanceOnlyDetail)
+			if (!hasBackStack || behavior == null || hasDetailBehavior)
 			{
-				var ancestor = GetAncestorBackState(_shell, hasAppearanceOnlyDetail);
+				var ancestor = GetAncestorBackState(_shell, hasDetailBehavior);
 				// A command intercepts even an inner pop; appearance-only ancestors do not.
 				if (!hasBackStack || ancestor.Behavior?.Command != null)
 					behavior ??= ancestor.Behavior;

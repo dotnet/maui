@@ -367,7 +367,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, calls);
 				Assert.Same(detail, nestedShell.CurrentPage);
 
-				Shell.SetBackButtonBehavior(detail, new BackButtonBehavior { AccessibilityLabel = "Return" });
+				var detailBehavior = new BackButtonBehavior { AccessibilityLabel = "Return" };
+				Shell.SetBackButtonBehavior(detail, detailBehavior);
 				await AssertEventually(() => ShowsDetailBack(true));
 				canGoBack = false;
 				command.ChangeCanExecute();
@@ -375,6 +376,27 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(window.BackButtonClicked());
 				Assert.Equal(1, calls);
 				Assert.Same(detail, nestedShell.CurrentPage);
+
+				var detailCalls = 0;
+				var detailCanGoBack = true;
+				var detailCommand = new Command(() => detailCalls++, () => detailCanGoBack);
+				detailBehavior.Command = detailCommand;
+				await AssertEventually(() => ShowsDetailBack(false));
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, calls);
+				Assert.Equal(0, detailCalls);
+
+				canGoBack = true;
+				command.ChangeCanExecute();
+				await AssertEventually(() => ShowsDetailBack(true));
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(2, calls);
+				Assert.Equal(0, detailCalls);
+				Assert.Same(detail, nestedShell.CurrentPage);
+
+				detailCanGoBack = false;
+				detailCommand.ChangeCanExecute();
+				await AssertEventually(() => ShowsDetailBack(false));
 
 				bool ShowsDetailBack(bool enabled) =>
 					IsBackButtonVisible(handler) && GetPlatformToolbar(handler) is { } toolbar &&
