@@ -235,6 +235,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_gotoPosition = -1;
+			if (oldItemViewAdapter != null)
+				_carouselViewLoopManager.ClearPendingScrollTo();
 
 			base.UpdateAdapter();
 
@@ -288,10 +290,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_gotoPosition != args.Index)
 					_gotoPosition = -1;
 				if (Carousel.Loop)
-					_carouselViewLoopManager.AddPendingScrollTo(args);
+					_carouselViewLoopManager.SetPendingScrollTo(args);
 
 				return;
 			}
+
+			_carouselViewLoopManager.ClearPendingScrollTo();
 
 			if (args.IsAnimated)
 			{
@@ -568,11 +572,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateInitialPosition()
 		{
-			//if we don't have any items don't update position
-			if (ItemsViewAdapter == null || ItemsViewAdapter.ItemsSource.Count == 0)
+			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
+			if (itemCount == 0)
 				return;
 
-			int itemCount = 0;
 			int position;
 			bool hasCurrentItem = Carousel.CurrentItem != null;
 
@@ -584,7 +587,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				while (carouselEnumerator.MoveNext())
 				{
 					items.Add(carouselEnumerator.Current);
-					itemCount++;
 				}
 
 				position = items.IndexOf(Carousel.CurrentItem);
@@ -599,10 +601,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else
 			{
 				position = Carousel.Position;
-				if (Carousel.Loop && position == 0)
-				{
-					itemCount = ItemsViewAdapter.ItemsSource.Count;
-				}
 			}
 
 			_oldPosition = position;
@@ -1055,12 +1053,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_isUpdatingAdapter)
 			{
+				// UpdateInitialPosition applies the final selection using the new adapter.
 				return;
 			}
 
 			if (!_initialized)
 			{
-				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
+				_carouselViewLoopManager.SetPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
 			}
 
 			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
@@ -1085,8 +1084,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var canScroll = !Carousel.IsDragging && !Carousel.IsScrolling;
+			if (canScroll && _initialized && Carousel.Loop && _carouselViewLoopManager.HasPendingScrollTo)
+			{
+				_carouselViewLoopManager.ClearPendingScrollTo();
+				_gotoPosition = -1;
+			}
+
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
-			if (_gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition)
+			if (_gotoPosition == -1 && canScroll && centerPosition != carouselPosition)
 			{
 				if (_initialized)
 				{

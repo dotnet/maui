@@ -1,5 +1,4 @@
 ﻿#nullable disable
-using System.Collections.Generic;
 using AndroidX.RecyclerView.Widget;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -9,7 +8,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public const int LoopScale = 16384;
 
 		IItemsViewSource _itemsSource;
-		readonly Queue<ScrollToRequestEventArgs> _pendingScrollTo = new Queue<ScrollToRequestEventArgs>();
+		ScrollToRequestEventArgs _pendingScrollTo;
+
+		public bool HasPendingScrollTo => _pendingScrollTo != null;
 
 		public void CenterIfNeeded(RecyclerView recyclerView, bool isHorizontal)
 		{
@@ -36,11 +37,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (recyclerView is not IMauiRecyclerView<CarouselView> mauiRecyclerView)
 				return;
 
-			if (_pendingScrollTo.TryDequeue(out ScrollToRequestEventArgs scrollToRequestEventArgs))
-				mauiRecyclerView.ScrollTo(scrollToRequestEventArgs);
+			if (_pendingScrollTo is { } request)
+			{
+				ClearPendingScrollTo();
+				mauiRecyclerView.ScrollTo(request);
+			}
 		}
 
-		public void AddPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo.Enqueue(args);
+		public void SetPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo = args;
+
+		public void ClearPendingScrollTo() => _pendingScrollTo = null;
 
 		public int GetGoToIndex(RecyclerView recyclerView, int carouselPosition, int newPosition)
 		{

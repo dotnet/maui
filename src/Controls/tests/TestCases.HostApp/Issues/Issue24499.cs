@@ -31,7 +31,31 @@ public class Issue24499 : ContentPage
 		var reloadItems = new Button { Text = "Reload items", AutomationId = "ReloadItemsButton" };
 		reloadItems.Clicked += (_, _) => viewModel.ReloadItems();
 
-		Content = new VerticalStackLayout { Children = { carousel, goToLastItem, reloadItems } };
+		var selectTwice = new Button { Text = "Reload and select twice", AutomationId = "SelectTwiceButton" };
+		selectTwice.Clicked += (_, _) =>
+		{
+			carousel.ItemsSource = new[] { "Latest 1", "Latest 2", "Latest 3", "Latest 4", "Latest 5" };
+			carousel.Position = 4;
+			carousel.Position = 2;
+		};
+
+		var selectDuringReset = new Button { Text = "Reload and select during reset", AutomationId = "SelectDuringResetButton" };
+		selectDuringReset.Clicked += (_, _) =>
+		{
+			carousel.PositionChanged += SelectOnReset;
+			carousel.ItemsSource = new[] { "Reset 1", "Reset 2", "Reset 3", "Reset 4", "Reset 5" };
+		};
+
+		void SelectOnReset(object sender, PositionChangedEventArgs args)
+		{
+			if (args.CurrentPosition == 0)
+			{
+				carousel.PositionChanged -= SelectOnReset;
+				carousel.Position = 2;
+			}
+		}
+
+		Content = new VerticalStackLayout { Children = { carousel, goToLastItem, reloadItems, selectTwice, selectDuringReset } };
 	}
 
 	sealed class CarouselViewModel : INotifyPropertyChanged
