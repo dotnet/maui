@@ -277,7 +277,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task ReturningToSidebarTabbedPageReappliesDisplayModeMapping()
+		public async Task ReturningToSidebarTabbedPageReappliesDisplayModeAndAppearanceMappings()
 		{
 			const string description = "Custom tab navigation";
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -293,6 +293,13 @@ namespace Microsoft.Maui.DeviceTests
 						if (sidebar is not null)
 							sidebar.ContentDescription = description;
 					});
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, _) =>
+					{
+						var layout = handler.MauiContext.GetNavigationRootManager().RootView?
+							.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+						if (layout?.GetFirstChildOfType<NavigationView>() is { } sidebar)
+							sidebar.ItemTextColor = global::Android.Content.Res.ColorStateList.ValueOf(Colors.Purple.ToPlatform());
+					});
 					return new TabbedViewHandler(mapper);
 				});
 			}));
@@ -305,12 +312,15 @@ namespace Microsoft.Maui.DeviceTests
 				var layout = handler.MauiContext.GetNavigationRootManager().RootView
 					.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
 				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.ContentDescription == description);
+				tabs.Handler.UpdateValue(nameof(TabbedPage.BarTextColor));
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), layout.GetFirstChildOfType<NavigationView>().ItemTextColor.DefaultColor);
 
 				await navigation.PushAsync(new ContentPage(), false);
 				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is null);
 				await navigation.PopAsync(false);
 
 				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.ContentDescription == description);
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), layout.GetFirstChildOfType<NavigationView>().ItemTextColor.DefaultColor);
 			});
 		}
 

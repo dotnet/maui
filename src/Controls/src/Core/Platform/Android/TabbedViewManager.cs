@@ -509,11 +509,29 @@ internal class TabbedViewManager
                 RemoveTabs();
                 _tabsVisible = true;
                 SetContentBottomMargin(0);
-                _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
-                _sidebar.Attach(rootManager.RootView);
+                var sidebar = _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
+                sidebar.Attach(rootManager.RootView);
                 UpdateSidebarAppearance();
-                if (replayDisplayModeMapping && _sidebar.IsAttached)
-                    Element?.Owner?.Handler?.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+                if (sidebar.IsAttached && Element?.Owner is { Handler: { } handler } owner)
+                {
+                    if (owner is TabbedPage && handler.PlatformView is not null)
+                    {
+                        ReplayAppearance(nameof(TabbedPage.BarBackgroundColor));
+                        ReplayAppearance(nameof(TabbedPage.BarBackground));
+                        ReplayAppearance(nameof(TabbedPage.BarTextColor));
+                        ReplayAppearance(nameof(TabbedPage.SelectedTabColor));
+                        ReplayAppearance(nameof(TabbedPage.UnselectedTabColor));
+                    }
+                    if (replayDisplayModeMapping)
+                        ReplayAppearance(nameof(TabbedPage.TabBarDisplayMode));
+
+                    void ReplayAppearance(string property)
+                    {
+                        if (ReferenceEquals(sidebar, _sidebar) && sidebar.IsAttached &&
+                            ReferenceEquals(handler, owner.Handler))
+                            handler.UpdateValue(property);
+                    }
+                }
             }
             return;
         }
