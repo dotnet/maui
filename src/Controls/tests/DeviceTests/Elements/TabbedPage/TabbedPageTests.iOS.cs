@@ -64,6 +64,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectingNativeMoreRowRestoresNativeSelectionAfterReentrantCurrentPageChange(bool useNavigationPage)
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var content = new ContentPage { Title = "Overflow" };
+			Page overflow = useNavigationPage ? new NavigationPage(content) { Title = "Overflow" } : content;
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+			var initial = tabbedPage.Children[0];
+			var direct = tabbedPage.Children[1];
+			var navigatedTo = 0;
+			overflow.NavigatedTo += (_, _) => navigatedTo++;
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+			{
+				await OnLoadedAsync(initial);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var directController = ((IPlatformViewHandler)direct.Handler).ViewController;
+				var overflowController = tabBar.ViewControllers[5];
+				Assert.Same(initial, tabbedPage.CurrentPage);
+				UIViewController reentrantSelection = null;
+				initial.NavigatingFrom += (_, e) =>
+				{
+					if (e.DestinationPage == overflow)
+					{
+						tabbedPage.CurrentPage = direct;
+						reentrantSelection = tabBar.SelectedViewController;
+					}
+				};
+
+				await SelectNativeMoreRowAsync(tabBar, 1);
+
+				await AssertEventually(() => navigatedTo > 0);
+				Assert.Same(directController, reentrantSelection);
+				Assert.Same(overflow, tabbedPage.CurrentPage);
+				Assert.True(tabBar.SelectedViewController == overflowController ||
+					(tabBar.SelectedViewController == tabBar.MoreNavigationController &&
+						tabBar.MoreNavigationController.TopViewController == overflowController));
+				Assert.Equal(1, navigatedTo);
+			});
+		}
+
 		[Fact]
 		public async Task OverflowNavigationPagePreservesDetailThroughTabAndHandlerChanges()
 		{

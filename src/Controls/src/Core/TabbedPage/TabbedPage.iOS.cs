@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls
 		Brush _currentBarBackground;
 		WeakBrushChangedProxy _barBackgroundProxy;
 		EventHandler _barBackgroundChanged;
-		Page _selectingMorePage;
+		(UIViewController Tab, UIViewController Top) _selectingMoreTab;
 		Dictionary<Page, TabNavigationContainer> _tabNavigationContainers;
 
 		// Tracks pages from the previous MapItemsSource call so we can
@@ -766,10 +766,7 @@ namespace Microsoft.Maui.Controls
 				tabBarController?.SetNeedsUpdateOfHomeIndicatorAutoHidden();
 				tabBarController?.SetNeedsStatusBarAppearanceUpdate();
 
-				if (!view.IsSelectingMorePage(current) &&
-					controller != manager.SelectedViewController &&
-					!(manager.SelectedViewController == manager.MoreNavigationController &&
-						controller == manager.MoreNavigationController.TopViewController))
+				if (!view.IsNativeTabSelected(tabBarController, controller))
 				{
 					manager.SelectedViewController = controller;
 				}
@@ -1024,7 +1021,20 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal bool IsSelectingMorePage(Page page) => _selectingMorePage == page;
+		internal bool IsNativeTabSelected(UITabBarController tabBar, UIViewController controller)
+		{
+			var selected = tabBar.SelectedViewController;
+			if (selected == controller)
+				return true;
+
+			var more = tabBar.MoreNavigationController;
+			if (more is null || selected != more)
+				return false;
+
+			var top = more.TopViewController;
+			// UIKit can display a navigation child in More instead of its tab controller.
+			return top == controller || (_selectingMoreTab.Tab == controller && _selectingMoreTab.Top == top);
+		}
 
 		void IPageViewControllerAppearanceObserver.OnPageViewControllerAppeared(IElement page, UIViewController controller)
 		{
@@ -1056,15 +1066,15 @@ namespace Microsoft.Maui.Controls
 						tabController is UINavigationController stack && stack.TopViewController == appeared))))
 				return;
 
-			var previousSelection = _selectingMorePage;
-			_selectingMorePage = tab;
+			var previousSelection = _selectingMoreTab;
+			_selectingMoreTab = (tabController, top);
 			try
 			{
 				CurrentPage = tab;
 			}
 			finally
 			{
-				_selectingMorePage = previousSelection;
+				_selectingMoreTab = previousSelection;
 			}
 		}
 

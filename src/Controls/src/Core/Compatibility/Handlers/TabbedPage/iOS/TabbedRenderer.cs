@@ -348,7 +348,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (e.PropertyName == nameof(TabbedPage.CurrentPage))
 			{
-				var current = Tabbed?.CurrentPage;
+				var tabbed = Tabbed;
+				var current = tabbed?.CurrentPage;
 				if (current == null)
 					return;
 
@@ -358,10 +359,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				SetNeedsUpdateOfHomeIndicatorAutoHidden();
 				SetNeedsStatusBarAppearanceUpdate();
-				if (Tabbed?.IsSelectingMorePage(current) != true &&
-					SelectedViewController != controller &&
-					!(SelectedViewController == MoreNavigationController &&
-						MoreNavigationController.TopViewController == controller))
+				if (!tabbed.IsNativeTabSelected(this, controller))
 				{
 					SelectedViewController = controller;
 				}
