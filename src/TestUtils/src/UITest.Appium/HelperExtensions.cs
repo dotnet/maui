@@ -1831,7 +1831,10 @@ namespace UITest.Appium
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		public static void CloseApp(this IApp app)
 		{
-			app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
+			var response = app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
+			if (app.Config.GetProperty<bool>("DirectLaunch") && app.GetTestDevice() != TestDevice.Android &&
+				response.Result != CommandResponseResult.Success)
+				throw new InvalidOperationException("App termination failed.");
 		}
 
 		/// <summary>

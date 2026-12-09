@@ -1,4 +1,6 @@
-﻿using UITest.Core;
+﻿using System.Diagnostics;
+using NUnit.Framework;
+using UITest.Core;
 
 namespace UITest.Appium.NUnit
 {
@@ -7,6 +9,7 @@ namespace UITest.Appium.NUnit
 		static IUIClientContext? _uiTestContext;
 		IServerContext? _context;
 		protected TestDevice _testDevice;
+		protected bool FixtureLaunchPending { get; set; }
 
 		public UITestContextBase(TestDevice testDevice)
 		{
@@ -38,7 +41,7 @@ namespace UITest.Appium.NUnit
 		public IApp RunningApp => App;
 
 		public abstract IConfig GetTestConfig();
-		
+
 		public abstract void Close();
 
 		public abstract void LaunchAppWithTest();
@@ -47,12 +50,14 @@ namespace UITest.Appium.NUnit
 		{
 			_context = context ?? throw new ArgumentNullException(nameof(context));
 
-			if (UITestContext != null && Device is TestDevice.Mac)
+			var reuseMacApp = UITestContext != null && _testDevice is TestDevice.Mac;
+			InitialSetup(context, false);
+
+			if (reuseMacApp)
 			{
 				LaunchAppWithTest();
+				FixtureLaunchPending = false;
 			}
-
-			InitialSetup(context, false);
 		}
 
 		public virtual void Reset()
@@ -69,12 +74,39 @@ namespace UITest.Appium.NUnit
 		{
 			var testConfig = GetTestConfig();
 			testConfig.SetProperty("TestDevice", _testDevice);
+			var directLaunch = testConfig.GetProperty<bool>("DirectLaunch");
+			var previousDirectLaunch = _uiTestContext?.Config.GetProperty<bool>("DirectLaunch") == true;
 
 			// Check to see if we have a context already from a previous test and re-use it as creating the driver is expensive
-			if (reset || _uiTestContext == null)
+			// WinAppDriver launch arguments are fixed for the lifetime of a session.
+			if (reset || _uiTestContext == null ||
+				(_testDevice == TestDevice.Windows && (directLaunch || previousDirectLaunch)))
 			{
+				if (_uiTestContext is not null && _testDevice == TestDevice.Windows && (directLaunch || previousDirectLaunch))
+					Close();
 				_uiTestContext?.Dispose();
-				_uiTestContext = context.CreateUIClientContext(testConfig);
+				_uiTestContext = null;
+				var timer = Stopwatch.StartNew();
+				try
+				{
+					_uiTestContext = context.CreateUIClientContext(testConfig);
+				}
+				finally
+				{
+					TestContext.Progress.WriteLine($"UITest session: device={_testDevice}, directLaunch={directLaunch}, elapsedMs={timer.ElapsedMilliseconds}, created={_uiTestContext is not null}");
+				}
+				FixtureLaunchPending = false;
+			}
+			else
+			{
+				if (previousDirectLaunch && !directLaunch && (_testDevice is TestDevice.iOS or TestDevice.Mac))
+					Close();
+
+				// Replace, rather than merge, so a targetless fixture cannot inherit an old target.
+				_uiTestContext.Config.SetProperty("TestConfigurationArgs",
+					testConfig.GetProperty<Dictionary<string, string>>("TestConfigurationArgs"));
+				_uiTestContext.Config.SetProperty("DirectLaunch", directLaunch);
+				FixtureLaunchPending = directLaunch || previousDirectLaunch;
 			}
 
 			if (_uiTestContext == null)

@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Text.Json;
 using Maui.Controls.Sample.Issues;
 using Microsoft.Extensions.Logging;
 
@@ -19,6 +20,18 @@ namespace Maui.Controls.Sample
 
 		public static MauiApp CreateMauiApp()
 		{
+#if WINDOWS
+			const string prefix = "--uitest-configuration=";
+			var startupArgument = Environment.GetCommandLineArgs()
+				.LastOrDefault(argument => argument.StartsWith(prefix, StringComparison.Ordinal));
+			if (startupArgument is not null)
+			{
+				var configuration = JsonSerializer.Deserialize<Dictionary<string, string>>(
+					Uri.UnescapeDataString(startupArgument[prefix.Length..])) ?? new();
+				foreach (var argument in configuration)
+					Environment.SetEnvironmentVariable(argument.Key, argument.Value);
+			}
+#endif
 			var appBuilder = MauiApp.CreateBuilder();
 
 #if IOS || ANDROID || MACCATALYST
@@ -107,10 +120,12 @@ namespace Maui.Controls.Sample
 		{
 			Page mainPage = null;
 			OverrideMainPage(ref mainPage);
-#if MACCATALYST
+#if ANDROID
+			var testName = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Intent?.GetStringExtra("test");
+#else
 			// Check for startup test argument from environment variables (passed by test runner)
 			var testName = System.Environment.GetEnvironmentVariable("test");
-
+#endif
 			if (!string.IsNullOrEmpty(testName))
 			{
 				// Try to get the test page directly from issues/test cases
@@ -130,8 +145,9 @@ namespace Maui.Controls.Sample
 					// Return the gallery page
 					return galleryPage;
 				}
+
+				Debug.WriteLine($"Unknown startup test target: {testName}");
 			}
-#endif
 			return mainPage ?? new CoreNavigationPage();
 		}
 	}
