@@ -3633,7 +3633,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void TypedAncestorInputIndexRefreshesBeforeContextNotificationOnlyWhenBoundItemsChange(bool replaceItems)
+		[InlineData(false, true)]
+		public void TypedAncestorInputIndexRefreshesBeforeContextNotificationOnlyWhenBoundItemsChange(bool replaceItems, bool bindIndexFirst = false)
 		{
 			var picker = new Picker();
 			var items = new[] { "A", "B" };
@@ -3642,7 +3643,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				BindingContext = new PickerSelectionContext(items, selectedIndex: 0),
 				Content = picker
 			};
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (!bindIndexFirst)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
@@ -3651,6 +3653,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
+			if (bindIndexFirst)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			Assert.Equal("A", picker.SelectedItem);
 
 			parent.BindingContext = new PickerSelectionContext(replaceItems ? new[] { "C", "D" } : items, selectedIndex: 1);

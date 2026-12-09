@@ -546,8 +546,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-			if (itemsBinding is not null && (_reattachedItemsSourceBinding != itemsBinding ||
-				_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext))
+			if (itemsBinding is not null && (_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext))
 				return true;
 
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
