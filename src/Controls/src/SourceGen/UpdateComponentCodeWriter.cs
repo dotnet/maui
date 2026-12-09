@@ -2511,7 +2511,7 @@ static class UpdateComponentCodeWriter
 		if (classification.IsExpression)
 		{
 			TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol);
-			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
+			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString, compilation, dataTypeSymbol, rootType);
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
 			return new ValueNode(new Expression(expressionCode), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
@@ -2821,7 +2821,7 @@ static class UpdateComponentCodeWriter
 		if (!TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol) || dataTypeSymbol == null)
 			return false;
 
-		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
+		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString, compilation, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
 		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";

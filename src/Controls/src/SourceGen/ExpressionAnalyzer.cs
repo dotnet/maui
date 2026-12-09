@@ -523,6 +523,10 @@ internal static class ExpressionAnalyzer
 				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
 					continue;
 
+				// Skip if it's the member after a null-conditional (e.g., Child?.Name - skip "Name")
+				if (identifier.Parent is MemberBindingExpressionSyntax memberBinding && memberBinding.Name == identifier)
+					continue;
+
 				// Skip if it's part of a global:: alias-qualified name
 				if (identifier.Parent is AliasQualifiedNameSyntax)
 					continue;
@@ -603,6 +607,10 @@ internal static class ExpressionAnalyzer
 		{
 			// Skip if this identifier is part of a member access expression or global:: alias
 			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
+				continue;
+
+			// Skip the member after a null-conditional (Child?.Name): it belongs to Child, not to the source
+			if (identifier.Parent is MemberBindingExpressionSyntax)
 				continue;
 
 			// Skip if this identifier is the method name in an invocation

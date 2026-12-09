@@ -66,8 +66,8 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			}
 
 			// Extract expression code - single quotes are always transformed to double quotes
-			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(trimmed);
 			ResolveExpressionContext(parentNode, out var thisType, out var dataType);
+			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(trimmed, Context.Compilation, dataType, thisType);
 			// Resolve xmlns prefixes (e.g., local:Helper → fully qualified) before ABP syntax (e.g., target.(Grid.Row) → Grid.GetRow(target)).
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, node.NamespaceResolver, Context, dataType, thisType);
 			if (ReportStandaloneAttachedProperty(node, expressionCode))
@@ -120,7 +120,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			else
 			{
 				// Extract expression code - single quotes are always transformed to double quotes
-				var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
+				var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString, Context.Compilation, dataType, thisType);
 				// Resolve xmlns prefixes before ABP syntax so prefixed ABPs become fully qualified type names.
 				expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupnode.NamespaceResolver, Context, dataType, thisType);
 				if (ReportStandaloneAttachedProperty(markupnode, expressionCode))
