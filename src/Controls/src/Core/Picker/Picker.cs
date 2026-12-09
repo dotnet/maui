@@ -48,7 +48,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsClearButtonVisible"/>.</summary>
 		public static readonly BindableProperty IsClearButtonVisibleProperty =
-			BindableProperty.Create(nameof(IsClearButtonVisible), typeof(bool), typeof(Picker), false);
+			BindableProperty<bool>.CreateCompatible(nameof(IsClearButtonVisible), typeof(Picker), false);
 
 		/// <summary>Gets or sets whether a clear button is shown when an item is selected. This is a bindable property.</summary>
 		/// <remarks>
@@ -61,8 +61,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool IsClearButtonVisible
 		{
-			get => (bool)GetValue(IsClearButtonVisibleProperty);
-			set => SetValue(IsClearButtonVisibleProperty, value);
+			get => GetValue((BindableProperty<bool>)IsClearButtonVisibleProperty);
+			set => SetValue((BindableProperty<bool>)IsClearButtonVisibleProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
