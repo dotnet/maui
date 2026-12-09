@@ -97,6 +97,7 @@ namespace Microsoft.Maui.Handlers
 
 #if __IOS__ || MACCATALYST
 		internal static readonly System.Action<IElementHandler, IElement>? DefaultVisibilityMapping = ViewMapper.GetProperty(nameof(IView.Visibility));
+		internal static readonly System.Action<IElementHandler, IElement>? DefaultOpacityMapping = ViewMapper.GetProperty(nameof(IView.Opacity));
 #endif
 
 		bool _hasContainer;

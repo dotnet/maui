@@ -135,6 +135,23 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(hasAccessibleChild, native.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task OpacityChangeRefreshesAncestorWhenItsNativeTraversalReachesTheCutoff() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView { AutomationId = "DeepDecorative" };
+			CreateHandler<DeepNativeWrapperHandler>(child);
+			var parent = new Border { Content = new Grid { child } };
+			SemanticProperties.SetDescription(parent, "Actions");
+			var native = CreateHandler<BorderHandler>(parent).PlatformView;
+
+			Assert.False(native.IsAccessibilityElement);
+			child.Opacity = 0;
+			Assert.True(native.IsAccessibilityElement);
+			child.Opacity = 1;
+			Assert.False(native.IsAccessibilityElement);
+		});
+
 	sealed class DeepNativeWrapperHandler : ViewHandler<IView, UIView>
 	{
 		public DeepNativeWrapperHandler() : base(ViewMapper)
@@ -145,8 +162,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			var root = new UIView();
 			var wrapper = root;
-			// The root is at depth one, so the last wrapper sits at the cutoff.
-			for (int i = 0; i < 31; i++)
+			// The decorative case has an extra Grid above this root; both put the last wrapper at the cutoff.
+			int wrappers = VirtualView?.AutomationId == "DeepDecorative" ? 30 : 31;
+			for (int i = 0; i < wrappers; i++)
 			{
 				var next = new UIView();
 				wrapper.AddSubview(next);
@@ -154,6 +172,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 			if (VirtualView?.AutomationId == "DeepAction")
 				wrapper.AddSubview(new UIButton { IsAccessibilityElement = true });
+			else if (VirtualView?.AutomationId == "DeepDecorative")
+				wrapper.AddSubview(new UIView { IsAccessibilityElement = false });
 			return root;
 		}
 	}
@@ -1019,6 +1039,50 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task CustomOpacityMappingCanChangeSiblingParticipation() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			var button = new Button { Text = "Action" };
+			var childHandler = CreateHandler<SiblingOpacityHandler>(child);
+			var parent = new ContentView { Content = new Grid { child, button } };
+			SemanticProperties.SetDescription(parent, "Actions");
+			var nativeParent = CreateHandler<ContentViewHandler>(parent).PlatformView;
+			var nativeButton = Assert.IsAssignableFrom<UIView>(button.Handler?.PlatformView);
+			childHandler.Sibling = nativeButton;
+
+			Assert.False(nativeParent.IsAccessibilityElement);
+			child.Opacity = 0;
+			Assert.True(nativeButton.Hidden);
+			Assert.True(nativeParent.IsAccessibilityElement);
+			child.Opacity = 1;
+			Assert.False(nativeButton.Hidden);
+			Assert.False(nativeParent.IsAccessibilityElement);
+		});
+
+	sealed class SiblingOpacityHandler : ViewHandler<IView, UIView>
+	{
+		public UIView? Sibling { get; set; }
+
+		public SiblingOpacityHandler() : base(CreateMapper())
+		{
+		}
+
+		protected override UIView CreatePlatformView() => new() { IsAccessibilityElement = false };
+
+		static PropertyMapper<IView, IViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IView, IViewHandler>(ViewMapper);
+			mapper.AppendToMapping(nameof(IView.Opacity), (handler, view) =>
+			{
+				if (((SiblingOpacityHandler)handler).Sibling is { } sibling)
+					sibling.Hidden = view.Opacity == 0;
+			});
+			return mapper;
+		}
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -1061,6 +1125,48 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(nativeParent.IsAccessibilityElement);
 			children[0].IsVisible = false;
 			Assert.True(nativeParent.IsAccessibilityElement);
+		});
+
+	[Fact]
+	public Task ZeroOpacityChangesOnDecorativeSiblingsDoNotRescanParent() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			const int count = 32;
+			var children = new BoxView[count];
+			var nativeChildren = new CountedAccessibilityView[count];
+			var layout = new VerticalStackLayout();
+			for (int i = 0; i < count; i++)
+			{
+				var child = children[i] = new BoxView();
+				nativeChildren[i] = CreateHandler<CountedAccessibilityHandler>(child).PlatformView!;
+				layout.Add(child);
+			}
+
+			var parent = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(parent, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(parent);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			foreach (var child in nativeChildren)
+				child.HiddenReads = 0;
+
+			for (int i = 0; i < count; i++)
+			{
+				children[i].Opacity = 0;
+				Assert.True(nativeChildren[i].Alpha == 0);
+			}
+			for (int i = 0; i < count; i++)
+			{
+				children[i].Opacity = 1;
+				Assert.True(nativeChildren[i].Alpha > 0);
+			}
+
+			int reads = 0;
+			foreach (var child in nativeChildren)
+				reads += child.HiddenReads;
+			Assert.InRange(reads, count, count * 6);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
 	sealed class CountedAccessibilityHandler : ViewHandler<IView, CountedAccessibilityView>

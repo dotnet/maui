@@ -503,6 +503,10 @@ namespace Microsoft.Maui.Platform
 		internal static bool IsAccessibleSubtree(IViewHandler handler, UIView view) =>
 			HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0);
 
+		// An ancestor may reach its depth limit before proving this branch is decorative.
+		internal static bool CouldAffectAncestorContentRole(IViewHandler handler, UIView view) =>
+			HasAccessibleBranch(handler.ContainerView as UIView ?? view, MaxAccessibleSubviewDepth - 1);
+
 		static bool IsAccessibleBranch(UIView view) =>
 			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
 
