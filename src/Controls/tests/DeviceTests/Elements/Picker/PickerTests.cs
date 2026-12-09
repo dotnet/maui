@@ -153,6 +153,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TitleMappingDoesNotRefreshNativeSelectionBeforeSelectedItemBinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(TitleSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(TitleSelectionContext.Caption));
+			picker.SetBinding(SemanticProperties.DescriptionProperty, nameof(TitleSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(TitleSelectionContext.Choice), BindingMode.TwoWay);
+			picker.BindingContext = new TitleSelectionContext("First", "A");
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal("A", GetNativeSelection());
+					string selectionAtDescription = null;
+					object managedSelectionAtDescription = null;
+					picker.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName == SemanticProperties.DescriptionProperty.PropertyName)
+						{
+							selectionAtDescription = GetNativeSelection();
+							managedSelectionAtDescription = picker.SelectedItem;
+						}
+					};
+
+					picker.BindingContext = new TitleSelectionContext("Second", "B");
+
+					Assert.Equal("A", managedSelectionAtDescription);
+					Assert.Equal(managedSelectionAtDescription, selectionAtDescription);
+					Assert.Equal("B", GetNativeSelection());
+
+					string GetNativeSelection()
+					{
+#if WINDOWS
+						int index = handler.PlatformView.SelectedIndex;
+						return index < 0 ? null : (string)handler.PlatformView.Items[index];
+#else
+						return handler.PlatformView.Text;
+#endif
+					}
+				});
+			});
+		}
+
+		sealed class TitleSelectionContext(string caption, string choice)
+		{
+			public string Caption { get; } = caption;
+			public string Choice { get; set; } = choice;
+			public string[] Items { get; } = [choice];
+		}
+
+		[Fact]
 		public async Task BoundItemsRemovalUpdatesAttachedSelectionBeforeCollectionObservers()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
