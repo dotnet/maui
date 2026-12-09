@@ -296,6 +296,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		public async Task ClearButtonClearsWithoutOpeningPicker(bool material, bool rtl)
 		{
+			RegisterClearButtonTestHandler(material);
+
 			var picker = new Picker
 			{
 				Items = { "One", "Two" },
@@ -305,13 +307,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			if (material)
 			{
-				_ = await CreateHandlerAsync<PickerHandler2>(picker);
 				await CreateHandlerAndAddToWindow<PickerHandler2>(picker,
 					handler => AssertClearButton(picker, handler.PlatformView.Picker, rtl));
 			}
 			else
 			{
-				_ = await CreateHandlerAsync<PickerHandler>(picker);
 				await CreateHandlerAndAddToWindow<PickerHandler>(picker,
 					handler => AssertClearButton(picker, handler.PlatformView, rtl));
 			}
@@ -431,6 +431,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task ClearButtonIsExposedAsAccessibilityAction(bool material)
 		{
+			RegisterClearButtonTestHandler(material);
+
 			var picker = new Picker { Items = { "One", "Two" }, SelectedIndex = 1, IsClearButtonVisible = true };
 			if (material)
 			{
@@ -484,6 +486,15 @@ namespace Microsoft.Maui.DeviceTests
 				return AView.NoId;
 			}
 		}
+
+		void RegisterClearButtonTestHandler(bool material) =>
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (material)
+					handlers.AddHandler<Picker, PickerHandler2>();
+				else
+					handlers.AddHandler<Picker, PickerHandler>();
+			}));
 
 		[Theory]
 		[InlineData(false, false)]

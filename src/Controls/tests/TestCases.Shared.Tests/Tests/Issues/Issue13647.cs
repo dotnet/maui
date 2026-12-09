@@ -21,7 +21,17 @@ public class Issue13647 : _IssuesUITest
 	{
 		var outside = App.WaitForElement("OutsidePicker").GetRect();
 		OpenPicker();
+#if MACCATALYST
+		// Mac2 element rectangles are in screen coordinates, not viewport coordinates.
+		((AppiumCatalystApp)App).Driver.ExecuteScript("macos: click", new Dictionary<string, object>
+		{
+			["x"] = outside.CenterX(),
+			["y"] = outside.CenterY()
+		});
+		App.WaitForNoElement("Done");
+#else
 		App.TapCoordinates(outside.CenterX(), outside.CenterY());
+#endif
 		AssertStatus("False:1:Two:1");
 	}
 
@@ -55,7 +65,10 @@ public class Issue13647 : _IssuesUITest
 	{
 		var outside = App.WaitForElement("OutsidePicker").GetRect();
 		OpenPicker();
-		var clear = App.WaitForElement("MauiPickerPopupClearButton").GetRect();
+		var popupClear = AppiumQuery.ByXPath(
+			"//Button[@AutomationId='MauiPickerPopupClearButton' or " +
+			"(@Name='Clear selection' and not(@AutomationId='MauiPickerClearButton'))]");
+		var clear = App.WaitForElement(popupClear, "Timed out waiting for the Picker dropdown's Clear selection button.").GetRect();
 		App.ClickCoordinates(clear.CenterX(), clear.CenterY());
 		AssertStatus("True:-1:none:-1:-1");
 
