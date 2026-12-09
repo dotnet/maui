@@ -252,6 +252,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var targetGroup = source.Group(initialPath);
 			const int maxCorrections = 16;
 			int corrections = 0;
+			int preflightRequest = CurrentScrollRequest;
+			int preflightVersion = _groupHeaderScrollVersion;
+
+			bool hasHeader = TryGetCurrentHeaderFrame(out var initialFrame);
+			if (preflightRequest != CurrentScrollRequest || preflightVersion != _groupHeaderScrollVersion)
+				return true;
+			if (!hasHeader)
+				return false;
+
 			int request = StartScrollRequest();
 			ScrollingToEdge(null);
 			int version = _groupHeaderScrollVersion;
@@ -262,18 +271,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 #endif
 			// Stop the previous animation even if the requested header is already aligned.
 			StopScrollAnimation(request);
-			return ScrollToCurrentHeaderFrame(animate);
+			return ScrollToHeaderFrame(initialFrame, animate);
 
 			bool IsCurrentRequest() => version == _groupHeaderScrollVersion && IsLatestScrollRequest(request);
 
-			bool ScrollToCurrentHeaderFrame(bool animated)
+			bool TryGetCurrentHeaderFrame(out CGRect frame)
 			{
-				if (!IsCurrentRequest())
-					return true;
-
+				frame = default;
 				collectionView.LayoutIfNeeded();
-				if (!IsCurrentRequest())
-					return true;
 
 				if (ItemsSource != source ||
 					collectionView.Window is null || collectionView.CollectionViewLayout != layout ||
@@ -286,10 +291,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return false;
 
 				var kind = UICollectionElementKindSectionKey.Header;
-				var frame = collectionView.GetSupplementaryView(kind, path)?.Frame
+				var resolvedFrame = collectionView.GetSupplementaryView(kind, path)?.Frame
 					?? collectionView.GetLayoutAttributesForSupplementaryElement(kind, path)?.Frame;
-				if (frame is not { IsEmpty: false } headerFrame)
+				if (resolvedFrame is not { IsEmpty: false } headerFrame)
 					return false;
+
+				frame = headerFrame;
+				return true;
+			}
+
+			bool ScrollToHeaderFrame(CGRect headerFrame, bool animated)
+			{
+				if (!IsCurrentRequest())
+					return true;
 
 				var offset = GetGroupHeaderOffset(collectionView, headerFrame);
 				var current = collectionView.ContentOffset;
@@ -318,8 +332,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (!IsCurrentRequest())
 					return;
 
-				if (corrections++ == maxCorrections || !ScrollToCurrentHeaderFrame(animated: false))
+				if (corrections++ == maxCorrections || !TryGetCurrentHeaderFrame(out var frame))
+				{
 					Debug.WriteLine("Unable to finish aligning the requested group header.");
+					return;
+				}
+
+				ScrollToHeaderFrame(frame, animated: false);
 			}
 		}
 

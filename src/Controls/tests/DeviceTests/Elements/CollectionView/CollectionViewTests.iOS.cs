@@ -102,6 +102,40 @@ namespace Microsoft.Maui.DeviceTests
 		public Task DraggingSupersedesPendingGroupHeaderCorrection() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, startDrag: true);
 
+		[Fact]
+		public async Task CollapsedGroupHeaderDoesNotStopAnimatedItemScroll()
+		{
+			SetupBuilder();
+
+			const int targetGroup = 7;
+			var groups = Enumerable.Range(0, 16).Select(_ => new[] { "First", "Second", "Third" }).ToArray();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 250,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { IsVisible = false, Text = "Group header" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				using var headerPath = NSIndexPath.FromItemSection(0, 0);
+				await AssertEventually(() =>
+					nativeView.Window is not null &&
+					nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath)?.Frame.IsEmpty == true);
+
+				using var itemPath = NSIndexPath.FromItemSection(0, targetGroup);
+				Assert.Null(nativeView.CellForItem(itemPath));
+				collectionView.ScrollTo(0, groupIndex: targetGroup, animate: true);
+				collectionView.ScrollToGroup(0, animate: false);
+
+				await AssertEventually(() => nativeView.IndexPathsForVisibleItems.Any(path => path.Equals(itemPath)),
+					timeout: 5000, message: "An unavailable group header must not stop the earlier item animation.");
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
