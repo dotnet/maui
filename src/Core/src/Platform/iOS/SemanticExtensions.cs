@@ -110,6 +110,10 @@ namespace Microsoft.Maui.Platform
 		{
 			HashSet<UIView>? _visited;
 			List<UIView>? _hosts;
+			HashSet<UIView>? _deferredContent;
+
+			internal void DeferContent(UIView platformView) =>
+				(_deferredContent ??= new()).Add(platformView);
 
 			internal void Collect(UIView? ancestor)
 			{
@@ -134,12 +138,28 @@ namespace Microsoft.Maui.Platform
 
 			public void Flush()
 			{
-				if (_hosts is null)
-					return;
+				if (_deferredContent is not null)
+				{
+					foreach (var platformView in _deferredContent)
+					{
+						if (IsAccessibleBranch(platformView) && platformView.Superview is { } parent && !HasInaccessibleAncestor(parent))
+							Collect(parent);
+					}
+				}
 
 				// Evaluate content hosts after descendants finish mapping and attaching.
-				for (int i = _hosts.Count - 1; i >= 0; i--)
-					RefreshContentHost(_hosts[i]);
+				if (_hosts is not null)
+					for (int i = _hosts.Count - 1; i >= 0; i--)
+						RefreshContentHost(_hosts[i]);
+
+				if (_deferredContent is not null)
+				{
+					foreach (var platformView in _deferredContent)
+					{
+						if (platformView.Superview is { } parent && _visited?.Contains(parent) != true)
+							RefreshAncestorContentRoles(platformView, stopAtInaccessibleAncestor: true);
+					}
+				}
 			}
 		}
 
@@ -367,25 +387,47 @@ namespace Microsoft.Maui.Platform
 				platformView.ShouldGroupAccessibilityChildren = groupChildren;
 		}
 
-		internal static void RefreshAncestorContentRoles(UIView platformView)
+		internal static void RefreshAncestorContentRoles(UIView platformView, bool stopAtInaccessibleAncestor = false)
 		{
 			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || ReferenceEquals(s_mappingExplicitRole, platformView)
 				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
 				return;
 
+			if (stopAtInaccessibleAncestor && !IsAccessibleBranch(platformView))
+				return;
+
 			if (s_collectContentRoleRefreshes)
 			{
 				if (platformView.Superview is { } parent)
-					(s_contentRoleRefreshBatch ??= new()).Collect(parent);
+				{
+					var batch = s_contentRoleRefreshBatch ??= new();
+					if (stopAtInaccessibleAncestor && HasInaccessibleAncestor(parent))
+					{
+						// A partial walk would break the batch's inside-out ordering if the branch is re-included.
+						batch.DeferContent(platformView);
+						return;
+					}
+					batch.Collect(parent);
+				}
 				return;
 			}
 
 			// Run the effective mapper inside-out, including app appends, before visiting the next host.
 			for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
 			{
-				if (!RefreshContentHost(ancestor))
+				// Refresh hosts below the exclusion so their roles are current when the subtree is re-included.
+				if ((stopAtInaccessibleAncestor && !IsAccessibleBranch(ancestor)) || !RefreshContentHost(ancestor))
 					return;
 			}
+		}
+
+		static bool HasInaccessibleAncestor(UIView? ancestor)
+		{
+			for (; ancestor is not null; ancestor = ancestor.Superview)
+				if (!IsAccessibleBranch(ancestor))
+					return true;
+
+			return false;
 		}
 
 		static bool RefreshContentHost(UIView ancestor)

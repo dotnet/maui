@@ -1282,8 +1282,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
-	[Fact]
-	public async Task DeferredCollectionItemsRemapAncestorAccessibilityRole()
+	[Theory]
+	[InlineData("Collection")]
+	[InlineData("Ancestor")]
+	[InlineData("HiddenAncestor")]
+	[InlineData("TransparentAncestor")]
+	public async Task DeferredCollectionItemsRemapAncestorAccessibilityRole(string exclusion)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
 			handlers.AddHandler<Border>(static _ => new CountingBorderHandler())));
@@ -1292,8 +1296,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			ItemTemplate = new DataTemplate(() => new Button { Text = "Child action", HeightRequest = 44 }),
 		};
-		var border = new Border { Content = collection, HeightRequest = 120, WidthRequest = 120 };
+		var layout = new Grid { collection };
+		var border = new Border { Content = layout, HeightRequest = 120, WidthRequest = 120 };
 		SemanticProperties.SetDescription(border, "Actions");
+
+		void SetExcluded(bool value)
+		{
+			switch (exclusion)
+			{
+				case "HiddenAncestor":
+					layout.IsVisible = !value;
+					break;
+				case "TransparentAncestor":
+					layout.Opacity = value ? 0 : 1;
+					break;
+				default:
+					AutomationProperties.SetExcludedWithChildren(exclusion == "Ancestor" ? layout : collection, value);
+					break;
+			}
+		}
 
 		await CreateHandlerAndAddToWindow<CountingBorderHandler>(border, async handler =>
 		{
@@ -1313,7 +1334,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			await AssertEventually(() => handler.PlatformView.IsAccessibilityElement &&
 				!handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
 
-			AutomationProperties.SetExcludedWithChildren(collection, true);
+			SetExcluded(true);
 			collection.ItemsSource = new[] { "Action" };
 			native.LayoutSubviews();
 			count = handler.SemanticsUpdates;
@@ -1322,7 +1343,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(count, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			AutomationProperties.SetExcludedWithChildren(collection, false);
+			using (Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh())
+			{
+				native.InvalidateAccessibilityContent();
+				native.LayoutSubviews();
+			}
+			Assert.Equal(count, handler.SemanticsUpdates);
+
+			SetExcluded(false);
 			await AssertEventually(() => !handler.PlatformView.IsAccessibilityElement &&
 				handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
 		});
