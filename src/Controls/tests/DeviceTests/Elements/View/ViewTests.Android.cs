@@ -1141,6 +1141,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task DisconnectRemovesFallbackFocusTracking()
+		{
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				using var platformView = new AppCompatTextView(MauiContext.Context!)
+				{
+					Focusable = true
+				};
+				var handler = new NativeHostedLabelHandler(platformView, LabelHandler.Mapper, null, null);
+				handler.SetMauiContext(MauiContext);
+				Assert.Null(platformView.OnFocusChangeListener);
+				try
+				{
+					handler.SetVirtualView(new Label { Text = "Fallback focus tracking" });
+					Assert.False(platformView.IsAttachedToWindow);
+					Assert.NotNull(platformView.OnFocusChangeListener);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				Assert.Null(platformView.OnFocusChangeListener);
+
+				// The device test activity can already be observed; the dialog has its own window.
+				using var dialog = new global::Android.App.Dialog(platformView.Context!.GetActivity()!);
+				dialog.SetContentView(platformView);
+				try
+				{
+					dialog.Show();
+					await platformView.WaitForLayoutOrNonZeroSize();
+					Assert.True(platformView.IsAttachedToWindow);
+					var observer = platformView.ViewTreeObserver;
+					Assert.NotNull(observer);
+					Assert.True(observer.IsAlive);
+					Assert.False(PlatformFocusTracker.IsObserving(observer));
+				}
+				finally
+				{
+					dialog.Dismiss();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task NonFocusableImageUsesWindowFocusTracking()
 		{
 			EnsureFocusHandlersCreated();
