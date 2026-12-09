@@ -22,6 +22,7 @@ using Xunit;
 using Xunit.Sdk;
 using AppCompatTextView = AndroidX.AppCompat.Widget.AppCompatTextView;
 using LinearLayout = Android.Widget.LinearLayout;
+using TextView = Android.Widget.TextView;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -289,7 +290,7 @@ namespace Microsoft.Maui.DeviceTests
 				var unfocusedCount = 0;
 				label.Focused += (_, _) => focusedCount++;
 				label.Unfocused += (_, _) => unfocusedCount++;
-				void RequestNativeFocus(AppCompatTextView view)
+				void RequestNativeFocus(TextView view)
 				{
 					Assert.True(view.IsAttachedToWindow);
 					view.Focusable = true;
@@ -396,12 +397,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed class NativeHostedLabelHandler(
-			AppCompatTextView platformView, IPropertyMapper mapper, LinearLayout? host, Action<AppCompatTextView>? onConnect)
+			TextView platformView, IPropertyMapper mapper, LinearLayout? host, Action<TextView>? onConnect)
 			: LabelHandler(mapper)
 		{
-			protected override AppCompatTextView CreatePlatformView() => platformView;
+			protected override TextView CreatePlatformView() => platformView;
 
-			protected override void ConnectHandler(AppCompatTextView view)
+			protected override void ConnectHandler(TextView view)
 			{
 				base.ConnectHandler(view);
 				host?.AddView(view);
