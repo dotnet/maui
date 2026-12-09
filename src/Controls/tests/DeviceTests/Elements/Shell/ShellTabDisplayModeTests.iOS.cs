@@ -50,6 +50,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task AutomaticSidebarRemembersVisibilityAcrossTabBarHideAndShow(bool useShellHandlerHierarchy, bool initiallyOpen)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var first = new ContentPage();
+			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(first);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+				controller.Sidebar.Hidden = !initiallyOpen;
+				AssertVisibility(hidden: false, sidebarHidden: !initiallyOpen);
+
+				Shell.SetTabBarIsVisible(first, false);
+				AssertVisibility(hidden: true, sidebarHidden: true);
+
+				Shell.SetTabBarIsVisible(first, true);
+				AssertVisibility(hidden: false, sidebarHidden: !initiallyOpen);
+
+				void AssertVisibility(bool hidden, bool sidebarHidden)
+				{
+					for (int i = 0; i < 2; i++)
+					{
+						controller.View.SetNeedsLayout();
+						controller.View.LayoutIfNeeded();
+						Assert.Equal(hidden, controller.TabBarHidden);
+						Assert.Equal(sidebarHidden, controller.Sidebar.Hidden);
+					}
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy)
