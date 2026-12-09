@@ -711,7 +711,10 @@ public class ShellFeatureTests : _GalleryUITest
 		App.Tap(Apply);
 		FlyoutScreenshot();
 	}
-	
+#endif
+
+// Keep the remaining RTL screenshots disabled on Android until their baselines are added.
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/32419, https://github.com/dotnet/maui/issues/32476
 	[Test, Order(35)]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 	public void VerifyShellFlyout_FlyoutIconAndRTL()
@@ -758,7 +761,7 @@ public class ShellFeatureTests : _GalleryUITest
 		FlyoutScreenshot();
 	}
 
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS// Issue Link: https://github.com/dotnet/maui/issues/32419, https://github.com/dotnet/maui/issues/32476
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/32419, https://github.com/dotnet/maui/issues/32476
 	[Test, Order(38)]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 	public void VerifyShellFlyout_FlowDirection()
@@ -976,7 +979,7 @@ public class ShellFeatureTests : _GalleryUITest
 		App.Tap(Apply);
 	}
 
-#if TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS  //Issue Link: https://github.com/dotnet/maui/issues/32419, https://github.com/dotnet/maui/issues/32476
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/32419, https://github.com/dotnet/maui/issues/32476
 	[Test, Order(49)]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 	public void VerifyShellFlyout_FlyoutIsPresentedAndRTL()
