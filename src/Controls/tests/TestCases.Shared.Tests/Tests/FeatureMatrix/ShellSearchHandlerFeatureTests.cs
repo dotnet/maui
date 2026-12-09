@@ -107,12 +107,10 @@ public class ShellSearchHandlerFeatureTests : _GalleryUITest
 	}
 
 	[Test, Order(4)]
-	[Ignore("Fails on all platforms, see https://github.com/dotnet/maui/issues/35767")]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void VerifyShellSearch_SelectedItem()
 	{
-		App.WaitForElement("ToggleShowsResultsButton");
-		App.Tap("ToggleShowsResultsButton");
+		ShowSearchResults();
 		var searchHandler = App.GetShellSearchHandler();
 		searchHandler.Tap();
 		searchHandler.Clear();
@@ -359,12 +357,10 @@ public class ShellSearchHandlerFeatureTests : _GalleryUITest
 	}
 
 	[Test, Order(24)]
-	[Ignore("Fails on all platforms, see https://github.com/dotnet/maui/issues/35767")]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void VerifyShellSearch_ShowsResultsTrue()
 	{
-		App.WaitForElement("ToggleShowsResultsButton");
-		App.Tap("ToggleShowsResultsButton");
+		ShowSearchResults();
 		var searchHandler = App.GetShellSearchHandler();
 		searchHandler.Tap();
 		searchHandler.Clear();
@@ -374,6 +370,15 @@ public class ShellSearchHandlerFeatureTests : _GalleryUITest
 		App.WaitForElement("Apple");
 		App.WaitForElement("BackToSearchButton");
 		App.Tap("BackToSearchButton");
+	}
+
+	void ShowSearchResults()
+	{
+		var toggle = App.WaitForElement("ToggleShowsResultsButton");
+		if (toggle.GetText() == "ShowsResults:False")
+			App.Tap("ToggleShowsResultsButton");
+
+		Assert.That(App.WaitForTextToBePresentInElement("ToggleShowsResultsButton", "ShowsResults:True"), Is.True);
 	}
 
 	[Test, Order(25)]
