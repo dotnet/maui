@@ -224,6 +224,86 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(global::Windows.System.VirtualKey.Right, 40d)]
+		[InlineData(global::Windows.System.VirtualKey.A, 0d)]
+		public async Task CollectionView2OnlyNavigationKeysCancelQueuedGroupHeaderAlignment(global::Windows.System.VirtualKey key, double expectedOffset)
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 120,
+				IsGrouped = true,
+				ItemsSource = new[] { Enumerable.Range(0, 20).ToArray() },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				ItemTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 80, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableWidth: > 40 } &&
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { ActualWidth: > 40 });
+				var scroll = native.ScrollViewerControl;
+				Assert.True(scroll.ChangeView(20, null, null, disableAnimation: true));
+				await AssertEventually(() => Math.Abs(scroll.HorizontalOffset - 20) <= 1);
+				await DrainDispatcher();
+				Assert.True(IsHeaderAt(-20));
+
+				var newerScroll = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var replacementCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				scroll.ViewChanged += OnHeaderScrollCompleted;
+				scroll.ViewChanged += OnReplacementCompleted;
+				try
+				{
+					collectionView.ScrollToGroup(0, animate: false);
+					Assert.True(await newerScroll.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+					await replacementCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => Math.Abs(scroll.HorizontalOffset - expectedOffset) <= 1);
+					await DrainDispatcher();
+					Assert.InRange(scroll.HorizontalOffset, expectedOffset - 1, expectedOffset + 1);
+					Assert.True(IsHeaderAt(-expectedOffset));
+				}
+				finally
+				{
+					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					scroll.ViewChanged -= OnReplacementCompleted;
+				}
+
+				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (args.IsIntermediate || Math.Abs(scroll.HorizontalOffset) > 1)
+						return;
+
+					// The handler queues its correction before this listener sees the final ViewChanged.
+					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					handler.CancelHeaderAlignmentForNavigationKey(key);
+					bool moved = scroll.ChangeView(40, null, null, disableAnimation: true);
+					scroll.UpdateLayout();
+					newerScroll.SetResult(moved);
+				}
+
+				void OnReplacementCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (!args.IsIntermediate && Math.Abs(scroll.HorizontalOffset - 40) <= 1)
+						replacementCompleted.TrySetResult();
+				}
+
+				bool IsHeaderAt(double offset) =>
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { ActualWidth: > 0 } header &&
+					Math.Abs(header.TransformToVisual(scroll).TransformPoint(default).X - offset) <= 1;
+
+				Task DrainDispatcher()
+				{
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
+					return idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(SnapPointsType.None, false)]
 		[InlineData(SnapPointsType.MandatorySingle, false)]
 		[InlineData(SnapPointsType.MandatorySingle, true)]

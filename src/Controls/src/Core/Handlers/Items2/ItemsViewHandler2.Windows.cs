@@ -1551,8 +1551,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	}
 
 	void OnHeaderScrollPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+		=> CancelHeaderAlignmentForNavigationKey(e.Key);
+
+	internal void CancelHeaderAlignmentForNavigationKey(global::Windows.System.VirtualKey key)
 	{
-		if (e.Key is global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or
+		if (key is global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or
 			global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down or
 			global::Windows.System.VirtualKey.PageUp or global::Windows.System.VirtualKey.PageDown or
 			global::Windows.System.VirtualKey.Home or global::Windows.System.VirtualKey.End or
