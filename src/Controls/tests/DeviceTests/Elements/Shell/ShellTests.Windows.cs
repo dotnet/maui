@@ -488,6 +488,58 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "Custom title bar clips the SplitView only in left-pane mode")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CustomTitleBarDoesNotClipTopNavigation(bool localNull)
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<IContentView, ContentViewHandler>()));
+
+			var sentinel = new Label { Text = "Page content" };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Content = sentinel }));
+			var window = new Microsoft.Maui.Controls.Window(shell);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async handler =>
+			{
+				var rootView = GetWindowRootView(handler);
+				var navigationView = Assert.IsAssignableFrom<RootNavigationView>(rootView.NavigationViewControl);
+				var originalPin = navigationView.PinPaneDisplayModeTo;
+				try
+				{
+					navigationView.PinPaneDisplayModeTo = NavigationViewPaneDisplayMode.Left;
+					Assert.Equal(NavigationViewPaneDisplayMode.Left, navigationView.PaneDisplayMode);
+					await AssertEventually(() => navigationView.RootSplitView is { ActualHeight: > 0 });
+					var splitView = navigationView.RootSplitView;
+					if (localNull)
+						splitView.Clip = null;
+					else
+						splitView.ClearValue(UIElement.ClipProperty);
+					var originalClipLocalValue = splitView.ReadLocalValue(UIElement.ClipProperty);
+
+					window.TitleBar = new Microsoft.Maui.Controls.TitleBar { BackgroundColor = Colors.Red };
+					await AssertEventually(() => rootView.AppTitleBarActualHeight > 0 && splitView.Clip is WRectangleGeometry);
+
+					navigationView.PinPaneDisplayModeTo = NavigationViewPaneDisplayMode.Top;
+					Assert.Equal(NavigationViewPaneDisplayMode.Top, navigationView.PaneDisplayMode);
+					await AssertEventually(() => splitView.Clip is null && navigationView.RootSplitView is { Clip: null } &&
+						sentinel.Handler?.PlatformView is WFrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 });
+					Assert.Same(originalClipLocalValue, splitView.ReadLocalValue(UIElement.ClipProperty));
+					Assert.True(rootView.AppTitleBarActualHeight > 0);
+
+					navigationView.PinPaneDisplayModeTo = NavigationViewPaneDisplayMode.Left;
+					Assert.Equal(NavigationViewPaneDisplayMode.Left, navigationView.PaneDisplayMode);
+					await AssertEventually(() => navigationView.RootSplitView?.Clip is WRectangleGeometry clip &&
+						rootView.AppTitleBarActualHeight > 0 && clip.Rect.Height > 0 &&
+						Math.Abs(clip.Rect.Y - rootView.AppTitleBarActualHeight) < 1);
+				}
+				finally
+				{
+					navigationView.PinPaneDisplayModeTo = originalPin;
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Custom title bar preserves an existing Shell flyout clip")]
 		public async Task CustomTitleBarPreservesExistingShellFlyoutClip()
 		{
