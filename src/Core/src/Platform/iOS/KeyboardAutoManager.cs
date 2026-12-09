@@ -31,7 +31,7 @@ internal static class KeyboardAutoManager
 		{
 			var isValidTextView = view is UITextView textView && textView.Editable && textView.UserInteractionEnabled;
 			var isValidTextField = view is UITextField textField && textField.Enabled &&
-				textField is not MauiTextField { IsReadOnly: true };
+				textField is not MauiTextField { RestrictsReadOnlyFocus: true };
 
 			return (isValidTextView || isValidTextField) && !view.Hidden && view.Alpha != 0f;
 		});

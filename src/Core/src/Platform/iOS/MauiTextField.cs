@@ -32,6 +32,8 @@ namespace Microsoft.Maui.Platform
 		internal bool ReadOnlyEntryGesturesEnabled { get; } =
 			AppContext.TryGetSwitch(ReadOnlyEntryGesturesSwitch, out var enabled) && enabled;
 
+		internal bool RestrictsReadOnlyFocus => ReadOnlyEntryGesturesEnabled && IsReadOnly;
+
 		// The manager for the incoming Entry can install gestures before the outgoing one is disposed.
 		internal IEntry? MauiGestureEntry
 		{
@@ -50,7 +52,7 @@ namespace Microsoft.Maui.Platform
 		internal bool IsEntryInteractionEnabled(IEntry entry) =>
 			!entry.InputTransparent && (!entry.IsReadOnly || (entry.IsEnabled && ReferenceEquals(MauiGestureEntry, entry)));
 
-		public override bool CanBecomeFirstResponder => !IsReadOnly && base.CanBecomeFirstResponder;
+		public override bool CanBecomeFirstResponder => !RestrictsReadOnlyFocus && base.CanBecomeFirstResponder;
 
 		public override void WillMoveToWindow(UIWindow? window)
 		{
