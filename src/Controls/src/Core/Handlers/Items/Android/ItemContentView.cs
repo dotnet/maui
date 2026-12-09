@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ClickOn() => CallOnClick();
 
-		AView PlatformView => Content?.ContainerView ?? Content?.PlatformView;
+		internal AView PlatformView => Content?.ContainerView ?? Content?.PlatformView;
 
 		internal Func<Size?> RetrieveStaticSize
 		{
@@ -37,9 +37,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			set => _retrieveStaticSize = new WeakReference(value);
 		}
 
-		internal void RealizeContent(View view, ItemsView itemsView)
+		internal void RealizeContent(View view, ItemsView itemsView, IElementHandler expectedOwner = null)
 		{
-			Content = CreateHandler(view, itemsView);
+			var handler = CreateHandler(view, itemsView);
+			if (expectedOwner is not null && !ReferenceEquals(itemsView.Handler, expectedOwner))
+				return;
+
+			Content = handler;
 			var platformView = PlatformView;
 
 			//make sure we don't belong to a previous Holder
@@ -52,16 +56,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal void Recycle()
+		internal void Recycle(View realizedView = null, AView realizedPlatformView = null)
 		{
-			if (View is VisualElement visualElement)
+			if ((realizedView ?? View) is VisualElement visualElement)
 			{
 				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
 			}
 
-			var platformView = PlatformView;
+			var platformView = realizedPlatformView ?? PlatformView;
 
-			if (platformView != null)
+			if (platformView?.Parent == this)
 			{
 				RemoveView(platformView);
 			}

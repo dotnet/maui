@@ -2,6 +2,7 @@
 using System;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -45,6 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public void Bind(object itemBindingContext, ItemsView itemsView,
 			Action<Size> reportMeasure = null, Size? size = null)
 		{
+			var ownerHandler = itemsView.Handler;
 			var template = _template.SelectDataTemplate(itemBindingContext, itemsView);
 
 			var templateChanging = template != _selectedTemplate;
@@ -70,13 +72,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Make sure the Visual property is available when the renderer is created
 				PropertyPropagationExtensions.PropagatePropertyChanged(null, View, itemsView);
 
+				if (AbortIfOwnerChanged())
+					return;
+
 				// Actually create the native renderer
-				_itemContentView.RealizeContent(View, itemsView);
+				_itemContentView.RealizeContent(View, itemsView, ownerHandler);
+				if (AbortIfOwnerChanged())
+					return;
+
 				itemsView.TrackTemplatedItemView(View);
 
 				_selectedTemplate = template;
 			}
 
+			// Keep the native view available for removal if a bind callback disconnects its handler.
+			var platformView = _itemContentView.PlatformView;
 			_itemContentView.HandleItemSizingStrategy(reportMeasure, size);
 
 			if (!templateChanging)
@@ -85,7 +95,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				View.BindingContext = itemBindingContext;
 			}
 
+			if (AbortIfOwnerChanged(platformView))
+				return;
+
 			itemsView.AddLogicalChild(View);
+			AbortIfOwnerChanged(platformView);
+
+			bool AbortIfOwnerChanged(AView abandonedPlatformView = null)
+			{
+				if (ownerHandler is null || ReferenceEquals(itemsView.Handler, ownerHandler))
+					return false;
+
+				var abandoned = View;
+				View = null;
+				_selectedTemplate = null;
+				_itemContentView.Recycle(abandoned, abandonedPlatformView);
+				if (ReferenceEquals(abandoned.Parent, itemsView))
+					itemsView.RemoveLogicalChild(abandoned);
+				if (abandoned.Parent is null)
+					abandoned.DisconnectHandlers();
+				return true;
+			}
 		}
 
 		protected override bool UseDefaultSelectionColor
