@@ -649,6 +649,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(true, TriStateCheckbox.IsCheckedVisualState)]
 		[InlineData(null, TriStateCheckbox.IsIndeterminateVisualState)]
+		public void CheckedAndMixedStatesUpdateIndependentFocusGroup(bool? state, string stateName)
+		{
+			var common = new VisualStateGroup { Name = CommonStatesGroupName };
+			common.States.Add(new VisualState { Name = NormalStateName });
+			common.States.Add(new VisualState { Name = stateName });
+			var focus = new VisualStateGroup { Name = FocusStatesGroupName };
+			var focused = new VisualState { Name = FocusedStateName };
+			focused.Setters.Add(new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 });
+			focus.States.Add(focused);
+			focus.States.Add(new VisualState { Name = UnfocusedStateName });
+			var checkbox = new TriStateCheckbox();
+			VisualStateManager.SetVisualStateGroups(checkbox, new VisualStateGroupList { common, focus });
+
+			((IView)checkbox).IsFocused = true;
+			checkbox.IsChecked = state;
+			Assert.Equal(FocusedStateName, focus.CurrentState.Name);
+			Assert.Equal(0.5, checkbox.Opacity);
+
+			((IView)checkbox).IsFocused = false;
+			Assert.Equal(UnfocusedStateName, focus.CurrentState.Name);
+			Assert.Equal(1, checkbox.Opacity);
+			Assert.Equal(stateName, common.CurrentState.Name);
+
+			((IView)checkbox).IsFocused = true;
+			Assert.Equal(FocusedStateName, focus.CurrentState.Name);
+			Assert.Equal(0.5, checkbox.Opacity);
+			Assert.Equal(stateName, common.CurrentState.Name);
+		}
+
+		[Theory]
+		[InlineData(true, TriStateCheckbox.IsCheckedVisualState)]
+		[InlineData(null, TriStateCheckbox.IsIndeterminateVisualState)]
 		public void DisabledVisualStateTakesPrecedenceOverCheckedAndMixed(bool? state, string enabledState)
 		{
 			var groups = CreateTestStateGroups();
@@ -658,6 +690,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var checkbox = new TriStateCheckbox { IsChecked = state };
 			VisualStateManager.SetVisualStateGroups(checkbox, groups);
 
+			Assert.Equal(enabledState, group.CurrentState.Name);
+
+			((IView)checkbox).IsFocused = true;
 			Assert.Equal(enabledState, group.CurrentState.Name);
 
 			checkbox.IsEnabled = false;

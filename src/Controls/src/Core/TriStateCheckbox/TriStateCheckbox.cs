@@ -192,26 +192,24 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (IsEnabled && IsChecked == true)
+			var isChecked = IsChecked;
+			if (IsEnabled && isChecked is not false)
 			{
-				GoToCommonStateOrNormal(IsCheckedVisualState);
-			}
-			else if (IsEnabled && IsChecked is null)
-			{
-				GoToCommonStateOrNormal(IsIndeterminateVisualState);
+				var visualStates = VisualStateManager.GetVisualStateGroups(this);
+				var checkState = isChecked == true ? IsCheckedVisualState : IsIndeterminateVisualState;
+				VisualStateManager.GoToState(this, IsVisualStateAvailable(visualStates, checkState)
+					? checkState
+					: VisualStateManager.CommonStates.Normal);
+
+				var focusState = IsFocused ? VisualStateManager.CommonStates.Focused : VisualStateManager.CommonStates.Unfocused;
+				// A focus state in CommonStates would replace the checked or mixed state.
+				if (!IsVisualStateAvailable(visualStates, focusState))
+					VisualStateManager.GoToState(this, focusState);
 			}
 			else
 			{
 				base.ChangeVisualState();
 			}
-		}
-
-		void GoToCommonStateOrNormal(string stateName)
-		{
-			var visualStates = VisualStateManager.GetVisualStateGroups(this);
-			VisualStateManager.GoToState(this, IsVisualStateAvailable(visualStates, stateName)
-				? stateName
-				: VisualStateManager.CommonStates.Normal);
 		}
 
 		internal static bool IsVisualStateAvailable(VisualStateGroupList visualStates, string stateName)
