@@ -532,8 +532,10 @@ namespace Microsoft.Maui.Controls
 						sizeConstraints.Height = (inMeasureMode && sizeConstraints.Height == 0) ? double.PositiveInfinity : sizeConstraints.Height;
 						// An explicit request already reserves the child's size. Reducing its measure
 						// constraint by the margin would make the platform content smaller (#41519).
-						bool hasExplicitWidth = GetWidth(child) >= 0;
-						bool hasExplicitHeight = GetHeight(child) >= 0;
+						double requestedWidth = GetWidth(child);
+						double requestedHeight = GetHeight(child);
+						bool hasExplicitWidth = requestedWidth >= 0;
+						bool hasExplicitHeight = requestedHeight >= 0;
 
 						// Fix for #27520: GetConstraints() returns the whole container size, but an
 						// auto-sized item can never be arranged larger than that container minus its
@@ -557,21 +559,25 @@ namespace Microsoft.Maui.Controls
 							sizeConstraints.Height = Math.Max(0, sizeConstraints.Height - (it.MarginTop + it.MarginBottom));
 						}
 
-						// ...and when the engine has already fixed the final cross-axis size of an
-						// auto-sized item (the incoming w/h, e.g. a stretched item), measure with
-						// exactly that. Only the cross axis is safe to clamp from w/h: the
-						// main-axis value at this point is the pre-flex basis (explicit size or 0),
-						// and grow/shrink can still change it before the item is arranged.
+						// Only cap the cross axis: the main-axis basis can still grow or shrink.
+						// Explicit requests are content sizes, so include the margin that the
+						// child's measure pass will remove. Auto-sized items use the engine's
+						// cross-axis size (w/h), which already accounts for the margin.
 						bool mainAxisIsHorizontal = Direction == FlexDirection.Row || Direction == FlexDirection.RowReverse;
 
-						if (!hasExplicitWidth && !mainAxisIsHorizontal && !float.IsNaN(w) && w > 0 && w < sizeConstraints.Width)
+						if (mainAxisIsHorizontal)
 						{
-							sizeConstraints.Width = w;
+							if (hasExplicitHeight)
+								sizeConstraints.Height = Math.Min(sizeConstraints.Height, requestedHeight + child.Margin.VerticalThickness);
+							else if (!float.IsNaN(h) && h > 0 && h < sizeConstraints.Height)
+								sizeConstraints.Height = h;
 						}
-
-						if (!hasExplicitHeight && mainAxisIsHorizontal && !float.IsNaN(h) && h > 0 && h < sizeConstraints.Height)
+						else
 						{
-							sizeConstraints.Height = h;
+							if (hasExplicitWidth)
+								sizeConstraints.Width = Math.Min(sizeConstraints.Width, requestedWidth + child.Margin.HorizontalThickness);
+							else if (!float.IsNaN(w) && w > 0 && w < sizeConstraints.Width)
+								sizeConstraints.Width = w;
 						}
 
 						if (child is Image)

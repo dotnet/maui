@@ -618,6 +618,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(10)]
+		public void ExplicitCrossAxisWidthIsUsedToMeasureAutoHeight(double horizontalMargin)
+		{
+			const double requestedWidth = 100;
+			var root = new Grid();
+			var layout = new FlexLayout { Direction = FlexDirection.Column, AlignItems = FlexAlignItems.Start };
+			root.Add(layout);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					var width = args.ArgAt<double>(0);
+					return new Size(requestedWidth, width <= requestedWidth ? 60 : 20);
+				});
+			var view = new View
+			{
+				WidthRequest = requestedWidth,
+				Margin = new Thickness(horizontalMargin, 0),
+				Handler = handler
+			};
+			layout.Add(view);
+
+			var flexLayout = (IFlexLayout)layout;
+			_ = flexLayout.CrossPlatformMeasure(400, 200);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 400, 200));
+
+			Assert.Equal(new Size(requestedWidth, 60), view.Frame.Size);
+			handler.Received().GetDesiredSize(requestedWidth, Arg.Any<double>());
+		}
+
+		[Theory]
 		[InlineData(FlexDirection.Row, true)]
 		[InlineData(FlexDirection.Row, false)]
 		[InlineData(FlexDirection.Column, true)]
