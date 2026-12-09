@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
 using Microsoft.AspNetCore.Components.Rendering;
@@ -41,7 +42,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		internal const string AppElementId = "app";
 		internal const string HeadOutletSelector = "head::after";
 
-		private readonly List<HybridRootComponentRegistration> _registrations = new();
+		private readonly LinkedList<HybridRootComponentRegistration> _registrations = new();
 		private readonly ResourceAssetCollection _assets;
 		private int _mountElementCount;
 
@@ -99,7 +100,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					await rootComponent.QuiescenceTask;
 
 					var html = rootComponent.ToHtmlString();
-					return new HybridHostPageResult(html, renderer._registrations);
+					return new HybridHostPageResult(html, renderer._registrations.ToArray());
 				}
 				finally
 				{
@@ -123,44 +124,46 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// mirrors WebViewRenderer (which no-ops all render modes for the same reason) and, crucially,
 			// avoids the base StaticHtmlRenderer throwing an opaque NotSupportedException for a render mode
 			// this method does not recognize.
-			if (typeof(HeadOutlet).IsAssignableFrom(componentType))
+			string? elementId = null;
+			var selector = HeadOutletSelector;
+			if (!typeof(HeadOutlet).IsAssignableFrom(componentType))
 			{
-				// HeadOutlet (or a derived head outlet) appends to the live <head>; nothing is emitted into
-				// the static document.
-				_registrations.Add(new HybridRootComponentRegistration(HeadOutletSelector, componentType));
-				return new HybridEmptyPlaceholder();
+				elementId = _mountElementCount == 0 ? AppElementId : $"{AppElementId}-{_mountElementCount}";
+				_mountElementCount++;
+				selector = "#" + elementId;
 			}
 
-			// Any other interactive root becomes a mount element that the live component attaches to.
-			// Each root gets a unique element id (app, app-1, app-2, ...) so a host document that
-			// declares more than one interactive boundary does not emit duplicate ids that collide
-			// on a single querySelector('#app') target.
-			var elementId = _mountElementCount == 0 ? AppElementId : $"{AppElementId}-{_mountElementCount}";
-			_mountElementCount++;
-			_registrations.Add(new HybridRootComponentRegistration("#" + elementId, componentType));
-			return new HybridMountPlaceholder(elementId, componentType);
+			var registration = _registrations.AddLast(new HybridRootComponentRegistration(selector, componentType));
+			return new HybridMountPlaceholder(elementId, registration);
 		}
 
 		/// <summary>
 		/// Statically renders a <c>&lt;div id="..."&gt;&lt;/div&gt;</c> mount element in place of an
 		/// interactive component.
 		/// </summary>
-		private sealed class HybridMountPlaceholder : IComponent
+		private sealed class HybridMountPlaceholder : IComponent, IDisposable
 		{
-			private readonly string _elementId;
-			private readonly Type _componentType;
+			private readonly string? _elementId;
+			private readonly LinkedListNode<HybridRootComponentRegistration> _registration;
 			private RenderHandle _renderHandle;
 
-			public HybridMountPlaceholder(string elementId, Type componentType)
+			public HybridMountPlaceholder(string? elementId, LinkedListNode<HybridRootComponentRegistration> registration)
 			{
 				_elementId = elementId;
-				_componentType = componentType;
+				_registration = registration;
 			}
 
 			public void Attach(RenderHandle renderHandle) => _renderHandle = renderHandle;
 
 			public Task SetParametersAsync(ParameterView parameters)
 			{
+				if (_elementId is null)
+				{
+					// HeadOutlet attaches to the existing head element.
+					_renderHandle.Render(static _ => { });
+					return Task.CompletedTask;
+				}
+
 				// A hybrid interactive boundary becomes a bare mount element plus a selector attach; there
 				// is no channel to carry statically-authored parameters to the freshly-attached live
 				// component, so silently dropping them would mis-render. Fail fast with a clear diagnostic
@@ -168,7 +171,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				foreach (var parameter in parameters)
 				{
 					throw new NotSupportedException(
-						$"The interactive component '{_componentType.FullName}' declared in the {nameof(BlazorWebView.AppType)} host document has parameters (for example '{parameter.Name}'), which are not supported on a hybrid interactive boundary. Remove the parameters, or move them onto a child component rendered inside it.");
+						$"The interactive component '{_registration.Value.ComponentType.FullName}' declared in the {nameof(BlazorWebView.AppType)} host document has parameters (for example '{parameter.Name}'), which are not supported on a hybrid interactive boundary. Remove the parameters, or move them onto a child component rendered inside it.");
 				}
 
 				_renderHandle.Render(builder =>
@@ -179,23 +182,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				});
 				return Task.CompletedTask;
 			}
-		}
-
-		/// <summary>
-		/// Renders nothing; used to remove an interactive component from the static document while
-		/// still recording its attach registration.
-		/// </summary>
-		private sealed class HybridEmptyPlaceholder : IComponent
-		{
-			private RenderHandle _renderHandle;
-
-			public void Attach(RenderHandle renderHandle) => _renderHandle = renderHandle;
-
-			public Task SetParametersAsync(ParameterView parameters)
-			{
-				_renderHandle.Render(static _ => { });
-				return Task.CompletedTask;
-			}
+			public void Dispose() => _registration.List?.Remove(_registration);
 		}
 	}
 

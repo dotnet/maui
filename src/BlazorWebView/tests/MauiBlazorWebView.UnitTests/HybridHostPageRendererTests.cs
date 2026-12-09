@@ -1,0 +1,74 @@
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Components.WebView.Maui;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Microsoft.Maui.MauiBlazorWebView.UnitTests;
+
+public class HybridHostPageRendererTests
+{
+	[Fact]
+	public async Task AsyncHostRegistersOnlySurvivingInteractiveBoundaries()
+	{
+		var gate = new RenderGate();
+		using var services = new ServiceCollection().AddSingleton(gate).BuildServiceProvider();
+
+		var render = HybridHostPageRenderer.RenderAsync(services, typeof(AsyncHost));
+		await gate.LoadingRendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.False(render.IsCompleted);
+		gate.Completion.SetResult();
+		var result = await render.WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.Equal(new[] { HybridHostPageRenderer.HeadOutletSelector, "#app-1", "#app-2" },
+			result.Registrations.Select(registration => registration.Selector));
+		Assert.All(result.Registrations.Skip(1), registration =>
+		{
+			Assert.Equal(typeof(LiveBoundary), registration.ComponentType);
+			Assert.Contains($"id=\"{registration.Selector[1..]}\"", result.Html, StringComparison.Ordinal);
+		});
+	}
+
+	internal sealed class RenderGate
+	{
+		public TaskCompletionSource LoadingRendered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public TaskCompletionSource Completion { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	}
+
+	internal sealed class AsyncHost : ComponentBase
+	{
+		[Inject] public RenderGate Gate { get; set; } = null!;
+
+		protected override Task OnInitializedAsync() => Gate.Completion.Task;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<HeadOutlet>(0);
+			builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+			builder.CloseComponent();
+
+			if (!Gate.Completion.Task.IsCompleted)
+			{
+				builder.OpenComponent<LoadingBoundary>(1);
+				builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+				builder.CloseComponent();
+				builder.OpenComponent<HeadOutlet>(2);
+				builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+				builder.CloseComponent();
+				Gate.LoadingRendered.TrySetResult();
+			}
+			else
+			{
+				builder.OpenComponent<LiveBoundary>(3);
+				builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+				builder.CloseComponent();
+				builder.OpenComponent<LiveBoundary>(4);
+				builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+				builder.CloseComponent();
+			}
+		}
+	}
+
+	private sealed class LoadingBoundary : ComponentBase { }
+	internal sealed class LiveBoundary : ComponentBase { }
+}
