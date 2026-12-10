@@ -923,6 +923,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "Hidden Shell navigation bar preserves the Android window status bar color")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task HiddenShellNavigationBarPreservesWindowStatusBarColor(bool transparent)
+		{
+			// Newer Android versions can enforce transparency regardless of the requested color.
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
+			SetupBuilder();
+
+			var contentPage = new ContentPage { Title = "Shell Content" };
+			Shell.SetNavBarIsVisible(contentPage, false);
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { contentPage } };
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				var platformWindow = handler.PlatformView.Window;
+				Assert.NotNull(platformWindow);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0);
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = platformWindow.StatusBarColor;
+				var appColor = transparent ? global::Android.Graphics.Color.Transparent : Colors.Purple.ToPlatform();
+				try
+				{
+					// The app can enable edge-to-edge after MAUI initializes the window.
+					platformWindow.SetStatusBarColor(appColor);
+					Shell.SetBackgroundColor(contentPage, Colors.Orange);
+					Assert.Equal(appColor.ToArgb(), platformWindow.StatusBarColor);
+
+					Shell.SetNavBarIsVisible(contentPage, true);
+					await AssertEventually(() => platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb());
+
+					Shell.SetNavBarIsVisible(contentPage, false);
+					await AssertEventually(() => platformWindow.StatusBarColor == appColor.ToArgb());
+				}
+				finally
+				{
+					platformWindow.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
+			});
+		}
+
 		[Fact(DisplayName = "Hidden Shell navigation bar clears app bar inset padding")]
 		public async Task HiddenShellNavigationBarClearsAppBarInsetPadding()
 		{
