@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Xunit;
@@ -8,8 +9,545 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class DynamicResourceTests : BaseTestFixture
 	{
-		public DynamicResourceTests()
+		readonly ITestOutputHelper _output;
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public void AttachingBrushDoesNotMaterializeResourcesWithoutConsumers(int attachment)
 		{
+			var app = new MockApplication();
+			var calls = 0;
+			app.Resources.AddFactory("unused", () => { calls++; return new object(); }, shared: false);
+			var owner = CreateBrushOwner(attachment);
+			owner.Parent = app;
+
+			AttachBrush(owner, attachment, new SolidColorBrush(Colors.Transparent));
+
+			Assert.Equal(0, calls);
+			Assert.Null(app.SystemResourcesIfCreated);
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public void AttachingBrushPreservesMergedResourcesAndStyles(int attachment)
+		{
+			var parent = new ContentView();
+			parent.Resources.MergedDictionaries.Add(new ResourceDictionary { { "color", Colors.Red } });
+			var owner = CreateBrushOwner(attachment);
+			parent.Resources.Add(new Style(owner.GetType())
+			{
+				Class = "accent",
+				Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 101.0 } }
+			});
+			owner.Resources["color"] = Colors.Blue;
+			owner.Resources.Add(new Style(typeof(Button)) { Class = "accent" });
+			owner.Resources.Add(new Style(owner.GetType())
+			{
+				Class = "local",
+				Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 202.0 } }
+			});
+			owner.StyleClass = new[] { "accent", "local" };
+			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
+			owner.Parent = parent;
+			var brush = new SolidColorBrush(Colors.Transparent);
+			brush.SetDynamicResource(SolidColorBrush.ColorProperty, "brush-color");
+
+			AttachBrush(owner, attachment, brush);
+
+			Assert.Equal(Colors.Blue, owner.BackgroundColor);
+			Assert.Equal(101.0, owner.WidthRequest);
+			Assert.Equal(202.0, owner.HeightRequest);
+			parent.Resources["brush-color"] = Colors.Green;
+			Assert.Equal(Colors.Green, brush.Color);
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		[InlineData(3)]
+		[InlineData(4)]
+		public void AttachingBrushRefreshesConsumedFactoryResources(int attachment)
+		{
+			var parent = new ContentView();
+			var color = Colors.Red;
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			var owner = CreateBrushOwner(attachment);
+			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
+			var child = new Label();
+			child.SetDynamicResource(Label.TextColorProperty, "color");
+			child.Parent = owner;
+			owner.Parent = parent;
+			var changes = 0;
+			var notifications = 0;
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) => notifications++);
+			((IElementDefinition)child).AddResourcesChangedListener((_, _) => notifications++);
+			child.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(Label.TextColor)) changes++; };
+			Assert.Equal(Colors.Red, owner.BackgroundColor);
+			Assert.Equal(Colors.Red, child.TextColor);
+			color = Colors.Blue;
+
+			AttachBrush(owner, attachment, new SolidColorBrush(Colors.Transparent));
+
+			Assert.Equal(Colors.Blue, owner.BackgroundColor);
+			Assert.Equal(Colors.Blue, child.TextColor);
+			Assert.Equal(1, changes);
+			Assert.Equal(2, notifications);
+
+			parent.Resources["color"] = Colors.Green;
+			Assert.Equal(Colors.Green, child.TextColor);
+			Assert.Equal(4, notifications);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BrushAttachmentNotifiesListenerToReapplySelectedVisualState(bool localStyleClass)
+		{
+			var parent = new ContentView { Resources = { ["color"] = Colors.Red } };
+			var owner = new ContentView { Parent = parent };
+			if (localStyleClass)
+			{
+				owner.Resources.Add(new Style(typeof(ContentView))
+				{
+					Class = "local",
+					Setters = { new Setter { Property = VisualElement.OpacityProperty, Value = 0.5 } }
+				});
+				owner.StyleClass = new[] { "local" };
+				Assert.Equal(0.5, owner.Opacity);
+			}
+			var group = new VisualStateGroup { Name = "CommonStates" };
+			group.States.Add(new VisualState { Name = "Normal" });
+			group.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 100.0 } }
+			});
+			VisualStateManager.GetVisualStateGroups(owner).Add(group);
+			Assert.True(VisualStateManager.GoToState(owner, "Selected"));
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) =>
+				VisualStateManager.GoToState(owner, "Selected", force: true));
+			var widths = new List<double>();
+			owner.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.WidthRequest))
+					widths.Add(owner.WidthRequest);
+			};
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(new[] { -1.0, 100.0 }, widths);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BrushAttachmentCapturesValuesBeforeChildCallbacks(bool alreadyRegistered)
+		{
+			var firstColor = Colors.Red;
+			var secondColor = Colors.Red;
+			var parent = new ContentView();
+			parent.Resources.AddFactory("first", () => firstColor, shared: false);
+			parent.Resources.AddFactory("second", () => secondColor, shared: false);
+			var owner = new VerticalStackLayout { Parent = parent };
+			var first = new Label();
+			var second = new Label();
+			first.SetDynamicResource(Label.TextColorProperty, "first");
+			if (alreadyRegistered)
+				second.SetDynamicResource(Label.TextColorProperty, "second");
+			owner.Add(first);
+			owner.Add(second);
+			var updates = new List<Color>();
+			second.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.TextColor))
+					updates.Add(second.TextColor);
+			};
+			first.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.TextColor) && first.TextColor == Colors.Green)
+				{
+					secondColor = Colors.Blue;
+					if (!alreadyRegistered)
+						second.SetDynamicResource(Label.TextColorProperty, "second");
+				}
+			};
+			firstColor = Colors.Green;
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Green, first.TextColor);
+			Assert.Equal(Colors.Blue, secondColor);
+			Assert.Equal(Colors.Red, second.TextColor);
+			if (!alreadyRegistered)
+				Assert.Equal(new[] { Colors.Blue, Colors.Red }, updates);
+		}
+
+		[Fact]
+		public void BrushAttachmentCapturesValuesReadByLaterListeners()
+		{
+			var color = Colors.Red;
+			var parent = new ContentView();
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			var owner = new ContentView { Parent = parent };
+			object observed = null;
+			var lateValues = new List<object>();
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) =>
+			{
+				if (color == Colors.Red)
+				{
+					color = Colors.Blue;
+					parent.Resources["late"] = Colors.Blue;
+				}
+			});
+			((IElementDefinition)owner).AddResourcesChangedListener((_, args) =>
+			{
+				observed = args.ResolveValue("color");
+				lateValues.Add(args.ResolveValue("late"));
+			});
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Blue, color);
+			Assert.Equal(Colors.Red, observed);
+			Assert.Equal(new object[] { Colors.Blue, null }, lateValues);
+		}
+
+		[Fact]
+		public void BrushAttachmentDoesNotSendAnEmptyOrdinaryNotificationToDescendants()
+		{
+			var parent = new ContentView();
+			parent.Resources.Add(new Style(typeof(ContentView)) { Class = "accent" });
+			var owner = new VerticalStackLayout { Parent = parent };
+			var child = new ContentView();
+			child.Resources.Add(new Style(typeof(ContentView)) { Class = "accent" });
+			child.StyleClass = new[] { "accent" };
+			owner.Add(child);
+			var group = new VisualStateGroup { Name = "CommonStates" };
+			group.States.Add(new VisualState { Name = "Normal" });
+			group.States.Add(new VisualState
+			{
+				Name = "Selected",
+				Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 100.0 } }
+			});
+			VisualStateManager.GetVisualStateGroups(child).Add(group);
+			Assert.True(VisualStateManager.GoToState(child, "Selected"));
+			var notifications = new List<IEnumerable<string>>();
+			((IElementDefinition)child).AddResourcesChangedListener((_, args) =>
+			{
+				notifications.Add(args.Keys);
+				VisualStateManager.GoToState(child, "Selected", force: true);
+			});
+			var widths = new List<double>();
+			child.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.WidthRequest))
+					widths.Add(child.WidthRequest);
+			};
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Style.StyleClassPrefix + "accent", Assert.Single(Assert.Single(notifications)));
+			Assert.Equal(new[] { -1.0, 100.0 }, widths);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BrushAttachmentDoesNotNotifyWhenAllResourcesAreShadowed(bool merged)
+		{
+			var owner = new ContentView();
+			if (merged)
+				owner.Resources.MergedDictionaries.Add(new ResourceDictionary { ["color"] = Colors.Red });
+			else
+				owner.Resources["color"] = Colors.Red;
+			int notifications = 0;
+			((IElementDefinition)owner).AddResourcesChangedListener((_, _) => notifications++);
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(0, notifications);
+		}
+
+		[Fact]
+		public void BrushResourceRefreshDoesNotAllocateWithoutResourceScope()
+		{
+			var owner = new ContentView();
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+			for (int i = 0; i < 100; i++)
+				owner.RefreshResourcesOnBrushAttachment();
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				owner.RefreshResourcesOnBrushAttachment();
+
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		}
+
+		[Fact]
+		public void AttachingBrushRefreshesAnExistingAttachedBrush()
+		{
+			var parent = new ContentView();
+			var color = Colors.Red;
+			var fill = new SolidColorBrush();
+			fill.SetDynamicResource(SolidColorBrush.ColorProperty, "color");
+			var owner = new Microsoft.Maui.Controls.Shapes.Rectangle { Parent = parent, Fill = fill };
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			Assert.Equal(Colors.Red, fill.Color);
+
+			color = Colors.Blue;
+			owner.Stroke = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Blue, fill.Color);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MainPageMergedResourcesShadowApplicationResources(bool sourceDictionary)
+		{
+			var app = new MockApplication();
+			app.Resources["color"] = Colors.Blue;
+			app.Resources.Add(new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Blue } } });
+			var inner = new ResourceDictionary
+			{
+				{ "color", Colors.Red },
+				new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } } }
+			};
+			var outer = new ResourceDictionary();
+			if (sourceDictionary)
+				outer.SetSource(new Uri("Source.xaml", UriKind.Relative), inner);
+			else
+				outer.MergedDictionaries.Add(inner);
+			var label = new Label();
+			var box = new BoxView();
+			box.SetDynamicResource(BoxView.ColorProperty, "color");
+			var page = new ContentPage { Resources = outer, Content = new StackLayout { Children = { label, box } } };
+
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource snapshot.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(Colors.Red, box.Color);
+		}
+
+		[Fact]
+		public void MainPageCombinesApplicationStyleClassWithNestedSourceDictionary()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(new Style(typeof(Label))
+			{
+				Class = "accent",
+				Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 202.0 } }
+			});
+			var accent = new ResourceDictionary
+			{
+				new Style(typeof(ContentPage))
+				{
+					Class = "accent",
+					Setters = { new Setter { Property = VisualElement.WidthRequestProperty, Value = 101.0 } }
+				}
+			};
+			var source = new ResourceDictionary();
+			source.MergedDictionaries.Add(accent);
+			var resources = new ResourceDictionary();
+			resources.SetSource(new Uri("Outer.xaml", UriKind.Relative), source);
+			var label = new Label { StyleClass = new[] { "accent" } };
+			var page = new ContentPage { Resources = resources, StyleClass = new[] { "accent" }, Content = label };
+
+#pragma warning disable CS0618 // Exercise the legacy pre-window MainPage resource snapshot.
+			app.MainPage = page;
+#pragma warning restore CS0618
+
+			Assert.Equal(101.0, page.WidthRequest);
+			Assert.Equal(202.0, label.HeightRequest);
+		}
+
+		static VisualElement CreateBrushOwner(int attachment) => attachment switch
+		{
+			1 => new Border(),
+			2 => new BoxView(),
+			3 or 4 => new Microsoft.Maui.Controls.Shapes.Rectangle(),
+			_ => new ContentView()
+		};
+
+		static void AttachBrush(VisualElement owner, int attachment, Brush brush)
+		{
+			switch (attachment)
+			{
+				case 1:
+					((Border)owner).Stroke = brush;
+					break;
+				case 2:
+					((BoxView)owner).Fill = brush;
+					break;
+				case 3:
+					((Microsoft.Maui.Controls.Shapes.Shape)owner).Fill = brush;
+					break;
+				case 4:
+					((Microsoft.Maui.Controls.Shapes.Shape)owner).Stroke = brush;
+					break;
+				default:
+					owner.Background = brush;
+					break;
+			}
+		}
+
+		[Fact]
+		public void ChildAndCallbackResourceListenersKeepSubscriptionOrderAndSnapshot()
+		{
+			var parent = new ContentView();
+			var calls = new List<string>();
+			var definition = (IElementDefinition)parent;
+			var child = new ResourceListenerElement((_, _) => calls.Add("child"));
+			var added = new ResourceListenerElement((_, _) => calls.Add("added"));
+			Action<object, ResourcesChangedEventArgs> first = (_, _) =>
+			{
+				calls.Add("first");
+				child.Parent = null;
+				added.Parent = parent;
+			};
+			definition.AddResourcesChangedListener(first, includeRemovals: true);
+			child.Parent = parent;
+			definition.AddResourcesChangedListener((_, _) => calls.Add("last"), includeRemovals: true);
+			calls.Clear();
+
+			parent.Resources["key"] = "first";
+
+			Assert.Equal(new[] { "first", "child", "last" }, calls);
+			definition.RemoveResourcesChangedListener(first);
+			calls.Clear();
+			parent.Resources["key"] = "second";
+			Assert.Equal(new[] { "last", "added" }, calls);
+		}
+
+		[Fact]
+		public void ReparentedChildReceivesOnlyNewParentNotificationsIncludingRemovals()
+		{
+			var first = new ContentView();
+			var second = new ContentView();
+			var calls = new List<(object Sender, bool Removal)>();
+			var child = new ResourceListenerElement((sender, e) => calls.Add((sender, e.IsRemoval)));
+			child.Parent = first;
+			child.Parent = second;
+			child.Parent = second;
+			calls.Clear();
+
+			first.Resources["key"] = "old";
+			second.Resources["key"] = "new";
+			second.Resources.Remove("key");
+
+			Assert.Equal(new[] { ((object)second, false), ((object)second, true) }, calls);
+			child.Parent = null;
+			calls.Clear();
+			second.Resources["key"] = "detached";
+			Assert.Empty(calls);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ResourceSubscriptionKeepsChildAliveOnlyWhileParented(bool detach)
+		{
+			var parent = new ContentView();
+			var child = CreateResourceListenerChild(parent, detach);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.Equal(!detach, child.IsAlive);
+			GC.KeepAlive(parent);
+		}
+
+		[Fact]
+		public void ResourceSubscriptionDoesNotKeepParentAlive()
+		{
+			var child = new BareElement();
+			var parent = AttachToResourceListenerParent(child);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.False(parent.IsAlive);
+			Assert.Null(child.RealParent);
+			GC.KeepAlive(child);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateResourceListenerChild(Element parent, bool detach)
+		{
+			var child = new BareElement { Parent = parent };
+			Assert.Same(parent, child.RealParent);
+			if (detach)
+			{
+				child.Parent = null;
+				Assert.Null(child.RealParent);
+			}
+			return new WeakReference(child);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachToResourceListenerParent(Element child)
+		{
+			var parent = new BareElement();
+			child.Parent = parent;
+			Assert.Same(parent, child.RealParent);
+			return new WeakReference(parent);
+		}
+
+		[Fact]
+		public void FirstParentAttachmentDoesNotAllocateADelegatePerChild()
+		{
+			var parent = new BareElement();
+			var secondParent = new BareElement();
+			var children = new Element[1000];
+			for (var i = 0; i < children.Length; i++)
+				children[i] = new BareElement();
+
+			var firstAttachment = MeasureParentAttachment(children, parent);
+			var reparenting = MeasureParentAttachment(children, secondParent);
+			_output.WriteLine($"First attachment: {firstAttachment}; reparenting: {reparenting}; children: {children.Length}");
+
+			// Both paths allocate weak parent references and grow the same listener list.
+			// First attachment must not additionally allocate a cached delegate for every child.
+			Assert.True(firstAttachment <= reparenting, $"First attachment: {firstAttachment}; reparenting: {reparenting}");
+			Assert.Same(secondParent, children[children.Length - 1].Parent);
+			GC.KeepAlive(children);
+			GC.KeepAlive(parent);
+			GC.KeepAlive(secondParent);
+		}
+
+		static long MeasureParentAttachment(Element[] children, Element parent)
+		{
+			var warmup = new BareElement { Parent = parent };
+			warmup.Parent = null;
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < children.Length; i++)
+				children[i].Parent = parent;
+			return GC.GetAllocatedBytesForCurrentThread() - before;
+		}
+
+		sealed class ResourceListenerElement(Action<object, ResourcesChangedEventArgs> callback) : Element
+		{
+			internal override void OnParentResourcesChanged(object sender, ResourcesChangedEventArgs e)
+				=> callback(sender, e);
+		}
+
+		sealed class BareElement : Element
+		{
+		}
+
+		public DynamicResourceTests(ITestOutputHelper output)
+		{
+			_output = output;
 			Application.Current = new MockApplication();
 		}
 
@@ -838,8 +1376,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.SetDynamicResource(BindableResourceView.ResourceProperty, AppThemeBinding.AppThemeResource);
 
 			view.Parent = app;
+			view.Background = new SolidColorBrush(Colors.Transparent);
 
 			Assert.Equal(ApplicationModel.AppTheme.Dark, view.Resource);
+		}
+
+		[Fact]
+		public void AttachingBrushPreservesAppThemeBinding()
+		{
+			var app = new MockApplication { UserAppTheme = ApplicationModel.AppTheme.Dark };
+			var owner = new ContentView { Parent = app };
+			owner.SetAppThemeColor(VisualElement.BackgroundColorProperty, Colors.White, Colors.Black);
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Black, owner.BackgroundColor);
+			app.UserAppTheme = ApplicationModel.AppTheme.Light;
+			Assert.Equal(Colors.White, owner.BackgroundColor);
 		}
 
 		[Fact]
@@ -919,6 +1472,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Null(app.SystemResourcesIfCreated);
 				app.AddWindow(new Window(page));
 
+				Assert.Equal(Colors.Red, label.TextColor);
+				label.Background = new SolidColorBrush(Colors.Transparent);
 				Assert.Equal(Colors.Red, label.TextColor);
 				provider.Resources["AccentColor"] = Colors.Blue;
 				Assert.Equal(Colors.Blue, label.TextColor);
@@ -1530,6 +2085,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.Resources["textKey"] = "UpdatedResource";
 
 			Assert.Equal("FromResource", label.Text);
+		}
+
+		[Fact]
+		public void SharedDynamicResourceKeepsNotificationOrderWhenPropertyIsRegisteredAgain()
+		{
+			var label = new Label();
+			label.Resources["shared"] = "old";
+			label.SetDynamicResource(Label.TextProperty, "shared");
+			label.SetDynamicResource(Label.FontFamilyProperty, "shared");
+			label.RemoveDynamicResource(Label.TextProperty);
+			label.SetDynamicResource(Label.TextProperty, "shared");
+
+			var fontFamilyAtTextChange = new List<string>();
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.Text))
+					fontFamilyAtTextChange.Add(label.FontFamily);
+			};
+
+			label.Resources["shared"] = "new";
+
+			Assert.Equal(new[] { "old" }, fontFamilyAtTextChange);
+			Assert.Equal("new", label.Text);
+			Assert.Equal("new", label.FontFamily);
+		}
+
+		[Fact]
+		public void ManyDynamicResourcesKeepTrackingAfterRemovingSome()
+		{
+			var properties = new BindableProperty[12];
+			var element = new MockBindable { Resources = new ResourceDictionary() };
+			for (var i = 0; i < properties.Length; i++)
+			{
+				properties[i] = BindableProperty.Create($"P{i}", typeof(string), typeof(MockBindable));
+				element.Resources[$"key{i}"] = $"v{i}";
+				element.SetDynamicResource(properties[i], $"key{i}");
+			}
+
+			for (var i = 0; i < properties.Length; i += 3)
+				element.RemoveDynamicResource(properties[i]);
+
+			for (var i = 0; i < properties.Length; i++)
+				element.Resources[$"key{i}"] = $"updated{i}";
+
+			for (var i = 0; i < properties.Length; i++)
+				Assert.Equal(i % 3 == 0 ? $"v{i}" : $"updated{i}", element.GetValue(properties[i]));
+
+			element.SetDynamicResource(properties[0], "key1");
+			Assert.Equal("updated1", element.GetValue(properties[0]));
 		}
 
 		sealed class ManualValueDuringBindingConverter : IValueConverter

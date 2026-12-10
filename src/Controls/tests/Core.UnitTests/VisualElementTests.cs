@@ -326,6 +326,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Visibility.Collapsed, ((IView)child).Visibility);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LocalVisibilityChangeUnderHiddenParentInvalidatesMeasure(bool initialVisibility)
+		{
+			var parent = new Grid { IsVisible = false };
+			var child = new Button { IsVisible = initialVisibility };
+			var measureInvalidated = 0;
+			parent.Add(child);
+			child.MeasureInvalidated += (_, _) => measureInvalidated++;
+
+			child.IsVisible = !initialVisibility;
+
+			Assert.Equal(Visibility.Collapsed, ((IView)child).Visibility);
+			Assert.Equal(1, measureInvalidated);
+		}
+
 		[Fact]
 		public void AncestorVisibilityInvalidatesChildMeasureOnce()
 		{
@@ -759,6 +776,105 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.False(element.Batched);
 			Assert.True(batchCommitted);
+		}
+
+		[Fact]
+		public void ThrowingWidthNotificationStillDrainsPendingFrames()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var expected = new Rect(12, 22, 32, 42);
+			var error = new InvalidOperationException();
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Width) && element.Width == 31)
+				{
+					element.Frame = expected;
+					throw error;
+				}
+			};
+
+			Assert.Same(error, Assert.Throws<InvalidOperationException>(() => element.Frame = new Rect(11, 21, 31, 41)));
+			Assert.False(element.Batched);
+			var frameAfterException = element.Bounds;
+
+			new VisualElement().Frame = new Rect(1, 2, 3, 4);
+
+			Assert.Equal(expected, frameAfterException);
+			Assert.Equal(frameAfterException, element.Bounds);
+		}
+
+		[Fact]
+		public void ThrowingPendingFrameDoesNotReplayRemainingFramesOrSizes()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var sizeChangedCount = 0;
+			var error = new InvalidOperationException();
+			element.SizeChanged += (_, _) => sizeChangedCount++;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(VisualElement.Width))
+					return;
+
+				if (element.Width == 31)
+				{
+					element.Frame = new Rect(12, 22, 32, 42);
+					element.Frame = new Rect(13, 23, 33, 43);
+				}
+				else if (element.Width == 32)
+					throw error;
+			};
+
+			Assert.Same(error, Assert.Throws<InvalidOperationException>(() => element.Frame = new Rect(11, 21, 31, 41)));
+			Assert.False(element.Batched);
+			var frameAfterException = element.Bounds;
+
+			new VisualElement().Frame = new Rect(1, 2, 3, 4);
+
+			Assert.Equal(frameAfterException, element.Bounds);
+			Assert.Equal(0, sizeChangedCount);
+		}
+
+		[Fact]
+		public void NestedLayoutInSizeChangedAppliesSynchronously()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var expected = new Rect(12, 22, 32, 42);
+			var observed = Rect.Zero;
+			element.SizeChanged += (_, _) =>
+			{
+				if (element.Width == 31)
+				{
+					element.Layout(expected);
+					observed = element.Bounds;
+				}
+			};
+
+			element.Layout(new Rect(11, 21, 31, 41));
+
+			Assert.Equal(expected, observed);
+			Assert.Equal(expected, element.Bounds);
+		}
+
+		[Fact]
+		public void NestedLayoutInWidthNotificationIsDeferred()
+		{
+			var element = new VisualElement { Frame = new Rect(10, 20, 30, 40) };
+			var outer = new Rect(11, 21, 31, 41);
+			var expected = new Rect(12, 22, 32, 42);
+			var observed = Rect.Zero;
+			element.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Width) && element.Width == 31)
+				{
+					element.Layout(expected);
+					observed = element.Bounds;
+				}
+			};
+
+			element.Layout(outer);
+
+			Assert.Equal(outer, observed);
+			Assert.Equal(expected, element.Bounds);
 		}
 
 		[Fact]

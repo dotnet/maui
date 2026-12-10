@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					{
 						handler.UpdateCount++;
 						handler.LastColor = (toolbar.BarBackground as SolidColorBrush)?.Color;
-					}
+					},
+					[nameof(IToolbar.BackButtonVisible)] = (handler, _) => handler.BackButtonUpdated?.Invoke(),
 				};
 
 			public BackgroundTrackingHandler() : base(BackgroundMapper)
@@ -160,6 +161,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public int UpdateCount { get; private set; }
 			public Color LastColor { get; private set; }
+			public Action BackButtonUpdated { get; set; }
 
 			protected override object CreatePlatformElement() => new object();
 		}
@@ -231,12 +233,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task InitialNavigationWaitStaysPendingDuringToolbarUpdate()
+		{
+			var startingPage = new TestNavigationPage(true, new ContentPage(), setHandler: false);
+			IToolbarElement window = new TestWindow(startingPage);
+			var toolbar = (Toolbar)window.Toolbar;
+			var waitWasPending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var toolbarHandler = new BackgroundTrackingHandler();
+			toolbar.Handler = toolbarHandler;
+			toolbarHandler.SetVirtualView(toolbar);
+			toolbarHandler.BackButtonUpdated = () =>
+				waitWasPending.TrySetResult(!startingPage.NavigatingTask.IsCompleted);
+
+			((IView)startingPage).Handler = new TestNavigationHandler();
+
+			Assert.True(await waitWasPending.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+			await startingPage.NavigatingTask.WaitAsync(TimeSpan.FromSeconds(5));
+			GC.KeepAlive(window);
+		}
+
+		[Fact]
 		public async Task InsertPageBeforeRootPageShowsBackButton()
 		{
 			var window = new TestWindow();
 			IToolbarElement toolbarElement = window;
 			var startingPage = new TestNavigationPage(true, new ContentPage());
 			window.Page = startingPage;
+			await startingPage.NavigatingTask;
 			startingPage.Navigation.InsertPageBefore(new ContentPage(), startingPage.RootPage);
 			await Task.Delay(50);
 			Assert.True(toolbarElement.Toolbar.BackButtonVisible);
@@ -249,6 +272,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			IToolbarElement toolbarElement = window;
 			var startingPage = new TestNavigationPage(true, new ContentPage());
 			window.Page = startingPage;
+			// The test handler completes the initial navigation on a thread-pool thread; wait for it so its
+			// stack sync can't drop the page pushed below.
+			await startingPage.NavigatingTask;
 			await startingPage.Navigation.PushAsync(new ContentPage());
 			startingPage.Navigation.RemovePage(startingPage.RootPage);
 			await Task.Delay(50);

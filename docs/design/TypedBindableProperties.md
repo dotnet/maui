@@ -18,6 +18,27 @@ public double AnchorX
 
 Introduced in [#40798](https://github.com/dotnet/maui/pull/40798); framework-wide adoption in [#41047](https://github.com/dotnet/maui/pull/41047); follow-ups in [#41107](https://github.com/dotnet/maui/issues/41107).
 
+## Frame publication and reentrant layout
+
+`VisualElement` keeps unstored `X`, `Y`, `Width` and `Height` in its frame and
+publishes component notifications in that order. From a component's
+`PropertyChanged` handler, another layout of the same element is queued until
+the current publication unwinds. `Bounds` still returns the outer frame until
+that queued layout is applied. A layout called from `SizeChanged`, outside a
+component notification, applies synchronously.
+
+The outermost publication drains queued updates even when a notification throws,
+and still commits its batch if draining throws. If a queued update throws, the
+remaining frame and size notifications are discarded so they cannot retain
+elements or replay during an unrelated layout on the same thread.
+
+Before [#41200](https://github.com/dotnet/maui/pull/41200), component-handler
+layouts also applied synchronously. Restoring that behavior is a separate
+compatibility decision: it would require preserving immediate bounds updates
+while handling nested same-property notifications and stored bindings, rather
+than simply removing the queue guard. The current exception-safety fix does not
+change successful reentrant-layout timing.
+
 ## Instance-backed Window propagation
 
 `VisualElement.Window` and `BaseShellItem.Window` use `WithInstanceDefault` to keep propagated

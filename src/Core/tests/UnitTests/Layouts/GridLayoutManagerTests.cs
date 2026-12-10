@@ -2172,6 +2172,91 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			AssertArranged(view, new Rect(0, 0, 100, 50));
 		}
 
+		[Fact]
+		public void CachedOffsetsFollowRepeatedStarArrangement()
+		{
+			var grid = CreateGridLayout(rows: "*, *", columns: "*, *", rowSpacing: 6, colSpacing: 10);
+			grid.Padding.Returns(new Thickness(2, 3, 4, 5));
+			grid.HorizontalLayoutAlignment.Returns(LayoutAlignment.Fill);
+			grid.VerticalLayoutAlignment.Returns(LayoutAlignment.Fill);
+			var view = CreateTestView(new Size(20, 20));
+			SubstituteChildren(grid, view);
+			SetLocation(grid, view, row: 1, col: 1);
+
+			var manager = new GridLayoutManager(grid);
+			manager.Measure(210, 114);
+			manager.ArrangeChildren(new Rect(4, 8, 210, 114));
+			AssertArranged(view, new Rect(113, 67, 97, 50));
+
+			view.ClearReceivedCalls();
+			manager.ArrangeChildren(new Rect(3, 5, 110, 64));
+			AssertArranged(view, new Rect(62, 39, 47, 25));
+		}
+
+		[Fact]
+		public void CachedOffsetsPreserveFractionalOrderForOutOfOrderChildren()
+		{
+			var grid = CreateGridLayout(rows: "0.1, 0.2, 0.3", columns: "0.1, 0.2, 0.3");
+			grid.Padding.Returns(new Thickness(0.1));
+			grid.RowSpacing.Returns(0.1);
+			grid.ColumnSpacing.Returns(0.1);
+			var last = CreateTestView(new Size(0.1, 0.1));
+			var middle = CreateTestView(new Size(0.1, 0.1));
+			SubstituteChildren(grid, last, middle);
+			SetLocation(grid, last, row: 2, col: 2);
+			SetLocation(grid, middle, row: 1, col: 1);
+
+			MeasureAndArrangeAuto(grid);
+
+			double offset = 0.1;
+			offset += 0.1;
+			offset += 0.1;
+			AssertArranged(middle, new Rect(offset, offset, 0.2, 0.2));
+			offset += 0.2;
+			offset += 0.1;
+			AssertArranged(last, new Rect(offset, offset, 0.3, 0.3));
+		}
+
+		[Fact]
+		public void CachedOffsetsFollowReentrantMeasureDuringArrange()
+		{
+			var grid = CreateGridLayout(rows: "10, 10, 10", columns: "10, 10, 10");
+			grid.Padding.Returns(new Thickness(2, 3, 4, 5));
+			var first = CreateTestView(new Size(5, 5));
+			var last = CreateTestView(new Size(5, 5));
+			SubstituteChildren(grid, first, last);
+			SetLocation(grid, first);
+			SetLocation(grid, last, row: 2, col: 2);
+
+			var manager = new GridLayoutManager(grid);
+			manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
+			manager.ArrangeChildren(new Rect(0, 0, 100, 100));
+			manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
+			first.When(v => v.Arrange(Arg.Any<Rect>())).Do(_ =>
+			{
+				SubRowDefs(grid, CreateTestRows("20", "30", "40"));
+				SubColDefs(grid, CreateTestColumns("20", "30", "40"));
+				manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
+			});
+
+			manager.ArrangeChildren(new Rect(0, 0, 100, 100));
+
+			AssertArranged(last, new Rect(52, 53, 40, 40));
+		}
+
+		[Fact]
+		public void SpansAfterLargeOffsetsKeepSmallSizes()
+		{
+			var grid = CreateGridLayout(rows: "100000000000000000, 1, 2", columns: "100000000000000000, 1, 2");
+			var view = CreateTestView(new Size(1, 1));
+			SubstituteChildren(grid, view);
+			SetLocation(grid, view, row: 1, col: 1, rowSpan: 2, colSpan: 2);
+
+			MeasureAndArrangeAuto(grid);
+
+			AssertArranged(view, new Rect(1e17, 1e17, 3, 3));
+		}
+
 		static void AssertMatchesFreshManager(IGridLayout grid, GridLayoutManager reused, params IView[] views)
 		{
 			var reusedSize = reused.Measure(double.PositiveInfinity, double.PositiveInfinity);

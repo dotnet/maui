@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	public partial class VisualElement : NavigableElement, IAnimatable, IVisualElementController, IResourcesProvider, IStyleElement, IFlowDirectionController, IPropertyPropagationController, IVisualController, IWindowController, IView, IControlsVisualElement, IConstrainedView
+	public partial class VisualElement : NavigableElement, IAnimatable, IVisualElementController, IResourcesProvider, IStyleElement, IFlowDirectionController, IPropertyPropagationController, IVisualController, IWindowController, IView, IControlsVisualElement, IConstrainedView, IViewLocalVisibility
 	{
 		/// <summary>Bindable property for <see cref="NavigableElement.Navigation"/>.</summary>
 		public new static readonly BindableProperty NavigationProperty = NavigableElement.NavigationProperty;
@@ -364,8 +364,8 @@ namespace Microsoft.Maui.Controls
 				TrackWeakEventProxy(_backgroundProxy);
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
-				OnParentResourcesChanged(this.GetMergedResources());
-				((IElementDefinition)this).AddResourcesChangedListener(background.OnParentResourcesChanged);
+				RefreshResourcesOnBrushAttachment();
+				AddResourceScopeChangedListener(background.OnParentResourcesChanged);
 			}
 		}
 
@@ -771,6 +771,7 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// <para>This property represents the visibility set directly on the element. The effective visibility, available through <see cref="IView.Visibility"/>, also depends on the visibility of the element's ancestors.</para>
 		/// <para>When an element has <see cref="IsVisible"/> set to <see langword="false"/> it will no longer take up space in layouts or be eligible to receive any kind of input event.</para>
+		/// <para>When a hidden container is measured explicitly, its locally visible children can still contribute to its measured size.</para>
 		/// </remarks>
 		[TypeConverter(typeof(VisibilityConverter))]
 		public bool IsVisible
@@ -1382,6 +1383,9 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public event EventHandler MeasureInvalidated;
 
+		internal bool HasMeasureInvalidatedSubscribers(EventHandler except = null) =>
+			MeasureInvalidated is not null && MeasureInvalidated != except;
+
 		/// <summary>
 		/// Occurs when the size of an element changed.
 		/// </summary>
@@ -1449,6 +1453,17 @@ namespace Microsoft.Maui.Controls
 			if (child is View view)
 			{
 				view.ComputedConstraint = LayoutConstraint.None;
+			}
+		}
+
+		private protected override void OnParentChangingCore(Element oldParent, Element newParent)
+		{
+			base.OnParentChangingCore(oldParent, newParent);
+
+			if (oldParent is StructuredItemsView && IsSet(StructuredItemsView.IsItemTemplateRootProperty))
+			{
+				ClearValue(StructuredItemsView.IsItemTemplateRootProperty);
+				ComputedConstraint = LayoutConstraint.None;
 			}
 		}
 
@@ -1654,7 +1669,12 @@ namespace Microsoft.Maui.Controls
 
 		internal virtual void OnIsVisibleChanged(bool oldValue, bool newValue)
 		{
+			var wasEffectivelyVisible = _isVisibleCumulative;
 			(this as IPropertyPropagationController)?.PropagatePropertyChanged(IsVisibleProperty.PropertyName);
+
+			// Local visibility still affects measurement when an ancestor is hidden.
+			if (!wasEffectivelyVisible && !_isVisibleCumulative)
+				InvalidateMeasureInternal(InvalidationTrigger.Undefined);
 		}
 
 		internal override void OnParentResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
@@ -1662,25 +1682,36 @@ namespace Microsoft.Maui.Controls
 			if (values == null)
 				return;
 
-			if (!((IResourcesProvider)this).IsResourcesCreated || Resources.Count == 0)
+			if (!((IResourcesProvider)this).IsResourcesCreated)
 			{
 				base.OnParentResourcesChanged(values);
 				return;
 			}
 
-			var innerKeys = new HashSet<string>(StringComparer.Ordinal);
+			// Collect keys once without resolving lazy resources (issue #35500).
+			var localKeys = new HashSet<string>(StringComparer.Ordinal);
+			Resources.AddMergedResourceKeysTo(localKeys);
+			if (localKeys.Count == 0)
+			{
+				base.OnParentResourcesChanged(values);
+				return;
+			}
+
+			var seenKeys = new HashSet<string>(StringComparer.Ordinal);
 			var changedResources = new List<KeyValuePair<string, object>>();
-			// Iterate keys only to avoid resolving lazy resources (issue #35500).
-			foreach (string key in Resources.Keys)
-				innerKeys.Add(key);
 			foreach (KeyValuePair<string, object> value in values)
 			{
-				if (innerKeys.Add(value.Key))
+				if (!seenKeys.Add(value.Key))
+					continue;
+				if (!localKeys.Contains(value.Key))
 					changedResources.Add(value);
-				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+				else if (value.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal)
+					&& Resources.TryGetValue(value.Key, out var localValue)
+					&& localValue is IList<Style> localStyles
+					&& value.Value is IList<Style> parentStyles)
 				{
-					var mergedClassStyles = new List<Style>(Resources[value.Key] as List<Style>);
-					mergedClassStyles.AddRange(value.Value as List<Style>);
+					var mergedClassStyles = new List<Style>(localStyles);
+					mergedClassStyles.AddRange(parentStyles);
 					changedResources.Add(new KeyValuePair<string, object>(value.Key, mergedClassStyles));
 				}
 			}
@@ -2097,13 +2128,18 @@ namespace Microsoft.Maui.Controls
 						publication.PendingSizes.Enqueue((this, previousWidth, previousHeight));
 					}
 				}
-
-				if (outerOwner is null)
-					DrainPendingFrameUpdates(publication);
 			}
 			finally
 			{
-				BatchCommit();
+				try
+				{
+					if (outerOwner is null)
+						DrainPendingFrameUpdates(publication);
+				}
+				finally
+				{
+					BatchCommit();
+				}
 			}
 		}
 
@@ -2141,6 +2177,9 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
+				// A throwing notification must not leave work to replay during an unrelated layout.
+				publication.PendingFrames?.Clear();
+				publication.PendingSizes?.Clear();
 				publication.IsDrainingPendingFrames = false;
 			}
 		}
@@ -2365,6 +2404,11 @@ namespace Microsoft.Maui.Controls
 
 		static void ZIndexPropertyChanged(BindableObject bindable, int oldValue, int newValue)
 		{
+			if (bindable is VisualElement { Parent: Layout layout } child)
+			{
+				layout.OnChildZIndexChanged(child, oldValue, newValue);
+			}
+
 			if (bindable is IView view)
 			{
 				view.Handler?.Invoke(nameof(IView.ZIndex));
@@ -2491,6 +2535,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <inheritdoc/>
 		Visibility IView.Visibility => _isVisibleCumulative.ToVisibility();
+
+		bool IViewLocalVisibility.IsLocallyVisible => IsVisible;
 
 		/// <inheritdoc/>
 		Semantics? IView.Semantics => UpdateSemantics();

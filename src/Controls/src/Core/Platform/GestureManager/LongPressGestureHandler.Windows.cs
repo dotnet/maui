@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Controls.Platform
 			CancelTimers();
 		}
 
-		FrameworkElement? GetContainer() => 
+		FrameworkElement? GetContainer() =>
 			(_handler.ContainerView ?? _handler.PlatformView) as FrameworkElement;
 
 		View? GetView() => _handler.VirtualView as View;
@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (view == null)
 				return;
 
-			var recognizers = view.GestureRecognizers;
+			var recognizers = view.GestureRecognizersOrEmpty;
 			if (recognizers == null)
 				return;
 
@@ -125,7 +125,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void StartTimers(View view, MauiPoint position)
 		{
 			// Snapshot recognizers to avoid collection-modified issues in timer callbacks
-			var longPressRecognizers = view.GestureRecognizers.OfType<LongPressGestureRecognizer>().ToList();
+			var longPressRecognizers = view.GestureRecognizersOrEmpty.OfType<LongPressGestureRecognizer>().ToList();
 			if (longPressRecognizers.Count == 0)
 				return;
 

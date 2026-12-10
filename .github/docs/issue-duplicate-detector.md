@@ -89,10 +89,20 @@ Keywords cannot inject qualifiers, change repositories, select an endpoint, or
 invoke commands. Public repository metadata and every returned issue's
 repository/URL are checked. Agent tools still grant neither shell nor file writes.
 
-The native GitHub gateway separately enforces 30 `issue_read` calls per MCP
-session. These limits do not include public repository checks or the trusted
-collector/publisher's API reads. Ten investigated candidates remain an **agent
-instruction**, not an investigation counter. The trusted collector/publisher
+The 30 `issue_read` calls and ten investigated candidates are **agent
+instructions**, not gateway counters. The workflow must not declare `max-calls`:
+the compiler emits it as an allow-only `tool-call-limits` key, which the
+gateway's GitHub guard (through at least gh-aw-mcpg v0.5.18) rejects with
+`invalid guard policy transport shape`, failing every `issue_read`. From
+October to December 2026 that made every run end in `report_incomplete` without
+posting. These limits do not include public repository checks or the trusted
+collector/publisher's API reads.
+
+The agent has no shell or file-reading tool, so Copilot CLI tool responses too
+large to show inline (about 20 KB) are unreadable. The prompt therefore limits
+`get_comments` pages to 20 comments. The publisher ignores auxiliary
+`missing_tool`/`missing_data` reports (logging them as warnings) and still requires
+exactly one `add_comment`, `noop` or `report_incomplete` result. The trusted collector/publisher
 enforces five published matches, 300 comments per issue, and 1 MiB regular JSON
 files. The agent job also has a 15-minute timeout. A trusted post-agent step
 collects the service's run/source/hash-bound status, retains its diagnostics,
@@ -186,7 +196,7 @@ the later incomplete-discovery publication error was a consequence, not the caus
 
 [`IssueDuplicateCompiler.patch`](../scripts/IssueDuplicateCompiler.patch)
 retains the workflow's existing compiler corrections: preserve structured
-GitHub `allowed` entries and their `max-calls`, emit explicit Copilot tool
+GitHub `allowed` entries, emit explicit Copilot tool
 permissions, recognize `safeoutputs` in strict validation, and omit sink
 visibility only for explicitly named custom/publication servers. Each server
 gets an independent policy retaining exact repository accept patterns.
@@ -214,7 +224,7 @@ the same command-scoped environment wrapper. The build
 sets `GOWORK=off`, so parent- or source-local `go.work` files cannot override the
 pinned module's dependency selection. This isolates Go workspace resolution,
 not every aspect of the build environment. Replace this helper with a fixed
-official compiler after verifying that it preserves the counter policy, explicit
+official compiler after verifying that it preserves the explicit
 Copilot allowlist, disabled editing and scoped per-server sink policies; do not
 regenerate with an unpatched compiler or hand-edit the generated lock.
 

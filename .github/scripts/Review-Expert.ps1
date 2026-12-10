@@ -407,6 +407,150 @@ function Get-ExpertExpectedDimensions {
     return ,@($ids | Sort-Object)
 }
 
+function Get-ExpertBlameRanges {
+    param([string]$FileDiff, [int]$LineCount, [int]$Context = 15)
+
+    # Merge-base lines each hunk modifies or removes (or the insertion point), with context.
+    $ranges = [Collections.Generic.List[int[]]]::new()
+    foreach ($hunk in [regex]::Matches($FileDiff, '(?m)^@@ -(\d+)(?:,(\d+))? \+')) {
+        $start = [int]$hunk.Groups[1].Value
+        $count = if ($hunk.Groups[2].Success) { [int]$hunk.Groups[2].Value } else { 1 }
+        $last = if ($count -gt 0) { $start + $count - 1 } else { $start }
+        $from = [Math]::Max(1, $start - $Context)
+        $to = [Math]::Min($LineCount, $last + $Context)
+        if ($from -le $to) { $ranges.Add(@($from, $to)) }
+    }
+    $merged = [Collections.Generic.List[int[]]]::new()
+    foreach ($range in $ranges | Sort-Object { $_[0] }) {
+        if ($merged.Count -and $range[0] -le $merged[$merged.Count - 1][1] + 1) {
+            $merged[$merged.Count - 1][1] = [Math]::Max($merged[$merged.Count - 1][1], $range[1])
+        } else {
+            $merged.Add(@($range[0], $range[1]))
+        }
+    }
+    return ,@($merged | ForEach-Object { "$($_[0]),$($_[1])" })
+}
+
+function Get-ExpertHistory {
+    param([string[]]$Paths, [string]$MergeBase, [string]$Head, [Collections.Generic.List[string]]$Gaps)
+
+    # Blame only the merge-base lines around each changed hunk: whole-file --line-porcelain blame of one
+    # large file is megabytes, and every agent that reads it pays for it on each later request.
+    $history = [Collections.Generic.List[object]]::new()
+    $historyBytes = 0
+    $limit = 256KB
+    foreach ($path in $Paths | Select-Object -First 50) {
+        $commits = Invoke-ExpertGit -Arguments @('log', '-15', '--format=%H %as %an: %s', $Head, '--', $path)
+        $blame = ''
+        $ranges = @()
+        $exists = $true
+        try { [void](Invoke-ExpertGit -Arguments @('cat-file', '-e', "${MergeBase}:$path")) } catch { $exists = $false }
+        if ($exists) {
+            $mode = Invoke-ExpertGit -Arguments @('ls-tree', '--format=%(objectmode)', $MergeBase, '--', $path)
+            if ($mode -in @('100644', '100755')) {
+                $lineCount = @((Invoke-ExpertGit -Arguments @('show', "${MergeBase}:$path")) -split "`n").Count
+                $fileDiff = Invoke-ExpertGit -Arguments @('diff', '-U0', '--no-ext-diff', '--no-textconv', $MergeBase, $Head, '--', $path)
+                $ranges = Get-ExpertBlameRanges -FileDiff $fileDiff -LineCount $lineCount
+                if ($ranges.Count) {
+                    $arguments = @('blame', '--porcelain')
+                    foreach ($range in $ranges) { $arguments += @('-L', $range) }
+                    $blame = Invoke-ExpertGit -Arguments ($arguments + @($MergeBase, '--', $path))
+                }
+            }
+        }
+        $bytes = [Text.Encoding]::UTF8.GetByteCount($commits) + [Text.Encoding]::UTF8.GetByteCount($blame)
+        if ($blame -and $historyBytes + $bytes -gt $limit) {
+            $Gaps.Add("Pinned history exceeded its $($limit / 1KB) KB bound; $path has commits but no precomputed blame.")
+            $blame = ''
+            $ranges = @()
+            $bytes = [Text.Encoding]::UTF8.GetByteCount($commits)
+        }
+        if ($historyBytes + $bytes -gt $limit) {
+            $Gaps.Add("Pinned history exceeded its $($limit / 1KB) KB bound; later files have no precomputed history.")
+            break
+        }
+        $historyBytes += $bytes
+        $history.Add([ordered]@{ path = $path; commits = $commits; blame_revision = $MergeBase; blame_ranges = $ranges; blame = $blame })
+    }
+    if ($Paths.Count -gt 50) { $Gaps.Add('Pinned history covers only the first 50 changed files.') }
+    return ,$history.ToArray()
+}
+
+function Write-ExpertRulebookSlices {
+    param([int[]]$Dimensions, [string]$Directory)
+
+    # Each dimension worker needs the principles, its own CHECK rules and the exclusions, not all 32
+    # dimensions plus the orchestrator's routing and workflow.
+    $rulebook = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../agents/maui-expert-reviewer.md'))
+    $first = $rulebook.IndexOf("`n### 1. ", [StringComparison]::Ordinal)
+    $notFlag = $rulebook.IndexOf("`n## What NOT to Flag", [StringComparison]::Ordinal)
+    $routing = $rulebook.IndexOf("`n## Dimension Routing", [StringComparison]::Ordinal)
+    if ($first -lt 0 -or $notFlag -le $first -or $routing -le $notFlag) { throw 'The trusted rulebook layout changed.' }
+    $preamble = $rulebook.Substring(0, $first + 1)
+    $exclusions = $rulebook.Substring($notFlag + 1, $routing - $notFlag - 1)
+    $sections = [regex]::Matches($rulebook.Substring(0, $notFlag + 1), '(?ms)^### ([1-9][0-9]?)\. .*?(?=^### |\z)')
+    [void][IO.Directory]::CreateDirectory($Directory)
+    foreach ($id in $Dimensions) {
+        $section = @($sections | Where-Object { [int]$_.Groups[1].Value -eq $id })
+        if ($section.Count -ne 1) { throw "The trusted rulebook has no section for dimension $id." }
+        [IO.File]::WriteAllText((Join-Path $Directory "dimension-$id.md"),
+            "$preamble`n$($section[0].Value.TrimEnd())`n`n$exclusions", [Text.UTF8Encoding]::new($false))
+    }
+}
+
+function Get-ExpertIncrementalScope {
+    param([Collections.IDictionary]$Feedback, [string[]]$Paths, [string]$Head, [int[]]$FullDimensions)
+
+    # An Autopilot re-review after a fix round re-runs only the dimensions that had findings in this loop
+    # and those the code changed since the previous review routes to. The rest were clean on unchanged code.
+    $command = '^\s*/review\s+autopilot\s*$'
+    $starts = @(@($Feedback.comments | Where-Object {
+        ($_.user.type -ceq 'User' -and [string]$_.body -match $command) -or
+        ($_.user.login -ceq 'github-actions[bot]' -and ([string]$_.body).StartsWith("## MAUI Autopilot $([char]0x2014) Started"))
+    }) | ForEach-Object { [string]$_.created_at } | Sort-Object)
+    if (-not $starts.Count) { return $null }
+    $loopStart = $starts[-1]
+    $previous = @($Feedback.reviews | Where-Object {
+        $_.user.login -ceq 'github-actions[bot]' -and ([string]$_.body).StartsWith('## Expert Review') -and
+        [string]$_.submitted_at -gt $loopStart
+    } | Sort-Object { [string]$_.submitted_at }) | Select-Object -Last 1
+    if (-not $previous -or [string]$previous.commit_id -notmatch '^[0-9a-f]{40}$' -or $previous.commit_id -ceq $Head -or
+        ([string]$previous.body).Contains('Source assessment incomplete')) { return $null }
+    $names = Get-ExpertDimensionNames
+    $ids = @{}
+    foreach ($id in $names.Keys) { $ids[$names[$id]] = $id }
+    # Every dimension with a finding this loop, including findings withheld as duplicates of earlier comments.
+    $found = [Collections.Generic.HashSet[int]]::new()
+    foreach ($comment in @($Feedback.inline | Where-Object {
+        $_.user.login -ceq 'github-actions[bot]' -and [string]$_.created_at -gt $loopStart })) {
+        $match = [regex]::Match([string]$comment.body, '^\*\*\[(?:critical|major|moderate|minor)\]\s+([^*]+?)\*\*')
+        if ($match.Success -and $ids.ContainsKey($match.Groups[1].Value)) { [void]$found.Add($ids[$match.Groups[1].Value]) }
+    }
+    $count = [regex]::Match([string]$previous.body, '^## Expert Review\s+\S+\s+(\d+)')
+    if ($count.Success -and [int]$count.Groups[1].Value -gt 0 -and -not $found.Count) { return $null }
+    try {
+        [void](Invoke-ExpertGit -Arguments @('fetch', '--no-tags', 'origin', $previous.commit_id))
+        $delta = @((Invoke-ExpertGit -Arguments (@('diff', '--name-only', '-z', $previous.commit_id, $Head, '--') + $Paths)) -split "`0" |
+            Where-Object { $_ })
+        $deltaDiff = if ($delta.Count) {
+            Invoke-ExpertGit -Arguments (@('diff', '--no-ext-diff', '--no-textconv', $previous.commit_id, $Head, '--') + $delta)
+        } else { '' }
+    } catch { return $null }
+    $deltaDimensions = Get-ExpertExpectedDimensions -Paths $delta -Diff $deltaDiff
+    $selected = [Collections.Generic.HashSet[int]]::new()
+    foreach ($id in @(5, 6, 16) + @($found) + @($deltaDimensions)) {
+        if ($FullDimensions -contains $id) { [void]$selected.Add($id) }
+    }
+    if ($selected.Count -ge $FullDimensions.Count) { return $null }
+    return [ordered]@{
+        kind = 'incremental'
+        previous_head = [string]$previous.commit_id
+        dimensions = @($selected | Sort-Object)
+        carried_dimensions = @($FullDimensions | Where-Object { -not $selected.Contains($_) })
+        changed_paths = $delta
+    }
+}
+
 function Invoke-ExpertGather {
     if (-not $OutputDirectory) { throw 'Gather requires an output directory.' }
     if ($env:GITHUB_OUTPUT) { 'ready=false' >> $env:GITHUB_OUTPUT }
@@ -443,24 +587,13 @@ function Invoke-ExpertGather {
     Write-ExpertJson (Join-Path $OutputDirectory 'prior-feedback.json') $feedback
 
     $gaps = [Collections.Generic.List[string]]::new()
-    $history = [Collections.Generic.List[object]]::new()
-    $historyBytes = 0
-    foreach ($path in $paths | Select-Object -First 50) {
-        $commits = Invoke-ExpertGit -Arguments @('log', '-20', '--format=fuller', $head, '--', $path)
-        $mode = Invoke-ExpertGit -Arguments @('ls-tree', '--format=%(objectmode)', $head, '--', $path)
-        $blame = if ($mode -in @('100644', '100755')) {
-            Invoke-ExpertGit -Arguments @('blame', '--line-porcelain', $head, '--', $path)
-        } else { '' }
-        $bytes = [Text.Encoding]::UTF8.GetByteCount($commits) + [Text.Encoding]::UTF8.GetByteCount($blame)
-        if ($historyBytes + $bytes -gt 12MB) {
-            $gaps.Add('Pinned history exceeded its 12 MB collection bound; later files have no precomputed blame.')
-            break
-        }
-        $historyBytes += $bytes
-        $history.Add(@{ path = $path; commits = $commits; blame = $blame })
+    $history = Get-ExpertHistory -Paths $paths -MergeBase $mergeBase -Head $head -Gaps $gaps
+    Write-ExpertJson (Join-Path $OutputDirectory 'history.json') $history
+    $scope = if ($env:EXPERT_REVIEW_SCOPE -ceq 'incremental') {
+        Get-ExpertIncrementalScope -Feedback $feedback -Paths $paths -Head $head -FullDimensions $expectedDimensions
     }
-    if ($paths.Count -gt 50) { $gaps.Add('Pinned history covers only the first 50 changed files.') }
-    Write-ExpertJson (Join-Path $OutputDirectory 'history.json') $history.ToArray()
+    if ($scope) { $expectedDimensions = $scope.dimensions }
+    Write-ExpertRulebookSlices -Dimensions $expectedDimensions -Directory (Join-Path $OutputDirectory 'rules')
     if ($files.Count -ne $paths.Count -or $files.Count -ne $pr.changed_files) {
         $gaps.Add('GitHub changed-file metadata is incomplete; use the full pinned git diff and source.')
     }
@@ -484,12 +617,21 @@ function Invoke-ExpertGather {
     })
     $riskDirectory = Join-Path $OutputDirectory 'regression-check'
     if ($implementationPaths.Count) {
-        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Find-RegressionRisks.ps1') `
-            -PRNumber $PRNumber -Repo $Repository -BaseBranch $base `
-            -DiffFile (Join-Path $OutputDirectory 'pr.diff') -StrictEvidence `
-            -ChangedPathsFile (Join-Path $OutputDirectory 'changed-paths.json') `
-            -OutputDir $riskDirectory *> (Join-Path $OutputDirectory 'regression-collection.log')
-        if ($LASTEXITCODE -ne 0) {
+        # It makes one or more sequential gh calls per recent PR touching each file, which can exceed the
+        # collector step's 10-minute limit on long-lived files. Bound it so the review proceeds with a recorded gap.
+        $riskArguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'Find-RegressionRisks.ps1'),
+            '-PRNumber', $PRNumber, '-Repo', $Repository, '-BaseBranch', $base,
+            '-DiffFile', (Join-Path $OutputDirectory 'pr.diff'), '-StrictEvidence',
+            '-ChangedPathsFile', (Join-Path $OutputDirectory 'changed-paths.json'), '-OutputDir', $riskDirectory)
+        $riskProcess = Start-Process -FilePath 'pwsh' -ArgumentList $riskArguments -NoNewWindow -PassThru `
+            -RedirectStandardOutput (Join-Path $OutputDirectory 'regression-collection.log') `
+            -RedirectStandardError (Join-Path $OutputDirectory 'regression-collection.err.log')
+        $null = $riskProcess.Handle
+        $riskFinished = $riskProcess.WaitForExit(300000)
+        if (-not $riskFinished) { $riskProcess.Kill($true); $riskProcess.WaitForExit() }
+        if (-not $riskFinished) {
+            $gaps.Add('Historical regression cross-reference exceeded its 5-minute bound; do not infer CLEAN from missing evidence.')
+        } elseif ($riskProcess.ExitCode -ne 0) {
             $gaps.Add('Historical regression cross-reference failed; do not infer CLEAN from missing evidence.')
         } else {
             $risks = Read-ExpertJson (Join-Path $riskDirectory 'risks.json')
@@ -509,6 +651,7 @@ function Invoke-ExpertGather {
         infrastructure_sha = $infrastructure; paths = $paths; gaps = $gaps.ToArray()
         expected_dimensions = $expectedDimensions
     }
+    if ($scope) { $context.review_scope = $scope }
     Write-ExpertJson (Join-Path $OutputDirectory 'context.json') $context
     foreach ($file in Get-ChildItem -LiteralPath $OutputDirectory -File) {
         if ($file.Length -gt 16MB) { throw 'A context file exceeds the bounded review evidence limit.' }
@@ -588,8 +731,12 @@ function Invoke-ExpertPrepare {
     $dimensions = Get-ExpertDimensions $state.activated_dimensions
     $expectedDimensions = Get-ExpertExpectedDimensions -Paths $context.paths `
         -Diff ([IO.File]::ReadAllText((Join-Path $ContextDirectory 'pr.diff')))
-    if ((@(Get-ExpertDimensions $context.expected_dimensions | Sort-Object) -join ',') -cne ($expectedDimensions -join ',') -or
-        (@($dimensions | Sort-Object) -join ',') -cne ($expectedDimensions -join ',')) {
+    $routed = @(Get-ExpertDimensions $context.expected_dimensions | Sort-Object)
+    $incremental = $context.Contains('review_scope') -and $context.review_scope.kind -ceq 'incremental'
+    # An incremental re-review routes a subset of the full routing; a full review routes exactly it.
+    $routingValid = if ($incremental) { -not @($routed | Where-Object { $expectedDimensions -notcontains $_ }).Count }
+        else { ($routed -join ',') -ceq ($expectedDimensions -join ',') }
+    if (-not $routingValid -or (@($dimensions | Sort-Object) -join ',') -cne ($routed -join ',')) {
         throw 'Submitted dimensions do not match trusted frozen-path and conditional routing.'
     }
     $dimensionNames = Get-ExpertDimensionNames
@@ -780,6 +927,9 @@ function Invoke-ExpertPrepare {
                 $more = if ($breakingLocations.Count) { 'more ' } else { '' }
                 $body += "`n> - $breakingWithheld $($more)could not be attached inline; retained in [run artifacts]($runUrl)."
             }
+        }
+        if ($incremental) {
+            $body += "`n`nRe-checked $($routed.Count) of $($routed.Count + @($context.review_scope.carried_dimensions).Count) dimensions: those with findings in this loop and those the changes since ``$(([string]$context.review_scope.previous_head).Substring(0, 7))`` touch. The others found nothing there, on unchanged code."
         }
         if ($gaps.Count) {
             $body += "`n`nSource assessment incomplete ($completed/$($dimensions.Count) dimensions); finding count is partial."

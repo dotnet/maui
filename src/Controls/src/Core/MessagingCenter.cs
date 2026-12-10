@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls
 	}
 
 	/// <summary>Associates a callback on subscribers with a specific message name.</summary>
+	/// <remarks>Collected subscriptions are periodically pruned when new subscriptions are added to the same message.</remarks>
 	[Obsolete("We recommend migrating to `CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger`: https://www.nuget.org/packages/CommunityToolkit.Mvvm")]
 	internal class MessagingCenter : IMessagingCenter
 	{
@@ -104,8 +105,28 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		readonly Dictionary<Sender, List<Subscription>> _subscriptions =
-			new Dictionary<Sender, List<Subscription>>();
+		sealed class SubscriptionList : List<Subscription>
+		{
+			int _additionsUntilCleanup = 16;
+
+			public void AddSubscription(Subscription subscription)
+			{
+				if (--_additionsUntilCleanup == 0)
+				{
+					RemoveAll(static subscription => subscription.CanBeRemoved());
+					// Budget by survivors so quiet messages stay bounded without scanning on every subscribe.
+					_additionsUntilCleanup = Math.Max(16, Count);
+				}
+
+				Add(subscription);
+			}
+
+			public void SubscriptionsRemoved()
+				=> _additionsUntilCleanup = Math.Min(_additionsUntilCleanup, Math.Max(16, Count));
+		}
+
+		readonly Dictionary<Sender, SubscriptionList> _subscriptions =
+			new Dictionary<Sender, SubscriptionList>();
 
 		public static void Send<TSender, TArgs>(TSender sender, string message, TArgs args) where TSender : class
 		{
@@ -229,15 +250,13 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(message));
 			var key = new Sender(message, senderType, argType);
 			var value = new Subscription(subscriber, target, methodInfo, filter);
-			if (_subscriptions.ContainsKey(key))
+			if (!_subscriptions.TryGetValue(key, out var list))
 			{
-				_subscriptions[key].Add(value);
-			}
-			else
-			{
-				var list = new List<Subscription> { value };
+				list = new SubscriptionList();
 				_subscriptions[key] = list;
 			}
+
+			list.AddSubscription(value);
 		}
 
 		void InnerUnsubscribe(string message, Type senderType, Type argType, object subscriber)
@@ -251,6 +270,7 @@ namespace Microsoft.Maui.Controls
 			if (!_subscriptions.ContainsKey(key))
 				return;
 			_subscriptions[key].RemoveAll(sub => sub.CanBeRemoved() || sub.Subscriber.Target == subscriber);
+			_subscriptions[key].SubscriptionsRemoved();
 			if (!_subscriptions[key].Any())
 				_subscriptions.Remove(key);
 		}
