@@ -657,7 +657,7 @@ namespace Microsoft.Maui.Platform
 				nuint index = position is not null && position.Index < count ? position.Index : 0;
 				// Start at the last successful index, but re-read native state and wrap
 				// around: app mappings can change visibility or reorder any subview.
-				for (nuint scanned = 0; scanned < count; scanned++)
+				for (nuint scanned = 0; scanned < count && (scan is null || scan.TryVisit()); scanned++)
 				{
 					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleBranch(child, depth, scan))
 					{
@@ -678,6 +678,9 @@ namespace Microsoft.Maui.Platform
 			var children = platformView.Subviews;
 			foreach (var child in children)
 			{
+				if (scan is not null && !scan.TryVisit())
+					break;
+
 				if (HasAccessibleBranch(child, depth, scan))
 					return true;
 			}
@@ -686,7 +689,7 @@ namespace Microsoft.Maui.Platform
 		}
 
 		static bool HasAccessibleBranch(UIView view, int parentDepth, DeepAccessibilityScan? scan = null) =>
-			scan?.IsVisitBudgetExhausted() == true || IsAccessibleBranch(view) && (view.IsAccessibilityElement
+			IsAccessibleBranch(view) && (view.IsAccessibilityElement
 				|| (parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1)
 					: ContinueDeepAccessibilityScan(view, scan)));
 
@@ -708,10 +711,16 @@ namespace Microsoft.Maui.Platform
 		{
 			readonly HashSet<NSObject> _visited = new(ReferenceEqualityComparer.Instance);
 			readonly Stack<NSObject> _pending = new();
-			int _visits;
+			int _remainingVisits = MaxDeepAccessibleSubviewVisits;
 
-			// If work is exhausted, leave the branch navigable rather than hiding a possible action.
-			public bool IsVisitBudgetExhausted() => ++_visits > MaxDeepAccessibleSubviewVisits;
+			public bool TryVisit()
+			{
+				if (_remainingVisits == 0)
+					return false;
+
+				_remainingVisits--;
+				return true;
+			}
 
 			public void Add(NSObject entry)
 			{
@@ -721,7 +730,8 @@ namespace Microsoft.Maui.Platform
 
 			public bool HasAccessibleChild()
 			{
-				while (_pending.TryPop(out var entry))
+				// An unvisited branch is not evidence of accessible content.
+				while (_remainingVisits > 0 && _pending.TryPop(out var entry))
 				{
 					if (entry is UIView view
 						? HasAccessibleSubview(view, MaxAccessibleSubviewDepth, this)
@@ -745,7 +755,7 @@ namespace Microsoft.Maui.Platform
 		static bool HasAccessibleElement(NSArray elements, int depth, DeepAccessibilityScan? scan)
 		{
 			var count = elements.Count;
-			for (nuint i = 0; i < count; i++)
+			for (nuint i = 0; i < count && (scan is null || scan.TryVisit()); i++)
 			{
 				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, scan))
 					return true;
@@ -758,9 +768,6 @@ namespace Microsoft.Maui.Platform
 		{
 			if (entry is UIView view)
 				return HasAccessibleBranch(view, depth, scan);
-
-			if (scan?.IsVisitBudgetExhausted() == true)
-				return true;
 
 			if (entry is null)
 				return false;
@@ -798,7 +805,7 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			for (nint i = 0; i < count; i++)
+			for (nint i = 0; i < count && (scan is null || scan.TryVisit()); i++)
 			{
 				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
 				if (IsAccessibleEntry(entry, depth, scan))

@@ -195,6 +195,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(hasAccessibleChild, native.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task ContentRoleKeepsSummaryWhenDecorativeNativeScanExhaustsBudget() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView { AutomationId = "BroadDeepDecorative" };
+			CreateHandler<DeepNativeWrapperHandler>(child);
+			var parent = new Border { Content = child };
+			SemanticProperties.SetDescription(parent, "Summary");
+			var native = CreateHandler<BorderHandler>(parent).PlatformView;
+
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class DeepNativeWrapperHandler : ViewHandler<IView, UIView>
 	{
 		public DeepNativeWrapperHandler() : base(ViewMapper)
@@ -209,7 +223,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int wrappers = VirtualView?.AutomationId switch
 			{
 				"DeepDecorative" or "DeepActionUnderGrid" => 30,
-				"VeryDeepAction" or "VeryDeepDecorative" => 34,
+				"VeryDeepAction" or "VeryDeepDecorative" or "BroadDeepDecorative" => 34,
 				_ => 31,
 			};
 			for (int i = 0; i < wrappers; i++)
@@ -222,6 +236,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				wrapper.AddSubview(new UIButton { IsAccessibilityElement = true });
 			else if (VirtualView?.AutomationId is "DeepDecorative" or "VeryDeepDecorative")
 				wrapper.AddSubview(new UIView { IsAccessibilityElement = false });
+			else if (VirtualView?.AutomationId is "BroadDeepDecorative")
+			{
+				for (int i = 0; i < 513; i++)
+					wrapper.AddSubview(new UIView { IsAccessibilityElement = false });
+			}
 			return root;
 		}
 	}
