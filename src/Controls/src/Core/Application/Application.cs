@@ -132,7 +132,7 @@ namespace Microsoft.Maui.Controls
 				if (value is not null)
 				{
 					value.OnParentResourcesChanged(this.GetMergedResources());
-					((IElementDefinition)this).AddResourcesChangedListener(value.OnParentResourcesChanged, includeRemovals: true);
+					AddResourceScopeChangedListener(value.OnParentResourcesChanged, includeRemovals: true);
 				}
 
 				if (Windows.Count == 1)

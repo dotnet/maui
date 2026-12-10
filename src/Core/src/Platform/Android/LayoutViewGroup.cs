@@ -62,6 +62,18 @@ namespace Microsoft.Maui.Platform
 			_isInsetListenerSet = MauiWindowInsetListenerExtensions.TrySetMauiWindowInsetListener(this, _context);
 		}
 
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			var notifyBeforeNative = PlatformFocusTracker.NotifyBeforeNativeFocusCallback(gainFocus);
+			if (notifyBeforeNative)
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+
+			if (!notifyBeforeNative && !PlatformFocusTracker.HasWindowFocusObserver(this))
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+		}
+
 		protected override void OnDetachedFromWindow()
 		{
 			base.OnDetachedFromWindow();

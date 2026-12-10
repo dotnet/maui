@@ -10,7 +10,8 @@ namespace Microsoft.Maui.Controls
 	/// Notifies an element and its descendants that the resources above them were replaced because the element
 	/// got a new parent. Instead of listing every key of the new ancestor chain, receivers check their own
 	/// DynamicResource keys with <see cref="Reaches"/>. <see cref="ResourcesChangedEventArgs.Keys"/> is the same key
-	/// set the eager notification delivered, but it is only built if a listener enumerates it.
+	/// set the eager notification delivered, but it is only built if a listener enumerates it. Listeners that
+	/// may retain the notification receive <see cref="ToSnapshot"/> instead of this live scope.
 	/// </summary>
 	sealed class ResourceScopeChangedEventArgs : ResourcesChangedEventArgs
 	{
@@ -23,7 +24,7 @@ namespace Microsoft.Maui.Controls
 		readonly ResourceScopeChangedEventArgs _outer;
 		readonly string[] _mergedStyleClasses;
 
-		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses = null)
+		ResourceScopeChangedEventArgs(ScopeKeys keys, Func<string, object> resolver, IElementDefinition scope, ResourceDictionary shadowingResources, ResourceScopeChangedEventArgs outer, string[] mergedStyleClasses)
 			: base(keys, resolver)
 		{
 			keys.Owner = this;
@@ -36,11 +37,21 @@ namespace Microsoft.Maui.Controls
 		/// <param name="scope">The new parent.</param>
 		/// <param name="resolver">Resolves values from the element whose parent changed.</param>
 		public static ResourceScopeChangedEventArgs Create(IElementDefinition scope, Func<string, object> resolver)
-			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null);
+			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), resolver, scope, null, null, null);
 
 		/// <summary>Returns the notification as seen below an element that defines <paramref name="resources"/>.</summary>
 		public ResourceScopeChangedEventArgs ShadowedBy(ResourceDictionary resources, string[] mergedStyleClasses)
 			=> new ResourceScopeChangedEventArgs(new ScopeKeys(), Resolver, _scope, resources, this, mergedStyleClasses);
+
+		/// <summary>Captures keys and values before delivering the notification to a retaining listener.</summary>
+		public ResourcesChangedEventArgs ToSnapshot()
+		{
+			var values = new Dictionary<string, object>(StringComparer.Ordinal);
+			foreach (var key in Keys)
+				values[key] = ResolveValue(key);
+
+			return new ResourcesChangedEventArgs(values.Keys, key => values.TryGetValue(key, out var value) ? value : null);
+		}
 
 		public bool IsMergedStyleClassPhase => _shadowingResources is null && _mergedStyleClasses is not null;
 

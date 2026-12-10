@@ -211,8 +211,6 @@ pre-agent-steps:
 # AIC — it rests on the safe-output caps (max 3 create-PR / 3 comment / 3 push per run),
 # the 10-attempt-per-PR ceiling (effectiveAttempt), allowed-files (src/** + PublicAPI),
 # and the [ci-fix] title + agentic-workflows label + ci-fix/** branch gates.
-max-ai-credits: -1
-max-daily-ai-credits: -1
 
 concurrency:
   group: "ci-status-fix"
@@ -559,6 +557,8 @@ post-steps:
       exit "${failed}"
 
 timeout-minutes: 90
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 network:
   allowed:
