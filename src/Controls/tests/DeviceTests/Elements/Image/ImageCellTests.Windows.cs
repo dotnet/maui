@@ -193,6 +193,62 @@ public class ImageCellTests : ControlsHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task TemplateImagePreservesNativeSourceBindingDuringAndAfterLoad()
+	{
+		var service = new CellImageService();
+		EnsureHandlerCreated(builder =>
+			builder.ConfigureImageSources(services => services.AddService<IFontImageSource>(_ => service)));
+		var button = new Button { Text = "Image host" };
+
+		await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
+		{
+			var font = new FontImageSource { Glyph = "X", Parent = button };
+#pragma warning disable CS0618 // ImageCell is the legacy control under test.
+			var cell = new ImageCell { ImageSource = font };
+#pragma warning restore CS0618
+			var template = Assert.IsType<Microsoft.UI.Xaml.DataTemplate>(
+				Microsoft.UI.Xaml.Application.Current.Resources["ImageCell"]);
+			var content = Assert.IsAssignableFrom<FrameworkElement>(template.LoadContent());
+			content.DataContext = cell;
+			handler.PlatformView.Content = content;
+			await content.OnLoadedAsync();
+			var image = Assert.IsType<WImage>(content.GetFirstDescendant<WImage>());
+			await image.OnLoadedAsync();
+			await AssertionExtensions.AssertEventually(() => image.Source is not null);
+
+			var initialLoads = service.LoadCount;
+			var completion = new TaskCompletionSource<IImageSourceServiceResult<WImageSource>?>();
+			service.Pending = completion.Task;
+			font.Glyph = "Y";
+			Assert.Null(image.Source);
+			Assert.Equal(initialLoads + 1, service.LoadCount);
+
+			var native = new WImage { Source = new WriteableBitmap(32, 32) };
+			image.SetBinding(WImage.SourceProperty, new Binding
+			{
+				Source = native,
+				Path = new PropertyPath(nameof(native.Source))
+			});
+			var unused = new ImageSourceServiceResult(new WriteableBitmap(16, 16));
+			completion.SetResult(unused);
+			await AssertionExtensions.AssertEventually(() => unused.IsDisposed);
+			Assert.Same(native.Source, image.Source);
+
+			service.Pending = null;
+			var unloaded = image.OnUnloadedAsync();
+			handler.PlatformView.Content = null;
+			await unloaded;
+			handler.PlatformView.Content = content;
+			await image.OnLoadedAsync();
+			font.Glyph = "Z";
+			Assert.Equal(initialLoads + 1, service.LoadCount);
+			Assert.NotNull(image.GetBindingExpression(WImage.SourceProperty));
+			native.Source = new WriteableBitmap(48, 48);
+			Assert.Same(native.Source, image.Source);
+		});
+	}
+
 	sealed class CellImageService : IImageSourceService<IFontImageSource>
 	{
 		public Task<IImageSourceServiceResult<WImageSource>?>? Pending { get; set; }

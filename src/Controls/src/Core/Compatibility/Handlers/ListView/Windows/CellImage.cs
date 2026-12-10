@@ -107,9 +107,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					// Releasing the previous result can synchronously start another load.
 					if (_loads.Token == token)
 					{
-						_image.Source = null;
+						TemplatePropertyValues.Set(_image, WImage.SourceProperty, null);
 						// The cell can load before it has a MAUI context; the next change or Loaded tries again.
-						if (_loads.Token == token && _source is { } source && source.FindMauiContext(true) is { } context)
+						if (_loads.Token == token && _source is { } source &&
+							TemplatePropertyValues.CanSet(_image, WImage.SourceProperty) && source.FindMauiContext(true) is { } context)
 						{
 							LoadAsync(source, context, token).FireAndForget(context.CreateLogger<CellImage>());
 							return;
@@ -134,13 +135,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					var service = provider.GetRequiredImageSourceService(source);
 					var scale = context.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1f;
 					result = await service.GetImageSourceAsync(source, scale, token);
-					if (result is not null)
+					if (result is not null && _loads.Token == token && TemplatePropertyValues.CanSet(_image, WImage.SourceProperty))
 					{
 						var image = result.Value;
 						if (_loads.TrySetResult(result, token))
 						{
 							result = null;
-							_image.Source = image;
+							TemplatePropertyValues.Set(_image, WImage.SourceProperty, image);
 						}
 					}
 				}
@@ -149,7 +150,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 				finally
 				{
-					_loads.CompleteLoad(result, token);
+					_loads.CompleteLoad(null, token);
+					result?.Dispose();
 				}
 			}
 		}
