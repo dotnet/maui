@@ -239,7 +239,7 @@ public class ResizetizerTests : BaseBuildTest
 		var androidFramework = $"{DotNetCurrent}-android";
 		Assert.True(DotnetInternal.Build(appFile, "Debug", framework: androidFramework, properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(appFile)} failed to build for Android. Check test output/attachments for errors.");
-		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.png")),
+		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.webp")),
 			"Android was missing the image file.");
 
 		// build and assert iOS
@@ -1104,7 +1104,7 @@ public class ResizetizerTests : BaseBuildTest
 		var androidFramework = $"{DotNetCurrent}-android";
 		Assert.True(DotnetInternal.Build(appFile, "Debug", framework: androidFramework, properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(appFile)} failed to build for Android. Check test output/attachments for errors.");
-		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.png")),
+		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.webp")),
 			"Android should NOT have the image file (AdditionalProperties should have excluded it).");
 
 		if (TestEnvironment.IsWindows)
@@ -1174,9 +1174,9 @@ public class ResizetizerTests : BaseBuildTest
 		var androidFramework = $"{DotNetCurrent}-android";
 		Assert.True(DotnetInternal.Build(appFile, "Debug", framework: androidFramework, properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(appFile)} failed to build for Android. Check test output/attachments for errors.");
-		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "alternate_image.png")),
+		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "alternate_image.webp")),
 			"Android was missing alternate_image — AdditionalProperties was not propagated.");
-		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "default_image.png")),
+		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "default_image.webp")),
 			"Android should NOT have default_image — AdditionalProperties should have selected the alternate.");
 
 		if (TestEnvironment.IsWindows)

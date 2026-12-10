@@ -258,6 +258,189 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		void SetupLateFocusableLabelBuilder() =>
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ILabel.Text), (handler, label) =>
+				{
+					var focusable = !string.IsNullOrEmpty(label.Text);
+					handler.PlatformView.Focusable = focusable;
+					handler.PlatformView.FocusableInTouchMode = focusable;
+				});
+				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
+			}));
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper(bool initiallyFocusable)
+		{
+			SetupLateFocusableLabelBuilder();
+
+			var entry = new Entry();
+			var page = new ContentPage { Content = entry };
+			var titleView = new Label
+			{
+				Text = initiallyFocusable ? "Title" : string.Empty,
+				IsTextSelectable = false
+			};
+			Shell.SetTitleView(page, titleView);
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Content = page } }
+			}));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
+					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
+
+				var platformView = titleView.ToPlatform();
+				Assert.Empty(titleView.GestureRecognizers);
+				Assert.Equal(initiallyFocusable, platformView.Focusable);
+				Assert.Equal(initiallyFocusable, platformView.FocusableInTouchMode);
+
+				Assert.True(entry.ToPlatform().RequestFocus());
+				await AssertEventually(() => entry.IsFocused && !titleView.IsFocused);
+
+				var focusedCount = 0;
+				titleView.Focused += (_, _) => focusedCount++;
+				if (!initiallyFocusable)
+					titleView.Text = "Title";
+
+				Assert.True(platformView.Focusable);
+				Assert.True(platformView.FocusableInTouchMode);
+				Assert.True(platformView.RequestFocus());
+				await AssertEventually(() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused);
+				Assert.Equal(1, focusedCount);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeFocusTracksShellFlyoutHeaderAndFooter(bool footer)
+		{
+			SetupLateFocusableLabelBuilder();
+
+			var entry = new Entry();
+			var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { new ContentPage { Content = entry } }, Title = "Flyout item" };
+				shell.FlyoutBehavior = FlyoutBehavior.Locked;
+				if (footer)
+					shell.FlyoutFooter = label;
+				else
+					shell.FlyoutHeader = label;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow &&
+					label.Handler is not null && label.ToPlatform().IsAttachedToWindow);
+
+				var nativeEntry = entry.ToPlatform();
+				var nativeLabel = label.ToPlatform();
+				Assert.False(nativeLabel.Focusable);
+				Assert.True(nativeEntry.RequestFocus());
+				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused);
+
+				var focusedCount = 0;
+				var unfocusedCount = 0;
+				label.Focused += (_, _) => focusedCount++;
+				label.Unfocused += (_, _) => unfocusedCount++;
+				label.Text = "Flyout decoration";
+
+				Assert.True(nativeLabel.FocusableInTouchMode);
+				Assert.True(nativeLabel.RequestFocus());
+				await AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
+				Assert.Equal(1, focusedCount);
+				Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
+				Assert.Same(label, nativeLabel.GetVisualTreeElement(searchAncestors: false));
+
+				Assert.True(nativeEntry.RequestFocus());
+				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused && !label.IsFocused);
+				Assert.Equal(1, unfocusedCount);
+			});
+		}
+
+		[Fact]
+		public async Task NativeFocusTracksSelectableShellTitleView()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var titleView = new Label { Text = "Title", IsTextSelectable = true };
+			Shell.SetTitleView(page, titleView);
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Content = page } }
+			}));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow);
+
+				var platformView = titleView.ToPlatform();
+				platformView.ClearFocus();
+				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
+				Assert.True(platformView.RequestFocus());
+				await AssertEventually(() => platformView.HasFocus);
+				await AssertEventually(() => titleView.IsFocused);
+			});
+		}
+
+		[Fact]
+		public async Task NativeFocusTracksLateGestureShellTitleView()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var entry = new Entry();
+			page.Content = entry;
+			var titleView = new Label { Text = "Title" };
+			Shell.SetTitleView(page, titleView);
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Content = page } }
+			}));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await AssertEventually(() =>
+					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
+					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
+
+				var platformView = titleView.ToPlatform();
+				Assert.False(platformView.Focusable);
+				Assert.False(PlatformFocusTracker.IsRemembered(platformView));
+				platformView.ClearFocus();
+				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
+				Assert.True(entry.ToPlatform().RequestFocus());
+				await AssertEventually(() => entry.IsFocused);
+
+				titleView.GestureRecognizers.Add(new LongPressGestureRecognizer());
+
+				await AssertEventually(
+					() => platformView.Focusable,
+					message: "The late-added gesture did not make the title view focusable");
+				Assert.True(PlatformFocusTracker.IsRemembered(platformView));
+				platformView.FocusableInTouchMode = true;
+				Assert.True(platformView.RequestFocus());
+				await AssertEventually(
+					() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused,
+					message: "The focus tracker did not observe the title view's native focus");
+			});
+		}
+
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
 
@@ -1404,6 +1587,49 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTopTabTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangedShellContentsReleaseRendererSubscriptions(bool hide)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellRenderer>();
+			}));
+
+			var firstPage = new ContentPage();
+			var retained = new ShellContent { Title = "Retained", Content = new ContentPage() };
+			var tab = new Tab { Items = { new ShellContent { Content = firstPage }, retained } };
+			var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(firstPage);
+				Assert.Single(RendererSubscriptions(retained));
+
+				if (hide)
+					retained.IsVisible = false;
+				else
+					tab.Items.Remove(retained);
+
+				Assert.Empty(RendererSubscriptions(retained));
+
+				if (hide)
+					retained.IsVisible = true;
+				else
+					tab.Items.Add(retained);
+
+				Assert.Single(RendererSubscriptions(retained));
+				tab.Items.Clear();
+				Assert.Empty(RendererSubscriptions(retained));
+			});
+		}
+
+		static Delegate[] RendererSubscriptions(ShellContent content) =>
+			content.GetPropertyChangedInvocationList()
+				.Where(handler => handler.Target is ShellSectionRenderer).ToArray();
+
 		[Fact]
 		public async Task ProgrammaticTopTabNavigationUpdatesToolbar()
 		{

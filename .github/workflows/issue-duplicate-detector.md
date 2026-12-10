@@ -133,7 +133,9 @@ sandbox:
       # Preserve the explicit repository scope instead of replacing it with all public repos.
       MCP_GATEWAY_FORCE_PUBLIC_REPOS: "false"
 
-# Preserve call-limit metadata with CompileIssueDuplicateDetector.sh.
+# Compile with CompileIssueDuplicateDetector.sh. Do not add `max-calls`: the compiler
+# emits it as allow-only `tool-call-limits`, which the gateway's GitHub guard rejects,
+# failing every issue_read. The 30-read budget is enforced by the prompt instead.
 tools:
   bash: false
   edit: false
@@ -143,9 +145,7 @@ tools:
     toolsets: [issues]
     allowed-repos: [dotnet/maui]
     private-to-public-flows: [safeoutputs, duplicate-search]
-    allowed:
-      - name: issue_read
-        max-calls: 30
+    allowed: [issue_read]
     min-integrity: none
 
 mcp-servers:
@@ -331,6 +331,8 @@ concurrency:
   job-discriminator: ${{ github.run_id }}
 
 timeout-minutes: 15
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 ---
 
 # Issue duplicate detector
@@ -374,6 +376,11 @@ the trusted target. Never label, close, reopen, or modify issues.
    their actual title/body, state, `updated_at`, and relevant comment chronology
    with `issue_read`, within the **30-call** limit. Never score search snippets
    alone or invent issue numbers. Read later corrections and fix/version details.
+   Request comments with `method: "get_comments"` and `perPage` of at most **20**,
+   paging only as far as needed. Larger responses are saved to files that no
+   available tool can read. If a response is still too large, request a smaller page or
+   continue with the evidence you have. Never call `missing_tool` for shell or file
+   access; those tools are intentionally unavailable.
    If required chronology cannot be read within the budget, use `report_incomplete`;
    do not present incomplete investigation as a completed no-match search.
 4. Compare behavior and likely root cause. Distinguish shared controls from shared

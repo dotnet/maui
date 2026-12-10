@@ -45,7 +45,7 @@ namespace Microsoft.Maui.Controls
 
 		internal ushort _triggerCount = 0;
 		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
-		readonly Dictionary<int, BindablePropertyContext> _properties = new(4);
+		PropertyContextStore _properties;
 		bool _applying;
 		// Only elements forward sets to a handler; plain bindable objects skip the notification marker and completion hook.
 		readonly bool _tracksPropertySets;
@@ -69,7 +69,17 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when a property value changes.
 		/// </summary>
-		public event PropertyChangedEventHandler PropertyChanged;
+		public event PropertyChangedEventHandler PropertyChanged
+		{
+			add => _propertyChanged.Add(value);
+			remove => _propertyChanged.Remove(value);
+		}
+
+		// Every binding whose source is this object subscribes here, e.g. one per item for a RelativeSource binding
+		// to a shared ancestor.
+		ScalableEventHandler<PropertyChangedEventHandler> _propertyChanged;
+
+		internal Delegate[] GetPropertyChangedInvocationList() => _propertyChanged.GetInvocationList();
 
 		/// <summary>
 		/// Occurs when a property value is changing.
@@ -79,7 +89,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when the value of the <see cref="BindingContext"/> property changes.
 		/// </summary>
-		public event EventHandler BindingContextChanged;
+		public event EventHandler BindingContextChanged
+		{
+			add => _bindingContextChanged.Add(value);
+			remove => _bindingContextChanged.Remove(value);
+		}
+
+		// Every RelativeSource ancestor binding in an items layout subscribes to its shared ancestors.
+		ScalableEventHandler<EventHandler> _bindingContextChanged;
 
 		/// <summary>
 		/// Clears any value that is previously set for a bindable property.
@@ -191,7 +208,7 @@ namespace Microsoft.Maui.Controls
 			if (!_properties.TryGetValue(property.InternalId, out var context))
 			{
 				if (property.DefaultValueCreator == null)
-					return property.GetDefaultValue(this);
+					return property.HasInstanceDefault ? property.GetDefaultValue(this) : property.DefaultValue;
 				context = CreateContext(property);
 			}
 
@@ -202,14 +219,17 @@ namespace Microsoft.Maui.Controls
 		// Used by Visual Studio Live Property Explorer via reflection; do not remove without coordinating with VS.
 		internal LocalValueEnumerator GetLocalValueEnumerator() => new LocalValueEnumerator(this);
 
+		// Stored values first, then the properties the object holds itself (BindableProperty<T>.InstanceDefault, such as
+		// X, Y, Width, Height and Navigation) that count as set but aren't stored, so tooling lists them as before.
 		internal sealed class LocalValueEnumerator : IEnumerator<LocalValueEntry>
 		{
-			Dictionary<int, BindablePropertyContext>.ValueCollection.Enumerator _propertiesEnumerator;
 			readonly BindableObject _bindableObject;
+			int _propertyIndex;
+			int _instanceDefaultIndex;
+
 			internal LocalValueEnumerator(BindableObject bindableObject)
 			{
 				_bindableObject = bindableObject;
-				_propertiesEnumerator = bindableObject._properties.Values.GetEnumerator();
 			}
 
 			object IEnumerator.Current => Current;
@@ -217,22 +237,41 @@ namespace Microsoft.Maui.Controls
 
 			public bool MoveNext()
 			{
-				if (_propertiesEnumerator.MoveNext())
+				var contexts = _bindableObject._properties.Contexts;
+				if (_propertyIndex < contexts.Length)
 				{
-					var context = _propertiesEnumerator.Current;
+					var context = contexts[_propertyIndex++];
 					if ((context.Attributes & BindableContextAttributes.IsDefaultValueDeferred) != 0 && context.Values.GetSpecificity() == SetterSpecificity.DefaultValue)
 						_bindableObject.CreateDeferredDefaultValue(context);
 					Current = new LocalValueEntry(context.Property, context.Values.GetValue(), context.Attributes);
 					return true;
 				}
+
+				var instanceDefaults = BindableProperty.InstanceDefaultProperties;
+				while (_instanceDefaultIndex < instanceDefaults.Length)
+				{
+					var property = instanceDefaults[_instanceDefaultIndex++];
+					if (property.DeclaringType.IsInstanceOfType(_bindableObject)
+						&& _bindableObject.GetContext(property) is null
+						&& property.IsInstanceDefaultSet(_bindableObject))
+					{
+						Current = new LocalValueEntry(property, property.GetDefaultValue(_bindableObject), default);
+						return true;
+					}
+				}
+
+				Current = null;
 				return false;
 			}
 
-			public void Dispose() => _propertiesEnumerator.Dispose();
+			public void Dispose()
+			{
+			}
 
 			void IEnumerator.Reset()
 			{
-				((IEnumerator)_propertiesEnumerator).Reset();
+				_propertyIndex = 0;
+				_instanceDefaultIndex = 0;
 				Current = null;
 			}
 		}
@@ -465,7 +504,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected virtual void OnBindingContextChanged()
 		{
-			BindingContextChanged?.Invoke(this, EventArgs.Empty);
+			_bindingContextChanged.Invoke(this, EventArgs.Empty);
 		}
 
 		/// <summary>
@@ -473,7 +512,10 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="propertyName">The name of the property that has changed.</param>
 		protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-			=> PropertyChanged?.Invoke(this, ChangedEventArgsFor(propertyName));
+		{
+			if (_propertyChanged.HasHandlers)
+				_propertyChanged.Invoke(this, ChangedEventArgsFor(propertyName));
+		}
 
 		/// <summary>
 		/// Raises the <see cref="PropertyChanging"/> event.
@@ -546,7 +588,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected void UnapplyBindings()
 		{
-			foreach (var context in _properties.Values)
+			foreach (var context in _properties.Contexts)
 				context.Bindings.GetValue()?.Unapply();
 			(this as Element)?.AppThemeSetterValues?.Suspend();
 		}
@@ -1033,11 +1075,31 @@ namespace Microsoft.Maui.Controls
 			OnBindablePropertySetCompleted(property, true);
 		}
 
-		// Names of the properties whose set is raising PropertyChanged and the changed callback. Almost always zero or
-		// one, so enclosing names go to a small stack (null-terminated, the same name can nest) that only exists while
-		// sets nest. Sets unwind in order, so the stack is released once the outermost nested set completes.
+		// Name of the innermost property whose set is raising PropertyChanged and the changed callback on this object.
+		// When sets nest (a style or binding context set applying other properties, a callback setting another
+		// property), the enclosing names go to a per-thread stack of (object, name) frames shared by all objects.
+		// Sets run synchronously and Enter/Exit are paired through try/finally, so frames unwind in LIFO order on
+		// the thread that pushed them. The stack is reused, so nesting allocates nothing once it has grown.
 		string _propertySetNotificationName;
-		string[] _outerPropertySetNotificationNames;
+
+		[ThreadStatic]
+		static OuterPropertySetNotification[] t_outerPropertySetNotifications;
+		[ThreadStatic]
+		static int t_outerPropertySetNotificationCount;
+
+		readonly struct OuterPropertySetNotification
+		{
+			public OuterPropertySetNotification(BindableObject owner, string name)
+			{
+				Owner = owner;
+				Name = name;
+			}
+
+			public BindableObject Owner { get; }
+			public string Name { get; }
+		}
+
+		internal static int OuterPropertySetNotificationCount => t_outerPropertySetNotificationCount;
 
 		string EnterPropertySetNotification(string name)
 		{
@@ -1057,51 +1119,60 @@ namespace Microsoft.Maui.Controls
 
 		void PushOuterPropertySetNotificationName(string outer)
 		{
-			var outers = _outerPropertySetNotificationNames;
-			if (outers is null)
+			var frames = t_outerPropertySetNotifications;
+			var count = t_outerPropertySetNotificationCount;
+			if (frames is null)
+				t_outerPropertySetNotifications = frames = new OuterPropertySetNotification[4];
+			else if (count == frames.Length)
 			{
-				_outerPropertySetNotificationNames = new[] { outer, null };
-				return;
+				Array.Resize(ref frames, count * 2);
+				t_outerPropertySetNotifications = frames;
 			}
 
-			var count = 0;
-			while (count < outers.Length && outers[count] is not null)
-				count++;
-			if (count == outers.Length)
-				Array.Resize(ref _outerPropertySetNotificationNames, count * 2);
-			_outerPropertySetNotificationNames[count] = outer;
+			frames[count] = new OuterPropertySetNotification(this, outer);
+			t_outerPropertySetNotificationCount = count + 1;
 		}
 
 		void PopOuterPropertySetNotificationName()
 		{
-			var outers = _outerPropertySetNotificationNames;
-			var last = 0;
-			while (last + 1 < outers.Length && outers[last + 1] is not null)
-				last++;
-			if (last == 0)
-				_outerPropertySetNotificationNames = null;
-			else
-				outers[last] = null;
+			var frames = t_outerPropertySetNotifications;
+			var last = t_outerPropertySetNotificationCount - 1;
+			System.Diagnostics.Debug.Assert(last >= 0 && ReferenceEquals(frames[last].Owner, this));
+			// Clear the frame so the stack does not keep the object alive.
+			frames[last] = default;
+			t_outerPropertySetNotificationCount = last;
 		}
 
 		bool IsOuterPropertySetNotificationName(string propertyName)
 		{
-			var outers = _outerPropertySetNotificationNames;
-			if (outers is null)
-				return false;
-			for (var i = 0; i < outers.Length && outers[i] is not null; i++)
+			var frames = t_outerPropertySetNotifications;
+			for (var i = t_outerPropertySetNotificationCount - 1; i >= 0; i--)
 			{
-				if (string.Equals(outers[i], propertyName, StringComparison.Ordinal))
+				var frame = frames[i];
+				if (ReferenceEquals(frame.Owner, this) && string.Equals(frame.Name, propertyName, StringComparison.Ordinal))
 					return true;
 			}
 			return false;
 		}
 
-		// A null name (a broadcast) is never a property being set, so it always reaches the handler.
+		// A null name (a broadcast) is never a property being set, so it always reaches the handler. Outer names only
+		// exist while an inner set on this object is raising its notification, so they are only searched then.
 		private protected bool IsRaisingPropertySetNotification(string propertyName)
-			=> propertyName is not null
-				&& (string.Equals(_propertySetNotificationName, propertyName, StringComparison.Ordinal)
+		{
+			var current = _propertySetNotificationName;
+			return propertyName is not null
+				&& current is not null
+				&& (string.Equals(current, propertyName, StringComparison.Ordinal)
 					|| IsOuterPropertySetNotificationName(propertyName));
+		}
+
+		// A context was created for a property whose value the object held itself (BindableProperty<T>.InstanceDefault):
+		// from now on the stored value is the property's value.
+		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property) => OnInstanceDefaultContextCreated(property);
+
+		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property)
+		{
+		}
 
 		/// <summary>Runs after PropertyChanged and the property's changed callback were raised for a set.</summary>
 		private protected virtual void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
@@ -1113,7 +1184,7 @@ namespace Microsoft.Maui.Controls
 			// With no bound context, ApplyBinding would be a no-op for every context and could not run
 			// user code, so skipping the snapshot is equivalent.
 			bool hasBinding = false;
-			foreach (var context in _properties.Values)
+			foreach (var context in _properties.Contexts)
 			{
 				if (context.Bindings.Count != 0 && !ReferenceEquals(context.Property, BindingContextProperty))
 				{
@@ -1155,7 +1226,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Snapshot every context: applying a binding can add contexts or bind an existing one.
 			var index = 0;
-			foreach (var propertyContext in _properties.Values)
+			foreach (var propertyContext in _properties.Contexts)
 				propertyContexts[index++] = propertyContext;
 
 			for (int i = 0; i < propertyCount; i++)
@@ -1175,7 +1246,7 @@ namespace Microsoft.Maui.Controls
 		internal void ReapplyRelativeSourceBindings()
 		{
 			List<BindablePropertyContext> contexts = null;
-			foreach (var context in _properties.Values)
+			foreach (var context in _properties.Contexts)
 			{
 				if (context.Bindings.Count != 0
 					&& context.Bindings.GetSpecificityAndValue().Value is Binding { Source: RelativeBindingSource } or TypedBindingBase { Source: RelativeBindingSource })
@@ -1255,7 +1326,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Whether <paramref name="property"/> has been read or stored on this object, without creating anything.</summary>
-		internal bool HasContext(BindableProperty property) => _properties.ContainsKey(property.InternalId);
+		internal bool HasContext(BindableProperty property) => _properties.TryGetValue(property.InternalId, out _);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		BindablePropertyContext GetOrCreateContext(BindableProperty property)
@@ -1272,7 +1343,7 @@ namespace Microsoft.Maui.Controls
 			// BindableProperties, resizing _properties and invalidating the returned ref.
 			// See dotnet/maui#36744.
 			context = property.CreateContext(this);
-			_properties[property.InternalId] = context;
+			StoreContext(property, context);
 			return context;
 		}
 
@@ -1288,7 +1359,7 @@ namespace Microsoft.Maui.Controls
 		BindablePropertyContext CreateContextForWrite(BindableProperty property)
 		{
 			var context = property.CreateContext(this, deferDefaultValue: property.DefersDefaultValueCreation);
-			_properties[property.InternalId] = context;
+			StoreContext(property, context);
 			return context;
 		}
 
@@ -1297,8 +1368,181 @@ namespace Microsoft.Maui.Controls
 		BindablePropertyContext CreateContext(BindableProperty property)
 		{
 			var context = property.CreateContext(this);
-			_properties[property.InternalId] = context;
+			StoreContext(property, context);
 			return context;
+		}
+
+		// Elements typically hold between five and twenty contexts; other bindable objects (definitions, brushes, gradient
+		// stops) one or two.
+		void StoreContext(BindableProperty property, BindablePropertyContext context)
+			=> _properties.Set(property.InternalId, context, _tracksPropertySets ? 8 : 2);
+
+		/// <summary>
+		/// The contexts of the properties read or stored on an object, in insertion order, keyed by
+		/// <see cref="BindableProperty.InternalId"/>. Most objects hold a few to twenty contexts, which a vectorized scan
+		/// of the ids finds as fast as hashing, without a dictionary's object, buckets and entries. Above
+		/// <see cref="IndexThreshold"/> a small open-addressing table of positions keeps lookups constant time. Contexts
+		/// are never removed.
+		/// </summary>
+		struct PropertyContextStore
+		{
+			const int IndexThreshold = 16;
+
+			int[] _ids;
+			BindablePropertyContext[] _contexts;
+			// Position + 1 of each id at slot (id & mask) or the next free one; 0 is empty. Twice the capacity, a power
+			// of two. Ids are assigned sequentially, so their low bits spread well. Keep the compact representation
+			// until a position no longer fits, then promote to int positions so every previous context remains indexed.
+			Array _index;
+			int _count;
+
+			public readonly ReadOnlySpan<BindablePropertyContext> Contexts
+			{
+				[MethodImpl(MethodImplOptions.AggressiveInlining)]
+				get => new ReadOnlySpan<BindablePropertyContext>(_contexts, 0, _count);
+			}
+
+			public readonly int Count => _count;
+
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public readonly bool TryGetValue(int id, out BindablePropertyContext context)
+			{
+				int position = IndexOf(id);
+				if (position >= 0)
+				{
+					context = _contexts[position];
+					return true;
+				}
+
+				context = null;
+				return false;
+			}
+
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			readonly int IndexOf(int id)
+			{
+				var index = _index;
+				if (index is null)
+					return new ReadOnlySpan<int>(_ids, 0, _count).IndexOf(id);
+
+				if (index is not ushort[] compactIndex)
+					return IndexOf(id, (int[])index);
+
+				var ids = _ids;
+				int mask = compactIndex.Length - 1;
+				int slot = id & mask;
+				while (true)
+				{
+					int position = compactIndex[slot] - 1;
+					if (position < 0 || ids[position] == id)
+						return position;
+					slot = (slot + 1) & mask;
+				}
+			}
+
+			readonly int IndexOf(int id, int[] index)
+			{
+				int mask = index.Length - 1;
+				int slot = id & mask;
+				while (true)
+				{
+					int position = index[slot] - 1;
+					if (position < 0 || _ids[position] == id)
+						return position;
+					slot = (slot + 1) & mask;
+				}
+			}
+
+			// Replaces the context of an id that is already stored, as the dictionary indexer did: creating a context can
+			// run a DefaultValueCreator that stores the same property re-entrantly.
+			public void Set(int id, BindablePropertyContext context, int initialCapacity)
+			{
+				int position = IndexOf(id);
+				if (position >= 0)
+				{
+					_contexts[position] = context;
+					return;
+				}
+
+				var ids = _ids;
+				int count = _count;
+				if (ids is null || count == ids.Length)
+					ids = Grow(ids is null ? initialCapacity : ids.Length * 2);
+
+				_contexts[count] = context;
+				ids[count] = id;
+				_count = count + 1;
+
+				if (_index is null)
+				{
+					if (_count > IndexThreshold)
+						BuildIndex();
+				}
+				else if (_index is ushort[] index)
+				{
+					if (count < ushort.MaxValue)
+						AddToIndex(index, id, count);
+					else
+						BuildIndex();
+				}
+				else
+					AddToIndex((int[])_index, id, count);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			int[] Grow(int capacity)
+			{
+				var contexts = new BindablePropertyContext[capacity];
+				var ids = new int[capacity];
+				int count = _count;
+				if (count != 0)
+				{
+					Array.Copy(_contexts, contexts, count);
+					Array.Copy(_ids, ids, count);
+				}
+
+				_contexts = contexts;
+				_ids = ids;
+				if (_index is not null)
+					BuildIndex();
+				return ids;
+			}
+
+			void BuildIndex()
+			{
+				if (_count <= ushort.MaxValue)
+				{
+					var index = new ushort[_ids.Length * 2];
+					for (int position = 0; position < _count; position++)
+						AddToIndex(index, _ids[position], position);
+					_index = index;
+				}
+				else
+				{
+					var index = new int[_ids.Length * 2];
+					for (int position = 0; position < _count; position++)
+						AddToIndex(index, _ids[position], position);
+					_index = index;
+				}
+			}
+
+			static void AddToIndex(ushort[] index, int id, int position)
+			{
+				int mask = index.Length - 1;
+				int slot = id & mask;
+				while (index[slot] != 0)
+					slot = (slot + 1) & mask;
+				index[slot] = checked((ushort)(position + 1));
+			}
+
+			static void AddToIndex(int[] index, int id, int position)
+			{
+				int mask = index.Length - 1;
+				int slot = id & mask;
+				while (index[slot] != 0)
+					slot = (slot + 1) & mask;
+				index[slot] = position + 1;
+			}
 		}
 
 		// A read of the effective value observes the default only while nothing is stored above it.

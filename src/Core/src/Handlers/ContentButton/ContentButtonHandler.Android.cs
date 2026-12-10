@@ -128,7 +128,7 @@ namespace Microsoft.Maui.Handlers
 			var presentedContent = button.PresentedContent;
 			AView? content = null;
 			if (presentedContent is not null)
-				content = presentedContent.ToPlatform(mauiContext);
+				content = presentedContent.ToPlatformForHandler(mauiContext);
 
 			if (!IsCurrentContent(handler, button, presentedContent, platformView, mauiContext))
 				return;

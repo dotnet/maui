@@ -271,15 +271,22 @@ namespace Microsoft.Maui.Controls
 			OnScrolled(e);
 		}
 
-		bool? _hasOnScrolledOverride;
-
 		/// <summary>
-		/// Whether anything reads <see cref="ItemsViewScrolledEventArgs"/>: a handler of <see cref="Scrolled"/> or an
-		/// override of <see cref="OnScrolled"/>. Without one, platform code can skip finding the visible items as the view scrolls.
+		/// Whether scroll notifications may be observed. Custom types always receive notifications so that
+		/// overrides of <see cref="OnScrolled"/> are preserved without reflecting over their methods.
 		/// </summary>
-		internal bool HasScrolledObservers =>
-			Scrolled is not null ||
-			(_hasOnScrolledOverride ??= new Action<ItemsViewScrolledEventArgs>(OnScrolled).Method.DeclaringType != typeof(ItemsView));
+		internal bool HasScrolledObservers
+		{
+			get
+			{
+				var type = GetType();
+				return Scrolled is not null ||
+					(type != typeof(ItemsView) && type != typeof(StructuredItemsView) &&
+					type != typeof(SelectableItemsView) && type != typeof(GroupableItemsView) &&
+					type != typeof(ReorderableItemsView) && type != typeof(CollectionView) &&
+					type != typeof(CarouselView));
+			}
+		}
 
 		public event EventHandler<ScrollToRequestEventArgs> ScrollToRequested;
 

@@ -183,9 +183,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Special private constructor to create DefaultValue specificity
+		/// Creates a specificity from its raw value.
 		/// </summary>
-		SetterSpecificity(ulong value)
+		internal SetterSpecificity(ulong value)
 		{
 			_value = value;
 		}

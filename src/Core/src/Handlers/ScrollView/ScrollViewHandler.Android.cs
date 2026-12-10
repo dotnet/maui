@@ -345,7 +345,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var nativeContent = scrollView.PresentedContent.ToPlatform(handler.MauiContext);
+			var nativeContent = scrollView.PresentedContent.ToPlatformForHandler(handler.MauiContext);
 
 			if (currentPaddingLayer is not null)
 			{

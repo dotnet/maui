@@ -115,7 +115,10 @@ namespace Microsoft.Maui.Handlers
 		static void MapFocus(IEditorHandler handler, IEditor editor, object? args)
 		{
 			if (args is FocusRequest request)
+			{
+				ViewHandler.RememberForFocusTracking(handler);
 				handler.PlatformView.Focus(request);
+			}
 		}
 
 		void OnTextChanged(object? sender, TextChangedEventArgs e)
@@ -142,6 +145,9 @@ namespace Microsoft.Maui.Handlers
 
 		private void OnFocusChange(object? sender, FocusChangeEventArgs e)
 		{
+			// Synced before Completed, as handlers and listeners expect
+			VirtualView?.IsFocused = e.HasFocus;
+
 			if (!e.HasFocus)
 			{
 				VirtualView?.Completed();

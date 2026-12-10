@@ -176,6 +176,7 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 	{
 		if (args is FocusRequest request)
 		{
+			ViewHandler.RememberForFocusTracking(handler);
 			handler.PlatformView.Focus(request);
 		}
 	}
@@ -192,6 +193,9 @@ public class EditorHandler2 : ViewHandler<IEditor, MauiMaterialEditText>
 
 	void OnFocusChange(object? sender, FocusChangeEventArgs e)
 	{
+		// Synced before Completed, as handlers and listeners expect
+		VirtualView?.IsFocused = e.HasFocus;
+
 		if (!e.HasFocus)
 		{
 			VirtualView?.Completed();

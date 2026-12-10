@@ -81,7 +81,9 @@ namespace Microsoft.Maui.Controls
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
-		readonly ObservableCollection<IGestureRecognizer> _gestureRecognizers = new ObservableCollection<IGestureRecognizer>();
+		// Most views never get gesture recognizers, so the collection and its change subscription are created on first access
+		ObservableCollection<IGestureRecognizer> _gestureRecognizers;
+		bool _isViewConstructed;
 
 		PointerGestureRecognizer _recognizerForPointerOverState;
 
@@ -91,89 +93,108 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>It is unlikely that an application developer would want to create an instance of <see cref="View"/> on their own.</remarks>
 		protected internal View()
 		{
-			_gestureRecognizers.CollectionChanged += (sender, args) =>
+			_isViewConstructed = true;
+
+			// Recognizers can be added while base constructors run, before the subscription
+			// can be attached (e.g. an application-level implicit style applying a ControlTemplate
+			// that wires a tap gesture, https://github.com/dotnet/maui/issues/14949). Sync them
+			// into the composite collection the platform gesture managers attach to.
+			if (_gestureRecognizers is not null)
 			{
-				void AddItems(IList newItems)
+				_gestureRecognizers.CollectionChanged += OnGestureRecognizersCollectionChanged;
+
+				for (int i = 0; i < _gestureRecognizers.Count; i++)
 				{
-					foreach (IElementDefinition item in newItems)
+					var gestureRecognizer = _gestureRecognizers[i];
+					if (gestureRecognizer is IElementDefinition item && ValidateGesture(gestureRecognizer))
 					{
-						var gestureRecognizer = item as IGestureRecognizer;
-						if (ValidateGesture(gestureRecognizer))
+						item.Parent = this;
+						GestureController.CompositeGestureRecognizers.Add(gestureRecognizer);
+					}
+				}
+			}
+		}
+
+		ObservableCollection<IGestureRecognizer> CreateGestureRecognizers()
+		{
+			var gestureRecognizers = new ObservableCollection<IGestureRecognizer>();
+			_gestureRecognizers = gestureRecognizers;
+
+			// During base constructors the View constructor attaches the subscription and syncs the items
+			if (_isViewConstructed)
+				gestureRecognizers.CollectionChanged += OnGestureRecognizersCollectionChanged;
+
+			return gestureRecognizers;
+		}
+
+		void OnGestureRecognizersCollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
+		{
+			void AddItems(IList newItems)
+			{
+				foreach (IElementDefinition item in newItems)
+				{
+					var gestureRecognizer = item as IGestureRecognizer;
+					if (ValidateGesture(gestureRecognizer))
+					{
+						item.Parent = this;
+						GestureController.CompositeGestureRecognizers.Add(gestureRecognizer);
+					}
+				}
+			}
+
+			void RemoveItems(IList oldItems)
+			{
+				foreach (IElementDefinition item in oldItems)
+				{
+					item.Parent = null;
+					GestureController.CompositeGestureRecognizers.Remove(item as IGestureRecognizer);
+				}
+			}
+
+			switch (args.Action)
+			{
+				case NotifyCollectionChangedAction.Add:
+					AddItems(args.NewItems);
+					break;
+				case NotifyCollectionChangedAction.Remove:
+					RemoveItems(args.OldItems);
+					break;
+				case NotifyCollectionChangedAction.Replace:
+					AddItems(args.NewItems);
+					RemoveItems(args.OldItems);
+					break;
+				case NotifyCollectionChangedAction.Reset:
+
+					foreach (IGestureRecognizer gestureRecognizer in _gestureRecognizers)
+					{
+						if (gestureRecognizer is IElementDefinition item)
 						{
 							item.Parent = this;
-							GestureController.CompositeGestureRecognizers.Add(gestureRecognizer);
 						}
 					}
-				}
 
-				void RemoveItems(IList oldItems)
-				{
-					foreach (IElementDefinition item in oldItems)
+					HashSet<IGestureRecognizer> compositeGestureRecognizers = new(GestureController.CompositeGestureRecognizers);
+
+					foreach (IGestureRecognizer gestureRecognizer in compositeGestureRecognizers)
 					{
-						item.Parent = null;
-						GestureController.CompositeGestureRecognizers.Remove(item as IGestureRecognizer);
-					}
-				}
-
-				switch (args.Action)
-				{
-					case NotifyCollectionChangedAction.Add:
-						AddItems(args.NewItems);
-						break;
-					case NotifyCollectionChangedAction.Remove:
-						RemoveItems(args.OldItems);
-						break;
-					case NotifyCollectionChangedAction.Replace:
-						AddItems(args.NewItems);
-						RemoveItems(args.OldItems);
-						break;
-					case NotifyCollectionChangedAction.Reset:
-
-						foreach (IGestureRecognizer gestureRecognizer in _gestureRecognizers)
+						if (gestureRecognizer is IElementDefinition item)
 						{
-							if (gestureRecognizer is IElementDefinition item)
+							if (item == _recognizerForPointerOverState)
+								continue;
+
+							if (_gestureRecognizers.Contains(gestureRecognizer))
 							{
 								item.Parent = this;
 							}
-						}
-
-						HashSet<IGestureRecognizer> compositeGestureRecognizers = new(GestureController.CompositeGestureRecognizers);
-
-						foreach (IGestureRecognizer gestureRecognizer in compositeGestureRecognizers)
-						{
-							if (gestureRecognizer is IElementDefinition item)
+							else
 							{
-								if (item == _recognizerForPointerOverState)
-									continue;
-
-								if (_gestureRecognizers.Contains(gestureRecognizer))
-								{
-									item.Parent = this;
-								}
-								else
-								{
-									item.Parent = null;
-									GestureController.CompositeGestureRecognizers.Remove(gestureRecognizer);
-								}
+								item.Parent = null;
+								GestureController.CompositeGestureRecognizers.Remove(gestureRecognizer);
 							}
 						}
+					}
 
-						break;
-				}
-			};
-
-			// Recognizers can be added while base constructors run, before the subscription
-			// above exists (e.g. an application-level implicit style applying a ControlTemplate
-			// that wires a tap gesture, https://github.com/dotnet/maui/issues/14949). Sync them
-			// into the composite collection the platform gesture managers attach to.
-			for (int i = 0; i < _gestureRecognizers.Count; i++)
-			{
-				var gestureRecognizer = _gestureRecognizers[i];
-				if (gestureRecognizer is IElementDefinition item && ValidateGesture(gestureRecognizer))
-				{
-					item.Parent = this;
-					GestureController.CompositeGestureRecognizers.Add(gestureRecognizer);
-				}
+					break;
 			}
 		}
 
@@ -187,8 +208,15 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public IList<IGestureRecognizer> GestureRecognizers
 		{
-			get { return _gestureRecognizers; }
+			get { return _gestureRecognizers ?? CreateGestureRecognizers(); }
 		}
+
+		/// <summary>
+		/// The <see cref="GestureRecognizers"/>, or an empty read-only list when the collection hasn't been created yet.
+		/// Use for reading only, so reading doesn't create the collection.
+		/// </summary>
+		internal IList<IGestureRecognizer> GestureRecognizersOrEmpty =>
+			(IList<IGestureRecognizer>)_gestureRecognizers ?? Array.Empty<IGestureRecognizer>();
 
 		CompositeGestureRecognizerCollection _compositeGestureRecognizers;
 		IList<IGestureRecognizer> IGestureController.CompositeGestureRecognizers
@@ -244,6 +272,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal GestureManager GestureManagerForTesting => _gestureManager;
+
+		internal IList<IGestureRecognizer> GestureRecognizersCollectionForTesting => _gestureRecognizers;
 
 		protected internal override void ChangeVisualState()
 		{
@@ -310,8 +340,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>This method can be overridden to add class handling for this event. Overrides must call the base method.</remarks>
 		protected override void OnBindingContextChanged()
 		{
-			var gestureRecognizers = GestureRecognizers;
-			if (gestureRecognizers.Count > 0)
+			var gestureRecognizers = _gestureRecognizers;
+			if (gestureRecognizers is { Count: > 0 })
 			{
 				this.PropagateBindingContext(gestureRecognizers);
 			}

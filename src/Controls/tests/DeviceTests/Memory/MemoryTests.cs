@@ -189,6 +189,46 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 #if ANDROID
+	[Fact("Closed Modal Stops Focus Tracking And Does Not Leak")]
+	public async Task ClosedModalStopsFocusTrackingAndDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var references = new List<WeakReference>();
+		var stillObserving = true;
+		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
+
+		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+		{
+			var focusable = new ContentView { HeightRequest = 50 };
+			var page = new ContentPage { Content = new VerticalStackLayout { focusable } };
+			await navPage.Navigation.PushModalAsync(page);
+			await OnLoadedAsync(focusable);
+
+			var platformView = (global::Android.Views.View)focusable.Handler!.PlatformView!;
+			platformView.Focusable = true;
+			platformView.FocusableInTouchMode = true;
+			Assert.True(focusable.Focus());
+			await AssertHelpers.AssertEventually(() => focusable.IsFocused, message: "The modal's view didn't get focus");
+
+			var observer = platformView.ViewTreeObserver!;
+			Assert.True(Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer));
+
+			references.Add(new(page));
+			references.Add(new(page.Handler));
+			references.Add(new(page.Handler.PlatformView));
+			references.Add(new(focusable.Handler));
+			references.Add(new(platformView));
+
+			await navPage.Navigation.PopModalAsync();
+			await AssertHelpers.Wait(() => !Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer));
+			stillObserving = Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer);
+		});
+
+		await AssertionExtensions.WaitForGC(references.ToArray());
+		Assert.False(stillObserving, "The closed modal's window is still observed");
+	}
+
 	[Fact("FlyoutPage Detail Navigation Does Not Leak")]
 	public async Task FlyoutPageDetailNavigationDoesNotLeak()
 	{
@@ -661,11 +701,7 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 	static Delegate[] GetPropertyChangedSubscribers(BindableObject bindable)
-	{
-		var eventField = typeof(BindableObject).GetField("PropertyChanged", BindingFlags.Instance | BindingFlags.NonPublic);
-		Assert.NotNull(eventField);
-		return (eventField.GetValue(bindable) as MulticastDelegate)?.GetInvocationList() ?? [];
-	}
+		=> bindable.GetPropertyChangedInvocationList();
 #endif
 
 	[Theory("CollectionView Header/Footer Doesn't Leak")]

@@ -29,6 +29,8 @@ namespace Microsoft.Maui.Platform
 		bool _hasManagedClip;
 		bool _hasTranslucentWrapper;
 		bool _hasHardwareLayer;
+		bool _isUpdatingHardwareLayer;
+		bool _isLayerTypeSetByApp;
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -63,6 +65,7 @@ namespace Microsoft.Maui.Platform
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
+			PlatformFocusTracker.Observe(this);
 
 			// If we're inside a ScrollView, we don't need to set the global listener
 			// ScrollViews handle their own insets
@@ -70,6 +73,18 @@ namespace Microsoft.Maui.Platform
 			{
 				_isInsetListenerSet = MauiWindowInsetListenerExtensions.TrySetMauiWindowInsetListener(this, _context);
 			}
+		}
+
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			var notifyBeforeNative = PlatformFocusTracker.NotifyBeforeNativeFocusCallback(gainFocus);
+			if (notifyBeforeNative)
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
+
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+
+			if (!notifyBeforeNative && !PlatformFocusTracker.HasWindowFocusObserver(this))
+				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
 		}
 
 		protected override void OnDetachedFromWindow()
@@ -235,8 +250,20 @@ namespace Microsoft.Maui.Platform
 			UpdateHardwareLayer();
 		}
 
+		public override void SetLayerType(LayerType layerType, global::Android.Graphics.Paint? paint)
+		{
+			if (!_isUpdatingHardwareLayer)
+				_isLayerTypeSetByApp = true;
+
+			base.SetLayerType(layerType, paint);
+		}
+
 		void UpdateHardwareLayer()
 		{
+			// A layer type set by the app takes precedence over the layer MAUI would use for the clip or opacity
+			if (_isLayerTypeSetByApp)
+				return;
+
 			var useHardwareLayer = _hasTranslucentWrapper || (UseHardwareLayerForManagedClip && _hasManagedClip);
 			if (useHardwareLayer == _hasHardwareLayer)
 			{
@@ -244,7 +271,15 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_hasHardwareLayer = useHardwareLayer;
-			SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
+			_isUpdatingHardwareLayer = true;
+			try
+			{
+				SetLayerType(useHardwareLayer ? LayerType.Hardware : LayerType.None, null);
+			}
+			finally
+			{
+				_isUpdatingHardwareLayer = false;
+			}
 		}
 
 		protected override Path? GetClipPath(int width, int height)
