@@ -124,12 +124,23 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public static StyleSheet FromResource(string resourcePath, Assembly assembly, IXmlLineInfo lineInfo = null)
 		{
-			// Compiled stylesheets are keyed by assembly so identically named resources in different assemblies don't collide
-			if (assembly != null && s_compiledFactories.TryGetValue(GetCompiledKey(assembly, resourcePath), out var factory))
+			StyleSheet styleSheet = null;
+			string resString = null;
+			if (Maui.Controls.Internals.ResourceLoader.ResourceProvider2 is { } provider)
+			{
+				styleSheet = new StyleSheet();
+				resString = provider(new Maui.Controls.Internals.ResourceLoader.ResourceLoadingQuery
+				{
+					AssemblyName = assembly.GetName(),
+					ResourcePath = resourcePath,
+					Instance = styleSheet
+				})?.ResourceContent;
+			}
+			if (resString == null && assembly != null && s_compiledFactories.TryGetValue(GetCompiledKey(assembly, resourcePath), out var factory))
 				return factory();
 
-			var styleSheet = new StyleSheet();
-			var resString = GetResource(resourcePath, assembly, styleSheet, lineInfo);
+			styleSheet ??= new StyleSheet();
+			resString ??= GetResource(resourcePath, assembly, lineInfo);
 			using (var textReader = new StringReader(resString))
 			using (var cssReader = new CssReader(textReader))
 				Parse(styleSheet, cssReader);
@@ -469,19 +480,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		void IStyle.UnApply(BindableObject bindable) => throw new NotImplementedException();
 
-		private static string GetResource(string resourcePath, Assembly assembly, object target, IXmlLineInfo lineInfo)
+		private static string GetResource(string resourcePath, Assembly assembly, IXmlLineInfo lineInfo)
 		{
-			var resourceLoadingResponse = Maui.Controls.Internals.ResourceLoader.ResourceProvider2?.Invoke(new Maui.Controls.Internals.ResourceLoader.ResourceLoadingQuery
-			{
-				AssemblyName = assembly.GetName(),
-				ResourcePath = resourcePath,
-				Instance = target
-			});
-
-			var alternateResource = resourceLoadingResponse?.ResourceContent;
-			if (alternateResource != null)
-				return alternateResource;
-
 			var resourceId = XamlResourceIdAttribute.GetResourceIdForPath(assembly, resourcePath);
 			if (resourceId == null)
 				throw new XamlParseException($"Resource '{resourcePath}' not found.", lineInfo);
