@@ -17,7 +17,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var primary = new TapGestureRecognizer { Buttons = ButtonsMask.Primary };
 			view.GestureRecognizers.Add(primary);
 
-			Assert.True(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out var tap));
+			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out _));
+			Assert.True(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out var tap, searchAll: true));
 			Assert.Same(primary, tap);
 		}
 
@@ -28,7 +29,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.GestureRecognizers.Add(new TapGestureRecognizer { Buttons = ButtonsMask.Secondary });
 			view.GestureRecognizers.Add(new TapGestureRecognizer { NumberOfTapsRequired = 2 });
 
-			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out _));
+			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out _, searchAll: true));
 		}
 
 		[Fact]

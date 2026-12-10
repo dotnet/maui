@@ -62,6 +62,55 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	public Task LayoutKeepsLegacyAccessibilityActivation(bool primaryFirst, bool hasLongPress) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			AppContext.SetSwitch(RuntimeFeature.AccessibilityContentHierarchySwitch, false);
+			AppContext.SetSwitch(RuntimeFeature.AccessibilityDirectActivationSwitch, false);
+
+			var secondary = new TapGestureRecognizer { Buttons = ButtonsMask.Secondary };
+			var primary = new TapGestureRecognizer();
+			var anotherPrimary = new TapGestureRecognizer();
+			int primaryTaps = 0;
+			int otherTaps = 0;
+			primary.Tapped += (_, _) => primaryTaps++;
+			anotherPrimary.Tapped += (_, _) => otherTaps++;
+			var layout = new Grid
+			{
+				GestureRecognizers = { primaryFirst ? primary : secondary, primaryFirst ? secondary : primary, anotherPrimary },
+			};
+			if (hasLongPress)
+				layout.GestureRecognizers.Add(new LongPressGestureRecognizer());
+			SemanticProperties.SetHint(layout, "Activate actions");
+
+			var native = CreateHandler<LayoutHandler>(layout).PlatformView;
+			Assert.True(native.IsAccessibilityElement);
+			Assert.Equal(primaryFirst || hasLongPress, (native.AccessibilityTraits & UIAccessibilityTrait.Button) == UIAccessibilityTrait.Button);
+			if (primaryFirst)
+			{
+				Assert.True(Assert.IsType<Func<bool>>(native.AccessibilityActivateCallback)());
+			}
+			else if (hasLongPress)
+			{
+				var callback = Assert.IsType<Func<bool>>(native.AccessibilityActivateCallback);
+				Assert.False(callback());
+				secondary.NumberOfTapsRequired = 2;
+				Assert.True(callback());
+				secondary.NumberOfTapsRequired = 1;
+				Assert.False(callback());
+			}
+			else
+			{
+				Assert.Null(native.AccessibilityActivateCallback);
+			}
+			Assert.Equal(primaryFirst || hasLongPress ? 1 : 0, primaryTaps);
+			Assert.Equal(0, otherTaps);
+		});
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public Task DirectActivationIsIndependentOfTheContentHierarchy(bool directActivation) =>
@@ -1777,8 +1826,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		second.Tapped += (_, _) => secondTaps++;
 		secondary.Tapped += (_, _) => otherTaps++;
 		doubleTap.Tapped += (_, _) => otherTaps++;
-		border.GestureRecognizers.Add(first);
 		border.GestureRecognizers.Add(secondary);
+		border.GestureRecognizers.Add(first);
 		border.GestureRecognizers.Add(second);
 		border.GestureRecognizers.Add(doubleTap);
 		var handler = await CreateHandlerAsync<BorderHandler>(border);

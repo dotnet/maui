@@ -765,10 +765,16 @@ namespace Microsoft.Maui.Controls.Platform
 			bool dragFound = false;
 			bool dropFound = false;
 
+			var activatableView = _handler.VirtualView as View;
+			var contentHost = activatableView is not null && (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					|| RuntimeFeature.IsAccessibilityDirectActivationEnabled)
+				&& _handler.PlatformView is UIView nativeView
+				&& Microsoft.Maui.Platform.SemanticExtensions.IsContentSemanticsHost(nativeView, activatableView)
+				? nativeView : null;
 			bool addedButtonTrait = false;
 			if (PlatformView != null &&
-				_handler.VirtualView is View v &&
-				(v.HasAccessibleTapGesture() || v.HasAccessibleLongPressGesture()) &&
+				activatableView is not null &&
+				(activatableView.HasAccessibleTapGesture(searchAll: contentHost is not null) || activatableView.HasAccessibleLongPressGesture()) &&
 				(PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != UIAccessibilityTrait.Button)
 			{
 				PlatformView.AccessibilityTraits |= UIAccessibilityTrait.Button;
@@ -811,7 +817,7 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			if (_accessibilityActivateTarget is null && _handler.VirtualView is View activatableView)
+			if (_accessibilityActivateTarget is null && activatableView is not null)
 			{
 				if (activatableView is global::Microsoft.Maui.ILayout)
 				{
@@ -819,9 +825,8 @@ namespace Microsoft.Maui.Controls.Platform
 						ConnectAccessibilityActivateCallback(layoutView);
 				}
 				else if (RuntimeFeature.IsAccessibilityDirectActivationEnabled
-					&& _handler.PlatformView is Microsoft.Maui.Platform.MauiView semanticView
-					&& Microsoft.Maui.Platform.SemanticExtensions.IsContentSemanticsHost(semanticView, activatableView)
-					&& activatableView.HasAccessibleTapGesture())
+					&& contentHost is Microsoft.Maui.Platform.MauiView semanticView
+					&& activatableView.HasAccessibleTapGesture(searchAll: true))
 				{
 					ConnectAccessibilityActivateCallback(semanticView);
 				}
@@ -988,7 +993,7 @@ namespace Microsoft.Maui.Controls.Platform
 					manager._accessibilityActivateTarget != target || !target.TryGetTarget(out var nativeView) ||
 					manager._handler.VirtualView is not View view || !view.IsEnabled || view.InputTransparent ||
 					(view is not global::Microsoft.Maui.ILayout && !nativeView.IsAccessibilityElement) ||
-					!view.HasAccessibleTapGesture(out var tap))
+					!view.HasAccessibleTapGesture(out var tap, searchAll: view is not global::Microsoft.Maui.ILayout))
 				{
 					return false;
 				}

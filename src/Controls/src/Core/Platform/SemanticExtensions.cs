@@ -4,21 +4,29 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	public static partial class SemanticExtensions
 	{
-		internal static bool HasAccessibleTapGesture(this View virtualView) =>
-			HasAccessibleTapGesture(virtualView, out _);
+		internal static bool HasAccessibleTapGesture(this View virtualView, bool searchAll = false) =>
+			HasAccessibleTapGesture(virtualView, out _, searchAll);
 
 		internal static bool HasAccessibleTapGesture(
 			this View virtualView,
-			[NotNullWhen(true)] out TapGestureRecognizer? tapGestureRecognizer)
+			[NotNullWhen(true)] out TapGestureRecognizer? tapGestureRecognizer,
+			bool searchAll = false)
 		{
 			var gestures = virtualView.GestureRecognizers;
 			for (int i = 0; i < gestures.Count; i++)
 			{
-				if (gestures[i] is TapGestureRecognizer tgr && tgr.IsAccessibleTapGesture())
+				if (gestures[i] is not TapGestureRecognizer { NumberOfTapsRequired: 1 } tap)
+					continue;
+
+				if (tap.IsAccessibleTapGesture())
 				{
-					tapGestureRecognizer = tgr;
+					tapGestureRecognizer = tap;
 					return true;
 				}
+
+				// The legacy activation path leaves dispatch to the platform if the first single tap is not primary.
+				if (!searchAll)
+					break;
 			}
 			tapGestureRecognizer = null;
 			return false;
