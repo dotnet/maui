@@ -7,6 +7,7 @@
   <attr path="//interface[@visibility='public']" name="visibility">internal</attr>
   <!-- Public types -->
   <attr path="//class[@name='PlatformAppCompatTextView']" name="visibility">public</attr>
+  <attr path="//class[@name='PlatformTextView']" name="visibility">public</attr>
   <attr path="//class[@name='PlatformContentViewGroup']" name="visibility">public</attr>
   <attr path="//class[@name='PlatformViewGroup']" name="visibility">public</attr>
   <attr path="//class[@name='PlatformWrapperView']" name="visibility">public</attr>
@@ -17,6 +18,8 @@
   <!-- Internal methods & constructors -->
   <attr path="//class[@name='PlatformAppCompatTextView']/method" name="visibility">internal</attr>
   <attr path="//class[@name='PlatformAppCompatTextView']/constructor" name="visibility">internal</attr>
+  <attr path="//class[@name='PlatformTextView']/method" name="visibility">internal</attr>
+  <attr path="//class[@name='PlatformTextView']/constructor" name="visibility">internal</attr>
   <attr path="//class[@name='PlatformWrapperView']/method[@name='setLinearGradientShadow']" name="visibility">internal</attr>
   <attr path="//class[@name='PlatformWrapperView']/method[@name='setNoShadow']" name="visibility">internal</attr>
   <attr path="//class[@name='PlatformWrapperView']/method[@name='setRadialGradientShadow']" name="visibility">internal</attr>
