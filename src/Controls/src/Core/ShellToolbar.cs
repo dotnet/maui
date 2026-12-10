@@ -159,6 +159,9 @@ namespace Microsoft.Maui.Controls
 		static bool UseEnclosingShellBackCommandForDirectBack =>
 			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.UseEnclosingShellBackCommandForDirectBack", out var enabled) && enabled;
 
+		static bool RecheckEnclosingShellBackCommandForForwardedBack =>
+			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.RecheckEnclosingShellBackCommandForForwardedBack", out var enabled) && enabled;
+
 		internal static BackButtonBehavior? GetWindowsBackButtonDispatchBehavior(Shell shell, Page currentPage, Shell? dispatchOrigin)
 		{
 			var visible = GetVisibleNestedShell(shell, currentPage);
@@ -168,10 +171,12 @@ namespace Microsoft.Maui.Controls
 				if (localBehavior != null)
 					return localBehavior;
 
-				if (UseEnclosingShellBackCommandForDirectBack)
-					return GetAncestorBackState(shell).Behavior;
-
-				return dispatchOrigin != null ? GetAncestorBackState(shell, dispatchOrigin: dispatchOrigin).Behavior : null;
+				var inheritAboveOrigin = UseEnclosingShellBackCommandForDirectBack;
+				var recheckForwarded = dispatchOrigin != null && RecheckEnclosingShellBackCommandForForwardedBack;
+				return inheritAboveOrigin || recheckForwarded
+					? GetAncestorBackState(shell, dispatchOrigin: dispatchOrigin, recheckForwarded: recheckForwarded,
+						inheritAboveOrigin: inheritAboveOrigin).Behavior
+					: null;
 			}
 
 			if (visible.Page == null || visible.Page != visible.Shell.CurrentPage)
@@ -210,10 +215,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static (bool HasBackStack, BackButtonBehavior? Behavior, Shell? Owner, BackButtonBehavior? LegacyCommand) GetAncestorBackState(
-			Shell childShell, bool includeLegacyCommand = false, Shell? dispatchOrigin = null)
+			Shell childShell, bool includeLegacyCommand = false, Shell? dispatchOrigin = null,
+			bool recheckForwarded = false, bool inheritAboveOrigin = false)
 		{
 			var hasBackStack = false;
-			var canInheritBehavior = true;
+			var canInheritBehavior = dispatchOrigin == null || recheckForwarded;
 			BackButtonBehavior? behavior = null;
 			Shell? owner = null;
 			BackButtonBehavior? legacyCommand = null;
@@ -239,9 +245,9 @@ namespace Microsoft.Maui.Controls
 				}
 
 				hasBackStack |= parentShell.CurrentItem?.CurrentItem?.Stack.Count > 1;
-				// Check visibility up the entire chain, but don't inherit commands above the dispatch origin.
+				// Above the origin, only the direct Back opt-in allows inheriting commands.
 				if (parentShell == dispatchOrigin)
-					canInheritBehavior = false;
+					canInheritBehavior = inheritAboveOrigin;
 				childShell = parentShell;
 			}
 

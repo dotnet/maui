@@ -51,6 +51,10 @@ namespace Microsoft.Maui.Controls
 		/// A direct call to <see cref="Page.SendBackButtonPressed"/> on the nested Shell does not fall back
 		/// to an enclosing Shell's command unless <c>Microsoft.Maui.Controls.Windows.UseEnclosingShellBackCommandForDirectBack</c>
 		/// is set to <see langword="true"/>. Back that starts at the enclosing Shell can still run its command.
+		/// After an enclosing Shell forwards Back, the nested Shell does not recheck commands on Shells that
+		/// already forwarded the request. To allow one of those commands to handle the forwarded request,
+		/// set <c>Microsoft.Maui.Controls.Windows.RecheckEnclosingShellBackCommandForForwardedBack</c>
+		/// to <see langword="true"/>. This setting does not control toolbar visibility.
 		/// </remarks>
 		public ICommand Command
 		{
