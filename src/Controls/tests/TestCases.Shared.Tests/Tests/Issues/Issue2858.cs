@@ -23,23 +23,16 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[Category(UITestCategories.Layout)]
 		public void CascadeInputTransparentGrids()
 		{
-			void TapAt(float x, float y)
-			{
-				if (Device == TestDevice.Windows)
-					App.ClickCoordinates(x, y);
-				else
-					App.TapCoordinates(x, y);
-			}
-
 			var red = App.WaitForElementAndGetRect(InnerGrid);
 			var green = App.WaitForElementAndGetRect(GreenStrip);
 			Assert.That(green.CenterY(), Is.LessThan(red.Y), "A green strip must be visible above the red box.");
 
-			TapAt(red.CenterX(), red.CenterY());
-			Assert.That(App.WaitForTextEqualToElement(Result, RedTapped), Is.True,
-				"The red box should receive the tap instead of the underlying grid.");
+			App.TapCoordinates(red.CenterX(), red.CenterY());
+			var redReceivedTap = App.WaitForTextEqualToElement(Result, RedTapped);
+			Assert.That(redReceivedTap, Is.True, () =>
+				$"The red box should receive the tap instead of the underlying grid; got '{App.FindElement(Result).GetText()}'.");
 
-			TapAt(green.CenterX(), green.CenterY());
+			App.TapCoordinates(green.CenterX(), green.CenterY());
 			Assert.That(App.WaitForTextEqualToElement(Result, Success), Is.True,
 				"The tap outside the red box should reach the underlying grid.");
 		}
