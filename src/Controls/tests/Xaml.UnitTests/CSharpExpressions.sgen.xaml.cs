@@ -1,10 +1,13 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.UnitTests;
 using Xunit;
 
@@ -19,6 +22,9 @@ public static class ExprHelper
 // ViewModel classes for TypedBinding tests
 public class UserInfo : INotifyPropertyChanged
 {
+	public int Age { get; set; }
+	public Point Position { get; set; }
+
 	private string _displayName = "John Doe";
 	public string DisplayName
 	{
@@ -33,6 +39,13 @@ public class UserInfo : INotifyPropertyChanged
 
 public class SimpleViewModel : INotifyPropertyChanged
 {
+	List<string>? _items;
+	public List<string>? Items
+	{
+		get => _items;
+		set { _items = value; OnPropertyChanged(); }
+	}
+
 	private string _name = "From ViewModel";
 	public string Name
 	{
@@ -142,6 +155,106 @@ public partial class CSharpExpressions : ContentPage
 	[Collection("Xaml Inflation")]
 	public class Tests
 	{
+		[Fact]
+		public void ConditionalAccessValueTypePreservesNullAndUpdates()
+		{
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			try
+			{
+				var page = new CSharpExpressions(XamlInflator.SourceGen);
+				var vm = new SimpleViewModel();
+				page.BindingContext = vm;
+				Assert.Null(page.conditionalCountLabel.Text);
+
+				vm.Items = new List<string> { "one" };
+				Assert.Equal("1", page.conditionalCountLabel.Text);
+				vm.Items = new List<string> { "one", "two" };
+				Assert.Equal("2", page.conditionalCountLabel.Text);
+				vm.Items = null;
+				Assert.Null(page.conditionalCountLabel.Text);
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
+		[Fact]
+		public void ConditionalAccessValueTypeSetterUnwrapsNonNullValuesAndIgnoresNull()
+		{
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			try
+			{
+				var page = new CSharpExpressions(XamlInflator.SourceGen);
+				var vm = new SimpleViewModel();
+				page.BindingContext = vm;
+				var entry = page.conditionalAgeEntry;
+
+				AssertNoTextBindingFailures(entry, () =>
+				{
+					entry.Text = "7";
+					Assert.Equal(7, vm.User.Age);
+
+					entry.Text = null;
+					Assert.Equal(7, vm.User.Age);
+				});
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
+		[Fact]
+		public void ConditionalAccessStructSetterPreservesOtherComponentsAndIgnoresNull()
+		{
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			try
+			{
+				var page = new CSharpExpressions(XamlInflator.SourceGen);
+				var vm = new SimpleViewModel { User = new UserInfo { Position = new Point(2, 5) } };
+				page.BindingContext = vm;
+				var entry = page.conditionalPositionXEntry;
+				Assert.Equal("2", entry.Text);
+
+				AssertNoTextBindingFailures(entry, () =>
+				{
+					entry.Text = "7";
+					Assert.Equal(new Point(7, 5), vm.User.Position);
+
+					entry.Text = null;
+					Assert.Equal(new Point(7, 5), vm.User.Position);
+				});
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
+		static void AssertNoTextBindingFailures(Entry entry, Action updateText)
+		{
+			var failures = new List<BindingErrorEventArgs>();
+			EventHandler<BindingBaseErrorEventArgs> onBindingFailed = (_, args) =>
+			{
+				if (args is BindingErrorEventArgs error && error.Target == entry && error.TargetProperty == Entry.TextProperty)
+					failures.Add(error);
+			};
+			var diagnosticsEnabled = RuntimeFeature.EnableMauiDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
+			BindingDiagnostics.BindingFailed += onBindingFailed;
+			try
+			{
+				updateText();
+				Assert.Empty(failures);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= onBindingFailed;
+				RuntimeFeature.EnableMauiDiagnostics = diagnosticsEnabled;
+			}
+		}
+
 		[Fact]
 		public void ExplicitPropertyExpression()
 		{

@@ -402,6 +402,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				SetViewPager2UserInputEnabled(true);
 				_viewPager.ImportantForAccessibility = ImportantForAccessibility.Auto;
 			}
+
+			AndroidSystemChrome.UpdateTopChromeVisibility(_tablayout.Parent?.GetParentOfType<AppBarLayout>());
 		}
 
 		protected virtual void SetViewPager2UserInputEnabled(bool value)

@@ -12,8 +12,10 @@ using Android.Widget;
 using AndroidX.Fragment.App;
 using AndroidX.ViewPager2.Adapter;
 using AndroidX.ViewPager2.Widget;
+using Google.Android.Material.AppBar;
 using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
@@ -301,7 +303,8 @@ namespace Microsoft.Maui.Controls.Handlers
             _shellSectionAdapter = new ShellSectionTabbedViewAdapter(VirtualView);
             _tabbedViewManager = new TabbedViewManager(MauiContext, _viewPager)
             {
-                TabLayout = _contentTabLayout
+                TabLayout = _contentTabLayout,
+                OnTopTabsAttached = ReapplyTopTabsAppearance
             };
             _tabbedViewManager.SetElement(_shellSectionAdapter);
 
@@ -443,6 +446,8 @@ namespace Microsoft.Maui.Controls.Handlers
             _tabbedViewManager?.RemoveTabs();
 
             _contentTabLayout?.Visibility = ViewStates.Gone;
+
+            AndroidSystemChrome.UpdateTopChromeVisibility(topTabsContainer?.GetParentOfType<AppBarLayout>());
         }
 
         protected override void DisconnectHandler(AView platformView)
@@ -822,6 +827,27 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         #region IAppearanceObserver - TabLayout Appearance Only
+
+        void ReapplyTopTabsAppearance()
+        {
+            if (RuntimeFeature.UseMauiAndroidSystemBarBackgrounds &&
+                VirtualView is { } section &&
+                _registeredShell is { } shell &&
+                _contentTabLayout is { IsShown: true } tabLayout &&
+                IsCurrentlyActiveSection())
+            {
+                var appearance = shell.GetAppearanceForPivot(section);
+                if (appearance?.Background is { } background && !Brush.IsNullOrEmpty(background))
+                {
+                    // Reattachment should not replace the shared app bar brush with the tab color.
+                    AndroidSystemChrome.UpdateTopChrome(tabLayout, background);
+                }
+                else
+                {
+                    ((IAppearanceObserver)this).OnAppearanceChanged(appearance);
+                }
+            }
+        }
 
         /// <summary>
         /// Called when Shell appearance changes.

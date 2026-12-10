@@ -14,6 +14,36 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorHandlerTests
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task LongInitialTextSurvivesInputTypeChanges(bool material3, bool isReadOnly)
+		{
+			var text = new string('1', 6000);
+			var editor = new EditorStub { Text = text, IsReadOnly = isReadOnly };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateEditorHandler(editor, material3);
+				var editText = (AppCompatEditText)handler.PlatformView;
+
+				Assert.Equal(text, editText.Text);
+				Assert.Equal(text, editor.Text);
+
+				editText.SetSelection(5500, 5900);
+				editor.Keyboard = Keyboard.Numeric;
+				handler.UpdateValue(nameof(IEditor.Keyboard));
+				editor.IsReadOnly = !isReadOnly;
+				handler.UpdateValue(nameof(IEditor.IsReadOnly));
+
+				Assert.Equal(text, editText.Text);
+				Assert.Equal(text, editor.Text);
+				Assert.Equal((5500, 5900), (editText.SelectionStart, editText.SelectionEnd));
+			});
+		}
+
 		[Fact(DisplayName = "InputType Keeps MultiLine Flag")]
 		public async Task InputTypeKeepsMultiLineFlag()
 		{
