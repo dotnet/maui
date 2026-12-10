@@ -633,31 +633,49 @@ namespace Microsoft.Maui.DeviceTests
 			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
 			var outerCalls = 0;
 			var detailCalls = 0;
+			var outerEnabled = false;
+			var outerCommand = new Command(() => outerCalls++, () => outerEnabled);
 			var nestedShell = new Issue30109NestedShell();
 			var detail = new ContentPage { Title = "Nested detail" };
-			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = new Command(() => outerCalls++) });
+			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = outerCommand });
 			Shell.SetBackButtonBehavior(detail, new BackButtonBehavior { Command = new Command(() => detailCalls++) });
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
-				await nestedShell.Navigation.PushAsync(detail, false);
-				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
-
 				AppContext.TryGetSwitch(switchName, out var previous);
+				AppContext.SetSwitch(switchName, true);
 				try
 				{
-					AppContext.SetSwitch(switchName, true);
-					Assert.True(((IWindow)shell.Window).BackButtonClicked());
+					await shell.Navigation.PushAsync(nestedShell, false);
+					await nestedShell.Navigation.PushAsync(detail, false);
+					await AssertEventually(() => ShowsDetailBack(false));
+
+					var window = (IWindow)shell.Window;
+					Assert.True(window.BackButtonClicked());
+					Assert.Equal(0, outerCalls);
+					Assert.Equal(0, detailCalls);
+					Assert.Same(detail, nestedShell.CurrentPage);
+
+					outerEnabled = true;
+					outerCommand.ChangeCanExecute();
+					await AssertEventually(() => ShowsDetailBack(true));
+					Assert.True(window.BackButtonClicked());
+					Assert.Equal(1, outerCalls);
+					Assert.Equal(0, detailCalls);
+					Assert.Same(detail, nestedShell.CurrentPage);
+
+					outerEnabled = false;
+					outerCommand.ChangeCanExecute();
+					await AssertEventually(() => ShowsDetailBack(false));
 				}
 				finally
 				{
 					AppContext.SetSwitch(switchName, previous);
 				}
 
-				Assert.Equal(1, outerCalls);
-				Assert.Equal(0, detailCalls);
-				Assert.Same(detail, nestedShell.CurrentPage);
+				bool ShowsDetailBack(bool enabled) =>
+					IsBackButtonVisible(handler) && GetPlatformToolbar(handler) is { } toolbar &&
+					toolbar.Title == detail.Title && toolbar.IsBackEnabled == enabled;
 			});
 		}
 
