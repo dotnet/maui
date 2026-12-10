@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Handlers
 
 			foreach (var child in VirtualView.OrderByZIndex())
 			{
-				PlatformView.AddView(child.ToPlatformForHandler(MauiContext));
+				PlatformView.AddView(child.ToPlatform(MauiContext));
 			}
 		}
 
@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Handlers
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
-			PlatformView.AddView(child.ToPlatformForHandler(MauiContext), targetIndex);
+			PlatformView.AddView(child.ToPlatform(MauiContext), targetIndex);
 		}
 
 		public void Remove(IView child)
@@ -80,8 +80,8 @@ namespace Microsoft.Maui.Handlers
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
-			PlatformView.AddView(child.ToPlatformForHandler(MauiContext), targetIndex);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
+			PlatformView.AddView(child.ToPlatform(MauiContext), targetIndex);
 		}
 
 		public void Update(int index, IView child)
@@ -91,8 +91,8 @@ namespace Microsoft.Maui.Handlers
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
 			PlatformView.RemoveViewAt(index);
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
-			PlatformView.AddView(child.ToPlatformForHandler(MauiContext), targetIndex);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
+			PlatformView.AddView(child.ToPlatform(MauiContext), targetIndex);
 		}
 
 		public void UpdateZIndex(IView child)
@@ -118,7 +118,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			AView platformChildView = child.ToPlatformForHandler(MauiContext!);
+			AView platformChildView = child.ToPlatform(MauiContext!);
 			var currentIndex = PlatformView.IndexOfChild(platformChildView);
 
 			if (currentIndex == -1)
