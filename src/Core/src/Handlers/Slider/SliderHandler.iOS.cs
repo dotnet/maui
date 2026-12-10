@@ -100,11 +100,15 @@ namespace Microsoft.Maui.Handlers
 		public static void MapMinimum(ISliderHandler handler, ISlider slider)
 		{
 			handler.PlatformView?.UpdateMinimum(slider);
+			if (SliderSteps.TryCreate(slider, out _))
+				handler.UpdateValue(nameof(ISlider.Value));
 		}
 
 		public static void MapMaximum(ISliderHandler handler, ISlider slider)
 		{
 			handler.PlatformView?.UpdateMaximum(slider);
+			if (SliderSteps.TryCreate(slider, out _))
+				handler.UpdateValue(nameof(ISlider.Value));
 		}
 
 		public static void MapValue(ISliderHandler handler, ISlider slider)

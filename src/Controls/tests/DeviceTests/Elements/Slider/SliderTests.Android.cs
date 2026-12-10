@@ -31,6 +31,33 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal((2f, 12f, 5f), (native.ValueFrom, native.ValueTo, native.Value));
 			});
 
+		[Theory]
+		[InlineData(null)]
+		[InlineData(3d)]
+		public Task MaterialBoundsChangeRespectsValueReplacement(double? stepSize) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 3) { StepSize = stepSize };
+				int calls = 0;
+				slider.GetRendererOverrides<ISlider>()[nameof(ISlider.Value)] = (_, _) => calls++;
+				var native = CreateHandler<SliderHandler2>(slider).PlatformView;
+				float nativeValue = stepSize is null ? 3f : 0.3f;
+				native.Value = nativeValue;
+
+				calls = 0;
+				slider.Maximum = 12;
+
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(stepSize is null ? 0 : 1, calls);
+				Assert.Equal(nativeValue, native.Value, 5);
+
+				slider.Minimum = -3;
+
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(stepSize is null ? 0 : 2, calls);
+				Assert.Equal(nativeValue, native.Value, 5);
+			});
+
 		[Fact]
 		public Task SeekBarAccessibilityAndRtlKeyUseAdjacentStops() =>
 			InvokeOnMainThreadAsync(() =>

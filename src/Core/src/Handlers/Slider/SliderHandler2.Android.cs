@@ -91,11 +91,15 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
     public static void MapMinimum(SliderHandler2 handler, ISlider slider)
     {
         handler.PlatformView?.UpdateMinimum(slider);
+        if (SliderSteps.TryCreate(slider, out _))
+            handler.UpdateValue(nameof(ISlider.Value));
     }
 
     public static void MapMaximum(SliderHandler2 handler, ISlider slider)
     {
         handler.PlatformView?.UpdateMaximum(slider);
+        if (SliderSteps.TryCreate(slider, out _))
+            handler.UpdateValue(nameof(ISlider.Value));
     }
 
     public static void MapMinimumTrackColor(SliderHandler2 handler, ISlider slider)

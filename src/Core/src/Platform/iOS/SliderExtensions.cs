@@ -12,18 +12,12 @@ namespace Microsoft.Maui.Platform
 	{
 		public static void UpdateMinimum(this UISlider uiSlider, ISlider slider)
 		{
-			bool stepped = SliderSteps.TryCreate(slider, out _);
-			uiSlider.MinValue = stepped ? 0f : (float)slider.Minimum;
-			if (stepped)
-				uiSlider.UpdateValue(slider);
+			uiSlider.MinValue = SliderSteps.TryCreate(slider, out _) ? 0f : (float)slider.Minimum;
 		}
 
 		public static void UpdateMaximum(this UISlider uiSlider, ISlider slider)
 		{
-			bool stepped = SliderSteps.TryCreate(slider, out _);
-			uiSlider.MaxValue = stepped ? 1f : (float)slider.Maximum;
-			if (stepped)
-				uiSlider.UpdateValue(slider);
+			uiSlider.MaxValue = SliderSteps.TryCreate(slider, out _) ? 1f : (float)slider.Maximum;
 		}
 
 		public static void UpdateValue(this UISlider uiSlider, ISlider slider)

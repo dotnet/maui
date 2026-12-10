@@ -22,20 +22,14 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMinimum(this Slider mSlider, ISlider slider)
 		{
-			bool stepped = SliderSteps.TryCreate(slider, out _);
-			mSlider.ValueFrom = stepped ? 0f : (float)slider.Minimum;
-			if (stepped)
-				mSlider.UpdateValue(slider);
+			mSlider.ValueFrom = SliderSteps.TryCreate(slider, out _) ? 0f : (float)slider.Minimum;
 		}
 
 		public static void UpdateMaximum(this SeekBar seekBar, ISlider slider) => UpdateValue(seekBar, slider);
 
 		public static void UpdateMaximum(this Slider mSlider, ISlider slider)
 		{
-			bool stepped = SliderSteps.TryCreate(slider, out _);
-			mSlider.ValueTo = stepped ? 1f : (float)slider.Maximum;
-			if (stepped)
-				mSlider.UpdateValue(slider);
+			mSlider.ValueTo = SliderSteps.TryCreate(slider, out _) ? 1f : (float)slider.Maximum;
 		}
 
 		public static void UpdateValue(this SeekBar seekBar, ISlider slider)
