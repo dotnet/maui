@@ -1098,6 +1098,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public async Task DirectOpacityMappingRefreshesAncestorRole()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var buttonHandler = await CreateHandlerAsync<DirectOpacityButtonHandler>(button);
+		var handler = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 0;
+			Assert.False(buttonHandler.PlatformView.Alpha > 0);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			button.Opacity = 1;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+	}
+
+	sealed class DirectOpacityButtonHandler : ButtonHandler
+	{
+		public override void UpdateValue(string property)
+		{
+			if (property == nameof(IView.Opacity) && VirtualView is { } view)
+				ViewHandler.MapOpacity(this, view);
+			else
+				base.UpdateValue(property);
+		}
+	}
+
+	[Fact]
 	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics()
 	{
 		var button = new Button { Text = "Action" };
