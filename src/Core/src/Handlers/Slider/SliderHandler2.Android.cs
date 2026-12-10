@@ -26,7 +26,7 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
 
     protected override Slider CreatePlatformView()
     {
-        return new SteppedMaterialSlider(MauiMaterialContextThemeWrapper.Create(Context), () => (this as IElementHandler).VirtualView as ISlider)
+        return new SteppedMaterialSlider(MauiMaterialContextThemeWrapper.Create(Context))
         {
             DuplicateParentStateEnabled = false,
             LabelBehavior = LabelFormatter.LabelGone,
@@ -36,6 +36,9 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
     protected override void ConnectHandler(Slider platformView)
     {
         base.ConnectHandler(platformView);
+        if (platformView is SteppedMaterialSlider stepped)
+            stepped.SetStepHandler(this);
+
         platformView.Change += OnChange;
         platformView.StartTrackingTouch += OnStartTrackingTouch;
         platformView.StopTrackingTouch += OnStopTrackingTouch;
@@ -43,6 +46,9 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
 
     protected override void DisconnectHandler(Slider platformView)
     {
+        if (platformView is SteppedMaterialSlider stepped)
+            stepped.SetStepHandler(null);
+
         platformView.Change -= OnChange;
         platformView.StartTrackingTouch -= OnStartTrackingTouch;
         platformView.StopTrackingTouch -= OnStopTrackingTouch;

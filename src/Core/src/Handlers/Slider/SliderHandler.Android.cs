@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override SeekBar CreatePlatformView()
 		{
-			return new SteppedSeekBar(Context, () => (this as IElementHandler).VirtualView as ISlider)
+			return new SteppedSeekBar(Context)
 			{
 				DuplicateParentStateEnabled = false,
 				Max = (int)SliderExtensions.PlatformMaxValue
@@ -20,14 +20,22 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(SeekBar platformView)
 		{
+			base.ConnectHandler(platformView);
+			if (platformView is SteppedSeekBar stepped)
+				stepped.StepHandler = this;
+
 			ChangeListener.Handler = this;
 			platformView.SetOnSeekBarChangeListener(ChangeListener);
 		}
 
 		protected override void DisconnectHandler(SeekBar platformView)
 		{
+			if (platformView is SteppedSeekBar stepped)
+				stepped.StepHandler = null;
+
 			ChangeListener.Handler = null;
 			platformView.SetOnSeekBarChangeListener(null);
+			base.DisconnectHandler(platformView);
 		}
 
 		public static void MapMinimum(ISliderHandler handler, ISlider slider)

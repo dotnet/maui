@@ -10,36 +10,48 @@ using MaterialSlider = Google.Android.Material.Slider.Slider;
 
 namespace Microsoft.Maui.Handlers
 {
-	internal sealed class SteppedSeekBar(Context context, Func<ISlider?> getSlider) : SeekBar(context)
+	internal sealed class SteppedSeekBar(Context context) : SeekBar(context)
 	{
+		internal IElementHandler? StepHandler { get; set; }
+		ISlider? Slider => StepHandler?.VirtualView as ISlider;
+
 		public override bool OnKeyDown(Keycode keyCode, KeyEvent? e) =>
-			SliderAndroidInput.HandleKey(getSlider(), keyCode, LayoutDirection) || base.OnKeyDown(keyCode, e);
+			SliderAndroidInput.HandleKey(Slider, keyCode, LayoutDirection) || base.OnKeyDown(keyCode, e);
 
 		public override bool PerformAccessibilityAction(AccessibilityAction action, Bundle? arguments) =>
-			SliderAndroidInput.HandleAdjustment(getSlider(), action) || base.PerformAccessibilityAction(action, arguments);
+			SliderAndroidInput.HandleAdjustment(Slider, action) || base.PerformAccessibilityAction(action, arguments);
 
 		public override void OnInitializeAccessibilityNodeInfo(AccessibilityNodeInfo? info)
 		{
 			base.OnInitializeAccessibilityNodeInfo(info);
-			SliderAndroidInput.UpdateNode(getSlider(), info);
+			SliderAndroidInput.UpdateNode(Slider, info);
 		}
 	}
 
-	internal sealed class SteppedMaterialSlider(Context context, Func<ISlider?> getSlider) : MaterialSlider(context)
+	internal sealed class SteppedMaterialSlider(Context context) : MaterialSlider(context)
 	{
 		StepNodeProvider? _provider;
+		IElementHandler? _stepHandler;
+		ISlider? Slider => _stepHandler?.VirtualView as ISlider;
+
+		internal void SetStepHandler(IElementHandler? handler)
+		{
+			_stepHandler = handler;
+			if (_provider is not null)
+				_provider.StepHandler = handler;
+		}
 
 		public override bool OnKeyDown(Keycode keyCode, KeyEvent e) =>
-			SliderAndroidInput.HandleKey(getSlider(), keyCode, LayoutDirection) || base.OnKeyDown(keyCode, e);
+			SliderAndroidInput.HandleKey(Slider, keyCode, LayoutDirection) || base.OnKeyDown(keyCode, e);
 
 		public override AccessibilityNodeProvider? AccessibilityNodeProvider
 		{
 			get
 			{
 				var nativeProvider = base.AccessibilityNodeProvider;
-				if (nativeProvider is null || getSlider() is not ISlider slider || !SliderSteps.TryCreate(slider, out _))
+				if (nativeProvider is null || Slider is not ISlider slider || !SliderSteps.TryCreate(slider, out _))
 					return nativeProvider;
-				return _provider ??= new StepNodeProvider(nativeProvider, getSlider);
+				return _provider ??= new StepNodeProvider(nativeProvider) { StepHandler = _stepHandler };
 			}
 		}
 
@@ -47,6 +59,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (disposing)
 			{
+				SetStepHandler(null);
 				_provider?.Dispose();
 				_provider = null;
 			}
@@ -54,25 +67,28 @@ namespace Microsoft.Maui.Handlers
 			base.Dispose(disposing);
 		}
 
-		sealed class StepNodeProvider(AccessibilityNodeProvider nativeProvider, Func<ISlider?> getSlider) : AccessibilityNodeProvider
+		sealed class StepNodeProvider(AccessibilityNodeProvider nativeProvider) : AccessibilityNodeProvider
 		{
+			internal IElementHandler? StepHandler { get; set; }
+			ISlider? Slider => StepHandler?.VirtualView as ISlider;
+
 			public override AccessibilityNodeInfo? CreateAccessibilityNodeInfo(int virtualViewId)
 			{
 				var node = nativeProvider.CreateAccessibilityNodeInfo(virtualViewId);
 				if (virtualViewId >= 0)
-					SliderAndroidInput.UpdateNode(getSlider(), node);
+					SliderAndroidInput.UpdateNode(Slider, node);
 				return node;
 			}
 
 			public override AccessibilityNodeInfo? FindFocus(NodeFocus focus)
 			{
 				var node = nativeProvider.FindFocus(focus);
-				SliderAndroidInput.UpdateNode(getSlider(), node);
+				SliderAndroidInput.UpdateNode(Slider, node);
 				return node;
 			}
 
 			public override bool PerformAction(int virtualViewId, AccessibilityAction action, Bundle? arguments) =>
-				(virtualViewId >= 0 && SliderAndroidInput.HandleAdjustment(getSlider(), action)) ||
+				(virtualViewId >= 0 && SliderAndroidInput.HandleAdjustment(Slider, action)) ||
 				nativeProvider.PerformAction(virtualViewId, action, arguments);
 		}
 	}
