@@ -2,7 +2,6 @@
 <controls:TestContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			       xmlns:controls="clr-namespace:Maui.Controls.Sample.Issues"
-             xmlns:cmp="clr-namespace:Microsoft.Maui.Controls.Compatibility;assembly=Microsoft.Maui.Controls"
              x:Class="Maui.Controls.Sample.Issues.Issue2858">
     <ContentPage.Content>
 		<Grid>
@@ -15,21 +14,19 @@
 
 			<Label Text="Tap the red box below. Then tap the green area outside the box. If 'Success' is visible below, this test has passed."></Label>
 
-			<Label Grid.Row="1" Text="Running..." x:Name="Result"></Label>
+			<Label Grid.Row="1" Text="Running..." x:Name="Result" AutomationId="Result"></Label>
             
-            <cmp:Grid Grid.Row="2" BackgroundColor="Blue" VerticalOptions="FillAndExpand" HorizontalOptions="FillAndExpand" 
+            <Grid Grid.Row="2" BackgroundColor="Blue"
 				AutomationId="TapGrid">
-                <cmp:Grid.GestureRecognizers>
+                <Grid.GestureRecognizers>
 					<TapGestureRecognizer Tapped="TapGestureRecognizer_OnTapped" />
-				</cmp:Grid.GestureRecognizers>
-			</cmp:Grid>
-            <cmp:Grid Grid.Row="2" RowSpacing="0" ColumnSpacing="0" InputTransparent="True" CascadeInputTransparent="False"
+				</Grid.GestureRecognizers>
+			</Grid>
+            <Grid Grid.Row="2" RowSpacing="0" ColumnSpacing="0" InputTransparent="True" CascadeInputTransparent="False"
 				Padding="10" BackgroundColor="Green" AutomationId="OuterGrid">
-                <cmp:Grid BackgroundColor="Red"  HorizontalOptions="Center" WidthRequest="300" VerticalOptions="Center"
-					HeightRequest="300" AutomationId="InnerGrid">
-					
-				</cmp:Grid>
-			</cmp:Grid>
+                <Grid BackgroundColor="Red" HorizontalOptions="Center" WidthRequest="300" VerticalOptions="Center"
+					HeightRequest="300" AutomationId="InnerGrid" />
+			</Grid>
 		</Grid>
     </ContentPage.Content>
 </controls:TestContentPage>
