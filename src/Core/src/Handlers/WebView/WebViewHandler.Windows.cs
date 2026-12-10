@@ -258,7 +258,6 @@ namespace Microsoft.Maui.Handlers
 			foreach (Cookie cookie in cookies)
 			{
 				var createdCookie = PlatformView.CoreWebView2.CookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
-				createdCookie.IsHttpOnly = cookie.HttpOnly;
 				PlatformView.CoreWebView2.CookieManager.AddOrUpdateCookie(createdCookie);
 			}
 
