@@ -7,7 +7,8 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 {
 	/// <summary>
 	/// Resolves a fixed URI against one Shell tree while only the number of unrelated registrations grows.
-	/// This measures routing, not page construction or a completed GoToAsync navigation.
+	/// This measures routing, not page construction or a completed GoToAsync navigation;
+	/// the *AfterNavigation variants add the route-key invalidation each navigation performs.
 	/// </summary>
 	[MemoryDiagnoser]
 	public class ShellGlobalRouteBenchmarker
@@ -64,5 +65,21 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 
 		[Benchmark]
 		public object TemplateRoute() => ShellUriHandler.GetNavigationRequest(_shell, _template);
+
+		// Every completed navigation clears the implicit page routes, which invalidates the cached
+		// route keys; these variants include that per-GoToAsync cost.
+		[Benchmark]
+		public object LiteralRouteAfterNavigation()
+		{
+			Routing.ClearImplicitPageRoutes();
+			return ShellUriHandler.GetNavigationRequest(_shell, _literal);
+		}
+
+		[Benchmark]
+		public object TemplateRouteAfterNavigation()
+		{
+			Routing.ClearImplicitPageRoutes();
+			return ShellUriHandler.GetNavigationRequest(_shell, _template);
+		}
 	}
 }
