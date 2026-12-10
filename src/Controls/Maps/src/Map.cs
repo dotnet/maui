@@ -60,12 +60,14 @@ namespace Microsoft.Maui.Controls.Maps
 
 		readonly ObservableCollection<Pin> _pins = new();
 		int _pinsBatchDepth;
-		readonly ObservableCollection<MapElement> _mapElements = new();
+		readonly ObservableCollection<MapElement> _mapElements;
 		MapSpan? _visibleRegion;
 		MapSpan? _lastMoveToRegion;
 		Location? _lastUserLocation;
 		Func<ClusterInfo, ImageSource?>? _clusterImageProvider;
 		int _clusterImageVersion;
+		WeakNotifyCollectionChangedProxy? _itemsSourceProxy;
+		NotifyCollectionChangedEventHandler? _itemsSourceChanged;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Map"/> class with a region.
@@ -73,6 +75,7 @@ namespace Microsoft.Maui.Controls.Maps
 		/// <param name="region">The region that should be initially shown by the map.</param>
 		public Map(MapSpan region)
 		{
+			_mapElements = new MapElementCollection(this);
 			MoveToRegion(region);
 #pragma warning disable CS0618 // Type or member is obsolete
 			VerticalOptions = HorizontalOptions = LayoutOptions.FillAndExpand;
@@ -513,6 +516,19 @@ namespace Microsoft.Maui.Controls.Maps
 			}
 		}
 
+		sealed class MapElementCollection(Map owner) : ObservableCollection<MapElement>
+		{
+			protected override void ClearItems()
+			{
+				CheckReentrancy();
+				// Reset does not include OldItems, so detach while the elements are still available.
+				foreach (var item in this)
+					item.PropertyChanged -= owner.MapElementPropertyChanged;
+
+				base.ClearItems();
+			}
+		}
+
 		void MapElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
 			if (sender is MapElement mapElement)
@@ -525,14 +541,17 @@ namespace Microsoft.Maui.Controls.Maps
 
 		void OnItemsSourcePropertyChanged(IEnumerable? oldItemsSource, IEnumerable? newItemsSource)
 		{
-			if (oldItemsSource is INotifyCollectionChanged ncc)
-			{
-				ncc.CollectionChanged -= OnItemsSourceCollectionChanged;
-			}
+			_itemsSourceProxy?.Unsubscribe();
 
-			if (newItemsSource is INotifyCollectionChanged ncc1)
+			if (newItemsSource is INotifyCollectionChanged observable)
 			{
-				ncc1.CollectionChanged += OnItemsSourceCollectionChanged;
+				if (_itemsSourceProxy is null)
+				{
+					_itemsSourceProxy = new WeakNotifyCollectionChangedProxy();
+					TrackWeakEventProxy(_itemsSourceProxy);
+				}
+				_itemsSourceChanged ??= OnItemsSourceCollectionChanged;
+				_itemsSourceProxy.Subscribe(observable, _itemsSourceChanged);
 			}
 
 			RecreatePinItems();

@@ -42,7 +42,7 @@ head and does the next step:
 | Expert review has findings | **Fix round** |
 | Expert review is clean, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
-| Tests failed | **Fix round** for the failures this PR causes. If it publishes nothing, the loop stops for a maintainer decision |
+| Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol and MAI Code 2 both judge every failure unrelated to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
 | Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
 | Test run still could not complete after 3 hours | Stop for a maintainer decision |
@@ -79,6 +79,10 @@ links the run, and shows the error lines from the failed jobs in a collapsed **E
   If the retry is also
   incomplete, it reports the blocker and stops instead of saying there was nothing left to fix.
 - **Waiting for the Copilot API rate limit**: a 429 (`429 Too Many Requests` or `429 quota exceeded`). Later waits update this comment instead of pinging again.
+
+When GitHub's secondary rate limit on content creation (`"code":"abuse"`) is the only reason safe outputs failed, the
+round's fix was already published and only some thread replies were lost. The loop posts no comment and doesn't retry
+the fix round; it waits 15 minutes and continues.
 - **Stopped**: a step failed twice, the round found nothing to fix, or the tests couldn't run.
 - **Stopped because the base branch is broken**: fix-round build failures and CI restore/build failures that
   prevent selected tests from running use the same triage. The round verifies the same causal diagnostic at the
@@ -106,7 +110,9 @@ the loop moves:
 | `s/autopilot-fixing` | A fix round (GPT-6.2 Sol, MAI Code 2) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Done: the expert review is clean and the tests passed. Waiting for a maintainer |
+| `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
+| `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-waiting-for-registry` | The agent's container images could not be pulled from ghcr.io, so the step never started. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-retrying` | An expert review, fix round or test selection failed once and is being retried. A second failure in a row stops the loop |
@@ -187,6 +193,16 @@ How the fixes are published:
   `startup_failure`), [`maui-expert-autopilot-watchdog`](../workflows/maui-expert-autopilot-watchdog.yml) resumes it: every 30 minutes
   it dispatches the loop again for PRs with `s/autopilot-running` and no Autopilot activity for 2.5 hours. A selected
   test run still in Azure DevOps is not a stall.
+- **Starting:** `/review autopilot` on a PR that changes no file under `src/` doesn't start a loop (fixes may only
+  touch `src/`); it posts **Not started** with `s/autopilot-needs-maintainer-decision`. At most 20 loops run at once,
+  because more trip GitHub's secondary rate limits and waste rounds. A command past that limit posts **Queued** with
+  `s/autopilot-queued`, and the watchdog starts queued PRs, oldest first, as slots free up.
+- **Expert review cost:** the collector blames only the merge-base lines around each changed hunk (±15 lines,
+  `--porcelain`, 256 KB in total) instead of whole files, and writes each routed dimension's rulebook slice to
+  `rules/dimension-{id}.md`, so a dimension worker reads its own rules, not all 32. A re-review that Autopilot requests
+  after a fix round re-runs only the dimensions with findings in this loop plus those the changes since the previous
+  review route to (always including 5, 6 and 16); the review says which dimensions it re-checked. The first review
+  of a loop, and any review where that can't be worked out, covers every routed dimension.
 - **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
   next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
 - **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
@@ -201,9 +217,10 @@ How the fixes are published:
   Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
   which files still conflict.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
-  keeps the contributor's commits, and the loop moves to it. If any of those commits touched files outside `src/`
-  (even ones a later commit reverted), they're squashed into one commit by the contributor with the same net change,
-  because the follow-up patch may only change `src/` and `PublicAPI.Unshipped.txt`. A conflicts round there applies
+  carries the contributor's changes, squashed into one commit with the same net change and a `Co-authored-by` trailer
+  for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may
+  only change `src/` and `PublicAPI.Unshipped.txt`). The loop moves to it, and the original PR is closed with a
+  **Superseded by** comment that credits its author. A conflicts round there applies
   the PR's changes onto the base tip as one commit.
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the

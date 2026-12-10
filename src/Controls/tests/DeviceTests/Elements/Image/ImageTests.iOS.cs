@@ -2,11 +2,14 @@
 using System.ComponentModel;
 using System.IO;
 using System.Threading.Tasks;
+using CoreFoundation;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using UIKit;
 using Xunit;
+using Xunit.Sdk;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -60,6 +63,58 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(100, layout.Height);
 			Assert.Equal(200, layout.Width);
 		}
+
+		[Fact]
+		public Task ScreenshotColorScanStaysResponsiveUnderCollectionPressure() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const int size = 256;
+				const long allocationBudget = 1024 * 1024;
+				var bounds = new CGRect(0, 0, size, size);
+				using var format = new UIGraphicsImageRendererFormat { Scale = 1 };
+				using var renderer = new UIGraphicsImageRenderer(bounds.Size, format);
+				using var present = UIColor.FromRGBA(1f, 1f, 1f, 1f);
+				var absent = UIColor.Red;
+				using var bitmap = renderer.CreateImage(context =>
+				{
+					context.CGContext.SetFillColor(present.CGColor);
+					context.CGContext.FillRect(bounds);
+				});
+
+				// The old path rendered a full buffer per pixel. Catch that on just 64 pixels first.
+				var before = GC.GetTotalAllocatedBytes(precise: true);
+				await bitmap.AssertDoesNotContainColor(absent, _ => new RectF(0, 0, 8, 8));
+				AssertWithinAllocationBudget(before, "Small-region scan");
+
+				for (var i = 0; i < 4; i++)
+				{
+					var mainQueueTurn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					var collectedDuringScan = false;
+					before = GC.GetTotalAllocatedBytes(precise: true);
+					DispatchQueue.MainQueue.DispatchAsync(() => mainQueueTurn.SetResult());
+					var responsive = mainQueueTurn.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					var scan = bitmap.AssertDoesNotContainColor(absent, withinRectModifier: null, logger: null, onScanInProgress: () =>
+					{
+						var generation = GC.MaxGeneration;
+						var collectionsBefore = GC.CollectionCount(generation);
+						GC.Collect(generation, GCCollectionMode.Forced, blocking: true);
+						collectedDuringScan = GC.CollectionCount(generation) > collectionsBefore;
+					});
+					await Task.WhenAll(scan, responsive);
+					Assert.True(collectedDuringScan, "Expected a full collection between scanned pixels.");
+					AssertWithinAllocationBudget(before, $"Full scan {i + 1}");
+				}
+
+				var error = await Assert.ThrowsAsync<XunitException>(() => bitmap.AssertDoesNotContainColor(present));
+				Assert.Contains("was found at point 0, 0", error.Message, StringComparison.Ordinal);
+
+				static void AssertWithinAllocationBudget(long before, string scan)
+				{
+					// Include both threads: one 256 KiB buffer fits, but a managed color wrapper per pixel cannot.
+					var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+					Assert.True(allocated < allocationBudget, $"{scan} allocated {allocated:N0} bytes.");
+				}
+			}).WaitAsync(TimeSpan.FromSeconds(30));
 
 
 		// big_white_horizontal is 2000x1000px
