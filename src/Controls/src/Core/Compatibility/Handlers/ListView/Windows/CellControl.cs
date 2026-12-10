@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
 		{
-			if (Cell == null)
+			if (IsLoaded || Cell == null)
 				return;
 
 			Cell.SendDisappearing();

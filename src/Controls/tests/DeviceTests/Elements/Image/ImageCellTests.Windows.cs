@@ -49,6 +49,15 @@ public class ImageCellTests : ControlsHandlerTestBase
 			await row.OnLoadedAsync();
 
 			Assert.Equal(useDefault ? 40 : templateHeight, row.Height);
+			if (templateKind == "Default")
+			{
+				// Simulate the old parent's delayed callback after the row is loaded again.
+				Assert.True(row.IsLoaded);
+				var staleUnload = Assert.IsAssignableFrom<System.Reflection.MethodInfo>(
+					typeof(CellControl).GetMethod("OnUnloaded", System.Reflection.BindingFlags.Instance |
+						System.Reflection.BindingFlags.NonPublic));
+				staleUnload.Invoke(row, [row, null]);
+			}
 			var nativeHeight = new Microsoft.UI.Xaml.Controls.Border { Height = 80 };
 			if (templateKind == "LocalHeight")
 				row.Height = nativeHeight.Height;
