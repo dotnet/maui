@@ -23,9 +23,17 @@
 				</Grid.GestureRecognizers>
 			</Grid>
             <Grid Grid.Row="2" RowSpacing="0" ColumnSpacing="0" InputTransparent="True" CascadeInputTransparent="False"
-				Padding="10" BackgroundColor="Green" AutomationId="OuterGrid">
-                <Grid BackgroundColor="Red" HorizontalOptions="Center" WidthRequest="300" VerticalOptions="Center"
-					HeightRequest="300" AutomationId="InnerGrid" />
+				BackgroundColor="Green" AutomationId="OuterGrid">
+				<Grid.RowDefinitions>
+					<RowDefinition Height="40" />
+					<RowDefinition Height="Auto" />
+				</Grid.RowDefinitions>
+                <Grid Grid.Row="1" BackgroundColor="Red" HorizontalOptions="Center" WidthRequest="96"
+					HeightRequest="96" AutomationId="InnerGrid">
+                    <Grid.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnInnerGridTapped" />
+                    </Grid.GestureRecognizers>
+                </Grid>
 			</Grid>
 		</Grid>
     </ContentPage.Content>
