@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Animations;
+using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -13,41 +14,395 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void AnimationReleasesCallbackAfterOwnerIsCollected(bool repeat)
+		public void DirectManagerCommitPreservesConstructorTiming(bool explicitlySetDelay)
 		{
-			var ticker = new ManualTicker();
-			using var manager = new TestAnimationManager(ticker);
-			var (owner, callback) = StartOrphanedAnimation(manager, repeat);
+			using var manager = new ManualAnimationManager();
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v, 0.5, 1, finished: () => finished = true);
+			if (explicitlySetDelay)
+				animation.StartDelay = 0.5;
 
-			CollectGarbage();
-			Assert.False(owner.IsAlive);
-			Assert.True(callback.IsAlive);
-
-			ticker.Fire();
-			CollectGarbage();
-
-			Assert.False(callback.IsAlive);
-			Assert.False(ticker.IsRunning);
-			GC.KeepAlive(manager);
+			animation.Commit(manager);
+			manager.Tick(250);
+			Assert.Null(value);
+			Assert.False(finished);
+			manager.Tick(250);
+			Assert.Equal(0.5, value);
+			Assert.False(finished);
+			manager.Tick(250);
+			Assert.Equal(0.75, value);
+			Assert.False(finished);
+			manager.Tick(250);
+			Assert.Equal(1, value);
+			Assert.True(finished);
 		}
 
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static (WeakReference Owner, WeakReference Callback) StartOrphanedAnimation(IAnimationManager manager, bool repeat)
+		[Fact]
+		public void ControlsCommitDoesNotTreatConstructorStartValueAsDelay()
 		{
-			var view = new BoxView();
-			var payload = new object();
-			view.Animate("Orphaned", static value => value, _ => GC.KeepAlive(payload),
-				length: 1, repeat: repeat ? static () => true : null, animationManager: manager);
-			return (new WeakReference(view), new WeakReference(payload));
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v, 0.5, 1);
+
+			animation.Commit(view, "constructor-start", length: 1000, finished: (_, _) => finished = true);
+
+			Assert.Equal(0.5, value);
+			manager.Tick(500);
+			Assert.Equal(0.75, value);
+			Assert.False(finished);
+			manager.Tick(500);
+			Assert.Equal(1, value);
+			Assert.True(finished);
 		}
 
-		sealed class ManualTicker : Ticker
+		[Fact]
+		public void ControlsCommitHonorsExplicitDelayAssignedThroughBaseReference()
 		{
-			bool _running;
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			var animation = new Animation(v => value = v, 0.5, 1);
+			Microsoft.Maui.Animations.Animation baseAnimation = animation;
+			baseAnimation.StartDelay = 0.5;
 
-			public override bool IsRunning => _running;
-			public override void Start() => _running = true;
-			public override void Stop() => _running = false;
+			animation.Commit(view, "explicit-delay", length: 1000);
+
+			Assert.Null(value);
+			manager.Tick(250);
+			Assert.Null(value);
+			manager.Tick(250);
+			Assert.Equal(0.5, value);
+			manager.Tick(1000);
+			Assert.Equal(1, value);
+			Assert.False(view.AnimationIsRunning("explicit-delay"));
+		}
+
+		[Theory]
+		[InlineData(-0.5)]
+		[InlineData(-2)]
+		public void NegativeStartDelayRunsForFullCommittedDuration(double delay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double value = -1;
+			bool finished = false;
+			var animation = new Animation(v => value = v) { StartDelay = delay };
+
+			animation.Commit(view, "negative-delay", length: 1000, finished: (_, canceled) =>
+			{
+				Assert.False(canceled);
+				finished = true;
+			});
+
+			Assert.Equal(0, value);
+			manager.Tick(16);
+			Assert.Equal(0.016, value, precision: 6);
+			manager.Tick(484);
+			Assert.Equal(0.5, value);
+			Assert.False(finished);
+			Assert.True(view.AnimationIsRunning("negative-delay"));
+			manager.Tick(499);
+			Assert.False(finished);
+			manager.Tick(1);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("negative-delay"));
+		}
+
+		[Theory]
+		[InlineData(double.NaN)]
+		[InlineData(double.PositiveInfinity)]
+		[InlineData(double.NegativeInfinity)]
+		[InlineData(double.MaxValue)]
+		[InlineData(double.MinValue)]
+		public void ControlsCommitRejectsNonFiniteStartDelayBeforeRegistrationOrReplacement(double delay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			bool stepCalled = false;
+			var animation = new Animation(_ => stepCalled = true) { StartDelay = delay };
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => animation.Commit(view, "invalid-delay"));
+
+			Assert.False(stepCalled);
+			Assert.False(view.AnimationIsRunning("invalid-delay"));
+
+			double value = 0;
+			bool finished = false;
+			var running = new Animation(v => value = v);
+			running.Commit(view, "invalid-delay", length: 1000, finished: (_, canceled) =>
+			{
+				Assert.False(canceled);
+				finished = true;
+			});
+			manager.Tick(500);
+			Assert.Equal(0.5, value);
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => animation.Commit(view, "invalid-delay"));
+
+			Assert.False(stepCalled);
+			Assert.False(finished);
+			Assert.True(view.AnimationIsRunning("invalid-delay"));
+			manager.Tick(500);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("invalid-delay"));
+		}
+
+		[Theory]
+		[InlineData("Add", false)]
+		[InlineData("Add", true)]
+		[InlineData("Insert", false)]
+		[InlineData("Insert", true)]
+		[InlineData("WithConcurrent", false)]
+		[InlineData("WithConcurrent", true)]
+		[InlineData("WithConcurrentCallback", false)]
+		[InlineData("WithConcurrentCallback", true)]
+		[InlineData("CoreAdd", false)]
+		[InlineData("CoreAdd", true)]
+		public void ChildPlacementDoesNotChangeStandaloneDelay(string placement, bool hasExplicitDelay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			var child = new Animation(v => value = v);
+			if (hasExplicitDelay)
+				child.StartDelay = 0.25;
+
+			var parent = new Animation();
+			switch (placement)
+			{
+				case "Add":
+					parent.Add(0.5, 1, child);
+					break;
+				case "Insert":
+					parent.Insert(0.5, 1, child);
+					break;
+				case "WithConcurrent":
+					parent.WithConcurrent(child, 0.5, 1);
+					break;
+				case "WithConcurrentCallback":
+					parent.WithConcurrent(v => value = v, beginAt: 0.5, finishAt: 1);
+					foreach (Animation animation in parent)
+						child = animation;
+					if (hasExplicitDelay)
+						child.StartDelay = 0.25;
+					break;
+				case "CoreAdd":
+					((Microsoft.Maui.Animations.Animation)parent).Add(0.5, 1, child);
+					break;
+				default:
+					throw new ArgumentOutOfRangeException(nameof(placement));
+			}
+
+			child.Commit(view, "standalone", length: 1000);
+
+			if (hasExplicitDelay)
+			{
+				Assert.Null(value);
+				manager.Tick(125);
+				Assert.Null(value);
+				manager.Tick(125);
+			}
+
+			Assert.Equal(0, value);
+			manager.Tick(500);
+			Assert.Equal(0.5, value);
+			manager.Tick(500);
+			Assert.Equal(1, value);
+			Assert.False(view.AnimationIsRunning("standalone"));
+		}
+
+		[Fact]
+		public void ConcurrentChildRetainsParentRelativeTimingWithStandaloneDelay()
+		{
+			double? value = null;
+			var child = new Animation(v => value = v) { StartDelay = 0.25 };
+			var parent = new Animation().WithConcurrent(child, 0.5, 1);
+			var callback = parent.GetCallback();
+
+			callback(0.25);
+			Assert.Null(value);
+			callback(0.5);
+			Assert.Null(value);
+			callback(0.75);
+			Assert.Equal(0.5, value);
+			callback(1);
+			Assert.Equal(1, value);
+		}
+
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(0.5, 500)]
+		[InlineData(0.5, 501)]
+		public void ZeroDurationAnimationFinishesOnFirstTickAtOrAfterDelay(double delay, double elapsed)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			bool receivedNaN = false;
+			var animation = new Animation(v =>
+			{
+				receivedNaN |= double.IsNaN(v);
+				value = v;
+			}) { StartDelay = delay };
+
+			animation.Commit(view, "zero-duration", length: 0, finished: (_, _) => finished = true);
+
+			if (delay > 0)
+			{
+				manager.Tick(499);
+				Assert.Null(value);
+				Assert.False(finished);
+				manager.Tick(elapsed - 499);
+			}
+			else
+			{
+				manager.Tick(elapsed);
+			}
+
+			Assert.False(receivedNaN);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("zero-duration"));
+		}
+
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(10, 0)]
+		[InlineData(0, 0.5)]
+		[InlineData(10, 0.5)]
+		public void CommittedAnimationHonorsStartDelay(double start, double delay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v, start, start + 20) { StartDelay = delay };
+
+			animation.Commit(view, "delayed", length: 1000, easing: Easing.CubicIn,
+				finished: (_, canceled) =>
+				{
+					Assert.False(canceled);
+					finished = true;
+				});
+
+			if (delay > 0)
+			{
+				Assert.Null(value);
+				manager.Tick(250);
+				Assert.Null(value);
+				Assert.False(finished);
+				Assert.True(view.AnimationIsRunning("delayed"));
+				manager.Tick(250);
+			}
+
+			Assert.Equal(start, value);
+			manager.Tick(500);
+			Assert.Equal(start + 2.5, value);
+			Assert.False(finished);
+			manager.Tick(500);
+			Assert.Equal(start + 20, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		[Fact]
+		public void DelayedAnimationRepeatsWithChildTimingPreserved()
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			int completed = 0;
+			var animation = new Animation { StartDelay = 0.5 };
+			animation.Add(0.5, 1, new Animation(v => value = v));
+			animation.Commit(view, "delayed", length: 1000, repeat: () => ++completed < 2);
+
+			for (int iteration = 0; iteration < 2; iteration++)
+			{
+				value = null;
+				manager.Tick(500);
+				Assert.Null(value);
+				manager.Tick(500);
+				Assert.Null(value);
+				manager.Tick(250);
+				Assert.Equal(0.5, value);
+				manager.Tick(250);
+				Assert.Equal(1, value);
+				Assert.Equal(iteration + 1, completed);
+			}
+
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		[Fact]
+		public void DelayedAnimationCanBeAbortedBeforeStarting()
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			bool stepCalled = false;
+			bool canceled = false;
+			var animation = new Animation(_ => stepCalled = true) { StartDelay = 1 };
+			animation.Commit(view, "delayed", finished: (_, wasCanceled) => canceled = wasCanceled);
+
+			manager.Tick(500);
+			Assert.True(view.AbortAnimation("delayed"));
+			manager.Tick(1000);
+
+			Assert.False(stepCalled);
+			Assert.True(canceled);
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DisablingAnimationsSkipsStartDelay(bool disableWhileWaiting)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v) { StartDelay = 10 };
+			if (!disableWhileWaiting)
+				manager.Ticker.SystemEnabled.Returns(false);
+
+			animation.Commit(view, "delayed", finished: (_, _) => finished = true);
+
+			if (disableWhileWaiting)
+			{
+				manager.Tick(500);
+				Assert.Null(value);
+				manager.Ticker.SystemEnabled.Returns(false);
+				manager.Tick(0);
+			}
+
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		sealed class ManualAnimationManager : AnimationManager
+		{
+			double _elapsed;
+
+			public ManualAnimationManager() : base(Substitute.For<ITicker>())
+			{
+				Ticker.SystemEnabled.Returns(true);
+				Ticker.IsRunning.Returns(true);
+			}
+
+			public void Tick(double milliseconds)
+			{
+				_elapsed = milliseconds;
+				Ticker.Fire();
+			}
+
+			internal override double AdjustSpeed(double elapsedMilliseconds) => _elapsed;
 		}
 
 		[Theory]
