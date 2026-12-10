@@ -15,7 +15,7 @@
 	<!-- FIXME: https://github.com/xamarin/xamarin-macios/pull/21351 -->
 	<!-- IsAotCompatible implies IsTrimmable, but the SDK sets that property after this import. -->
 	<PropertyGroup Condition=" '$(_MauiDoNotConfigureTrimAnalyzer)' != 'true' and '$(PublishAot)' != 'true' and '$(TrimMode)' != 'full'
-		and '$(IsTrimmable)' != 'true' and '$(IsAotCompatible)' != 'true' and '$(EnableTrimAnalyzer)' != 'true' ">
+		and '$(IsTrimmable)' != 'true' and '$(IsAotCompatible)' != 'true' ">
 		<EnableTrimAnalyzer Condition=" '$(EnableTrimAnalyzer)' == '' ">false</EnableTrimAnalyzer>
 		<SuppressTrimAnalysisWarnings Condition=" '$(SuppressTrimAnalysisWarnings)' == '' ">true</SuppressTrimAnalysisWarnings>
 	</PropertyGroup>
