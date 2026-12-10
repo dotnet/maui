@@ -1091,9 +1091,18 @@ namespace Microsoft.Maui.Controls
 				return;
 			if (HasResourcesChangedListeners)
 			{
+				ResourcesChangedEventArgs e;
+				if (values is Dictionary<string, object> snapshot)
+				{
+					// Descendants can look up their own keys in the snapshot instead of scanning all of them.
+					e = new ResourcesChangedEventArgs(snapshot.Keys, key => snapshot.TryGetValue(key, out var value) ? value : null);
+				}
+				else
+				{
 #pragma warning disable CS0618 // Legacy code path for backward compatibility
-				var e = new ResourcesChangedEventArgs(values);
+					e = new ResourcesChangedEventArgs(values);
 #pragma warning restore CS0618
+				}
 				InvokeResourcesChangedHandlers(e);
 			}
 			AppThemeSetterValues?.OnResourcesChanged(values);
@@ -1200,6 +1209,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (keys is Dictionary<string, object>.KeyCollection snapshotKeys && TryOnSnapshotResourceKeysChanged(snapshotKeys, resolver))
+				return;
+
 			var dynamicResourceKeys = GetDynamicResourceKeyFilter();
 			if (keys is HashSet<string> keySet)
 			{
@@ -1225,6 +1237,49 @@ namespace Microsoft.Maui.Controls
 						OnResourceKeyChanged(key, keys, resolver);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Handles a resource snapshot by looking up this element's own keys instead of scanning every snapshot key.
+		/// Returns false when the ordered scan is needed, i.e. when more than one registered key changed.
+		/// </summary>
+		bool TryOnSnapshotResourceKeysChanged(Dictionary<string, object>.KeyCollection keys, Func<string, object> resolver)
+		{
+			string changedKey = null;
+			foreach (var registration in _dynamicResources)
+			{
+				var key = registration.Key;
+				if (key is null || !keys.Contains(key) || string.Equals(key, changedKey, StringComparison.Ordinal))
+					continue;
+				if (changedKey is not null)
+					return false;
+				changedKey = key;
+			}
+
+			if (changedKey is null)
+				return true;
+
+			var version = _dynamicResourceRegistrationVersion;
+			OnResourceKeyChanged(changedKey, keys, resolver);
+			if (version == _dynamicResourceRegistrationVersion)
+				return true;
+
+			// Registrations added by the callback must still see the keys that follow, as the ordered scan would.
+			bool reachedChangedKey = false;
+			foreach (string key in keys)
+			{
+				if (!reachedChangedKey)
+				{
+					reachedChangedKey = string.Equals(key, changedKey, StringComparison.Ordinal);
+					continue;
+				}
+				if (_dynamicResources.IsEmpty)
+					break;
+				var dynamicResourceKeys = GetDynamicResourceKeyFilter();
+				if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+					OnResourceKeyChanged(key, keys, resolver);
+			}
+			return true;
 		}
 
 		// Below this many dynamic-resource properties, scanning them per changed key is cheaper than a set lookup.
