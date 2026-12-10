@@ -498,8 +498,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (binding is not MultiBinding multiBinding)
 				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || binding is
-					Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } } or
-					TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } };
+					Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self or RelativeBindingSourceMode.TemplatedParent } } or
+					TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self or RelativeBindingSourceMode.TemplatedParent } };
 
 			for (var i = 0; i < multiBinding.Bindings.Count; i++)
 				if (!HasOnlyIndependentSources(multiBinding.Bindings[i]))

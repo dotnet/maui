@@ -3090,6 +3090,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TemplatedParentSelectionReconcilesCollectionBeforeObservers()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(ContentView.StyleId), BindingMode.TwoWay,
+				source: RelativeBindingSource.TemplatedParent));
+			picker.ItemsSource = items;
+			var parent = new ContentView { StyleId = "B", ControlTemplate = new ControlTemplate(() => picker) };
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			Assert.Equal(1, picker.SelectedIndex);
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal("B", parent.StyleId);
+		}
+
+		[Fact]
 		public void ExplicitItemsSourceRemovalReconcilesBeforeLaterIndexBinding()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
