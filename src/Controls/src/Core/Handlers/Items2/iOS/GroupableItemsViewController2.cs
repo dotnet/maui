@@ -6,6 +6,7 @@ using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -311,7 +312,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return false;
 
 				// Offscreen attributes retain an estimated nonzero frame even when a templated
-				// header collapses. Probe the detached root without disturbing UIKit's reusable views.
+				// header collapses. Attach a temporary root without disturbing UIKit's reusable views.
 				if (preflight && header is null && template is not null &&
 					(!IsOffscreenHeaderVisible(template, targetGroup) || !IsCurrentTarget(path)))
 					return false;
@@ -372,20 +373,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		bool IsOffscreenHeaderVisible(DataTemplate template, object group)
 		{
-			if (template.CreateContent(group, ItemsView) is not View header)
+			var itemsView = ItemsView;
+			var mauiContext = itemsView.FindMauiContext();
+			if (mauiContext is null || template.CreateContent(group, itemsView) is not View header)
 				return false;
 
-			// Resolve bindings and inherited resources without dequeuing a supplementary view.
+			// Match the supplementary cell so HandlerChanged can establish visibility.
 			try
 			{
 				header.BindingContext = group;
-				header.Parent = ItemsView;
+				header.ToPlatform(mauiContext);
+				header.Parent = itemsView;
 				return ((IView)header).Visibility != Visibility.Collapsed;
 			}
 			finally
 			{
 				header.Parent = null;
 				header.BindingContext = null;
+				header.DisconnectHandlers();
 			}
 		}
 

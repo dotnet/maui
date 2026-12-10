@@ -245,8 +245,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ScrollToGroupAlignsHeaderOfValueTypeGroup(bool animate) =>
 			CheckFirstScrollToGroup(animate, emptyTarget: false, scrollToStart: false, useValueTypeGroups: true);
 
+		[Fact]
+		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenHandlerAttaches() =>
+			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnHandlerAttached: true);
+
 		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool? startDrag = null,
-			bool useValueTypeGroups = false, bool directNativeScroll = false)
+			bool useValueTypeGroups = false, bool directNativeScroll = false, bool visibleOnHandlerAttached = false)
 		{
 			if (startDrag.HasValue)
 			{
@@ -279,7 +283,18 @@ namespace Microsoft.Maui.DeviceTests
 					label.SetBinding(VisualElement.HeightRequestProperty, ".");
 					return label;
 				}),
-				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 48, Text = "Group header" })
+				GroupHeaderTemplate = new DataTemplate(() =>
+				{
+					var header = new Label { HeightRequest = 48, Text = "Group header", IsVisible = !visibleOnHandlerAttached };
+					if (visibleOnHandlerAttached)
+						header.HandlerChanged += static (sender, _) =>
+						{
+							var label = (Label)sender;
+							if (label.Handler is not null)
+								label.IsVisible = true;
+						};
+					return header;
+				})
 			};
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
