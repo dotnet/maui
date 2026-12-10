@@ -1,4 +1,5 @@
 using System;
+using CoreGraphics;
 using Microsoft.Extensions.Logging;
 using UIKit;
 
@@ -212,9 +213,8 @@ public partial class PickerHandler
 			int index = i;
 			var action = UIAction.Create(picker.GetItem(i) ?? string.Empty, null, null, _ =>
 			{
-				if (weakHandler.TryGetTarget(out var handler) && handler._menuVersion == version &&
-					handler.VirtualView is { IsEnabled: true } view && index < view.GetCount())
-					view.SelectedIndex = index;
+				if (weakHandler.TryGetTarget(out var handler) && handler._menuVersion == version)
+					handler.SelectMenuItem(index);
 			});
 			action.State = i == picker.SelectedIndex ? UIMenuElementState.On : UIMenuElementState.Off;
 			actions[i] = action;
@@ -223,6 +223,12 @@ public partial class PickerHandler
 		SetNativeMenu(button, UIMenu.Create(actions));
 		button.Enabled = picker.IsEnabled && actions.Length > 0;
 		UpdateMenuAccessibility();
+	}
+
+	internal void SelectMenuItem(int index)
+	{
+		if (VirtualView is { IsEnabled: true } picker && index >= 0 && index < picker.GetCount())
+			picker.SelectMenuItem(index);
 	}
 
 	void SetNativeMenu(PickerMenuButton button, UIMenu menu)
@@ -245,12 +251,39 @@ public partial class PickerHandler
 			(PlatformView.AccessibilityTraits & UIAccessibilityTrait.Header);
 	}
 
+	UIButton? GetMenuFieldClearButton()
+	{
+		if (VirtualView is not { IsEnabled: true } picker || !picker.ShouldShowClearButton() ||
+			PlatformView is not { } field)
+			return null;
+
+		if (_emptySelectionClearButton is { } fallback && field.RightView == fallback)
+			return fallback;
+
+		return field.ClearButtonMode == UITextFieldViewMode.Always
+			? field.ValueForKey(ClearButtonKey) as UIButton
+			: null;
+	}
+
 	sealed class PickerMenuButton : UIButton
 	{
 		readonly WeakReference<PickerHandler> _handler;
 
 		internal PickerMenuButton(PickerHandler handler) =>
 			_handler = new(handler);
+
+		public override bool PointInside(CGPoint point, UIEvent? uievent)
+		{
+			// Leave the clear target to UIKit; the menu overlay handles the rest of the field.
+			if (_handler.TryGetTarget(out var handler) &&
+				handler.GetMenuFieldClearButton() is { Hidden: false, UserInteractionEnabled: true, Window: not null } clearButton &&
+				clearButton.PointInside(ConvertPointToView(point, clearButton), uievent))
+			{
+				return false;
+			}
+
+			return base.PointInside(point, uievent);
+		}
 
 		public override void MovedToWindow()
 		{
