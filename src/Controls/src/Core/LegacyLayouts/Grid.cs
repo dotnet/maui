@@ -14,33 +14,33 @@ namespace Microsoft.Maui.Controls.Compatibility
 	public partial class Grid : Layout<View>, IGridController, IElementConfiguration<Grid>, IGridLayout
 	{
 		/// <summary>Bindable property for attached property <c>Row</c>.</summary>
-		public static readonly BindableProperty RowProperty = BindableProperty<int>.CreateCompatible("Row", typeof(Grid), default(int), validateValue: (bindable, value) => value >= 0);
+		public static readonly BindableProperty RowProperty = BindableProperty.CreateAttached("Row", typeof(int), typeof(Grid), default(int), validateValue: (bindable, value) => (int)value >= 0);
 
 		/// <summary>Bindable property for attached property <c>RowSpan</c>.</summary>
-		public static readonly BindableProperty RowSpanProperty = BindableProperty<int>.CreateCompatible("RowSpan", typeof(Grid), 1, validateValue: (bindable, value) => value >= 1);
+		public static readonly BindableProperty RowSpanProperty = BindableProperty.CreateAttached("RowSpan", typeof(int), typeof(Grid), 1, validateValue: (bindable, value) => (int)value >= 1);
 
 		/// <summary>Bindable property for attached property <c>Column</c>.</summary>
-		public static readonly BindableProperty ColumnProperty = BindableProperty<int>.CreateCompatible("Column", typeof(Grid), default(int), validateValue: (bindable, value) => value >= 0);
+		public static readonly BindableProperty ColumnProperty = BindableProperty.CreateAttached("Column", typeof(int), typeof(Grid), default(int), validateValue: (bindable, value) => (int)value >= 0);
 
 		/// <summary>Bindable property for attached property <c>ColumnSpan</c>.</summary>
-		public static readonly BindableProperty ColumnSpanProperty = BindableProperty<int>.CreateCompatible("ColumnSpan", typeof(Grid), 1, validateValue: (bindable, value) => value >= 1);
+		public static readonly BindableProperty ColumnSpanProperty = BindableProperty.CreateAttached("ColumnSpan", typeof(int), typeof(Grid), 1, validateValue: (bindable, value) => (int)value >= 1);
 
 		/// <summary>Bindable property for <see cref="RowSpacing"/>.</summary>
-		public static readonly BindableProperty RowSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(RowSpacing), typeof(Grid), 6d,
+		public static readonly BindableProperty RowSpacingProperty = BindableProperty.Create(nameof(RowSpacing), typeof(double), typeof(Grid), 6d,
 			propertyChanged: (bindable, oldValue, newValue) => ((Grid)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
 
 		/// <summary>Bindable property for <see cref="ColumnSpacing"/>.</summary>
-		public static readonly BindableProperty ColumnSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(ColumnSpacing), typeof(Grid), 6d,
+		public static readonly BindableProperty ColumnSpacingProperty = BindableProperty.Create(nameof(ColumnSpacing), typeof(double), typeof(Grid), 6d,
 			propertyChanged: (bindable, oldValue, newValue) => ((Grid)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
 
 		/// <summary>Bindable property for <see cref="ColumnDefinitions"/>.</summary>
-		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty<ColumnDefinitionCollection>.CreateCompatible(nameof(ColumnDefinitions), typeof(Grid), null,
+		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty.Create(nameof(ColumnDefinitions), typeof(ColumnDefinitionCollection), typeof(Grid), null,
 			validateValue: (bindable, value) => value != null, propertyChanged: (bindable, oldvalue, newvalue) =>
 			{
 				if (oldvalue != null)
-					oldvalue.ItemSizeChanged -= ((Grid)bindable).OnDefinitionChanged;
+					((ColumnDefinitionCollection)oldvalue).ItemSizeChanged -= ((Grid)bindable).OnDefinitionChanged;
 				if (newvalue != null)
-					newvalue.ItemSizeChanged += ((Grid)bindable).OnDefinitionChanged;
+					((ColumnDefinitionCollection)newvalue).ItemSizeChanged += ((Grid)bindable).OnDefinitionChanged;
 				((Grid)bindable).OnDefinitionChanged(bindable, EventArgs.Empty);
 			}, defaultValueCreator: bindable =>
 			{
@@ -50,13 +50,13 @@ namespace Microsoft.Maui.Controls.Compatibility
 			});
 
 		/// <summary>Bindable property for <see cref="RowDefinitions"/>.</summary>
-		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty<RowDefinitionCollection>.CreateCompatible(nameof(RowDefinitions), typeof(Grid), null,
+		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty.Create(nameof(RowDefinitions), typeof(RowDefinitionCollection), typeof(Grid), null,
 			validateValue: (bindable, value) => value != null, propertyChanged: (bindable, oldvalue, newvalue) =>
 			{
 				if (oldvalue != null)
-					oldvalue.ItemSizeChanged -= ((Grid)bindable).OnDefinitionChanged;
+					((RowDefinitionCollection)oldvalue).ItemSizeChanged -= ((Grid)bindable).OnDefinitionChanged;
 				if (newvalue != null)
-					newvalue.ItemSizeChanged += ((Grid)bindable).OnDefinitionChanged;
+					((RowDefinitionCollection)newvalue).ItemSizeChanged += ((Grid)bindable).OnDefinitionChanged;
 				((Grid)bindable).OnDefinitionChanged(bindable, EventArgs.Empty);
 			}, defaultValueCreator: bindable =>
 			{
@@ -90,67 +90,67 @@ namespace Microsoft.Maui.Controls.Compatibility
 		[System.ComponentModel.TypeConverter(typeof(ColumnDefinitionCollectionTypeConverter))]
 		public ColumnDefinitionCollection ColumnDefinitions
 		{
-			get { return GetValue((BindableProperty<ColumnDefinitionCollection>)ColumnDefinitionsProperty); }
-			set { SetValue((BindableProperty<ColumnDefinitionCollection>)ColumnDefinitionsProperty, value); }
+			get { return (ColumnDefinitionCollection)GetValue(ColumnDefinitionsProperty); }
+			set { SetValue(ColumnDefinitionsProperty, value); }
 		}
 
 		public double ColumnSpacing
 		{
-			get { return GetValue((BindableProperty<double>)ColumnSpacingProperty); }
-			set { SetValue((BindableProperty<double>)ColumnSpacingProperty, value); }
+			get { return (double)GetValue(ColumnSpacingProperty); }
+			set { SetValue(ColumnSpacingProperty, value); }
 		}
 
 		[System.ComponentModel.TypeConverter(typeof(RowDefinitionCollectionTypeConverter))]
 		public RowDefinitionCollection RowDefinitions
 		{
-			get { return GetValue((BindableProperty<RowDefinitionCollection>)RowDefinitionsProperty); }
-			set { SetValue((BindableProperty<RowDefinitionCollection>)RowDefinitionsProperty, value); }
+			get { return (RowDefinitionCollection)GetValue(RowDefinitionsProperty); }
+			set { SetValue(RowDefinitionsProperty, value); }
 		}
 
 		public double RowSpacing
 		{
-			get { return GetValue((BindableProperty<double>)RowSpacingProperty); }
-			set { SetValue((BindableProperty<double>)RowSpacingProperty, value); }
+			get { return (double)GetValue(RowSpacingProperty); }
+			set { SetValue(RowSpacingProperty, value); }
 		}
 
 		public static int GetColumn(BindableObject bindable)
 		{
-			return bindable.GetValue((BindableProperty<int>)ColumnProperty);
+			return (int)bindable.GetValue(ColumnProperty);
 		}
 
 		public static int GetColumnSpan(BindableObject bindable)
 		{
-			return bindable.GetValue((BindableProperty<int>)ColumnSpanProperty);
+			return (int)bindable.GetValue(ColumnSpanProperty);
 		}
 
 		public static int GetRow(BindableObject bindable)
 		{
-			return bindable.GetValue((BindableProperty<int>)RowProperty);
+			return (int)bindable.GetValue(RowProperty);
 		}
 
 		public static int GetRowSpan(BindableObject bindable)
 		{
-			return bindable.GetValue((BindableProperty<int>)RowSpanProperty);
+			return (int)bindable.GetValue(RowSpanProperty);
 		}
 
 		public static void SetColumn(BindableObject bindable, int value)
 		{
-			bindable.SetValue((BindableProperty<int>)ColumnProperty, value);
+			bindable.SetValue(ColumnProperty, value);
 		}
 
 		public static void SetColumnSpan(BindableObject bindable, int value)
 		{
-			bindable.SetValue((BindableProperty<int>)ColumnSpanProperty, value);
+			bindable.SetValue(ColumnSpanProperty, value);
 		}
 
 		public static void SetRow(BindableObject bindable, int value)
 		{
-			bindable.SetValue((BindableProperty<int>)RowProperty, value);
+			bindable.SetValue(RowProperty, value);
 		}
 
 		public static void SetRowSpan(BindableObject bindable, int value)
 		{
-			bindable.SetValue((BindableProperty<int>)RowSpanProperty, value);
+			bindable.SetValue(RowSpanProperty, value);
 		}
 
 		protected override void OnAdded(View view)
