@@ -761,8 +761,9 @@ namespace Microsoft.Maui.Platform
 			if (!scan.BeginCustomProvider(container))
 				return false;
 
+			// The array is finite; charge its provider, not each materialized entry.
 			var count = elements.Count;
-			for (nuint i = 0; i < count && scan.TryVisitCustomEntry(); i++)
+			for (nuint i = 0; i < count; i++)
 			{
 				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, ref scan))
 					return true;
