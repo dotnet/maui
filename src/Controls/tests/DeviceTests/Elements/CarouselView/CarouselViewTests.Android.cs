@@ -105,8 +105,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task StartupPositionSupersedesCurrentItemWithoutBlockingLaterScroll()
+		[Theory]
+		[InlineData(false, 2)]
+		[InlineData(true, 0)]
+		public async Task LatestStartupSelectionSupersedesCurrentItemWithoutBlockingLaterScroll(bool selectByCurrentItem, int expectedIndex)
 		{
 			SetupBuilder();
 
@@ -134,14 +136,17 @@ namespace Microsoft.Maui.DeviceTests
 				carouselView.HandlerChanged -= SelectBeforeLayout;
 				selectedBeforeLayout = !recyclerView.IsLaidOut;
 				carouselView.CurrentItem = items[4];
-				carouselView.Position = 2;
+				if (selectByCurrentItem)
+					carouselView.CurrentItem = items[expectedIndex];
+				else
+					carouselView.Position = expectedIndex;
 			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var recyclerView = handler.PlatformView;
 				Assert.True(selectedBeforeLayout, "The startup selections should be requested before the first native layout.");
-				await AssertEventually(() => IsSelected(2), timeout: 5000, message: "The startup Position should select and center C.");
+				await AssertEventually(() => IsSelected(expectedIndex), timeout: 5000, message: "The latest startup selection should be centered.");
 
 				carouselView.Position = 3;
 				await AssertEventually(() => IsSelected(3), timeout: 5000, message: "A later Position should select and center D.");

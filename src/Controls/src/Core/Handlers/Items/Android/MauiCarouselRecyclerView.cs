@@ -1118,7 +1118,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// A nested application selection differs from the position Android is reporting.
-			if (carouselPosition != _rendererPosition)
+			if (_initialized && carouselPosition != _rendererPosition)
 				SupersedePendingScrollTo();
 
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
@@ -1137,7 +1137,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// A newer application selection replaces a loop scroll that is still waiting for layout.
 		void SupersedePendingScrollTo()
 		{
-			if (_initialized && Carousel.Loop && !Carousel.IsDragging && !Carousel.IsScrolling)
+			if (Carousel.Loop && !Carousel.IsDragging && !Carousel.IsScrolling)
 			{
 				CancelPendingScrollTo();
 			}
