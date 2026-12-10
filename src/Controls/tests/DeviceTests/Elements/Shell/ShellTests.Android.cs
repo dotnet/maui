@@ -1587,6 +1587,49 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTopTabTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangedShellContentsReleaseRendererSubscriptions(bool hide)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellRenderer>();
+			}));
+
+			var firstPage = new ContentPage();
+			var retained = new ShellContent { Title = "Retained", Content = new ContentPage() };
+			var tab = new Tab { Items = { new ShellContent { Content = firstPage }, retained } };
+			var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(firstPage);
+				Assert.Single(RendererSubscriptions(retained));
+
+				if (hide)
+					retained.IsVisible = false;
+				else
+					tab.Items.Remove(retained);
+
+				Assert.Empty(RendererSubscriptions(retained));
+
+				if (hide)
+					retained.IsVisible = true;
+				else
+					tab.Items.Add(retained);
+
+				Assert.Single(RendererSubscriptions(retained));
+				tab.Items.Clear();
+				Assert.Empty(RendererSubscriptions(retained));
+			});
+		}
+
+		static Delegate[] RendererSubscriptions(ShellContent content) =>
+			content.GetPropertyChangedInvocationList()
+				.Where(handler => handler.Target is ShellSectionRenderer).ToArray();
+
 		[Fact]
 		public async Task ProgrammaticTopTabNavigationUpdatesToolbar()
 		{

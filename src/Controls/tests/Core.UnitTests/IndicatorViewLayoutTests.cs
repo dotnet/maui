@@ -115,6 +115,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void CountNeutralChangesDoNotReenumerateSource()
+		{
+			var source = new NotifyingEnumerable();
+			var indicator = new IndicatorView { ItemsSource = source };
+			source.Enumerations = 0;
+
+			source.Items.Reverse();
+			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, "one", 2, 0));
+			source.Items[0] = "replaced";
+			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, "replaced", "three", 0));
+
+			Assert.Equal(3, indicator.Count);
+			Assert.Equal(0, source.Enumerations);
+
+			// A Replace whose item counts differ changes the count, so it must recount.
+			source.Items.Add("four");
+			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, new List<string> { "replaced", "four" }, new List<string> { "replaced" }, 0));
+			Assert.Equal(4, indicator.Count);
+			Assert.Equal(1, source.Enumerations);
+		}
+
+		[Fact]
+		public void CountNeutralChangeRecountsAfterCountWasOverwritten()
+		{
+			var source = new NotifyingEnumerable();
+			var indicator = new IndicatorView { ItemsSource = source };
+			indicator.Count = 10;
+
+			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, "one", 2, 0));
+
+			Assert.Equal(3, indicator.Count);
+		}
+
+		[Fact]
+		public void StaleMoveAfterNestedAddKeepsCurrentCount()
+		{
+			var source = new NotifyingEnumerable();
+			var indicator = new IndicatorView();
+			var nested = false;
+			source.CollectionChanged += (_, args) =>
+			{
+				if (nested || args.Action != NotifyCollectionChangedAction.Move)
+					return;
+				nested = true;
+				source.Items.Add("four");
+				source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "four", 3));
+			};
+			indicator.ItemsSource = source;
+
+			source.Notify(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, "one", 2, 0));
+
+			Assert.Equal(4, indicator.Count);
+		}
+
+		[Fact]
 		public void ForwardingSourceUsesPublisherNotificationCount()
 		{
 			var source = new MenuItemCollection
@@ -147,6 +202,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			source.Add("four");
 
 			Assert.Equal(4, indicator.Count);
+		}
+
+		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Move)]
+		[InlineData(NotifyCollectionChangedAction.Replace)]
+		public void CountNeutralForwardedChangeRecountsEnumerablePublisher(NotifyCollectionChangedAction action)
+		{
+			var publisher = new NotifyingEnumerable();
+			var indicator = new IndicatorView { ItemsSource = new EnumerablePublisherWrapper(publisher) };
+			Assert.Equal(2, indicator.Count);
+
+			for (int i = 0; i < 2; i++)
+			{
+				if (action == NotifyCollectionChangedAction.Move)
+				{
+					int oldIndex = i == 0 ? 0 : 2;
+					int newIndex = 2 - oldIndex;
+					string item = publisher.Items[oldIndex];
+					publisher.Items.RemoveAt(oldIndex);
+					publisher.Items.Insert(newIndex, item);
+					publisher.Notify(new NotifyCollectionChangedEventArgs(action, item, newIndex, oldIndex));
+				}
+				else
+				{
+					string oldItem = publisher.Items[0];
+					string newItem = i == 0 ? "replacement" : "one";
+					publisher.Items[0] = newItem;
+					publisher.Notify(new NotifyCollectionChangedEventArgs(action, newItem, oldItem, 0));
+				}
+
+				Assert.Equal(3, indicator.Count);
+				Assert.Equal(1, publisher.Enumerations);
+			}
 		}
 
 		[Fact]
@@ -251,6 +339,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
 			public void Notify(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
+		}
+
+		sealed class EnumerablePublisherWrapper(NotifyingEnumerable publisher) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => publisher.CollectionChanged += value;
+				remove => publisher.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => new[] { "one", "two" }.GetEnumerator();
 		}
 
 		sealed class CountableNotifyingEnumerable : NotifyingEnumerable, IReadOnlyCollection<string>
