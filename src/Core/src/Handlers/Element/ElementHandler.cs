@@ -182,10 +182,12 @@ namespace Microsoft.Maui.Handlers
 					else
 					{
 						bool isNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, updatedView);
-						if (wasNonTransparent != isNonTransparent
+						bool changesAccessibleSubtree = wasNonTransparent != isNonTransparent
 							&& (!mayCrossZero || (isNonTransparent
 								? Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, updatedView)
-								: wasAccessible)))
+								: wasAccessible));
+						if (changesAccessibleSubtree
+							|| Platform.SemanticExtensions.HasCustomContentRoleProvider(updatedView.Superview))
 							RefreshAncestorContentRoles();
 					}
 				}
@@ -211,7 +213,8 @@ namespace Microsoft.Maui.Handlers
 				if (property == nameof(IView.Visibility))
 				{
 					if (visibilityView is null || wasAccessible || !ReferenceEquals(visibilityView, PlatformView)
-						|| Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView))
+						|| Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView)
+						|| Platform.SemanticExtensions.HasCustomContentRoleProvider(visibilityView.Superview))
 						RefreshAncestorContentRoles();
 				}
 				else

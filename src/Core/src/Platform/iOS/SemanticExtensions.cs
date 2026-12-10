@@ -654,11 +654,13 @@ namespace Microsoft.Maui.Platform
 			// Inserting or removing a decorative branch cannot change ordinary traversal.
 			// Custom providers can use the child to produce other entries.
 			var scan = new AccessibilityScan();
-			if (!ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan))
-				return true;
+			return !ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan)
+				|| HasCustomContentRoleProvider(layout);
+		}
 
-			UIView? next = layout;
-			for (UIView? ancestor = layout; ancestor is not null; ancestor = ancestor.Superview)
+		internal static bool HasCustomContentRoleProvider(UIView? next)
+		{
+			for (var ancestor = next; ancestor is not null; ancestor = ancestor.Superview)
 			{
 				if (!s_contentSemanticsDefaults.TryGetValue(ancestor, out _))
 					continue;

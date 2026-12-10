@@ -2321,6 +2321,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(provider.ShouldGroupAccessibilityChildren);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DecorativeLayoutStateRefreshesAncestorAccessibilityProvider(bool changeOpacity) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var decoration = new BoxView();
+			var host = new ContentView { Content = new VerticalStackLayout { decoration } };
+			SemanticProperties.SetDescription(host, "Items");
+			var provider = Assert.IsType<ChildDependentContentView>(
+				CreateHandler<ChildDependentContentViewHandler>(host).PlatformView);
+
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(provider.IsAccessibilityElement);
+			Assert.True(provider.ShouldGroupAccessibilityChildren);
+
+			if (changeOpacity)
+				decoration.Opacity = 0.5;
+			else
+				decoration.IsVisible = false;
+
+			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
+			Assert.True(provider.IsAccessibilityElement);
+			Assert.False(provider.ShouldGroupAccessibilityChildren);
+
+			if (changeOpacity)
+				decoration.Opacity = 1;
+			else
+				decoration.IsVisible = true;
+
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(provider.IsAccessibilityElement);
+			Assert.True(provider.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class ChildDependentContentViewHandler : ContentViewHandler
 	{
 		protected override Microsoft.Maui.Platform.ContentView CreatePlatformView() =>
@@ -2336,7 +2371,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		[Foundation.Export("accessibilityElementCount")]
 		public nint GetIndexedAccessibilityCount() =>
-			Subviews is [LayoutView { Subviews.Length: > 0 }] ? 1 : 0;
+			Subviews is [LayoutView layout] && layout.Subviews is [{ Hidden: false } child] && child.Alpha > 0.5 ? 1 : 0;
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
 		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) =>
