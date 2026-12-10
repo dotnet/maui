@@ -9,6 +9,8 @@ using PlatformView = Microsoft.UI.Xaml.Controls.CheckBox;
 using PlatformView = System.Object;
 #endif
 
+using Microsoft.Maui.Graphics;
+
 namespace Microsoft.Maui.Handlers
 {
 	/// <summary>
@@ -24,7 +26,30 @@ namespace Microsoft.Maui.Handlers
 #endif
 			[nameof(ICheckBox.IsChecked)] = MapIsChecked,
 			[nameof(ICheckBox.Foreground)] = MapForeground,
+			[nameof(ICheckBoxContent.Content)] = static (handler, view) =>
+			{
+				if (handler is CheckBoxHandler checkBoxHandler)
+					checkBoxHandler.UpdateContent((view as ICheckBoxContent)?.Content);
+			},
 		}.WithFrameworkMappingsSealed();
+
+		partial void UpdateContent(object? content);
+
+#if __ANDROID__ || __IOS__ || MACCATALYST
+		const double ContentSpacing = 8;
+
+		static Size MeasureContent(IView content, Size glyph, double width, double height)
+		{
+			var child = content.Measure(System.Math.Max(0, width - glyph.Width - ContentSpacing), height);
+			return new Size(glyph.Width + ContentSpacing + child.Width, System.Math.Max(glyph.Height, child.Height));
+		}
+
+		static Rect GetContentBounds(Size glyph, Rect bounds)
+		{
+			var offset = glyph.Width + ContentSpacing;
+			return new Rect(bounds.X + offset, bounds.Y, System.Math.Max(0, bounds.Width - offset), bounds.Height);
+		}
+#endif
 
 		public static CommandMapper<ICheckBox, CheckBoxHandler> CommandMapper = new(ViewCommandMapper)
 		{

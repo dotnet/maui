@@ -1,4 +1,7 @@
-﻿using Microsoft.UI.Xaml;
+﻿using System;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -6,49 +9,104 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class CheckBoxHandler : ViewHandler<ICheckBox, CheckBox>
 	{
-		protected override CheckBox CreatePlatformView()
+		Grid? _glyphOnlyRoot;
+		UI.Xaml.Thickness _defaultRootMargin;
+
+		protected override CheckBox CreatePlatformView() => new();
+
+		partial void UpdateContent(object? content)
 		{
-			var checkBox = new CheckBox();
+			if (PlatformView is not { } native)
+				return;
 
-			AdjustCheckBoxForNoText(checkBox);
+			if (native.Content is CheckBoxContentHost previous)
+				previous.Content = null;
 
-			return checkBox;
+			native.Content = content switch
+			{
+				IView view => new CheckBoxContentHost(view, MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")),
+				string { Length: > 0 } text => text,
+				_ => null,
+			};
+
+			if (native.Content is null)
+			{
+				SetGlyphOnlySize(native);
+			}
+			else
+			{
+				native.ClearValue(FrameworkElement.MinWidthProperty);
+				native.ClearValue(FrameworkElement.MinHeightProperty);
+				native.ClearValue(Control.PaddingProperty);
+			}
+
+			UpdateGlyphMargin(native);
 		}
 
 		internal static void AdjustCheckBoxForNoText(CheckBox checkBox)
 		{
-			checkBox.MinWidth = 0;
-			checkBox.MinHeight = 0;
-			checkBox.Padding = new UI.Xaml.Thickness(0);
+			SetGlyphOnlySize(checkBox);
+			checkBox.Loaded += ApplyGlyphOnlyMargin;
 
-			checkBox.Loaded += OnCheckBoxLoaded;
-
-			static void OnCheckBoxLoaded(object sender, RoutedEventArgs e)
+			static void ApplyGlyphOnlyMargin(object sender, RoutedEventArgs e)
 			{
-				if (sender is not CheckBox checkBox)
+				if (sender is not CheckBox native)
 					return;
 
-				checkBox.Loaded -= OnCheckBoxLoaded;
-
-				if (VisualTreeHelper.GetChildrenCount(checkBox) <= 0)
-					return;
-
-				var root = VisualTreeHelper.GetChild(checkBox, 0);
-				if (root is not Grid rootGrid)
-					return;
-
-				var checkBoxHeight = Application.Current.Resources.TryGet<double>("CheckBoxHeight");
-				var checkBoxSize = Application.Current.Resources.TryGet<double>("CheckBoxSize");
-				var margin = (checkBoxHeight - checkBoxSize) / 2.0;
-
-				rootGrid.Margin = new UI.Xaml.Thickness(margin);
+				native.Loaded -= ApplyGlyphOnlyMargin;
+				if (VisualTreeHelper.GetChildrenCount(native) > 0 && VisualTreeHelper.GetChild(native, 0) is Grid root)
+					root.Margin = GetGlyphOnlyMargin();
 			}
+		}
+
+		static void SetGlyphOnlySize(CheckBox native)
+		{
+			native.MinWidth = 0;
+			native.MinHeight = 0;
+			native.Padding = new UI.Xaml.Thickness(0);
+		}
+
+		void OnCheckBoxLoaded(object sender, RoutedEventArgs e)
+		{
+			if (sender is CheckBox native)
+				UpdateGlyphMargin(native);
+		}
+
+		void UpdateGlyphMargin(CheckBox native)
+		{
+			if (VisualTreeHelper.GetChildrenCount(native) == 0 || VisualTreeHelper.GetChild(native, 0) is not Grid root)
+				return;
+
+			if (native.Content is not null)
+			{
+				if (root == _glyphOnlyRoot)
+					root.Margin = _defaultRootMargin;
+
+				_glyphOnlyRoot = null;
+				return;
+			}
+
+			if (root != _glyphOnlyRoot)
+			{
+				_glyphOnlyRoot = root;
+				_defaultRootMargin = root.Margin;
+			}
+
+			root.Margin = GetGlyphOnlyMargin();
+		}
+
+		static UI.Xaml.Thickness GetGlyphOnlyMargin()
+		{
+			var checkBoxHeight = Application.Current.Resources.TryGet<double>("CheckBoxHeight");
+			var checkBoxSize = Application.Current.Resources.TryGet<double>("CheckBoxSize");
+			return new UI.Xaml.Thickness((checkBoxHeight - checkBoxSize) / 2.0);
 		}
 
 		protected override void ConnectHandler(CheckBox platformView)
 		{
 			base.ConnectHandler(platformView);
 
+			platformView.Loaded += OnCheckBoxLoaded;
 			platformView.Checked += OnChecked;
 			platformView.Unchecked += OnChecked;
 		}
@@ -57,8 +115,15 @@ namespace Microsoft.Maui.Handlers
 		{
 			base.DisconnectHandler(platformView);
 
+			platformView.Loaded -= OnCheckBoxLoaded;
 			platformView.Checked -= OnChecked;
 			platformView.Unchecked -= OnChecked;
+
+			if (platformView.Content is CheckBoxContentHost host)
+				host.Content = null;
+
+			platformView.Content = null;
+			_glyphOnlyRoot = null;
 		}
 
 		public static partial void MapIsChecked(ICheckBoxHandler handler, ICheckBox check)
@@ -78,5 +143,22 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		internal override bool PreventGestureBubbling => true;
+
+		sealed class CheckBoxContentHost : ContentPanel, ICrossPlatformLayout
+		{
+			readonly IView _view;
+
+			public CheckBoxContentHost(IView view, IMauiContext context)
+			{
+				_view = view;
+				CrossPlatformLayout = this;
+				Content = view.ToPlatform(context);
+			}
+
+			public Size CrossPlatformMeasure(double widthConstraint, double heightConstraint) =>
+				_view.Measure(widthConstraint, heightConstraint);
+
+			public Size CrossPlatformArrange(Rect bounds) => _view.Arrange(bounds);
+		}
 	}
 }

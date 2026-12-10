@@ -17,9 +17,50 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler(typeof(CheckBoxHandler))]
-	public partial class CheckBox : View, IElementConfiguration<CheckBox>, IBorderElement, IColorElement, ICheckBox, ICommandElement
+	[ContentProperty(nameof(Content))]
+	public partial class CheckBox : View, IElementConfiguration<CheckBox>, IBorderElement, IColorElement, ICheckBox, ICommandElement, ICheckBoxContent
 	{
 		readonly Lazy<PlatformConfigurationRegistry<CheckBox>> _platformConfigurationRegistry;
+
+#nullable enable
+		/// <summary>Bindable property for <see cref="Content"/>.</summary>
+		public static readonly BindableProperty ContentProperty = BindableProperty.Create(
+			nameof(Content), typeof(object), typeof(CheckBox), null,
+			validateValue: (bindable, value) => value is null or string ||
+				value is View view && view != bindable && (view.Parent is null || view.Parent == bindable),
+			propertyChanged: (bindable, oldValue, newValue) =>
+			{
+				var checkBox = (CheckBox)bindable;
+				if (oldValue is View oldView)
+					checkBox.RemoveLogicalChild(oldView);
+
+				if (newValue is View newView)
+					checkBox.AddLogicalChild(newView);
+
+				checkBox.InvalidateMeasure();
+			});
+
+		/// <summary>Gets or sets the text or view displayed beside the checkbox.</summary>
+		/// <remarks>
+		/// Use a <see cref="string"/> or an unparented <see cref="View"/>.
+		/// Set <see cref="SemanticProperties.DescriptionProperty"/> to give a checkbox with view content an accessible name.
+		/// </remarks>
+		public object? Content
+		{
+			get => GetValue(ContentProperty);
+			set => SetValue(ContentProperty, value);
+		}
+#nullable disable
+
+		object ICheckBoxContent.Content => Content;
+
+		internal override void OnChildMeasureInvalidated(VisualElement child, InvalidationTrigger trigger)
+		{
+			if (child == Content)
+				InvalidateMeasure();
+			else
+				base.OnChildMeasureInvalidated(child, trigger);
+		}
 		
 		/// <summary>
 		/// The visual state name for the checked state of the <see cref="CheckBox"/>.

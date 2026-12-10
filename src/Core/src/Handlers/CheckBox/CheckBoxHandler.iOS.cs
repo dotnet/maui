@@ -1,10 +1,54 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
+using CoreGraphics;
 using Microsoft.Maui.Graphics;
+using UIKit;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class CheckBoxHandler : ViewHandler<ICheckBox, MauiCheckBox>
 	{
+		public override bool NeedsContainer =>
+			(VirtualView as ICheckBoxContent)?.Content is IView || base.NeedsContainer;
+
+		protected override void SetupContainer() => SetupContainer(static bounds => new CheckBoxContentHost(bounds));
+
+		protected override void RemoveContainer()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+				host.SetContent(null, null);
+
+			base.RemoveContainer();
+		}
+
+		partial void UpdateContent(object? content)
+		{
+			if (PlatformView is not { } native)
+				return;
+
+			var text = content as string;
+			native.SetTitle(string.IsNullOrEmpty(text) ? null : text, UIControlState.Normal);
+			if (!string.IsNullOrEmpty(text) && native.TitleLabel is { } title)
+			{
+				native.SetTitleColor(UIColor.Label, UIControlState.Normal);
+				native.SetTitleColor(UIColor.TertiaryLabel, UIControlState.Disabled);
+				if (UIFont.GetPreferredFontForTextStyle(UIFontTextStyle.Body) is { } font)
+					title.Font = font;
+				title.AdjustsFontForContentSizeCategory = true;
+				title.Lines = 0;
+				title.LineBreakMode = UILineBreakMode.WordWrap;
+			}
+
+			UpdateValue(nameof(IViewHandler.ContainerView));
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				var child = content as IView;
+				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
+			}
+
+			native.InvalidateMeasure();
+		}
+
 		protected virtual float MinimumSize => 44f;
 
 		protected override MauiCheckBox CreatePlatformView()
@@ -80,6 +124,94 @@ namespace Microsoft.Maui.Handlers
 			if (sender is MauiCheckBox platformView && VirtualView != null)
 			{
 				VirtualView.IsChecked = platformView.IsChecked;
+			}
+		}
+
+		sealed class CheckBoxContentHost : WrapperView
+		{
+			WeakReference<IView>? _content;
+			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The native child is owned by this host and detached and cleared when replaced or disconnected.")]
+			UIView? _nativeContent;
+			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The host removes and disposes the recognizer when the content is cleared or the handler disconnects.")]
+			UITapGestureRecognizer? _tap;
+
+			MauiCheckBox? Glyph => Subviews is [MauiCheckBox glyph, ..] ? glyph : null;
+
+			public CheckBoxContentHost(CGRect bounds) : base(bounds)
+			{
+			}
+
+			public void SetContent(IView? content, UIView? nativeContent)
+			{
+				if (_nativeContent != nativeContent)
+				{
+					_nativeContent?.RemoveFromSuperview();
+					if (nativeContent is not null)
+						AddSubview(nativeContent);
+				}
+
+				_content = content is null ? null : new WeakReference<IView>(content);
+				_nativeContent = nativeContent;
+
+				if (content is not null && _tap is null)
+				{
+					_tap = new UITapGestureRecognizer(Toggle) { ShouldReceiveTouch = ShouldToggle };
+					AddGestureRecognizer(_tap);
+				}
+				else if (content is null && _tap is not null)
+				{
+					RemoveGestureRecognizer(_tap);
+					_tap.ShouldReceiveTouch = null;
+					_tap.Dispose();
+					_tap = null;
+				}
+
+				SetNeedsLayout();
+			}
+
+			bool ShouldToggle(UIGestureRecognizer recognizer, UITouch touch)
+			{
+				if (Glyph is not { Enabled: true })
+					return false;
+
+				for (var view = touch.View; view is not null && view != this; view = view.Superview)
+				{
+					if (view is UIControl or UITextView || view.GestureRecognizers is { Length: > 0 })
+						return false;
+				}
+
+				return true;
+			}
+
+			void Toggle()
+			{
+				if (Glyph is { Enabled: true } glyph)
+					glyph.SendActionForControlEvents(UIControlEvent.TouchUpInside);
+			}
+
+			public override CGSize SizeThatFits(CGSize size)
+			{
+				if (_content is null || !_content.TryGetTarget(out var content) || Glyph is not { } glyph)
+					return base.SizeThatFits(size);
+
+				var glyphSize = glyph.SizeThatFits(size);
+				var measured = MeasureContent(content, new Size(glyphSize.Width, glyphSize.Height), size.Width, size.Height);
+				return new CGSize(measured.Width, measured.Height);
+			}
+
+			public override void LayoutSubviews()
+			{
+				base.LayoutSubviews();
+
+				if (_content is null || !_content.TryGetTarget(out var content) || Glyph is not { } glyph)
+					return;
+
+				var size = glyph.SizeThatFits(Bounds.Size);
+				var width = Math.Min(size.Width, Bounds.Width);
+				var height = Math.Min(size.Height, Bounds.Height);
+				var x = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft ? Bounds.Right - width : Bounds.Left;
+				glyph.Frame = new CGRect(x, Bounds.Y + (Bounds.Height - height) / 2, width, height);
+				content.Arrange(GetContentBounds(new Size(width, height), Bounds.ToRectangle()));
 			}
 		}
 	}

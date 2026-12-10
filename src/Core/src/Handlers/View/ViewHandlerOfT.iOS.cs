@@ -1,4 +1,5 @@
 using System;
+using CoreGraphics;
 using Microsoft.Maui.Graphics;
 using UIKit;
 
@@ -33,7 +34,9 @@ namespace Microsoft.Maui.Handlers
 		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
 			this.GetDesiredSizeFromHandler(widthConstraint, heightConstraint);
 
-		protected override void SetupContainer()
+		protected override void SetupContainer() => SetupContainer(static bounds => new WrapperView(bounds));
+
+		private protected void SetupContainer(Func<CGRect, WrapperView> createWrapperView)
 		{
 			if (PlatformView == null || ContainerView != null)
 				return;
@@ -43,7 +46,7 @@ namespace Microsoft.Maui.Handlers
 			var oldIndex = oldParent?.IndexOfSubview(PlatformView);
 			PlatformView.RemoveFromSuperview();
 
-			ContainerView ??= new WrapperView(PlatformView.Bounds);
+			ContainerView = createWrapperView(PlatformView.Bounds);
 			ContainerView.AddSubview(PlatformView);
 
 			// Re-apply transforms from the cross-platform view model so the wrapper

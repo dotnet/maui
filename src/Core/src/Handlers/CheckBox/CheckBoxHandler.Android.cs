@@ -1,12 +1,45 @@
-﻿using Android.Views;
+﻿using System;
+using Android.Content;
+using Android.Views;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
 using Google.Android.Material.CheckBox;
+using Microsoft.Maui.Graphics;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class CheckBoxHandler : ViewHandler<ICheckBox, AppCompatCheckBox>
 	{
+		public override bool NeedsContainer =>
+			(VirtualView as ICheckBoxContent)?.Content is IView || base.NeedsContainer;
+
+		protected override void SetupContainer() =>
+			WrapperView.SetupContainer(PlatformView, Context, ContainerView, SetContainerView, static context => new CheckBoxContentHost(context));
+
+		protected override void RemoveContainer()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+				host.SetContent(null, null);
+
+			base.RemoveContainer();
+		}
+
+		partial void UpdateContent(object? content)
+		{
+			if (PlatformView is not { } native)
+				return;
+
+			native.Text = content as string ?? string.Empty;
+			UpdateValue(nameof(IViewHandler.ContainerView));
+
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				var child = content as IView;
+				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
+			}
+		}
+
 		protected override AppCompatCheckBox CreatePlatformView()
 		{
 			var platformCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(Context))
@@ -48,6 +81,68 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (VirtualView != null)
 				VirtualView.IsChecked = e.IsChecked;
+		}
+
+		sealed class CheckBoxContentHost(Context context) : WrapperView(context)
+		{
+			IView? _content;
+			AView? _nativeContent;
+			Size _glyph;
+
+			public void SetContent(IView? content, AView? nativeContent)
+			{
+				if (_nativeContent != nativeContent)
+				{
+					if (_nativeContent is not null)
+						RemoveView(_nativeContent);
+
+					if (nativeContent is not null)
+						AddView(nativeContent);
+				}
+
+				_content = content;
+				_nativeContent = nativeContent;
+				Clickable = content is not null;
+				ImportantForAccessibility = ImportantForAccessibility.No;
+				RequestLayout();
+			}
+
+			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
+			{
+				if (_content is not { } content || GetChildAt(0) is not AppCompatCheckBox glyph || Context is not { } context)
+				{
+					base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+					return;
+				}
+
+				var unconstrained = MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified);
+				glyph.Measure(unconstrained, unconstrained);
+				_glyph = context.FromPixels(glyph.MeasuredWidth, glyph.MeasuredHeight);
+				var size = MeasureContent(content, _glyph, widthMeasureSpec.ToDouble(context), heightMeasureSpec.ToDouble(context));
+				SetMeasuredDimension(
+					ResolveSize((int)Math.Ceiling(context.ToPixels(size.Width)), widthMeasureSpec),
+					ResolveSize((int)Math.Ceiling(context.ToPixels(size.Height)), heightMeasureSpec));
+			}
+
+			protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
+			{
+				base.OnLayout(changed, left, top, right, bottom);
+
+				if (_content is not { } content || GetChildAt(0) is not AppCompatCheckBox glyph || Context is not { } context)
+					return;
+
+				var bounds = new Rect(0, 0, context.FromPixels(right - left), context.FromPixels(bottom - top));
+				var width = Math.Min(right - left, (int)context.ToPixels(_glyph.Width));
+				var height = Math.Min(bottom - top, (int)context.ToPixels(_glyph.Height));
+				var x = LayoutDirection == LayoutDirection.Rtl ? right - left - width : 0;
+				var y = (bottom - top - height) / 2;
+				glyph.Measure(MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+				glyph.Layout(x, y, x + width, y + height);
+				content.Arrange(GetContentBounds(_glyph, bounds));
+			}
+
+			public override bool PerformClick() =>
+				GetChildAt(0) is AppCompatCheckBox { Enabled: true } glyph && glyph.PerformClick();
 		}
 	}
 }

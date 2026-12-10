@@ -320,6 +320,13 @@ namespace Microsoft.Maui.Platform
 
 		public override CGSize SizeThatFits(CGSize size)
 		{
+			if (CurrentTitle is { Length: > 0 } && TitleLabel is { } title)
+			{
+				var glyphSize = Math.Max(MinimumViewSize, DefaultSize);
+				var textSize = title.SizeThatFits(new CGSize(Math.Max(0, size.Width - glyphSize), size.Height));
+				return new CGSize(glyphSize + textSize.Width, Math.Max(glyphSize, textSize.Height));
+			}
+
 			var result = base.SizeThatFits(size);
 			var height = Math.Max(MinimumViewSize, result.Height);
 			var width = Math.Max(MinimumViewSize, result.Width);
@@ -338,6 +345,16 @@ namespace Microsoft.Maui.Platform
 			if (!ReferenceEquals(image, _image))
 			{
 				UpdateDisplay(image);
+			}
+
+			if (CurrentTitle is { Length: > 0 } && TitleLabel is { } title && ImageView is { } glyph)
+			{
+				var glyphArea = Math.Min(Bounds.Width, Math.Max(MinimumViewSize, DefaultSize));
+				var glyphSize = Math.Min(DefaultSize, Math.Min(glyphArea, Bounds.Height));
+				var rightToLeft = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+				var glyphStart = rightToLeft ? Bounds.Right - glyphArea : Bounds.Left;
+				glyph.Frame = new CGRect(glyphStart + (glyphArea - glyphSize) / 2, Bounds.Y + (Bounds.Height - glyphSize) / 2, glyphSize, glyphSize);
+				title.Frame = new CGRect(rightToLeft ? Bounds.Left : Bounds.Left + glyphArea, Bounds.Y, Bounds.Width - glyphArea, Bounds.Height);
 			}
 		}
 
