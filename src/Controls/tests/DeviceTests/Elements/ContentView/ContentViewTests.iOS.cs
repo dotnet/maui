@@ -1,9 +1,11 @@
 ﻿using System.Threading.Tasks;
+using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
-using Foundation;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -190,6 +192,68 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.Equal(100, updatedSize.Width);
 			Assert.Equal(300, updatedSize.Height);
+		}
+
+		[Fact]
+		public async Task CollapsedOverlayContentLetsHitsReachSibling()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<Button, ButtonHandler>();
+				handlers.AddHandler<ContentView, ContentViewHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
+				handlers.AddHandler<ScrollView, ScrollViewHandler>();
+			}));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var bottomButton = new Button { Text = "Bottom" };
+				var topButton = new Button { Text = "Top", HeightRequest = 100 };
+				var overlayContent = new Grid
+				{
+					InputTransparent = true,
+					CascadeInputTransparent = false,
+					Children = { new Grid { Children = { new ScrollView { Content = topButton } } } }
+				};
+				var overlay = new ContentView { Content = overlayContent };
+				var frame = new Rect(0, 0, 200, 200);
+
+				var root = new Grid
+				{
+					Children =
+					{
+						new ContentView { Content = new Grid { Children = { bottomButton } } },
+						overlay
+					}
+				};
+				var handler = CreateHandler<LayoutHandler>(root);
+				var platformRoot = handler.PlatformView;
+
+				void Layout()
+				{
+					handler.VirtualView.Measure(frame.Width, frame.Height);
+					handler.VirtualView.Arrange(frame);
+					platformRoot.LayoutIfNeeded();
+				}
+
+				Layout();
+				var point = new CGPoint(100, 50);
+				Assert.Same(topButton.ToPlatform(), platformRoot.HitTest(point, null));
+
+				overlayContent.IsVisible = false;
+				Layout();
+				Assert.Same(bottomButton.ToPlatform(), platformRoot.HitTest(point, null));
+
+				var platformOverlay = overlay.ToPlatform();
+				using var tap = new UITapGestureRecognizer(static () => { });
+				platformOverlay.AddGestureRecognizer(tap);
+				Assert.Same(platformOverlay, platformRoot.HitTest(point, null));
+				platformOverlay.RemoveGestureRecognizer(tap);
+
+				overlayContent.IsVisible = true;
+				Layout();
+				Assert.Same(topButton.ToPlatform(), platformRoot.HitTest(point, null));
+			});
 		}
 
 		[Fact]
