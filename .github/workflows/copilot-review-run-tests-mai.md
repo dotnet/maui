@@ -218,6 +218,8 @@ concurrency:
   cancel-in-progress: false
 
 timeout-minutes: 20
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 steps:
   - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

@@ -13,6 +13,8 @@ namespace Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner;
 public abstract class MauiTestInstrumentation : Instrumentation
 {
 	readonly TaskCompletionSource<Application> _applicationReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	readonly TaskCompletionSource<NativeTestResult> _uiTestCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	bool _uiTestStarted;
 
 	protected MauiTestInstrumentation(IntPtr handle, JniHandleOwnership ownership) : base(handle, ownership) => Current = this;
 
@@ -53,10 +55,10 @@ public abstract class MauiTestInstrumentation : Instrumentation
 				var intent = new Intent();
 				intent.SetClassName(TargetContext!, TargetContext!.PackageName + ".TestActivity");
 				intent.AddFlags(ActivityFlags.NewTask);
-				var activity = StartActivitySync(intent) as MauiTestActivity
-					?? throw new InvalidOperationException("The Android test activity did not start.");
-				CurrentExecutionContext = activity;
-				result = await activity.Completion.Task;
+				if (StartActivitySync(intent) is not MauiTestActivity)
+					throw new InvalidOperationException("The Android test activity did not start.");
+
+				result = await _uiTestCompletion.Task;
 			}
 			else
 			{
@@ -77,6 +79,30 @@ public abstract class MauiTestInstrumentation : Instrumentation
 			Console.Error.WriteLine(exception);
 			bundle.PutString("error", exception.ToString());
 			Finish(Result.Canceled, bundle);
+		}
+	}
+
+	// Called on the UI thread when a test activity resumes.
+	internal Task<NativeTestResult> StartOrJoinUiTestRun()
+	{
+		if (!_uiTestStarted)
+		{
+			_uiTestStarted = true;
+			_ = CompleteUiTestRunAsync();
+		}
+
+		return _uiTestCompletion.Task;
+	}
+
+	async Task CompleteUiTestRunAsync()
+	{
+		try
+		{
+			_uiTestCompletion.TrySetResult(await Task.Run(RunTestsAsync).ConfigureAwait(false));
+		}
+		catch (Exception exception)
+		{
+			_uiTestCompletion.TrySetException(exception);
 		}
 	}
 
