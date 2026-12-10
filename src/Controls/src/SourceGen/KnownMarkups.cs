@@ -319,17 +319,17 @@ internal class KnownMarkups
 
 		if (styleNode != null)
 		{
-			// Parse inline CSS at compile time and emit compiled stylesheet
 			var styleContent = (styleNode as ValueNode)!.Value as string ?? "";
-			var (rules, mediaGroups, _) = Css.CssParser.Parse(styleContent);
-
-			if (rules.Count > 0 || mediaGroups.Count > 0)
+			if (Css.CssCodeGenerator.CanEmitCompiledCss(context.Compilation))
 			{
-				value = Css.CssInlineEmitter.EmitInline(rules, mediaGroups);
-				return true;
+				var (rules, mediaGroups, _) = Css.CssParser.Parse(styleContent);
+				if (rules.Count > 0 || mediaGroups.Count > 0)
+				{
+					value = Css.CssInlineEmitter.EmitInline(rules, mediaGroups);
+					return true;
+				}
 			}
 
-			// Fallback for empty/unparseable CSS
 			var escaped = styleContent.Replace("\"", "\"\"");
 			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{escaped}\")";
 			return true;

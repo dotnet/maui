@@ -306,9 +306,11 @@ public class XamlGenerator : IIncrementalGenerator
 		});
 
 		// Register the compiled CSS pipeline
-		initContext.RegisterSourceOutput(cssProjectItemProvider, static (sourceProductionContext, cssItem) =>
+		var canRegisterCompiledCss = initContext.CompilationProvider.Select(static (compilation, _) => Css.CssCodeGenerator.CanRegisterCompiledCss(compilation));
+		initContext.RegisterSourceOutput(cssProjectItemProvider.Combine(canRegisterCompiledCss), static (sourceProductionContext, input) =>
 		{
-			if (cssItem == null)
+			var (cssItem, canRegister) = input;
+			if (cssItem == null || !canRegister)
 				return;
 
 			GenerateCompiledCss(cssItem, sourceProductionContext);

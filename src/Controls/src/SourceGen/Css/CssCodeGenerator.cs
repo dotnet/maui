@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Microsoft.Maui.Controls.SourceGen.Css;
 
@@ -9,6 +12,41 @@ namespace Microsoft.Maui.Controls.SourceGen.Css;
 /// </summary>
 static class CssCodeGenerator
 {
+	internal static bool CanEmitCompiledCss(Compilation compilation)
+	{
+		const string ns = "Microsoft.Maui.Controls.StyleSheets.";
+		var sheet = compilation.GetTypeByMetadataName(ns + "StyleSheet");
+		var rule = compilation.GetTypeByMetadataName(ns + "CompiledCssRule");
+		var group = compilation.GetTypeByMetadataName(ns + "CompiledCssMediaGroup");
+		return rule?.DeclaredAccessibility == Accessibility.Public
+			&& group?.DeclaredAccessibility == Accessibility.Public
+			&& sheet != null
+			&& sheet.GetMembers("CreateCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
+				&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1
+				&& SymbolEqualityComparer.Default.Equals(m.ReturnType, sheet)
+				&& m.Parameters[0].Type is IArrayTypeSymbol rules && SymbolEqualityComparer.Default.Equals(rules.ElementType, rule))
+			&& sheet.GetMembers("CreateCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
+				&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 2
+				&& SymbolEqualityComparer.Default.Equals(m.ReturnType, sheet)
+				&& m.Parameters[0].Type is IArrayTypeSymbol rules && SymbolEqualityComparer.Default.Equals(rules.ElementType, rule)
+				&& m.Parameters[1].Type is IArrayTypeSymbol groups && SymbolEqualityComparer.Default.Equals(groups.ElementType, group));
+	}
+
+	internal static bool CanRegisterCompiledCss(Compilation compilation)
+	{
+		if (!CanEmitCompiledCss(compilation) || compilation is not CSharpCompilation { LanguageVersion: >= LanguageVersion.CSharp9 }
+			|| compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ModuleInitializerAttribute") is not { } attribute
+			|| !compilation.IsSymbolAccessibleWithin(attribute, compilation.Assembly))
+			return false;
+
+		var sheet = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.StyleSheets.StyleSheet")!;
+		var factory = compilation.GetTypeByMetadataName("System.Func`1")?.Construct(sheet);
+		return factory != null && sheet.GetMembers("RegisterCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
+			&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 2 && m.ReturnsVoid
+			&& m.Parameters[0].Type.SpecialType == SpecialType.System_String
+			&& SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, factory));
+	}
+
 	/// <summary>
 	/// Generates a C# source file that creates a pre-parsed <see cref="StyleSheet"/> for the given CSS rules.
 	/// </summary>
