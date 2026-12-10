@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Android.Content;
 using Android.Views;
 using AndroidX.RecyclerView.Widget;
@@ -13,14 +14,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		CarouselViewLoopManager _carouselViewLoopManager;
 		int _oldPosition;
 		int _gotoPosition = -1;
+		ScrollToRequestEventArgs _replayingScrollTo;
+		int? _rendererPosition;
 		int _scrollToCounter = 0;
 		int _currentItemUpdateCounter;
+		int _adapterResetPositionUpdateCounter;
 		bool _noNeedForScroll;
+		bool _replayedJumpAwaitsLayout;
 		bool _initialized;
 		bool _isVisible;
 		bool _disposed;
 		bool? _lastLoopValue;
 		bool _isInternalPositionUpdate;
+		bool _isUpdatingAdapter;
 		bool _isUpdatingCurrentItem;
 		readonly float _touchSlop;
 		float _initialTouchX;
@@ -191,6 +197,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Reset lifecycle state so the next element setup starts cleanly.
 			_initialized = false;
+			_replayedJumpAwaitsLayout = false;
 			_lastLoopValue = null;
 
 			ClearLayoutListener();
@@ -217,19 +224,53 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// So we give it an alternate delegate for creating the views
 
 			var oldItemViewAdapter = ItemsViewAdapter;
+			var preferPosition = false;
 
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
 			if (oldItemViewAdapter != null && _initialized)
 			{
-				ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, 0);
-				SetCurrentItemFromRenderer(null);
+				var carousel = Carousel;
+				var savedPositionUpdateCounter = _adapterResetPositionUpdateCounter;
+				object currentItemAtPositionChange = null;
+
+				_isUpdatingAdapter = true;
+				carousel.PropertyChanging += CaptureCurrentItemBeforePositionChange;
+				try
+				{
+					SetPositionFromRenderer(0);
+					SetCurrentItemFromRenderer(null);
+					preferPosition = _adapterResetPositionUpdateCounter != savedPositionUpdateCounter
+						&& Equals(carousel.CurrentItem, currentItemAtPositionChange);
+				}
+				finally
+				{
+					carousel.PropertyChanging -= CaptureCurrentItemBeforePositionChange;
+					_isUpdatingAdapter = false;
+				}
+
+				void CaptureCurrentItemBeforePositionChange(object sender, PropertyChangingEventArgs args)
+				{
+					if (args.PropertyName != nameof(CarouselView.Position))
+						return;
+
+					currentItemAtPositionChange = carousel.CurrentItem;
+					// CurrentItem writes queued before Position belong to the earlier selection.
+					if (carousel.GetContext(CarouselView.CurrentItemProperty)?.DelayedSetters is { } pendingItems)
+					{
+						foreach (var pendingItem in pendingItems)
+							currentItemAtPositionChange = pendingItem.Value;
+					}
+				}
 			}
 
 			_gotoPosition = -1;
+			_replayedJumpAwaitsLayout = false;
+			if (oldItemViewAdapter != null)
+				_carouselViewLoopManager.ClearPendingScrollTo();
 
 			base.UpdateAdapter();
 
-			UpdateInitialPosition();
+			UpdateInitialPosition(preferPosition);
 
 			SubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
 		}
@@ -262,6 +303,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.UpdateItemSpacing();
 		}
 
+		internal void ReplayPendingScrollTo(ScrollToRequestEventArgs args)
+		{
+			if (_replayedJumpAwaitsLayout)
+			{
+				if (IsLayoutRequested)
+				{
+					_carouselViewLoopManager.SetPendingScrollTo(args);
+					return;
+				}
+
+				_replayedJumpAwaitsLayout = false;
+			}
+
+			var previousReplay = _replayingScrollTo;
+			_replayingScrollTo = args;
+			try
+			{
+				ScrollTo(args);
+			}
+			finally
+			{
+				_replayingScrollTo = previousReplay;
+			}
+		}
+
 		public override void ScrollTo(ScrollToRequestEventArgs args)
 		{
 			var position = DetermineTargetPosition(args);
@@ -276,21 +342,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// And at the same time the user is requesting we go to a particular item
 			if (position == -1)
 			{
-				_gotoPosition = -1;
+				if (_gotoPosition != args.Index)
+					_gotoPosition = -1;
 				if (Carousel.Loop)
-					_carouselViewLoopManager.AddPendingScrollTo(args);
+					_carouselViewLoopManager.SetPendingScrollTo(args);
 
 				return;
 			}
+
+			CancelPendingScrollTo();
 
 			if (args.IsAnimated)
 			{
 				if (_gotoPosition == -1 && _initialized)
 					_gotoPosition = args.Index;
+
+				if (_replayedJumpAwaitsLayout && GetLayoutManager() is LinearLayoutManager layoutManager &&
+					this.GetCenteredView() is { } centeredView && layoutManager.GetPosition(centeredView) is var center &&
+					center != RecyclerView.NoPosition)
+				{
+					// Replace the old native jump without changing the animation's starting item.
+					_gotoPosition = args.Index;
+					ScrollHelper.JumpScrollToPosition(center, Microsoft.Maui.Controls.ScrollToPosition.Center);
+					_carouselViewLoopManager.SetPendingScrollTo(args);
+					return;
+				}
+
 				ScrollHelper.AnimateScrollToPosition(position, args.ScrollToPosition);
 			}
 			else
 			{
+				if (ReferenceEquals(args, _replayingScrollTo))
+					_replayedJumpAwaitsLayout = true;
+				else if (_replayedJumpAwaitsLayout &&
+					(args.Mode != ScrollToMode.Position || args.ScrollToPosition != Microsoft.Maui.Controls.ScrollToPosition.Center ||
+						args.Index != _gotoPosition))
+				{
+					// A property-driven centered jump may already have set its own target.
+					_gotoPosition = -1;
+				}
+
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
 		}
@@ -332,6 +423,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var count = observableItemsSource.Count;
 			var savedScrollToCounter = _scrollToCounter;
 			var savedCurrentItemUpdateCounter = _currentItemUpdateCounter;
+			var savedAdapterResetPositionUpdateCounter = _adapterResetPositionUpdateCounter;
 
 			// Equal-count Replace keeps the item count unchanged, so the position is preserved
 			// explicitly instead of relying on GetPosition(CurrentItem), which returns -1 for the
@@ -388,7 +480,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// after the adapter is rebuilt. Without this, _itemsSource stays stale and
 					// GetNearestAdapterPosition produces wrong results
 					_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
-					ScrollToPosition(carouselPosition);
+					// UpdateInitialPosition already centered any position selected during the reset.
+					if (_adapterResetPositionUpdateCounter == savedAdapterResetPositionUpdateCounter)
+						ScrollToPosition(carouselPosition);
 				}
 			}
 			//If we are adding a new item make sure to maintain the CurrentItemPosition
@@ -436,16 +530,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						{
 							bool scrollRequested = _scrollToCounter != savedScrollToCounter;
 							bool currentItemUpdated = _currentItemUpdateCounter != savedCurrentItemUpdateCounter;
+							bool resetPositionUpdated = _adapterResetPositionUpdateCounter != savedAdapterResetPositionUpdateCounter;
 
 							// Do not let this deferred collection update override a ScrollTo or
-							// CurrentItem request made after the collection notification.
-							if (!scrollRequested && !currentItemUpdated)
+							// selection made after the collection notification.
+							if (!scrollRequested && !currentItemUpdated && !resetPositionUpdated)
 							{
 								SetCurrentItem(carouselPosition);
 								UpdatePosition(carouselPosition);
 								if (Carousel.Loop)
 								{
-									UpdateLoopCentering(count);
+									// Each change queues its own callback; center for the items there
+									// are now, not for the count when this change was raised.
+									UpdateLoopCentering(ItemsViewAdapter.ItemsSource.Count);
 								}
 								else
 								{
@@ -556,16 +653,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void UpdateInitialPosition()
+		void UpdateInitialPosition(bool preferPosition = false)
 		{
-			//if we don't have any items don't update position
-			if (ItemsViewAdapter == null || ItemsViewAdapter.ItemsSource.Count == 0)
+			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
+			if (itemCount == 0)
 				return;
 
-			int itemCount = 0;
 			int position;
 
-			if (Carousel.CurrentItem != null)
+			var carouselPosition = Carousel.Position;
+			var hasPreferredPosition = preferPosition && carouselPosition >= 0 && carouselPosition < itemCount;
+			if (!hasPreferredPosition && Carousel.CurrentItem != null)
 			{
 				var carouselEnumerator = ItemsView.ItemsSource.GetEnumerator();
 				var items = new List<object>();
@@ -573,7 +671,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				while (carouselEnumerator.MoveNext())
 				{
 					items.Add(carouselEnumerator.Current);
-					itemCount++;
 				}
 
 				position = items.IndexOf(Carousel.CurrentItem);
@@ -581,17 +678,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// The CurrentItem isn't found if, for example, enumerating the ItemsSource creates new items
 				// each time. Keep the current Position then, as iOS does, instead of setting it to -1
 				if (position == -1 && Carousel.Position >= 0 && Carousel.Position < items.Count)
-					position = Carousel.Position;
+					position = carouselPosition;
 
 				Carousel.Position = position;
 			}
 			else
 			{
 				position = Carousel.Position;
-				if (Carousel.Loop && position == 0)
-				{
-					itemCount = ItemsViewAdapter.ItemsSource.Count;
-				}
 			}
 
 			_oldPosition = position;
@@ -631,6 +724,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Calculate the proper looped index for centering
 			var index = LoopedPosition(itemCount) + currentPosition;
+
+			// The snap helper keeps the adapter position it last snapped to and steps from it on
+			// the next swipe. Jumping to another copy of the item would leave it pointing at the old
+			// copy, so the next swipe would scroll to an item near that position instead.
+			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
 			ScrollHelper.JumpScrollToPosition(index, Microsoft.Maui.Controls.ScrollToPosition.Center);
 		}
 
@@ -977,7 +1075,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_gotoPosition = -1;
 
 			if (_gotoPosition == -1 && carouselPosition != position)
+				SetPositionFromRenderer(position);
+		}
+
+		void SetPositionFromRenderer(int position)
+		{
+			var previousRendererPosition = _rendererPosition;
+			_rendererPosition = position;
+			try
+			{
 				Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			}
+			finally
+			{
+				_rendererPosition = previousRendererPosition;
+			}
 		}
 
 		void SetCurrentItem(int carouselPosition)
@@ -1022,7 +1134,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_currentItemUpdateCounter++;
 
-			if (_isInternalPositionUpdate)
+			if (_isInternalPositionUpdate || _isUpdatingAdapter)
 			{
 				return;
 			}
@@ -1030,22 +1142,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var currentItemPosition = ItemsViewAdapter.ItemsSource.GetPosition(Carousel.CurrentItem);
 			var carouselPosition = Carousel.Position;
 
-			if (_gotoPosition == -1 && currentItemPosition != carouselPosition)
+			var replacesReplayedJump = currentItemPosition >= 0 && SupersedePendingScrollTo();
+
+			if (replacesReplayedJump || (_gotoPosition == -1 && currentItemPosition != carouselPosition))
 			{
-				_gotoPosition = currentItemPosition;
-				ScrollToItemPosition(currentItemPosition, Carousel.AnimateCurrentItemChanges);
+				var alreadyCentered = replacesReplayedJump && GetCarouselViewCurrentIndex(carouselPosition) == currentItemPosition;
+				_gotoPosition = alreadyCentered && currentItemPosition == carouselPosition ? -1 : currentItemPosition;
+				ScrollToItemPosition(currentItemPosition, Carousel.AnimateCurrentItemChanges && !alreadyCentered);
 			}
 		}
 
 		void IMauiCarouselRecyclerView.UpdateFromPosition()
 		{
+			if (_isUpdatingAdapter)
+			{
+				// Count application selections without scrolling the outgoing adapter.
+				// UpdateInitialPosition will apply the selection to the new adapter.
+				if (Carousel.Position != _rendererPosition)
+					_adapterResetPositionUpdateCounter++;
+
+				return;
+			}
+
+			var carouselPosition = Carousel.Position;
 			if (!_initialized)
 			{
-				_carouselViewLoopManager.AddPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
+				if (Carousel.Loop && _gotoPosition != carouselPosition)
+					CancelPendingScrollTo();
+
+				_carouselViewLoopManager.SetPendingScrollTo(new ScrollToRequestEventArgs(carouselPosition, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
 			}
 
 			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
-			var carouselPosition = Carousel.Position;
 
 			if (itemCount == 0)
 			{
@@ -1066,17 +1194,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			// A nested application selection differs from the position Android is reporting.
+			var replacesReplayedJump = _initialized && carouselPosition != _rendererPosition && SupersedePendingScrollTo();
+
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
-			if (_gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition)
+			if (replacesReplayedJump || (_gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition))
 			{
 				if (_initialized)
 				{
-					_gotoPosition = carouselPosition;
+					_gotoPosition = centerPosition == carouselPosition ? -1 : carouselPosition;
 				}
 
-				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges);
+				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges && centerPosition != carouselPosition);
 			}
 			SetCurrentItem(carouselPosition);
+		}
+
+		// A newer application selection replaces a loop scroll that is still waiting for layout.
+		bool SupersedePendingScrollTo()
+		{
+			if (Carousel.Loop && !Carousel.IsDragging && !Carousel.IsScrolling)
+			{
+				CancelPendingScrollTo();
+				return _replayedJumpAwaitsLayout;
+			}
+
+			return false;
+		}
+
+		void CancelPendingScrollTo()
+		{
+			// Replay removes the request before calling ScrollTo, so it keeps its target.
+			if (_carouselViewLoopManager.HasPendingScrollTo)
+			{
+				_carouselViewLoopManager.ClearPendingScrollTo();
+				_gotoPosition = -1;
+			}
 		}
 
 		void ScrollToItemPosition(int position, bool shouldAnimate)
@@ -1103,6 +1256,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ItemsView is null)
 				return;
 
+			if (!IsLayoutRequested)
+				_replayedJumpAwaitsLayout = false;
+
 			if (!_initialized)
 			{
 				ItemsView.Scrolled += CarouselViewScrolled;
@@ -1113,6 +1269,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				_initialized = true;
 				_isVisible = ItemsView.IsVisible;
+			}
+			else if (Carousel.Loop)
+			{
+				_carouselViewLoopManager.CheckPendingScrollToEvents(this);
 			}
 
 			UpdatePositionFromVisibilityChanges();
