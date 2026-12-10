@@ -761,8 +761,10 @@ jobs:
             const noop = jobFailed ? '' : [...(await readLog('safe_outputs')).matchAll(/^\S+Z\s+✓ Recorded noop message: ([^\r\n]*)/gm)].pop()?.[1] || '';
             // The build fails on the base branch too: the agent opened (or found) a fix there, and the loop waits for it.
             const baseBroken = /\bMAUI_AUTOPILOT_BASE_BROKEN\b/.test(noop);
+            // Both models judged every failing test unrelated: the PR is ready.
+            const unrelated = process.env.SOURCE === 'tests' && /^MAUI_AUTOPILOT_TESTS_UNRELATED\b/.test(noop);
             const incompleteRound = async () => {
-              if (baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
+              if (unrelated || baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
               const blocked = /\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i;
               if (blocked.test(noop)) return noop.slice(0, 300);
               // Without a noop, the round's own comment is its explanation: an incomplete attempt still gets the retry.
@@ -874,6 +876,16 @@ jobs:
                 return core.info(`#${number}: every thread is answered; the loop continues.`);
               }
               await stop();
+              if (pr.state === 'open' && unrelated && !failed) {
+                // Ready, like a clean finish; this round's comment keeps the triage table.
+                const t = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 }))
+                  .filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
+                await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-maintainer-review'] });
+                await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
+                  `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No more findings on \`${pr.head.sha.slice(0, 7)}\` |\n` +
+                  `| Tests | Failures unrelated to this PR${t ? ` ([triage](${t.html_url}))` : ''} |\n\n</details>\n\n<!-- maui-expert-autopilot-result -->` });
+                return core.info(`#${number}: failing tests are unrelated; ready.`);
+              }
               if (pr.state === 'open') {
                 await finishNoop(failed, incomplete);
                 await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
@@ -1480,6 +1492,13 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      - Then delegate the `autopilot-mai-fixer` agent in `triage` mode (it writes `/tmp/gh-aw/autopilot/mai-triage.md`).
      - The verdict is `unrelated` only when both models say so. A split, or an `unsure` with a credible argument
        that the PR causes it, counts as `related`. Only `related` failures become items; never "fix" the others.
+     - Never stop at `unsure` or "blocked": each failure ends as `related` or `unrelated`. A failure whose test or
+       code path the PR doesn't change, with no concrete link to the changed code, is `unrelated`, even when its full
+       log is unavailable, the failure can't be pinpointed, or it matches a known flaky or infrastructure issue (for
+       example broad Appium timeouts). Say what evidence was missing in the table. A failure the CI summary counts but
+       no extract identifies is `unrelated` unless the job runs tests of the changed code. Missing logs alone are
+       never `MAUI_AUTOPILOT_INCOMPLETE`; that is only for your own unfinished work (a helper failed, validation
+       couldn't start). The goal is a mergeable PR: fix every `related` failure, and finish when none is left.
      - Keep each model's verdict per failure for your comment.
      - **Before proposing fixes or concluding there are no related failures**, check for a build or restore
        error that prevented selected tests from running. Start with the first causal task error in the linked CI
@@ -1603,6 +1622,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      `- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**`
      then list the fixes.
    - If every item was assessed and there is nothing you can fix, don't publish. That ends the loop.
+   - When `source` is `tests` and the final verdict of **every** failure is `unrelated` (both models agree, and
+     **Base build-break triage** found no base defect that kept the selected tests from running), publish nothing,
+     post the triage table comment, and call `noop` with a message starting `MAUI_AUTOPILOT_TESTS_UNRELATED:` and one
+     line on why. The loop then finishes as ready for maintainer review. Use it only for a completed assessment;
+     an unfinished triage is `MAUI_AUTOPILOT_INCOMPLETE`.
      An unfinished helper or blocked validation is not this outcome; use `MAUI_AUTOPILOT_INCOMPLETE` instead.
 7. **Answer in the review threads.** The conversation happens where the code is.
    `/tmp/gh-aw/autopilot/threads.json` lists the PR's review threads. For every unresolved thread you handled
