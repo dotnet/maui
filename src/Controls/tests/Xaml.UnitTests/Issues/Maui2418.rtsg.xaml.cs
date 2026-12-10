@@ -12,17 +12,17 @@ public partial class Maui2418 : ContentPage
 	[Collection("Issue")]
 	public class Tests : IDisposable
 	{
-		bool enableMauiDiagnosticsInitialState;
+		bool enableDiagnosticsInitialState;
 
 		public Tests()
 		{
-			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 		}
 
 		public void Dispose()
 		{
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
+			RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
 		}
 
 		[Theory]
