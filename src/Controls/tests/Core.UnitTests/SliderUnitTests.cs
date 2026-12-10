@@ -173,6 +173,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DenseGridReusesExactArithmeticInputs()
+		{
+			const double min = 1_000_000_000;
+			var first = new Slider(min, min + 10, min) { StepSize = 0.000001 };
+			var second = new Slider(min + 128, min + 138, min + 128) { StepSize = 0.000001 };
+			Assert.True(SliderSteps.TryCreate(first, out var firstGrid));
+			Assert.True(SliderSteps.TryCreate(second, out var secondGrid));
+			first.Maximum = second.Maximum;
+			first.Minimum = second.Minimum;
+			Assert.True(SliderSteps.TryCreate(first, out var changedFirstGrid));
+			const double request = min + 1.2345678;
+			Assert.Equal(min + 1.234568, firstGrid.Snap(request));
+			Assert.Equal(min + 129.234568, secondGrid.Snap(request + 128));
+			Measure(secondGrid);
+			Measure(changedFirstGrid);
+
+			Assert.True(Measure(secondGrid) < Measure(changedFirstGrid));
+
+			long Measure(SliderSteps alternate)
+			{
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+				{
+					firstGrid.Snap(request);
+					alternate.Snap(request + 128);
+				}
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+		}
+
+		[Fact]
+		public void DenseGridUsesNewBoundsAndStepAfterChanges()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var slider = new Slider(min, min + 10, min + 3 * unit) { StepSize = 4 * unit };
+			Assert.Equal(min + 4 * unit, slider.Value);
+
+			slider.StepSize = 8 * unit;
+			Assert.Equal(min, slider.Value);
+
+			slider.Value = min + 7 * unit;
+			slider.Minimum = min + 2 * unit;
+			Assert.Equal(min + 10 * unit, slider.Value);
+
+			slider.Maximum = min + 9 * unit;
+			Assert.Equal(min + 9 * unit, slider.Value);
+		}
+
+		[Fact]
 		public void StepChangesAndUserInputPreserveTwoWayValueBinding()
 		{
 			var source = new Slider(0, 10, 4);

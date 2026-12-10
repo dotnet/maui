@@ -1,16 +1,19 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Microsoft.Maui
 {
 	internal readonly struct SliderSteps
 	{
+		readonly ISteppedSlider _slider;
 		readonly double _minimum;
 		readonly double _maximum;
 		readonly double _width;
 
-		SliderSteps(double minimum, double maximum, double width)
+		SliderSteps(ISteppedSlider slider, double minimum, double maximum, double width)
 		{
+			_slider = slider;
 			_minimum = minimum;
 			_maximum = maximum;
 			_width = width;
@@ -20,10 +23,10 @@ namespace Microsoft.Maui
 
 		internal static bool TryCreate(ISlider slider, out SliderSteps steps)
 		{
-			if (slider is ISteppedSlider { StepSize: double width } &&
+			if (slider is ISteppedSlider { StepSize: double width } stepped &&
 				IsFinite(slider.Minimum) && IsFinite(slider.Maximum) && slider.Minimum <= slider.Maximum)
 			{
-				steps = new(slider.Minimum, slider.Maximum, width);
+				steps = new(stepped, slider.Minimum, slider.Maximum, width);
 				return true;
 			}
 
@@ -79,6 +82,18 @@ namespace Microsoft.Maui
 			span / _width > (1L << 48) ||
 			_width < Math.Max(Math.Abs(_minimum), Math.Abs(_maximum)) / (1L << 49);
 
+		ExactGrid GetExactGrid()
+		{
+			var cache = ExactGrid.Cache;
+			if (!cache.TryGetValue(_slider, out var grid) || !grid.Matches(_minimum, _maximum, _width))
+			{
+				grid = new(_minimum, _maximum, _width);
+				cache.AddOrUpdate(_slider, grid);
+			}
+
+			return grid;
+		}
+
 		double Stop(double index) => Math.Min(_maximum, _minimum + index * _width);
 
 		internal double Snap(double value)
@@ -92,7 +107,7 @@ namespace Microsoft.Maui
 
 			double span = _maximum - _minimum;
 			if (NeedsExactArithmetic(span))
-				return new ExactGrid(_minimum, _maximum, _width).Snap(value);
+				return GetExactGrid().Snap(value);
 
 			double index = Math.Floor((value - _minimum) / _width);
 			double lower = Stop(index);
@@ -107,7 +122,7 @@ namespace Microsoft.Maui
 
 			double span = _maximum - _minimum;
 			if (NeedsExactArithmetic(span))
-				return new ExactGrid(_minimum, _maximum, _width).Adjacent(value, direction);
+				return GetExactGrid().Adjacent(value, direction);
 
 			double index = Math.Round((value - _minimum) / _width);
 			if (direction < 0 && value == _maximum)
@@ -120,11 +135,16 @@ namespace Microsoft.Maui
 		}
 
 		// In the dense/overflowing case, use exact integer multiples of the smallest positive double.
-		readonly struct ExactGrid(double minimum, double maximum, double width)
+		sealed class ExactGrid(double minimum, double maximum, double width)
 		{
+			internal static readonly ConditionalWeakTable<ISteppedSlider, ExactGrid> Cache = new();
+
 			readonly BigInteger _min = Units(minimum);
 			readonly BigInteger _max = Units(maximum);
 			readonly BigInteger _step = Units(width);
+
+			internal bool Matches(double min, double max, double step) =>
+				minimum == min && maximum == max && width == step;
 
 			internal double Snap(double value)
 			{
