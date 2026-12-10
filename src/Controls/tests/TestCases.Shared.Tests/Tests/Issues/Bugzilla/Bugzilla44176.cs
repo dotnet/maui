@@ -29,8 +29,24 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 					var target = App.WaitForElementAndGetRect(targetId);
 					Assert.That(target.Width > 0 && target.Height > 0, Is.True,
 						$"The {container} tap target must have a nonempty rectangle.");
-					// Let the driver resolve the hit point for the parent Grid instead of passing raw screen coordinates.
-					if (Device is TestDevice.Android or TestDevice.Windows)
+					if (App is AppiumAndroidApp androidApp)
+					{
+						var child = App.WaitForElementAndGetRect(container);
+						Assert.That(child.Width > 0 && child.Height > 0, Is.True,
+							$"The {container} child must have a nonempty rectangle.");
+						var tapX = child.CenterX();
+						var tapY = child.CenterY();
+						Assert.That(target.Contains(tapX, tapY), Is.True,
+							$"The {container} child tap point must be inside its parent target.");
+
+						// Use UiAutomator2's native coordinate gesture rather than the prior element/W3C click paths.
+						androidApp.Driver.ExecuteScript("mobile: clickGesture", new Dictionary<string, object>
+						{
+							["x"] = tapX,
+							["y"] = tapY,
+						});
+					}
+					else if (Device == TestDevice.Windows)
 						App.Tap(targetId);
 					else
 						App.TapCoordinates(target.CenterX(), target.CenterY());
