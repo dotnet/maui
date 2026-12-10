@@ -74,8 +74,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 								return Invalid;
 							reader.Read(); // consume '('
 							var inner = Parse(reader, ')');
-							if (reader.Peek() == ')')
-								reader.Read(); // consume ')'
+							if (inner == Invalid || reader.Peek() != ')')
+								return Invalid;
+							reader.Read(); // consume ')'
 							setCurrentSelector(new And(), new Not(inner));
 						}
 						else
@@ -93,7 +94,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						{
 							reader.Read();
 							// [attr] — presence check, not supported meaningfully in MAUI
-							setCurrentSelector(new And(), Invalid);
+							return Invalid;
 						}
 						else if (next == '=')
 						{
@@ -127,7 +128,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							reader.ReadUntil(']');
 							if (reader.Peek() == ']')
 								reader.Read();
-							setCurrentSelector(new And(), Invalid);
+							return Invalid;
 						}
 						break;
 					case ',':

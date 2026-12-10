@@ -101,6 +101,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			foreach (var rule in rules)
 			{
 				var selector = Selector.Parse(rule.Selector);
+				if (selector == Selector.Invalid)
+					continue;
 
 				var style = new Style();
 				if (rule.Declarations != null)
@@ -244,8 +246,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						if (!inStyle)
 							throw new Exception();
 						inStyle = false;
-						sheet.Styles.Add(selector, style);
-						ExtractVariables(sheet, style);
+						if (selector != Selector.Invalid)
+						{
+							sheet.Styles.Add(selector, style);
+							ExtractVariables(sheet, style);
+						}
 						style = null;
 						selector = Selector.All;
 						break;
@@ -256,6 +261,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						if (reader.Peek() <= 0)
 							break;
 						selector = Selector.Parse(reader, '{');
+						if (selector == Selector.Invalid)
+							reader.ReadUntil('{');
 						break;
 				}
 			}
@@ -340,7 +347,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						{
 							// End of inner rule
 							inStyle = false;
-							styles[selector] = style;
+							if (selector != Selector.Invalid)
+								styles[selector] = style;
 							style = null;
 							selector = Selector.All;
 						}
@@ -360,6 +368,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						if (reader.Peek() <= 0 || reader.Peek() == '}')
 							break;
 						selector = Selector.Parse(reader, '{');
+						if (selector == Selector.Invalid)
+							reader.ReadUntil('{', '}');
 						break;
 				}
 			}
