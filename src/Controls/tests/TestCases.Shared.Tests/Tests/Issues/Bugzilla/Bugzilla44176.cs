@@ -1,4 +1,4 @@
-﻿#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS // https://github.com/dotnet/maui/issues/39956
+﻿#if TEST_FAILS_ON_CATALYST // https://github.com/dotnet/maui/issues/39956
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -15,65 +15,49 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 
 		[Test]
 		[Category(UITestCategories.Layout)]
-		[FailsOnAllPlatformsWhenRunningOnXamarinUITest]
 		public void Bugzilla44176Test()
 		{
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Parent");
+			const string Result = "TapResult";
+			var tapCount = 0;
+			var containers = new[] { "grid", "contentView", "stackLayout" };
 
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Parent");
+			void VerifyTaps(string expectedRecipient)
+			{
+				foreach (var container in containers)
+				{
+					var parent = App.WaitForElementAndGetRect($"{container}Target");
+					Assert.That(parent.Width > 0 && parent.Height > 0, Is.True,
+						$"The {container} parent tap target must have a nonempty rectangle.");
+					var x = parent.CenterX();
+					var y = parent.CenterY();
+					if (Device == TestDevice.Windows)
+						App.ClickCoordinates(x, y);
+					else
+						App.TapCoordinates(x, y);
 
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Parent");
+					var expected = $"{++tapCount}: {expectedRecipient}";
+					var reachedExpected = App.WaitForTextEqualToElement(Result, expected);
+					Assert.That(reachedExpected, Is.True, () =>
+						$"Expected '{expected}' after tapping {container}; got '{App.FindElement(Result).GetText()}'.");
+				}
+			}
+
+			VerifyTaps("Parent");
 
 			App.WaitForElement("color");
 			App.Tap("color");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Parent");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Parent");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Parent");
+			VerifyTaps("Parent");
 
 			App.WaitForElement("nontransparent");
 			App.Tap("nontransparent");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Child");
+			VerifyTaps("Child");
 
 			App.WaitForElement("color");
 			App.Tap("color");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Child");
+			VerifyTaps("Child");
 		}
 	}
 }
