@@ -13,6 +13,40 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ToolbarTests
 	{
+		[Theory]
+		[InlineData(false, ToolbarItemOrder.Primary, "VisibilityAction")]
+		[InlineData(false, ToolbarItemOrder.Secondary, "SecondaryToolbarMenuButton")]
+		[InlineData(true, ToolbarItemOrder.Primary, "VisibilityAction")]
+		[InlineData(true, ToolbarItemOrder.Secondary, "SecondaryToolbarMenuButton")]
+		public async Task BoundToolbarItemVisibilityUpdatesNativeBar(bool useShell, ToolbarItemOrder order, string expectedId)
+		{
+			SetupBuilder();
+			var source = new Switch();
+			var item = new ToolbarItem { Text = "Visibility action", AutomationId = "VisibilityAction", Order = order };
+			item.SetBinding(ToolbarItem.IsVisibleProperty, nameof(Switch.IsToggled));
+			var page = new ContentPage { Title = "Toolbar visibility", BindingContext = source, ToolbarItems = { item } };
+			Page rootPage = useShell
+				? new Shell { CurrentItem = page, FlyoutBehavior = FlyoutBehavior.Disabled }
+				: new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(rootPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				var navigationItem = GetPlatformToolbar(handler).TopItem;
+				bool IsActionShown() =>
+					navigationItem.RightBarButtonItems is [var button] && button.AccessibilityIdentifier == expectedId;
+				bool IsToolbarEmpty() => navigationItem.RightBarButtonItems is null or [];
+
+				await AssertEventually(IsToolbarEmpty);
+				source.IsToggled = true;
+				await AssertEventually(IsActionShown);
+				source.IsToggled = false;
+				await AssertEventually(IsToolbarEmpty);
+				source.IsToggled = true;
+				await AssertEventually(IsActionShown);
+			});
+		}
+
 		[Theory(DisplayName = "Navigation and Shell Toolbar Items Use Platform Metadata")]
 		[InlineData(false)]
 		[InlineData(true)]
