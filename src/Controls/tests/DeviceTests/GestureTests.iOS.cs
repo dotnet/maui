@@ -191,6 +191,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					entry.IsReadOnly = true;
 
+					Assert.True(handler.PlatformView.IsReadOnly);
 					Assert.True(handler.PlatformView.UserInteractionEnabled);
 					Assert.True(handler.PlatformView.CanBecomeFirstResponder);
 					Assert.True(handler.PlatformView.IsFirstResponder);
@@ -218,8 +219,14 @@ namespace Microsoft.Maui.DeviceTests
 			static IPropertyMapper<IEntry, IEntryHandler> CreateMapper()
 			{
 				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
-				mapper[nameof(IEntry.IsReadOnly)] = static (handler, entry) =>
-					handler.PlatformView.IsReadOnly = entry.IsReadOnly;
+				mapper.AppendToMapping(nameof(IEntry.IsReadOnly), static (handler, entry) =>
+				{
+					if (entry.IsReadOnly)
+					{
+						Assert.False(handler.PlatformView.UserInteractionEnabled);
+						handler.PlatformView.UserInteractionEnabled = true;
+					}
+				});
 				return mapper;
 			}
 		}
