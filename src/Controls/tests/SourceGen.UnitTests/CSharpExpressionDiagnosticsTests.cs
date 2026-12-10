@@ -551,7 +551,8 @@ public partial class ReadOnlyStructIntermediatePage : ContentPage
 
 		Assert.NotNull(output);
 		Assert.Contains("TypedBinding<global::TestApp.ReadOnlyStructViewModel, double>", output, StringComparison.Ordinal);
-		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),\s*null,", output);
+		// Line info repeats the #line directive before each generated line of the binding.
+		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),(?:\s*#line [^\n]*)?\s*null,", output);
 		Assert.DoesNotContain("__source.ReadOnlyMargin.Top = __value", output, StringComparison.Ordinal);
 	}
 
