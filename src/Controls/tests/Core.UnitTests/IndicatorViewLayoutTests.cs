@@ -204,6 +204,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(4, indicator.Count);
 		}
 
+		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Move)]
+		[InlineData(NotifyCollectionChangedAction.Replace)]
+		public void CountNeutralForwardedChangeRecountsEnumerablePublisher(NotifyCollectionChangedAction action)
+		{
+			var publisher = new NotifyingEnumerable();
+			var indicator = new IndicatorView { ItemsSource = new EnumerablePublisherWrapper(publisher) };
+			Assert.Equal(2, indicator.Count);
+
+			for (int i = 0; i < 2; i++)
+			{
+				if (action == NotifyCollectionChangedAction.Move)
+				{
+					int oldIndex = i == 0 ? 0 : 2;
+					int newIndex = 2 - oldIndex;
+					string item = publisher.Items[oldIndex];
+					publisher.Items.RemoveAt(oldIndex);
+					publisher.Items.Insert(newIndex, item);
+					publisher.Notify(new NotifyCollectionChangedEventArgs(action, item, newIndex, oldIndex));
+				}
+				else
+				{
+					string oldItem = publisher.Items[0];
+					string newItem = i == 0 ? "replacement" : "one";
+					publisher.Items[0] = newItem;
+					publisher.Notify(new NotifyCollectionChangedEventArgs(action, newItem, oldItem, 0));
+				}
+
+				Assert.Equal(3, indicator.Count);
+				Assert.Equal(1, publisher.Enumerations);
+			}
+		}
+
 		[Fact]
 		public void ReplacingSourceUpdatesCountAndUnsubscribesOldSource()
 		{
@@ -306,6 +339,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
 			public void Notify(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
+		}
+
+		sealed class EnumerablePublisherWrapper(NotifyingEnumerable publisher) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => publisher.CollectionChanged += value;
+				remove => publisher.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => new[] { "one", "two" }.GetEnumerator();
 		}
 
 		sealed class CountableNotifyingEnumerable : NotifyingEnumerable, IReadOnlyCollection<string>

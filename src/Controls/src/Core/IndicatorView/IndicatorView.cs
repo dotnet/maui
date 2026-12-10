@@ -278,11 +278,13 @@ namespace Microsoft.Maui.Controls
 			// this handler after the source has been replaced.
 			var source = (sender as IEnumerable) ?? ItemsSource;
 
-			// Recounting an enumerable-only source is O(n). Move and same-size Replace never change
-			// the count, even when they arrive after a nested change, so the last count stays valid.
+			// Recounting an enumerable-only source is O(n). Move and same-size Replace preserve
+			// the last count only if it came from the same enumerable.
 			// Add/Remove deltas can't be trusted: after a nested Reset, a stale outer Add would be
 			// counted twice.
-			if (_enumeratedCount == Count && IsCountNeutral(e) && source is not ICollection && source is not IReadOnlyCollection<object>)
+			if (_enumeratedCount >= 0 && IsCountNeutral(e) && _enumeratedCount == Count &&
+				_enumeratedSource is not null && _enumeratedSource.TryGetTarget(out var enumeratedSource) &&
+				ReferenceEquals(source, enumeratedSource))
 				return;
 
 			UpdateCount(source);
@@ -292,7 +294,8 @@ namespace Microsoft.Maui.Controls
 			e.Action == NotifyCollectionChangedAction.Move ||
 			(e.Action == NotifyCollectionChangedAction.Replace && e.OldItems is not null && e.NewItems is not null && e.OldItems.Count == e.NewItems.Count);
 
-		// The last count computed by enumerating the source, or -1 when Count didn't come from enumeration.
+		// A forwarded sender may be transient, so don't keep it alive for the cache.
+		WeakReference<IEnumerable> _enumeratedSource;
 		int _enumeratedCount = -1;
 
 		void UpdateCount(IEnumerable source)
@@ -315,7 +318,11 @@ namespace Microsoft.Maui.Controls
 			{
 				count++;
 			}
-			_enumeratedCount = count;
+			if (_collectionChangedProxy is not null && source is not null)
+			{
+				WeakReferenceExtensions.SetWeakTarget(ref _enumeratedSource, source);
+				_enumeratedCount = count;
+			}
 			Count = count;
 		}
 
