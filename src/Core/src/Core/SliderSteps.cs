@@ -40,6 +40,16 @@ namespace Microsoft.Maui
 			return true;
 		}
 
+		internal static void ApplyInput(IElementHandler? handler, ISteppedSlider slider, double value)
+		{
+			double previous = slider.Value;
+			slider.SetStepValue(value);
+
+			// A managed Value change maps automatically. Otherwise correct the native position explicitly.
+			if (slider.Value == previous && handler is not null && handler.VirtualView == slider)
+				handler.UpdateValue(nameof(ISlider.Value));
+		}
+
 		internal double Position(double value)
 		{
 			if (value <= _minimum)

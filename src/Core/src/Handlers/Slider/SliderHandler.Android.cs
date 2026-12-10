@@ -76,24 +76,19 @@ namespace Microsoft.Maui.Handlers
 				.FireAndForget(handler);
 		}
 
-		void OnProgressChanged(SeekBar seekBar, int progress, bool fromUser)
+		void OnProgressChanged(int progress, bool fromUser)
 		{
-			if (VirtualView == null || !fromUser)
+			if (!fromUser || ((IElementHandler)this).VirtualView is not ISlider slider)
 				return;
 
-			var min = VirtualView.Minimum;
-			var max = VirtualView.Maximum;
-
-			var value = min + (max - min) * (progress / SliderExtensions.PlatformMaxValue);
-
-			if (VirtualView is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
+			double position = progress / SliderExtensions.PlatformMaxValue;
+			if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
 			{
-				stepped.SetStepValue(steps.AtPosition(progress / SliderExtensions.PlatformMaxValue));
-				seekBar.UpdateValue(stepped);
+				SliderSteps.ApplyInput(this, stepped, steps.AtPosition(position));
 				return;
 			}
 
-			VirtualView.Value = value;
+			slider.Value = slider.Minimum + (slider.Maximum - slider.Minimum) * position;
 		}
 
 		void OnStartTrackingTouch(SeekBar seekBar) =>
@@ -115,7 +110,7 @@ namespace Microsoft.Maui.Handlers
 				if (Handler == null || seekBar == null)
 					return;
 
-				Handler.OnProgressChanged(seekBar, progress, fromUser);
+				Handler.OnProgressChanged(progress, fromUser);
 			}
 
 			public void OnStartTrackingTouch(SeekBar? seekBar)

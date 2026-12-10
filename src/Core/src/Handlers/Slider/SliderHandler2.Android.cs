@@ -58,17 +58,18 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
     // Slider.ChangeEventArgs: P0 = slider (Slider), P1 = value (float), P2 = fromUser (bool)
     void OnChange(object? sender, Slider.ChangeEventArgs e)
     {
-        if (e.P2 && sender is Slider platformSlider && VirtualView is ISteppedSlider stepped &&
-            SliderSteps.TryCreate(stepped, out var steps))
+        if (!e.P2 || ((IElementHandler)this).VirtualView is not ISlider slider)
+            return;
+
+        if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
         {
-            stepped.SetStepValue(steps.AtPosition(e.P1));
-            platformSlider.UpdateValue(stepped);
+            SliderSteps.ApplyInput(this, stepped, steps.AtPosition(e.P1));
             return;
         }
 
-        if (e.P2 && VirtualView is not null && (float)VirtualView.Value != e.P1)
+        if ((float)slider.Value != e.P1)
         {
-            VirtualView.Value = e.P1;
+            slider.Value = e.P1;
         }
     }
 

@@ -69,8 +69,7 @@ namespace Microsoft.Maui.Handlers
 										double position = (tappedLocation.X - track.X) / track.Width;
 										if (platformSlider.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
 											position = 1 - position;
-										stepped.SetStepValue(steps.AtPosition(position));
-										platformSlider.UpdateValue(stepped);
+										SliderSteps.ApplyInput(handler, stepped, steps.AtPosition(position));
 									}
 								}
 								else
@@ -211,8 +210,7 @@ namespace Microsoft.Maui.Handlers
 
 				if (virtualView is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
 				{
-					stepped.SetStepValue(steps.AtPosition(platformView.Value));
-					platformView.UpdateValue(stepped);
+					SliderSteps.ApplyInput(Handler, stepped, steps.AtPosition(platformView.Value));
 				}
 				else
 				{
