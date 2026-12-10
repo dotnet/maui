@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
@@ -127,13 +128,42 @@ public class Issue24499 : ContentPage
 			}
 		}
 
+		var observableItems = new ObservableCollection<string>(["A", "B", "C", "D", "E"]);
+		var selectMiddleItem = new Button { Text = "Select middle item", AutomationId = "SelectMiddleItemButton" };
+		selectMiddleItem.Clicked += (_, _) =>
+		{
+			carousel.ItemsSource = observableItems;
+			carousel.Position = 2;
+		};
+
+		var removeAndSelect = new Button { Text = "Remove and select", AutomationId = "RemoveAndSelectButton" };
+		removeAndSelect.Clicked += (_, _) =>
+		{
+			if (carousel.ItemsSource != observableItems || !observableItems.Contains("C"))
+				return;
+
+			carousel.CurrentItemChanged += SelectOnRemoval;
+			observableItems.Remove("C");
+			// Signal after the carousel's deferred collection update has run.
+			Dispatcher.Dispatch(() => directionLabel.Text = "Removal processed");
+		};
+
+		void SelectOnRemoval(object sender, CurrentItemChangedEventArgs args)
+		{
+			if (args.CurrentItem is null)
+			{
+				carousel.CurrentItemChanged -= SelectOnRemoval;
+				carousel.CurrentItem = "E";
+			}
+		}
+
 		var actionGrid = new Grid
 		{
 			ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }
 		};
 
 		Button[] actions = [goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero,
-			scrollToLast, reloadAndJump, reloadAndJumpToIndex, selectDuringLayout];
+			scrollToLast, reloadAndJump, reloadAndJumpToIndex, selectDuringLayout, selectMiddleItem, removeAndSelect];
 		for (int i = 0; i < actions.Length; i++)
 		{
 			if (i % 2 == 0)

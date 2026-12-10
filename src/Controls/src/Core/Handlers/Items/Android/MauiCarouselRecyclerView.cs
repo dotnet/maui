@@ -1042,14 +1042,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void IMauiCarouselRecyclerView.UpdateFromCurrentItem()
 		{
 			// Renderer synchronization is not a new application selection.
-			if (_isUpdatingCurrentItem || _isUpdatingAdapter)
+			if (_isUpdatingCurrentItem)
 			{
 				return;
 			}
 
 			_currentItemUpdateCounter++;
 
-			if (_isInternalPositionUpdate)
+			if (_isInternalPositionUpdate || _isUpdatingAdapter)
 			{
 				return;
 			}

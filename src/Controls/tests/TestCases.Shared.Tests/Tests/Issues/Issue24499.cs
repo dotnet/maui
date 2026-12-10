@@ -99,6 +99,22 @@ public class Issue24499 : _IssuesUITest
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:1 CurrentItem:Native 2"), Is.True);
 	}
 
+	[Test]
+	[Category(UITestCategories.CarouselView)]
+	public void PreservesCurrentItemSelectedWhileRemovingCurrentItem()
+	{
+		TapAction("SelectMiddleItemButton");
+		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:C"), Is.True);
+
+		TapAction("RemoveAndSelectButton");
+
+		App.WaitForElement("Removal processed");
+		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:3 CurrentItem:E"), Is.True);
+		var itemBounds = App.WaitForElement("E").GetRect();
+		var carouselBounds = App.WaitForElement("IssueCarousel").GetRect();
+		Assert.That(itemBounds.X + itemBounds.Width / 2, Is.EqualTo(carouselBounds.X + carouselBounds.Width / 2).Within(2));
+	}
+
 	void TapAction(string automationId)
 	{
 		const string actionsId = "Issue24499Actions";
