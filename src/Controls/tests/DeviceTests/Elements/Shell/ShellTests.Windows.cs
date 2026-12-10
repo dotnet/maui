@@ -183,8 +183,7 @@ namespace Microsoft.Maui.DeviceTests
 			var outerCalls = 0;
 			var outerBehavior = new BackButtonBehavior
 			{
-				AccessibilityLabel = "Outer back",
-				Command = new Command(() => outerCalls++)
+				AccessibilityLabel = "Outer back"
 			};
 			Shell.SetBackButtonBehavior(shell, outerBehavior);
 			var nestedRoot = new ContentPage { Title = "Nested root" };
@@ -249,9 +248,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, outerCalls);
 				Assert.Same(nestedShell, shell.CurrentPage);
 
+				outerBehavior.Command = new Command(() => outerCalls++);
 				Shell.SetBackButtonBehavior(nestedRoot, new BackButtonBehavior { AccessibilityLabel = "Default nested back" });
 				await AssertEventually(() => IsBackButtonVisible(handler) &&
-					GetPlatformToolbar(handler) is { IsBackEnabled: true } &&
+					GetPlatformToolbar(handler) is { IsBackEnabled: false } &&
 					HasBackLabel("Default nested back"));
 
 				nestedRoot.ClearValue(Shell.BackButtonBehaviorProperty);
@@ -273,6 +273,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(nestedShell, shell.CurrentPage);
 
 				Shell.SetBackButtonBehavior(nestedRoot, new BackButtonBehavior());
+				outerBehavior.Command = null;
 				Assert.True(window.BackButtonClicked());
 				await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1 &&
 					!IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == "Home");
@@ -281,6 +282,72 @@ namespace Microsoft.Maui.DeviceTests
 				bool HasBackLabel(string label) =>
 					GetPlatformToolbar(handler)?.NavigationViewBackButton is { } backButton &&
 					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(backButton) == label;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AppOwnedBackFromLabeledNestedRootPreservesOuterCommandUnlessOptedIn(bool nestedRootHasCommand)
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.PreferNestedShellRootBackBehavior";
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var outerCalls = 0;
+			var nestedCalls = 0;
+			var canGoBack = true;
+			var outerCommand = new Command(() => outerCalls++, () => canGoBack);
+			var nestedRoot = new ContentPage { Title = "Nested root" };
+			var nestedShell = new Shell { Items = { nestedRoot } };
+			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = outerCommand });
+			Shell.SetBackButtonBehavior(nestedRoot, new BackButtonBehavior
+			{
+				AccessibilityLabel = "Nested back",
+				Command = nestedRootHasCommand ? new Command(() => nestedCalls++) : null
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(nestedShell, false);
+				await AssertEventually(() => IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler)?.Title == nestedRoot.Title);
+
+				Assert.True(shell.SendBackButtonPressed());
+				Assert.Equal(1, outerCalls);
+				Assert.Equal(0, nestedCalls);
+				Assert.Same(nestedShell, shell.CurrentPage);
+
+				canGoBack = false;
+				outerCommand.ChangeCanExecute();
+				await AssertEventually(() => ShowsNestedBack(false));
+
+				var shellToolbar = Assert.IsType<ShellToolbar>(((IToolbarElement)shell).Toolbar);
+				AppContext.TryGetSwitch(switchName, out var previous);
+				AppContext.SetSwitch(switchName, true);
+				try
+				{
+					shellToolbar.ApplyChanges();
+					Assert.True(ShowsNestedBack(true));
+					Assert.True(shell.SendBackButtonPressed());
+					Assert.Equal(1, outerCalls);
+					Assert.Equal(nestedRootHasCommand ? 1 : 0, nestedCalls);
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+					shellToolbar.ApplyChanges();
+				}
+
+				if (nestedRootHasCommand)
+					Assert.Same(nestedShell, shell.CurrentPage);
+				else
+					await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1);
+
+				bool ShowsNestedBack(bool enabled) =>
+					IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { NavigationViewBackButton: { } button } toolbar &&
+					toolbar.Title == nestedRoot.Title && toolbar.IsBackEnabled == enabled &&
+					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Nested back";
 			});
 		}
 

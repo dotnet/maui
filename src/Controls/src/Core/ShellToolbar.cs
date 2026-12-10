@@ -152,6 +152,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 #if WINDOWS
+		// Apps can opt in to letting the visible nested root take precedence over an enclosing Shell's Back command.
+		static bool PreferNestedShellRootBackBehavior =>
+			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.PreferNestedShellRootBackBehavior", out var enabled) && enabled;
+
 		internal static BackButtonBehavior? GetWindowsBackButtonDispatchBehavior(Shell shell, Page currentPage)
 		{
 			var visible = GetVisibleNestedShell(shell, currentPage);
@@ -161,9 +165,8 @@ namespace Microsoft.Maui.Controls
 			if (visible.Page == null || visible.Page != visible.Shell.CurrentPage)
 				return null;
 
-			// With a pushed detail, each enclosing Shell gets its original Back command lookup
-			// before handing Back to its child, regardless of the deeper toolbar's behavior.
-			if (visible.Shell.CurrentItem?.CurrentItem?.Stack.Count > 1)
+			// Keep the enclosing Shell's command lookup on both roots and details unless the app opts into root precedence.
+			if (!PreferNestedShellRootBackBehavior || visible.Shell.CurrentItem?.CurrentItem?.Stack.Count > 1)
 				return GetLegacyNestedBackCommand(shell, currentPage);
 
 			if (Shell.GetBackButtonBehavior(visible.Page) != null)
@@ -230,7 +233,8 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior, Page currentPage)
 		{
-			var ancestor = GetAncestorBackState(_shell, hasBackStack && currentPage == _shell.CurrentPage);
+			var ancestor = GetAncestorBackState(_shell,
+				currentPage == _shell.CurrentPage && (hasBackStack || !PreferNestedShellRootBackBehavior));
 			// A command intercepts even an inner pop; appearance-only ancestors do not.
 			if (!hasBackStack || ancestor.Behavior?.Command != null)
 				behavior ??= ancestor.Behavior;

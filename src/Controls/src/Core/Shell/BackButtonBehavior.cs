@@ -43,6 +43,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the command to execute when the back button is pressed. This is a bindable property.
 		/// </summary>
+		/// <remarks>
+		/// On Windows, an enclosing Shell's Back command can handle Back before a nested Shell's root page.
+		/// To give that root page's explicit <see cref="BackButtonBehavior"/> precedence, set the
+		/// <c>Microsoft.Maui.Controls.Windows.PreferNestedShellRootBackBehavior</c> AppContext switch to
+		/// <see langword="true"/> before creating the Shell. This does not change dispatch for pushed detail pages.
+		/// </remarks>
 		public ICommand Command
 		{
 			get { return (ICommand)GetValue(CommandProperty); }
