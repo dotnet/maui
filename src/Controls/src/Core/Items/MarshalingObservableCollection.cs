@@ -25,6 +25,9 @@ namespace Microsoft.Maui.Controls
 		readonly IDispatcher _dispatcher;
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
+		// Unsubscribes _proxy from the source when this collection is collected without being disposed; otherwise
+		// a long-lived source that rarely changes would accumulate a dead proxy for every discarded collection.
+		WeakEventProxyFinalizer _proxyFinalizer;
 
 		/// <param name="list">The list parameter.</param>
 		public MarshalingObservableCollection(IList list)
@@ -36,6 +39,7 @@ namespace Microsoft.Maui.Controls
 			_dispatcher = Dispatcher.GetForCurrentThread();
 			_internalCollectionChanged = InternalCollectionChanged;
 			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
+			WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _proxy);
 
 			foreach (var item in _internalCollection)
 			{
@@ -163,6 +167,7 @@ namespace Microsoft.Maui.Controls
 		internal void Dispose()
 		{
 			_proxy.Unsubscribe();
+			WeakEventProxyFinalizer.Untrack(_proxyFinalizer, _proxy);
 		}
 	}
 }

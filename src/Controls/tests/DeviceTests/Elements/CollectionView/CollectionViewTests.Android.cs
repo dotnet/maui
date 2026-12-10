@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Widget;
@@ -22,6 +23,55 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task GroupedItemsSourceDoesNotKeepViewAlive()
+		{
+			var groups = new ObservableCollection<ObservableCollection<string>>
+			{
+				new ObservableCollection<string> { "item" }
+			};
+			var references = await InvokeOnMainThreadAsync(() => CreateUnownedGroupedSource(groups));
+
+			foreach (var reference in references)
+				Assert.False(await reference.WaitForCollect(), "A long-lived group collection must not retain its view or source.");
+
+			System.GC.KeepAlive(groups);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static System.WeakReference[] CreateUnownedGroupedSource(ObservableCollection<ObservableCollection<string>> groups)
+		{
+			var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier());
+			Assert.Equal(1, source.Count);
+			return new[] { new System.WeakReference(view), new System.WeakReference(source) };
+		}
+
+		[Fact]
+		public async Task RebindingSelectableHolderDoesNotDuplicateSubscriptions()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "item" }, SelectionMode = SelectionMode.Single };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				var holder = (SelectableViewHolder)LayoutAndGetViewHolder(recycler);
+				var adapter = recycler.GetAdapter();
+				for (int i = 0; i < 10; i++)
+					adapter.OnBindViewHolder(holder, 0);
+
+				var clicked = typeof(SelectableViewHolder).GetField("Clicked",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				var handlers = (System.Delegate)clicked.GetValue(holder);
+				Assert.Single(handlers.GetInvocationList());
+
+				adapter.OnViewRecycled(holder);
+				Assert.Null(clicked.GetValue(holder));
+				((IElementHandler)handler).DisconnectHandler();
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

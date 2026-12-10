@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -1402,6 +1404,105 @@ namespace Microsoft.Maui.DeviceTests
 
 			// Verify the handler was collected
 			Assert.False(weakHandler.IsAlive, "CollectionViewHandler2 should have been garbage collected");
+		}
+
+		[Fact(DisplayName = "CollectionView Does Not Leak When Removed From Live Layout")]
+		public async Task CollectionViewDoesNotLeakWhenRemovedFromLiveLayout()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string> { "Item 1", "Item 2", "Item 3" };
+			var itemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
+			var references = await AddAndRemoveCollectionViews(items, itemsLayout);
+
+			await AssertionExtensions.WaitForGC(references);
+
+			GC.KeepAlive(items);
+			GC.KeepAlive(itemsLayout);
+		}
+
+		[Fact(DisplayName = "CollectionView Does Not Retain Shared Items Source Observers")]
+		public async Task CollectionViewDoesNotRetainSharedItemsSourceObservers()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string> { "Item 1", "Item 2", "Item 3" };
+			var itemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
+			var initialSubscriberCount = GetCollectionChangedSubscriberCount(items);
+			var references = await AddAndRemoveCollectionViews(items, itemsLayout);
+
+			await AssertionExtensions.WaitForGC(references);
+
+			Assert.Equal(initialSubscriberCount, GetCollectionChangedSubscriberCount(items));
+			GC.KeepAlive(items);
+			GC.KeepAlive(itemsLayout);
+		}
+
+		[Fact(DisplayName = "Grouped CollectionView Does Not Retain Shared Items Source Observers")]
+		public async Task GroupedCollectionViewDoesNotRetainSharedItemsSourceObservers()
+		{
+			SetupBuilder();
+
+			var groups = new ObservableCollection<ObservableCollection<string>>
+			{
+				new() { "Group 1 Item 1" },
+				new() { "Group 2 Item 1" }
+			};
+			var itemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
+			var groupSubscriberCount = GetCollectionChangedSubscriberCount(groups);
+			var itemSubscriberCounts = groups.Select(GetCollectionChangedSubscriberCount).ToArray();
+			var references = await AddAndRemoveCollectionViews(groups, itemsLayout, isGrouped: true);
+
+			await AssertionExtensions.WaitForGC(references);
+
+			Assert.Equal(groupSubscriberCount, GetCollectionChangedSubscriberCount(groups));
+			for (int i = 0; i < groups.Count; i++)
+			{
+				Assert.Equal(itemSubscriberCounts[i], GetCollectionChangedSubscriberCount(groups[i]));
+			}
+
+			GC.KeepAlive(groups);
+			GC.KeepAlive(itemsLayout);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		async Task<WeakReference[]> AddAndRemoveCollectionViews<T>(
+			IEnumerable<T> items,
+			IItemsLayout itemsLayout,
+			bool isGrouped = false)
+		{
+			var references = new List<WeakReference>();
+			var layout = new VerticalStackLayout();
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				for (int i = 0; i < 20; i++)
+				{
+					var collectionView = new CollectionView
+					{
+						IsGrouped = isGrouped,
+						ItemsLayout = itemsLayout,
+						ItemsSource = items,
+						ItemTemplate = new DataTemplate(() => new Label())
+					};
+
+					layout.Add(collectionView);
+					await Task.Delay(50);
+
+					references.Add(new WeakReference(collectionView));
+					references.Add(new WeakReference(collectionView.Handler));
+					layout.Remove(collectionView);
+				}
+			});
+
+			return references.ToArray();
+		}
+
+		static int GetCollectionChangedSubscriberCount<T>(ObservableCollection<T> source)
+		{
+			var field = typeof(ObservableCollection<T>).GetField("CollectionChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(field);
+			return (field.GetValue(source) as Delegate)?.GetInvocationList().Length ?? 0;
 		}
 
 		/// <summary>
