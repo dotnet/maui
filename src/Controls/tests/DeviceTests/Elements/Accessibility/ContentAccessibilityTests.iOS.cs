@@ -1079,6 +1079,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task DecorativeShapeAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			var original = ShapeViewHandler.PlatformViewFactory;
+			try
+			{
+				ShapeViewHandler.PlatformViewFactory = _ =>
+				{
+					nativeSibling.IsAccessibilityElement = true;
+					return new MauiShapeView();
+				};
+
+				layout.Add(new BoxView());
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				ShapeViewHandler.PlatformViewFactory = original;
+			}
+		});
+
 	public enum DecorationWrapper
 	{
 		None,
