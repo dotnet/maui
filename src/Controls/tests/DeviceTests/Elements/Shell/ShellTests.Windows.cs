@@ -543,6 +543,13 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => ShowsBackName(cover, nativeName));
 				Assert.NotSame(nestedToolbar, GetPlatformToolbar(handler));
 
+				var hiddenToolbar = Assert.IsType<ShellToolbar>(((IToolbarElement)nestedShell).Toolbar);
+				behavior.AccessibilityLabel = "Updated hidden Back name";
+				Assert.Equal(behavior.AccessibilityLabel, hiddenToolbar.BackButtonAccessibilityLabel);
+				Assert.Same(hiddenToolbar, hiddenToolbar.Handler?.VirtualView);
+				Assert.Same(nestedToolbar, hiddenToolbar.Handler?.PlatformView);
+				Assert.True(ShowsBackName(cover, nativeName));
+
 				bool ShowsBackName(Page page, string name) =>
 					IsBackButtonVisible(handler) && GetPlatformToolbar(handler) is { } toolbar &&
 					toolbar.Title == page.Title && ReferenceEquals(toolbar.NavigationViewBackButton, button) &&
