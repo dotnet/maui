@@ -476,6 +476,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (Carousel.Loop)
 				{
 					UpdateAdapter();
+					// The reset's renderer Position write is complete. Do not let the
+					// collection-change suppression consume the following application write.
+					_noNeedForScroll = false;
 					// Sync the loop manager's source so GetGoToIndex uses the correct item count
 					// after the adapter is rebuilt. Without this, _itemsSource stays stale and
 					// GetNearestAdapterPosition produces wrong results

@@ -248,6 +248,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0)]
+		[InlineData(2)]
+		public async Task PositionAssignmentAfterRemovingCurrentItemIsPreserved(int initialPosition)
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string> { "A", "B", "C", "D", "E" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Position = initialPosition,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => IsSelected(initialPosition), timeout: 5000,
+					message: "The initial carousel should center the selected item.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					items.RemoveAt(initialPosition);
+					carouselView.Position = 3;
+					Assert.Equal("E", carouselView.CurrentItem);
+				});
+
+				await AssertEventually(() => IsSelected(3), timeout: 5000,
+					message: "The Position assigned after removing the current item should remain selected.");
+
+				bool IsSelected(int index) =>
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task SelectingCurrentItemInsideCurrentItemChangedUpdatesRenderedItem(bool loop)
