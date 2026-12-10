@@ -525,6 +525,8 @@ namespace Microsoft.Maui.Platform
 			var previousView = s_automationMappingView;
 			var previousRole = s_roleBeforeAutomationCustomization;
 			bool nativeRole = platformView.IsAccessibilityElement;
+			s_contentRoleDefaults.TryGetValue(platformView, out var previous);
+			bool? previousUnsetRole = previous is { RequestedRole: null } ? previous.EffectiveRole : null;
 			s_automationMappingView = platformView;
 			s_roleBeforeAutomationCustomization = nativeRole;
 			try
@@ -535,7 +537,9 @@ namespace Microsoft.Maui.Platform
 
 				var requestedRole = (content as IContentViewAccessibility)?.IsInAccessibleTree;
 				bool effectiveRole = platformView.IsAccessibilityElement;
-				if (requestedRole is null && effectiveRole == s_roleBeforeAutomationCustomization)
+				// A remap while the fallback agrees with a known override does not disprove it.
+				if (requestedRole is null && effectiveRole == s_roleBeforeAutomationCustomization
+					&& previousUnsetRole != effectiveRole)
 				{
 					s_contentRoleDefaults.Remove(platformView);
 					return;

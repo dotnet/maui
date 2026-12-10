@@ -1031,6 +1031,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			Assert.True(Assert.IsAssignableFrom<UIView>(button.Handler!.PlatformView).IsAccessibilityElement);
+			handler.UpdateValue(AutomationProperties.IsInAccessibleTreeProperty.PropertyName);
 			view.Content = new BoxView();
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
