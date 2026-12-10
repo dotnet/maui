@@ -1,0 +1,97 @@
+#if ANDROID
+using Microsoft.Maui.Graphics.Platform;
+using Xunit;
+using AColor = Android.Graphics.Color;
+
+namespace Microsoft.Maui.Graphics.DeviceTests;
+
+public class PlatformCanvasTests
+{
+	[Theory]
+	[InlineData("Rectangle")]
+	[InlineData("RoundedRectangle")]
+	[InlineData("Ellipse")]
+	[InlineData("Arc")]
+	[InlineData("Path")]
+	public void DrawPathUsesStrokeColorAfterGradientFill(string fill)
+	{
+		using var context = new PlatformBitmapExportContext(200, 100);
+		var canvas = context.Canvas;
+		canvas.StrokeColor = Colors.Red;
+		canvas.StrokeSize = 10;
+		canvas.SetFillPaint(CreateGradient(), new RectF(0, 0, 200, 100));
+
+		switch (fill)
+		{
+			case "Rectangle":
+				canvas.FillRectangle(0, 50, 200, 50);
+				break;
+			case "RoundedRectangle":
+				canvas.FillRoundedRectangle(0, 50, 200, 50, 5);
+				break;
+			case "Ellipse":
+				canvas.FillEllipse(0, 50, 200, 50);
+				break;
+			case "Arc":
+				canvas.FillArc(0, 50, 200, 50, 0, 180, true);
+				break;
+			case "Path":
+				var path = new PathF();
+				path.MoveTo(0, 50);
+				path.LineTo(200, 50);
+				path.LineTo(200, 100);
+				path.LineTo(0, 100);
+				path.Close();
+				canvas.FillPath(path);
+				break;
+		}
+
+		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(100, 30));
+		canvas.DrawPath(CreateLine(30));
+		canvas.DrawPath(CreateLine(40));
+
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(100, 30));
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(100, 40));
+	}
+
+	[Fact]
+	public void GradientStrokeIsUsedOnceAndRemainsAvailableForFills()
+	{
+		using var context = new PlatformBitmapExportContext(200, 100);
+		var canvas = context.Canvas;
+		canvas.StrokeColor = Colors.Red;
+		canvas.StrokeSize = 10;
+		canvas.SetFillPaint(CreateGradient(), new RectF(0, 0, 200, 100));
+		canvas.DrawPath(CreateLine(30));
+		canvas.DrawPath(CreateLine(60));
+		canvas.FillRectangle(0, 80, 200, 10);
+		canvas.FillRectangle(0, 90, 200, 10);
+
+		var gradientPixel = context.Bitmap.GetPixel(100, 85);
+		Assert.NotEqual(AColor.Transparent, gradientPixel);
+		Assert.NotEqual(AColor.Red, gradientPixel);
+		Assert.Equal(gradientPixel, context.Bitmap.GetPixel(100, 30));
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(100, 60));
+		Assert.Equal(gradientPixel, context.Bitmap.GetPixel(100, 95));
+
+		canvas.SetFillPaint(CreateGradient(), new RectF(0, 0, 200, 100));
+		canvas.DrawPath(CreateLine(60));
+		Assert.Equal(gradientPixel, context.Bitmap.GetPixel(100, 60));
+	}
+
+	static LinearGradientPaint CreateGradient() =>
+		new LinearGradientPaint(new Point(0, 0), new Point(1, 0))
+		{
+			StartColor = Colors.White,
+			EndColor = Colors.Yellow
+		};
+
+	static PathF CreateLine(float y)
+	{
+		var path = new PathF();
+		path.MoveTo(0, y);
+		path.LineTo(200, y);
+		return path;
+	}
+}
+#endif

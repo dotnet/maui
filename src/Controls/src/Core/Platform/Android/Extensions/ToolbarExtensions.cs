@@ -63,6 +63,8 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			nativeToolbar.LayoutParameters = lp;
+			AndroidSystemChrome.UpdateTopChromeVisibility(appBar);
+
 			if (!showNavBar && appBar is not null)
 			{
 				// Recalculate safe-area padding after the AppBar collapse updates content bounds.

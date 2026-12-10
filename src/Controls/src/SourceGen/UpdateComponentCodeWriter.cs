@@ -2493,25 +2493,26 @@ static class UpdateComponentCodeWriter
 			diagnosticReporter: diagnosticReporter);
 
 		// Classification: expression or markup extension?
-		bool TryResolveMarkup(string name)
+		bool TryResolveMarkup(string name, out INamedTypeSymbol? type)
 		{
 			var ns = markupNode.NamespaceResolver.LookupNamespace("") ?? "";
 			var xmlTypeExt = new XmlType(ns, name + "Extension", null);
-			if (xmlTypeExt.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out _))
+			if (xmlTypeExt.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out type))
 				return true;
 			var xmlType = new XmlType(ns, name, null);
-			return xmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out _);
+			return xmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out type);
 		}
 
 		var classification = CSharpExpressionHelpers.ClassifyExpression(
 			markupString,
-			TryResolveMarkup,
-			_ => true); // treat bare identifiers as properties for UC
+			name => TryResolveMarkup(name, out _),
+			_ => true, // treat bare identifiers as properties for UC
+			name => TryResolveMarkup(name, out var type) && type!.AcceptsPositionalMarkup(compilation));
 
 		if (classification.IsExpression)
 		{
 			TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol);
-			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
+			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString, compilation, dataTypeSymbol, rootType);
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 			expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
 			return new ValueNode(new Expression(expressionCode), markupNode.NamespaceResolver, markupNode.LineNumber, markupNode.LinePosition);
@@ -2821,7 +2822,7 @@ static class UpdateComponentCodeWriter
 		if (!TryResolveXDataType(markupNode, compilation, xmlnsCache, typeCache, out var dataTypeSymbol) || dataTypeSymbol == null)
 			return false;
 
-		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
+		var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString, compilation, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupNode.NamespaceResolver, compilation, xmlnsCache, typeCache, dataTypeSymbol, rootType);
 		expressionCode = CSharpExpressionHelpers.TransformAttachedProperties(expressionCode);
 		var setBindingTarget = isRoot ? "this" : $"(({ownerType.ToFQDisplayString()}){targetAccessor}!)";

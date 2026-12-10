@@ -511,6 +511,10 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> when the back navigation was handled by the <see cref="OnBackButtonPressed"/> override, otherwise <see langword="false"/>.</returns>
 		public bool SendBackButtonPressed()
 		{
+#if WINDOWS
+			if (this is Shell shell)
+				return shell.SendBackButtonPressedWithOrigin(null);
+#endif
 			return OnBackButtonPressed();
 		}
 

@@ -15,6 +15,21 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 static partial class ITypeSymbolExtensions
 {
+	/// <summary>
+	/// Returns true when <paramref name="type"/> is a markup extension or has a XAML content property.
+	/// </summary>
+	public static bool AcceptsPositionalMarkup(this ITypeSymbol type, Compilation compilation)
+	{
+		var markupExtension = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension");
+		var valueProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IValueProvider");
+		if (markupExtension == null && valueProvider == null)
+			return true;
+
+		return (markupExtension != null && type.Implements(markupExtension))
+			|| (valueProvider != null && type.Implements(valueProvider))
+			|| type.GetContentPropertyName(context: null) is not null;
+	}
+
 	public static string? GetContentPropertyName(this ITypeSymbol type, SourceGenContext? context)
 		=> type.GetAllAttributes(context).FirstOrDefault(ad => ad.AttributeClass?.ToString() == "Microsoft.Maui.Controls.ContentPropertyAttribute")?.ConstructorArguments[0].Value as string;
 

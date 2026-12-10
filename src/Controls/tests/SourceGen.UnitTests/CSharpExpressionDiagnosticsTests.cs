@@ -11,6 +11,145 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class CSharpExpressionDiagnosticsTests : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData("<Label Text=\"{$'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{Name + $'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven:D2}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven):D2")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven")]
+	[InlineData("<Label IsVisible=\"{(local:Helper.Seven) &gt; Count}\" />", "(global::Repro.Helper.Seven) > __source.Count")]
+	public void XmlnsPrefixedTypes_InInterpolationOrParentheses_CompileCleanly(string labelXaml, string expected)
+	{
+		var xaml =
+$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Repro"
+             x:Class="Repro.PrefixedExpressionsPage"
+             x:DataType="local:Model">
+    {labelXaml}
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Repro;
+
+public static class Helper
+{
+	public static string Greeting => "Hello";
+	public static int Seven => 7;
+}
+
+public class Model : INotifyPropertyChanged
+{
+	public string Name { get; set; } = "";
+	public int Count { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class PrefixedExpressionsPage : ContentPage
+{
+	public PrefixedExpressionsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains(expected, output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MalformedClrNamespace_DoesNotReintroduceXmlnsPrefixDuringFallback()
+	{
+		var xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:local:Helper"
+             x:Class="Repro.MalformedXmlnsPage">
+    <Label Text="{= local:Helper.Greeting}" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Repro;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class MalformedXmlnsPage : ContentPage
+{
+	public MalformedXmlnsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("local:Helper.Greeting", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::local:Helper.Helper.Greeting", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("Items?.Count", "int?")]
+	[InlineData(".Items?.Count", "int?")]
+	[InlineData("BindingContext.Items?.Count", "int?")]
+	[InlineData("Child?.Items.Count", "int?")]
+	[InlineData("Child?.OptionalCount", "int?")]
+	[InlineData("Child?.Position.X", "double?")]
+	[InlineData("Child?.Name", "string")]
+	[InlineData("Items.Count", "int")]
+	public void ConditionalAccess_ResultTypePreservesNullability(string expression, string expectedType)
+	{
+		var xaml =
+$$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.ConditionalAccessPage"
+             x:DataType="local:ConditionalAccessViewModel">
+    <Label Text="{ {{expression}} }" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.Collections.Generic;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class ConditionalAccessViewModel : INotifyPropertyChanged
+{
+	public List<string> Items { get; set; } = new();
+	public ConditionalAccessViewModel? Child { get; set; }
+	public int? OptionalCount => null;
+	public Microsoft.Maui.Graphics.Point Position { get; set; }
+	public string Name => "";
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class ConditionalAccessPage : ContentPage
+{
+	public ConditionalAccessPage() => InitializeComponent();
+}
+""";
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains($"TypedBinding<global::TestApp.ConditionalAccessViewModel, {expectedType}>", output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AmbiguousMember_ReportsMAUIX2008()
 	{
@@ -551,7 +690,8 @@ public partial class ReadOnlyStructIntermediatePage : ContentPage
 
 		Assert.NotNull(output);
 		Assert.Contains("TypedBinding<global::TestApp.ReadOnlyStructViewModel, double>", output, StringComparison.Ordinal);
-		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),\s*null,", output);
+		// Line info repeats the #line directive before each generated line of the binding.
+		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),(?:\s*#line [^\n]*)?\s*null,", output);
 		Assert.DoesNotContain("__source.ReadOnlyMargin.Top = __value", output, StringComparison.Ordinal);
 	}
 
@@ -3429,6 +3569,126 @@ namespace Repro.Views
 		Assert.DoesNotContain("global::Repro.Resources.Holder.Gold", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("Child.Inner.Name + Child?.Inner.Name", "__source.Child.Inner")]
+	[InlineData("Child?.Inner.Name + Child.Inner.Name", "__source.Child?.Inner")]
+	[InlineData("Child?.Inner?.Name + Child.Inner.Name", "__source.Child?.Inner")]
+	public void MixedConditionalPaths_SubscribeOnce(string expression, string expectedParent)
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+"""
+namespace TestApp;
+public class Node
+{
+	public Node Child { get; set; }
+	public Node Inner { get; set; }
+	public string Name { get; set; }
+}
+""", cancellationToken: TestContext.Current.CancellationToken));
+		var analysis = ExpressionAnalyzer.Analyze(expression,
+			dataType: compilation.GetTypeByMetadataName("TestApp.Node"), compilation: compilation);
+
+		Assert.Equal(3, analysis.Handlers.Count);
+		var handler = Assert.Single(analysis.Handlers, h => h.PropertyName == "Name");
+		Assert.Equal(expectedParent, handler.ParentExpression);
+		Assert.Contains(expectedParent.Contains("?.", StringComparison.Ordinal) ? " is { } __p0" : " is var __p0",
+			ExpressionAnalyzer.GetHandlerPartGetterBody(handler), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NullableConditionalPaths_KeepDistinctReceivers()
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+"""
+namespace TestApp;
+public class ViewModel { public Holder? Child { get; set; } }
+public struct Holder
+{
+	public Node Value { get; set; }
+	public string Name { get; set; }
+}
+public class Node { public string Name { get; set; } }
+""", cancellationToken: TestContext.Current.CancellationToken));
+		var analysis = ExpressionAnalyzer.Analyze("Child.Value.Name + Child?.Value.Name",
+			dataType: compilation.GetTypeByMetadataName("TestApp.ViewModel"), compilation: compilation);
+
+		var handlers = analysis.Handlers.Where(h => h.PropertyName == "Name").ToArray();
+		Assert.Equal(2, handlers.Length);
+		Assert.Equal("__source.Child.Value", handlers[0].ParentExpression);
+		Assert.Equal("__source.Child?.Value", handlers[1].ParentExpression);
+	}
+
+	[Fact]
+	public void NullableValueSegment_HandlerGettersCompile()
+	{
+		// Issue #41381: handler part getters read the chain null-safely. They must keep each member's
+		// declared type, so an explicit `.Value` on a Nullable<T> member still compiles (no CS1061).
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.NullableValuePage"
+             x:DataType="local:NullableValueViewModel">
+    <VerticalStackLayout>
+        <Label Text="{Timestamp.Value.Year}" />
+        <Label Text="{Timestamp?.Date.Year ?? 0}" />
+        <Label Text="{Timestamp?.Date.Date.Year ?? 0}" />
+        <Label Text="{Child?.Timestamp?.Date.Year ?? 0}" />
+        <Label Text="{Child?.Location.X ?? -1}" />
+    </VerticalStackLayout>
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+using Microsoft.Maui.Graphics;
+
+namespace TestApp;
+
+public class NullableValueChild
+{
+	public Point Location { get; set; }
+	public DateTime? Timestamp { get; set; }
+}
+
+public class NullableValueViewModel : INotifyPropertyChanged
+{
+	public DateTime? Timestamp { get; set; }
+	public NullableValueChild? Child { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class NullableValuePage : ContentPage
+{
+	public NullableValuePage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("__p0!.Value is var __p1", output!, StringComparison.Ordinal);
+
+		var generatedTrees = result.Results.Single().GeneratedSources
+			.Select(gs => CSharpSyntaxTree.ParseText(gs.SourceText.ToString(), path: gs.HintName, cancellationToken: TestContext.Current.CancellationToken))
+			.ToArray();
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, path: "CodeBehind.cs", cancellationToken: TestContext.Current.CancellationToken))
+			.AddSyntaxTrees(generatedTrees);
+		var compileErrors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+			.Where(d => d.Severity == DiagnosticSeverity.Error
+				&& d.Location.SourceTree?.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal) == true)
+			.ToArray();
+		Assert.Empty(compileErrors);
+	}
+
 	static void AssertEachSetBindingContains(string output, int expectedCount, string requiredSnippet, params string[] expectedBindingExpressions)
 	{
 		var matches = System.Text.RegularExpressions.Regex.Matches(output, @"\bSetBinding\s*\(");
@@ -3467,5 +3727,211 @@ namespace Repro.Views
 				|| d.Location.SourceTree?.FilePath?.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase) == true)
 			.ToArray();
 		Assert.Empty(compileErrors);
+	}
+
+	// https://github.com/dotnet/maui/issues/41389
+	[Theory]
+	[InlineData("<Label IsVisible=\"{Child?.Name != null}\" />")]
+	[InlineData("<Label Text=\"{Child?.Name ?? '(none)'}\" />")]
+	[InlineData("<Label Text=\"{Child?.Name.ToUpper()}\" />")]
+	[InlineData("<Label Text=\"{Child?.Describe()}\" />")]
+	public void NullConditionalMember_IsNotPrefixedWithSource(string labelXaml)
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.NullConditionalPage"
+             x:DataType="local:NullConditionalViewModel">
+    {labelXaml}
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class Person
+{
+	public string? Name { get; set; }
+	public string Describe() => Name ?? string.Empty;
+}
+
+public class NullConditionalViewModel : INotifyPropertyChanged
+{
+	public string? Name { get; set; }
+	public string Describe() => Name ?? string.Empty;
+	public Person? Child { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class NullConditionalPage : ContentPage
+{
+	public NullConditionalPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.NotNull(output);
+		Assert.Contains("__source.Child?.", output!, StringComparison.Ordinal);
+		Assert.DoesNotContain("?.__source.", output!, StringComparison.Ordinal);
+		// The view model's own Name must not be tracked for a member of Child.
+		Assert.DoesNotContain("(static __source => __source, \"Name\")", output!, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+	}
+
+	// https://github.com/dotnet/maui/issues/41390
+	[Theory]
+	[InlineData("<Label IsVisible=\"{Name is null or ''}\" />", " is null or ")]
+	[InlineData("<Label IsVisible=\"{Name is null or ('a' + ('b' + 'cd'))}\" />", " is null or (\"a\" + (\"b\" + \"cd\"))")]
+	[InlineData("<Label IsVisible=\"{Name is null or ('a' + null)}\" />", " is null or (\"a\" + null)")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name)}\" />", " is null or nameof(__source.Name)")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name)}\" />", " is null || __source.nameof(__source.Name)", "public bool nameof(string? name) => name == string.Empty;")]
+	[InlineData("<Label IsVisible=\"{Name is null or (nameof(Name) + '')}\" />", " is null or (nameof(__source.Name) + \"\")")]
+	[InlineData("<Label IsVisible=\"{Name is null or ('a' + nameof(Name) + nameof(Count))}\" />", " is null or (\"a\" + nameof(__source.Name) + nameof(__source.Count))")]
+	[InlineData("<Label IsVisible=\"{Name is null or (nameof(Name) + '' == Name)}\" />", " is null || (nameof(__source.Name) + \"\" == __source.Name)")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name) AND HasData}\" />", " is null or nameof(__source.Name) && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name) and HasData}\" />", " is null or nameof(__source.Name) && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name) AND HasData}\" />", " is null || __source.nameof(__source.Name) && __source.HasData", "public bool nameof(string? name) => name == string.Empty;")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name) and HasData}\" />", " is null || __source.nameof(__source.Name) && __source.HasData", "public bool nameof(string? name) => name == string.Empty;")]
+	[InlineData("<Label IsVisible=\"{Name is null or nameof(Name) == Name AND HasData}\" />", " is null || nameof(__source.Name) == __source.Name && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{Name is null or HasData AND nameof(Name) == Name}\" />", " is null || __source.HasData && nameof(__source.Name) == __source.Name")]
+	[InlineData("<Label IsVisible=\"{Name is null or ('a' + 'b' == Name)}\" />", " is null || (\"a\" + \"b\" == __source.Name)")]
+	[InlineData("<Label IsVisible=\"{Count is &gt; 0 and &lt; 10}\" />", " is > 0 and < 10")]
+	[InlineData("<Label IsVisible=\"{Count is GT 0 and LT 10}\" />", " is > 0 and < 10")]
+	[InlineData("<Label IsVisible=\"{Count is not (0 or 1) AND HasData}\" />", " is not (0 or 1) && ")]
+	[InlineData("<Label IsVisible=\"{IsReady and HasData}\" />", " && ")]
+	[InlineData("<Label IsVisible=\"{IsReady or HasData}\" />", " || ")]
+	[InlineData("<Label IsVisible=\"{Name is null OR HasData}\" />", " is null || ")]
+	[InlineData("<Label IsVisible=\"{Name is null or HasData}\" />", " is null || ")]
+	[InlineData("<Label IsVisible=\"{Name is not null and HasData}\" />", " is not null && ")]
+	[InlineData("<Label IsVisible=\"{IsReady is true or false}\" />", " is true || false")]
+	[InlineData("<Label IsVisible=\"{IsReady is true or Or == true}\" />", " is true || __source.Or == true")]
+	[InlineData("<Label IsVisible=\"{IsReady is true and And == true}\" />", " is true && __source.And == true")]
+	[InlineData("<Label IsVisible=\"{IsReady AND (Count is GT 0 and LT 10)}\" />", "&& (__source.Count is > 0 and < 10)")]
+	[InlineData("<Label IsVisible=\"{IsReady or (Count is GT 0 and LT 10)}\" />", "|| (__source.Count is > 0 and < 10)")]
+	[InlineData("<Label IsVisible=\"{local:PatternHelper.Count is GT 0 and LT 10}\" />", "global::TestApp.PatternHelper.Count is > 0 and < 10")]
+	[InlineData("<Label IsVisible=\"{Count is 1 or 2 &lt; Count}\" />", " is 1 || 2 < ")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or -1}\" />", " is 0 or -1")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or int.MaxValue}\" />", " is 0 or int.MaxValue")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (int.MaxValue - 1)}\" />", " is 0 or (int.MaxValue - 1)")]
+	[InlineData("<Label IsVisible=\"{Count is 1 or default(int)}\" />", " is 1 or default(int)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or default(bool)}\" />", " is 0 || default(bool)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or int.MaxValue == Count}\" />", " is 0 || int.MaxValue == __source.Count")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (1 + 1)}\" />", " is 0 or (1 + 1)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or -(1 + 1) AND HasData}\" />", " is 0 or -(1 + 1) && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or ((1 &lt;&lt; 1) | 1)}\" />", " is 0 or ((1 << 1) | 1)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (1 + 1 == Count)}\" />", " is 0 || (1 + 1 == __source.Count)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (true | false)}\" />", " is 0 || (true | false)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or 1 AND HasData}\" />", " is 0 or 1 && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not 1}\" />", " is 0 or not 1")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (not 1)}\" />", " is 0 or (not 1)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or ((not 1))}\" />", " is 0 or ((not 1))")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not (1)}\" />", " is 0 || __source.not")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not (1 or 2)}\" />", " is 0 or not (1 or 2)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not (1 or 2) AND HasData}\" />", " is 0 or not (1 or 2) && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not ( GT 1 or LT -1)}\" />", " is 0 or not ( > 1 or < -1)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or not (HasData or IsReady)}\" />", " is 0 || __source.not (__source.HasData || __source.IsReady)", "public bool not(bool value) => value;")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (not(1)) AND (Count is GT 0 and LT 10)}\" />", " is 0 || (__source.not(1)) && (__source.Count is > 0 and < 10)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or 2 is GT 1}\" />", " is 0 || 2 is > 1")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (1 or 2)}\" />", " is 0 or (1 or 2)")]
+	[InlineData("<Label IsVisible=\"{Value is 0 or (1 or true)}\" />", " is 0 or (1 or true)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or (HasData or IsReady)}\" />", " is 0 || (__source.HasData || __source.IsReady)")]
+	[InlineData("<Label IsVisible=\"{Name is null or (HasData)}\" />", " is null || (")]
+	[InlineData("<Label IsVisible=\"{Count is &gt; 0 and (&lt; 10)}\" />", " is > 0 and (< 10)")]
+	[InlineData("<Label IsVisible=\"{Count is 0 or ( GT 1 and LT 10)}\" />", " is 0 or ( > 1 and < 10)")]
+	[InlineData("<Label IsVisible=\"{IsReady AND (Count is 0 or (&gt; 1 and LT 10))}\" />", "&& (__source.Count is 0 or (> 1 and < 10))")]
+	[InlineData("<Label IsVisible=\"{Value is null or string}\" />", " is null or string")]
+	[InlineData("<Label IsVisible=\"{Name is null or (string.Empty == Name)}\" />", " is null || (string.Empty == __source.Name)")]
+	[InlineData("<Label IsVisible=\"{= Count switch { &gt; 0 and &lt; 10 => true, _ => false }}\" />", " switch { > 0 and < 10 =>")]
+	[InlineData("<Label IsVisible=\"{= Value switch { 0 or true => true, _ => false }}\" />", " switch { 0 or true =>")]
+	[InlineData("<Label IsVisible=\"{= Name is null or { Length: &gt; 0 }}\" />", " is null or { Length: > 0 }")]
+	[InlineData("<Label IsVisible=\"{= Name is null or { Length: GT 0 and LT 10 } AND HasData}\" />", " is null or { Length: > 0 and < 10 } && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{= Name is null or { Length: GT 0 and LT 10 } and HasData}\" />", " is null or { Length: > 0 and < 10 } && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{= (Name is null or { Length: GT 0 and LT 10 }) and HasData}\" />", " is null or { Length: > 0 and < 10 }) && __source.HasData")]
+	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { IsReady: true or false }}\" />", " is null or PatternCombinatorViewModel { IsReady: true or false }")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or false) }}\" />", " is { Flag: (true || false) }")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or PatternHelper.FalseFlag) }}\" />", " is { Flag: (true || PatternHelper.FalseFlag) }")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true or local:PatternHelper.FalseFlag) }}\" />", " is { Flag: (true || global::TestApp.PatternHelper.FalseFlag) }")]
+	[InlineData("<Label IsVisible=\"{= Value is PatternCombinatorViewModel { Value:PatternCombinatorViewModel, Child: { Flag: (true or local:PatternHelper.FalseFlag) } }}\" />", "Value:PatternCombinatorViewModel, Child: { Flag: (true || global::TestApp.PatternHelper.FalseFlag) }")]
+	[InlineData("<Label IsVisible=\"{= Child is ((true or false), (true and false))}\" />", " is ((true || false), (true && false))")]
+	[InlineData("<Label IsVisible=\"{= Child is { Flag: (true and not false) }}\" />", " is { Flag: (true and not false) }")]
+	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternCombinatorViewModel { }}\" />", " is null or global::TestApp.PatternCombinatorViewModel { }")]
+	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternPoint(&gt; 0, &gt; 0)}\" />", " is null or global::TestApp.PatternPoint(> 0, > 0)")]
+	[InlineData("<Label IsVisible=\"{= Value is null or local:PatternPoint(&gt; 0 and LT 10, &gt; 0)}\" />", " is null or global::TestApp.PatternPoint(> 0 and < 10, > 0)")]
+	[InlineData("<Label IsVisible=\"{Value is null or local:PatternHelper.HasData}\" />", " is null || global::TestApp.PatternHelper.HasData")]
+	[InlineData("<Label IsVisible=\"{= Value is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } AND (Count is GT 0 and LT 10)}\" />", " is null or PatternCombinatorViewModel { Value:PatternCombinatorViewModel } && ")]
+	[InlineData("<Label IsVisible=\"{= Name is null or [_, _]}\" />", " is null or [_, _]")]
+	[InlineData("<Label IsVisible=\"{= Name is null or ([_, _])}\" />", " is null or ([_, _])")]
+	[InlineData("<Label IsVisible=\"{= Values is null or [ GT 0 and LT 10 ]}\" />", " is null or [ > 0 and < 10 ]")]
+	[InlineData("<Label IsVisible=\"{= Values is null or [ GT 0 and LT 10 ] and HasData}\" />", " is null or [ > 0 and < 10 ] && __source.HasData")]
+	public void LowercasePatternCombinators_AreNotRewrittenAsLogicalAliases(string labelXaml, string expectedFragment, string extraMember = "")
+	{
+		var xaml =
+$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.PatternCombinatorPage"
+             x:DataType="local:PatternCombinatorViewModel">
+    {labelXaml}
+</ContentPage>
+""";
+
+		var codeBehind =
+$$"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public static class PatternHelper
+{
+	public static int Count => 5;
+	public static bool HasData => true;
+	public const bool FalseFlag = false;
+}
+
+public record PatternPoint(int X, int Y);
+public record PatternChild(bool Flag, bool Other);
+
+public class PatternCombinatorViewModel : INotifyPropertyChanged
+{
+	public string? Name { get; set; }
+	public int Count { get; set; }
+	public bool IsReady { get; set; }
+	public bool HasData { get; set; }
+	public bool And { get; set; }
+	public bool Or { get; set; }
+	public object? Value { get; set; }
+	public PatternChild? Child { get; set; }
+	public int[]? Values { get; set; }
+	public bool not(int value) => Count == value;
+	{{extraMember}}
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class PatternCombinatorPage : ContentPage
+{
+	public PatternCombinatorPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.NotNull(output);
+		Assert.Contains(expectedFragment, output!, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 	}
 }
