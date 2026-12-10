@@ -180,7 +180,7 @@ public partial class CSharpExpressions : ContentPage
 		}
 
 		[Fact]
-		public void ConditionalAccessValueTypeSetterUnwrapsNonNullValues()
+		public void ConditionalAccessValueTypeSetterUnwrapsNonNullValuesAndIgnoresNull()
 		{
 			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
 			try
@@ -188,11 +188,16 @@ public partial class CSharpExpressions : ContentPage
 				var page = new CSharpExpressions(XamlInflator.SourceGen);
 				var vm = new SimpleViewModel();
 				page.BindingContext = vm;
+				var entry = page.conditionalAgeEntry;
 
-				page.conditionalAgeEntry.Text = "7";
-				Assert.Equal(7, vm.User.Age);
-				page.conditionalAgeEntry.Text = null;
-				Assert.Equal(7, vm.User.Age);
+				AssertNoTextBindingFailures(entry, () =>
+				{
+					entry.Text = "7";
+					Assert.Equal(7, vm.User.Age);
+
+					entry.Text = null;
+					Assert.Equal(7, vm.User.Age);
+				});
 			}
 			finally
 			{
@@ -212,33 +217,41 @@ public partial class CSharpExpressions : ContentPage
 				var entry = page.conditionalPositionXEntry;
 				Assert.Equal("2", entry.Text);
 
-				var failures = new List<BindingErrorEventArgs>();
-				EventHandler<BindingBaseErrorEventArgs> onBindingFailed = (_, args) =>
-				{
-					if (args is BindingErrorEventArgs error && error.Target == entry && error.TargetProperty == Entry.TextProperty)
-						failures.Add(error);
-				};
-				var diagnosticsEnabled = RuntimeFeature.EnableMauiDiagnostics;
-				RuntimeFeature.EnableMauiDiagnostics = true;
-				BindingDiagnostics.BindingFailed += onBindingFailed;
-				try
+				AssertNoTextBindingFailures(entry, () =>
 				{
 					entry.Text = "7";
 					Assert.Equal(new Point(7, 5), vm.User.Position);
 
 					entry.Text = null;
 					Assert.Equal(new Point(7, 5), vm.User.Position);
-					Assert.Empty(failures);
-				}
-				finally
-				{
-					BindingDiagnostics.BindingFailed -= onBindingFailed;
-					RuntimeFeature.EnableMauiDiagnostics = diagnosticsEnabled;
-				}
+				});
 			}
 			finally
 			{
 				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
+		static void AssertNoTextBindingFailures(Entry entry, Action updateText)
+		{
+			var failures = new List<BindingErrorEventArgs>();
+			EventHandler<BindingBaseErrorEventArgs> onBindingFailed = (_, args) =>
+			{
+				if (args is BindingErrorEventArgs error && error.Target == entry && error.TargetProperty == Entry.TextProperty)
+					failures.Add(error);
+			};
+			var diagnosticsEnabled = RuntimeFeature.EnableMauiDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
+			BindingDiagnostics.BindingFailed += onBindingFailed;
+			try
+			{
+				updateText();
+				Assert.Empty(failures);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= onBindingFailed;
+				RuntimeFeature.EnableMauiDiagnostics = diagnosticsEnabled;
 			}
 		}
 
