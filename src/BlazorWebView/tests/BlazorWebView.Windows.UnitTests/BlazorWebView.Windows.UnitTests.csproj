@@ -23,8 +23,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\WindowsForms\Microsoft.AspNetCore.Components.WebView.WindowsForms.csproj" Aliases="global,winforms" />
-    <ProjectReference Include="..\..\src\Wpf\Microsoft.AspNetCore.Components.WebView.Wpf.csproj" Aliases="global,wpf" />
+    <ProjectReference Include="..\..\src\WindowsForms\Microsoft.AspNetCore.Components.WebView.WindowsForms.csproj" />
+    <ProjectReference Include="..\..\src\Wpf\Microsoft.AspNetCore.Components.WebView.Wpf.csproj" />
   </ItemGroup>
 
 </Project>

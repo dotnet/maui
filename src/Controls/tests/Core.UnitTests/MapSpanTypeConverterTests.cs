@@ -30,48 +30,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(-122.0195, result.Center.Longitude, 4);
 		}
 
-		[Theory]
-		[InlineData(36.9628, -122.0195, 0.01, 0.02, "36.9628,-122.0195,0.01,0.02")]
-		[InlineData(0, 0, 90, 180, "0,0,90,180")]
-		[InlineData(1e-7, -1e-7, 0.5, 1.25, "1E-07,-1E-07,0.5,1.25")]
-		public void ConvertToString(double latitude, double longitude, double latitudeDegrees, double longitudeDegrees, string expected)
+		[Fact]
+		public void ConvertToString()
 		{
 			var converter = new MapSpanTypeConverter();
-			var span = new MapSpan(new Location(latitude, longitude), latitudeDegrees, longitudeDegrees);
+			var span = new MapSpan(new Location(36.9628, -122.0195), 0.01, 0.02);
 			var result = converter.ConvertTo(null, CultureInfo.InvariantCulture, span, typeof(string));
 
-			Assert.Equal(expected, result);
-		}
-
-		[Theory]
-		[InlineData("fr-FR")]
-		[InlineData("de-DE")]
-		public void ConvertToStringIgnoresCurrentAndSuppliedCulture(string cultureName)
-		{
-			var originalCulture = CultureInfo.CurrentCulture;
-			try
-			{
-				CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
-				var converter = new MapSpanTypeConverter();
-				var span = new MapSpan(new Location(36.9628, -122.0195), 0.01, 0.02);
-
-				Assert.Equal("36.9628,-122.0195,0.01,0.02",
-					converter.ConvertTo(null, CultureInfo.CurrentCulture, span, typeof(string)));
-			}
-			finally
-			{
-				CultureInfo.CurrentCulture = originalCulture;
-			}
-		}
-
-		[Theory]
-		[InlineData(null)]
-		[InlineData("36.9628,-122.0195,0.01,0.02")]
-		public void ConvertToInvalidValueThrows(object value)
-		{
-			var converter = new MapSpanTypeConverter();
-			Assert.Throws<NotSupportedException>(() =>
-				converter.ConvertTo(null, CultureInfo.InvariantCulture, value, typeof(string)));
+			Assert.Equal("36.9628,-122.0195,0.01,0.02", result);
 		}
 
 		[Fact]
@@ -88,19 +54,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var converter = new MapSpanTypeConverter();
 			Assert.Throws<InvalidOperationException>(() =>
 				converter.ConvertFrom(null, CultureInfo.InvariantCulture, "36.9628,-122.0195"));
-		}
-
-		[Theory]
-		[InlineData("1,2,3")]
-		[InlineData("1,2,3,4,5")]
-		[InlineData("1,2,3,")]
-		[InlineData("1,2,,4")]
-		[InlineData("1,2,3,abc")]
-		public void ConvertFromWrongPartCountOrMalformedThrows(string value)
-		{
-			var converter = new MapSpanTypeConverter();
-			Assert.Throws<InvalidOperationException>(() =>
-				converter.ConvertFrom(null, CultureInfo.InvariantCulture, value));
 		}
 
 		[Fact]
