@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Platform
 		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
 		static readonly NSString s_subviewsKey = new("subviews");
 		const int MaxAccessibleSubviewDepth = 32;
-		const int MaxDeepAccessibleSubviewVisits = 512;
+		const int MaxDeepCustomAccessibilityVisits = 512;
 		[ThreadStatic]
 		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
 		[ThreadStatic]
@@ -658,7 +658,7 @@ namespace Microsoft.Maui.Platform
 				nuint index = position is not null && position.Index < count ? position.Index : 0;
 				// Start at the last successful index, but re-read native state and wrap
 				// around: app mappings can change visibility or reorder any subview.
-				for (nuint scanned = 0; scanned < count && (scan is null || scan.TryVisit()); scanned++)
+				for (nuint scanned = 0; scanned < count; scanned++)
 				{
 					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleBranch(child, depth, scan))
 					{
@@ -679,9 +679,6 @@ namespace Microsoft.Maui.Platform
 			var children = platformView.Subviews;
 			foreach (var child in children)
 			{
-				if (scan is not null && !scan.TryVisit())
-					break;
-
 				if (HasAccessibleBranch(child, depth, scan))
 					return true;
 			}
@@ -712,14 +709,14 @@ namespace Microsoft.Maui.Platform
 		{
 			readonly HashSet<NSObject> _visited = new(ReferenceEqualityComparer.Instance);
 			readonly Stack<NSObject> _pending = new();
-			int _remainingVisits = MaxDeepAccessibleSubviewVisits;
+			int _remainingCustomVisits = MaxDeepCustomAccessibilityVisits;
 
-			public bool TryVisit()
+			public bool TryVisitCustomEntry()
 			{
-				if (_remainingVisits == 0)
+				if (_remainingCustomVisits == 0)
 					return false;
 
-				_remainingVisits--;
+				_remainingCustomVisits--;
 				return true;
 			}
 
@@ -731,8 +728,9 @@ namespace Microsoft.Maui.Platform
 
 			public bool HasAccessibleChild()
 			{
-				// An unvisited branch is not evidence of accessible content.
-				while (_remainingVisits > 0 && _pending.TryPop(out var entry))
+				// UIKit subviews form a finite tree. Only custom accessibility
+				// providers can keep supplying new objects, so only they spend the budget.
+				while (_pending.TryPop(out var entry))
 				{
 					if (entry is UIView view
 						? HasAccessibleSubview(view, MaxAccessibleSubviewDepth, this)
@@ -756,7 +754,7 @@ namespace Microsoft.Maui.Platform
 		static bool HasAccessibleElement(NSArray elements, int depth, DeepAccessibilityScan? scan)
 		{
 			var count = elements.Count;
-			for (nuint i = 0; i < count && (scan is null || scan.TryVisit()); i++)
+			for (nuint i = 0; i < count && (scan is null || scan.TryVisitCustomEntry()); i++)
 			{
 				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, scan))
 					return true;
@@ -806,7 +804,7 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			for (nint i = 0; i < count && (scan is null || scan.TryVisit()); i++)
+			for (nint i = 0; i < count && (scan is null || scan.TryVisitCustomEntry()); i++)
 			{
 				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
 				if (IsAccessibleEntry(entry, depth, scan))

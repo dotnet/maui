@@ -244,18 +244,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(hasAccessibleChild, native.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task ContentRoleKeepsSummaryWhenDecorativeNativeScanExhaustsBudget() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task BroadDeepNativeTreeGroupsOnlyWhenItContainsAnAccessibleLeaf(bool hasAccessibleChild) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			var child = new BoxView { AutomationId = "BroadDeepDecorative" };
+			var child = new BoxView { AutomationId = hasAccessibleChild ? "BroadDeepAction" : "BroadDeepDecorative" };
 			CreateHandler<DeepNativeWrapperHandler>(child);
 			var parent = new Border { Content = child };
 			SemanticProperties.SetDescription(parent, "Summary");
 			var native = CreateHandler<BorderHandler>(parent).PlatformView;
 
-			Assert.True(native.IsAccessibilityElement);
-			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Equal(!hasAccessibleChild, native.IsAccessibilityElement);
+			Assert.Equal(hasAccessibleChild, native.ShouldGroupAccessibilityChildren);
 		});
 
 	sealed class DeepNativeWrapperHandler : ViewHandler<IView, UIView>
@@ -272,7 +274,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int wrappers = VirtualView?.AutomationId switch
 			{
 				"DeepDecorative" or "DeepActionUnderGrid" => 30,
-				"VeryDeepAction" or "VeryDeepDecorative" or "BroadDeepDecorative" => 34,
+				"VeryDeepAction" or "VeryDeepDecorative" or "BroadDeepAction" or "BroadDeepDecorative" => 34,
 				_ => 31,
 			};
 			for (int i = 0; i < wrappers; i++)
@@ -285,10 +287,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				wrapper.AddSubview(new UIButton { IsAccessibilityElement = true });
 			else if (VirtualView?.AutomationId is "DeepDecorative" or "VeryDeepDecorative")
 				wrapper.AddSubview(new UIView { IsAccessibilityElement = false });
-			else if (VirtualView?.AutomationId is "BroadDeepDecorative")
+			else if (VirtualView?.AutomationId is "BroadDeepAction" or "BroadDeepDecorative")
 			{
-				for (int i = 0; i < 513; i++)
+				for (int i = 0; i < 512; i++)
 					wrapper.AddSubview(new UIView { IsAccessibilityElement = false });
+				wrapper.AddSubview(VirtualView.AutomationId == "BroadDeepAction"
+					? new UIButton { IsAccessibilityElement = true } : new UIView { IsAccessibilityElement = false });
 			}
 			return root;
 		}
