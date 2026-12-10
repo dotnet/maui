@@ -191,6 +191,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(new[] { Colors.Blue, Colors.Red }, updates);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BrushAttachmentAppliesNewChildRegistrationOnlyForRemainingSnapshotKeys(bool secondKeyFirst)
+		{
+			var firstColor = Colors.Red;
+			var width = 100.0;
+			var parent = new ContentView();
+			if (secondKeyFirst)
+				parent.Resources.AddFactory("second", () => width, shared: false);
+			parent.Resources.AddFactory("first", () => firstColor, shared: false);
+			if (!secondKeyFirst)
+				parent.Resources.AddFactory("second", () => width, shared: false);
+
+			var owner = new VerticalStackLayout { Parent = parent };
+			var child = new Label();
+			child.SetDynamicResource(Label.TextColorProperty, "first");
+			owner.Add(child);
+			Assert.Equal(Colors.Red, child.TextColor);
+
+			var updates = new List<double>();
+			child.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.WidthRequest))
+					updates.Add(child.WidthRequest);
+				if (args.PropertyName == nameof(Label.TextColor) && child.TextColor == Colors.Green)
+				{
+					width = 200.0;
+					child.SetDynamicResource(VisualElement.WidthRequestProperty, "second");
+				}
+			};
+			firstColor = Colors.Green;
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(secondKeyFirst ? new[] { 200.0 } : new[] { 200.0, 100.0 }, updates);
+		}
+
 		[Fact]
 		public void BrushAttachmentCapturesValuesBeforeOwnerCallbacks()
 		{
