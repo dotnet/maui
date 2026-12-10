@@ -39,6 +39,15 @@ namespace Maui.Controls.Sample.Issues
 				}
 			});
 
+			var labelInstructions = new Label { Text = instructions, AutomationId = "OverlapResult" };
+
+			void UpdateOverlapResult()
+			{
+				labelInstructions.Text = bv == null
+					? String.Empty
+					: layout.Children.Contains(bv) ? BoxViewIsOverlappingButton : Success;
+			}
+
 			layout.Children.Add(new Button()
 			{
 				AutomationId = ButtonText,
@@ -52,12 +61,11 @@ namespace Maui.Controls.Sample.Issues
 					{
 						layout.Children.Remove(bv);
 					}
+					UpdateOverlapResult();
 				})
 			});
 
 			this.On<iOS>().SetUseSafeArea(true);
-
-			var labelInstructions = new Label { Text = instructions, AutomationId = "OverlapResult" };
 
 			Content = new StackLayout()
 			{
@@ -80,21 +88,8 @@ namespace Maui.Controls.Sample.Issues
 					new Button()
 					{
 						AutomationId = TestForButtonClicked,
-						Text = TestForButtonClicked, Command = new Command(() =>
-						{
-							if(bv == null)
-							{
-								labelInstructions.Text = String.Empty;
-							}
-							else if(!layout.Children.Contains(bv))
-							{
-								labelInstructions.Text = Success;
-							}
-							else
-							{
-								labelInstructions.Text = BoxViewIsOverlappingButton;
-							}
-						}),
+						Text = TestForButtonClicked,
+						Command = new Command(UpdateOverlapResult),
 						HeightRequest = 45
 					},
 					new Button()
