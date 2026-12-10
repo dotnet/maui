@@ -445,7 +445,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								UpdatePosition(carouselPosition);
 								if (Carousel.Loop)
 								{
-									UpdateLoopCentering(count);
+									// Each change queues its own callback; center for the items there
+									// are now, not for the count when this change was raised.
+									UpdateLoopCentering(ItemsViewAdapter.ItemsSource.Count);
 								}
 								else
 								{
@@ -631,6 +633,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Calculate the proper looped index for centering
 			var index = LoopedPosition(itemCount) + currentPosition;
+
+			// The snap helper keeps the adapter position it last snapped to and steps from it on
+			// the next swipe. Jumping to another copy of the item would leave it pointing at the old
+			// copy, so the next swipe would scroll to an item near that position instead.
+			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
 			ScrollHelper.JumpScrollToPosition(index, Microsoft.Maui.Controls.ScrollToPosition.Center);
 		}
 

@@ -109,7 +109,19 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public override void LoadView()
 		{
 			base.LoadView();
-			View = new AccessibilityNeutralTableView();
+			var tableView = new AccessibilityNeutralTableView();
+
+			if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
+			{
+				// Flyout rows host MAUI views that cannot take keyboard focus themselves, so the cells
+				// must be focusable for Tab/arrow navigation. Selection must not follow focus, otherwise
+				// moving through the rows would navigate to (and close the flyout on) every item.
+				// Set when the view is created so subclasses that override LoadView/ViewDidLoad can change it.
+				tableView.AllowsFocus = true;
+				tableView.SelectionFollowsFocus = false;
+			}
+
+			View = tableView;
 		}
 
 		internal class AccessibilityNeutralTableView : UITableView, IUIAccessibilityContainer
