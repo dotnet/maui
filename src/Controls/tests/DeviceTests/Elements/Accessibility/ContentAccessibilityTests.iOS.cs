@@ -818,6 +818,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.ContentView)]
 	[InlineData(DecorationWrapper.Border)]
 	[InlineData(DecorationWrapper.Grid)]
+	[InlineData(DecorationWrapper.GridWithBorder)]
 	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -834,6 +835,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			items.Add(0);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			nativeSentinel.HiddenReads = 0;
+			int updates = handler.SemanticsUpdates;
 			for (int i = 1; i <= 32; i++)
 			{
 				items.Add(i);
@@ -841,8 +843,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 			Assert.Equal(33, layout.Count);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.Equal(updates, handler.SemanticsUpdates);
 
-			if (wrapper == DecorationWrapper.Grid)
+			if (wrapper is DecorationWrapper.Grid or DecorationWrapper.GridWithBorder)
 			{
 				var decoration = Assert.IsType<Grid>(layout[32]);
 				var action = new Button { Text = "Nested action" };
@@ -854,7 +857,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			}
 
-			int updates = handler.SemanticsUpdates;
+			updates = handler.SemanticsUpdates;
 			items.Add(-1);
 			Assert.Equal(updates + 1, handler.SemanticsUpdates);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
@@ -869,6 +872,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.ContentView)]
 	[InlineData(DecorationWrapper.Border)]
 	[InlineData(DecorationWrapper.Grid)]
+	[InlineData(DecorationWrapper.GridWithBorder)]
 	public Task LayoutAddOfDecorativeViewsDoesNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -962,10 +966,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	public Task DecorativeWrapperAppendRefreshesRoleAfterCustomContentMapping(bool useBorder, bool globalMapper) =>
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(true, false, true)]
+	public Task DecorativeWrapperAppendRefreshesRoleAfterCustomContentMapping(bool useBorder, bool globalMapper, bool nestedInLayout) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -1002,7 +1007,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.True(nativeSibling.IsAccessibilityElement);
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-				layout.Insert(1, wrapper);
+				layout.Insert(1, nestedInLayout ? new Grid { wrapper } : wrapper);
 				Assert.Same(wrapperHandler, wrapper.Handler);
 				Assert.False(handler.PlatformView.IsAccessibilityElement);
 				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
@@ -1040,8 +1045,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task DecorativeBorderAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
+	[Theory]
+	[InlineData(DecorationWrapper.Border)]
+	[InlineData(DecorationWrapper.GridWithBorder)]
+	public Task DecorativeBorderAppendRefreshesRoleAfterCustomPlatformViewFactory(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -1061,7 +1068,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					return new Microsoft.Maui.Platform.ContentView();
 				};
 
-				layout.Insert(1, new Border { Content = new BoxView() });
+				layout.Insert(1, WrapDecoration(new BoxView(), wrapper));
 				Assert.True(nativeSibling.IsAccessibilityElement);
 				Assert.False(handler.PlatformView.IsAccessibilityElement);
 				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
@@ -1078,6 +1085,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		ContentView,
 		Border,
 		Grid,
+		GridWithBorder,
 	}
 
 	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper) : DataTemplateSelector
@@ -1095,6 +1103,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		DecorationWrapper.ContentView => new ContentView { Content = child },
 		DecorationWrapper.Border => new Border { Content = child },
 		DecorationWrapper.Grid => new Grid { child, new BoxView() },
+		DecorationWrapper.GridWithBorder => new Grid { new Border { Content = child }, new BoxView() },
 		_ => child
 	};
 

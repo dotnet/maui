@@ -105,13 +105,18 @@ namespace Microsoft.Maui.Handlers
 					var item = layout[i];
 					if (item.Handler?.PlatformView is not PlatformView nativeItem
 						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
-						|| !IsStockShape(item, nativeItem))
+						|| !IsStockShapeOrContentShape(item, nativeItem))
 						return false;
 				}
 
 				return true;
 			}
 
+			return IsStockShapeOrContentShape(child, childPlatformView);
+		}
+
+		static bool IsStockShapeOrContentShape(IView child, PlatformView childPlatformView)
+		{
 			if (child is IContentView { PresentedContent: { } content }
 				&& child.Handler is ElementHandler contentHandler
 				&& (contentHandler.GetType() == typeof(ContentViewHandler)
