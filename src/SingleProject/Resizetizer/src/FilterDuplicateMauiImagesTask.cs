@@ -7,13 +7,6 @@ namespace Microsoft.Maui.Resizetizer
 {
 	public class FilterDuplicateMauiImagesTask : Task
 	{
-		static readonly string[] ImageMetadata =
-		{
-			"Link", "BaseSize", "Resize", "TintColor", "Color", "IsAppIcon",
-			"ForegroundScale", "ForegroundFile", "MonochromeFile", "ResizeQuality",
-			"DarkFile", "DarkColor", "DarkTintColor",
-		};
-
 		[Required]
 		public string ProjectFile { get; set; }
 
@@ -46,9 +39,37 @@ namespace Microsoft.Maui.Resizetizer
 			return true;
 		}
 
-		static bool ImagesMatch(ITaskItem first, ITaskItem second) =>
-			string.Equals(first.GetMetadata("FullPath"), second.GetMetadata("FullPath"), StringComparison.Ordinal) &&
-			ImageMetadata.All(name => string.Equals(first.GetMetadata(name), second.GetMetadata(name), StringComparison.Ordinal));
+		static bool ImagesMatch(ITaskItem first, ITaskItem second)
+		{
+			if (!string.Equals(first.GetMetadata("FullPath"), second.GetMetadata("FullPath"), StringComparison.Ordinal))
+				return false;
+
+			ResizeImageInfo firstInfo, secondInfo;
+			try
+			{
+				firstInfo = ResizeImageInfo.Parse(first);
+				secondInfo = ResizeImageInfo.Parse(second);
+			}
+			catch (Exception)
+			{
+				// Leave invalid items in place so ResizetizeImages reports the usual error.
+				return false;
+			}
+
+			return string.Equals(firstInfo.Alias, secondInfo.Alias, StringComparison.Ordinal) &&
+				Nullable.Equals(firstInfo.BaseSize, secondInfo.BaseSize) &&
+				firstInfo.Resize == secondInfo.Resize &&
+				Nullable.Equals(firstInfo.TintColor, secondInfo.TintColor) &&
+				Nullable.Equals(firstInfo.Color, secondInfo.Color) &&
+				firstInfo.IsAppIcon == secondInfo.IsAppIcon &&
+				firstInfo.ForegroundScale.Equals(secondInfo.ForegroundScale) &&
+				string.Equals(firstInfo.ForegroundFilename, secondInfo.ForegroundFilename, StringComparison.Ordinal) &&
+				string.Equals(firstInfo.MonochromeFilename, secondInfo.MonochromeFilename, StringComparison.Ordinal) &&
+				firstInfo.Quality == secondInfo.Quality &&
+				string.Equals(firstInfo.DarkFilename, secondInfo.DarkFilename, StringComparison.Ordinal) &&
+				Nullable.Equals(firstInfo.DarkColor, secondInfo.DarkColor) &&
+				Nullable.Equals(firstInfo.DarkTintColor, secondInfo.DarkTintColor);
+		}
 
 		static string GetOutputName(ITaskItem image) =>
 			new ResizeImageInfo

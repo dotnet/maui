@@ -28,8 +28,10 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		{
 		}
 
-		[Fact]
-		public void TransitiveMauiImageIsProcessedOnce()
+		[Theory]
+		[InlineData("", "")]
+		[InlineData("False", "false")]
+		public void TransitiveMauiImageIsProcessedOnce(string appResize, string packageResize)
 		{
 			const string packageImage = "camera_color.png";
 			var project = CreateProject(throughLink: false);
@@ -46,7 +48,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				$"""
 				<Project>
 				  <ItemGroup>
-				    <MauiImage Include="$(MSBuildThisFileDirectory)images/{packageImage}" />
+				    <MauiImage Include="$(MSBuildThisFileDirectory)images/{packageImage}" Resize="{packageResize}" />
 				  </ItemGroup>
 				</Project>
 				""");
@@ -60,6 +62,13 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			app.Root.Add(
 				new XElement("Import", new XAttribute("Project", "PackageImages.targets")),
 				new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", "Library/Library.proj"))));
+			if (!string.IsNullOrEmpty(appResize))
+			{
+				app.Root.Add(new XElement("ItemGroup",
+					new XElement("MauiImage",
+						new XAttribute("Update", $"$(MSBuildThisFileDirectory)images/{packageImage}"),
+						new XAttribute("Resize", appResize))));
+			}
 			app.Save(appPath);
 
 			Build(project);
