@@ -295,7 +295,7 @@ namespace Microsoft.Maui.Controls
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		bool _manualIndexAfterBindingRequest;
-		(int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
+		(BindingBase Binding, int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately)? _indexRequest;
 
 		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
@@ -421,13 +421,13 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			var context = GetContext(SelectedIndexProperty);
-			if (context is null || context.Bindings.Count == 0 || context.Bindings.GetSpecificity() != specificity)
+			if (context?.Bindings.GetValue() is not { } binding || context.Bindings.GetSpecificity() != specificity)
 				return false;
 
 			// Apply in binding order when the linked selection cannot write to the outgoing
 			// context and coercion cannot write an incorrect index back.
 			int itemCount = Items.Count;
-			var indexMode = context.Bindings.GetValue()?.GetRealizedMode(SelectedIndexProperty);
+			var indexMode = binding.GetRealizedMode(SelectedIndexProperty);
 			var index = (int)value;
 			bool explicitItemsSource = HasExplicitItemsSourceBinding;
 			bool applyImmediately = itemCount > 0 &&
@@ -436,7 +436,7 @@ namespace Microsoft.Maui.Controls
 				 CanApplyIndexWithFixedIndependentItemSource) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
-			_indexRequest = (index, attributes, privateAttributes, specificity,
+			_indexRequest = (binding, index, attributes, privateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately);
 			_itemSelectedAfterIndexRequest = false;
 			_manualIndexAfterBindingRequest = false;
@@ -1051,6 +1051,13 @@ namespace Microsoft.Maui.Controls
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
 			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
 			var request = _indexRequest;
+			if (request is { } currentRequest &&
+				!ReferenceEquals(currentRequest.Binding, GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
+			{
+				request = null;
+				indexRequestedAfterItemChange = false;
+				indexRequestedAfterItemBinding = false;
+			}
 			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
 			bool keepManualPendingIndex = false;
 			_itemsChangedBeforeAbortedBindingContext = false;

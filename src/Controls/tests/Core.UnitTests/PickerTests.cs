@@ -2124,6 +2124,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(true, 1)]
+		public void DeferredIndexIsNotWrittenThroughReplacementOutputBinding(bool fixedItemsWithBoundItem, int expectedIndex)
+		{
+			var picker = new Picker();
+			if (fixedItemsWithBoundItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (fixedItemsWithBoundItem)
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+				picker.Items.Add("C");
+			}
+			else
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, "A", 0) { Caption = "First" };
+			var output = new PickerSelectionContext(null);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName != nameof(Picker.Title))
+					return;
+
+				picker.RemoveBinding(Picker.SelectedIndexProperty);
+				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
+					BindingMode.OneWayToSource, source: output));
+				Assert.Equal(0, output.SelectedIndex);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "B", "C", "D" }, "B", 2) { Caption = "Second" };
+
+			Assert.Equal(expectedIndex, output.SelectedIndex);
+			Assert.Equal(expectedIndex, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void ChangingBindingContextKeepsEqualSelectedItemWhenItemsReorder(bool bindSelectionFirst)
