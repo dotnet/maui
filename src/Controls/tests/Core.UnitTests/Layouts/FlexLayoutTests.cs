@@ -573,5 +573,122 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(view.Frame.Width, handlerMeasuredWidth);
 			Assert.Equal(360, handlerMeasuredWidth);
 		}
+
+		[Fact]
+		public void WrappedExplicitBordersWithMarginAreMeasuredAtRequestedHeight_Issue41519()
+		{
+			var root = new Grid();
+			var controlsFlexLayout = new FlexLayout
+			{
+				Direction = FlexDirection.Row,
+				Wrap = FlexWrap.Wrap,
+				AlignItems = FlexAlignItems.Center
+			};
+			var flexLayout = (IFlexLayout)controlsFlexLayout;
+
+			root.Add(controlsFlexLayout);
+			var borders = new Border[6];
+			var measuredHeights = new double[6];
+			for (var i = 0; i < borders.Length; i++)
+			{
+				var index = i;
+				var handler = Substitute.For<IViewHandler>();
+				handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+					.Returns(args =>
+					{
+						measuredHeights[index] = args.ArgAt<double>(1);
+						return new Size(100, Math.Min(100, measuredHeights[index]));
+					});
+
+				borders[i] = new Border
+				{
+					WidthRequest = 100,
+					HeightRequest = 100,
+					Margin = new Thickness(10),
+					Handler = handler
+				};
+				flexLayout.Add(borders[i]);
+			}
+
+			_ = flexLayout.CrossPlatformMeasure(400, 240);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 400, 240));
+
+			Assert.True(flexLayout.GetFlexFrame(borders[3]).Y > flexLayout.GetFlexFrame(borders[0]).Y);
+			Assert.All(measuredHeights, height => Assert.True(height >= 100, $"Expected at least 100, got {height}"));
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(10)]
+		public void ExplicitCrossAxisWidthIsUsedToMeasureAutoHeight(double horizontalMargin)
+		{
+			const double requestedWidth = 100;
+			var root = new Grid();
+			var layout = new FlexLayout { Direction = FlexDirection.Column, AlignItems = FlexAlignItems.Start };
+			root.Add(layout);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					var width = args.ArgAt<double>(0);
+					return new Size(requestedWidth, width <= requestedWidth ? 60 : 20);
+				});
+			var view = new View
+			{
+				WidthRequest = requestedWidth,
+				Margin = new Thickness(horizontalMargin, 0),
+				Handler = handler
+			};
+			layout.Add(view);
+
+			var flexLayout = (IFlexLayout)layout;
+			_ = flexLayout.CrossPlatformMeasure(400, 200);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 400, 200));
+
+			Assert.Equal(new Size(requestedWidth, 60), view.Frame.Size);
+			handler.Received().GetDesiredSize(requestedWidth, Arg.Any<double>());
+		}
+
+		[Theory]
+		[InlineData(FlexDirection.Row, true)]
+		[InlineData(FlexDirection.Row, false)]
+		[InlineData(FlexDirection.Column, true)]
+		[InlineData(FlexDirection.Column, false)]
+		public void BorderWithSingleSizeRequestAndMarginMeasuresEachAxisIndependently(FlexDirection direction, bool requestWidth)
+		{
+			const double requestedSize = 100;
+			var margin = new Thickness(10, 15);
+			// Leave exactly enough space for the request and its margin on the explicit axis.
+			var width = requestWidth ? requestedSize + margin.HorizontalThickness : 240;
+			var height = requestWidth ? 240 : requestedSize + margin.VerticalThickness;
+			var controlsFlexLayout = new FlexLayout { Direction = direction };
+			var root = new Grid();
+			root.Add(controlsFlexLayout);
+			var flexLayout = (IFlexLayout)controlsFlexLayout;
+			var handler = Substitute.For<IViewHandler>();
+			var measured = new Size(double.NaN, double.NaN);
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					measured = new Size(args.ArgAt<double>(0), args.ArgAt<double>(1));
+					return requestWidth
+						? new Size(Math.Min(requestedSize, measured.Width), measured.Height)
+						: new Size(measured.Width, Math.Min(requestedSize, measured.Height));
+				});
+			var border = new Border { Margin = margin, Handler = handler };
+			if (requestWidth)
+				border.WidthRequest = requestedSize;
+			else
+				border.HeightRequest = requestedSize;
+			flexLayout.Add(border);
+
+			_ = flexLayout.CrossPlatformMeasure(width, height);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, width, height));
+
+			Assert.Equal(requestedSize, requestWidth ? measured.Width : measured.Height);
+			Assert.Equal(requestWidth ? border.Frame.Height : border.Frame.Width,
+				requestWidth ? measured.Height : measured.Width);
+		}
 	}
 }
