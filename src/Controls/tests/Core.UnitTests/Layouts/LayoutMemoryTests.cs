@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -22,7 +21,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			// page is navigated away from and its layout tree is torn down.
 			var sharedChild = new Label();
 
-			var reference = AddAndRemoveChild(layoutType, sharedChild);
+			WeakReference reference;
+			{
+				var layout = (Layout)Activator.CreateInstance(layoutType);
+				layout.Add(sharedChild);
+				layout.Remove(sharedChild);
+				reference = new(layout);
+			}
 
 			await TestHelpers.Collect();
 
@@ -30,17 +35,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			// Ensure the shared child isn't collected during the test.
 			GC.KeepAlive(sharedChild);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference AddAndRemoveChild(
-			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type layoutType,
-			Label child)
-		{
-			var layout = (Layout)Activator.CreateInstance(layoutType);
-			layout.Add(child);
-			layout.Remove(child);
-			return new(layout);
 		}
 	}
 }

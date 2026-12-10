@@ -9,14 +9,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		#region BreadCrumbName
 		/// <summary>Bindable property for attached property <c>BreadCrumb</c>.</summary>
 		public static readonly BindableProperty BreadCrumbProperty
-			= BindableProperty<string>.CreateCompatible("BreadCrumb", typeof(FormsElement), default(string));
+			= BindableProperty.CreateAttached("BreadCrumb", typeof(string), typeof(FormsElement), default(string));
 
 		/// <summary>Gets the bread crumb text for the page.</summary>
 		/// <param name="page">The page whose bread crumb text to get.</param>
 		/// <returns>The bread crumb text.</returns>
 		public static string GetBreadCrumb(BindableObject page)
 		{
-			return page.GetValue((BindableProperty<string>)BreadCrumbProperty);
+			return (string)page.GetValue(BreadCrumbProperty);
 		}
 
 		/// <summary>Sets the bread crumb text for the page.</summary>
@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The bread crumb text.</param>
 		public static void SetBreadCrumb(BindableObject page, string value)
 		{
-			page.SetValue((BindableProperty<string>)BreadCrumbProperty, value);
+			page.SetValue(BreadCrumbProperty, value);
 		}
 
 		/// <summary>Gets the bread crumb text for the page.</summary>
