@@ -34,7 +34,9 @@ namespace Microsoft.Maui.IntegrationTests
 			var binlog = Path.Combine(LogDirectory, Path.Combine("sample.binlog"));
 			var sampleProps = new[]
 			{
+				// Select the samples' NuGet references instead of their in-tree project references.
 				"UseWorkload=true",
+				$"MauiVersion={MauiPackageVersion}",
 				$"RestoreConfigFile={TestNuGetConfig}",
 				// Surface warnings as build errors
 				"TreatWarningsAsErrors=true",

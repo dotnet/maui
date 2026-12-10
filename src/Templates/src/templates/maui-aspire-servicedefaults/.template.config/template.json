@@ -25,6 +25,12 @@
     "thirdPartyNotices": "https://github.com/microsoft/aspire/blob/main/THIRD-PARTY-NOTICES.TXT",
     "groupIdentity": "MauiAspire.ServiceDefaults",
     "symbols": {
+      "mauiPackageVersion": {
+        "type": "generated",
+        "generator": "constant",
+        "replaces": "MAUI_PACKAGE_VERSION",
+        "parameters": { "value": "MAUI_PACKAGE_VERSION_VALUE" }
+      },
       "Framework": {
         "type": "parameter",
         "description": "The target framework for the project.",

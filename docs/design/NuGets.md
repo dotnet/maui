@@ -80,26 +80,19 @@ There are 2 key files that must be present in a workload:
  - `AutoImport.props`  
    This file is empty as this is just needed by MSBuild.
  - `Sdk.targets`  
-   This file imports the `BundledVersions.targets` and `Microsoft.Maui.Sdk.targets` files depending on the `UseXxx` MSBuild properties.
+   This file imports `BundledVersions.targets`.
 
-The targets file can then import all the SDK:
+The current MAUI SDK pack no longer provides MAUI build behavior. The NuGet packages own the MAUI build targets, project capabilities and platform defaults. Platform SDKs can still require their own workloads, and projects without the MAUI workload must specify package versions rather than relying on `$(MauiVersion)`:
  - `BundledVersions.targets`  
-   This file sets various version properties and then implicitly imports all the required NuGet packages depending on the `UseXxx` MSBuild properties.
- - `Microsoft.Maui.Sdk.targets`  
-   This is the actual start of the targets for the MAUI framework. It does a few things:
-   1. Imports the `Microsoft.Maui.Sdk.Before.targets` file that runs before any MAUI targets run (but after all props have run).
-   2. Imports any targets from the nugets that need to run after the .csproj but before the nuget .targets using the `$(MicrosoftMauiSdkPlatformTargets)` MSBuild property. If a nuget needs to have some targets run at this point, then that nuget can append the file to the property:
-      ```xml
-      <PropertyGroup>
-        <MicrosoftMauiSdkPlatformTargets>$(MicrosoftMauiSdkPlatformTargets);$(MSBuildThisFileDirectory)Microsoft.Maui.Sdk.[platform].targets</MicrosoftMauiSdkPlatformTargets>
-      </PropertyGroup>
-      ```
-   3. Queues up the `Microsoft.Maui.Sdk.After.targets` file to run after all the targets have been imported.
- - `Microsoft.Maui.Sdk.Before.targets`  
-   This file sets any pre-nuget-restore properties required by the framework. This currently includes anything that NuGet will use as part of the restore - such as RIDs and R2R values. These properties cannot be in the nugets as restoring the nugets will make it such that the restore state is now invalidated.  
-   _This file technically could be merged into `Microsoft.Maui.Sdk.targets`, but is split out to make the organization of the targets easier.
- - `Microsoft.Maui.Sdk.After.targets`  
-   This file runs after most of the targets have run and currently just ensures all the `ProjectCapability` items are included based on the `UseXxx` MSBuild properties. These values are used by the IDE to determine what to do and how to restore. So, these must also be on disk prior to any nuget install.
+   This file sets `$(MauiWorkloadVersion)`, `$(MauiWorkloadTargetFramework)` and a default `$(MauiVersion)` (kept for compatibility with projects that use `Version="$(MauiVersion)"`), and adds the `Microsoft.Maui.Workload.Version.*` project capability for telemetry. It does not add implicit package references.
+
+New projects generated from MAUI templates include a `MauiVersion` default matching the template package. An explicitly supplied value takes precedence; the template default also applies when the MAUI workload is installed.
+
+Current-TFM integration jobs in `maui-pr` install the MAUI templates from the build's NuGet artifacts, not the MAUI workload. Jobs that build or launch previous-TFM templates or assert workload behavior opt into the MAUI workload. Android and Apple platform workloads are still provisioned where needed.
+
+`eng/scripts/Test-WithoutMauiWorkload.ps1` also builds the MAUI app, Blazor app and class library templates in Debug and Release with isolated package caches. Windows covers Android and both Windows TFMs; macOS covers Android, iOS simulator and Mac Catalyst. Apple app builds use `iossimulator-arm64` and `maccatalyst-arm64`; class libraries build without a runtime identifier. The library also covers plain `net12.0`. Each build verifies that the MAUI workload SDK was not imported.
+
+For the previous TFM, the workload manifest imports the released previous SDK pack (`Microsoft.Maui.Sdk.net11`), including the Android pre-restore `AndroidManifest` shim from dotnet/maui#22559. Implicit MAUI package references are disabled for the previous TFM too, so projects must reference those packages explicitly.
 
 ### Targets in the Packs
 
