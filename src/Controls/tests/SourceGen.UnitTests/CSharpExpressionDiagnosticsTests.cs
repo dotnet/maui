@@ -11,6 +11,58 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class CSharpExpressionDiagnosticsTests : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData("<Label Text=\"{$'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{Name + $'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven:D2}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven):D2")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven")]
+	[InlineData("<Label IsVisible=\"{(local:Helper.Seven) &gt; Count}\" />", "(global::Repro.Helper.Seven) > __source.Count")]
+	public void XmlnsPrefixedTypes_InInterpolationOrParentheses_CompileCleanly(string labelXaml, string expected)
+	{
+		var xaml =
+$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Repro"
+             x:Class="Repro.PrefixedExpressionsPage"
+             x:DataType="local:Model">
+    {labelXaml}
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Repro;
+
+public static class Helper
+{
+	public static string Greeting => "Hello";
+	public static int Seven => 7;
+}
+
+public class Model : INotifyPropertyChanged
+{
+	public string Name { get; set; } = "";
+	public int Count { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class PrefixedExpressionsPage : ContentPage
+{
+	public PrefixedExpressionsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains(expected, output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AmbiguousMember_ReportsMAUIX2008()
 	{
