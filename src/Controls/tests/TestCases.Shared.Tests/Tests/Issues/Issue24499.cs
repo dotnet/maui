@@ -17,11 +17,10 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void RestoresPositionImmediatelyAfterReplacingItemsSource()
 	{
-		App.WaitForElement("GoToLastItemButton");
-		App.Tap("GoToLastItemButton");
+		TapAction("GoToLastItemButton");
 		App.WaitForElement("5");
 
-		App.Tap("ReloadItemsButton");
+		TapAction("ReloadItemsButton");
 		App.WaitForElement("5last");
 	}
 
@@ -29,8 +28,7 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void LatestPositionWinsBeforeNewItemsAreLaidOut()
 	{
-		App.WaitForElement("SelectTwiceButton");
-		App.Tap("SelectTwiceButton");
+		TapAction("SelectTwiceButton");
 
 		App.WaitForElement("Latest 3");
 	}
@@ -39,11 +37,10 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void AppliesPositionSelectedDuringItemsSourceReset()
 	{
-		App.WaitForElement("GoToLastItemButton");
-		App.Tap("GoToLastItemButton");
+		TapAction("GoToLastItemButton");
 		App.WaitForElement("5");
 
-		App.Tap("SelectDuringResetButton");
+		TapAction("SelectDuringResetButton");
 		App.WaitForElement("Reset 3");
 	}
 
@@ -51,8 +48,7 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void LatestCurrentItemWinsOverDeferredPosition()
 	{
-		App.WaitForElement("SelectPositionThenItemButton");
-		App.Tap("SelectPositionThenItemButton");
+		TapAction("SelectPositionThenItemButton");
 
 		App.WaitForElement("Item 3");
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:Item 3"), Is.True);
@@ -62,11 +58,10 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void ReloadAtZeroKeepsNearestWraparound()
 	{
-		App.WaitForElement("ReloadAtZeroButton");
-		App.Tap("ReloadAtZeroButton");
+		TapAction("ReloadAtZeroButton");
 		App.WaitForElement("Wrap 1");
 
-		App.Tap("ScrollToLastButton");
+		TapAction("ScrollToLastButton");
 		App.WaitForElement("Wrap 5");
 		Assert.That(App.WaitForTextToBePresentInElement("DirectionLabel", "Backward"), Is.True);
 	}
@@ -75,8 +70,7 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void ExplicitItemJumpSupersedesDeferredPosition()
 	{
-		App.WaitForElement("ReloadAndJumpButton");
-		App.Tap("ReloadAndJumpButton");
+		TapAction("ReloadAndJumpButton");
 
 		App.WaitForElement("Jump 3");
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:Jump 3"), Is.True);
@@ -86,8 +80,7 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void ExplicitIndexJumpSurvivesRendererPositionUpdate()
 	{
-		App.WaitForElement("ReloadAndJumpToIndexButton");
-		App.Tap("ReloadAndJumpToIndexButton");
+		TapAction("ReloadAndJumpToIndexButton");
 
 		App.WaitForElement("Index 3");
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:Index 3"), Is.True);
@@ -100,11 +93,36 @@ public class Issue24499 : _IssuesUITest
 	[Category(UITestCategories.CarouselView)]
 	public void ApplicationPositionSelectedDuringNativeUpdateSupersedesPendingJump()
 	{
-		App.WaitForElement("SelectDuringLayoutButton");
-		App.Tap("SelectDuringLayoutButton");
+		TapAction("SelectDuringLayoutButton");
 
 		App.WaitForElement("Native 2");
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:1 CurrentItem:Native 2"), Is.True);
+	}
+
+	void TapAction(string automationId)
+	{
+		const string actionsId = "Issue24499Actions";
+		App.WaitForElement(actionsId);
+
+		// Each test starts at the top and requests its actions in page order.
+		for (int swipe = 0; swipe <= 12; swipe++)
+		{
+			if (App.FindElements(automationId).FirstOrDefault() is { } action)
+			{
+				var bounds = action.GetRect();
+				var panelBounds = App.WaitForElement(actionsId).GetRect();
+				if (bounds.Height > 0 && panelBounds.Contains(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2))
+				{
+					App.Tap(automationId);
+					return;
+				}
+			}
+
+			if (swipe < 12)
+				App.ScrollDown(actionsId, swipePercentage: 0.65);
+		}
+
+		Assert.Fail($"Action '{automationId}' did not scroll into view.");
 	}
 }
 #endif

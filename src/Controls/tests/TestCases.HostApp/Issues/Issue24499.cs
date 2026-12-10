@@ -15,7 +15,7 @@ public class Issue24499 : ContentPage
 		{
 			AutomationId = "IssueCarousel",
 			Loop = true,
-			HeightRequest = 200,
+			MaximumHeightRequest = 200,
 			ItemTemplate = new DataTemplate(() =>
 			{
 				var label = new Label { HorizontalTextAlignment = TextAlignment.Center };
@@ -32,7 +32,7 @@ public class Issue24499 : ContentPage
 		var reloadItems = new Button { Text = "Reload items", AutomationId = "ReloadItemsButton" };
 		reloadItems.Clicked += (_, _) => viewModel.ReloadItems();
 
-		var selectTwice = new Button { Text = "Reload and select twice", AutomationId = "SelectTwiceButton" };
+		var selectTwice = new Button { Text = "Select twice", AutomationId = "SelectTwiceButton" };
 		selectTwice.Clicked += (_, _) =>
 		{
 			carousel.ItemsSource = new[] { "Latest 1", "Latest 2", "Latest 3", "Latest 4", "Latest 5" };
@@ -40,7 +40,7 @@ public class Issue24499 : ContentPage
 			carousel.Position = 2;
 		};
 
-		var selectDuringReset = new Button { Text = "Reload and select during reset", AutomationId = "SelectDuringResetButton" };
+		var selectDuringReset = new Button { Text = "Select on reset", AutomationId = "SelectDuringResetButton" };
 		selectDuringReset.Clicked += (_, _) =>
 		{
 			carousel.PositionChanged += SelectOnReset;
@@ -61,7 +61,7 @@ public class Issue24499 : ContentPage
 		carousel.PositionChanged += (_, _) => UpdateStatus();
 		carousel.CurrentItemChanged += (_, _) => UpdateStatus();
 
-		var selectPositionThenItem = new Button { Text = "Reload, select position then item", AutomationId = "SelectPositionThenItemButton" };
+		var selectPositionThenItem = new Button { Text = "Position then item", AutomationId = "SelectPositionThenItemButton" };
 		selectPositionThenItem.Clicked += (_, _) =>
 		{
 			var items = new[] { "Item 1", "Item 2", "Item 3", "Item 4", "Item 5" };
@@ -84,7 +84,7 @@ public class Issue24499 : ContentPage
 			directionLabel.Text = scrolledDelta < 0 ? "Backward" : "Forward";
 		};
 
-		var scrollToLast = new Button { Text = "Animate to last item", AutomationId = "ScrollToLastButton" };
+		var scrollToLast = new Button { Text = "Animate to last", AutomationId = "ScrollToLastButton" };
 		scrollToLast.Clicked += (_, _) =>
 		{
 			scrolledDelta = 0;
@@ -92,7 +92,7 @@ public class Issue24499 : ContentPage
 			carousel.ScrollTo(4, position: ScrollToPosition.Center, animate: true);
 		};
 
-		var reloadAndJump = new Button { Text = "Reload and jump to item", AutomationId = "ReloadAndJumpButton" };
+		var reloadAndJump = new Button { Text = "Jump to item", AutomationId = "ReloadAndJumpButton" };
 		reloadAndJump.Clicked += (_, _) =>
 		{
 			var items = new[] { "Jump 1", "Jump 2", "Jump 3", "Jump 4", "Jump 5" };
@@ -101,7 +101,7 @@ public class Issue24499 : ContentPage
 			carousel.ScrollTo(items[2], animate: false);
 		};
 
-		var reloadAndJumpToIndex = new Button { Text = "Reload and jump to index", AutomationId = "ReloadAndJumpToIndexButton" };
+		var reloadAndJumpToIndex = new Button { Text = "Jump to index", AutomationId = "ReloadAndJumpToIndexButton" };
 		reloadAndJumpToIndex.Clicked += (_, _) =>
 		{
 			carousel.ItemsSource = new[] { "Index 1", "Index 2", "Index 3", "Index 4", "Index 5" };
@@ -109,7 +109,7 @@ public class Issue24499 : ContentPage
 			carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
 		};
 
-		var selectDuringLayout = new Button { Text = "Select during native position update", AutomationId = "SelectDuringLayoutButton" };
+		var selectDuringLayout = new Button { Text = "Select on layout", AutomationId = "SelectDuringLayoutButton" };
 		selectDuringLayout.Clicked += (_, _) =>
 		{
 			carousel.ItemsSource = new[] { "Native 1", "Native 2", "Native 3", "Native 4", "Native 5" };
@@ -127,10 +127,30 @@ public class Issue24499 : ContentPage
 			}
 		}
 
-		Content = new VerticalStackLayout
+		var actionGrid = new Grid
 		{
-			Children = { carousel, statusLabel, directionLabel, goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero, scrollToLast, reloadAndJump, reloadAndJumpToIndex, selectDuringLayout }
+			ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }
 		};
+
+		Button[] actions = [goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero,
+			scrollToLast, reloadAndJump, reloadAndJumpToIndex, selectDuringLayout];
+		for (int i = 0; i < actions.Length; i++)
+		{
+			if (i % 2 == 0)
+				actionGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+			actionGrid.Add(actions[i], i % 2, i / 2);
+		}
+
+		var layout = new Grid
+		{
+			RowDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star) }
+		};
+		layout.Add(carousel, row: 0);
+		layout.Add(statusLabel, row: 1);
+		layout.Add(directionLabel, row: 2);
+		layout.Add(new ScrollView { AutomationId = "Issue24499Actions", Content = actionGrid }, row: 3);
+
+		Content = layout;
 	}
 
 	sealed class CarouselViewModel : INotifyPropertyChanged
