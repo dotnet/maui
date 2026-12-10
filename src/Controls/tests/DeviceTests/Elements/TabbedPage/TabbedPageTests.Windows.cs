@@ -202,6 +202,18 @@ namespace Microsoft.Maui.DeviceTests
 				control.TitleView = view;
 				Assert.Same(view, converter.Value);
 				Assert.Same(converter.Result, presenter.Content);
+
+				var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
+				presenter.SetBinding(WContentPresenter.ContentProperty, new UI.Xaml.Data.Binding
+				{
+					Source = native,
+					Path = new UI.Xaml.PropertyPath(nameof(native.Content))
+				});
+				control.TitleView = new Label { Text = "Other title" };
+				Assert.Same(view, converter.Value);
+				Assert.NotNull(presenter.GetBindingExpression(WContentPresenter.ContentProperty));
+				native.Content = "Updated native title";
+				Assert.Equal("Updated native title", presenter.Content);
 			});
 		}
 
