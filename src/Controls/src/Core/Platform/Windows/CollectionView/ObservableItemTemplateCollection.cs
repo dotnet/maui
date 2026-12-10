@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Controls.Platform
 					Replace(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reset();
+					Reset(refreshBindings: _container is CollectionView);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -256,12 +256,15 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		void Reset()
+		void Reset(bool refreshBindings = false)
 		{
 			Items.Clear();
 			for (int n = 0; n < _itemsSource.Count; n++)
 			{
-				Items.Add(new ItemTemplateContext(_itemTemplate, _itemsSource[n], _container, _itemHeight, _itemWidth, _itemSpacing, _mauiContext));
+				Items.Add(new ItemTemplateContext(_itemTemplate, _itemsSource[n], _container, _itemHeight, _itemWidth, _itemSpacing, _mauiContext)
+				{
+					RefreshBindingsAfterReset = refreshBindings,
+				});
 			}
 
 			var reset = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);

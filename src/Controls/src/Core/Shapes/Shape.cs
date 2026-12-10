@@ -23,6 +23,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 		}
 
+		~Shape()
+		{
+			_fillProxy?.Unsubscribe();
+			_strokeProxy?.Unsubscribe();
+		}
+
 		int IVersionedShape.Version => _version;
 
 		protected override void OnPropertyChanged(string? propertyName = null)
@@ -39,12 +45,12 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		public abstract PathF GetPath();
 
-		private protected double _fallbackWidth;
-		private protected double _fallbackHeight;
+		double _fallbackWidth;
+		double _fallbackHeight;
 
 		/// <summary>Bindable property for <see cref="Fill"/>.</summary>
 		public static readonly BindableProperty FillProperty =
-			BindableProperty<Brush?>.CreateCompatible(nameof(Fill), typeof(Shape), null,
+			BindableProperty.Create(nameof(Fill), typeof(Brush), typeof(Shape), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null)
@@ -58,7 +64,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Stroke"/>.</summary>
 		public static readonly BindableProperty StrokeProperty =
-			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Shape), null,
+			BindableProperty.Create(nameof(Stroke), typeof(Brush), typeof(Shape), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null)
@@ -81,44 +87,40 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="StrokeThickness"/>.</summary>
 		public static readonly BindableProperty StrokeThicknessProperty =
-			BindableProperty<double>.CreateCompatible(nameof(StrokeThickness), typeof(Shape), 1.0);
+			BindableProperty.Create(nameof(StrokeThickness), typeof(double), typeof(Shape), 1.0);
 
 		/// <summary>Bindable property for <see cref="StrokeDashArray"/>.</summary>
 		public static readonly BindableProperty StrokeDashArrayProperty =
-			BindableProperty<DoubleCollection?>.CreateCompatible(nameof(StrokeDashArray), typeof(Shape), null,
+			BindableProperty.Create(nameof(StrokeDashArray), typeof(DoubleCollection), typeof(Shape), null,
 				defaultValueCreator: bindable => new DoubleCollection());
 
 		/// <summary>Bindable property for <see cref="StrokeDashOffset"/>.</summary>
 		public static readonly BindableProperty StrokeDashOffsetProperty =
-			BindableProperty<double>.CreateCompatible(nameof(StrokeDashOffset), typeof(Shape), 0.0);
+			BindableProperty.Create(nameof(StrokeDashOffset), typeof(double), typeof(Shape), 0.0);
 
 		/// <summary>Bindable property for <see cref="StrokeLineCap"/>.</summary>
 		public static readonly BindableProperty StrokeLineCapProperty =
-			BindableProperty<PenLineCap>.CreateCompatible(nameof(StrokeLineCap), typeof(Shape), PenLineCap.Flat);
+			BindableProperty.Create(nameof(StrokeLineCap), typeof(PenLineCap), typeof(Shape), PenLineCap.Flat);
 
 		/// <summary>Bindable property for <see cref="StrokeLineJoin"/>.</summary>
 		public static readonly BindableProperty StrokeLineJoinProperty =
-			BindableProperty<PenLineJoin>.CreateCompatible(nameof(StrokeLineJoin), typeof(Shape), PenLineJoin.Miter);
+			BindableProperty.Create(nameof(StrokeLineJoin), typeof(PenLineJoin), typeof(Shape), PenLineJoin.Miter);
 
 		/// <summary>Bindable property for <see cref="StrokeMiterLimit"/>.</summary>
 		public static readonly BindableProperty StrokeMiterLimitProperty =
-			BindableProperty<double>.CreateCompatible(nameof(StrokeMiterLimit), typeof(Shape), 10.0);
+			BindableProperty.Create(nameof(StrokeMiterLimit), typeof(double), typeof(Shape), 10.0);
 
 		/// <summary>Bindable property for <see cref="Aspect"/>.</summary>
 		public static readonly BindableProperty AspectProperty =
-			((BindableProperty<Stretch>)BindableProperty<Stretch>.CreateCompatible(nameof(Aspect), typeof(Shape), Stretch.None))
-				.WithInstanceDefault(static bindable => bindable is Shape shape ? shape.DefaultAspect : Stretch.None);
-
-		/// <summary>The <see cref="Aspect"/> of this kind of shape when nothing sets one.</summary>
-		private protected virtual Stretch DefaultAspect => Stretch.None;
+			BindableProperty.Create(nameof(Aspect), typeof(Stretch), typeof(Shape), Stretch.None);
 
 		/// <summary>
 		/// Gets or sets the <see cref="Brush"/> used to paint the shape's interior. This is a bindable property.
 		/// </summary>
 		public Brush Fill
 		{
-			set { SetValue((BindableProperty<Brush?>)FillProperty, value); }
-			get { return GetValue((BindableProperty<Brush>)FillProperty); }
+			set { SetValue(FillProperty, value); }
+			get { return (Brush)GetValue(FillProperty); }
 		}
 
 		/// <summary>
@@ -126,8 +128,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Brush Stroke
 		{
-			set { SetValue((BindableProperty<Brush?>)StrokeProperty, value); }
-			get { return GetValue((BindableProperty<Brush>)StrokeProperty); }
+			set { SetValue(StrokeProperty, value); }
+			get { return (Brush)GetValue(StrokeProperty); }
 		}
 
 		/// <summary>
@@ -135,16 +137,9 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double StrokeThickness
 		{
-			set { SetValue((BindableProperty<double>)StrokeThicknessProperty, value); }
-			get { return GetValue((BindableProperty<double>)StrokeThicknessProperty); }
+			set { SetValue(StrokeThicknessProperty, value); }
+			get { return (double)GetValue(StrokeThicknessProperty); }
 		}
-
-		/// <summary>
-		/// Gets whether the path for given bounds only depends on those bounds and the shape's own
-		/// stroke thickness, so a platform can build an equivalent path itself.
-		/// </summary>
-		internal bool CanUseNativeShape =>
-			Aspect == Stretch.Fill && Width == -1 && Height == -1 && StrokeThickness >= 0;
 
 		/// <summary>
 		/// Gets the stroke inset used for path and measurement calculations.
@@ -159,8 +154,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public DoubleCollection StrokeDashArray
 		{
-			set { SetValue((BindableProperty<DoubleCollection?>)StrokeDashArrayProperty, value); }
-			get { return GetValue((BindableProperty<DoubleCollection>)StrokeDashArrayProperty); }
+			set { SetValue(StrokeDashArrayProperty, value); }
+			get { return (DoubleCollection)GetValue(StrokeDashArrayProperty); }
 		}
 
 		/// <summary>
@@ -168,8 +163,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double StrokeDashOffset
 		{
-			set { SetValue((BindableProperty<double>)StrokeDashOffsetProperty, value); }
-			get { return GetValue((BindableProperty<double>)StrokeDashOffsetProperty); }
+			set { SetValue(StrokeDashOffsetProperty, value); }
+			get { return (double)GetValue(StrokeDashOffsetProperty); }
 		}
 
 		/// <summary>
@@ -177,8 +172,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public PenLineCap StrokeLineCap
 		{
-			set { SetValue((BindableProperty<PenLineCap>)StrokeLineCapProperty, value); }
-			get { return GetValue((BindableProperty<PenLineCap>)StrokeLineCapProperty); }
+			set { SetValue(StrokeLineCapProperty, value); }
+			get { return (PenLineCap)GetValue(StrokeLineCapProperty); }
 		}
 
 		/// <summary>
@@ -186,8 +181,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public PenLineJoin StrokeLineJoin
 		{
-			set { SetValue((BindableProperty<PenLineJoin>)StrokeLineJoinProperty, value); }
-			get { return GetValue((BindableProperty<PenLineJoin>)StrokeLineJoinProperty); }
+			set { SetValue(StrokeLineJoinProperty, value); }
+			get { return (PenLineJoin)GetValue(StrokeLineJoinProperty); }
 		}
 
 		/// <summary>
@@ -195,8 +190,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double StrokeMiterLimit
 		{
-			set { SetValue((BindableProperty<double>)StrokeMiterLimitProperty, value); }
-			get { return GetValue((BindableProperty<double>)StrokeMiterLimitProperty); }
+			set { SetValue(StrokeMiterLimitProperty, value); }
+			get { return (double)GetValue(StrokeMiterLimitProperty); }
 		}
 
 		/// <summary>
@@ -204,8 +199,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Stretch Aspect
 		{
-			set { SetValue((BindableProperty<Stretch>)AspectProperty, value); }
-			get { return GetValue((BindableProperty<Stretch>)AspectProperty); }
+			set { SetValue(AspectProperty, value); }
+			get { return (Stretch)GetValue(AspectProperty); }
 		}
 
 		IShape IShapeView.Shape => this;
@@ -261,11 +256,10 @@ namespace Microsoft.Maui.Controls.Shapes
 				SetInheritedBindingContext(fill, BindingContext);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
-				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
-				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
+				OnParentResourcesChanged(this.GetMergedResources());
+				((IElementDefinition)this).AddResourcesChangedListener(fill.OnParentResourcesChanged);
 			}
 		}
 
@@ -297,11 +291,10 @@ namespace Microsoft.Maui.Controls.Shapes
 				SetInheritedBindingContext(stroke, BindingContext);
 				_strokeChanged ??= (sender, e) => OnPropertyChanged(nameof(Stroke));
 				_strokeProxy ??= new();
-				TrackWeakEventProxy(_strokeProxy);
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
-				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(stroke.OnParentResourcesChanged);
+				OnParentResourcesChanged(this.GetMergedResources());
+				((IElementDefinition)this).AddResourcesChangedListener(stroke.OnParentResourcesChanged);
 			}
 		}
 
@@ -360,14 +353,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		internal void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset)
 		{
-#if PLATFORM
-			TransformPathForBounds(path, viewBounds, strokeInset, Aspect);
-#endif
-		}
-
-		internal static void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset, Stretch aspect)
-		{
-#if PLATFORM
+#if !(NETSTANDARD || !PLATFORM)
 
 			// TODO: not using this.GetPath().Bounds.Size;
 			//       since default GetBoundsByFlattening(0.001) returns incorrect results for curves
@@ -380,7 +366,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			Matrix3x2 transform;
 
-			if (aspect == Stretch.None)
+			if (Aspect == Stretch.None)
 			{
 				float translateX = 0;
 				float translateY = 0;
@@ -426,7 +412,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				float widthScale = float.IsNaN(calculatedWidth) || float.IsInfinity(calculatedWidth) ? 0 : calculatedWidth;
 				float heightScale = float.IsNaN(calculatedHeight) || float.IsInfinity(calculatedHeight) ? 0 : calculatedHeight;
 
-				switch (aspect)
+				switch (Aspect)
 				{
 					case Stretch.None:
 						break;
