@@ -946,6 +946,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Fact]
+	public Task DecorativeWrapperAppendRefreshesRoleAfterCustomContentMapping() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IContentView.Content), (_, _) => nativeSibling.IsAccessibilityElement = true);
+			var wrapper = new ContentView { Content = new BoxView() };
+			var wrapperHandler = new ContentViewHandler(mapper);
+			wrapperHandler.SetMauiContext(handler.MauiContext!);
+			wrapper.Handler = wrapperHandler;
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout.Insert(1, wrapper);
+			Assert.Same(wrapperHandler, wrapper.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, bool wrapDecoration) : DataTemplateSelector
 	{
 		readonly DataTemplate _sentinel = new(() => wrapDecoration ? new ContentView { Content = sentinel } : sentinel);
