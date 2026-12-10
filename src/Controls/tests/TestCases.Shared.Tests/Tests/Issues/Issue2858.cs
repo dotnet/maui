@@ -10,7 +10,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		const string Success = "Success";
 		const string RedTapped = "Red tapped";
 		const string InnerGrid = "InnerGrid";
-		const string OuterGrid = "OuterGrid";
+		const string GreenStrip = "GreenStrip";
 		const string Result = "Result";
 
 		public Issue2858(TestDevice testDevice) : base(testDevice)
@@ -31,15 +31,15 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 					App.TapCoordinates(x, y);
 			}
 
-			var red = App.WaitForElement(InnerGrid).GetRect();
-			var green = App.WaitForElement(OuterGrid).GetRect();
-			Assert.That(red.Y, Is.GreaterThan(green.Y), "A green strip must be visible above the red box.");
+			var red = App.WaitForElementAndGetRect(InnerGrid);
+			var green = App.WaitForElementAndGetRect(GreenStrip);
+			Assert.That(green.CenterY(), Is.LessThan(red.Y), "A green strip must be visible above the red box.");
 
 			TapAt(red.CenterX(), red.CenterY());
 			Assert.That(App.WaitForTextEqualToElement(Result, RedTapped), Is.True,
 				"The red box should receive the tap instead of the underlying grid.");
 
-			TapAt(red.CenterX(), (green.Y + red.Y) / 2f);
+			TapAt(green.CenterX(), green.CenterY());
 			Assert.That(App.WaitForTextEqualToElement(Result, Success), Is.True,
 				"The tap outside the red box should reach the underlying grid.");
 		}

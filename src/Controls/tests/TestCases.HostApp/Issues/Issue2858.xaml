@@ -23,13 +23,11 @@
 				</Grid.GestureRecognizers>
 			</Grid>
             <Grid Grid.Row="2" RowSpacing="0" ColumnSpacing="0" InputTransparent="True" CascadeInputTransparent="False"
-				BackgroundColor="Green" AutomationId="OuterGrid">
-				<Grid.RowDefinitions>
-					<RowDefinition Height="40" />
-					<RowDefinition Height="Auto" />
-				</Grid.RowDefinitions>
-                <Grid Grid.Row="1" BackgroundColor="Red" HorizontalOptions="Center" WidthRequest="96"
-					HeightRequest="96" AutomationId="InnerGrid">
+				BackgroundColor="Green">
+				<Label AutomationId="GreenStrip" Text="Tap here second" InputTransparent="True"
+					HeightRequest="40" VerticalOptions="Start" HorizontalTextAlignment="Center" />
+                <Grid BackgroundColor="Red" HorizontalOptions="Center" VerticalOptions="Start"
+					Margin="0,40,0,0" WidthRequest="96" HeightRequest="96" AutomationId="InnerGrid">
                     <Grid.GestureRecognizers>
                         <TapGestureRecognizer Tapped="OnInnerGridTapped" />
                     </Grid.GestureRecognizers>
