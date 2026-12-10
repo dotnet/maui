@@ -5,6 +5,7 @@ using Android.App;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics.Drawables;
+using Android.Views;
 using AndroidX.Core.View;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Shape;
@@ -35,14 +36,54 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var appBarLayout = chromeView.GetParentOfType<AppBarLayout>();
-			UpdateAppBarBackground(appBarLayout, background);
+			var statusBarColor = GetChromeColor(background, ChromeEdge.Top);
+			UpdateAppBarBackground(appBarLayout, background, statusBarColor);
+			UpdateTopStatusBar(appBarLayout ?? chromeView, statusBarColor);
+		}
+
+		internal static void UpdateTopChromeVisibility(AppBarLayout? appBarLayout)
+		{
+			if (RuntimeFeature.UseMauiAndroidSystemBarBackgrounds &&
+				appBarLayout is not null &&
+				s_originalAppBarBackgrounds.TryGetValue(appBarLayout, out var originalBackground))
+			{
+				UpdateTopStatusBar(appBarLayout, originalBackground.StatusBarColor);
+			}
+		}
+
+		static void UpdateTopStatusBar(AView chromeView, Color? color)
+		{
 			UpdateSystemBarAppearance(
 				chromeView.Context,
 				GetActivityWindowForView(chromeView),
 				updateStatusBar: true,
 				updateNavigationBar: false,
-				statusBarBackgroundColor: GetChromeColor(background, ChromeEdge.Top),
+				statusBarBackgroundColor: HasVisibleTopChrome(chromeView) ? color : null,
 				resolveActivityWindow: false);
+		}
+
+		static bool HasVisibleTopChrome(AView view)
+		{
+			// A hidden toolbar has zero layout height, but top tabs can still occupy the app bar.
+			if (view.Visibility != ViewStates.Visible || view.LayoutParameters?.Height == 0)
+			{
+				return false;
+			}
+
+			if (view is ViewGroup group && (view is AppBarLayout || view.Id == Resource.Id.navigationlayout_toptabs))
+			{
+				for (int i = 0; i < group.ChildCount; i++)
+				{
+					if (group.GetChildAt(i) is { } child && HasVisibleTopChrome(child))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			return true;
 		}
 
 		internal static void UpdateBottomChrome(AView? chromeView, Brush? background)
@@ -199,7 +240,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		static void UpdateAppBarBackground(AppBarLayout? appBarLayout, Brush? background)
+		static void UpdateAppBarBackground(AppBarLayout? appBarLayout, Brush? background, Color? statusBarColor)
 		{
 			if (appBarLayout is null)
 			{
@@ -209,6 +250,7 @@ namespace Microsoft.Maui.Controls.Platform
 			var originalBackground = s_originalAppBarBackgrounds.GetValue(
 				appBarLayout,
 				static appBar => new OriginalAppBarBackground(appBar.Background));
+			originalBackground.StatusBarColor = statusBarColor;
 
 			ViewCompat.SetBackgroundTintMode(appBarLayout, null);
 			ViewCompat.SetBackgroundTintList(appBarLayout, null);
@@ -472,6 +514,8 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				_backgroundTemplate = CreateDrawable(background);
 			}
+
+			public Color? StatusBarColor { get; set; }
 
 			public Drawable? CreateDrawable()
 			{

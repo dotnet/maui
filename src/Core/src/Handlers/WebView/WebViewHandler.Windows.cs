@@ -140,10 +140,18 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
 		{
-			if (handler is WebViewHandler w)
-				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+			var platformView = handler.PlatformView;
+			if (platformView is null || !platformView.IsValid())
+			{
+				return;
+			}
 
-			handler.PlatformView?.UpdateReload(webView);
+			if (handler is WebViewHandler webViewHandler)
+			{
+				webViewHandler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+			}
+
+			platformView.UpdateReload(webView);
 		}
 
 		public static void MapEval(IWebViewHandler handler, IWebView webView, object? arg)
