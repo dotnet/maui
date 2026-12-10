@@ -77,6 +77,9 @@
       <_UseWildcardTemplateVersions Condition="'$(StabilizePackageVersion)' != 'true'">true</_UseWildcardTemplateVersions>
     </PropertyGroup>
     <ItemGroup>
+      <_TemplatePackageVersion Include="MAUI_PACKAGE_VERSION_VALUE">
+        <ReplacementVersion>$(PackageReferenceVersion)</ReplacementVersion>
+      </_TemplatePackageVersion>
       <_TemplatePackageVersion Include="MS_EXT_LOG_DEBUG_VERSION_VALUE">
         <CurrentVersion>$(MicrosoftExtensionsLoggingDebugVersion)</CurrentVersion>
         <ReplacementVersion>$(MicrosoftExtensionsLoggingDebugVersion)</ReplacementVersion>

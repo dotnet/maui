@@ -22,4 +22,63 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    WORKAROUND: packaged AnyCPU apps without a RuntimeIdentifier fail with "Packaged .NET applications
+    with an app host exe cannot be ProcessorArchitecture neutral", even though the .NET SDK builds the
+    apphost for $(DefaultAppHostRuntimeIdentifier). This makes a plain `dotnet build` / `dotnet run`
+    of a packaged app fail. This replaces the MSIX tooling target (it is imported after it) and uses
+    the apphost architecture when there is no RID, as console and web apps do.
+    Issue: https://github.com/microsoft/WindowsAppSDK/issues/7025
+    Repro: https://github.com/mattleibow/winui-anycpu-msix-repro
+    Remove once the MSIX tooling falls back to the apphost RID.
+  -->
+  <Target Name="_GetProjectArchitecture" Returns="@(ProjectArchitecture)">
+    <PropertyGroup>
+      <_ProjectArchitectureOutput>Invalid</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'x86'">x86</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'Win32'">x86</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'x64'">x64</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'arm'">arm</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(Platform)' == 'arm64'">arm64</_ProjectArchitectureOutput>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Platform)' == 'AnyCPU' or '$(Platform)' == 'Any CPU'">
+      <_MauiProjectArchitectureRid>$(RuntimeIdentifier)</_MauiProjectArchitectureRid>
+      <_MauiProjectArchitectureRid Condition="'$(_MauiProjectArchitectureRid)' == '' and '$(UseAppHost)' == 'true' and '$(WindowsPackageType)' == 'MSIX'">$(DefaultAppHostRuntimeIdentifier)</_MauiProjectArchitectureRid>
+      <_ProjectArchitectureOutput>neutral</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win-x64' or '$(_MauiProjectArchitectureRid)' == 'win10-x64'">x64</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win-x86' or '$(_MauiProjectArchitectureRid)' == 'win10-x86'">x86</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win-arm64' or '$(_MauiProjectArchitectureRid)' == 'win10-arm64'">arm64</_ProjectArchitectureOutput>
+      <_ProjectArchitectureOutput Condition="'$(_MauiProjectArchitectureRid)' == 'win10-arm'">arm</_ProjectArchitectureOutput>
+    </PropertyGroup>
+    <Error Condition="'$(UseAppHost)' == 'true' and '$(_ProjectArchitectureOutput)' == 'neutral' and '$(AllowNeutralPackageWithAppHost)' != 'true' and '$(WindowsPackageType)' == 'MSIX'"
+      Text="Packaged .NET applications with an app host exe cannot be ProcessorArchitecture neutral. Please specify a RuntimeIdentifier or a Platform other than AnyCPU." />
+    <ItemGroup>
+      <ProjectArchitecture Include="$(_ProjectArchitectureOutput)" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    WORKAROUND: self-contained AnyCPU apps without a RID must use the SDK-selected apphost
+    architecture. Remove this override when Windows App SDK fixes:
+    https://github.com/microsoft/WindowsAppSDK/issues/7026
+  -->
+  <Target Name="GetWindowsAppSDKNativePlatform">
+    <PropertyGroup>
+      <NativePlatform>Invalid</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'x86' or '$(Platform)' == 'Win32'">x86</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'x64'">x64</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'arm64'">arm64</NativePlatform>
+      <NativePlatform Condition="'$(Platform)' == 'arm64ec'">arm64ec</NativePlatform>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Platform)' == 'AnyCPU' or '$(Platform)' == 'Any CPU'">
+      <_MauiSelfContainedRid>$(RuntimeIdentifier)</_MauiSelfContainedRid>
+      <_MauiSelfContainedRid Condition="'$(_MauiSelfContainedRid)' == '' and '$(UseAppHost)' == 'true'">$(DefaultAppHostRuntimeIdentifier)</_MauiSelfContainedRid>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win10-x64' or '$(_MauiSelfContainedRid)' == 'win-x64'">x64</NativePlatform>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win10-x86' or '$(_MauiSelfContainedRid)' == 'win-x86'">x86</NativePlatform>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win10-arm64' or '$(_MauiSelfContainedRid)' == 'win-arm64'">arm64</NativePlatform>
+      <NativePlatform Condition="'$(_MauiSelfContainedRid)' == 'win-arm'">arm</NativePlatform>
+    </PropertyGroup>
+    <Error Condition="'$(NativePlatform)' == 'Invalid'" Text="WindowsAppSDKSelfContained requires a supported Windows architecture." />
+  </Target>
+
 </Project>
