@@ -75,6 +75,28 @@ namespace Microsoft.Maui.Handlers
 			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateValue(value));
 		}
 
+		/// <inheritdoc />
+		public override void UpdateValue(string property)
+		{
+			if (property != nameof(ISlider.Value) || ((IElementHandler)this).VirtualView is not ISteppedSlider { StepSize: not null })
+			{
+				base.UpdateValue(property);
+				return;
+			}
+
+			// App mappings can also write the native Value after MapValue returns.
+			bool wasUpdating = _updatingStepValue;
+			_updatingStepValue = true;
+			try
+			{
+				base.UpdateValue(property);
+			}
+			finally
+			{
+				_updatingStepValue = wasUpdating;
+			}
+		}
+
 		static void UpdatePlatform(ISliderHandler handler, ISlider slider, System.Action<Slider, ISlider> update)
 		{
 			if (handler.PlatformView is not Slider platform)
