@@ -545,6 +545,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ForwardedBackFromNestedOriginDoesNotRecheckCommandAboveOrigin()
+		{
+			const string directSwitch = "Microsoft.Maui.Controls.Windows.UseEnclosingShellBackCommandForDirectBack";
+			const string forwardedSwitch = "Microsoft.Maui.Controls.Windows.RecheckEnclosingShellBackCommandForForwardedBack";
+			SetupBuilder();
+			var outerShell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var origin = new Issue30109NestedShell();
+			var detailShell = new Issue30109NestedShell();
+			var detail = new ContentPage { Title = "Nested detail" };
+			var outerCalls = 0;
+			Shell.SetBackButtonBehavior(outerShell, new BackButtonBehavior { Command = new Command(() => outerCalls++) });
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(outerShell, async handler =>
+			{
+				await outerShell.Navigation.PushAsync(origin, false);
+				await origin.Navigation.PushAsync(detailShell, false);
+				await detailShell.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
+
+				AppContext.TryGetSwitch(directSwitch, out var previousDirect);
+				AppContext.TryGetSwitch(forwardedSwitch, out var previousForwarded);
+				AppContext.SetSwitch(directSwitch, false);
+				AppContext.SetSwitch(forwardedSwitch, true);
+				try
+				{
+					Assert.True(origin.SendBackButtonPressed());
+					Assert.Equal(0, outerCalls);
+					await AssertEventually(() => detailShell.Navigation.NavigationStack.Count == 1 &&
+						detailShell.CurrentPage != detail);
+					Assert.Same(detailShell, origin.CurrentPage);
+				}
+				finally
+				{
+					AppContext.SetSwitch(forwardedSwitch, previousForwarded);
+					AppContext.SetSwitch(directSwitch, previousDirect);
+				}
+			});
+		}
+
 		sealed class BackCallbackShell : Issue30109NestedShell
 		{
 			public Action BeforeBack { get; set; }
