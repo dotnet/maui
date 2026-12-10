@@ -46,6 +46,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
 	ItemFactory? _itemFactory;
+	IElementFactory? _nativeItemTemplate;
 
 	FrameworkElement? _emptyView;
 	View? _mauiEmptyView;
@@ -309,6 +310,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		_itemFactory?.CleanUp();
 		_itemFactory = null;
+		_nativeItemTemplate = null;
 
 		// Clean up logical children for empty view, header, and footer to prevent memory leaks
 		if (_mauiEmptyView is not null && _emptyViewDisplayed)
@@ -447,13 +449,21 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Set up the new ItemTemplate
 		if (VirtualView.ItemTemplate is not null)
 		{
+			var platformTemplate = PlatformView.ItemTemplate;
+			if (platformTemplate is not (ItemFactory or DefaultItemFactory))
+			{
+				_nativeItemTemplate = platformTemplate;
+			}
+
 			_itemFactory = new ItemFactory(Element);
 			PlatformView.ItemTemplate = _itemFactory;
 		}
 		else if (PlatformView.ItemTemplate is ItemFactory)
 		{
-			// Preserve WinUI's default ItemContainer template when no MAUI template is set.
-			PlatformView.ItemTemplate = null;
+			// Without a native template to restore, leave it unset only before the repeater exists.
+			PlatformView.ItemTemplate = _nativeItemTemplate ?? (PlatformView is MauiItemsView { ItemsRepeaterControl: null }
+				? null
+				: new DefaultItemFactory(Element));
 		}
 
 		// A CollectionViewSource with no Source does not provide a usable WinUI view.
@@ -1748,31 +1758,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			platformView.Loaded += OnPlatformViewLoaded;
 		}
 
-	}
-
-	// Scrolls to the first or last item the view shows, for StructuredItemsView.ScrollToStart and ScrollToEnd: from the view's
-	// own list, which an items source that can be read only once doesn't give again, and whose groups needn't be lists.
-	internal bool ScrollToEdgeItem(bool end, bool animate)
-	{
-		if (_collectionViewSource?.View is not { } view)
-		{
-			return true;
-		}
-
-		var count = view.Count;
-		for (var step = 0; step < count; step++)
-		{
-			var index = end ? count - 1 - step : step;
-			if (view[index] is not ItemTemplateContext2 { IsHeader: true } and not ItemTemplateContext2 { IsFooter: true })
-			{
-				// A position in no group is an index into the view's own list, group headers and footers included.
-				var position = end ? ScrollToPosition.End : ScrollToPosition.Start;
-				ScrollToRequested(this, new ScrollToRequestEventArgs(index, -1, position, animate));
-				break;
-			}
-		}
-
-		return true;
 	}
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
