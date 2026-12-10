@@ -656,6 +656,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task NestedDetailKeepsExplicitBackPresentationWithInheritanceEnabled()
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.InheritEnclosingShellBackPresentationOnDetails";
+			const string detailBackLabel = "Return to nested root";
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var nestedShell = new Issue30109NestedShell();
+			var detail = new ContentPage { Title = "Nested detail" };
+			var enclosingBehavior = new BackButtonBehavior
+			{
+				Command = new Command(() => { }),
+				IsVisible = false,
+				AccessibilityLabel = "Confirm exit"
+			};
+			Shell.SetBackButtonBehavior(shell, enclosingBehavior);
+			Shell.SetBackButtonBehavior(detail, new BackButtonBehavior
+			{
+				IsVisible = true,
+				AccessibilityLabel = detailBackLabel
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				AppContext.TryGetSwitch(switchName, out var previous);
+				AppContext.SetSwitch(switchName, true);
+				try
+				{
+					await shell.Navigation.PushAsync(nestedShell, false);
+					await nestedShell.Navigation.PushAsync(detail, false);
+					await AssertEventually(() => ShowsDetailBack(enabled: true));
+
+					// The enabled-state change confirms the enclosing update reached the active toolbar.
+					enclosingBehavior.IsEnabled = false;
+					await AssertEventually(() => ShowsDetailBack(enabled: false));
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				bool ShowsDetailBack(bool enabled) =>
+					IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { NavigationViewBackButton: { } button } toolbar &&
+					toolbar.Title == detail.Title && toolbar.IsBackEnabled == enabled &&
+					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == detailBackLabel;
+			});
+		}
+
+		[Fact]
 		public async Task OuterShellBackCommandStillHandlesBackFromNestedDetail()
 		{
 			SetupBuilder();
