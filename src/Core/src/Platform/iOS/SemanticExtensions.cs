@@ -651,7 +651,7 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool InsertionCanChangeContentRole(LayoutView layout, UIView child)
 		{
-			// A new decorative shape cannot change native subview traversal. Custom providers
+			// A new decorative branch cannot change native subview traversal. Custom providers
 			// can use the new subview to produce other entries, so keep the full refresh for them.
 			var scan = new AccessibilityScan();
 			if (!ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan))

@@ -790,15 +790,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	[Fact]
-	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren(bool wrapDecoration) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<int>();
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout();
-			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel));
+			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel, wrapDecoration));
 			BindableLayout.SetItemsSource(layout, items);
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
@@ -875,10 +877,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel) : DataTemplateSelector
+	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, bool wrapDecoration) : DataTemplateSelector
 	{
-		readonly DataTemplate _sentinel = new(() => sentinel);
-		readonly DataTemplate _decoration = new(() => new BoxView());
+		readonly DataTemplate _sentinel = new(() => wrapDecoration ? new ContentView { Content = sentinel } : sentinel);
+		readonly DataTemplate _decoration = new(() => wrapDecoration ? new ContentView { Content = new BoxView() } : new BoxView());
 		readonly DataTemplate _action = new(() => new Button { Text = "Action" });
 
 		protected override DataTemplate OnSelectTemplate(object item, BindableObject container) =>

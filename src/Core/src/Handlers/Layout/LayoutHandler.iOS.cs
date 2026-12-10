@@ -91,10 +91,10 @@ namespace Microsoft.Maui.Handlers
 
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var childPlatformView = child.ToPlatform(MauiContext);
-			bool newShape = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+			bool canSkipDecorativeAppend = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& index == VirtualView.Count - 1 && targetIndex == index
 				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
-				&& IsStockShape(child, childPlatformView);
+				&& IsStockShapeOrWrappedShape(child, childPlatformView);
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
 
 			if (child.FlowDirection == FlowDirection.MatchParent)
@@ -103,8 +103,20 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			if (!newShape || Platform.SemanticExtensions.InsertionCanChangeContentRole(PlatformView, childPlatformView))
+			if (!canSkipDecorativeAppend || Platform.SemanticExtensions.InsertionCanChangeContentRole(PlatformView, childPlatformView))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+		}
+
+		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView)
+		{
+			if (child is IContentView { PresentedContent: { } content }
+				&& child.Handler is ContentViewHandler contentHandler && contentHandler.GetType() == typeof(ContentViewHandler)
+				&& contentHandler.UsesOnlyFrameworkMappings && ReferenceEquals(contentHandler.PlatformView, childPlatformView)
+				&& childPlatformView.GetType() == typeof(Platform.ContentView)
+				&& content.Handler?.PlatformView is PlatformView nativeContent && ReferenceEquals(nativeContent.Superview, childPlatformView))
+				return IsStockShape(content, nativeContent);
+
+			return IsStockShape(child, childPlatformView);
 		}
 
 		static bool IsStockShape(IView view, PlatformView nativeView) =>
