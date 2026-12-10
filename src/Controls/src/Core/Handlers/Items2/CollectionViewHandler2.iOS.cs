@@ -37,14 +37,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// Cache for MeasureFirstItem optimization
 		CoreGraphics.CGSize _firstItemMeasuredSize = CoreGraphics.CGSize.Empty;
 
-		public CollectionViewHandler2() : base(Mapper)
+		public CollectionViewHandler2() : this(Mapper)
 		{
-
-
 		}
 		public CollectionViewHandler2(PropertyMapper mapper = null) : base(mapper ?? Mapper)
 		{
-
+			_itemsLayoutPropertyChangedHandler = OnItemsLayoutPropertyChanged;
 		}
 
 		/// <summary>
@@ -282,6 +280,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		Dictionary<string, object> _layoutPropertyCache = new();
+		readonly WeakNotifyPropertyChangedProxy _layoutPropertyChangedProxy = new();
+		readonly System.ComponentModel.PropertyChangedEventHandler _itemsLayoutPropertyChangedHandler;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		IItemsLayout _subscribedItemsLayout;
 
 		protected override void DisconnectHandler(UIView platformView)
@@ -302,7 +303,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (_subscribedItemsLayout is not null)
 			{
-				_subscribedItemsLayout.PropertyChanged -= OnItemsLayoutPropertyChanged;
+				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _layoutPropertyChangedProxy);
+				_layoutPropertyChangedProxy.Unsubscribe();
 			}
 
 			_subscribedItemsLayout = newLayout;
@@ -311,7 +313,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Reinitialize the cache if it was cleared by DisconnectHandler
 				_layoutPropertyCache ??= new Dictionary<string, object>();
-				_subscribedItemsLayout.PropertyChanged += OnItemsLayoutPropertyChanged;
+				_layoutPropertyChangedProxy.Subscribe(_subscribedItemsLayout, _itemsLayoutPropertyChangedHandler);
+				WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _layoutPropertyChangedProxy);
 			}
 		}
 

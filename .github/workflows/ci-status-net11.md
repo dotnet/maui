@@ -28,8 +28,8 @@ checkout:
   fetch-depth: 200
 
 timeout-minutes: 90
-max-ai-credits: -1
-max-daily-ai-credits: -1
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 on:
   workflow_dispatch:

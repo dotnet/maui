@@ -1,0 +1,75 @@
+# Resumes MAUI Autopilot loops that stalled. Each step of the loop starts the next one with a single
+# workflow_dispatch; when GitHub loses that run (left "queued" forever, or startup_failure), the PR
+# keeps s/autopilot-running but nothing moves. Every 30 minutes this finds running loops with no
+# Autopilot activity for 2.5 hours (longer than any step's timeout) and dispatches maui-expert-autopilot
+# for them, which picks up from the PR's current state. Test runs in Azure DevOps are not stalls.
+# It also starts loops queued (s/autopilot-queued) while 20 were already running.
+
+name: MAUI Autopilot watchdog
+
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maui-expert-autopilot-watchdog
+  cancel-in-progress: false
+
+jobs:
+  resume:
+    if: github.repository_owner == 'dotnet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Starts maui-expert-autopilot.
+      actions: write
+      # Starts queued loops.
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Resume stalled loops
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const repo = context.repo;
+            const STALL_MS = 150 * 60 * 1000;
+            const now = Date.now();
+            const isBot = u => u?.login === 'github-actions[bot]';
+            const prs = await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 });
+            for (const pr of prs.filter(p => p.labels.some(l => l.name === 's/autopilot-running'))) {
+              const number = pr.number;
+              const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...repo, issue_number: number, per_page: 100 });
+              const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 });
+              // A selected test run still in Azure DevOps is waiting, not stalled; review-run-tests-results continues it.
+              const tests = comments.filter(c => isBot(c.user) && (c.body || '').includes(`<!-- review-run-tests-head: ${pr.head.sha} -->`)).pop();
+              if ((tests?.body || '').includes('<!-- review-run-tests-state: running -->')) continue;
+              const times = [
+                ...events.filter(e => ['labeled', 'unlabeled'].includes(e.event) && (e.label?.name || '').startsWith('s/autopilot-')).map(e => e.created_at),
+                ...comments.filter(c => isBot(c.user)).map(c => c.updated_at || c.created_at),
+                ...reviews.filter(r => isBot(r.user)).map(r => r.submitted_at),
+                ...events.filter(e => e.event === 'committed').map(e => e.committer?.date),
+              ].filter(Boolean).map(t => Date.parse(t));
+              const last = Math.max(0, ...times);
+              if (now - last < STALL_MS) continue;
+              await github.rest.actions.createWorkflowDispatch({ ...repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+              core.info(`#${number}: no Autopilot activity since ${new Date(last).toISOString()}; resumed.`);
+            }
+            // Start queued loops (oldest PR first) while fewer than MAX_LOOPS run. The loop's requester is the
+            // maintainer whose /review autopilot queued it.
+            const MAX_LOOPS = 20;
+            let free = MAX_LOOPS - prs.filter(p => p.labels.some(l => l.name === 's/autopilot-running')).length;
+            for (const pr of prs.filter(p => p.labels.some(l => l.name === 's/autopilot-queued')).sort((a, b) => a.number - b.number)) {
+              if (free <= 0) break;
+              await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name: 's/autopilot-queued' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...repo, issue_number: pr.number, labels: ['s/autopilot-running'] });
+              await github.rest.actions.createWorkflowDispatch({ ...repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(pr.number) } });
+              free--;
+              core.info(`#${pr.number}: started from the queue.`);
+            }

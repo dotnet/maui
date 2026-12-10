@@ -7,29 +7,107 @@ using AView = Android.Views.View;
 namespace Microsoft.Maui.Platform
 {
 	/// <summary>
-	/// Keeps <see cref="IView.IsFocused"/> in sync with the platform focus using one global focus listener per window,
-	/// instead of an <see cref="AView.IOnFocusChangeListener"/> (a Java object with a peer and a GC handle) per view.
+	/// Keeps <see cref="IView.IsFocused"/> in sync with the platform focus using a global focus listener per window
+	/// and early focus callbacks from MAUI platform views.
 	/// </summary>
 	/// <remarks>
 	/// <para>
 	/// The handler of a focused platform view is resolved when the focus changes, by walking up the platform hierarchy to
 	/// the nearest MAUI layout and back down the visual tree (see <see cref="VisualTreeElementExtensions.GetVisualTreeElement(AView, bool)"/>).
-	/// Focusable views are remembered after initial property mapping, and views that are focused programmatically are
-	/// remembered as well. This avoids a dependent GC handle for every connected view.
+	/// Focusable views are remembered after initial property mapping. Views that are focused programmatically or have
+	/// no MAUI visual parent may also be remembered. This avoids a dependent GC handle for every connected view.
 	/// </para>
 	/// The global listener is additive: views keep their own <see cref="AView.OnFocusChangeListener"/>, so handlers and
 	/// user code can still set one or subscribe to <see cref="AView.FocusChange"/>. Android notifies the global listener
-	/// after the view's own listener when the focus is lost, so platform views that MAUI owns call
-	/// <see cref="OnFocusChanged"/> to update <see cref="IView.IsFocused"/> before their listeners run.
+	/// after the view's own listener when the focus is lost, so MAUI platform views normally call
+	/// <see cref="OnFocusChanged"/> before their listeners run. Other focusable platform views can use an early
+	/// subscription if the app has not already installed a listener; otherwise they rely on the global listener.
+	/// Set <c>Microsoft.Maui.Platform.Android.UseLegacyNativeBlurOrder</c> to <see langword="true"/> to run
+	/// native blur callbacks (including overrides) before MAUI's Unfocused on window-observed ContentView, Layout,
+	/// Label and fallback views such as CheckBox.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
-		// Focusable views and views focused programmatically that can't be found through a MAUI layout
+		internal const string UseLegacyNativeBlurOrderSwitch = "Microsoft.Maui.Platform.Android.UseLegacyNativeBlurOrder";
+
+		internal static bool NotifyBeforeNativeFocusCallback(bool gainFocus) =>
+			gainFocus || !AppContext.TryGetSwitch(UseLegacyNativeBlurOrderSwitch, out var useLegacyOrder) || !useLegacyOrder;
+
+		// Views that may not be found through a MAUI layout
 		static readonly ConditionalWeakTable<AView, IViewHandler> s_remembered = new();
 		static readonly ConditionalWeakTable<ViewTreeObserver, WindowState> s_windows = new();
+		static readonly ConditionalWeakTable<AView, AView.IOnFocusChangeListener> s_focusSubscriptions = new();
+		static readonly AttachListener s_attachListener = new();
 
 		[ThreadStatic]
 		static List<IViewHandler>? s_connecting;
+
+		internal static void StartTracking(AView platformView, IViewHandler handler)
+		{
+			// A directly connected view may be hosted in a native window with no MAUI layout to look it up.
+			if (platformView is not IVisualTreeElementProvidable &&
+				(handler.VirtualView is not IVisualTreeElement element || element.GetVisualParent() is null))
+				Remember(platformView, handler);
+
+			platformView.AddOnAttachStateChangeListener(s_attachListener);
+			SubscribeToFocusChangesIfNeeded(platformView);
+		}
+
+		internal static void SubscribeToFocusChangesIfNeeded(AView platformView)
+		{
+			if (!HasEarlyFocusCallback(platformView) && platformView.Focusable &&
+				!s_focusSubscriptions.TryGetValue(platformView, out _) && platformView.OnFocusChangeListener is null)
+			{
+				platformView.FocusChange += OnViewFocusChange;
+				if (platformView.OnFocusChangeListener is { } subscription)
+					s_focusSubscriptions.AddOrUpdate(platformView, subscription);
+			}
+		}
+
+		internal static void StopTracking(AView platformView, IViewHandler handler)
+		{
+			Forget(platformView, handler);
+			if (platformView.IsAlive())
+			{
+				platformView.RemoveOnAttachStateChangeListener(s_attachListener);
+				if (s_focusSubscriptions.TryGetValue(platformView, out var subscription))
+				{
+					s_focusSubscriptions.Remove(platformView);
+					var current = platformView.OnFocusChangeListener;
+					platformView.FocusChange -= OnViewFocusChange;
+					// Removing the last managed subscriber can clear the slot even if the app replaced it.
+					if (current is not null && !ReferenceEquals(current, subscription) &&
+						platformView.OnFocusChangeListener is null)
+						platformView.OnFocusChangeListener = current;
+				}
+			}
+		}
+
+		// Views connected before parenting can be found through the visual tree once attached.
+		static void ForgetIfFoundThroughVisualTree(AView view)
+		{
+			if (!s_remembered.TryGetValue(view, out var remembered) || view.Focusable)
+				return;
+
+			s_remembered.Remove(view);
+			if (!ReferenceEquals(GetHandler(view), remembered))
+				s_remembered.AddOrUpdate(view, remembered);
+		}
+
+		static bool HasEarlyFocusCallback(AView view) =>
+			view is MauiMaterialButton or MauiShapeableImageView or MauiTextView or ContentViewGroup or LayoutViewGroup;
+
+		static void OnViewFocusChange(object? sender, AView.FocusChangeEventArgs e)
+		{
+			// Defer legacy blur only when the window observer can report it after the native subscribers run.
+			if (sender is AView view &&
+				(NotifyBeforeNativeFocusCallback(e.HasFocus) || !HasWindowFocusObserver(view)))
+				OnFocusChanged(view, e.HasFocus);
+		}
+
+		internal static bool HasWindowFocusObserver(AView view) =>
+			view.IsAlive() && view.IsAttachedToWindow &&
+			view.ViewTreeObserver is ViewTreeObserver observer && IsObserving(observer);
 
 		internal readonly ref struct ConnectingHandlerScope
 		{
@@ -79,11 +157,12 @@ namespace Microsoft.Maui.Platform
 		}
 
 		/// <summary>
-		/// Updates <see cref="IView.IsFocused"/> from a platform view's own focus change, before its listeners are notified.
+		/// Updates <see cref="IView.IsFocused"/> from a platform view's own focus change.
 		/// </summary>
 		internal static void OnFocusChanged(AView view, bool hasFocus)
 		{
-			if (GetHandler(view) is IViewHandler handler)
+			// The global notification can run first and a MAUI Focused callback can move focus again.
+			if (view.IsAlive() && view.IsFocused == hasFocus && GetHandler(view) is IViewHandler handler)
 				SetIsFocused(handler, hasFocus);
 		}
 
@@ -144,6 +223,22 @@ namespace Microsoft.Maui.Platform
 				view.IsFocused = isFocused;
 		}
 
+		sealed class AttachListener : Java.Lang.Object, AView.IOnAttachStateChangeListener
+		{
+			public void OnViewAttachedToWindow(AView? view)
+			{
+				if (view is not null)
+				{
+					ForgetIfFoundThroughVisualTree(view);
+					Observe(view);
+				}
+			}
+
+			public void OnViewDetachedFromWindow(AView? view)
+			{
+			}
+		}
+
 		sealed class WindowState
 		{
 			// Kept alive while the window is attached, so that looking the observer up again returns the same peer
@@ -170,23 +265,28 @@ namespace Microsoft.Maui.Platform
 
 			public void OnGlobalFocusChange(object? sender, ViewTreeObserver.GlobalFocusChangeEventArgs e)
 			{
-				var newHandler = GetHandler(e.NewFocus);
+				var newFocus = e.NewFocus;
+				if (newFocus is { IsFocused: false })
+					return;
 
 				// Android doesn't always report the view that lost focus: when a cleared focus moves to another view the
 				// old focus is null, and when a focused view is removed it's its parent. The last focused view is tracked
 				// for these cases.
+				var newHandler = GetHandler(newFocus);
 				var hasFocused = _focused.TryGetTarget(out var focused) && focused is not null;
+				// An Unfocused callback can move focus again; don't overwrite the nested notification's target.
+				_focused.SetTarget(newHandler);
+
 				if (hasFocused && !ReferenceEquals(focused, newHandler))
 					SetIsFocused(focused!, false);
 
 				// The old focus usually is the last focused view, which doesn't need to be looked up again
-				if ((!hasFocused || !ReferenceEquals(focused!.PlatformView, e.OldFocus)) &&
-					GetHandler(e.OldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
+				if (e.OldFocus is { IsFocused: false } oldFocus &&
+					(!hasFocused || !ReferenceEquals(focused!.PlatformView, oldFocus)) &&
+					GetHandler(oldFocus) is IViewHandler oldHandler && !ReferenceEquals(oldHandler, newHandler))
 					SetIsFocused(oldHandler, false);
 
-				_focused.SetTarget(newHandler);
-
-				if (newHandler is not null)
+				if (newHandler is not null && newFocus is { IsFocused: true } && IsHandlerOf(newHandler, newFocus))
 					SetIsFocused(newHandler, true);
 			}
 		}

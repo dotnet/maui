@@ -1,12 +1,12 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Handlers;
-
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Controls
@@ -63,11 +63,11 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
 		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(IndicatorView), null, propertyChanged: (bindable, oldValue, newValue)
-			=> ((IndicatorView)bindable).ResetItemsSource(oldValue));
+			=> ((IndicatorView)bindable).ResetItemsSource());
 
 		static readonly BindableProperty IndicatorLayoutProperty = BindableProperty<IBindableLayout>.CreateCompatible(nameof(IndicatorLayout), typeof(IndicatorView), null, propertyChanged: TemplateUtilities.OnContentChanged);
 
-		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
+		WeakNotifyCollectionChangedProxy _collectionChangedProxy;
 		readonly NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
 
 		/// <summary>
@@ -250,34 +250,78 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ResetItemsSource(IEnumerable oldItemsSource)
+		void ResetItemsSource()
 		{
-			if (oldItemsSource is INotifyCollectionChanged)
+			if (_collectionChangedProxy is not null)
+			{
 				_collectionChangedProxy.Unsubscribe();
+				UntrackWeakEventProxy(_collectionChangedProxy);
+				_collectionChangedProxy = null;
+			}
 
 			if (ItemsSource is INotifyCollectionChanged collection)
 			{
+				_collectionChangedProxy = new();
 				TrackWeakEventProxy(_collectionChangedProxy);
 				_collectionChangedProxy.Subscribe(collection, _collectionChangedEventHandler);
 			}
 
-			OnCollectionChanged(ItemsSource, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+			UpdateCount(ItemsSource);
 
 			InvalidateMeasureInternal(Internals.InvalidationTrigger.MeasureChanged);
 		}
 
 		void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			if (sender is ICollection collection)
+			// Some wrappers forward the publisher's CollectionChanged event without replacing
+			// its sender. The per-source proxy prevents a detached invocation from reaching
+			// this handler after the source has been replaced.
+			var source = (sender as IEnumerable) ?? ItemsSource;
+
+			// Recounting an enumerable-only source is O(n). Move and same-size Replace preserve
+			// the last count only if it came from the same enumerable.
+			// Add/Remove deltas can't be trusted: after a nested Reset, a stale outer Add would be
+			// counted twice.
+			if (_enumeratedCount >= 0 && IsCountNeutral(e) && _enumeratedCount == Count &&
+				_enumeratedSource is not null && _enumeratedSource.TryGetTarget(out var enumeratedSource) &&
+				ReferenceEquals(source, enumeratedSource))
+				return;
+
+			UpdateCount(source);
+		}
+
+		static bool IsCountNeutral(NotifyCollectionChangedEventArgs e) =>
+			e.Action == NotifyCollectionChangedAction.Move ||
+			(e.Action == NotifyCollectionChangedAction.Replace && e.OldItems is not null && e.NewItems is not null && e.OldItems.Count == e.NewItems.Count);
+
+		// A forwarded sender may be transient, so don't keep it alive for the cache.
+		WeakReference<IEnumerable> _enumeratedSource;
+		int _enumeratedCount = -1;
+
+		void UpdateCount(IEnumerable source)
+		{
+			_enumeratedCount = -1;
+			if (source is ICollection collection)
 			{
 				Count = collection.Count;
 				return;
 			}
+			if (source is IReadOnlyCollection<object> readOnlyCollection)
+			{
+				Count = readOnlyCollection.Count;
+				return;
+			}
+			// Earlier subscribers can change the source again before this notification reaches us.
 			var count = 0;
-			var enumerator = (sender as IEnumerable)?.GetEnumerator();
+			var enumerator = source?.GetEnumerator();
 			while (enumerator?.MoveNext() ?? false)
 			{
 				count++;
+			}
+			if (_collectionChangedProxy is not null && source is not null)
+			{
+				WeakReferenceExtensions.SetWeakTarget(ref _enumeratedSource, source);
+				_enumeratedCount = count;
 			}
 			Count = count;
 		}

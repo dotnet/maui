@@ -8,11 +8,15 @@ namespace Microsoft.Maui.Controls.Platform
 	internal class MenuItemCommand : ICommand
 	{
 		readonly MenuItem _menuItem;
+		readonly PropertyChangedEventHandler _propertyChangedHandler;
+		readonly WeakEventProxyFinalizer _subscriptionCleanup;
 
 		public MenuItemCommand(MenuItem item)
 		{
 			_menuItem = item;
-			_menuItem.PropertyChanged += OnElementPropertyChanged;
+			_propertyChangedHandler = OnElementPropertyChanged;
+			_subscriptionCleanup = new WeakEventProxyFinalizer();
+			_subscriptionCleanup.Add(new WeakNotifyPropertyChangedProxy(item, _propertyChangedHandler));
 		}
 
 		public virtual bool CanExecute(object parameter)

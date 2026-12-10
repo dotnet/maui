@@ -73,6 +73,19 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		public static void DispatchIfRequired<TState>(this IDispatcher? dispatcher, TState state, Action<TState> action)
+		{
+			dispatcher = EnsureDispatcher(dispatcher);
+			if (dispatcher.IsDispatchRequired)
+			{
+				dispatcher.Dispatch(() => action(state));
+			}
+			else
+			{
+				action(state);
+			}
+		}
+
 		public static Task DispatchIfRequiredAsync(this IDispatcher? dispatcher, Action action)
 		{
 			dispatcher = EnsureDispatcher(dispatcher);

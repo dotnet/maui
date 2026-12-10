@@ -12,7 +12,10 @@ namespace Microsoft.Maui.Controls
 		static int s_routeCount = 0;
 		static Dictionary<string, RouteFactory> s_routes = new(StringComparer.Ordinal);
 		static Dictionary<string, Page> s_implicitPageRoutes = new(StringComparer.Ordinal);
-		static HashSet<string> s_routeKeys;
+		// The registered-route layer only changes on RegisterRoute/UnRegisterRoute/Clear; implicit
+		// page routes change on every navigation and are layered on top of it.
+		static RouteKeyIndex s_registeredRouteKeys;
+		static RouteKeyIndex s_routeKeys;
 
 		// Parsed templates for routes that contain "{param}" segments. The key
 		// here is the same key used in <see cref="s_routes"/> (e.g.
@@ -144,6 +147,7 @@ namespace Microsoft.Maui.Controls
 			s_implicitPageRoutes.Clear();
 			s_routes.Clear();
 			s_routeTemplates.Clear();
+			s_registeredRouteKeys = null;
 			s_routeKeys = null;
 		}
 
@@ -199,22 +203,24 @@ namespace Microsoft.Maui.Controls
 			return $"{DefaultPrefix}{bindable.GetType().Name}{++s_routeCount}";
 		}
 
-		internal static HashSet<string> GetRouteKeys()
+		internal static RouteKeyIndex GetRouteKeys()
 		{
 			var keys = s_routeKeys;
 			if (keys != null)
 				return keys;
 
-			keys = new HashSet<string>(StringComparer.Ordinal);
-			foreach (var key in s_routes.Keys)
-			{
-				keys.Add(ShellUriHandler.FormatUri(key));
-			}
-			foreach (var key in s_implicitPageRoutes.Keys)
-			{
-				keys.Add(ShellUriHandler.FormatUri(key));
-			}
+			var registered = s_registeredRouteKeys ??= new RouteKeyIndex(FormatRouteKeys(s_routes.Keys));
+			keys = s_implicitPageRoutes.Count == 0
+				? registered
+				: new RouteKeyIndex(registered, FormatRouteKeys(s_implicitPageRoutes.Keys));
+
 			return s_routeKeys = keys;
+		}
+
+		static IEnumerable<string> FormatRouteKeys(IEnumerable<string> keys)
+		{
+			foreach (var key in keys)
+				yield return ShellUriHandler.FormatUri(key);
 		}
 
 		/// <summary>Gets or creates content for the specified route using dependency injection services.</summary>
@@ -298,6 +304,7 @@ namespace Microsoft.Maui.Controls
 					s_routeTemplates[route] = template;
 			}
 
+			s_registeredRouteKeys = null;
 			s_routeKeys = null;
 		}
 
@@ -308,6 +315,7 @@ namespace Microsoft.Maui.Controls
 			if (s_routes.Remove(route))
 			{
 				s_routeTemplates.Remove(route);
+				s_registeredRouteKeys = null;
 				s_routeKeys = null;
 			}
 		}
