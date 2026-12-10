@@ -1053,7 +1053,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	public Task ContentRolePreservesAutomationAppendWithUnsetAttachedRole() =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			var view = new ContentView { Content = new BoxView() };
+			var view = new ContentView { AutomationId = "Excluded", Content = new BoxView() };
 			SemanticProperties.SetDescription(view, "Actions");
 			var handler = CreateHandler<AutomationAppendingContentViewHandler>(view);
 
@@ -1068,6 +1068,35 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			view.Content = new BoxView();
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task ContentRoleDoesNotReuseAnotherViewsAutomationOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var first = new ContentView { AutomationId = "Excluded", Content = new BoxView() };
+			SemanticProperties.SetDescription(first, "Excluded summary");
+			var handler = CreateHandler<AutomationAppendingContentViewHandler>(first);
+			var native = handler.PlatformView;
+			Assert.False(native.IsAccessibilityElement);
+
+			first.Content = new Button { Text = "First action" };
+			var second = new ContentView { Content = new Button { Text = "Second action" } };
+			SemanticProperties.SetDescription(second, "Second summary");
+			handler.SetVirtualView(second);
+			Assert.Same(native, handler.PlatformView);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			second.Content = new BoxView();
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+
+			SemanticProperties.SetDescription(second, null);
+			Assert.False(native.IsAccessibilityElement);
+			AutomationProperties.SetIsInAccessibleTree(second, true);
+			Assert.True(native.IsAccessibilityElement);
+			second.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.False(native.IsAccessibilityElement);
 		});
 
 	sealed class AutomationReplacingContentViewHandler : ContentViewHandler
@@ -1092,7 +1121,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
 			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName,
-				static (handler, _) => handler.PlatformView.IsAccessibilityElement = false);
+				static (handler, view) =>
+				{
+					if (view.AutomationId == "Excluded")
+						handler.PlatformView.IsAccessibilityElement = false;
+				});
 			return mapper;
 		}
 	}

@@ -509,6 +509,7 @@ namespace Microsoft.Maui.Platform
 				&& !handler.IsMappingProperties()
 				&& !IsMappingContentRole(handler, nameof(IContentViewAccessibility.IsInAccessibleTree))
 				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved)
+				&& saved.IsOwnedBy(view)
 				&& saved.RequestedRole == role
 				&& saved.EffectiveRole is { } effectiveRole)
 				return effectiveRole;
@@ -530,7 +531,8 @@ namespace Microsoft.Maui.Platform
 			var previousRole = s_roleBeforeAutomationCustomization;
 			bool nativeRole = platformView.IsAccessibilityElement;
 			s_contentRoleDefaults.TryGetValue(platformView, out var previous);
-			bool? previousUnsetRole = previous is { RequestedRole: null } ? previous.EffectiveRole : null;
+			bool? previousUnsetRole = previous is { RequestedRole: null } && previous.IsOwnedBy(view)
+				? previous.EffectiveRole : null;
 			s_automationMappingView = platformView;
 			s_roleBeforeAutomationCustomization = nativeRole;
 			try
@@ -549,7 +551,7 @@ namespace Microsoft.Maui.Platform
 					return;
 				}
 
-				SaveAutomationRole(platformView, requestedRole, effectiveRole, previous?.Value ?? nativeRole);
+				SaveAutomationRole(platformView, view, requestedRole, effectiveRole, previous?.Value ?? nativeRole);
 			}
 			finally
 			{
@@ -558,7 +560,7 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		static void SaveAutomationRole(UIView platformView, bool? requestedRole, bool effectiveRole, bool nativeDefault)
+		static void SaveAutomationRole(UIView platformView, IElement owner, bool? requestedRole, bool effectiveRole, bool nativeDefault)
 		{
 			if (!s_contentRoleDefaults.TryGetValue(platformView, out var saved))
 			{
@@ -568,8 +570,7 @@ namespace Microsoft.Maui.Platform
 				s_contentRoleDefaults.Add(platformView, saved);
 			}
 
-			saved.RequestedRole = requestedRole;
-			saved.EffectiveRole = effectiveRole;
+			saved.SaveOverride(owner, requestedRole, effectiveRole);
 		}
 
 		internal static void SaveRendererAutomationRole(IViewHandler handler, UIView platformView, bool mappedRole)
@@ -577,7 +578,7 @@ namespace Microsoft.Maui.Platform
 			bool effectiveRole = platformView.IsAccessibilityElement;
 			if (effectiveRole != mappedRole && handler.VirtualView is IView content
 				&& content is IContentViewAccessibility view && IsContentSemanticsHost(platformView, content))
-				SaveAutomationRole(platformView, view.IsInAccessibleTree, effectiveRole, mappedRole);
+				SaveAutomationRole(platformView, content, view.IsInAccessibleTree, effectiveRole, mappedRole);
 		}
 
 		internal static bool MapContentAccessibilityRole(IViewHandler handler, bool? role)
@@ -833,9 +834,24 @@ namespace Microsoft.Maui.Platform
 
 		sealed class ContentRoleDefault(bool value)
 		{
+			WeakReference<IElement>? _owner;
+
 			public bool Value { get; } = value;
-			public bool? RequestedRole { get; set; }
-			public bool? EffectiveRole { get; set; }
+			public bool? RequestedRole { get; private set; }
+			public bool? EffectiveRole { get; private set; }
+
+			public bool IsOwnedBy(IElement owner) =>
+				_owner?.TryGetTarget(out var target) == true && ReferenceEquals(target, owner);
+
+			public void SaveOverride(IElement owner, bool? requestedRole, bool effectiveRole)
+			{
+				if (_owner is null)
+					_owner = new(owner);
+				else
+					_owner.SetTarget(owner);
+				RequestedRole = requestedRole;
+				EffectiveRole = effectiveRole;
+			}
 		}
 
 		sealed class ContentSemanticsDefaults(UIView platformView)
