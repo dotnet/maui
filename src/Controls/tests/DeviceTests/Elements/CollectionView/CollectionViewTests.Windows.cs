@@ -28,7 +28,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			var first = new StringBuilder("First item");
 			var second = new StringBuilder("Second item");
-			var items = new ResettableItems { first, second };
+			var items = new ResettableItems<StringBuilder> { first, second };
 			var collectionView = new CollectionView
 			{
 				HeightRequest = 400,
@@ -58,7 +58,75 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ResettableItems : ObservableCollection<StringBuilder>
+		[Fact]
+		public async Task LegacyCollectionResetRefreshesRetainedRowWithoutReapplyingOneTimeOrSourceOnlyBindings()
+		{
+			SetupBuilder();
+
+			var item = new ResetBindingItem { Text = "Before reset" };
+			var items = new ResettableItems<ResetBindingItem> { item };
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var live = new Label();
+				live.SetBinding(Label.TextProperty, nameof(ResetBindingItem.Text));
+				var once = new Label();
+				once.SetBinding(Label.TextProperty, new Binding(nameof(ResetBindingItem.Text), mode: BindingMode.OneTime));
+				var sourceOnly = new Label { Text = "From the row" };
+				sourceOnly.SetBinding(Label.TextProperty, new Binding(nameof(ResetBindingItem.Sink), mode: BindingMode.OneWayToSource));
+
+				var span = new Span();
+				span.SetBinding(Span.TextProperty, new Binding(".", converter: new ToStringValueConverter()));
+				var formatted = new Label { FormattedText = new FormattedString { Spans = { span } } };
+
+				var row = new VerticalStackLayout { Children = { live, once, sourceOnly, formatted } };
+				var template = new Controls.DataTemplate(() => row);
+				using var contexts = new ObservableItemTemplateCollection(items, template, collectionView);
+				var nativeRow = new ItemContentControl
+				{
+					MauiContext = handler.MauiContext,
+					FormsContainer = collectionView,
+					FormsDataTemplate = template,
+					FormsDataContext = item,
+					DataContext = contexts[0],
+				};
+				var retainedContent = nativeRow.Content;
+				Assert.NotNull(retainedContent);
+				Assert.Equal("Before reset", live.Text);
+				Assert.Equal("Before reset", once.Text);
+				Assert.Equal("Before reset", span.Text);
+				Assert.True(item.SinkWrites > 0);
+				var sinkWrites = item.SinkWrites;
+
+				item.Text = "After reset";
+				items.RaiseReset();
+				// Deliver the new wrapper to the same realized container, independent of WinUI recycling.
+				nativeRow.DataContext = contexts[0];
+
+				Assert.Same(retainedContent, nativeRow.Content);
+				Assert.Same(item, row.BindingContext);
+				Assert.Equal("After reset", live.Text);
+				Assert.Equal("Before reset", once.Text);
+				Assert.Equal(sinkWrites, item.SinkWrites);
+				Assert.Equal("After reset", span.Text);
+			});
+		}
+
+		sealed class ResetBindingItem
+		{
+			public string Text { get; set; }
+			public int SinkWrites { get; private set; }
+
+			public string Sink
+			{
+				set => SinkWrites++;
+			}
+
+			public override string ToString() => Text;
+		}
+
+		sealed class ResettableItems<T> : ObservableCollection<T>
 		{
 			public void RaiseReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 		}
