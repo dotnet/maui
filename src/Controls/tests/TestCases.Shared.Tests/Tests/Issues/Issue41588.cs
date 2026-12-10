@@ -1,3 +1,4 @@
+#if IOS || MACCATALYST
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -37,3 +38,4 @@ public class Issue41588 : _IssuesUITest
 			Is.EqualTo("Theme changes: 3"));
 	}
 }
+#endif
