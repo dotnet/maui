@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiSwipeView;
 using PlatformView = Microsoft.Maui.Platform.MauiSwipeView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.SwipeControl;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID
 			[nameof(IView.Background)] = MapBackground,
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<ISwipeView, ISwipeViewHandler> CommandMapper = new(ViewCommandMapper)
 		{

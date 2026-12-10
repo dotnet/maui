@@ -1,4 +1,4 @@
-﻿#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS // https://github.com/dotnet/maui/issues/39956
+﻿#if TEST_FAILS_ON_CATALYST // https://github.com/dotnet/maui/issues/39956
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -15,65 +15,65 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 
 		[Test]
 		[Category(UITestCategories.Layout)]
-		[FailsOnAllPlatformsWhenRunningOnXamarinUITest]
 		public void Bugzilla44176Test()
 		{
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Parent");
+			const string Result = "TapResult";
+			var tapCount = 0;
+			var containers = new[] { "grid", "contentView", "stackLayout" };
 
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Parent");
+			void VerifyTaps(string expectedRecipient)
+			{
+				foreach (var container in containers)
+				{
+					var targetId = $"{container}Target";
+					var target = App.WaitForElementAndGetRect(targetId);
+					Assert.That(target.Width > 0 && target.Height > 0, Is.True,
+						$"The {container} tap target must have a nonempty rectangle.");
+					if (App is AppiumAndroidApp androidApp)
+					{
+						var child = App.WaitForElementAndGetRect(container);
+						Assert.That(child.Width > 0 && child.Height > 0, Is.True,
+							$"The {container} child must have a nonempty rectangle.");
+						var tapX = child.CenterX();
+						var tapY = child.CenterY();
+						Assert.That(target.Contains(tapX, tapY), Is.True,
+							$"The {container} child tap point must be inside its parent target.");
 
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Parent");
+						// Use UiAutomator2's native coordinate gesture rather than the prior element/W3C click paths.
+						androidApp.Driver.ExecuteScript("mobile: clickGesture", new Dictionary<string, object>
+						{
+							["x"] = tapX,
+							["y"] = tapY,
+						});
+					}
+					else if (Device == TestDevice.Windows)
+						App.Tap(targetId);
+					else
+						App.TapCoordinates(target.CenterX(), target.CenterY());
+
+					var expected = $"{++tapCount}: {expectedRecipient}";
+					var reachedExpected = App.WaitForTextEqualToElement(Result, expected);
+					Assert.That(reachedExpected, Is.True, () =>
+						$"Expected '{expected}' after tapping {container}; got '{App.FindElement(Result).GetText()}'.");
+				}
+			}
+
+			VerifyTaps("Parent");
 
 			App.WaitForElement("color");
 			App.Tap("color");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Parent");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Parent");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Parent");
+			VerifyTaps("Parent");
 
 			App.WaitForElement("nontransparent");
 			App.Tap("nontransparent");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Child");
+			VerifyTaps("Child");
 
 			App.WaitForElement("color");
 			App.Tap("color");
 
-			App.WaitForElement("grid");
-			App.Tap("grid");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("contentView");
-			App.Tap("contentView");
-			App.WaitForNoElement("Child");
-
-			App.WaitForElement("stackLayout");
-			App.Tap("stackLayout");
-			App.WaitForNoElement("Child");
+			VerifyTaps("Child");
 		}
 	}
 }
