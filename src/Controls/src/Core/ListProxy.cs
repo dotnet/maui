@@ -20,8 +20,6 @@ namespace Microsoft.Maui.Controls
 
 		IEnumerator _enumerator;
 		int _enumeratorIndex;
-		bool _moved;
-		Action _moveEnumerator;
 
 		bool _finished;
 		HashSet<int> _indexesCounted;
@@ -199,39 +197,34 @@ namespace Microsoft.Maui.Controls
 
 		void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			CollectionSynchronizationContext sync;
-			if (BindingBase.TryGetSynchronizedCollection(ProxiedEnumerable, out sync))
+			Action action;
+			if (_list == null)
 			{
-				ProcessSynchronizedCollectionChanged(e, sync);
+				action = Clear;
 			}
 			else
 			{
-				ProcessCollectionChanged(e);
+				action = () =>
+				{
+					_version++;
+					OnCollectionChanged(e);
+				};
 			}
-		}
 
-		void ProcessSynchronizedCollectionChanged(NotifyCollectionChangedEventArgs e, CollectionSynchronizationContext sync)
-		{
-			sync.Callback(ProxiedEnumerable, sync.Context, () => ProcessCollectionChanged(e), false);
-		}
-
-		void ProcessCollectionChanged(NotifyCollectionChangedEventArgs e)
-		{
-			int count = Count;
-			if (_list == null)
+			CollectionSynchronizationContext sync;
+			if (BindingBase.TryGetSynchronizedCollection(ProxiedEnumerable, out sync))
 			{
-				_dispatcher.DispatchIfRequired(this, static proxy => proxy.Clear());
-				return;
+				sync.Callback(ProxiedEnumerable, sync.Context, () =>
+				{
+					e = e.WithCount(Count);
+					_dispatcher.DispatchIfRequired(action);
+				}, false);
 			}
-
-			NotifyCollectionChangedEventArgsEx args = e.WithCount(count);
-			_dispatcher.DispatchIfRequired((this, args), static state => state.Item1.HandleCollectionChanged(state.Item2));
-		}
-
-		void HandleCollectionChanged(NotifyCollectionChangedEventArgs e)
-		{
-			_version++;
-			OnCollectionChanged(e);
+			else
+			{
+				e = e.WithCount(Count);
+				_dispatcher.DispatchIfRequired(action);
+			}
 		}
 
 		void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
@@ -257,16 +250,24 @@ namespace Microsoft.Maui.Controls
 
 			if (_list != null)
 			{
-				if (syncContext == null)
+				object indexedValue = null;
+				var inRange = false;
+				Action getFromList = () =>
 				{
 					if (index >= _list.Count)
-						return false;
+						return;
 
-					value = _list[index];
-					return true;
-				}
+					indexedValue = _list[index];
+					inRange = true;
+				};
 
-				return TryGetSynchronizedListValue(index, syncContext, out value);
+				if (syncContext != null)
+					syncContext.Callback(ProxiedEnumerable, syncContext.Context, getFromList, false);
+				else
+					getFromList();
+
+				value = indexedValue;
+				return inRange;
 			}
 
 			if (_collection != null && index >= _collection.Count)
@@ -315,14 +316,35 @@ namespace Microsoft.Maui.Controls
 
 			for (; _enumeratorIndex < end; _enumeratorIndex++)
 			{
-				_moved = false;
+				var moved = false;
+				Action move = () =>
+				{
+					try
+					{
+						moved = _enumerator.MoveNext();
+					}
+					catch (InvalidOperationException ioex)
+					{
+						throw new InvalidOperationException("You must call UpdateNonNotifyingList() after updating a list that does not implement INotifyCollectionChanged", ioex);
+					}
+
+					if (!moved)
+					{
+						var dispose = _enumerator as IDisposable;
+						dispose?.Dispose();
+
+						_enumerator = null;
+						_enumeratorIndex = 0;
+						_finished = true;
+					}
+				};
 
 				if (syncContext == null)
-					MoveEnumerator();
+					move();
 				else
-					syncContext.Callback(ProxiedEnumerable, syncContext.Context, _moveEnumerator ??= MoveEnumerator, false);
+					syncContext.Callback(ProxiedEnumerable, syncContext.Context, move, false);
 
-				if (!_moved)
+				if (!moved)
 					break;
 
 				if (CountIndex(_enumeratorIndex))
@@ -336,46 +358,6 @@ namespace Microsoft.Maui.Controls
 				OnCountChanged();
 
 			return _items.TryGetValue(index, out value);
-		}
-
-		bool TryGetSynchronizedListValue(int index, CollectionSynchronizationContext syncContext, out object value)
-		{
-			object indexedValue = null;
-			var inRange = false;
-
-			syncContext.Callback(ProxiedEnumerable, syncContext.Context, () =>
-			{
-				if (index >= _list.Count)
-					return;
-
-				indexedValue = _list[index];
-				inRange = true;
-			}, false);
-
-			value = indexedValue;
-			return inRange;
-		}
-
-		void MoveEnumerator()
-		{
-			try
-			{
-				_moved = _enumerator.MoveNext();
-			}
-			catch (InvalidOperationException ioex)
-			{
-				throw new InvalidOperationException("You must call UpdateNonNotifyingList() after updating a list that does not implement INotifyCollectionChanged", ioex);
-			}
-
-			if (!_moved)
-			{
-				var dispose = _enumerator as IDisposable;
-				dispose?.Dispose();
-
-				_enumerator = null;
-				_enumeratorIndex = 0;
-				_finished = true;
-			}
 		}
 
 		class ProxyEnumerator : IEnumerator<object>

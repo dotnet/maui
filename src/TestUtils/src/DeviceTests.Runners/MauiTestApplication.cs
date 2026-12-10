@@ -71,7 +71,7 @@ class MauiTestApplication : Application
 				var exitCode = await runner.RunWithControllerAsync(
 					Path.Combine(directory, "TestResults"),
 					WindowsTestActivation.GetArguments(services.GetRequiredService<TestOptions>().TestAssembly));
-				ExitWindowsProcess(exitCode);
+				Environment.Exit(exitCode);
 #else
 				var result = await runner.RunAsync(
 					Path.Combine(directory, "TestResults"),
@@ -93,11 +93,7 @@ class MauiTestApplication : Application
 #if IOS || MACCATALYST
 				WriteAppleResult($"TEST_RESULT: error={exception}\n");
 #endif
-#if WINDOWS
-				ExitWindowsProcess(1);
-#else
 				Environment.Exit(1);
-#endif
 			}
 		};
 #endif
@@ -108,23 +104,6 @@ class MauiTestApplication : Application
 	const uint GdiObjectSnapshotThreshold = 8000;
 	static int _windowsDumpStarted;
 	static string? _windowsResourceDumpDirectory;
-
-	/// <summary>
-	/// Ends the test process without running native DLL detach. With Windows App SDK 2.7, the process
-	/// hangs in DLL detach during <see cref="Environment.Exit(int)"/> until the host kills it with exit
-	/// code 0xDEAD. The results have been written by this point, so only the console needs flushing.
-	/// </summary>
-	static void ExitWindowsProcess(int exitCode)
-	{
-		Console.Out.Flush();
-		Console.Error.Flush();
-		unsafe
-		{
-			// SAFETY: GetCurrentProcess returns a pseudo-handle that needs no lifetime management.
-			TerminateProcess(GetCurrentProcess(), unchecked((uint)exitCode));
-		}
-		Environment.Exit(exitCode);
-	}
 
 	internal static void ConfigureWindowsResourceDiagnostics(string directory)
 	{
@@ -151,12 +130,7 @@ class MauiTestApplication : Application
 		try
 		{
 			using var process = Process.GetCurrentProcess();
-			uint gdiObjects;
-			unsafe
-			{
-				// SAFETY: queries a counter for the current process handle, which the using declaration keeps open.
-				gdiObjects = GetGuiResources(process.Handle, 0);
-			}
+			var gdiObjects = GetGuiResources(process.Handle, 0);
 			var error = Marshal.GetLastPInvokeError();
 			if (gdiObjects == 0 && error != 0)
 				throw new Win32Exception(error);
@@ -190,15 +164,8 @@ class MauiTestApplication : Application
 				{
 					const MiniDumpType flags = MiniDumpType.WithFullMemory | MiniDumpType.WithHandleData |
 						MiniDumpType.WithFullMemoryInfo | MiniDumpType.WithThreadInfo;
-					bool written;
-					unsafe
-					{
-						// SAFETY: the process and file handles are owned by the enclosing using blocks, and the optional
-						// exception, user-stream and callback pointers are all null.
-						written = MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
-							IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-					}
-					if (!written)
+					if (!MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
+						IntPtr.Zero, IntPtr.Zero, IntPtr.Zero))
 					{
 						var error = Marshal.GetLastPInvokeError();
 						throw new Win32Exception(error, $"MiniDumpWriteDump failed with 0x{error:X8}.");
@@ -227,22 +194,13 @@ class MauiTestApplication : Application
 	[DllImport("dbghelp.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[return: MarshalAs(UnmanagedType.Bool)]
-	static unsafe extern bool MiniDumpWriteDump(IntPtr process, int processId,
+	static extern bool MiniDumpWriteDump(IntPtr process, int processId,
 		Microsoft.Win32.SafeHandles.SafeFileHandle file, MiniDumpType dumpType,
 		IntPtr exceptionParameters, IntPtr userStreams, IntPtr callback);
 
 	[DllImport("user32.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static unsafe extern uint GetGuiResources(IntPtr process, uint flags);
-
-	[DllImport("kernel32.dll")]
-	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static unsafe extern IntPtr GetCurrentProcess();
-
-	[DllImport("kernel32.dll", SetLastError = true)]
-	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	[return: MarshalAs(UnmanagedType.Bool)]
-	static unsafe extern bool TerminateProcess(IntPtr process, uint exitCode);
+	static extern uint GetGuiResources(IntPtr process, uint flags);
 #endif
 
 #if MACCATALYST
@@ -251,21 +209,16 @@ class MauiTestApplication : Application
 	// complete reliably, so activate the app like 'open' (and XHarness) did.
 	static void ActivateCatalystApplication()
 	{
-		// SAFETY: NSApplication is a valid class, sharedApplication returns the process-lifetime singleton (or nil,
-		// which is checked), and both signatures match the selectors' Objective-C types.
-		unsafe
-		{
-			var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
-			if (application != IntPtr.Zero)
-				void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
-		}
+		var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
+		if (application != IntPtr.Zero)
+			void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
 	}
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
+	static extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
+	static extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
 #endif
 
 #if IOS || MACCATALYST
