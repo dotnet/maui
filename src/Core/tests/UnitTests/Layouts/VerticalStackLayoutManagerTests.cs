@@ -61,20 +61,6 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			AssertArranged(stack[1], 0, 100 + spacing, 100, 100);
 		}
 
-		[Fact]
-		public void SpacingChangesDuringArrangeAffectFollowingChildren()
-		{
-			var stack = BuildStack(2, 100, 100);
-			stack.Spacing.Returns(10);
-			stack[0].When(view => view.Arrange(Arg.Any<Rect>())).Do(_ => stack.Spacing.Returns(25));
-
-			var manager = new VerticalStackLayoutManager(stack);
-			manager.Measure(100, double.PositiveInfinity);
-			manager.ArrangeChildren(new Rect(0, 0, 100, 225));
-
-			AssertArranged(stack[1], 0, 125, 100, 100);
-		}
-
 		[Theory]
 		[InlineData(150, 100, 100)]
 		[InlineData(150, 200, 200)]

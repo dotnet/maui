@@ -25,10 +25,8 @@ class SetFieldsForXNamesVisitor : IXamlNodeVisitor
 	public bool StopOnDataTemplate => true;
 	public bool StopOnResourceDictionary => false;
 	public bool VisitNodeOnDataTemplate => false;
-	public bool StopOnStyle => true;
 	public bool SkipChildren(INode node, INode parentNode) => node is ElementNode en && en.IsLazyResource(parentNode, Context);
 	public bool IsResourceDictionary(ElementNode node) => node.IsResourceDictionary(Context);
-	public bool IsStyle(ElementNode node) => node.IsStyle(Context);
 
 	public void Visit(ValueNode node, INode parentNode)
 	{
@@ -44,17 +42,17 @@ class SetFieldsForXNamesVisitor : IXamlNodeVisitor
 		if (IsVisualState(parentElement))
 			return;
 
-		// Code-behind declares no fields for names inside a Style (see CodeBehindCodeWriter.GetNamedFields).
-		if (IsInStyle(parentElement))
-			return;
-
 		var fieldName = (string)(node.Value);
 
 		// XAML Incremental Hot Reload: field declarations are additive-only (see
-		// CodeBehindCodeWriter.ReconcileNamedFieldsForHotReload / issues #38993, #41442). The current
-		// XAML decides the type of the fields it declares, so the accumulated field normally matches
-		// the element produced here. Defensively skip the assignment if the accumulated field can't
-		// hold it, as that would be a type-mismatch compile error.
+		// CodeBehindCodeWriter.ReconcileNamedFieldsForHotReload / issue #38993), so a renamed/reused
+		// x:Name can resolve to a field whose declared (ghost) type can no longer hold the element
+		// actually produced here (e.g. retyped to an unrelated/incompatible type). Assigning to it
+		// would be a straight type-mismatch compile error, so skip the assignment in that case; a
+		// freshly-constructed instance then simply leaves that field at its default value (an
+		// already-live instance from before the edit keeps whatever it was holding - the assignment is
+		// skipped, not reset). Reusing the x:Name on an assignable type (e.g. a derived control) is
+		// still safe and is assigned normally.
 		if (Context.ProjectItem.EnableIncrementalHotReload)
 		{
 			var assemblyName = Context.Compilation.AssemblyName ?? string.Empty;
@@ -92,14 +90,6 @@ class SetFieldsForXNamesVisitor : IXamlNodeVisitor
 
 	static bool IsXNameProperty(ValueNode node, INode parentNode)
 		=> parentNode is ElementNode parentElement && parentElement.Properties.TryGetValue(XmlName.xName, out INode xNameNode) && xNameNode == node;
-
-	bool IsInStyle(ElementNode node)
-	{
-		for (var current = node.Parent; current is not null; current = current.Parent)
-			if (current is ElementNode element && element.IsStyle(Context))
-				return true;
-		return false;
-	}
 
 	static bool IsVisualStateGroup(ElementNode node) => node?.XmlType.Name == "VisualStateGroup" && node?.Parent is IListNode;
 	static bool IsVisualState(ElementNode node) => node?.XmlType.Name == "VisualState" && node?.Parent is IListNode;
