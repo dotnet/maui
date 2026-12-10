@@ -28,6 +28,47 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		{
 		}
 
+		[Fact]
+		public void TransitiveMauiImageIsProcessedOnce()
+		{
+			const string packageImage = "camera_color.png";
+			var project = CreateProject(throughLink: false);
+			var directory = project.PhysicalDirectory;
+			var appPath = Path.Combine(directory, "App.proj");
+			var app = XDocument.Load(appPath);
+			var libraryDirectory = Path.Combine(directory, "Library");
+			Directory.CreateDirectory(libraryDirectory);
+
+			File.Copy(Path.Combine(AppContext.BaseDirectory, "images", packageImage),
+				Path.Combine(project.ImagesDirectory, packageImage));
+
+			File.WriteAllText(Path.Combine(directory, "PackageImages.targets"),
+				$"""
+				<Project>
+				  <ItemGroup>
+				    <MauiImage Include="$(MSBuildThisFileDirectory)images/{packageImage}" />
+				  </ItemGroup>
+				</Project>
+				""");
+			File.WriteAllText(Path.Combine(libraryDirectory, "Library.proj"),
+				"""
+				<Project>
+				  <Import Project="../PackageImages.targets" />
+				  <Import Project="../Microsoft.Maui.Resizetizer.After.targets" />
+				</Project>
+				""");
+			app.Root.Add(
+				new XElement("Import", new XAttribute("Project", "PackageImages.targets")),
+				new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", "Library/Library.proj"))));
+			app.Save(appPath);
+
+			Build(project);
+
+			Assert.Single(File.ReadLines(Path.Combine(directory, "obj", "mauiimage.inputs")),
+				line => line.Contains($"{packageImage};", StringComparison.Ordinal));
+			Assert.True(File.Exists(Path.Combine(directory, "obj", "resizetizer", "r", "drawable", packageImage)));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

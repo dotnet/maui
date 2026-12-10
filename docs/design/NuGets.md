@@ -152,6 +152,8 @@ The targets and props in Resizetizer are pretty standard and really all fit into
 
 The properties, targets and tasks are all imported on all platforms and are conditioned per TFM.
 
+If a `buildTransitive` target supplies the same `MauiImage` to both the app and a referenced project, Resizetizer keeps the app's item when the source path and image processing settings match. Images that produce the same output name but differ in source path or settings still trigger duplicate-output validation.
+
 #### Targets in Blazor WebView
 
 The targets and props in the Blazor nugets are maintained by the Blazor team and they just have a single targets and props file for all platforms to share.

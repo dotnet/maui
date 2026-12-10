@@ -19,6 +19,10 @@
 
     <UsingTask
         AssemblyFile="$(_ResizetizerTaskAssemblyName)"
+        TaskName="Microsoft.Maui.Resizetizer.FilterDuplicateMauiImagesTask" />
+
+    <UsingTask
+        AssemblyFile="$(_ResizetizerTaskAssemblyName)"
         TaskName="Microsoft.Maui.Resizetizer.DetectInvalidResourceOutputFilenamesTask" />
 
     <UsingTask
@@ -322,9 +326,21 @@
 
         <ItemGroup>
             <ImportedMauiItem Include="@(_ImportedMauiItem)" />
-            <MauiImage
+            <_ImportedMauiImage
                 Include="@(ImportedMauiItem)"
                 Condition="'%(ImportedMauiItem.ItemGroupName)' == 'MauiImage'" />
+        </ItemGroup>
+
+        <!-- A NuGet buildTransitive image can already be present in the app. -->
+        <FilterDuplicateMauiImagesTask
+            ProjectFile="$(MSBuildProjectFullPath)"
+            ProjectImages="@(MauiImage)"
+            ImportedImages="@(_ImportedMauiImage)"
+            Condition="'@(_ImportedMauiImage)' != ''">
+            <Output TaskParameter="ImagesToImport" ItemName="MauiImage" />
+        </FilterDuplicateMauiImagesTask>
+
+        <ItemGroup>
             <MauiIcon
                 Include="@(ImportedMauiItem)"
                 Condition="'%(ImportedMauiItem.ItemGroupName)' == 'MauiIcon'" />
