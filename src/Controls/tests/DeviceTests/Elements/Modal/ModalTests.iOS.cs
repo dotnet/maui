@@ -338,6 +338,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PopIsCanceledWhenModalBecomesRootDuringModalPopping()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var promoted = new ContentPage();
+			var window = new Window(root);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				await root.Navigation.PushModalAsync(promoted, false);
+				await OnLoadedAsync(promoted);
+				var promotedHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(promoted.Handler);
+				var wrapper = GetModalWrapper(promoted);
+
+				int canceled = 0;
+				int modalPopped = 0;
+				int navigatingFrom = 0;
+				int navigatedFrom = 0;
+				int disappearing = 0;
+				window.ModalPopping += (_, e) =>
+				{
+					Assert.Same(promoted, e.Modal);
+					window.Page = promoted;
+				};
+				window.PopCanceled += (_, _) => canceled++;
+				window.ModalPopped += (_, _) => modalPopped++;
+				promoted.NavigatingFrom += (_, _) => navigatingFrom++;
+				promoted.NavigatedFrom += (_, _) => navigatedFrom++;
+				promoted.Disappearing += (_, _) => disappearing++;
+
+				var popped = await root.Navigation.PopModalAsync(false);
+				await AssertHelpers.AssertEventually(() => wrapper.IsDisposed);
+
+				Assert.Null(popped);
+				Assert.Equal(1, canceled);
+				Assert.Equal(0, modalPopped);
+				Assert.Equal(0, navigatingFrom);
+				Assert.Equal(0, navigatedFrom);
+				Assert.Equal(0, disappearing);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Same(promoted, window.Page);
+				Assert.Same(window, promoted.Parent);
+				Assert.Same(promoted, Assert.Single(((IElementController)window).LogicalChildren));
+				Assert.Same(promoted, Assert.Single(((IVisualTreeElement)window).GetVisualChildren()));
+				Assert.Same(promotedHandler, promoted.Handler);
+			});
+		}
+
+		[Fact]
 		public async Task PopDoesNotCompleteLifecycleWhenPoppedModalBecomesRootDuringNavigatingFrom()
 		{
 			SetupBuilder();
