@@ -81,6 +81,12 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				RefreshItemBindings(children[i], item);
 			}
+
+			// Label propagates its context to FormattedText outside the logical children.
+			if (element is Label { FormattedText: { } formattedText })
+			{
+				RefreshItemBindings(formattedText, item);
+			}
 		}
 
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
