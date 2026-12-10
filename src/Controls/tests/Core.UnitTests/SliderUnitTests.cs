@@ -234,6 +234,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(6, source.Value);
 			target.StepSize = 4;
 			Assert.Equal(8, target.Value);
+			Assert.Equal(8, source.Value);
+			target.StepSize = null;
+			Assert.Equal(6, target.Value);
+			Assert.Equal(6, source.Value);
+			target.StepSize = 4;
 			source.Value = 3;
 			Assert.Equal(4, target.Value);
 		}

@@ -100,7 +100,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				slider.StepSize = 3;
 				Assert.InRange(native.StepFrequency, double.Epsilon, 0.001);
-				Assert.Equal(3d, native.Value);
+				AssertSelection(3);
 
 				native.Value = 9.75;
 				AssertSelection(10);
@@ -110,10 +110,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				slider.StepSize = 2;
 				Assert.Equal(2d, native.StepFrequency);
-				Assert.Equal(10d, native.Value);
+				AssertSelection(10);
 
 				slider.StepSize = null;
 				Assert.Equal(continuousFrequency, native.StepFrequency);
+				AssertSelection(9);
 				Assert.False(handler.TryHandleStepKey(native, VirtualKey.Down));
 				native.Value = 8.25;
 				AssertSelection(8.25);
