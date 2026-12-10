@@ -113,7 +113,7 @@ public partial class TestPage : Microsoft.Maui.Controls.ContentPage
 		var generated = GetInitializeComponentSource(result);
 		Assert.DoesNotContain("RDSourceTypeConverter", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("GetPathForType", generated, StringComparison.Ordinal);
-		Assert.Contains($"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(\"{expectedResourcePath}\", typeof(global::Test.TestPage).Assembly, new global::Microsoft.Maui.Controls.Xaml.XamlLineInfo(7, 4))", generated, StringComparison.Ordinal);
+		Assert.Contains($"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(\"{expectedResourcePath}\", typeof(global::Test.TestPage).Assembly, new global::Microsoft.Maui.Controls.Xaml.XmlLineInfo(7, 4))", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
