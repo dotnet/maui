@@ -55,7 +55,10 @@ namespace Microsoft.Maui
 		/// </summary>
 		/// <param name="window">The Android window to configure, or <see langword="null"/> to skip configuration.</param>
 		/// <param name="activity">The activity that owns the window.</param>
-		/// <remarks>This method must be called on the UI thread.</remarks>
+		/// <remarks>
+		/// This method must be called on the UI thread. When MAUI manages system bar backgrounds,
+		/// it removes its status bar color override without replacing a color set by the app.
+		/// </remarks>
 		/// <exception cref="ArgumentNullException"><paramref name="activity"/> is <see langword="null"/>.</exception>
 		public static void ConfigureTranslucentSystemBars(this Window? window, Activity activity)
 		{
@@ -185,14 +188,7 @@ namespace Microsoft.Maui
 #pragma warning disable CA1422 // System bar color APIs still apply to older Android versions and are harmless on newer versions.
 			if (updateStatusBar)
 			{
-				if (statusBarBackgroundColor?.Alpha > 0)
-				{
-					window.SetStatusBarColor(statusBarBackgroundColor.ToPlatform());
-				}
-				else
-				{
-					originalSystemBarColors.RestoreStatusBarColor(window);
-				}
+				originalSystemBarColors.UpdateStatusBarColor(window, statusBarBackgroundColor);
 			}
 
 			if (updateNavigationBar)
@@ -211,20 +207,49 @@ namespace Microsoft.Maui
 
 		sealed class OriginalSystemBarColors
 		{
-			readonly int _statusBarColor;
 			readonly int _navigationBarColor;
+			int _statusBarColorBeforeOverride;
+			int? _statusBarColorOverride;
 
 			public OriginalSystemBarColors(Window window)
 			{
 #pragma warning disable CA1422
-				_statusBarColor = window.StatusBarColor;
 				_navigationBarColor = window.NavigationBarColor;
 #pragma warning restore CA1422
 			}
 
-			public void RestoreStatusBarColor(Window window)
+			public void UpdateStatusBarColor(Window window, Color? color)
 			{
-				window.SetStatusBarColor(new AColor(_statusBarColor));
+#pragma warning disable CA1422 // System bar color APIs still apply to older Android versions and are harmless on newer versions.
+				if (color?.Alpha > 0)
+				{
+					var currentColor = window.StatusBarColor;
+					var platformColor = color.ToPlatform();
+					var requestedColor = platformColor.ToArgb();
+					if (currentColor == requestedColor)
+					{
+						return;
+					}
+
+					// Edge-to-edge configuration can set the native color after the window handler connects.
+					if (currentColor != _statusBarColorOverride)
+					{
+						_statusBarColorBeforeOverride = currentColor;
+					}
+
+					window.SetStatusBarColor(platformColor);
+					_statusBarColorOverride = requestedColor;
+				}
+				else if (_statusBarColorOverride is int appliedColor)
+				{
+					if (window.StatusBarColor == appliedColor)
+					{
+						window.SetStatusBarColor(new AColor(_statusBarColorBeforeOverride));
+					}
+
+					_statusBarColorOverride = null;
+				}
+#pragma warning restore CA1422
 			}
 
 			public void RestoreNavigationBarColor(Window window)
