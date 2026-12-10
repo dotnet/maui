@@ -21,6 +21,79 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		const string c_TargetNull = "No Name Given";
 
 		[Fact]
+		public void RefreshBindingFromContextPreservesNestedBindingModes()
+		{
+			var item = new RefreshItem { Live = "first", Snapshot = "original" };
+			var label = new Label { BindingContext = item };
+			label.SetBinding(Label.TextProperty, new MultiBinding
+			{
+				Mode = BindingMode.OneWay,
+				StringFormat = "{0}/{1}/{2}",
+				Bindings =
+				{
+					new MultiBinding
+					{
+						StringFormat = "{0}",
+						Bindings =
+						{
+							new Binding(nameof(RefreshItem.Live), mode: BindingMode.TwoWay),
+							new Binding(nameof(RefreshItem.Sink), mode: BindingMode.OneWayToSource),
+						},
+					},
+					new Binding(nameof(RefreshItem.Snapshot), mode: BindingMode.OneTime),
+					new Binding("."),
+				},
+			});
+
+			Assert.Equal("first/original/original", label.Text);
+			Assert.True(item.SinkWrites > 0);
+			var sinkWrites = item.SinkWrites;
+
+			item.Live = "second";
+			item.Snapshot = "changed";
+			var liveWrites = item.LiveWrites;
+			label.RefreshBindingFromContext(Label.TextProperty);
+
+			Assert.Equal("second/original/changed", label.Text);
+			Assert.Equal(sinkWrites, item.SinkWrites);
+			Assert.Equal(liveWrites, item.LiveWrites);
+
+			// None of the proxy values changes, but formatting the same item gives new text.
+			item.Snapshot = "updated again";
+			label.RefreshBindingFromContext(Label.TextProperty);
+
+			Assert.Equal("second/original/updated again", label.Text);
+			Assert.Equal(sinkWrites, item.SinkWrites);
+			Assert.Equal(liveWrites, item.LiveWrites);
+		}
+
+		sealed class RefreshItem
+		{
+			string _live;
+
+			public int LiveWrites { get; private set; }
+			public int SinkWrites { get; private set; }
+			public string Snapshot { get; set; }
+
+			public string Live
+			{
+				get => _live;
+				set
+				{
+					_live = value;
+					LiveWrites++;
+				}
+			}
+
+			public string Sink
+			{
+				set => SinkWrites++;
+			}
+
+			public override string ToString() => Snapshot;
+		}
+
+		[Fact]
 		public void TestChildOneWayOnMultiTwoWay()
 		{
 			var group = new GroupViewModel();

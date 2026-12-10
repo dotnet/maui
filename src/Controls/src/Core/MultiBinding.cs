@@ -292,6 +292,34 @@ namespace Microsoft.Maui.Controls
 				Apply(fromTarget: false);
 		}
 
+		internal void RefreshBindingsFromContext()
+		{
+			if (_applying || _proxyObject is null || _bpProxies is null)
+				return;
+
+			var proxy = _proxyObject;
+			var properties = _bpProxies;
+			_applying = true;
+			try
+			{
+				// Keep the cached proxy values of bindings that must not be reapplied.
+				for (int i = 0; i < properties.Length; i++)
+				{
+					if (!ReferenceEquals(proxy, _proxyObject))
+						return;
+
+					proxy.RefreshBindingFromContext(properties[i]);
+				}
+			}
+			finally
+			{
+				_applying = false;
+			}
+
+			if (ReferenceEquals(proxy, _proxyObject))
+				Apply(fromTarget: false);
+		}
+
 		internal override void Unapply(bool fromBindingContextChanged = false)
 		{
 			if (!fromBindingContextChanged)
