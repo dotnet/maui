@@ -433,7 +433,7 @@ namespace Microsoft.Maui.Controls
 			bool applyImmediately = itemCount > 0 &&
 				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 				 CanApplyInputOnlySelectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
-				 (indexMode is BindingMode.OneWay or BindingMode.OneTime && CanApplyIndexWithFixedIndependentItemSource)) &&
+				 CanApplyIndexWithFixedIndependentItemSource) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			_indexRequest = (index, attributes, privateAttributes, specificity,

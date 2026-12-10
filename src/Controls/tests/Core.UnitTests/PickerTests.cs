@@ -2079,20 +2079,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor)
+		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneWay)]
+		[InlineData(false, BindingMode.TwoWay)]
+		[InlineData(true, BindingMode.TwoWay)]
+		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode)
 		{
 			var picker = new Picker();
 			var host = new PickerOptionsHost { Content = picker, Choice = "A" };
 			var source = useAncestor ? (object)new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : host;
-			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", indexMode);
 			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.SetBinding(Picker.SelectedItemProperty,
 				new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay, source: source));
 			picker.Items.Add("A");
 			picker.Items.Add("B");
-			picker.BindingContext = new { Index = 0, Caption = "First" };
+			picker.BindingContext = new IndexCaptionContext(null, 0, "First");
 
 			var observed = new List<(string Notification, int Index, object Item, string SourceItem)>();
 			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem, host.Choice));
@@ -2101,9 +2103,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (args.PropertyName == nameof(Picker.Title))
 					observed.Add(("Title", picker.SelectedIndex, picker.SelectedItem, host.Choice));
 			};
-			picker.BindingContext = new { Index = 1, Caption = "Second" };
+			picker.BindingContext = new IndexCaptionContext(null, 1, "Second");
 
 			Assert.Equal(new[] { ("Index", 1, (object)"B", "B"), ("Title", 1, (object)"B", "B") }, observed);
+			Assert.Equal(indexMode == BindingMode.TwoWay ? "Selected 1" : "Second", picker.Title);
 		}
 
 		[Fact]
