@@ -703,6 +703,13 @@ namespace Microsoft.Maui.Controls
 			if (previousPage != DisplayedPage)
 			{
 				previousPage?.SendDisappearing();
+				// With no page to appear, the normal toolbar refresh will not run.
+				if (DisplayedPage == null && IsVisibleSection && Parent?.Parent is Shell shell &&
+					shell.Toolbar is ShellToolbar toolbar)
+				{
+					toolbar.ApplyChanges();
+				}
+
 				if (!Navigation.ModalStack.Any())
 				{
 					PresentedPageAppearing();

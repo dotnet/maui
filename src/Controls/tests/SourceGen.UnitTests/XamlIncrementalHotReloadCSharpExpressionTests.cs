@@ -140,6 +140,40 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
+	public void CSharpExpression_SameNameAndPositionalMarkupEdit_GeneratesUC()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/maui/global"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.TestPage"
+			             x:DataType="local:TestViewModel">
+			    <VerticalStackLayout>
+			        <Label IsVisible="True" />
+			        <Image Source="{FontImageSource A}" />
+			    </VerticalStackLayout>
+			</ContentPage>
+			""";
+		var code = ViewModelCode.Replace("namespace TestApp;",
+				"[assembly: XmlnsDefinition(\"http://schemas.microsoft.com/dotnet/maui/global\", \"TestApp\")]\n\nnamespace TestApp;",
+				StringComparison.Ordinal)
+			.Replace("public int Count", "public Size Size { get; set; }\n\tpublic int Count", StringComparison.Ordinal)
+			+ "\npublic enum Size { Small, Large }";
+		RunGenerator(xaml, code, enableIncrementalHotReload: true);
+		var editedXaml = xaml.Replace("IsVisible=\"True\"", "IsVisible=\"{Size == Size.Large}\"", StringComparison.Ordinal)
+			.Replace("{FontImageSource A}", "{FontImageSource ?}", StringComparison.Ordinal);
+		var (result, _) = RunGenerator(editedXaml, code, enableIncrementalHotReload: true);
+
+		var ucSource = GetUCSource(result);
+		Assert.NotNull(ucSource);
+		Assert.Contains("SetBinding", ucSource, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::TestApp.TestViewModel,", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__source.Size == global::TestApp.Size.Large", ucSource, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.FontImageSource", ucSource, StringComparison.Ordinal);
+		Assert.Contains("\"?\"", ucSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void CSharpExpression_MethodCallChange_GeneratesUC()
 	{
 		var xamlV1 =
