@@ -1140,7 +1140,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static void ReleaseDeferredCoveredNavigation(Page detail)
+		static void ReleaseDeferredCoveredNavigation(Controls.Page detail)
 		{
 			// Shell can defer Navigated until Appearing. Release it without changing the native frame or active Shell.
 			try
