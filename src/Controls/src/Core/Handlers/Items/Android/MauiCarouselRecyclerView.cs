@@ -1087,13 +1087,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var carouselPosition = Carousel.Position;
 			if (!_initialized)
 			{
-				_carouselViewLoopManager.SetPendingScrollTo(new ScrollToRequestEventArgs(Carousel.Position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
+				if (Carousel.Loop && _gotoPosition != carouselPosition)
+					CancelPendingScrollTo();
+
+				_carouselViewLoopManager.SetPendingScrollTo(new ScrollToRequestEventArgs(carouselPosition, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false));
 			}
 
 			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
-			var carouselPosition = Carousel.Position;
 
 			if (itemCount == 0)
 			{

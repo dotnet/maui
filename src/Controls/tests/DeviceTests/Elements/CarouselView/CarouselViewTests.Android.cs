@@ -105,6 +105,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task StartupPositionSupersedesCurrentItemWithoutBlockingLaterScroll()
+		{
+			SetupBuilder();
+
+			var items = new[] { "A", "B", "C", "D", "E" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			bool selectedBeforeLayout = false;
+			carouselView.HandlerChanged += SelectBeforeLayout;
+			void SelectBeforeLayout(object sender, System.EventArgs args)
+			{
+				if (carouselView.Handler?.PlatformView is not RecyclerView recyclerView)
+					return;
+
+				carouselView.HandlerChanged -= SelectBeforeLayout;
+				selectedBeforeLayout = !recyclerView.IsLaidOut;
+				carouselView.CurrentItem = items[4];
+				carouselView.Position = 2;
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				Assert.True(selectedBeforeLayout, "The startup selections should be requested before the first native layout.");
+				await AssertEventually(() => IsSelected(2), timeout: 5000, message: "The startup Position should select and center C.");
+
+				carouselView.Position = 3;
+				await AssertEventually(() => IsSelected(3), timeout: 5000, message: "A later Position should select and center D.");
+
+				bool IsSelected(int index) =>
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
