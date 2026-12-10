@@ -1,5 +1,6 @@
 ﻿using Android.Views;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using static Microsoft.Maui.Layouts.LayoutExtensions;
 
 namespace Microsoft.Maui.Handlers
@@ -55,19 +56,10 @@ namespace Microsoft.Maui.Handlers
 
 			if (platformView.FillViewport)
 			{
-				/*	With FillViewport active, the Android ScrollView will measure the content at least once; if it is 
-					smaller than the ScrollView's viewport, it measure a second time at the size of the viewport
-					so that the content can properly fill the whole viewport. But it will only do this if the measurespec
-					is set to Exactly. So if we want our ScrollView to Fill the space in the scroll direction, we need to
-					adjust the MeasureSpec accordingly. If the ScrollView is not set to Fill, we can just leave the spec
-					alone and the ScrollView will size to its content as usual. */
-
-				var orientation = virtualView.Orientation;
-
 				if (!double.IsInfinity(widthConstraint))
 					widthSpec = AdjustSpecForAlignment(widthSpec, virtualView.HorizontalLayoutAlignment);
 
-				if (!double.IsInfinity(heightConstraint))
+				if (!double.IsInfinity(heightConstraint) && !UsesContentHeightDuringMeasure(virtualView))
 					heightSpec = AdjustSpecForAlignment(heightSpec, virtualView.VerticalLayoutAlignment);
 			}
 
@@ -77,6 +69,15 @@ namespace Microsoft.Maui.Handlers
 			return Context.FromPixels(platformView.MeasuredWidth, platformView.MeasuredHeight);
 		}
 
+		// Let a bottom-aligned Grid size its star rows to content unless it reserves a minimum height.
+		static bool UsesContentHeightDuringMeasure(IScrollView? view) =>
+			view is
+			{
+				Orientation: ScrollOrientation.Vertical,
+				VerticalLayoutAlignment: Primitives.LayoutAlignment.Fill,
+				Parent: IGridLayout { VerticalLayoutAlignment: Primitives.LayoutAlignment.End, MinimumHeight: not > 0 }
+			};
+
 		static int AdjustSpecForAlignment(int measureSpec, Primitives.LayoutAlignment alignment)
 		{
 			if (alignment == Primitives.LayoutAlignment.Fill && measureSpec.GetMode() == MeasureSpecMode.AtMost)
@@ -85,6 +86,28 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			return measureSpec;
+		}
+
+		public override void PlatformArrange(Rect frame)
+		{
+			if (frame.Width >= 0 && frame.Height >= 0 &&
+				UsesContentHeightDuringMeasure(VirtualView) &&
+				MauiContext?.Context is { } context &&
+				((IElementHandler)this).PlatformView is MauiScrollView { FillViewport: true } platformView)
+			{
+				var (left, top, right, bottom) = context.ToPixels(frame);
+				var width = right - left;
+				var height = bottom - top;
+
+				// FillViewport must use the final viewport, not the natural size from measurement.
+				if (width != platformView.MeasuredWidth || height != platformView.MeasuredHeight)
+				{
+					platformView.Measure(MeasureSpecMode.Exactly.MakeMeasureSpec(width),
+						MeasureSpecMode.Exactly.MakeMeasureSpec(height));
+				}
+			}
+
+			base.PlatformArrange(frame);
 		}
 
 		void ScrollChange(object? sender, AndroidX.Core.Widget.NestedScrollView.ScrollChangeEventArgs e)

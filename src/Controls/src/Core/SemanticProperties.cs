@@ -67,6 +67,7 @@ namespace Microsoft.Maui.Controls
 				CopyProperty(bp, source, dest);
 			}
 
+			var weakDest = new WeakReference<BindableObject>(dest);
 			source.PropertyChanged += PropagateSemanticProperties;
 
 			// The BindingContext on the template might get changed if the
@@ -76,10 +77,16 @@ namespace Microsoft.Maui.Controls
 
 			void PropagateSemanticProperties(Object sender, PropertyChangedEventArgs args)
 			{
+				if (!weakDest.TryGetTarget(out var target))
+				{
+					source.PropertyChanged -= PropagateSemanticProperties;
+					return;
+				}
+
 				foreach (var bp in _semanticPropertiesToWatch)
 				{
 					if (args.Is(bp))
-						CopyProperty(bp, source, dest);
+						CopyProperty(bp, source, target);
 				}
 			}
 

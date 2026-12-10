@@ -374,6 +374,14 @@ namespace Microsoft.Maui.Platform
 			var previousSelectionEnd = editText.SelectionEnd;
 			var keyboard = textInput.Keyboard;
 
+			// Android can install its 5000-character single-line filter before the Editor's
+			// MaxLength is mapped. Keep any existing limit, otherwise prevent native truncation.
+			if (textInput is IEditor && OperatingSystem.IsAndroidVersionAtLeast(31) &&
+				!Array.Exists(editText.GetFilters() ?? [], static filter => filter is InputFilterLengthFilter))
+			{
+				editText.SetLengthFilter(-1);
+			}
+
 			editText.InputType = keyboard.ToInputType();
 
 			if (keyboard is not CustomKeyboard)
