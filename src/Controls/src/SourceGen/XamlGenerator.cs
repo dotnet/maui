@@ -349,6 +349,7 @@ public class XamlGenerator : IIncrementalGenerator
 				var reportedError = false;
 				var code = InitializeComponentCodeWriter.GenerateInitializeComponent(xamlItem, compilation, sourceProductionContext, xmlnsCache, typeCache,
 					diagnostic => reportedError |= FailsBuild(diagnostic, compilation, sourceProductionContext.CancellationToken));
+				code = LineDirectives.RepeatPerLine(code);
 				sourceProductionContext.AddSource(GetHintName(xamlItem.ProjectItem, "xsg"), code);
 
 				// A rude edit (https://github.com/dotnet/maui/issues/36156) fails the build, so it never
@@ -366,6 +367,7 @@ public class XamlGenerator : IIncrementalGenerator
 				// Emit UC source if a diff was computed
 				if (ucCode != null)
 				{
+					ucCode = LineDirectives.RepeatPerLine(ucCode);
 					sourceProductionContext.AddSource(GetHintName(xamlItem.ProjectItem, "uc.xsg"), ucCode);
 				}
 			}

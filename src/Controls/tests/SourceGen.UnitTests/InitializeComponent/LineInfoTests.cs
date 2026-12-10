@@ -86,6 +86,87 @@ public partial class TestPage : ContentPage
 		Assert.Equal(3, location.StartLinePosition.Line);
 	}
 
+	// https://github.com/dotnet/maui/issues/41613
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ErrorInMultiLineGeneratedCodeMapsToNodeLine(bool lastElement)
+	{
+		var others = "        <Label Text=\"Second\" />\n        <Label Text=\"Third\" />\n";
+		var xaml =
+$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Test"
+             x:Class="Test.TestPage"
+             x:DataType="local:Model">
+    <VerticalStackLayout>
+{(lastElement ? others : "")}        <Label Text="{"{"}Name.Nope{"}"}" />
+{(lastElement ? "" : others)}    </VerticalStackLayout>
+</ContentPage>
+""";
+		var code =
+"""
+using Microsoft.Maui.Controls;
+
+namespace Test;
+
+public class Model
+{
+    public string Name { get; set; } = "";
+}
+
+public partial class TestPage : ContentPage
+{
+}
+""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var physicalPath = Path.Combine(Environment.CurrentDirectory, "Source", "Test.xaml");
+		var xamlFile = new AdditionalXamlFile(physicalPath, xaml, RelativePath: "Test.xaml", TargetPath: "Test.xaml", Lineinfo: "default");
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, xamlFile, assertNoCompilationErrors: false);
+		var error = Assert.Single(compilation.AddSyntaxTrees(result.GeneratedTrees).GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Id == "CS1061"));
+		var location = error.Location.GetMappedLineSpan();
+
+		var expectedLine = xaml.Split('\n').ToList().FindIndex(l => l.Contains("Name.Nope", StringComparison.Ordinal));
+		Assert.Equal(physicalPath, location.Path);
+		Assert.Equal(expectedLine, location.StartLinePosition.Line);
+		Assert.Equal(expectedLine, location.EndLinePosition.Line);
+	}
+
+	[Fact]
+	public void LineDirectivesAreRepeatedPerLineButNotInsideVerbatimStrings()
+	{
+		var code = string.Join("\n",
+			"#line 5 \"Test.xaml\"",
+			"\tlabel.SetBinding(Label.TextProperty,",
+			"\t\tnew Binding(@\"a",
+			"b\"\"",
+			"c\"),",
+			"#line 6 \"Test.xaml\"",
+			"\t\tfoo(),",
+			"#line default",
+			"\t\tbar());",
+			"#line default",
+			"var x = 1;");
+
+		var expected = string.Join("\n",
+			"#line 5 \"Test.xaml\"",
+			"\tlabel.SetBinding(Label.TextProperty,",
+			"#line 5 \"Test.xaml\"",
+			"\t\tnew Binding(@\"a",
+			"b\"\"",
+			"c\"),",
+			"#line 6 \"Test.xaml\"",
+			"\t\tfoo(),",
+			"#line 5 \"Test.xaml\"",
+			"\t\tbar());",
+			"#line default",
+			"var x = 1;");
+
+		Assert.Equal(expected, LineDirectives.RepeatPerLine(code));
+	}
+
 	[Fact]
 	public void DiagnosticShowsLocationInInputXamlFile()
 	{
