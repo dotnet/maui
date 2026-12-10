@@ -189,8 +189,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task DirectNativeScrollSupersedesPendingGroupHeaderCorrection() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, directNativeScroll: true);
 
-		[Fact]
-		public async Task CollapsedGroupHeaderDoesNotStopAnimatedItemScroll()
+		[Theory]
+		[InlineData(0)]
+		[InlineData(12)]
+		public async Task CollapsedGroupHeaderDoesNotStopAnimatedItemScroll(int collapsedGroup)
 		{
 			SetupBuilder();
 
@@ -208,15 +210,27 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var nativeView = handler.Controller.CollectionView;
-				using var headerPath = NSIndexPath.FromItemSection(0, 0);
+				using var firstHeaderPath = NSIndexPath.FromItemSection(0, 0);
 				await AssertEventually(() =>
 					nativeView.Window is not null &&
-					nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath)?.Frame.IsEmpty == true);
+					nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, firstHeaderPath)?.Frame.IsEmpty == true);
+
+				using var headerPath = NSIndexPath.FromItemSection(0, collapsedGroup);
+				if (collapsedGroup != 0)
+				{
+					Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+					var estimate = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath);
+					Assert.NotNull(estimate);
+					Assert.False(estimate.Frame.IsEmpty);
+					Assert.True(estimate.Frame.Y > nativeView.Bounds.Y + nativeView.Bounds.Height);
+				}
 
 				using var itemPath = NSIndexPath.FromItemSection(0, targetGroup);
 				Assert.Null(nativeView.CellForItem(itemPath));
 				collectionView.ScrollTo(0, groupIndex: targetGroup, animate: true);
-				collectionView.ScrollToGroup(0, animate: false);
+				var request = handler.Controller.CurrentScrollRequest;
+				collectionView.ScrollToGroup(collapsedGroup, animate: false);
+				Assert.Equal(request, handler.Controller.CurrentScrollRequest);
 
 				await AssertEventually(() => nativeView.IndexPathsForVisibleItems.Any(path => path.Equals(itemPath)),
 					timeout: 5000, message: "An unavailable group header must not stop the earlier item animation.");

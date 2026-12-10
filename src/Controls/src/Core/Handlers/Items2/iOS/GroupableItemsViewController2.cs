@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using CoreFoundation;
 using CoreGraphics;
 using Foundation;
+using Microsoft.Maui.Controls.Internals;
 using ObjCRuntime;
 using UIKit;
 
@@ -252,12 +253,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var layout = collectionView.CollectionViewLayout;
 			using var initialPath = NSIndexPath.FromItemSection(0, section);
 			var targetGroup = source.Group(initialPath);
+			var template = ItemsView.GroupHeaderTemplate;
 			const int maxCorrections = 16;
 			int corrections = 0;
 			int preflightRequest = CurrentScrollRequest;
 			int preflightVersion = _groupHeaderScrollVersion;
 
-			bool hasHeader = TryGetCurrentHeaderFrame(out var initialFrame);
+			bool hasHeader = TryGetCurrentHeaderFrame(out var initialFrame, preflight: true);
 			if (preflightRequest != CurrentScrollRequest || preflightVersion != _groupHeaderScrollVersion)
 				return true;
 			if (!hasHeader)
@@ -277,25 +279,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			bool IsCurrentRequest() => version == _groupHeaderScrollVersion && IsLatestScrollRequest(request);
 
-			bool TryGetCurrentHeaderFrame(out CGRect frame)
+			bool IsCurrentTarget(NSIndexPath path)
+			{
+				if (ItemsSource != source ||
+					collectionView.Window is null || collectionView.CollectionViewLayout != layout ||
+					!ReferenceEquals(template, ItemsView.GroupHeaderTemplate) ||
+					collectionView.Bounds.IsEmpty || section >= source.GroupCount || section >= collectionView.NumberOfSections())
+					return false;
+
+				var currentGroup = source.Group(path);
+				return targetGroup is ValueType ? Equals(targetGroup, currentGroup) : ReferenceEquals(targetGroup, currentGroup);
+			}
+
+			bool TryGetCurrentHeaderFrame(out CGRect frame, bool preflight = false)
 			{
 				frame = default;
 				LayoutGroupHeaderIfNeeded(collectionView);
 
-				if (ItemsSource != source ||
-					collectionView.Window is null || collectionView.CollectionViewLayout != layout ||
-					collectionView.Bounds.IsEmpty || section >= source.GroupCount || section >= collectionView.NumberOfSections())
-					return false;
-
 				using var path = NSIndexPath.FromItemSection(0, section);
-				var currentGroup = source.Group(path);
-				if (!(targetGroup is ValueType ? Equals(targetGroup, currentGroup) : ReferenceEquals(targetGroup, currentGroup)))
+				if (!IsCurrentTarget(path))
 					return false;
 
 				var kind = UICollectionElementKindSectionKey.Header;
-				var resolvedFrame = collectionView.GetSupplementaryView(kind, path)?.Frame
+				var header = collectionView.GetSupplementaryView(kind, path);
+				if (header is TemplatedCell2 { PlatformHandler.VirtualView.Visibility: Visibility.Collapsed })
+					return false;
+
+				var resolvedFrame = header?.Frame
 					?? collectionView.GetLayoutAttributesForSupplementaryElement(kind, path)?.Frame;
 				if (resolvedFrame is not { IsEmpty: false } headerFrame)
+					return false;
+
+				// Offscreen attributes retain an estimated nonzero frame even when a templated
+				// header collapses. Probe the detached root without disturbing UIKit's reusable views.
+				if (preflight && header is null && template is not null &&
+					(!IsOffscreenHeaderVisible(template, targetGroup) || !IsCurrentTarget(path)))
 					return false;
 
 				frame = headerFrame;
@@ -349,6 +367,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				ScrollToHeaderFrame(frame, animated: false);
+			}
+		}
+
+		bool IsOffscreenHeaderVisible(DataTemplate template, object group)
+		{
+			if (template.CreateContent(group, ItemsView) is not View header)
+				return false;
+
+			// Resolve bindings and inherited resources without dequeuing a supplementary view.
+			try
+			{
+				header.BindingContext = group;
+				header.Parent = ItemsView;
+				return ((IView)header).Visibility != Visibility.Collapsed;
+			}
+			finally
+			{
+				header.Parent = null;
+				header.BindingContext = null;
 			}
 		}
 
