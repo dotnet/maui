@@ -536,6 +536,32 @@ namespace Microsoft.Maui.Controls
 			ApplyBinding(bpcontext, fromBindingContextChanged: false);
 		}
 
+		internal void RefreshBindingFromContext(BindableProperty property)
+		{
+			var context = GetContext(property);
+			if (property == BindingContextProperty ||
+				context?.Bindings.GetValue() is not { } binding ||
+				binding is Binding { Source: not null } or TypedBindingBase { Source: not null } ||
+				binding.GetRealizedMode(property) is BindingMode.OneTime or BindingMode.OneWayToSource)
+			{
+				return;
+			}
+
+			var wasApplying = _applying;
+			_applying = true;
+			try
+			{
+				if (binding is MultiBinding multiBinding)
+					multiBinding.RefreshBindingsFromContext();
+				else
+					ApplyBinding(context, fromBindingContextChanged: false);
+			}
+			finally
+			{
+				_applying = wasApplying;
+			}
+		}
+
 		internal virtual bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
 		{
 			return true;

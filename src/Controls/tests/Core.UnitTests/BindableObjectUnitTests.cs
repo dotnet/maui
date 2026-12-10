@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text;
 using Microsoft.Maui.Controls.Internals;
 using Xunit;
 using Xunit.Sdk;
@@ -530,6 +531,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			viewmodel.Text = newvalue;
 			Assert.Equal(original, bindable.GetValue(MockBindable.TextProperty)); // "Property updated from a removed binding"
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RefreshBindingFromContextSkipsExplicitSource(bool typed)
+		{
+			var item = new StringBuilder("Row");
+			var source = new StringBuilder("Explicit source");
+			var converter = new CountingToStringConverter();
+			var explicitLabel = new Label { BindingContext = item };
+			var contextLabel = new Label { BindingContext = item };
+			BindingBase explicitBinding = typed
+				? new TypedBinding<StringBuilder, StringBuilder>(value => (value, true), null, null)
+				{
+					Source = source,
+					Converter = converter,
+					Mode = BindingMode.OneWay,
+				}
+				: new Binding(Binding.SelfPath, BindingMode.OneWay, converter: converter, source: source);
+
+			explicitLabel.SetBinding(Label.TextProperty, explicitBinding);
+			contextLabel.SetBinding(Label.TextProperty, new Binding(Binding.SelfPath, converter: new CountingToStringConverter()));
+			Assert.Equal("Explicit source", explicitLabel.Text);
+			Assert.Equal("Row", contextLabel.Text);
+			var conversions = converter.Conversions;
+
+			source.Append(" changed");
+			item.Append(" changed");
+			explicitLabel.RefreshBindingFromContext(Label.TextProperty);
+			contextLabel.RefreshBindingFromContext(Label.TextProperty);
+
+			Assert.Equal(conversions, converter.Conversions);
+			Assert.Equal("Explicit source", explicitLabel.Text);
+			Assert.Equal("Row changed", contextLabel.Text);
+		}
+
+		sealed class CountingToStringConverter : IValueConverter
+		{
+			public int Conversions { get; private set; }
+
+			public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+			{
+				Conversions++;
+				return value.ToString();
+			}
+
+			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+				=> throw new NotSupportedException();
 		}
 
 		[Fact]

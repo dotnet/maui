@@ -60,4 +60,20 @@ public class CSharpExpressionInterpolationTests
 		var expected = "$\"{(Count == 1 ? 1 : 2):D2}\"";
 		Assert.Equal(expected, CSharpExpressionHelpers.GetExpressionCode(input));
 	}
+
+	// https://github.com/dotnet/maui/issues/41390
+	[Theory]
+	[InlineData("{Name is null or ''}", "Name is null or \"\"")]
+	[InlineData("{Count is > 0 and < 10}", "Count is > 0 and < 10")]
+	[InlineData("{Count is GT 0 and LT 10}", "Count is > 0 and < 10")]
+	[InlineData("{Count is not (0 or 1) AND HasData}", "Count is not (0 or 1) && HasData")]
+	[InlineData("{Name is null OR HasData}", "Name is null || HasData")]
+	[InlineData("{IsLoaded and HasData}", "IsLoaded && HasData")]
+	[InlineData("{IsLoaded or HasData}", "IsLoaded || HasData")]
+	[InlineData("{.IsLoaded and .HasData}", ".IsLoaded && .HasData")]
+	[InlineData("{IsLoaded And HasData Or IsEmpty}", "IsLoaded && HasData || IsEmpty")]
+	public void LogicalAliases_KeepPatternCombinators(string input, string expected)
+	{
+		Assert.Equal(expected, CSharpExpressionHelpers.GetExpressionCode(input));
+	}
 }
