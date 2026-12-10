@@ -8,14 +8,15 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 	{
 		/// <summary>Bindable property for <see cref="TabPosition"/>.</summary>
 		public static readonly BindableProperty TabPositionProperty =
-			BindableProperty<TabPosition>.CreateCompatible("TabPosition", typeof(TabbedPage), TabPosition.Default);
+			BindableProperty.Create("TabPosition", typeof(TabPosition),
+				typeof(TabbedPage), TabPosition.Default);
 
 		/// <summary>Gets the position of the tabs on the tabbed page.</summary>
 		/// <param name="element">The platform-specific element.</param>
 		/// <returns>The position of the tabs on the tabbed page.</returns>
 		public static TabPosition GetTabPosition(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<TabPosition>)TabPositionProperty);
+			return (TabPosition)element.GetValue(TabPositionProperty);
 		}
 
 		/// <summary>Sets the position of the tabs on the tabbed page.</summary>
@@ -23,7 +24,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 		/// <param name="tabPosition">The new tab position value.</param>
 		public static void SetTabPosition(BindableObject element, TabPosition tabPosition)
 		{
-			element.SetValue((BindableProperty<TabPosition>)TabPositionProperty, tabPosition);
+			element.SetValue(TabPositionProperty, tabPosition);
 		}
 
 		/// <summary>Gets the position of the tabs on the tabbed page.</summary>

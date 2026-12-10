@@ -42,22 +42,22 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="ScaleX"/>.</summary>
 		public static readonly BindableProperty ScaleXProperty =
-			BindableProperty<double>.CreateCompatible(nameof(ScaleX), typeof(ScaleTransform), 1.0,
+			BindableProperty.Create(nameof(ScaleX), typeof(double), typeof(ScaleTransform), 1.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="ScaleY"/>.</summary>
 		public static readonly BindableProperty ScaleYProperty =
-			BindableProperty<double>.CreateCompatible(nameof(ScaleY), typeof(ScaleTransform), 1.0,
+			BindableProperty.Create(nameof(ScaleY), typeof(double), typeof(ScaleTransform), 1.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterX"/>.</summary>
 		public static readonly BindableProperty CenterXProperty =
-			BindableProperty<double>.CreateCompatible(nameof(CenterX), typeof(ScaleTransform), 0.0,
+			BindableProperty.Create(nameof(CenterX), typeof(double), typeof(ScaleTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterY"/>.</summary>
 		public static readonly BindableProperty CenterYProperty =
-			BindableProperty<double>.CreateCompatible(nameof(CenterY), typeof(ScaleTransform), 0.0,
+			BindableProperty.Create(nameof(CenterY), typeof(double), typeof(ScaleTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>
@@ -65,8 +65,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double ScaleX
 		{
-			set { SetValue((BindableProperty<double>)ScaleXProperty, value); }
-			get { return GetValue((BindableProperty<double>)ScaleXProperty); }
+			set { SetValue(ScaleXProperty, value); }
+			get { return (double)GetValue(ScaleXProperty); }
 		}
 
 		/// <summary>
@@ -74,8 +74,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double ScaleY
 		{
-			set { SetValue((BindableProperty<double>)ScaleYProperty, value); }
-			get { return GetValue((BindableProperty<double>)ScaleYProperty); }
+			set { SetValue(ScaleYProperty, value); }
+			get { return (double)GetValue(ScaleYProperty); }
 		}
 
 		/// <summary>
@@ -83,8 +83,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double CenterX
 		{
-			set { SetValue((BindableProperty<double>)CenterXProperty, value); }
-			get { return GetValue((BindableProperty<double>)CenterXProperty); }
+			set { SetValue(CenterXProperty, value); }
+			get { return (double)GetValue(CenterXProperty); }
 		}
 
 		/// <summary>
@@ -92,11 +92,11 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double CenterY
 		{
-			set { SetValue((BindableProperty<double>)CenterYProperty, value); }
-			get { return GetValue((BindableProperty<double>)CenterYProperty); }
+			set { SetValue(CenterYProperty, value); }
+			get { return (double)GetValue(CenterYProperty); }
 		}
 
-		static void OnTransformPropertyChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnTransformPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			(bindable as ScaleTransform).OnTransformPropertyChanged();
 		}
