@@ -95,6 +95,23 @@ namespace Microsoft.Maui.Handlers
 
 		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView)
 		{
+			if (child is ILayout { Count: > 0 } layout
+				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
+				&& layoutHandler.UsesOnlyFrameworkMappings && ReferenceEquals(layoutHandler.PlatformView, childPlatformView)
+				&& childPlatformView.GetType() == typeof(LayoutView))
+			{
+				for (int i = 0, count = layout.Count; i < count; i++)
+				{
+					var item = layout[i];
+					if (item.Handler?.PlatformView is not PlatformView nativeItem
+						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
+						|| !IsStockShape(item, nativeItem))
+						return false;
+				}
+
+				return true;
+			}
+
 			if (child is IContentView { PresentedContent: { } content }
 				&& child.Handler is ElementHandler contentHandler
 				&& (contentHandler.GetType() == typeof(ContentViewHandler)

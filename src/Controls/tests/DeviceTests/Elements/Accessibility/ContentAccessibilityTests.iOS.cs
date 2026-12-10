@@ -817,6 +817,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.None)]
 	[InlineData(DecorationWrapper.ContentView)]
 	[InlineData(DecorationWrapper.Border)]
+	[InlineData(DecorationWrapper.Grid)]
 	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -841,6 +842,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(33, layout.Count);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 
+			if (wrapper == DecorationWrapper.Grid)
+			{
+				var decoration = Assert.IsType<Grid>(layout[32]);
+				var action = new Button { Text = "Nested action" };
+				decoration.Add(action);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+				decoration.Remove(action);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+
 			int updates = handler.SemanticsUpdates;
 			items.Add(-1);
 			Assert.Equal(updates + 1, handler.SemanticsUpdates);
@@ -855,6 +868,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.None)]
 	[InlineData(DecorationWrapper.ContentView)]
 	[InlineData(DecorationWrapper.Border)]
+	[InlineData(DecorationWrapper.Grid)]
 	public Task LayoutAddOfDecorativeViewsDoesNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1000,6 +1014,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task DecorativeGridAppendRefreshesRoleAfterCustomLayoutMapping() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var mapper = new PropertyMapper<ILayout, ILayoutHandler>(LayoutHandler.Mapper);
+			mapper.AppendToMapping(nameof(ILayout.ClipsToBounds), (_, _) => nativeSibling.IsAccessibilityElement = true);
+			var grid = new Grid { new BoxView() };
+			var gridHandler = new LayoutHandler(mapper);
+			gridHandler.SetMauiContext(handler.MauiContext!);
+			grid.Handler = gridHandler;
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout.Insert(1, grid);
+			Assert.Same(gridHandler, grid.Handler);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
 	public Task DecorativeBorderAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1036,6 +1077,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		None,
 		ContentView,
 		Border,
+		Grid,
 	}
 
 	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper) : DataTemplateSelector
@@ -1052,6 +1094,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	{
 		DecorationWrapper.ContentView => new ContentView { Content = child },
 		DecorationWrapper.Border => new Border { Content = child },
+		DecorationWrapper.Grid => new Grid { child, new BoxView() },
 		_ => child
 	};
 
