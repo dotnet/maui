@@ -127,6 +127,24 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		[Description("A translucent Color should not be drawn over the BackgroundColor, Color takes its place")]
+		public async Task TranslucentColorIsNotDrawnOverBackgroundColor()
+		{
+			var color = Color.FromRgba(255, 0, 0, 128);
+
+			var boxView = new BoxView
+			{
+				// The default app template styles every BoxView with an opaque BackgroundColor
+				BackgroundColor = Colors.Black,
+				Color = color,
+				HeightRequest = 100,
+				WidthRequest = 200
+			};
+
+			await ValidateHasColor(boxView, color, typeof(BoxViewHandler));
+		}
+
 		//src/Compatibility/Core/tests/Android/TranslationTests.cs
 		[Fact]
 		[Description("The Translation property of a BoxView should match with native Translation")]
