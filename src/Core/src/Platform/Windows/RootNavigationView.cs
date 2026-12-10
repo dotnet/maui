@@ -46,6 +46,9 @@ namespace Microsoft.Maui.Platform
 				if (base.Toolbar == value)
 					return;
 
+				if (Toolbar is { } previousToolbar)
+					previousToolbar.NavigationViewBackButton = null;
+
 				base.Toolbar = value;
 
 				if (value != null)

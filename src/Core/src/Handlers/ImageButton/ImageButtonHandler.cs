@@ -11,7 +11,7 @@ using System;
 using PlatformImage = Microsoft.UI.Xaml.Media.ImageSource;
 using PlatformImageView = Microsoft.UI.Xaml.Controls.Image;
 using PlatformView = Microsoft.UI.Xaml.Controls.Button;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformImage = System.Object;
 using PlatformImageView = System.Object;
 using PlatformView = System.Object;
@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || WINDOWS || __IOS__ || MACCATALYST
 			[nameof(IImageButton.Background)] = MapBackground,
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<IImageButton, IImageButtonHandler> CommandMapper = new(ViewHandler.ViewCommandMapper)
 		{

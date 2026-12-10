@@ -21,11 +21,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class BindingUnitTests
 		: BindingBaseUnitTests
 	{
-		bool enableMauiDiagnosticsInitialState;
+		bool enableDiagnosticsInitialState;
 		public BindingUnitTests()
 		{
-			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 		}
 
 		bool _disposed;
@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			if (disposing)
 			{
-				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
+				RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
 			}
 
 			_disposed = true;
@@ -2622,7 +2622,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var entry = new Entry { BindingContext = vm };
 			entry.SetBinding(Entry.TextProperty, "Value", BindingMode.TwoWay);
 
-			Assert.Equal(3.14.ToString(CultureInfo.CurrentCulture), entry.Text);
+			Assert.Equal("3.14", entry.Text);
 
 			entry.SetValueFromRenderer(Entry.TextProperty, "");
 
@@ -2993,6 +2993,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		#endregion
+
+		[Fact]
+		public void BindingFailedPropagatesSubscriberException()
+		{
+			var expected = new InvalidOperationException("subscriber failure");
+			var calls = 0;
+			EventHandler<BindingBaseErrorEventArgs> handler = (sender, args) =>
+			{
+				calls++;
+				throw expected;
+			};
+			BindingDiagnostics.BindingFailed += handler;
+			try
+			{
+				var label = new Label();
+				label.SetBinding(Label.TextProperty, new Binding("DoesNotExist"));
+				Assert.Same(expected, Assert.Throws<InvalidOperationException>(() => label.BindingContext = new object()));
+				Assert.Equal(1, calls);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= handler;
+			}
+		}
+
+		[Fact]
+		public void BindingFailedWithoutTargetPreservesSubscriberTargetInvocationException()
+		{
+			var expected = new TargetInvocationException(new InvalidOperationException("subscriber failure"));
+			EventHandler<BindingBaseErrorEventArgs> handler = (sender, args) => throw expected;
+			BindingDiagnostics.BindingFailed += handler;
+			try
+			{
+				Assert.Same(expected, Assert.Throws<TargetInvocationException>(
+					() => BindingDiagnostics.SendBindingFailure(new Binding("Path"), "Binding", "failure")));
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= handler;
+			}
+		}
 
 		// Regression tests for https://github.com/dotnet/maui/issues/37245.
 		// A plain static event would pin instance subscribers that never
