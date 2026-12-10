@@ -4,7 +4,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Compatibility.Platform.iOS;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -374,6 +377,51 @@ namespace Microsoft.Maui.DeviceTests
 #else
 			return false;
 #endif
+		}
+	}
+
+	[Category(TestCategory.Toolbar)]
+	[Trait(RendererHandlerVariant.NavigationViewVariantTraitName, RendererHandlerVariant.NavigationRenderer)]
+	public class ToolbarNavigationRendererTests : ControlsHandlerTestBase
+	{
+		[Fact]
+		public async Task UpdatingSecondaryToolbarItemDoesNotRestoreHiddenItem()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<Toolbar, ToolbarHandler>();
+				handlers.AddHandler<NavigationPage, NavigationRenderer>();
+				handlers.AddHandler<Page, PageHandler>();
+				handlers.AddHandler<Window, WindowHandlerStub>();
+			}));
+
+			var itemToHide = new ToolbarItem { Text = "Hide me", Order = ToolbarItemOrder.Secondary };
+			var visibleItem = new ToolbarItem { Text = "Keep me", Order = ToolbarItemOrder.Secondary };
+			var page = new ContentPage { ToolbarItems = { itemToHide, visibleItem } };
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async _ =>
+			{
+				await OnLoadedAsync(page);
+				var renderer = Assert.IsType<NavigationRenderer>(navigationPage.Handler);
+				UIMenuElement[] GetMenuChildren() =>
+					renderer.NavigationBar.TopItem?.RightBarButtonItems is [var button] ? button.Menu?.Children : null;
+
+				await AssertEventually(() => GetMenuChildren() is { Length: 2 });
+				var initialChildren = GetMenuChildren();
+				Assert.Contains(initialChildren, child => child is UIAction action && action.Title == itemToHide.Text);
+				Assert.Contains(initialChildren, child => child is UIAction action && action.Title == visibleItem.Text);
+
+				itemToHide.IsVisible = false;
+				await AssertEventually(() => GetMenuChildren() is [UIAction action] && action.Title == visibleItem.Text);
+
+				visibleItem.Text = "Updated";
+				await AssertEventually(() => GetMenuChildren() is { } children &&
+					Array.Exists(children, child => child is UIAction action && action.Title == visibleItem.Text));
+
+				var remainingAction = Assert.IsType<UIAction>(Assert.Single(GetMenuChildren()));
+				Assert.Equal(visibleItem.Text, remainingAction.Title);
+			});
 		}
 	}
 }
