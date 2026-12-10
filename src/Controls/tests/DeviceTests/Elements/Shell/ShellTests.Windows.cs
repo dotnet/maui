@@ -1020,6 +1020,75 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DetachedNestedShellNavigationLeavesVisibleToolbarInPlace()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage { Title = "Home" }));
+			var nestedShell = new Issue30109NestedShell();
+			var detail = new ContentPage { Title = "Nested detail" };
+			var hostAction = new ToolbarItem { Text = "Host action" };
+			var cover = new ContentPage { Title = "Outer detail", ToolbarItems = { hostAction } };
+			var insertedPage = new ContentPage();
+			Routing.SetRoute(insertedPage, "Issue30109DetachedDetail");
+			HandlerProperties.SetDisconnectPolicy(nestedShell, HandlerDisconnectPolicy.Manual);
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var navigated = false;
+				void DetachOnInsert(object sender, ShellNavigatedEventArgs args)
+				{
+					if (args.Source != ShellNavigationSource.Insert)
+						return;
+
+					navigated = true;
+					shell.Navigation.RemovePage(nestedShell);
+				}
+
+				// Run before the Shell handler's subscriber to detach mid-notification.
+				nestedShell.Navigated += DetachOnInsert;
+				try
+				{
+					await shell.Navigation.PushAsync(nestedShell, false);
+					await nestedShell.Navigation.PushAsync(detail, false);
+					await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
+					var nestedHandler = Assert.IsType<ShellHandler>(nestedShell.Handler);
+					var nestedToolbar = GetPlatformToolbar(handler);
+
+					await shell.Navigation.PushAsync(cover, false);
+					await AssertEventually(() => GetPlatformToolbar(handler)?.Title == cover.Title &&
+						IsBackButtonVisible(handler) && ShowsHostAction());
+					var visibleToolbar = GetPlatformToolbar(handler);
+					Assert.NotSame(nestedToolbar, visibleToolbar);
+					Assert.Same(shell.Window, nestedShell.Window);
+
+					nestedShell.Navigation.InsertPageBefore(insertedPage, detail);
+
+					Assert.True(navigated);
+					Assert.Null(nestedShell.RealParent);
+					Assert.Null(nestedShell.Window);
+					Assert.Same(nestedHandler, nestedShell.Handler);
+					Assert.Same(detail, nestedShell.CurrentPage);
+					Assert.Same(cover, shell.CurrentPage);
+					Assert.Same(visibleToolbar, GetPlatformToolbar(handler));
+					Assert.Equal(cover.Title, visibleToolbar.Title);
+					Assert.True(IsBackButtonVisible(handler));
+					Assert.True(ShowsHostAction());
+				}
+				finally
+				{
+					nestedShell.Navigated -= DetachOnInsert;
+					HandlerProperties.SetDisconnectPolicy(nestedShell, HandlerDisconnectPolicy.Automatic);
+					if (nestedShell.RealParent == null)
+						nestedShell.DisconnectHandlers();
+				}
+
+				bool ShowsHostAction() =>
+					GetPlatformToolbar(handler)?.CommandBar?.PrimaryCommands is { Count: 1 } commands &&
+					commands[0] is AppBarButton button && ReferenceEquals(hostAction, button.DataContext);
+			});
+		}
+
+		[Fact]
 		public async Task NestedShellTabSwitchUsesTheActiveRootToolbarItems()
 		{
 			SetupBuilder();

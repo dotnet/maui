@@ -140,10 +140,12 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (_toolbarShell is not Shell rootShell ||
 				!ReferenceEquals(sender, rootShell) ||
 				!ReferenceEquals(((IElementHandler)this).VirtualView, rootShell) ||
+				rootShell.RealParent is not { } parent ||
+				rootShell.Window == null ||
 				MauiContext is not { } context)
 				return;
 
-			for (var parent = rootShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
+			for (; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
 			{
 				if (parent is not Shell parentShell)
 					continue;
