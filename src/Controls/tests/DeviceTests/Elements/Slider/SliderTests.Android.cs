@@ -5,11 +5,82 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using Xunit;
 using AccessibilityAction = Android.Views.Accessibility.Action;
+using NativeView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SliderTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SteppedTouchCorrectsNativePositionThroughValueMapper(bool material) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 3) { StepSize = 3 };
+				int calls = 0;
+				double mappedPosition = 0;
+				bool customize = false;
+				var mapper = slider.GetRendererOverrides<ISlider>();
+				mapper.Chained = [material ? SliderHandler2.Mapper : SliderHandler.Mapper];
+				mapper.AppendToMapping(nameof(ISlider.Value), (handler, _) =>
+				{
+					if (!customize)
+						return;
+
+					calls++;
+					switch (handler)
+					{
+						case SliderHandler2 materialHandler:
+							var materialSlider = materialHandler.PlatformView;
+							mappedPosition = materialSlider.Value;
+							materialSlider.Value += 0.01f;
+							break;
+						case SliderHandler seekBarHandler:
+							var seekBar = seekBarHandler.PlatformView;
+							mappedPosition = (double)seekBar.Progress / seekBar.Max;
+							seekBar.Progress += seekBar.Max / 100;
+							break;
+					}
+				});
+
+				NativeView native = material ? CreateHandler<SliderHandler2>(slider).PlatformView : CreateHandler<SliderHandler>(slider).PlatformView;
+				using var host = new global::Android.Widget.FrameLayout(native.Context);
+				host.AddView(native);
+				native.LayoutDirection = LayoutDirection.Ltr;
+				const int width = 1000;
+				host.Measure(NativeView.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+					NativeView.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+				host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
+				customize = true;
+
+				TapAndAssert(0.34f, 3d);
+				TapAndAssert(0.57f, 6d);
+
+				void TapAndAssert(float position, double expected)
+				{
+					calls = 0;
+					double previous = slider.Value;
+					long time = global::Android.OS.SystemClock.UptimeMillis();
+					float x = native.Width * position;
+					float y = native.Height / 2f;
+					using var down = MotionEvent.Obtain(time, time, MotionEventActions.Down, x, y, 0);
+					using var up = MotionEvent.Obtain(time, time + 16, MotionEventActions.Up, x, y, 0);
+					Assert.True(native.DispatchTouchEvent(down));
+
+					Assert.Equal(expected, slider.Value);
+					Assert.Equal(1, calls);
+					double snappedPosition = expected / 10;
+					Assert.Equal(snappedPosition, mappedPosition, 3);
+					double nativePosition = native is Google.Android.Material.Slider.Slider materialSlider
+						? materialSlider.Value
+						: (double)((global::Android.Widget.SeekBar)native).Progress / ((global::Android.Widget.SeekBar)native).Max;
+					Assert.Equal(snappedPosition + 0.01, nativePosition, 3);
+
+					Assert.True(native.DispatchTouchEvent(up));
+				}
+			});
+
 		[Fact]
 		public Task MaterialSliderRemapsNativeRangeWhenStepSizeChanges() =>
 			InvokeOnMainThreadAsync(() =>
