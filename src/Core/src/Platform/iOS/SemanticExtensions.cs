@@ -764,7 +764,10 @@ namespace Microsoft.Maui.Platform
 		static bool HasAccessibleElement(NSObject container, NSArray elements, int depth, ref AccessibilityScan scan)
 		{
 			if (!scan.BeginCustomProvider(container))
-				return false;
+			{
+				// An unvisited, nonempty provider may still contain an action.
+				return scan.CustomVisitBudgetExhausted && !scan.HasExpandedProvider(container) && elements.Count != 0;
+			}
 
 			// The array is finite; charge its provider, not each materialized entry.
 			var count = elements.Count;

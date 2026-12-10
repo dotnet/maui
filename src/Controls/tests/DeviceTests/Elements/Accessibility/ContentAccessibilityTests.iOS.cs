@@ -1783,6 +1783,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Eligible", true)]
 	[InlineData("Ineligible", false)]
 	[InlineData("Empty", false)]
+	[InlineData("NestedArraysWithLateEmptyProvider", false)]
+	[InlineData("NestedArraysWithLateAction", true)]
+	[InlineData("NestedArraysWithRepeatedProvider", false)]
 	[InlineData("Indexed", true)]
 	[InlineData("IndexedEmpty", false)]
 	[InlineData("IndexedIneligible", false)]
@@ -1849,6 +1852,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var view = new UIView();
 			using var key = new Foundation.NSString("accessibilityElements");
+			if (VirtualView?.AutomationId is "NestedArraysWithLateEmptyProvider" or "NestedArraysWithLateAction" or "NestedArraysWithRepeatedProvider")
+			{
+				bool endsWithAction = VirtualView.AutomationId == "NestedArraysWithLateAction";
+				var providers = new Foundation.NSObject[endsWithAction ? 513 : 512];
+				using var decorative = new UIView { Hidden = true };
+				using var emptyElements = Foundation.NSArray.FromNSObjects(Array.Empty<Foundation.NSObject>());
+				using var decorativeElements = Foundation.NSArray.FromNSObjects(decorative);
+				var prefixElements = endsWithAction ? emptyElements : decorativeElements;
+				for (int i = 0; i < providers.Length - 1; i++)
+				{
+					var provider = new UIView { IsAccessibilityElement = false };
+					provider.SetValueForKey(prefixElements, key);
+					providers[i] = provider;
+				}
+
+				if (VirtualView.AutomationId == "NestedArraysWithRepeatedProvider")
+					providers[^1] = providers[0];
+				else
+				{
+					var finalProvider = new UIView { IsAccessibilityElement = false };
+					using var action = endsWithAction ? new UIButton { IsAccessibilityElement = true } : null;
+					using var actionElements = action is null ? null : Foundation.NSArray.FromNSObjects(action);
+					finalProvider.SetValueForKey(actionElements ?? emptyElements, key);
+					providers[^1] = finalProvider;
+				}
+
+				using var nested = Foundation.NSArray.FromNSObjects(providers);
+				view.SetValueForKey(nested, key);
+				return view;
+			}
+
 			using var entry = new UIAccessibilityElement(view)
 			{
 				AccessibilityLabel = "Chart segment",
