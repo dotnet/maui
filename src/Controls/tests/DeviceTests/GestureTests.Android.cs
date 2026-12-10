@@ -75,12 +75,18 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
 			{
+				var platformChild = child.ToPlatform();
+
+				// Tap counts alone do not exercise Android's native clickable fallback.
+				Assert.False(platformChild.ContextClickable);
 				await AssertTapCounts(1, 0);
 
 				child.InputTransparent = false;
+				Assert.True(platformChild.ContextClickable);
 				await AssertTapCounts(1, 1);
 
 				child.InputTransparent = true;
+				Assert.False(platformChild.ContextClickable);
 				await AssertTapCounts(2, 1);
 
 				async Task AssertTapCounts(int expectedParentTaps, int expectedChildTaps)
