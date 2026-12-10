@@ -18,6 +18,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RemovingAMissingDynamicResourceCreatesNoPropertyStorage()
+		{
+			var label = new Label();
+			label.SetDynamicResource(Label.TextColorProperty, "Accent");
+
+			label.RemoveDynamicResource(Label.TextColorProperty);
+
+			Assert.Null(label.GetContext(Label.TextColorProperty));
+
+			label.Resources["Accent"] = Colors.Red;
+			Assert.Null(label.GetContext(Label.TextColorProperty));
+		}
+
+		[Fact]
 		public void DefaultValueCreatorCanUpdateResourceWithoutReentering()
 		{
 			var label = new Label();
