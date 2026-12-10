@@ -60,11 +60,7 @@ namespace Microsoft.Maui.Controls.Platform
 				while (values.MoveNext())
 				{
 					var property = values.Current.Property;
-					if (property != BindableObject.BindingContextProperty &&
-						element.GetContext(property)?.Bindings.GetValue() is { } binding &&
-						binding is not Binding { Source: not null } &&
-						binding is not TypedBindingBase { Source: not null } &&
-						binding.GetRealizedMode(property) is not (BindingMode.OneTime or BindingMode.OneWayToSource))
+					if (element.GetContext(property)?.Bindings.GetValue() is not null)
 					{
 						(properties ??= new()).Add(property);
 					}
@@ -76,7 +72,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				foreach (var property in properties)
 				{
-					element.ForceBindingApply(property);
+					element.RefreshBindingFromContext(property);
 				}
 			}
 
