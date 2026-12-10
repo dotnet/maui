@@ -43,7 +43,10 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		/// <summary>Gets or sets the culture information used by the converter.</summary>
+		/// <summary>
+		/// Gets or sets the culture used by the converter. When there is no converter,
+		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
+		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
 		{
@@ -56,6 +59,8 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		internal CultureInfo ConverterCultureValue => _converterCulture;
+
+		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
 
 		/// <summary>Gets or sets the source object for the binding.</summary>
 		public object Source
