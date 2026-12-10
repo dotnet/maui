@@ -58,6 +58,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task InputTransparentLayoutPassesTapsToParent()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Grid, LayoutHandler>());
+			});
+
+			var child = new Grid { InputTransparent = true };
+			var layout = new Grid { WidthRequest = 100, HeightRequest = 100, Children = { child } };
+			var parentTaps = 0;
+			var childTaps = 0;
+			layout.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => parentTaps++) });
+			child.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => childTaps++) });
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				await AssertTapCounts(1, 0);
+
+				child.InputTransparent = false;
+				await AssertTapCounts(1, 1);
+
+				child.InputTransparent = true;
+				await AssertTapCounts(2, 1);
+
+				async Task AssertTapCounts(int expectedParentTaps, int expectedChildTaps)
+				{
+					var (platformLayout, x, y) = await GetDispatchTarget(layout);
+					long downTime = global::Android.OS.SystemClock.UptimeMillis();
+					DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+					DispatchTouchEvent(platformLayout, downTime, downTime + 50, MotionEventActions.Up, x, y);
+
+					Assert.Equal(expectedParentTaps, parentTaps);
+					Assert.Equal(expectedChildTaps, childTaps);
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Quick Tap Does Not Raise LongPressed When It Is The Only Gesture")]
 		public async Task QuickTapDoesNotRaiseLongPressedWhenItIsTheOnlyGesture()
 		{
