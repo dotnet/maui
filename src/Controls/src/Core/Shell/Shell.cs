@@ -1813,6 +1813,26 @@ namespace Microsoft.Maui.Controls
 
 		bool _backButtonPressedFromGesture;
 
+#if WINDOWS
+		[ThreadStatic]
+		static (Shell Target, Shell Origin) s_backRequest;
+
+		internal bool SendBackButtonPressedWithOrigin(Shell origin)
+		{
+			// Set the origin before virtual dispatch so direct reentrant calls get their own scope.
+			var previous = s_backRequest;
+			s_backRequest = (this, origin);
+			try
+			{
+				return OnBackButtonPressed();
+			}
+			finally
+			{
+				s_backRequest = previous;
+			}
+		}
+#endif
+
 		internal bool SendBackButtonPressedFromGesture()
 		{
 			_backButtonPressedFromGesture = true;
@@ -1830,9 +1850,10 @@ namespace Microsoft.Maui.Controls
 		{
 #if WINDOWS || !PLATFORM
 #if WINDOWS
+			var dispatchOrigin = s_backRequest.Target == this ? s_backRequest.Origin : null;
 			var visiblePage = GetVisiblePage();
 			var backButtonBehavior = visiblePage is Page currentPage && currentPage == GetCurrentShellPage()
-				? ShellToolbar.GetWindowsBackButtonDispatchBehavior(this, currentPage)
+				? ShellToolbar.GetWindowsBackButtonDispatchBehavior(this, currentPage, dispatchOrigin)
 				: GetEffectiveBackButtonBehavior(visiblePage);
 #else
 			var backButtonBehavior = GetEffectiveBackButtonBehavior(GetVisiblePage());
@@ -1854,7 +1875,14 @@ namespace Microsoft.Maui.Controls
 			}
 #endif
 
-			if (GetVisiblePage() is Page page && page.SendBackButtonPressed())
+			if (GetVisiblePage() is Page page &&
+#if WINDOWS
+				(page is Shell nestedShell
+					? nestedShell.SendBackButtonPressedWithOrigin(dispatchOrigin ?? this)
+					: page.SendBackButtonPressed()))
+#else
+				page.SendBackButtonPressed())
+#endif
 				return true;
 
 			if (_backButtonPressedFromGesture)
