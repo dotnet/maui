@@ -112,8 +112,7 @@ namespace Microsoft.Maui.Controls.Platform
 					Placeholder = arguments.Placeholder ?? string.Empty,
 					MaxLength = arguments.MaxLength >= 0 ? arguments.MaxLength : 0,
 					InputScope = arguments.Keyboard.ToInputScope(),
-					DefaultButton = ContentDialogButton.Primary,
-					InitialSelection = arguments.InitialSelection
+					DefaultButton = ContentDialogButton.Primary
 				};
 
 				if (PlatformView.Content is FrameworkElement windowContent)
