@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <see cref="Name"/>.</summary>
 		public static readonly BindableProperty NameProperty =
-			BindableProperty<string?>.CreateCompatible(nameof(Name), typeof(ShellContentQueryParameter), default(string));
+			BindableProperty.Create(nameof(Name), typeof(string), typeof(ShellContentQueryParameter), default(string));
 
 		/// <summary>Bindable property for <see cref="Value"/>.</summary>
 		public static readonly BindableProperty ValueProperty =
@@ -28,8 +28,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>A parameter with a <see langword="null"/> or empty name is ignored.</remarks>
 		public string? Name
 		{
-			get => GetValue((BindableProperty<string?>)NameProperty);
-			set => SetValue((BindableProperty<string?>)NameProperty, value);
+			get => (string?)GetValue(NameProperty);
+			set => SetValue(NameProperty, value);
 		}
 
 		/// <summary>

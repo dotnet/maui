@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public bool HasAnyDragGestures()
 		{
-			var gestures = GetView()?.GestureRecognizersOrEmpty;
+			var gestures = GetView()?.GestureRecognizers;
 			if (gestures == null || gestures.Count == 0)
 				return false;
 
@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public bool HasAnyDropGestures()
 		{
-			var gestures = GetView()?.GestureRecognizersOrEmpty;
+			var gestures = GetView()?.GestureRecognizers;
 			if (gestures == null || gestures.Count == 0)
 				return false;
 
@@ -96,7 +96,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var gestures =
 				view
-					.GestureRecognizersOrEmpty?
+					.GestureRecognizers?
 					.OfType<TRecognizer>();
 
 			if (gestures == null)
@@ -131,24 +131,24 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				case DragAction.Ended:
 					{
-						// DragAction.Ended may be raised by a non-source view on Android.
-						// Always target the actual drag source recognizer, but only once per drag.
-						if (dragSourceElement is View vSource && !localStateData.DropCompletedSent)
-						{
-							HandleDropCompleted(vSource, new PlatformDropCompletedEventArgs(v, e));
-							localStateData.DropCompletedSent = true;
-						}
-
-						// Unregister temporary source listener when the source view receives Ended.
-						if (dragSourceElement is View sourceView && GetView() == sourceView)
-						{
-							if (!HasAnyDropGestures())
+							// DragAction.Ended may be raised by a non-source view on Android.
+							// Always target the actual drag source recognizer, but only once per drag.
+							if (dragSourceElement is View vSource && !localStateData.DropCompletedSent)
 							{
-								GetControl()?.SetOnDragListener(null);
+								HandleDropCompleted(vSource, new PlatformDropCompletedEventArgs(v, e));
+								localStateData.DropCompletedSent = true;
 							}
-						}
 
-						_currentCustomLocalStateData = null;
+							// Unregister temporary source listener when the source view receives Ended.
+							if (dragSourceElement is View sourceView && GetView() == sourceView)
+							{
+								if (!HasAnyDropGestures())
+								{
+									GetControl()?.SetOnDragListener(null);
+								}
+							}
+
+							_currentCustomLocalStateData = null;
 					}
 					break;
 				case DragAction.Started:
