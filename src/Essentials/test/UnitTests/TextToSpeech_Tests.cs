@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Media;
@@ -11,6 +12,45 @@ namespace Tests
 		[Fact]
 		public async Task TextToSpeech_Speak_Fail_On_NetStandard() =>
 			await Assert.ThrowsAsync<NotImplementedInReferenceAssemblyException>(() => TextToSpeech.SpeakAsync("Xamarin Essentials!", cancelToken: TestContext.Current.CancellationToken));
+
+		[Fact]
+		public async Task CancelingQueuedSpeechDoesNotLetNextSpeechStartEarly()
+		{
+			var textToSpeech = new TextToSpeechImplementation();
+			using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+			timeout.CancelAfter(TimeSpan.FromSeconds(10));
+			using var queuedCancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+			var finishActive = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var nextStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			var active = textToSpeech.QueueSpeechAsync(() => finishActive.Task, timeout.Token);
+			Task next;
+			try
+			{
+				var queued = textToSpeech.QueueSpeechAsync(
+					() => throw new InvalidOperationException("The canceled utterance should not start."),
+					queuedCancellation.Token);
+
+				queuedCancellation.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(timeout.Token));
+				Assert.True(queued.IsCanceled);
+
+				next = textToSpeech.QueueSpeechAsync(() =>
+				{
+					nextStarted.SetResult();
+					return Task.CompletedTask;
+				}, timeout.Token);
+
+				Assert.False(nextStarted.Task.IsCompleted, "The next utterance started while the active utterance was still running.");
+			}
+			finally
+			{
+				finishActive.SetResult();
+			}
+
+			await Task.WhenAll(active, next).WaitAsync(timeout.Token);
+			Assert.True(nextStarted.Task.IsCompleted);
+		}
 
 		[Theory]
 		[InlineData(-0.1f, null, null)]

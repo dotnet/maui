@@ -1,47 +1,25 @@
 #nullable disable
 using System;
 using System.ComponentModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Controls.Handlers;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>
 	/// Entry is a single line text entry. It is best used for collecting small discrete pieces of information, like usernames and passwords.
 	/// </summary>
-#if ANDROID
-	[EntryHandler]
-#else
-	[ElementHandler(typeof(EntryHandler))]
-#endif
 	public partial class Entry : InputView, ITextAlignmentElement, IEntryController, IElementConfiguration<Entry>, IEntry
 	{
-#if ANDROID
-		internal sealed class EntryHandlerAttribute : ElementHandlerAttribute
-		{
-			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-			public override Type GetHandlerType()
-			{
-				if (RuntimeFeature.IsMaterial3Enabled)
-					return typeof(EntryHandler2);
-
-				return typeof(EntryHandler);
-			}
-		}
-#endif
-
 		/// <summary>
 		/// Backing store for the <see cref="ReturnType"/> property.
 		/// </summary>
-		public static readonly BindableProperty ReturnTypeProperty = BindableProperty<ReturnType>.CreateCompatible(nameof(ReturnType), typeof(Entry), ReturnType.Default);
+		public static readonly BindableProperty ReturnTypeProperty = BindableProperty.Create(nameof(ReturnType), typeof(ReturnType), typeof(Entry), ReturnType.Default);
 
 		/// <summary>
 		/// Backing store for the <see cref="ReturnCommand"/> property.
 		/// </summary>
-		public static readonly BindableProperty ReturnCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(ReturnCommand), typeof(Entry), default(ICommand));
+		public static readonly BindableProperty ReturnCommandProperty = BindableProperty.Create(nameof(ReturnCommand), typeof(ICommand), typeof(Entry), default(ICommand));
 
 		/// <summary>
 		/// Backing store for the <see cref="ReturnCommandParameter"/> property.
@@ -57,7 +35,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Backing store for the <see cref="IsPassword"/> property.
 		/// </summary>
-		public static readonly BindableProperty IsPasswordProperty = BindableProperty<bool>.CreateCompatible(nameof(IsPassword), typeof(Entry), false);
+		public static readonly BindableProperty IsPasswordProperty = BindableProperty.Create(nameof(IsPassword), typeof(bool), typeof(Entry), BooleanBoxes.FalseBox);
 
 		/// <inheritdoc cref="InputView.TextProperty"/>
 		public new static readonly BindableProperty TextProperty = InputView.TextProperty;
@@ -105,7 +83,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Backing store for the <see cref="ClearButtonVisibility"/> property.
 		/// </summary>
-		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty<ClearButtonVisibility>.CreateCompatible(nameof(ClearButtonVisibility), typeof(Entry), ClearButtonVisibility.Never);
+		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty.Create(nameof(ClearButtonVisibility), typeof(ClearButtonVisibility), typeof(Entry), ClearButtonVisibility.Never);
 
 		readonly Lazy<PlatformConfigurationRegistry<Entry>> _platformConfigurationRegistry;
 
@@ -122,8 +100,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty); }
-			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
+			get { return (TextAlignment)GetValue(TextAlignmentElement.HorizontalTextAlignmentProperty); }
+			set { SetValue(TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -131,8 +109,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty); }
-			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty, value); }
+			get { return (TextAlignment)GetValue(TextAlignmentElement.VerticalTextAlignmentProperty); }
+			set { SetValue(TextAlignmentElement.VerticalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -143,8 +121,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Toggling this value does not reset the contents of the entry, therefore it is advisable to be careful about setting <see cref="IsPassword"/> to false, as it may contain sensitive information.</remarks>
 		public bool IsPassword
 		{
-			get { return GetValue((BindableProperty<bool>)IsPasswordProperty); }
-			set { SetValue((BindableProperty<bool>)IsPasswordProperty, value); }
+			get { return (bool)GetValue(IsPasswordProperty); }
+			set { SetValue(IsPasswordProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -152,8 +130,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ReturnType ReturnType
 		{
-			get => GetValue((BindableProperty<ReturnType>)ReturnTypeProperty);
-			set => SetValue((BindableProperty<ReturnType>)ReturnTypeProperty, value);
+			get => (ReturnType)GetValue(ReturnTypeProperty);
+			set => SetValue(ReturnTypeProperty, value);
 		}
 
 		/// <summary>
@@ -162,8 +140,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand ReturnCommand
 		{
-			get => GetValue((BindableProperty<ICommand>)ReturnCommandProperty);
-			set => SetValue((BindableProperty<ICommand>)ReturnCommandProperty, value);
+			get => (ICommand)GetValue(ReturnCommandProperty);
+			set => SetValue(ReturnCommandProperty, value);
 		}
 
 		/// <summary>
@@ -181,8 +159,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ClearButtonVisibility ClearButtonVisibility
 		{
-			get => GetValue((BindableProperty<ClearButtonVisibility>)ClearButtonVisibilityProperty);
-			set => SetValue((BindableProperty<ClearButtonVisibility>)ClearButtonVisibilityProperty, value);
+			get => (ClearButtonVisibility)GetValue(ClearButtonVisibilityProperty);
+			set => SetValue(ClearButtonVisibilityProperty, value);
 		}
 
 		/// <summary>
@@ -221,12 +199,6 @@ namespace Microsoft.Maui.Controls
 		void IEntry.Completed()
 		{
 			(this as IEntryController).SendCompleted();
-		}
-
-		internal override bool TrySetValue(string text)
-		{
-			Text = text;
-			return true;
 		}
 	}
 }

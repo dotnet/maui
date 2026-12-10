@@ -197,10 +197,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapFocus(ISearchBarHandler handler, ISearchBar searchBar, object? args)
 		{
 			if (args is FocusRequest request)
-			{
-				ViewHandler.RememberForFocusTracking(handler);
 				handler.QueryEditor?.Focus(request);
-			}
 		}
 
 		public static void MapReturnType(ISearchBarHandler handler, ISearchBar searchBar)
