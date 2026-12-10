@@ -357,13 +357,11 @@ namespace Microsoft.Maui.Controls
 
 			if (possibleRoutePaths.Count == 0)
 			{
-				foreach (var routeKey in routeKeys)
+				var originalString = originalRequest.OriginalString;
+				if (routeKeys.Contains(originalString))
 				{
-					if (routeKey == originalRequest.OriginalString)
-					{
-						var builder = new RouteRequestBuilder(routeKey, routeKey, null, new List<string>(1) { routeKey });
-						return new List<RouteRequestBuilder> { builder };
-					}
+					var builder = new RouteRequestBuilder(originalString, originalString, null, new List<string>(1) { originalString });
+					return new List<RouteRequestBuilder> { builder };
 				}
 
 				if (!relativeMatch)
@@ -384,7 +382,7 @@ namespace Microsoft.Maui.Controls
 
 		static List<RouteRequestBuilder> ProcessRelativeRoute(
 			Shell shell,
-			HashSet<string> routeKeys,
+			RouteKeyIndex routeKeys,
 			List<string> segments,
 			bool enableRelativeShellRoutes,
 			Uri originalRequest)
@@ -469,7 +467,7 @@ namespace Microsoft.Maui.Controls
 			List<string> segments,
 			Uri startingFrom,
 			NodeLocation currentLocation,
-			HashSet<string> routeKeys)
+			RouteKeyIndex routeKeys)
 		{
 			List<RouteRequestBuilder> pureGlobalRoutesMatch = new List<RouteRequestBuilder>();
 			string newPath = String.Join(_pathSeparator, segments);
@@ -572,12 +570,33 @@ namespace Microsoft.Maui.Controls
 			return paths;
 		}
 
-		static bool FindAndAddSegmentMatch(RouteRequestBuilder possibleRoutePath, HashSet<string> routeKeys)
+		[ThreadStatic]
+		static List<int> s_routeKeyCandidates;
+
+		[ThreadStatic]
+		static List<List<int>> s_childRouteKeyCandidateBuffers;
+		[ThreadStatic]
+		static int s_childRouteKeyCandidateBufferDepth;
+
+		static List<int> GetChildRouteKeyCandidates()
+		{
+			var buffers = s_childRouteKeyCandidateBuffers ??= new List<List<int>>();
+			int depth = s_childRouteKeyCandidateBufferDepth++;
+			if (depth == buffers.Count)
+				buffers.Add(new List<int>());
+
+			var candidates = buffers[depth];
+			candidates.Clear();
+			return candidates;
+		}
+
+		static bool FindAndAddSegmentMatch(RouteRequestBuilder possibleRoutePath, RouteKeyIndex routeKeys)
 		{
 			if (possibleRoutePath.IsFullMatch)
 				return false;
 
 			var remainingSegments = possibleRoutePath.RemainingSegments;
+			var candidates = GetSegmentMatchCandidates(possibleRoutePath, remainingSegments, routeKeys);
 			List<(NodeLocation Node, RouteRequestBuilder Builder, List<string> Remaining)> leafSearches = null;
 			// Two-pass match enforces literal-route precedence over templated
 			// routes (the same priority ASP.NET Core / Blazor use). Pass 0
@@ -596,8 +615,9 @@ namespace Microsoft.Maui.Controls
 				int bestSegmentCount = int.MaxValue;
 
 				// First search by collapsing global routes if user is registering routes like "route1/route2/route3"
-				foreach (var routeKey in routeKeys)
+				foreach (var ordinal in candidates)
 				{
+					var routeKey = routeKeys[ordinal];
 					bool isTemplate = Routing.TryGetRouteTemplate(routeKey, out var routeTemplate);
 					if (isTemplate != acceptingTemplates)
 						continue;
@@ -686,7 +706,32 @@ namespace Microsoft.Maui.Controls
 			return false;
 		}
 
-		static ReadOnlySpan<char> NextRouteSegment(ref ReadOnlySpan<char> path)
+		// Only keys whose first segment is already matched or still remaining can produce a
+		// match below (directly or through a leaf search, whose matched and remaining segments
+		// come from the same two lists). The candidates keep the keys' enumeration order, so
+		// first-match and tie-breaking behave exactly as when every key is scanned.
+		static List<int> GetSegmentMatchCandidates(RouteRequestBuilder possibleRoutePath, List<string> remainingSegments, RouteKeyIndex routeKeys)
+		{
+			var candidates = s_routeKeyCandidates ??= new List<int>();
+			candidates.Clear();
+
+			routeKeys.AddAlwaysProbedCandidates(candidates);
+
+			var matched = possibleRoutePath.SegmentsMatched;
+			for (int i = 0; i < matched.Count; i++)
+				routeKeys.AddMatchCandidates(matched[i], candidates);
+
+			if (remainingSegments != null)
+			{
+				for (int i = 0; i < remainingSegments.Count; i++)
+					routeKeys.AddMatchCandidates(remainingSegments[i], candidates);
+			}
+
+			RouteKeyIndex.Normalize(candidates);
+			return candidates;
+		}
+
+		internal static ReadOnlySpan<char> NextRouteSegment(ref ReadOnlySpan<char> path)
 		{
 			int start = 0;
 			while (start < path.Length && (path[start] == '/' || path[start] == '\\'))
@@ -827,7 +872,7 @@ namespace Microsoft.Maui.Controls
 			return builder.GetNextSegmentMatch(collapsedPath.ToString(), captures, template);
 		}
 
-		internal static void ExpandOutGlobalRoutes(List<RouteRequestBuilder> possibleRoutePaths, HashSet<string> routeKeys)
+		internal static void ExpandOutGlobalRoutes(List<RouteRequestBuilder> possibleRoutePaths, RouteKeyIndex routeKeys)
 		{
 			foreach (var possibleRoutePath in possibleRoutePaths)
 			{
@@ -1234,17 +1279,24 @@ namespace Microsoft.Maui.Controls
 				yield break;
 
 			var keys = Routing.GetRouteKeys();
-			string route = GetRoute(node);
-			foreach (var key in keys)
+			var candidates = GetChildRouteKeyCandidates();
+			try
 			{
-				if (key.StartsWith(_pathSeparator, StringComparison.Ordinal) && !(node is Shell))
-					continue;
+				keys.AddChildCandidates(GetRoute(node) ?? string.Empty, node is Shell, ref candidates);
+				if (candidates.Count == 0)
+					yield break;
 
-				var path = key.AsSpan();
-				if (NextRouteSegment(ref path).SequenceEqual(route.AsSpan()))
+				RouteKeyIndex.Normalize(candidates);
+
+				foreach (var ordinal in candidates)
 				{
+					var key = keys[ordinal];
 					yield return new GlobalRouteItem(key, key);
 				}
+			}
+			finally
+			{
+				s_childRouteKeyCandidateBufferDepth--;
 			}
 		}
 
