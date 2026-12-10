@@ -181,9 +181,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task DraggingSupersedesPendingGroupHeaderCorrection() =>
-			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, startDrag: true);
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PendingGroupHeaderCorrectionMovesViewportOnlyWithoutDrag(bool startDrag) =>
+			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, startDrag: startDrag);
 
 		[Fact]
 		public Task DirectNativeScrollSupersedesPendingGroupHeaderCorrection() =>
@@ -243,10 +245,21 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ScrollToGroupAlignsHeaderOfValueTypeGroup(bool animate) =>
 			CheckFirstScrollToGroup(animate, emptyTarget: false, scrollToStart: false, useValueTypeGroups: true);
 
-		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool startDrag = false,
+		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool? startDrag = null,
 			bool useValueTypeGroups = false, bool directNativeScroll = false)
 		{
-			SetupBuilder();
+			if (startDrag.HasValue)
+			{
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
+				}));
+			}
+			else
+			{
+				SetupBuilder();
+			}
 
 			const int targetIndex = 7;
 			var groups = Enumerable.Range(0, 16)
@@ -284,7 +297,38 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					collectionView.ScrollToGroup(targetIndex, animate: false);
 
-				if (scrollToStart || startDrag || directNativeScroll)
+				if (startDrag.HasValue)
+				{
+					var layoutView = Assert.IsType<DetachingScrollCollectionView>(nativeView);
+					double offsetBeforeCorrection = 0;
+					layoutView.AfterNextLayout = () =>
+					{
+						// Induce a known alignment error during self-sizing, where NativeScrolled
+						// leaves the queued correction alone. Do not scroll after DraggingStarted.
+						Assert.True(handler.Controller.IsInScrollLayout);
+						var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
+						Assert.NotNull(header);
+						var alignedOffset = (double)(header.Frame.Y - nativeView.AdjustedContentInset.Top);
+						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, alignedOffset - 64), false);
+						offsetBeforeCorrection = nativeView.ContentOffset.Y;
+						Assert.InRange(offsetBeforeCorrection - alignedOffset, -65d, -63d);
+					};
+					nativeView.SetNeedsLayout();
+					handler.Controller.LayoutGroupHeaderIfNeeded(nativeView);
+					Assert.Null(layoutView.AfterNextLayout);
+
+					if (startDrag.Value)
+					{
+						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(nativeView.Delegate).DraggingStarted(nativeView);
+						var afterCorrection = new TaskCompletionSource<bool>();
+						DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
+						await afterCorrection.Task;
+						Assert.InRange((double)nativeView.ContentOffset.Y - offsetBeforeCorrection, -1d, 1d);
+						return;
+					}
+				}
+
+				if (scrollToStart || directNativeScroll)
 				{
 					double requestedOffset = nativeView.ContentOffset.Y;
 					Assert.True(requestedOffset - initialOffset > (double)nativeView.Bounds.Height);
@@ -298,13 +342,6 @@ namespace Microsoft.Maui.DeviceTests
 						expectedOffset = (double)(header.Frame.Y - nativeView.AdjustedContentInset.Top) - 64;
 						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, expectedOffset), false);
 						Assert.NotNull(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
-					}
-					else if (startDrag)
-					{
-						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(nativeView.Delegate)
-							.DraggingStarted(nativeView);
-						expectedOffset = requestedOffset - 80;
-						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, expectedOffset), false);
 					}
 					else
 					{
