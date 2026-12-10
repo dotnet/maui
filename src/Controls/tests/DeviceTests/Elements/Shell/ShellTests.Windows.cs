@@ -1044,7 +1044,7 @@ namespace Microsoft.Maui.DeviceTests
 				var innerToolbar = GetPlatformToolbar(handler);
 
 				await shell.Navigation.PushAsync(cover, false);
-				await AssertEventually(() => GetPlatformToolbar(handler).Title == cover.Title);
+				await AssertEventually(() => GetPlatformToolbar(handler).Title == cover.Title && IsBackButtonVisible(handler));
 				var visibleToolbar = GetPlatformToolbar(handler);
 				Assert.NotSame(innerToolbar, visibleToolbar);
 				var innerHandler = innerShell.Handler;
@@ -1053,9 +1053,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				// A hidden frame cannot load a new destination; change its back stack without replacing the current page.
 				innerShell.Navigation.InsertPageBefore(hiddenDetail, detail);
+				if (!observedInsert)
+					ReleaseDeferredCoveredNavigation(detail);
 
 				Assert.True(observedInsert);
+				Assert.Contains(hiddenDetail, innerShell.Navigation.NavigationStack);
 				Assert.Same(detail, innerShell.CurrentPage);
+				Assert.Same(cover, shell.CurrentPage);
 				Assert.NotNull(innerHandler);
 				Assert.Same(innerHandler, innerShell.Handler);
 				Assert.Same(visibleToolbar, GetPlatformToolbar(handler));
@@ -1107,11 +1111,14 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(shell.Window, nestedShell.Window);
 
 					nestedShell.Navigation.InsertPageBefore(insertedPage, detail);
+					if (!navigated)
+						ReleaseDeferredCoveredNavigation(detail);
 
 					Assert.True(navigated);
 					Assert.Null(nestedShell.RealParent);
 					Assert.Null(nestedShell.Window);
 					Assert.Same(nestedHandler, nestedShell.Handler);
+					Assert.Contains(insertedPage, nestedShell.Navigation.NavigationStack);
 					Assert.Same(detail, nestedShell.CurrentPage);
 					Assert.Same(cover, shell.CurrentPage);
 					Assert.Same(visibleToolbar, GetPlatformToolbar(handler));
@@ -1131,6 +1138,19 @@ namespace Microsoft.Maui.DeviceTests
 					GetPlatformToolbar(handler)?.CommandBar?.PrimaryCommands is { Count: 1 } commands &&
 					commands[0] is AppBarButton button && ReferenceEquals(hostAction, button.DataContext);
 			});
+		}
+
+		static void ReleaseDeferredCoveredNavigation(Page detail)
+		{
+			// Shell can defer Navigated until Appearing. Release it without changing the native frame or active Shell.
+			try
+			{
+				detail.SendAppearing();
+			}
+			finally
+			{
+				detail.SendDisappearing();
+			}
 		}
 
 		[Fact]
