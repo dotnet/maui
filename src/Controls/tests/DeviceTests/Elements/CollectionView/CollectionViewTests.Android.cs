@@ -141,6 +141,36 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionViewLabelItemsOnlyRememberFocusableViews(bool selectable)
+		{
+			SetupBuilder();
+
+			var items = new List<Label>();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var item = new Label { Text = "Item", IsTextSelectable = selectable, HeightRequest = 80 };
+					items.Add(item);
+					return item;
+				})
+			};
+			var page = new ContentPage { Content = collectionView };
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				await AssertEventually(() =>
+					items.Any(item => item.Handler?.PlatformView is AView { IsAttachedToWindow: true }));
+				var item = items.First(item => item.Handler?.PlatformView is AView { IsAttachedToWindow: true });
+				var nativeItem = item.ToPlatform();
+				Assert.Equal(selectable, nativeItem.Focusable);
+				Assert.Equal(selectable, PlatformFocusTracker.IsRemembered(nativeItem));
+			});
+		}
+
 		[Fact]
 		public async Task NativeFocusTracksNativeHostedPlainLabelItemMadeFocusableByMapper()
 		{
