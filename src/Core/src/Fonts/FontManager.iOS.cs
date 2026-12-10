@@ -140,10 +140,12 @@ namespace Microsoft.Maui
 
 					if (family.StartsWith(".SFUI", StringComparison.InvariantCultureIgnoreCase))
 					{
-						var familySpan = family.AsSpan();
-						var fontWeight = familySpan.Slice(familySpan.LastIndexOf('-') + 1);
+						var weights = family.Split('-');
+						var fontWeight = weights.Length == 0
+							? null
+							: weights[weights.Length - 1];
 
-						if (!fontWeight.IsWhiteSpace() && Enum.TryParse<UIFontWeight>(fontWeight, true, out var uIFontWeight))
+						if (!string.IsNullOrWhiteSpace(fontWeight) && Enum.TryParse<UIFontWeight>(fontWeight, true, out var uIFontWeight))
 						{
 							result = UIFont.SystemFontOfSize(size, uIFontWeight);
 							if (result != null)

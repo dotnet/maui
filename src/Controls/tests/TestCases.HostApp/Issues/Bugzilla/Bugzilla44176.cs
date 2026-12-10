@@ -5,10 +5,11 @@
 	public class Bugzilla44176 : TestContentPage
 	{
 		bool _flag;
+		int _tapCount;
 
 		protected override void Init()
 		{
-			var result = new Label();
+			var result = new Label { AutomationId = "TapResult", Text = "0: No taps" };
 
 			var grid = new Grid
 			{
@@ -74,15 +75,13 @@
 
 			var parent = new StackLayout
 			{
+				BackgroundColor = Colors.LightGray,
 				Spacing = 10,
 				Orientation = StackOrientation.Vertical,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
 				Children =
 				{
-					color,
-					nonTransparent,
-					result,
 					grid,
 					contentView,
 					stackLayout
@@ -90,7 +89,12 @@
 			};
 			AddTapGesture(result, parent, true);
 
-			Content = parent;
+			Content = new StackLayout
+			{
+				Spacing = 10,
+				VerticalOptions = LayoutOptions.Center,
+				Children = { color, nonTransparent, result, parent }
+			};
 		}
 
 		void AddTapGesture(Label result, View view, bool isParent = false)
@@ -99,7 +103,7 @@
 			{
 				Command = new Command(() =>
 				{
-					result.Text = !isParent ? "Child" : "Parent";
+					result.Text = $"{++_tapCount}: {(isParent ? "Parent" : "Child")}";
 				})
 			};
 			view.GestureRecognizers.Add(tapGestureRecognizer);

@@ -9,7 +9,7 @@ namespace Maui.Controls.Sample.Issues
 	public class Issue2653 : TestContentPage
 	{
 		BoxView bv = null;
-		Microsoft.Maui.Controls.Compatibility.Grid layout = null;
+		Grid layout = null;
 		const string ButtonText = "Insert Box View";
 		const string MoveUp = "Move Box View Up";
 		const string MoveDown = "Move Box View Down";
@@ -22,9 +22,7 @@ namespace Maui.Controls.Sample.Issues
 
 		protected override void Init()
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			layout = new Microsoft.Maui.Controls.Compatibility.Grid { BackgroundColor = Colors.Red, VerticalOptions = LayoutOptions.FillAndExpand, HorizontalOptions = LayoutOptions.FillAndExpand };
-#pragma warning restore CS0618 // Type or member is obsolete
+			layout = new Grid { BackgroundColor = Colors.Red, HeightRequest = 120 };
 
 			layout.ColumnDefinitions.Add(new ColumnDefinition() { Width = GridLength.Star });
 			layout.RowDefinitions.Add(new RowDefinition() { Height = GridLength.Star });
@@ -41,6 +39,15 @@ namespace Maui.Controls.Sample.Issues
 				}
 			});
 
+			var labelInstructions = new Label { Text = instructions, AutomationId = "OverlapResult" };
+
+			void UpdateOverlapResult()
+			{
+				labelInstructions.Text = bv == null
+					? String.Empty
+					: layout.Children.Contains(bv) ? BoxViewIsOverlappingButton : Success;
+			}
+
 			layout.Children.Add(new Button()
 			{
 				AutomationId = ButtonText,
@@ -54,12 +61,11 @@ namespace Maui.Controls.Sample.Issues
 					{
 						layout.Children.Remove(bv);
 					}
+					UpdateOverlapResult();
 				})
 			});
 
 			this.On<iOS>().SetUseSafeArea(true);
-
-			var labelInstructions = new Label { Text = instructions };
 
 			Content = new StackLayout()
 			{
@@ -69,32 +75,21 @@ namespace Maui.Controls.Sample.Issues
 					new Button(){ Text = MoveUp, AutomationId = MoveUp, Command = new Command(() =>
 					{
 						AddBoxView();
-						layout.RaiseChild(bv);
+						layout.Children.Remove(bv);
+						layout.Children.Add(bv);
 					}),  HeightRequest = 45},
 					new Button(){ Text = MoveDown, AutomationId = MoveDown, Command = new Command(() =>
 					{
 						AddBoxView();
-						layout.LowerChild(bv);
+						layout.Children.Remove(bv);
+						layout.Children.Insert(0, bv);
 					}),  HeightRequest = 45},
 					layout,
 					new Button()
 					{
 						AutomationId = TestForButtonClicked,
-						Text = TestForButtonClicked, Command = new Command(() =>
-						{
-							if(bv == null)
-							{
-								labelInstructions.Text = String.Empty;
-							}
-							else if(!layout.Children.Contains(bv))
-							{
-								labelInstructions.Text = Success;
-							}
-							else
-							{
-								labelInstructions.Text = BoxViewIsOverlappingButton;
-							}
-						}),
+						Text = TestForButtonClicked,
+						Command = new Command(UpdateOverlapResult),
 						HeightRequest = 45
 					},
 					new Button()
@@ -129,10 +124,8 @@ namespace Maui.Controls.Sample.Issues
 			bv = new BoxView
 			{
 				Color = Colors.Purple,
-				WidthRequest = 3000,
-				HeightRequest = 3000,
-				HorizontalOptions = LayoutOptions.Center,
-				VerticalOptions = LayoutOptions.Center
+				HorizontalOptions = LayoutOptions.Fill,
+				VerticalOptions = LayoutOptions.Fill
 			};
 
 			layout.Children.Insert(0, bv);

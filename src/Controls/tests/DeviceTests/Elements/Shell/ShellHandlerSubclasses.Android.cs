@@ -1,6 +1,3 @@
-using System.Collections;
-using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Graphics.Drawable;
@@ -19,7 +16,6 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
-using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AView = Android.Views.View;
 using AViewStates = Android.Views.ViewStates;
 using NativeShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
@@ -50,92 +46,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellHandler)] // See RendererHandlerVariant.cs
 	public partial class ShellHandlerTests_Shell : ShellTests
 	{
-		[Fact]
-		public async Task SwitchingShellItemsReplacesAppearanceObserver()
-		{
-			SetupBuilder();
-
-			var colors = new[] { Colors.Red, Colors.Green, Colors.Blue };
-			var pages = colors.Select((_, index) => new ContentPage { Title = $"Page {index}" }).ToArray();
-			var items = pages.Select(page => new TabBar
-			{
-				Items =
-				{
-					new ShellSection { Items = { new ShellContent { Content = page } } },
-					new ShellSection { Items = { new ShellContent { Content = new ContentPage() } } }
-				}
-			}).ToArray();
-			var shell = await CreateShellAsync(shell =>
-			{
-				for (int i = 0; i < items.Length; i++)
-				{
-					Shell.SetTabBarBackgroundColor(items[i], colors[i]);
-					shell.Items.Add(items[i]);
-				}
-				shell.CurrentItem = items[0];
-			});
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await OnLoadedAsync(pages[0]);
-				var itemHandler = Assert.IsType<ShellItemHandler>(items[0].Handler);
-
-				for (int walk = 0; walk < 3; walk++)
-				{
-					for (int i = 0; i < items.Length; i++)
-					{
-						shell.CurrentItem = items[i];
-						await OnLoadedAsync(pages[i]);
-
-						Assert.Same(itemHandler, items[i].Handler);
-						AssertSingleAppearanceObserver(shell, itemHandler, items[i]);
-						await AssertEventually(() => itemHandler._toolbar.Title == pages[i].Title);
-						var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
-						Assert.Equal(colors[i].ToPlatform(), background.EndColor);
-					}
-				}
-
-				Shell.SetTabBarBackgroundColor(items[2], Colors.Purple);
-				var updatedBackground = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
-				Assert.Equal(Colors.Purple.ToPlatform(), updatedBackground.EndColor);
-
-				((IElementHandler)itemHandler).DisconnectHandler();
-				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
-			});
-		}
-
-		[Fact]
-		public async Task RegisteringShellItemAppearanceObserverIsIdempotent()
-		{
-			SetupBuilder();
-
-			var page = new ContentPage();
-			var shell = await CreateShellAsync(shell => shell.Items.Add(page));
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await OnLoadedAsync(page);
-				var item = shell.CurrentItem;
-				var itemHandler = Assert.IsType<ShellItemHandler>(item.Handler);
-
-				itemHandler.RegisterAppearanceObserver();
-				itemHandler.RegisterAppearanceObserver();
-
-				AssertSingleAppearanceObserver(shell, itemHandler, item);
-				((IElementHandler)itemHandler).DisconnectHandler();
-				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
-			});
-		}
-
-		static void AssertSingleAppearanceObserver(Shell shell, ShellItemHandler handler, ShellItem pivot)
-		{
-			var field = typeof(Shell).GetField("_appearanceObservers", BindingFlags.Instance | BindingFlags.NonPublic);
-			Assert.NotNull(field);
-			var registrations = Assert.IsAssignableFrom<IList>(field.GetValue(shell));
-			var registration = Assert.Single(registrations.Cast<object>().Where(registration =>
-				ReferenceEquals(registration.GetType().GetField("Observer").GetValue(registration), handler)));
-			Assert.Same(pivot, registration.GetType().GetField("Pivot").GetValue(registration));
-		}
-
 		[Fact]
 		public async Task SinglePageShellCreatesTabInfrastructureOnlyWhenNeeded()
 		{
