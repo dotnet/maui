@@ -39,6 +39,7 @@ public class TestViewModel : INotifyPropertyChanged
 	public string FirstName { get; set; } = "John";
 	public string LastName { get; set; } = "Doe";
 	public int Count { get; set; } = 42;
+	public System.Collections.Generic.List<string>? Items { get; set; }
 	public bool IsActive { get; set; } = true;
 	public string? NullableValue { get; set; }
 	public decimal Price { get; set; } = 9.99m;
@@ -55,6 +56,30 @@ public partial class TestPage : ContentPage
 	public TestPage() => InitializeComponent();
 }
 """;
+
+	[Fact]
+	public void CSharpExpression_ConditionalAccessValueType_GeneratesNullableUCBinding()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.TestPage"
+             x:DataType="local:TestViewModel">
+    <Label Text="{Count}" />
+</ContentPage>
+""";
+		RunGenerator(xaml, ViewModelCode, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(xaml.Replace("{Count}", "{Items?.Count}", StringComparison.Ordinal),
+			ViewModelCode, enableIncrementalHotReload: true);
+
+		var ucSource = GetUCSource(result);
+		Assert.NotNull(ucSource);
+		Assert.Contains("TypedBinding<global::TestApp.TestViewModel, int?>", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__source.Items?.Count", ucSource, StringComparison.Ordinal);
+	}
 
 	[Fact]
 	public void CSharpExpression_IC_EmitsRegistration()

@@ -1054,9 +1054,9 @@ static class SetPropertyHelpers
 		// the developer is iterating rapidly and a warning would be noise - the IC already warned at build time.
 		var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context: null, compilation);
 		if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
-			writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
+			WriteDirectAssignmentSetter(writer, analysis.TransformedExpression, writeInfo.UnwrapNullableValue);
 		else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
-			WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
+			WriteStructCopyWritebackSetter(writer, writeInfo.Chain!, writeInfo.UnwrapNullableValue);
 		else
 			writer.WriteLine("null,");
 
@@ -1144,11 +1144,11 @@ static class SetPropertyHelpers
 			var writeInfo = GetExpressionWriteInfo(expression, dataTypeSymbol, context);
 			if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
 			{
-				writer.WriteLine($"(__source, __value) => {analysis.TransformedExpression} = __value,");
+				WriteDirectAssignmentSetter(writer, analysis.TransformedExpression, writeInfo.UnwrapNullableValue);
 			}
 			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.StructCopyWriteback)
 			{
-				WriteStructCopyWritebackSetter(writer, writeInfo.Chain!);
+				WriteStructCopyWritebackSetter(writer, writeInfo.Chain!, writeInfo.UnwrapNullableValue);
 			}
 			else
 			{
@@ -1199,6 +1199,7 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Resolves the result type of a C# expression by walking the property chain on the dataType.
 	/// For example, "Price" on SimpleViewModel resolves to decimal, "User.DisplayName" resolves to string.
+	/// Conditional access lifts non-nullable value-type results to Nullable&lt;T&gt;.
 	/// For complex expressions (operators, method calls, interpolation), returns null to fall back to object.
 	/// </summary>
 	internal static ITypeSymbol? ResolveExpressionType(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation = null)
@@ -1215,6 +1216,13 @@ static class SetPropertyHelpers
 				return null;
 
 			currentType = memberType;
+		}
+
+		if (expression.Contains("?.") && currentType.IsValueType
+			&& currentType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+		{
+			return (compilation ?? context?.Compilation)?.GetSpecialType(SpecialType.System_Nullable_T)
+				.Construct(currentType);
 		}
 
 		return currentType;
@@ -1346,6 +1354,7 @@ static class SetPropertyHelpers
 	readonly struct ExpressionWriteInfo
 	{
 		public ExpressionWriteKind Kind { get; init; }
+		public bool UnwrapNullableValue { get; init; }
 		/// <summary>
 		/// For StructCopyWriteback: the chain of property names from root to terminal.
 		/// Each bool indicates whether that property is a value-type intermediate requiring writeback.
@@ -1408,10 +1417,21 @@ static class SetPropertyHelpers
 		if (hasUnsettableStructIntermediate)
 			return new ExpressionWriteInfo { Kind = ExpressionWriteKind.StructIntermediateNotSettable };
 
-		if (hasStructIntermediate)
-			return new ExpressionWriteInfo { Kind = ExpressionWriteKind.StructCopyWriteback, Chain = chain };
+		var unwrapNullableValue = expression.Contains("?.") && currentType.IsValueType
+			&& currentType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
 
-		return new ExpressionWriteInfo { Kind = ExpressionWriteKind.DirectAssignment };
+		if (hasStructIntermediate)
+			return new ExpressionWriteInfo { Kind = ExpressionWriteKind.StructCopyWriteback, Chain = chain, UnwrapNullableValue = unwrapNullableValue };
+
+		return new ExpressionWriteInfo { Kind = ExpressionWriteKind.DirectAssignment, UnwrapNullableValue = unwrapNullableValue };
+	}
+
+	static void WriteDirectAssignmentSetter(IndentedTextWriter writer, string expression, bool unwrapNullableValue)
+	{
+		if (unwrapNullableValue)
+			writer.WriteLine($"(__source, __value) => {{ if (__value.HasValue) {expression} = __value.Value; }},");
+		else
+			writer.WriteLine($"(__source, __value) => {expression} = __value,");
 	}
 
 	/// <summary>
@@ -1419,9 +1439,11 @@ static class SetPropertyHelpers
 	/// For example, {Margin.Top} generates:
 	/// <c>(__source, __value) =&gt; { var __t0 = __source.Margin; __t0.Top = __value; __source.Margin = __t0; },</c>
 	/// </summary>
-	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate)[] chain)
+	static void WriteStructCopyWritebackSetter(IndentedTextWriter writer, (string Name, bool IsStructIntermediate)[] chain, bool unwrapNullableValue)
 	{
 		writer.Write("(__source, __value) => { ");
+		if (unwrapNullableValue)
+			writer.Write("if (!__value.HasValue) return; ");
 
 		string currentAccessor = "__source";
 		var structStack = new System.Collections.Generic.List<(string TempVar, string ParentAccessor, string PropertyName)>();
@@ -1445,7 +1467,7 @@ static class SetPropertyHelpers
 		}
 
 		// Terminal assignment
-		writer.Write($"{currentAccessor}.{chain[chain.Length - 1].Name} = __value; ");
+		writer.Write($"{currentAccessor}.{chain[chain.Length - 1].Name} = {(unwrapNullableValue ? "__value.Value" : "__value")}; ");
 
 		// Write back struct copies in reverse order
 		for (int i = structStack.Count - 1; i >= 0; i--)

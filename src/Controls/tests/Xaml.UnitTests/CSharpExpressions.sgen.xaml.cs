@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -19,6 +20,8 @@ public static class ExprHelper
 // ViewModel classes for TypedBinding tests
 public class UserInfo : INotifyPropertyChanged
 {
+	public int Age { get; set; }
+
 	private string _displayName = "John Doe";
 	public string DisplayName
 	{
@@ -33,6 +36,13 @@ public class UserInfo : INotifyPropertyChanged
 
 public class SimpleViewModel : INotifyPropertyChanged
 {
+	List<string>? _items;
+	public List<string>? Items
+	{
+		get => _items;
+		set { _items = value; OnPropertyChanged(); }
+	}
+
 	private string _name = "From ViewModel";
 	public string Name
 	{
@@ -142,6 +152,51 @@ public partial class CSharpExpressions : ContentPage
 	[Collection("Xaml Inflation")]
 	public class Tests
 	{
+		[Fact]
+		public void ConditionalAccessValueTypePreservesNullAndUpdates()
+		{
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			try
+			{
+				var page = new CSharpExpressions(XamlInflator.SourceGen);
+				var vm = new SimpleViewModel();
+				page.BindingContext = vm;
+				Assert.Null(page.conditionalCountLabel.Text);
+
+				vm.Items = new List<string> { "one" };
+				Assert.Equal("1", page.conditionalCountLabel.Text);
+				vm.Items = new List<string> { "one", "two" };
+				Assert.Equal("2", page.conditionalCountLabel.Text);
+				vm.Items = null;
+				Assert.Null(page.conditionalCountLabel.Text);
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
+		[Fact]
+		public void ConditionalAccessValueTypeSetterUnwrapsNonNullValues()
+		{
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			try
+			{
+				var page = new CSharpExpressions(XamlInflator.SourceGen);
+				var vm = new SimpleViewModel();
+				page.BindingContext = vm;
+
+				page.conditionalAgeEntry.Text = "7";
+				Assert.Equal(7, vm.User.Age);
+				page.conditionalAgeEntry.Text = null;
+				Assert.Equal(7, vm.User.Age);
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
 		[Fact]
 		public void ExplicitPropertyExpression()
 		{
