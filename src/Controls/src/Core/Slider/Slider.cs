@@ -42,7 +42,8 @@ namespace Microsoft.Maui.Controls
 		double _requestedValue = 0d;
 		// Tracks if the user explicitly set Value (vs it being set by recoercion)
 		bool _userSetValue = false;
-		bool _isRecoercing = false;
+		bool _skipNextValueRequest;
+		bool _recoercingStep;
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(
@@ -81,7 +82,11 @@ namespace Microsoft.Maui.Controls
 
 		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{
-			if (!_isRecoercing && !IsShadowedValueWrite(specificity))
+			// Consume the marker before any notification can make a new Value request.
+			if (_skipNextValueRequest)
+				_skipNextValueRequest = false;
+			else if (!IsShadowedValueWrite(specificity) &&
+				!(_recoercingStep && IsApplyingBinding && specificity is { IsHandler: true } && value == Value))
 			{
 				_requestedValue = value;
 				_userSetValue = true;
@@ -94,7 +99,7 @@ namespace Microsoft.Maui.Controls
 
 		bool IsShadowedValueWrite(SetterSpecificity? specificity)
 		{
-			if (!StepSize.HasValue || !specificity.HasValue || GetContext(ValueProperty) is not { } context)
+			if ((!_recoercingStep && !StepSize.HasValue) || !specificity.HasValue || GetContext(ValueProperty) is not { } context)
 				return false;
 
 			var current = context.Values.GetSpecificity();
@@ -105,18 +110,21 @@ namespace Microsoft.Maui.Controls
 
 		void RecoerceValue(bool stepChanged = false)
 		{
-			_isRecoercing = true;
+			bool wasRecoercingStep = _recoercingStep;
+			_recoercingStep = stepChanged || StepSize.HasValue;
+			_skipNextValueRequest = true;
 			try
 			{
 				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
-				if (stepChanged || StepSize.HasValue)
+				if (_recoercingStep)
 					SetValue(ValueProperty, requested, SetterSpecificity.FromHandler);
 				else
 					Value = requested;
 			}
 			finally
 			{
-				_isRecoercing = false;
+				_skipNextValueRequest = false;
+				_recoercingStep = wasRecoercingStep;
 			}
 		}
 

@@ -47,6 +47,7 @@ namespace Microsoft.Maui.Controls
 		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
 		PropertyContextStore _properties;
 		bool _applying;
+		internal bool IsApplyingBinding => _applying;
 		// Only elements forward sets to a handler; plain bindable objects skip the notification marker and completion hook.
 		readonly bool _tracksPropertySets;
 		WeakReference _inheritedContext;

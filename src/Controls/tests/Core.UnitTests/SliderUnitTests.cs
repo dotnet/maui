@@ -119,6 +119,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RecoercionRetainsValueRequestedFromValueChanged()
+		{
+			var slider = new Slider(0, 10, 4);
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 3)
+					slider.Value = 6;
+			};
+
+			slider.StepSize = 3;
+			Assert.Equal(6d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(6d, slider.Value);
+		}
+
+		[Fact]
 		public void SettingStepSizeThroughBindablePropertyAcceptsANullReset()
 		{
 			var slider = new Slider(0, 10, 4);
