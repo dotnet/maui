@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiLabel;
 using PlatformView = AndroidX.AppCompat.Widget.AppCompatTextView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TextBlock;
-#elif !PLATFORM || !IOS
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS)
 using PlatformView = System.Object;
 #endif
 
@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ILabel.Background)] = MapBackground,
 			[nameof(ILabel.Height)] = MapHeight,
 			[nameof(ILabel.Opacity)] = MapOpacity,
-			[nameof(IView.IsEnabled)] = MapIsEnabled,
 #endif
 #if IOS || MACCATALYST
 			// Attributed-text formatting must run after Text creates the native attributed string.
@@ -42,11 +41,10 @@ namespace Microsoft.Maui.Handlers
 #endif
 			[nameof(ITextStyle.TextColor)] = MapTextColor,
 			[nameof(ILabel.TextDecorations)] = MapTextDecorations,
-			[nameof(ILabel.IsTextSelectable)] = MapIsTextSelectable,
 #if ANDROID
 			[nameof(ILabel.Background)] = MapBackground,
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<ILabel, ILabelHandler> CommandMapper = new(ViewCommandMapper)
 		{

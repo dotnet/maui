@@ -39,7 +39,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Gets or sets the culture in which to evaluate the <see cref="Converter"/>.
+		/// Gets or sets the culture used by the converter. When there is no converter,
+		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
 		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
@@ -51,6 +52,8 @@ namespace Microsoft.Maui.Controls
 				_converterCulture = value;
 			}
 		}
+
+		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
 
 		/// <summary>
 		/// Gets or sets an optional parameter to pass to the <see cref="Converter"/>.
@@ -131,8 +134,7 @@ namespace Microsoft.Maui.Controls
 					_applying = true;
 					if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 					{
-						if (RuntimeFeature.EnableMauiDiagnostics)
-							BindingDiagnostics.SendBindingFailure(this, null, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+						BindingDiagnostics.SendBindingFailure(this, null, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 						return;
 					}
 					// ManualValueSetter specificity ensures TwoWay bindings continue updating after ConvertBack.
@@ -235,8 +237,7 @@ namespace Microsoft.Maui.Controls
 				_applying = true;
 				if (!BindingExpressionHelper.TryConvert(ref value, _targetProperty, _targetProperty.ReturnType, true))
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
-						BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
+					BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
 				targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
@@ -262,7 +263,7 @@ namespace Microsoft.Maui.Controls
 			if (valuearray != null && Converter != null)
 				value = Converter.Convert(valuearray, targetPropertyType, ConverterParameter, ConverterCulture);
 
-			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, out var formatted))
+			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, StringFormatCulture, out var formatted))
 				return formatted;
 
 			if (ReferenceEquals(BindableProperty.UnsetValue, value))
