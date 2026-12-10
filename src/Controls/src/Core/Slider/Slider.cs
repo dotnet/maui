@@ -69,25 +69,39 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: static (bindable, _, _) => ((Slider)bindable).RecoerceValue(stepChanged: true));
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Slider), 0d, BindingMode.TwoWay, coerceValue: (bindable, value) =>
-		{
-			var slider = (Slider)bindable;
-			var original = value;
-			// Only store the requested value if the user is setting it (not during recoercion)
-			if (!slider._isRecoercing)
+		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Slider), 0d, BindingMode.TwoWay,
+			coerceValue: static (bindable, value) => ((Slider)bindable).CoerceSliderValue(value, null),
+			propertyChanged: static (bindable, oldValue, newValue) =>
 			{
-				slider._requestedValue = original;
-				slider._userSetValue = true;
-			}
-			var coerced = original.Clamp(slider.Minimum, slider.Maximum);
-			if (SliderSteps.TryCreate(slider, out var steps))
-				coerced = steps.Snap(coerced);
-			return coerced == original ? value : coerced;
-		}, propertyChanged: (bindable, oldValue, newValue) =>
+				var slider = (Slider)bindable;
+				slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs(oldValue, newValue));
+			}).WithCoercionForSet(
+				static (bindable, value, specificity) => ((Slider)bindable).CoerceSliderValue(value, specificity),
+				static bindable => ((Slider)bindable).StepSize.HasValue);
+
+		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{
-			var slider = (Slider)bindable;
-			slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs(oldValue, newValue));
-		});
+			if (!_isRecoercing && !IsShadowedValueWrite(specificity))
+			{
+				_requestedValue = value;
+				_userSetValue = true;
+			}
+			var coerced = value.Clamp(Minimum, Maximum);
+			if (SliderSteps.TryCreate(this, out var steps))
+				coerced = steps.Snap(coerced);
+			return coerced == value ? value : coerced;
+		}
+
+		bool IsShadowedValueWrite(SetterSpecificity? specificity)
+		{
+			if (!StepSize.HasValue || !specificity.HasValue || GetContext(ValueProperty) is not { } context)
+				return false;
+
+			var current = context.Values.GetSpecificity();
+			if (current.IsHandler)
+				current = context.Values.GetClearedSpecificity();
+			return specificity.Value < current;
+		}
 
 		void RecoerceValue(bool stepChanged = false)
 		{

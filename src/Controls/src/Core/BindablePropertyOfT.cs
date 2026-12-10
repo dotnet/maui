@@ -76,7 +76,22 @@ namespace Microsoft.Maui.Controls
 		internal BindingPropertyChangedDelegate<T> TypedPropertyChanged { get; }
 		internal BindingPropertyChangingDelegate<T> TypedPropertyChanging { get; }
 		internal CoerceValueDelegate<T> TypedCoerceValue { get; }
+		internal Func<BindableObject, T, SetterSpecificity, T> TypedCoerceValueForSet { get; private set; }
 		internal CreateDefaultValueDelegate<BindableObject, T> TypedDefaultValueCreator { get; }
+
+		internal BindableProperty<T> WithCoercionForSet(Func<BindableObject, T, SetterSpecificity, T> coerce,
+			Func<BindableObject, bool> keepHandlerValueOnShadowedWrite)
+		{
+			TypedCoerceValueForSet = coerce;
+			KeepHandlerValueOnShadowedWrite = keepHandlerValueOnShadowedWrite;
+			CoerceValueForSet = (bindable, value, specificity) =>
+			{
+				T typed = (T)value;
+				T coerced = coerce(bindable, typed, specificity);
+				return IsIdentical(coerced, typed) ? value : BindableObject.BindablePropertyContext<T>.Box(coerced);
+			};
+			return this;
+		}
 
 		/// <summary>
 		/// The value of the property on an object that stores none, read from the object's own state. For properties
@@ -285,7 +300,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (property.TypedCoerceValue != null)
+			if (property.TypedCoerceValueForSet is { } coerceForSet)
+				value = coerceForSet(this, value, specificity);
+			else if (property.TypedCoerceValue != null)
 				value = property.TypedCoerceValue(this, value);
 
 			var context = (BindablePropertyContext<T>)(_properties.TryGetValue(property.InternalId, out var existing) ? existing : CreateContextForWrite(property));
@@ -319,7 +336,8 @@ namespace Microsoft.Maui.Controls
 		internal void ClearValueTyped<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity)
 		{
 			T original = context.GetValue();
-			if (context.GetSpecificity() == SetterSpecificity.FromHandler)
+			if (context.GetSpecificity() == SetterSpecificity.FromHandler
+				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true || specificity >= context.GetClearedSpecificity()))
 				context.Remove(SetterSpecificity.FromHandler);
 
 			// Removing a lower or absent specificity leaves the effective value unchanged.
@@ -336,7 +354,10 @@ namespace Microsoft.Maui.Controls
 			context.Remove(specificity);
 
 			// There's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here.
-			property.TypedCoerceValue?.Invoke(this, newValue);
+			if (property.TypedCoerceValueForSet is { } coerceForSet)
+				coerceForSet(this, newValue, specificity);
+			else
+				property.TypedCoerceValue?.Invoke(this, newValue);
 
 			if (changed)
 				OnBindablePropertySet(property, original, newValue);
@@ -390,7 +411,8 @@ namespace Microsoft.Maui.Controls
 				original = context.GetValue();
 			}
 
-			if (originalSpecificity == SetterSpecificity.FromHandler)
+			if (originalSpecificity == SetterSpecificity.FromHandler
+				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true || specificity >= context.GetClearedSpecificity()))
 			{
 				context.Remove(SetterSpecificity.FromHandler);
 				originalSpecificity = context.GetSpecificity();

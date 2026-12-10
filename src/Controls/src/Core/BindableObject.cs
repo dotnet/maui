@@ -790,7 +790,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (property.CoerceValue != null)
+			if (property.CoerceValueForSet is { } coerceForSet)
+				value = coerceForSet(this, value, specificity);
+			else if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
 			var context = GetOrCreateContextForWrite(property);
@@ -934,7 +936,8 @@ namespace Microsoft.Maui.Controls
 
 			//if the last value was set from handler, override it
 			if (specificity != SetterSpecificity.FromHandler
-				&& originalSpecificity == SetterSpecificity.FromHandler)
+				&& originalSpecificity == SetterSpecificity.FromHandler
+				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true || specificity >= context.Values.GetClearedSpecificity()))
 			{
 				values.Remove(SetterSpecificity.FromHandler);
 				originalSpecificity = values.GetSpecificity();

@@ -89,6 +89,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { 3d, 5d, 4d }, values);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LocalSteppedValueRemainsCoercedWhenStyleSetsValue(bool nativeInput)
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3 };
+			if (nativeInput)
+				((ISteppedSlider)slider).SetStepValue(9);
+
+			double expected = nativeInput ? 9d : 3d;
+			var values = new List<double>();
+			slider.ValueChanged += (_, e) => values.Add(e.NewValue);
+
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 6d } }
+			};
+
+			Assert.Equal(expected, slider.Value);
+			Assert.Empty(values);
+
+			slider.Style = null;
+			Assert.Equal(expected, slider.Value);
+			Assert.Empty(values);
+
+			slider.StepSize = null;
+			Assert.Equal(nativeInput ? 9d : 4d, slider.Value);
+		}
+
 		[Fact]
 		public void SettingStepSizeThroughBindablePropertyAcceptsANullReset()
 		{
