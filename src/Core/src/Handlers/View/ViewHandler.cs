@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || IOS || MACCATALYST
 				[nameof(ISafeAreaElement.SafeAreaEdges)] = MapSafeAreaEdges
 #endif
-			};
+			}.TrackFrameworkMappings();
 
 		/// <summary>
 		/// A dictionary that maps the virtual view commands to their platform view counterparts.

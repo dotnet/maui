@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Handlers
 	{
 		public static IPropertyMapper<IElement, IElementHandler> ElementMapper = new PropertyMapper<IElement, IElementHandler>()
 		{
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IElement, IElementHandler> ElementCommandMapper = new CommandMapper<IElement, IElementHandler>()
 		{
@@ -236,7 +236,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 #if __IOS__ || MACCATALYST
-		internal bool UsesPropertyMapper(IPropertyMapper mapper) => ReferenceEquals(_mapper, mapper);
+		internal bool UsesOnlyFrameworkMappings => _mapper is PropertyMapper { HasOnlyFrameworkMappings: true };
 
 		void RefreshAncestorContentRoles()
 		{

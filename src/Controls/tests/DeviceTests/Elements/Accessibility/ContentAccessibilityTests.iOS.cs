@@ -825,8 +825,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task DecorativeLayoutAppendRefreshesRoleAfterCustomShapeMapping() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DecorativeLayoutAppendRefreshesRoleAfterCustomShapeMapping(bool globalMapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -838,17 +840,39 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			var shape = new BoxView();
-			var mapper = new PropertyMapper<IShapeView, IShapeViewHandler>(ShapeViewHandler.Mapper);
-			mapper.AppendToMapping(nameof(IShapeView.Shape), (_, _) => nativeSibling.IsAccessibilityElement = true);
-			var shapeHandler = new ShapeViewHandler(mapper);
-			shapeHandler.SetMauiContext(handler.MauiContext!);
-			// With the built-in handler type but a custom mapper, this is still a shape view.
-			shape.Handler = shapeHandler;
-			Assert.True(nativeSibling.IsAccessibilityElement);
-			Assert.True(handler.PlatformView.IsAccessibilityElement);
-			layout.Insert(1, shape);
-			Assert.False(handler.PlatformView.IsAccessibilityElement);
-			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			var original = ShapeViewHandler.Mapper;
+			var mapper = globalMapper
+				? ShapeViewHandler.CreateDefaultMapper()
+				: new PropertyMapper<IShapeView, IShapeViewHandler>(original);
+			try
+			{
+				if (globalMapper)
+					ShapeViewHandler.Mapper = mapper;
+
+				mapper.AppendToMapping(nameof(IShapeView.Shape), (_, _) => nativeSibling.IsAccessibilityElement = true);
+
+				if (globalMapper)
+				{
+					Microsoft.Maui.Controls.Shapes.Shape.RemapForControls();
+				}
+				else
+				{
+					var shapeHandler = new ShapeViewHandler(mapper);
+					shapeHandler.SetMauiContext(handler.MauiContext!);
+					shape.Handler = shapeHandler;
+					Assert.True(nativeSibling.IsAccessibilityElement);
+					Assert.True(handler.PlatformView.IsAccessibilityElement);
+				}
+
+				layout.Insert(1, shape);
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				ShapeViewHandler.Mapper = original;
+			}
 		});
 
 	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel) : DataTemplateSelector

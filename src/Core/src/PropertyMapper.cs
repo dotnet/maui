@@ -21,6 +21,37 @@ namespace Microsoft.Maui
 	{
 		private protected readonly Dictionary<string, Action<IElementHandler, IElement>> _mapper = new(StringComparer.Ordinal);
 		IPropertyMapper[]? _chained;
+		IPropertyMapper? _frameworkParent;
+		bool _tracksFrameworkMappings;
+		bool _hasAppMappings;
+
+		internal PropertyMapper TrackFrameworkMappings()
+		{
+			_frameworkParent = _chained is { Length: 1 } ? _chained[0] : null;
+			_tracksFrameworkMappings = true;
+			return this;
+		}
+
+		internal bool HasOnlyFrameworkMappings =>
+			_tracksFrameworkMappings && !_hasAppMappings
+			&& (_frameworkParent is null ? _chained is null
+				: _chained is { Length: 1 } && ReferenceEquals(_chained[0], _frameworkParent)
+					&& _frameworkParent is PropertyMapper { HasOnlyFrameworkMappings: true });
+
+		internal static void RegisterFrameworkMappings<TMapper>(TMapper mapper, Action<TMapper> register)
+			where TMapper : IPropertyMapper
+		{
+			if (mapper is not PropertyMapper { _tracksFrameworkMappings: true } tracked)
+			{
+				register(mapper);
+				return;
+			}
+
+			// Controls' own registrations must not mask an earlier app customization.
+			bool hadAppMappings = tracked._hasAppMappings;
+			register(mapper);
+			tracked._hasAppMappings = hadAppMappings;
+		}
 
 		// The merged view of this mapper (and its chain) is published as a single reference so that
 		// everything derived from one merge - the keys, the mappings, and the key->mapping cache - is
@@ -44,6 +75,7 @@ namespace Microsoft.Maui
 		protected virtual void SetPropertyCore(string key, Action<IElementHandler, IElement> action)
 		{
 			_mapper[key] = action;
+			_hasAppMappings |= _tracksFrameworkMappings;
 
 			ClearMergedMappers();
 		}
@@ -209,6 +241,7 @@ namespace Microsoft.Maui
 			set
 			{
 				_chained = value;
+				_hasAppMappings |= _tracksFrameworkMappings;
 				ClearMergedMappers();
 			}
 		}
@@ -498,6 +531,12 @@ namespace Microsoft.Maui
 		public PropertyMapper(params IPropertyMapper[] chained)
 			: base(chained)
 		{
+		}
+
+		internal new PropertyMapper<TVirtualView, TViewHandler> TrackFrameworkMappings()
+		{
+			base.TrackFrameworkMappings();
+			return this;
 		}
 
 		public Action<TViewHandler, TVirtualView> this[string key]

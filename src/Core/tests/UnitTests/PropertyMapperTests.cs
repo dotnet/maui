@@ -13,6 +13,22 @@ namespace Microsoft.Maui.UnitTests
 	public class PropertyMapperTests
 	{
 		[Fact]
+		public void FrameworkRegistrationDoesNotHideAnAppMappingInTheChain()
+		{
+			var parent = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var mapper = new PropertyMapper<IView, IViewHandler>(parent).TrackFrameworkMappings();
+			PropertyMapper.RegisterFrameworkMappings(parent, static mappings =>
+				mappings.Add("Framework", static (_, _) => { }));
+			Assert.True(mapper.HasOnlyFrameworkMappings);
+
+			parent.AppendToMapping("Framework", static (_, _) => { });
+			PropertyMapper.RegisterFrameworkMappings(parent, static mappings =>
+				mappings.Add("AdditionalFramework", static (_, _) => { }));
+
+			Assert.False(mapper.HasOnlyFrameworkMappings);
+		}
+
+		[Fact]
 		public void MapperRetainsInsertionOrder()
 		{
 			// This test ensures the internal Dictionary implementation is not changed.

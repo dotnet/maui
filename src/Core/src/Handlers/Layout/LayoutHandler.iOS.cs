@@ -93,10 +93,8 @@ namespace Microsoft.Maui.Handlers
 			var childPlatformView = child.ToPlatform(MauiContext);
 			bool newShape = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& index == VirtualView.Count - 1 && targetIndex == index
-				&& GetType() == typeof(LayoutHandler) && child.Handler is ShapeViewHandler shapeHandler
-				&& shapeHandler.GetType() == typeof(ShapeViewHandler) && shapeHandler.UsesPropertyMapper(ShapeViewHandler.Mapper)
-				&& childPlatformView.GetType() == typeof(Platform.MauiShapeView)
-				&& childPlatformView.Superview is null;
+				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
+				&& IsStockShape(child, childPlatformView);
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
 
 			if (child.FlowDirection == FlowDirection.MatchParent)
@@ -108,6 +106,11 @@ namespace Microsoft.Maui.Handlers
 			if (!newShape || Platform.SemanticExtensions.InsertionCanChangeContentRole(PlatformView, childPlatformView))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
+
+		static bool IsStockShape(IView view, PlatformView nativeView) =>
+			view.Handler is ShapeViewHandler handler && handler.GetType() == typeof(ShapeViewHandler)
+			&& handler.UsesOnlyFrameworkMappings && ReferenceEquals(handler.PlatformView, nativeView)
+			&& nativeView.GetType() == typeof(Platform.MauiShapeView);
 
 		public void Update(int index, IView child)
 		{
