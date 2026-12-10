@@ -96,6 +96,60 @@ public partial class MalformedXmlnsPage : ContentPage
 		Assert.DoesNotContain("global::local:Helper.Helper.Greeting", output, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("Items?.Count", "int?")]
+	[InlineData(".Items?.Count", "int?")]
+	[InlineData("BindingContext.Items?.Count", "int?")]
+	[InlineData("Child?.Items.Count", "int?")]
+	[InlineData("Child?.OptionalCount", "int?")]
+	[InlineData("Child?.Position.X", "double?")]
+	[InlineData("Child?.Name", "string")]
+	[InlineData("Items.Count", "int")]
+	public void ConditionalAccess_ResultTypePreservesNullability(string expression, string expectedType)
+	{
+		var xaml =
+$$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.ConditionalAccessPage"
+             x:DataType="local:ConditionalAccessViewModel">
+    <Label Text="{ {{expression}} }" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.Collections.Generic;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class ConditionalAccessViewModel : INotifyPropertyChanged
+{
+	public List<string> Items { get; set; } = new();
+	public ConditionalAccessViewModel? Child { get; set; }
+	public int? OptionalCount => null;
+	public Microsoft.Maui.Graphics.Point Position { get; set; }
+	public string Name => "";
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class ConditionalAccessPage : ContentPage
+{
+	public ConditionalAccessPage() => InitializeComponent();
+}
+""";
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains($"TypedBinding<global::TestApp.ConditionalAccessViewModel, {expectedType}>", output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AmbiguousMember_ReportsMAUIX2008()
 	{
@@ -636,7 +690,8 @@ public partial class ReadOnlyStructIntermediatePage : ContentPage
 
 		Assert.NotNull(output);
 		Assert.Contains("TypedBinding<global::TestApp.ReadOnlyStructViewModel, double>", output, StringComparison.Ordinal);
-		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),\s*null,", output);
+		// Line info repeats the #line directive before each generated line of the binding.
+		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),(?:\s*#line [^\n]*)?\s*null,", output);
 		Assert.DoesNotContain("__source.ReadOnlyMargin.Top = __value", output, StringComparison.Ordinal);
 	}
 
