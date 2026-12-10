@@ -2823,6 +2823,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ClearingContentSemanticsRestoresNativeLabelAndHintAcrossRemaps() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { Content = new Button { Text = "Child action" } };
+			var native = CreateHandler<NativeSemanticDefaultsContentViewHandler>(view).PlatformView;
+			Assert.Equal("Native label", native.AccessibilityLabel);
+			Assert.Equal("Native hint", native.AccessibilityHint);
+
+			foreach (var label in new[] { "First override", "Second override" })
+			{
+				SemanticProperties.SetDescription(view, label);
+				SemanticProperties.SetHint(view, "Semantic hint");
+				Assert.Equal(label, native.AccessibilityLabel);
+				Assert.Equal("Semantic hint", native.AccessibilityHint);
+
+				view.ClearValue(SemanticProperties.DescriptionProperty);
+				view.ClearValue(SemanticProperties.HintProperty);
+				Assert.Equal("Native label", native.AccessibilityLabel);
+				Assert.Equal("Native hint", native.AccessibilityHint);
+			}
+		});
+
+	sealed class NativeSemanticDefaultsContentViewHandler : ContentViewHandler
+	{
+		protected override Microsoft.Maui.Platform.ContentView CreatePlatformView()
+		{
+			var native = base.CreatePlatformView();
+			native.AccessibilityLabel = "Native label";
+			native.AccessibilityHint = "Native hint";
+			return native;
+		}
+	}
+
+	[Fact]
 	public async Task HeadingRetainsAnAccessibleFocusStop()
 	{
 		var border = new Border { Content = new Button { Text = "Child action" } };
