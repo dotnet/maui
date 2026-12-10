@@ -69,6 +69,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="finished">An action to call when the animation is finished.</param>
 		/// <param name="repeat">A function that should return true if the animation should continue.</param>
 		/// <remarks>An explicitly assigned <see cref="BaseAnimation.StartDelay"/> is measured in seconds and is added before <paramref name="length"/>, which is measured in milliseconds. Child placement does not set a standalone delay. For a 10-second delay, set StartDelay to 10, not 10000.</remarks>
+		/// <exception cref="ArgumentOutOfRangeException">The explicit start delay is not finite when expressed in milliseconds.</exception>
 		public void Commit(IAnimatable owner, string name, uint rate = 16, uint length = 250, Easing easing = null, Action<double, bool> finished = null, Func<bool> repeat = null)
 		{
 			owner.Animate(name, this, rate, length, easing, finished, repeat);

@@ -81,6 +81,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(double.NaN)]
+		[InlineData(double.PositiveInfinity)]
+		[InlineData(double.NegativeInfinity)]
+		[InlineData(double.MaxValue)]
+		[InlineData(double.MinValue)]
+		public void ControlsCommitRejectsNonFiniteStartDelayBeforeRegistrationOrReplacement(double delay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			bool stepCalled = false;
+			var animation = new Animation(_ => stepCalled = true) { StartDelay = delay };
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => animation.Commit(view, "invalid-delay"));
+
+			Assert.False(stepCalled);
+			Assert.False(view.AnimationIsRunning("invalid-delay"));
+
+			double value = 0;
+			bool finished = false;
+			var running = new Animation(v => value = v);
+			running.Commit(view, "invalid-delay", length: 1000, finished: (_, canceled) =>
+			{
+				Assert.False(canceled);
+				finished = true;
+			});
+			manager.Tick(500);
+			Assert.Equal(0.5, value);
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => animation.Commit(view, "invalid-delay"));
+
+			Assert.False(stepCalled);
+			Assert.False(finished);
+			Assert.True(view.AnimationIsRunning("invalid-delay"));
+			manager.Tick(500);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("invalid-delay"));
+		}
+
+		[Theory]
 		[InlineData("Add", false)]
 		[InlineData("Add", true)]
 		[InlineData("Insert", false)]
