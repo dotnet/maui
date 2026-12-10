@@ -14,7 +14,7 @@ namespace Microsoft.Maui.UnitTests.Handlers
 	/// <para>
 	/// <c>Core.ExternalBackend</c> only proves what it is compiled against. The failure it guards is
 	/// target-framework specific — <c>CS0738</c> on a platform target framework, <c>CS9333</c>/
-	/// <c>CS8766</c> on the platform-neutral one — so a target framework that
+	/// <c>CS8766</c> on the platform-neutral and netstandard ones — so a target framework that
 	/// <c>Microsoft.Maui.Core</c> ships but the guard project does not compile is an untested target
 	/// framework, and the gap would be silent.
 	/// </para>
@@ -41,6 +41,15 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			// $(MauiPlatforms), so keeping the expressions identical makes the platform set
 			// impossible to drift between the two.
 			Assert.Equal(core, externalBackend);
+		}
+
+		[Fact]
+		public void ExternalBackendCompilesNetStandardTargetFrameworks()
+		{
+			var externalBackend = ReadTargetFrameworks(ExternalBackendProject);
+
+			Assert.Contains("netstandard2.0", externalBackend, StringComparison.Ordinal);
+			Assert.Contains("netstandard2.1", externalBackend, StringComparison.Ordinal);
 		}
 
 		[Fact]

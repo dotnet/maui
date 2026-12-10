@@ -1,3 +1,4 @@
+using Microsoft.Maui.Controls.Build.Tasks;
 using Xunit;
 
 using static Microsoft.Maui.Controls.Xaml.UnitTests.MockSourceGenerator;
@@ -15,7 +16,9 @@ public partial class Gh11711 : ContentPage
 		[XamlInflatorData]
 		internal void FormatExceptionAreCaught(XamlInflator inflator)
 		{
-			if (inflator == XamlInflator.SourceGen)
+			if (inflator == XamlInflator.XamlC)
+				Assert.Throws<BuildException>(() => MockCompiler.Compile(typeof(Gh11711)));
+			else if (inflator == XamlInflator.SourceGen)
 			{
 				var result = CreateMauiCompilation()
 					.WithAdditionalSource(

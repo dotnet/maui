@@ -11,6 +11,10 @@
     <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.EnableMauiAspire"
                                     Value="$(_EnableMauiAspire)"
                                     Trim="true" />
+    <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled"
+                                    Condition="'$(MauiiOSRetainIdleWrapperViews)' != ''"
+                                    Value="$(MauiiOSRetainIdleWrapperViews)"
+                                    Trim="true" />
   </ItemGroup>
 
   <Target Name="_MauiValidateAspireConfiguration" BeforeTargets="PrepareForBuild">
