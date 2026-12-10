@@ -20,8 +20,14 @@ namespace Microsoft.Maui.Handlers
 		CancellationTokenSource? _backgroundLoad;
 		bool _hasManagedBackground;
 
-		protected override MauiTriStateCheckBox CreatePlatformView() =>
-			new MauiTriStateCheckBox(MauiMaterialContextThemeWrapper.Create(Context));
+		protected override MauiTriStateCheckBox CreatePlatformView()
+		{
+			var platformView = new MauiTriStateCheckBox(MauiMaterialContextThemeWrapper.Create(Context));
+			// A null foreground selects CheckBox's default tint before any managed color is applied.
+			// Initialize it here so app-supplied platform-view factory tints remain untouched.
+			platformView.UpdateCheckBoxForeground(null);
+			return platformView;
+		}
 
 		protected override void ConnectHandler(MauiTriStateCheckBox platformView)
 		{

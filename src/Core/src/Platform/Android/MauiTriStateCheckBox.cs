@@ -14,7 +14,6 @@ namespace Microsoft.Maui.Platform
 		public MauiTriStateCheckBox(Context context) : base(context)
 		{
 			SoundEffectsEnabled = false;
-			this.SetClipToOutline(true);
 
 			// Replace only the stock legacy button; a custom button can draw its own glyphs.
 			if (ButtonIconDrawable is null && (ButtonDrawable is null || UsesLegacyButton(Context ?? context)))
