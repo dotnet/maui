@@ -972,10 +972,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Theory(DisplayName = "Removing Shell top tabs with hidden navigation bar restores the Android window status bar color")]
+		[Theory(DisplayName = "Removing and restoring Shell top tabs with hidden navigation bar updates the Android status bar color")]
 		[InlineData(true)]
 		[InlineData(false)]
-		public async Task HiddenShellNavigationBarTopTabsRemovalRestoresWindowStatusBarColor(bool transparent)
+		public async Task HiddenShellNavigationBarTopTabsChangesUpdateWindowStatusBarColor(bool transparent)
 		{
 			// Newer Android versions can enforce transparency regardless of the requested color.
 			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
@@ -988,12 +988,13 @@ namespace Microsoft.Maui.DeviceTests
 			Shell.SetNavBarIsVisible(firstPage, false);
 			Shell.SetNavBarIsVisible(secondPage, false);
 
+			var firstContent = new ShellContent { Title = "First", Content = firstPage };
 			var secondContent = new ShellContent { Title = "Second", Content = secondPage };
 			var section = new ShellSection
 			{
 				Items =
 				{
-					new ShellContent { Title = "First", Content = firstPage },
+					firstContent,
 					secondContent
 				}
 			};
@@ -1011,12 +1012,18 @@ namespace Microsoft.Maui.DeviceTests
 
 				var appBar = GetPlatformToolbar(handler).Parent.GetParentOfType<AppBarLayout>();
 				Assert.NotNull(appBar);
-				await AssertEventually(() => appBar.GetChildrenOfType<Google.Android.Material.Tabs.TabLayout>().Any(t => t.IsShown && t.Height > 0),
+				bool TopTabsAreVisible() => appBar.GetChildrenOfType<Google.Android.Material.Tabs.TabLayout>().Any(t => t.IsShown && t.Height > 0);
+				await AssertEventually(TopTabsAreVisible,
 					message: "Shell top tabs were not shown for a section with two contents.");
+				Assert.Same(firstContent, section.CurrentItem);
 
 #pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
 				var originalColor = platformWindow.StatusBarColor;
 				var appColor = transparent ? global::Android.Graphics.Color.Transparent : Colors.Purple.ToPlatform();
+				bool selectionChanged = false;
+				System.ComponentModel.PropertyChangedEventHandler onSelectionChanged = (_, e) =>
+					selectionChanged |= e.PropertyName == nameof(ShellSection.CurrentItem);
+				section.PropertyChanged += onSelectionChanged;
 				try
 				{
 					platformWindow.SetStatusBarColor(appColor);
@@ -1029,11 +1036,34 @@ namespace Microsoft.Maui.DeviceTests
 					// Neither the current page nor the toolbar visibility changes here; only the tab strip hides.
 					section.Items.Remove(secondContent);
 
+					await AssertEventually(() => !TopTabsAreVisible(),
+						message: "Shell top tabs did not hide after removing the unselected content.");
 					await AssertEventually(() => platformWindow.StatusBarColor == appColor.ToArgb(),
 						message: "Status bar kept the Shell background after the top tab strip was hidden.");
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(0, GetPlatformToolbar(handler).LayoutParameters?.Height);
+
+					var sectionHandler = section.Handler as Microsoft.Maui.Controls.Handlers.ShellSectionHandler;
+					if (sectionHandler is not null)
+					{
+						// Hiding the strip is synchronous, but the handler removes its fragment asynchronously.
+						await AssertEventually(() => sectionHandler.ContentTabLayout is { Parent: null, IsAttachedToWindow: false },
+							message: "The Shell handler did not detach the hidden top tabs before restoring the second content.");
+					}
+
+					section.Items.Add(secondContent);
+
+					await AssertEventually(TopTabsAreVisible,
+						message: "Shell top tabs did not reappear after restoring the second content.");
+					await AssertEventually(() => platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb(),
+						message: "Status bar did not reapply the Shell background after the top tab strip reappeared.");
+					Assert.False(selectionChanged, "Changing the tab count should not change the selected content.");
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(0, GetPlatformToolbar(handler).LayoutParameters?.Height);
 				}
 				finally
 				{
+					section.PropertyChanged -= onSelectionChanged;
 					platformWindow.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
 				}
 #pragma warning restore CA1422

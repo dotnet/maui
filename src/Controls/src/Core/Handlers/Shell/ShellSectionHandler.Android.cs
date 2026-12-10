@@ -303,7 +303,8 @@ namespace Microsoft.Maui.Controls.Handlers
             _shellSectionAdapter = new ShellSectionTabbedViewAdapter(VirtualView);
             _tabbedViewManager = new TabbedViewManager(MauiContext, _viewPager)
             {
-                TabLayout = _contentTabLayout
+                TabLayout = _contentTabLayout,
+                OnTopTabsAttached = ReapplyTopTabsAppearance
             };
             _tabbedViewManager.SetElement(_shellSectionAdapter);
 
@@ -826,6 +827,18 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         #region IAppearanceObserver - TabLayout Appearance Only
+
+        void ReapplyTopTabsAppearance()
+        {
+            if (RuntimeFeature.UseMauiAndroidSystemBarBackgrounds &&
+                VirtualView is { } section &&
+                _registeredShell is { } shell &&
+                _contentTabLayout?.IsShown == true &&
+                IsCurrentlyActiveSection())
+            {
+                ((IAppearanceObserver)this).OnAppearanceChanged(shell.GetAppearanceForPivot(section));
+            }
+        }
 
         /// <summary>
         /// Called when Shell appearance changes.
