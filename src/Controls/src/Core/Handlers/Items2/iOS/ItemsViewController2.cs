@@ -316,7 +316,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal bool IsExecutingNativeScrollRequest => _executingScrollRequest != 0;
 
-		internal virtual void NativeScrolled()
+		internal virtual void NativeScrolled(bool reenteredScrolled)
 		{
 		}
 

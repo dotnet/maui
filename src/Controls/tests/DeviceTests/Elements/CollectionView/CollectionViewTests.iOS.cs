@@ -191,6 +191,61 @@ namespace Microsoft.Maui.DeviceTests
 		public Task DirectNativeScrollSupersedesPendingGroupHeaderCorrection() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, directNativeScroll: true);
 
+		[Fact]
+		public async Task ReentrantNativeScrollSupersedesGroupHeaderCorrection()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 250,
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 5).Select(_ => new[] { "First", "Second", "Third" }).ToArray(),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 48, Text = "Group header" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = handler.Controller.CollectionView;
+				using var path = NSIndexPath.FromItemSection(0, 1);
+				await AssertEventually(() => native.Window is not null &&
+					native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path) is { Frame.IsEmpty: false });
+
+				var header = native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path);
+				double alignedOffset = header.Frame.Y - native.AdjustedContentInset.Top;
+				double replacementOffset = alignedOffset - 64;
+				Assert.True(alignedOffset - native.ContentOffset.Y > 64);
+				bool replaced = false;
+				void ReplaceOffset(object sender, ItemsViewScrolledEventArgs args)
+				{
+					if (replaced || Math.Abs((double)native.ContentOffset.Y - alignedOffset) > 1)
+						return;
+
+					replaced = true;
+					native.SetContentOffset(new CGPoint(native.ContentOffset.X, replacementOffset), false);
+				}
+
+				collectionView.Scrolled += ReplaceOffset;
+				try
+				{
+					collectionView.ScrollToGroup(1, animate: false);
+					Assert.True(replaced, "The native replacement must occur inside the group's Scrolled callback.");
+					Assert.InRange((double)native.ContentOffset.Y - replacementOffset, -1d, 1d);
+
+					var afterCorrection = new TaskCompletionSource<bool>();
+					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
+					await afterCorrection.Task;
+					Assert.InRange((double)native.ContentOffset.Y - replacementOffset, -1d, 1d);
+					Assert.NotNull(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path));
+				}
+				finally
+				{
+					collectionView.Scrolled -= ReplaceOffset;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(0, true)]
 		[InlineData(12, true)]

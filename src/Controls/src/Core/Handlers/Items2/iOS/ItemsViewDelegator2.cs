@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 	{
 		readonly WeakReference<TViewController> _viewController;
 		bool _notifyingThreshold;
+		int? _notifyingScrolledRequest;
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		public UICollectionViewLayout ItemsViewLayout { get; }
@@ -41,7 +42,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (scrollView is UICollectionView scrolledCollectionView && ViewController is { } controller)
 			{
-				controller.NativeScrolled();
+				controller.NativeScrolled(_notifyingScrolledRequest == controller.CurrentScrollRequest);
 				controller.ScrollAnchor?.Scrolled(scrolledCollectionView, controller.ItemsView as StructuredItemsView,
 					controller.GetScrollDirection() == UICollectionViewScrollDirection.Vertical);
 			}
@@ -75,7 +76,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (itemsView is null || source is null)
 				return;
 
-			itemsView.SendScrolled(itemsViewScrolledEventArgs);
+			var previousNotifyingRequest = _notifyingScrolledRequest;
+			_notifyingScrolledRequest = viewController.CurrentScrollRequest;
+			try
+			{
+				itemsView.SendScrolled(itemsViewScrolledEventArgs);
+			}
+			finally
+			{
+				_notifyingScrolledRequest = previousNotifyingRequest;
+			}
 
 			PreviousHorizontalOffset = (float)contentOffsetX;
 			PreviousVerticalOffset = (float)contentOffsetY;

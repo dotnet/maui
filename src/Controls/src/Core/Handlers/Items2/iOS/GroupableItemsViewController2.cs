@@ -29,6 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		Action _scrollAnimationEndedCallback;
 		int _groupHeaderScrollVersion;
 		bool _groupHeaderScrollCorrectionPending;
+		int? _executingGroupHeaderRequest;
 
 		public GroupableItemsViewController2(TItemsView groupableItemsView, UICollectionViewLayout layout)
 			: base(groupableItemsView, layout)
@@ -274,9 +275,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (collectionView is Items.MauiCollectionView mauiCollectionView)
 				mauiCollectionView.ClearPendingScrollRestore();
 #endif
-			// Stop the previous animation even if the requested header is already aligned.
-			StopScrollAnimation(request);
-			return ScrollToHeaderFrame(initialFrame, animate);
+			ScrollToHeaderFrame(initialFrame, animate, stopPreviousAnimation: true);
+			return true;
 
 			bool IsCurrentRequest() => version == _groupHeaderScrollVersion && IsLatestScrollRequest(request);
 
@@ -320,29 +320,44 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return true;
 			}
 
-			bool ScrollToHeaderFrame(CGRect headerFrame, bool animated)
+			void ScrollToHeaderFrame(CGRect headerFrame, bool animated, bool stopPreviousAnimation = false)
 			{
 				if (!IsCurrentRequest())
-					return true;
+					return;
 
-				var offset = GetGroupHeaderOffset(collectionView, headerFrame);
-				var current = collectionView.ContentOffset;
-				if (Math.Abs((double)(offset.X - current.X)) <= 0.5 &&
-					Math.Abs((double)(offset.Y - current.Y)) <= 0.5)
-					return true;
+				bool animating;
+				var previousRequest = _executingGroupHeaderRequest;
+				_executingGroupHeaderRequest = request;
+				try
+				{
+					// Stop the previous animation even if the requested header is already aligned.
+					if (stopPreviousAnimation)
+						StopScrollAnimation(request);
 
-				// Off-screen frames use estimated sizes. Re-resolve the same header after UIKit
-				// realizes cells at the new offset, rather than treating the first frame as final.
-				bool animating = ScrollToGroupHeaderOffset(offset, animated, request);
+					if (!IsCurrentRequest())
+						return;
+
+					var offset = GetGroupHeaderOffset(collectionView, headerFrame);
+					var current = collectionView.ContentOffset;
+					if (Math.Abs((double)(offset.X - current.X)) <= 0.5 &&
+						Math.Abs((double)(offset.Y - current.Y)) <= 0.5)
+						return;
+
+					// Re-resolve offscreen estimates after UIKit realizes cells at the new offset.
+					animating = ScrollToGroupHeaderOffset(offset, animated, request);
+				}
+				finally
+				{
+					_executingGroupHeaderRequest = previousRequest;
+				}
+
 				if (!IsCurrentRequest())
-					return true;
+					return;
 
 				if (animating)
 					SetScrollAnimationEndedCallback(QueueCorrection);
 				else
 					QueueCorrection();
-
-				return true;
 			}
 
 			void QueueCorrection()
@@ -399,10 +414,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		internal override void NativeScrolled()
+		internal override void NativeScrolled(bool reenteredScrolled)
 		{
-			// A native scroll that is not part of the request or self-sizing owns the viewport now.
-			if (_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest && !IsInScrollLayout)
+			// A nested native scroll from the app's Scrolled callback also owns the viewport,
+			// even before the outer SetContentOffset has returned to queue its correction.
+			if (!IsInScrollLayout &&
+				((_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest) ||
+				 (reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest)))
 				CancelGroupHeaderScroll();
 		}
 
