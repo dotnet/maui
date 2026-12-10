@@ -96,6 +96,32 @@ namespace Microsoft.Maui.DeviceTests
                 Assert.Equal(nativeValue, native.Value, 5);
             });
 
+        [Fact]
+        public Task AppleSliderRemapsNativeRangeWhenStepSizeChanges() =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var slider = new Slider(2, 12, 5);
+                var native = CreateHandler<SliderHandler>(slider).PlatformView;
+
+                AssertSelection(5, 2, 12, 5);
+
+                slider.StepSize = 3;
+                AssertSelection(5, 0, 1, 0.3f);
+
+                slider.StepSize = 2;
+                AssertSelection(6, 0, 1, 0.4f);
+
+                slider.StepSize = null;
+                AssertSelection(5, 2, 12, 5);
+
+                void AssertSelection(double value, float min, float max, float position)
+                {
+                    Assert.Equal(value, slider.Value);
+                    Assert.Equal((min, max), (native.MinValue, native.MaxValue));
+                    Assert.Equal(position, native.Value, 5);
+                }
+            });
+
         [Fact("Slider Does Not Leak")]
         public async Task DoesNotLeak()
         {
