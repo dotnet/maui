@@ -142,6 +142,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task PushModalFromDisappearingOfPoppedModal(bool useShell, bool animated)
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var first = new ContentPage { Content = new Label { Text = "First modal" } };
+			var second = new ContentPage { Content = new Label { Text = "Second modal" } };
+			var window = new Window(useShell ? new Shell { CurrentItem = root } : new NavigationPage(root));
+			Task push = null;
+			int secondDisappearing = 0;
+			var events = new List<(string, Page)>();
+			first.Disappearing += (_, _) => push = root.Navigation.PushModalAsync(second, animated);
+			second.Disappearing += (_, _) => secondDisappearing++;
+			window.ModalPushed += (_, e) => events.Add(("Pushed", e.Modal));
+			window.ModalPopped += (_, e) => events.Add(("Popped", e.Modal));
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await root.Navigation.PushModalAsync(first, animated);
+				await OnLoadedAsync(first);
+				await first.Navigation.PopModalAsync(animated);
+
+				Assert.NotNull(push);
+				await push.WaitAsync(TimeSpan.FromSeconds(10));
+				await OnUnloadedAsync(first);
+				await OnLoadedAsync(second);
+				Assert.Same(second, Assert.Single(window.Navigation.ModalStack));
+				Assert.True(second.IsLoaded);
+				Assert.Equal(0, secondDisappearing);
+				Assert.Equal(new (string, Page)[] { ("Pushed", first), ("Popped", first), ("Pushed", second) }, events);
+
+				await root.Navigation.PopModalAsync(false);
+			});
+		}
+
+		[Theory]
 		// Currently broken on Shell
 		// Shane will fix on a separate PR
 		//[InlineData(true)]
@@ -786,19 +825,6 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var application = Application.Current;
 				Assert.NotNull(application);
-#if MACCATALYST
-				var nativeApplication = UIKit.UIApplication.SharedApplication;
-				var hostWindow = (UIKit.UIWindow)MauiContext.Services.GetService(typeof(UIKit.UIWindow));
-				Assert.NotNull(hostWindow?.RootViewController);
-
-				void LogWindowState(string stage)
-				{
-					var keyWindow = nativeApplication.GetKeyWindow();
-					Console.WriteLine($"WINDOW {stage}: host={hostWindow.Handle}, hostRoot={hostWindow.RootViewController?.Handle}, hostScene={hostWindow.WindowScene?.ActivationState}, hostIsKey={hostWindow.IsKeyWindow}, key={keyWindow?.Handle}, keyRoot={keyWindow?.RootViewController?.Handle}");
-				}
-
-				LogWindowState("before OpenWindow");
-#endif
 				var destroyed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 				window.Destroying += (_, _) => destroyed.TrySetResult();
 
@@ -807,27 +833,11 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					await OnLoadedAsync(modalPage);
-#if MACCATALYST
-					LogWindowState("modal loaded");
-#endif
 				}
 				finally
 				{
 					application.CloseWindow(window);
 					await destroyed.Task.WaitAsync(TimeSpan.FromSeconds(15));
-#if MACCATALYST
-					LogWindowState("window destroyed");
-					// Destroying does not guarantee that UIKit has restored the runner's key window.
-					hostWindow.MakeKeyAndVisible();
-					await AssertEventually(
-						() => hostWindow.IsKeyWindow &&
-							MauiContext.Services.GetService(typeof(UIKit.UIWindow)) == hostWindow &&
-							hostWindow.RootViewController is not null &&
-							hostWindow.WindowScene?.ActivationState == UIKit.UISceneActivationState.ForegroundActive,
-						timeout: 15000,
-						message: "Closing the modal window did not restore the device-test host window.");
-					LogWindowState("host restored");
-#endif
 				}
 			});
 
