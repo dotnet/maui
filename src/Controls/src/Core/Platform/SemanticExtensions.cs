@@ -11,9 +11,10 @@ namespace Microsoft.Maui.Controls.Platform
 			this View virtualView,
 			[NotNullWhen(true)] out TapGestureRecognizer? tapGestureRecognizer)
 		{
-			foreach (var gesture in virtualView.GestureRecognizers)
+			var gestures = virtualView.GestureRecognizers;
+			for (int i = 0; i < gestures.Count; i++)
 			{
-				if (gesture is TapGestureRecognizer tgr && tgr.IsAccessibleTapGesture())
+				if (gestures[i] is TapGestureRecognizer tgr && tgr.IsAccessibleTapGesture())
 				{
 					tapGestureRecognizer = tgr;
 					return true;
@@ -33,9 +34,10 @@ namespace Microsoft.Maui.Controls.Platform
 			this View virtualView,
 			[NotNullWhen(true)] out LongPressGestureRecognizer? longPressGestureRecognizer)
 		{
-			foreach (var gesture in virtualView.GestureRecognizers)
+			var gestures = virtualView.GestureRecognizers;
+			for (int i = 0; i < gestures.Count; i++)
 			{
-				if (gesture is LongPressGestureRecognizer lpgr)
+				if (gestures[i] is LongPressGestureRecognizer lpgr)
 				{
 					longPressGestureRecognizer = lpgr;
 					return true;
