@@ -283,6 +283,34 @@ namespace Microsoft.Maui.DeviceTests
 				overlayContent.IsVisible = true;
 				Layout();
 				Assert.Same(platformTopButton, platformRoot.HitTest(point, null));
+
+				if (withClip)
+				{
+					overlayContent.InputTransparent = true;
+					overlayContent.IsVisible = false;
+					Layout();
+					Assert.Same(platformBottomButton, platformRoot.HitTest(point, null));
+
+					var wrapper = Assert.IsType<WrapperView>(overlayHandler.ContainerView);
+					var originalRetention = RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled;
+					RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled = true;
+					try
+					{
+						overlay.Clip = null;
+						Layout();
+						Assert.Same(wrapper, overlayHandler.ContainerView);
+						Assert.Null(wrapper.Clip);
+						Assert.Same(platformBottomButton, platformRoot.HitTest(point, null));
+
+						wrapper.AddGestureRecognizer(tap);
+						Assert.Same(wrapper, platformRoot.HitTest(point, null));
+						wrapper.RemoveGestureRecognizer(tap);
+					}
+					finally
+					{
+						RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled = originalRetention;
+					}
+				}
 			});
 		}
 
