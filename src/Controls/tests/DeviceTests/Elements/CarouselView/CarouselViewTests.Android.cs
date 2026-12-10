@@ -6,6 +6,7 @@ using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
@@ -106,9 +107,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 2)]
-		[InlineData(true, 0)]
-		public async Task LatestStartupSelectionSupersedesCurrentItemWithoutBlockingLaterScroll(bool selectByCurrentItem, int expectedIndex)
+		[InlineData(false, 2, false, false)]
+		[InlineData(true, 0, false, false)]
+		[InlineData(true, 1, true, false)]
+		[InlineData(true, 0, true, false)]
+		[InlineData(true, 1, true, true)]
+		public async Task LatestStartupSelectionSupersedesCurrentItemWithoutBlockingLaterScroll(
+			bool selectByCurrentItem, int expectedIndex, bool afterReplay, bool animateReplacement)
 		{
 			SetupBuilder();
 
@@ -127,6 +132,9 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			bool selectedBeforeLayout = false;
+			bool selectedBeforeReplayWasLaidOut = false;
+			bool animatedReplacement = false;
+			carouselView.Scrolled += (_, _) => animatedReplacement |= carouselView.IsScrolling;
 			carouselView.HandlerChanged += SelectBeforeLayout;
 			void SelectBeforeLayout(object sender, System.EventArgs args)
 			{
@@ -136,7 +144,20 @@ namespace Microsoft.Maui.DeviceTests
 				carouselView.HandlerChanged -= SelectBeforeLayout;
 				selectedBeforeLayout = !recyclerView.IsLaidOut;
 				carouselView.CurrentItem = items[4];
-				if (selectByCurrentItem)
+				if (afterReplay)
+				{
+					// The handler's global layout listener runs first and requests the replayed jump.
+					new GenericGlobalLayoutListener((listener, _) =>
+					{
+						listener.Invalidate();
+						selectedBeforeReplayWasLaidOut = recyclerView.IsLayoutRequested &&
+							recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+							Equals(element.BindingContext, items[0]);
+						carouselView.IsScrollAnimated = animateReplacement;
+						carouselView.CurrentItem = items[expectedIndex];
+					}, recyclerView);
+				}
+				else if (selectByCurrentItem)
 					carouselView.CurrentItem = items[expectedIndex];
 				else
 					carouselView.Position = expectedIndex;
@@ -145,8 +166,13 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var recyclerView = handler.PlatformView;
-				Assert.True(selectedBeforeLayout, "The startup selections should be requested before the first native layout.");
-				await AssertEventually(() => IsSelected(expectedIndex), timeout: 5000, message: "The latest startup selection should be centered.");
+				Assert.True(selectedBeforeLayout, "The initial startup selection should be requested before the first native layout.");
+				await AssertEventually(() => (!afterReplay || (!recyclerView.IsLayoutRequested && !carouselView.IsScrolling)) && IsSelected(expectedIndex),
+					timeout: 5000, message: "The latest startup selection should be centered.");
+				if (afterReplay)
+					Assert.True(selectedBeforeReplayWasLaidOut, "The new selection should be made after replay but before the jump is laid out.");
+				if (animateReplacement)
+					Assert.True(animatedReplacement, "The replacement selection should scroll with animation.");
 
 				carouselView.Position = 3;
 				await AssertEventually(() => IsSelected(3), timeout: 5000, message: "A later Position should select and center D.");

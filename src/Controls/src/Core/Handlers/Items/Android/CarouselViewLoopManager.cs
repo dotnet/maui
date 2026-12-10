@@ -38,13 +38,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (recyclerView.IsInLayout)
 				return;
 
-			if (recyclerView is not IMauiRecyclerView<CarouselView> mauiRecyclerView)
+			if (recyclerView is not MauiCarouselRecyclerView mauiRecyclerView)
 				return;
 
 			if (_pendingScrollTo is { } request)
 			{
 				ClearPendingScrollTo();
-				mauiRecyclerView.ScrollTo(request);
+				mauiRecyclerView.ReplayPendingScrollTo(request);
 			}
 		}
 

@@ -14,11 +14,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		CarouselViewLoopManager _carouselViewLoopManager;
 		int _oldPosition;
 		int _gotoPosition = -1;
+		ScrollToRequestEventArgs _replayingScrollTo;
 		int? _rendererPosition;
 		int _scrollToCounter = 0;
 		int _currentItemUpdateCounter;
 		int _adapterResetPositionUpdateCounter;
 		bool _noNeedForScroll;
+		bool _replayedJumpAwaitsLayout;
 		bool _initialized;
 		bool _isVisible;
 		bool _disposed;
@@ -195,6 +197,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Reset lifecycle state so the next element setup starts cleanly.
 			_initialized = false;
+			_replayedJumpAwaitsLayout = false;
 			_lastLoopValue = null;
 
 			ClearLayoutListener();
@@ -261,6 +264,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_gotoPosition = -1;
+			_replayedJumpAwaitsLayout = false;
 			if (oldItemViewAdapter != null)
 				_carouselViewLoopManager.ClearPendingScrollTo();
 
@@ -299,6 +303,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.UpdateItemSpacing();
 		}
 
+		internal void ReplayPendingScrollTo(ScrollToRequestEventArgs args)
+		{
+			if (_replayedJumpAwaitsLayout)
+			{
+				if (IsLayoutRequested)
+				{
+					_carouselViewLoopManager.SetPendingScrollTo(args);
+					return;
+				}
+
+				_replayedJumpAwaitsLayout = false;
+			}
+
+			var previousReplay = _replayingScrollTo;
+			_replayingScrollTo = args;
+			try
+			{
+				ScrollTo(args);
+			}
+			finally
+			{
+				_replayingScrollTo = previousReplay;
+			}
+		}
+
 		public override void ScrollTo(ScrollToRequestEventArgs args)
 		{
 			var position = DetermineTargetPosition(args);
@@ -327,10 +356,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (_gotoPosition == -1 && _initialized)
 					_gotoPosition = args.Index;
+
+				if (_replayedJumpAwaitsLayout && GetLayoutManager() is LinearLayoutManager layoutManager &&
+					this.GetCenteredView() is { } centeredView && layoutManager.GetPosition(centeredView) is var center &&
+					center != RecyclerView.NoPosition)
+				{
+					// Replace the old native jump without changing the animation's starting item.
+					_gotoPosition = args.Index;
+					ScrollHelper.JumpScrollToPosition(center, Microsoft.Maui.Controls.ScrollToPosition.Center);
+					_carouselViewLoopManager.SetPendingScrollTo(args);
+					return;
+				}
+
 				ScrollHelper.AnimateScrollToPosition(position, args.ScrollToPosition);
 			}
 			else
 			{
+				_replayedJumpAwaitsLayout |= ReferenceEquals(args, _replayingScrollTo);
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
 		}
@@ -1091,13 +1133,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var currentItemPosition = ItemsViewAdapter.ItemsSource.GetPosition(Carousel.CurrentItem);
 			var carouselPosition = Carousel.Position;
 
-			if (currentItemPosition >= 0)
-				SupersedePendingScrollTo();
+			var replacesReplayedJump = currentItemPosition >= 0 && SupersedePendingScrollTo();
 
-			if (_gotoPosition == -1 && currentItemPosition != carouselPosition)
+			if (replacesReplayedJump || (_gotoPosition == -1 && currentItemPosition != carouselPosition))
 			{
-				_gotoPosition = currentItemPosition;
-				ScrollToItemPosition(currentItemPosition, Carousel.AnimateCurrentItemChanges);
+				var alreadyCentered = replacesReplayedJump && GetCarouselViewCurrentIndex(carouselPosition) == currentItemPosition;
+				_gotoPosition = alreadyCentered && currentItemPosition == carouselPosition ? -1 : currentItemPosition;
+				ScrollToItemPosition(currentItemPosition, Carousel.AnimateCurrentItemChanges && !alreadyCentered);
 			}
 		}
 
@@ -1144,29 +1186,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// A nested application selection differs from the position Android is reporting.
-			if (_initialized && carouselPosition != _rendererPosition)
-				SupersedePendingScrollTo();
+			var replacesReplayedJump = _initialized && carouselPosition != _rendererPosition && SupersedePendingScrollTo();
 
 			var centerPosition = GetCarouselViewCurrentIndex(carouselPosition);
-			if (_gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition)
+			if (replacesReplayedJump || (_gotoPosition == -1 && !Carousel.IsDragging && !Carousel.IsScrolling && centerPosition != carouselPosition))
 			{
 				if (_initialized)
 				{
-					_gotoPosition = carouselPosition;
+					_gotoPosition = centerPosition == carouselPosition ? -1 : carouselPosition;
 				}
 
-				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges);
+				ScrollToItemPosition(carouselPosition, Carousel.AnimatePositionChanges && centerPosition != carouselPosition);
 			}
 			SetCurrentItem(carouselPosition);
 		}
 
 		// A newer application selection replaces a loop scroll that is still waiting for layout.
-		void SupersedePendingScrollTo()
+		bool SupersedePendingScrollTo()
 		{
 			if (Carousel.Loop && !Carousel.IsDragging && !Carousel.IsScrolling)
 			{
 				CancelPendingScrollTo();
+				return _replayedJumpAwaitsLayout;
 			}
+
+			return false;
 		}
 
 		void CancelPendingScrollTo()
@@ -1202,6 +1246,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (ItemsView is null)
 				return;
+
+			if (!IsLayoutRequested)
+				_replayedJumpAwaitsLayout = false;
 
 			if (!_initialized)
 			{
