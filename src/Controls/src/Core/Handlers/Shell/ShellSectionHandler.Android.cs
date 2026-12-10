@@ -833,10 +833,19 @@ namespace Microsoft.Maui.Controls.Handlers
             if (RuntimeFeature.UseMauiAndroidSystemBarBackgrounds &&
                 VirtualView is { } section &&
                 _registeredShell is { } shell &&
-                _contentTabLayout?.IsShown == true &&
+                _contentTabLayout is { IsShown: true } tabLayout &&
                 IsCurrentlyActiveSection())
             {
-                ((IAppearanceObserver)this).OnAppearanceChanged(shell.GetAppearanceForPivot(section));
+                var appearance = shell.GetAppearanceForPivot(section);
+                if (appearance?.Background is { } background && !Brush.IsNullOrEmpty(background))
+                {
+                    // Reattachment should not replace the shared app bar brush with the tab color.
+                    AndroidSystemChrome.UpdateTopChrome(tabLayout, background);
+                }
+                else
+                {
+                    ((IAppearanceObserver)this).OnAppearanceChanged(appearance);
+                }
             }
         }
 
