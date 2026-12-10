@@ -2852,6 +2852,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SelfBoundItemReconcilesDirectItemsBeforeCollectionObservers(bool typed)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new SelfSelectionPicker { Choice = "B" };
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, typed
+				? new TypedBinding<SelfSelectionPicker, string>(p => (p.Choice, true), (p, value) => p.Choice = value, null)
+				{
+					Source = RelativeBindingSource.Self,
+					Mode = BindingMode.TwoWay
+				}
+				: new Binding(nameof(SelfSelectionPicker.Choice), BindingMode.TwoWay, source: RelativeBindingSource.Self));
+			picker.ItemsSource = items;
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			Assert.Equal(1, picker.SelectedIndex);
+			var observed = new List<(int, object)>();
+			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal((0, (object)"B"), Assert.Single(observed));
+			Assert.Equal("B", picker.Choice);
+		}
+
+		sealed class SelfSelectionPicker : Picker
+		{
+			public string Choice { get; set; }
+		}
+
+		[Theory]
 		[InlineData(false, null)]
 		[InlineData(true, null)]
 		[InlineData(false, BindingMode.OneWay)]

@@ -495,7 +495,9 @@ namespace Microsoft.Maui.Controls
 		static bool HasOnlyIndependentSources(BindingBase binding)
 		{
 			if (binding is not MultiBinding multiBinding)
-				return HasExplicitSource(binding) || HasAncestorElementSource(binding);
+				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || binding is
+					Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } } or
+					TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } };
 
 			for (var i = 0; i < multiBinding.Bindings.Count; i++)
 				if (!HasOnlyIndependentSources(multiBinding.Bindings[i]))
