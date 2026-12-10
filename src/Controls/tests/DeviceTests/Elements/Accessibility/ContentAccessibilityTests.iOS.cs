@@ -814,16 +814,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren(bool wrapDecoration) =>
+	[InlineData(DecorationWrapper.None)]
+	[InlineData(DecorationWrapper.ContentView)]
+	[InlineData(DecorationWrapper.Border)]
+	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<int>();
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout();
-			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel, wrapDecoration));
+			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel, wrapper));
 			BindableLayout.SetItemsSource(layout, items);
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
@@ -851,9 +852,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task LayoutAddOfDecorativeViewsDoesNotProbeExistingChildren(bool wrapDecoration) =>
+	[InlineData(DecorationWrapper.None)]
+	[InlineData(DecorationWrapper.ContentView)]
+	[InlineData(DecorationWrapper.Border)]
+	public Task LayoutAddOfDecorativeViewsDoesNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sentinel = new BoxView();
@@ -868,8 +870,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int updates = handler.SemanticsUpdates;
 			for (int i = 0; i < 32; i++)
 			{
-				var decoration = new BoxView();
-				layout.Add(wrapDecoration ? new ContentView { Content = decoration } : decoration);
+				layout.Add(WrapDecoration(new BoxView(), wrapper));
 			}
 
 			Assert.Equal(33, layout.Count);
@@ -877,12 +878,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			View reordered = wrapDecoration ? new ContentView { Content = new BoxView() } : new BoxView();
+			var reordered = WrapDecoration(new BoxView(), wrapper);
 			reordered.ZIndex = -1;
 			layout.Add(reordered);
 			Assert.Equal(++updates, handler.SemanticsUpdates);
 
-			layout.Insert(0, wrapDecoration ? new ContentView { Content = new BoxView() } : new BoxView());
+			layout.Insert(0, WrapDecoration(new BoxView(), wrapper));
 			Assert.Equal(++updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
@@ -946,8 +947,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task DecorativeWrapperAppendRefreshesRoleAfterCustomContentMapping() =>
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task DecorativeWrapperAppendRefreshesRoleAfterCustomContentMapping(bool useBorder, bool globalMapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -958,30 +962,98 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var handler = CreateHandler<ContentViewHandler>(host);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
-			mapper.AppendToMapping(nameof(IContentView.Content), (_, _) => nativeSibling.IsAccessibilityElement = true);
-			var wrapper = new ContentView { Content = new BoxView() };
-			var wrapperHandler = new ContentViewHandler(mapper);
-			wrapperHandler.SetMauiContext(handler.MauiContext!);
-			wrapper.Handler = wrapperHandler;
-			Assert.True(nativeSibling.IsAccessibilityElement);
-			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var original = BorderHandler.Mapper;
+			try
+			{
+				View wrapper;
+				IViewHandler wrapperHandler;
+				if (useBorder)
+				{
+					var mapper = new PropertyMapper<IBorderView, IBorderHandler>(original);
+					if (globalMapper)
+						BorderHandler.Mapper = mapper.TrackFrameworkMappings();
+					mapper.AppendToMapping(nameof(IBorderView.Content), (_, _) => nativeSibling.IsAccessibilityElement = true);
+					wrapper = new Border { Content = new BoxView() };
+					wrapperHandler = globalMapper ? new BorderHandler() : new BorderHandler(mapper);
+				}
+				else
+				{
+					var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(IContentView.Content), (_, _) => nativeSibling.IsAccessibilityElement = true);
+					wrapper = new ContentView { Content = new BoxView() };
+					wrapperHandler = new ContentViewHandler(mapper);
+				}
+				wrapperHandler.SetMauiContext(handler.MauiContext!);
+				wrapper.Handler = wrapperHandler;
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			layout.Insert(1, wrapper);
-			Assert.Same(wrapperHandler, wrapper.Handler);
-			Assert.False(handler.PlatformView.IsAccessibilityElement);
-			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+				layout.Insert(1, wrapper);
+				Assert.Same(wrapperHandler, wrapper.Handler);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				BorderHandler.Mapper = original;
+			}
 		});
 
-	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, bool wrapDecoration) : DataTemplateSelector
+	[Fact]
+	public Task DecorativeBorderAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var original = BorderHandler.PlatformViewFactory;
+			try
+			{
+				BorderHandler.PlatformViewFactory = _ =>
+				{
+					nativeSibling.IsAccessibilityElement = true;
+					return new Microsoft.Maui.Platform.ContentView();
+				};
+
+				layout.Insert(1, new Border { Content = new BoxView() });
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				BorderHandler.PlatformViewFactory = original;
+			}
+		});
+
+	public enum DecorationWrapper
 	{
-		readonly DataTemplate _sentinel = new(() => wrapDecoration ? new ContentView { Content = sentinel } : sentinel);
-		readonly DataTemplate _decoration = new(() => wrapDecoration ? new ContentView { Content = new BoxView() } : new BoxView());
+		None,
+		ContentView,
+		Border,
+	}
+
+	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper) : DataTemplateSelector
+	{
+		readonly DataTemplate _sentinel = new(() => WrapDecoration(sentinel, wrapper));
+		readonly DataTemplate _decoration = new(() => WrapDecoration(new BoxView(), wrapper));
 		readonly DataTemplate _action = new(() => new Button { Text = "Action" });
 
 		protected override DataTemplate OnSelectTemplate(object item, BindableObject container) =>
 			(int)item switch { 0 => _sentinel, -1 => _action, _ => _decoration };
 	}
+
+	static View WrapDecoration(View child, DecorationWrapper wrapper) => wrapper switch
+	{
+		DecorationWrapper.ContentView => new ContentView { Content = child },
+		DecorationWrapper.Border => new Border { Content = child },
+		_ => child
+	};
 
 	sealed class RangeObservableCollection : ObservableCollection<int>
 	{

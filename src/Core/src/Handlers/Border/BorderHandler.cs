@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IBorderView.StrokeDashPattern)] = MapStrokeDashPattern,
 			[nameof(IBorderView.StrokeDashOffset)] = MapStrokeDashOffset,
 			[nameof(IBorderView.StrokeMiterLimit)] = MapStrokeMiterLimit
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IBorderView, BorderHandler> CommandMapper = new(ViewCommandMapper)
 		{
