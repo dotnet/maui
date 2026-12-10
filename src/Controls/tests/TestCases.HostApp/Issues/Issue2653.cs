@@ -123,6 +123,7 @@ namespace Maui.Controls.Sample.Issues
 
 			bv = new BoxView
 			{
+				AutomationId = "InsertedBox",
 				Color = Colors.Purple,
 				HorizontalOptions = LayoutOptions.Fill,
 				VerticalOptions = LayoutOptions.Fill

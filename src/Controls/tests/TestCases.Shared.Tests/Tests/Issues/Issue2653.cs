@@ -28,10 +28,15 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 				"The first tap should insert the box.");
 
 			var bounds = App.WaitForElementAndGetRect(ButtonText);
+			var box = App.WaitForElement("InsertedBox");
+			var x = bounds.CenterX();
+			var y = bounds.CenterY();
+			Assert.That(() => box.GetRect().Contains(x, y), Is.True.After(5000, 100),
+				"The inserted box must be arranged over the button's center before the second tap.");
 			if (Device == TestDevice.Windows)
-				App.ClickCoordinates(bounds.CenterX(), bounds.CenterY());
+				App.ClickCoordinates(x, y);
 			else
-				App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
+				App.TapCoordinates(x, y);
 
 			Assert.That(App.WaitForTextEqualToElement(Result, Success), Is.True,
 				"The inserted box should stay behind the button so the second tap can remove it.");
