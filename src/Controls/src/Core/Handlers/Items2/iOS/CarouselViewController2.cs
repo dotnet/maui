@@ -532,6 +532,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			ScrollToPosition(carouselPosition, carouselPosition, false, true);
 
+			// Adding or removing the loop copies moves the section offset without the user scrolling.
+			// Apply the new layout now, then drop the section reports it queued and start tracking
+			// from the new offset, so the jump isn't raised as a Scrolled delta.
+			CollectionView.LayoutIfNeeded();
+			ItemsVersion++;
+			ResetSectionScrollTracking();
+
 			// Symmetric to CollectionViewUpdated: this forced re-center may leave
 			// _gotoPosition stuck (no-op scroll, or dropped while another scroll was
 			// in-flight), so clear it to avoid blocking future programmatic scrolls.
