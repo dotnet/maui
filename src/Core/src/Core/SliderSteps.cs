@@ -165,13 +165,7 @@ namespace Microsoft.Maui
 			static double FromUnits(BigInteger value)
 			{
 				BigInteger magnitude = BigInteger.Abs(value);
-				var bytes = magnitude.ToByteArray();
-				int high = bytes.Length - 1;
-				if (high > 0 && bytes[high] == 0)
-					high--;
-				int bitLength = high * 8;
-				for (int leading = bytes[high]; leading > 0; leading >>= 1)
-					bitLength++;
+				int bitLength = (int)magnitude.GetBitLength();
 				int shift = Math.Max(0, bitLength - 53);
 				var mantissa = magnitude >> shift;
 				if (shift > 0)
