@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -29,8 +30,13 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
 		{
-			if (args.NewValue is not ItemTemplateContext { IsHeaderOrFooter: false, Container: CollectionView, Item: { } item } context ||
-				_visualElement is not { } element ||
+			if (args.NewValue is not ItemTemplateContext { RefreshBindingsAfterReset: true, Item: { } item } context)
+			{
+				return;
+			}
+
+			context.RefreshBindingsAfterReset = false;
+			if (_visualElement is not { } element ||
 				!ReferenceEquals(context.Container, FormsContainer) ||
 				!ReferenceEquals(context.FormsDataTemplate, FormsDataTemplate) ||
 				!ReferenceEquals(item, element.BindingContext))
@@ -38,9 +44,47 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			// Reset can replace the native wrapper without changing FormsDataContext. Rebind the retained row.
-			element.BindingContext = null;
-			element.BindingContext = item;
+			RefreshItemBindings(element, item);
+		}
+
+		static void RefreshItemBindings(Element element, object item)
+		{
+			if (!ReferenceEquals(element.BindingContext, item))
+			{
+				return;
+			}
+
+			List<BindableProperty> properties = null;
+			using (var values = element.GetLocalValueEnumerator())
+			{
+				while (values.MoveNext())
+				{
+					var property = values.Current.Property;
+					if (property != BindableObject.BindingContextProperty &&
+						element.GetContext(property)?.Bindings.GetValue() is { } binding &&
+						binding is not Binding { Source: not null } &&
+						binding is not TypedBindingBase { Source: not null } &&
+						binding.GetRealizedMode(property) != BindingMode.OneWayToSource)
+					{
+						(properties ??= new()).Add(property);
+					}
+				}
+			}
+
+			// Applying a binding can change the element's property store.
+			if (properties is not null)
+			{
+				foreach (var property in properties)
+				{
+					element.ForceBindingApply(property);
+				}
+			}
+
+			var children = element.LogicalChildrenInternal;
+			for (int i = 0; i < children.Count; i++)
+			{
+				RefreshItemBindings(children[i], item);
+			}
 		}
 
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
