@@ -199,9 +199,11 @@ namespace Microsoft.Maui.Handlers
 				bool exclusionChanged = property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName;
 				using var refresh = exclusionChanged ? Platform.SemanticExtensions.BeginContentRoleRefresh() : default;
 				var visibilityView = property == nameof(IView.Visibility) ? PlatformView as UIKit.UIView : null;
-				// An app mapping can affect native accessibility outside the updated branch.
+				// App mappings can affect other branches. During a batched hide, queue the final
+				// ancestor refresh instead of probing each subtree beneath its already-hidden parent.
 				if (visibilityView is not null
-					&& !ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultVisibilityMapping))
+					&& (!ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultVisibilityMapping)
+						|| Platform.SemanticExtensions.CanDeferVisibilityProbe(roleHandler, visibilityView)))
 					visibilityView = null;
 				bool wasAccessible = visibilityView is not null
 					&& Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView);

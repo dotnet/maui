@@ -687,6 +687,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task HidingNestedDecorativeLayoutsDoesNotRepeatedlyProbeTheirLeaf() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			var nativeChild = CreateHandler<CountedAccessibilityHandler>(child).PlatformView!;
+			var layout = new Grid { child };
+			for (int i = 0; i < 24; i++)
+				layout = new Grid { layout };
+
+			var parent = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(parent, "Items");
+			var handler = CreateHandler<ContentViewHandler>(parent);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeChild.HiddenReads = 0;
+			layout.IsVisible = false;
+
+			Assert.InRange(nativeChild.HiddenReads, 1, 8);
+			Assert.True(nativeChild.Hidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeChild.HiddenReads = 0;
+			layout.IsVisible = true;
+
+			Assert.InRange(nativeChild.HiddenReads, 1, 8);
+			Assert.False(nativeChild.Hidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public async Task RevealingPopulatedLayoutRefreshesContentHostOnce()
 	{
 		var layout = new Grid();
@@ -702,14 +732,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		await InvokeOnMainThreadAsync(() =>
 		{
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var nativeInner = Assert.IsAssignableFrom<UIView>(inner.Handler?.PlatformView);
+			Assert.True(nativeInner.ShouldGroupAccessibilityChildren);
 			var count = handler.SemanticsUpdates;
 			parent.IsVisible = false;
 			Assert.Equal(count + 1, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(nativeInner.IsAccessibilityElement);
 			parent.IsVisible = true;
 			Assert.Equal(count + 2, handler.SemanticsUpdates);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
-			Assert.True(Assert.IsAssignableFrom<UIView>(inner.Handler?.PlatformView).ShouldGroupAccessibilityChildren);
+			Assert.True(nativeInner.ShouldGroupAccessibilityChildren);
 		});
 	}
 

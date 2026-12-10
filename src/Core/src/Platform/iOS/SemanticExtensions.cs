@@ -639,6 +639,9 @@ namespace Microsoft.Maui.Platform
 			return HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0, ref scan);
 		}
 
+		internal static bool CanDeferVisibilityProbe(IViewHandler handler, UIView view) =>
+			s_collectContentRoleRefreshes && (handler.ContainerView as UIView ?? view).Superview is { Hidden: true };
+
 		internal static bool IsAccessibleBranch(UIView view) =>
 			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
 
