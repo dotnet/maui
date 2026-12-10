@@ -14,13 +14,11 @@ namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class ShellHandler : ViewHandler<Shell, ShellView>
 	{
-		// SAFETY: HWND is an opaque handle; this API returns a window property without exposing or dereferencing managed memory.
 		[DllImport("user32.dll", SetLastError = true)]
-		static unsafe extern int GetWindowLong(IntPtr hWnd, int nIndex);
+		static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
-		// SAFETY: HWND is an opaque handle; this API receives a scalar window style, not a pointer or managed buffer.
 		[DllImport("user32.dll", SetLastError = true)]
-		static unsafe extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+		static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
 		const int GWL_EXSTYLE = -20;
 		const int WS_EX_LAYOUTRTL = 0x00400000;
@@ -28,6 +26,8 @@ namespace Microsoft.Maui.Controls.Handlers
 		double? _topAreaHeight = null;
 		double? _headerHeight = null;
 		double? _headerOffset = null;
+		Shell _toolbarShell;
+		EventHandler<ShellNavigatedEventArgs> _shellNavigatedHandler;
 
 		protected override ShellView CreatePlatformView()
 		{
@@ -60,6 +60,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		protected override void DisconnectHandler(ShellView platformView)
 		{
+			if (_toolbarShell != null)
+			{
+				_toolbarShell.Navigated -= _shellNavigatedHandler;
+				_toolbarShell = null;
+			}
+
 			base.DisconnectHandler(platformView);
 
 			if (platformView is MauiNavigationView mauiNavigationView)
@@ -117,10 +123,55 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		public override void SetVirtualView(IView view)
 		{
+			if (_toolbarShell != null)
+				_toolbarShell.Navigated -= _shellNavigatedHandler;
+
 			base.SetVirtualView(view);
+
+			_toolbarShell = (Shell)view;
+			_toolbarShell.Navigated += _shellNavigatedHandler ??= OnShellNavigated;
 
 			if (PlatformView.Element != view)
 				PlatformView.SetElement((Shell)view);
+		}
+
+		void OnShellNavigated(object sender, ShellNavigatedEventArgs args)
+		{
+			if (_toolbarShell is not Shell rootShell ||
+				!ReferenceEquals(sender, rootShell) ||
+				!ReferenceEquals(((IElementHandler)this).VirtualView, rootShell) ||
+				MauiContext is not { } context)
+				return;
+
+			for (var parent = rootShell.RealParent; !Application.IsApplicationOrWindowOrNull(parent); parent = parent.RealParent)
+			{
+				if (parent is not Shell parentShell)
+					continue;
+
+				if (parentShell.CurrentPage != rootShell)
+					return;
+
+				// A modal Shell has its own navigation root.
+				if (parentShell.GetCurrentShellPage() != rootShell)
+					break;
+
+				rootShell = parentShell;
+			}
+
+			var visibleShell = rootShell;
+			while (visibleShell.GetCurrentShellPage() is Shell nestedShell && visibleShell.CurrentPage == nestedShell)
+				visibleShell = nestedShell;
+
+			var toolbar = ((IToolbarElement)visibleShell).Toolbar;
+			var navigationRoot = context.GetNavigationRootManager();
+			var platformToolbar = toolbar?.Handler?.PlatformView;
+			if (platformToolbar == null || !ReferenceEquals(platformToolbar, navigationRoot.Toolbar))
+				visibleShell.Handler?.UpdateValue(nameof(IToolbarElement.Toolbar));
+
+			// A retained child need not raise Navigated when its ancestor reveals it again.
+			if (visibleShell != sender && toolbar is ShellToolbar shellToolbar &&
+				shellToolbar.Handler?.PlatformView is { } installedToolbar && ReferenceEquals(installedToolbar, navigationRoot.Toolbar))
+				shellToolbar.ApplyChanges();
 		}
 
 		public static void MapFlyoutBackdrop(ShellHandler handler, Shell view)
@@ -189,23 +240,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
 			var isRtl = view.FlowDirection == FlowDirection.RightToLeft;
-			int exStyle;
-			// SAFETY: hwnd is the live window handle returned by WinRT interop; no managed memory is exposed.
-			unsafe
-			{
-				exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-			}
+			var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
 
 			// Apply or remove WS_EX_LAYOUTRTL to mirror the window including title bar buttons
 			var newExStyle = isRtl ? (exStyle | WS_EX_LAYOUTRTL) : (exStyle & ~WS_EX_LAYOUTRTL);
 			if (exStyle != newExStyle)
-			{
-				// SAFETY: hwnd is the live window handle returned by WinRT interop; the style is a scalar value.
-				unsafe
-				{
-					SetWindowLong(hwnd, GWL_EXSTYLE, newExStyle);
-				}
-			}
+				SetWindowLong(hwnd, GWL_EXSTYLE, newExStyle);
 
 			if (windowRootView != null)
 				windowRootView.FlowDirection = isRtl ? Microsoft.UI.Xaml.FlowDirection.RightToLeft : Microsoft.UI.Xaml.FlowDirection.LeftToRight;

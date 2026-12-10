@@ -12,7 +12,12 @@ namespace Microsoft.Maui.Storage
 {
 	static partial class FileSystemUtils
 	{
-		public static async Task<FileResult[]> EnsurePhysicalFileResultsAsync(params NSUrl[] urls)
+		internal delegate BookmarkDataFileResult CreateBookmarkResult(NSUrl url, out NSError error);
+
+		public static Task<FileResult[]> EnsurePhysicalFileResultsAsync(params NSUrl[] urls) =>
+			EnsurePhysicalFileResultsAsync(urls, BookmarkDataFileResult.Create);
+
+		internal static async Task<FileResult[]> EnsurePhysicalFileResultsAsync(NSUrl[] urls, CreateBookmarkResult createBookmarkResult)
 		{
 			if (urls == null || urls.Length == 0)
 				return null;
@@ -22,7 +27,7 @@ namespace Microsoft.Maui.Storage
 
 			using var coordinator = new NSFileCoordinator();
 
-			var tcs = new TaskCompletionSource<FileResult[]>();
+			var tcs = new TaskCompletionSource<FileResult[]>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			coordinator.CoordinateAccess(intents, new NSOperationQueue(), error =>
 			{
@@ -36,8 +41,13 @@ namespace Microsoft.Maui.Storage
 
 				foreach (var intent in intents)
 				{
-					var url = intent.Url;
-					var result = new BookmarkDataFileResult(url);
+					var result = createBookmarkResult(intent.Url, out var bookmarkError);
+					if (bookmarkError != null)
+					{
+						tcs.TrySetException(new NSErrorException(bookmarkError));
+						return;
+					}
+
 					bookmarks.Add(result);
 				}
 
@@ -52,18 +62,17 @@ namespace Microsoft.Maui.Storage
 	{
 		NSData bookmark;
 
-		internal BookmarkDataFileResult(NSUrl url)
-			: base()
+		BookmarkDataFileResult(NSUrl url, NSData bookmarkData) =>
+			UpdateBookmark(url, bookmarkData);
+
+		internal static BookmarkDataFileResult Create(NSUrl url, out NSError error)
 		{
 			try
 			{
 				url.StartAccessingSecurityScopedResource();
 
-				var newBookmark = url.CreateBookmarkData(0, Array.Empty<string>(), null, out var bookmarkError);
-				if (bookmarkError != null)
-					throw new NSErrorException(bookmarkError);
-
-				UpdateBookmark(url, newBookmark);
+				var bookmarkData = url.CreateBookmarkData(0, Array.Empty<string>(), null, out error);
+				return error == null ? new BookmarkDataFileResult(url, bookmarkData) : null;
 			}
 			finally
 			{
