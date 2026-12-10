@@ -710,6 +710,8 @@ namespace Microsoft.Maui.Platform
 
 			public bool HasExpandedProvider(NSObject provider) => _customProviders?.Contains(provider) == true;
 
+			public bool CustomVisitBudgetExhausted => _remainingCustomVisits == 0;
+
 			public bool BeginCustomProvider(NSObject provider) =>
 				_remainingCustomVisits > 0
 				&& (_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider)
@@ -815,8 +817,15 @@ namespace Microsoft.Maui.Platform
 			}
 
 			bool canExpand = scan.BeginCustomProvider(container);
-			for (nint i = 0; canExpand && i < count && scan.TryVisitCustomEntry(); i++)
+			for (nint i = 0; i < count; i++)
 			{
+				if (!canExpand || !scan.TryVisitCustomEntry())
+				{
+					// An incomplete indexed scan cannot prove the parent is safe to promote to a leaf.
+					hasAccessibleChild = scan.CustomVisitBudgetExhausted;
+					break;
+				}
+
 				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
 				if (IsAccessibleEntry(entry, depth, ref scan))
 				{

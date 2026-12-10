@@ -1754,6 +1754,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("IndexedEmpty", false)]
 	[InlineData("IndexedIneligible", false)]
 	[InlineData("IndexedLater", true)]
+	[InlineData("IndexedAtBudget", false)]
+	[InlineData("IndexedBeyondBudget", true)]
 	[InlineData("IndexedInvalidCount", true)]
 	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements(string mode, bool hasAccessibleChild)
 	{
@@ -1766,6 +1768,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		await InvokeOnMainThreadAsync(() =>
 		{
 			Assert.Same(childHandler, child.Handler);
+			if (mode is "IndexedAtBudget" or "IndexedBeyondBudget")
+			{
+				var indexed = Assert.IsType<IndexedAccessibilityContainer>(childHandler.PlatformView);
+				indexed.IndexedEntryReads = 0;
+				parentHandler.UpdateValue(nameof(IView.Semantics));
+				Assert.Equal(511, indexed.IndexedEntryReads);
+			}
 			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
 			Assert.Equal(mode is "Empty" or "IndexedEmpty" or "IndexedInvalidCount",
 				childHandler.PlatformView.Subviews.Length != 0);
@@ -1801,7 +1810,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		protected override UIView CreatePlatformView()
 		{
-			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater" or "IndexedInvalidCount" or "IndexedCycle")
+			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater"
+				or "IndexedAtBudget" or "IndexedBeyondBudget" or "IndexedInvalidCount" or "IndexedCycle")
 				return new IndexedAccessibilityContainer(VirtualView.AutomationId);
 
 			var view = new UIView();
@@ -1823,37 +1833,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	sealed class IndexedAccessibilityContainer : UIView
 	{
-		readonly UIAccessibilityElement? _entry;
+		readonly Foundation.NSObject? _entry;
 		readonly UIAccessibilityElement? _laterEntry;
 		readonly bool _invalidCount;
 		readonly bool _cycle;
+		readonly int _budgetTestCount;
 
 		public int CycleEntryReads { get; set; }
+		public int IndexedEntryReads { get; set; }
 
 		public IndexedAccessibilityContainer(string mode)
 		{
 			_invalidCount = mode == "IndexedInvalidCount";
 			_cycle = mode == "IndexedCycle";
+			_budgetTestCount = mode == "IndexedBeyondBudget" ? 513 : mode == "IndexedAtBudget" ? 511 : 0;
 			if (mode == "IndexedEmpty" || _invalidCount)
 				AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
+			else if (_budgetTestCount != 0)
+				_entry = new UIView { Hidden = true };
 			else
 				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = mode == "Indexed" };
-			if (mode is "IndexedLater" or "IndexedCycle")
+			if (mode is "IndexedLater" or "IndexedCycle" or "IndexedBeyondBudget")
 				_laterEntry = new UIAccessibilityElement(this) { AccessibilityLabel = "Second segment", IsAccessibilityElement = true };
 		}
 
 		[Foundation.Export("accessibilityElementCount")]
-		public nint GetIndexedAccessibilityCount() => _invalidCount ? nint.MaxValue : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
+		public nint GetIndexedAccessibilityCount() =>
+			_invalidCount ? nint.MaxValue : _budgetTestCount != 0 ? _budgetTestCount : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
-		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) => index switch
+		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index)
 		{
-			// Keep the fixture bounded even if the traversal regresses.
-			0 when _cycle => ++CycleEntryReads == 1 ? this : null,
-			0 => _entry,
-			1 => _laterEntry,
-			_ => null,
-		};
+			if (_budgetTestCount != 0)
+			{
+				IndexedEntryReads++;
+				return index == 512 ? _laterEntry : _entry;
+			}
+
+			return index switch
+			{
+				// Keep the fixture bounded even if the traversal regresses.
+				0 when _cycle => ++CycleEntryReads == 1 ? this : null,
+				0 => _entry,
+				1 => _laterEntry,
+				_ => null,
+			};
+		}
 	}
 
 	[Theory]
