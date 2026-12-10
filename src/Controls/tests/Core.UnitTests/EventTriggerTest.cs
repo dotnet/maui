@@ -1,4 +1,7 @@
 using System;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -54,6 +57,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class EventTriggerTest : BaseTestFixture
 	{
+		[Fact, Category(TestCategory.Memory)]
+		public async Task SharedEventTriggerPrunesCollectedTargetsOnAttach()
+		{
+			var trigger = new EventTrigger { Event = nameof(MockViewWithEvent.MockEvent) };
+			var action = new CountingTriggerAction();
+			trigger.Actions.Add(action);
+			var style = new Style(typeof(MockViewWithEvent)) { Triggers = { trigger } };
+			var reference = CreateStyledViews(style, 100);
+			Assert.False(await reference.WaitForCollect());
+			reference = CreateStyledViews(style, 32);
+			Assert.False(await reference.WaitForCollect());
+
+			var view = new MockViewWithEvent { Style = style };
+			var targets = typeof(EventTrigger).GetField("_associatedObjects", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(trigger);
+			var count = (int)targets.GetType().GetProperty("Count").GetValue(targets);
+			Assert.InRange(count, 1, 33);
+			view.FireEvent();
+			Assert.Equal(1, action.InvokeCount);
+			view.Style = null;
+			view.FireEvent();
+			Assert.Equal(1, action.InvokeCount);
+			GC.KeepAlive(style);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateStyledViews(Style style, int count)
+		{
+			WeakReference reference = null;
+			for (int i = 0; i < count; i++)
+				reference = new(new MockViewWithEvent { Style = style });
+			return reference;
+		}
+
 		public EventTriggerTest()
 		{
 			// Required so Application.Current.Resources is available — this is the

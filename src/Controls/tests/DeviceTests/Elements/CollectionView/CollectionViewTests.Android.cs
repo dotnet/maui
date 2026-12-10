@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Widget;
@@ -22,6 +23,55 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task GroupedItemsSourceDoesNotKeepViewAlive()
+		{
+			var groups = new ObservableCollection<ObservableCollection<string>>
+			{
+				new ObservableCollection<string> { "item" }
+			};
+			var references = await InvokeOnMainThreadAsync(() => CreateUnownedGroupedSource(groups));
+
+			foreach (var reference in references)
+				Assert.False(await reference.WaitForCollect(), "A long-lived group collection must not retain its view or source.");
+
+			System.GC.KeepAlive(groups);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static System.WeakReference[] CreateUnownedGroupedSource(ObservableCollection<ObservableCollection<string>> groups)
+		{
+			var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier());
+			Assert.Equal(1, source.Count);
+			return new[] { new System.WeakReference(view), new System.WeakReference(source) };
+		}
+
+		[Fact]
+		public async Task RebindingSelectableHolderDoesNotDuplicateSubscriptions()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "item" }, SelectionMode = SelectionMode.Single };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				var holder = (SelectableViewHolder)LayoutAndGetViewHolder(recycler);
+				var adapter = recycler.GetAdapter();
+				for (int i = 0; i < 10; i++)
+					adapter.OnBindViewHolder(holder, 0);
+
+				var clicked = typeof(SelectableViewHolder).GetField("Clicked",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				var handlers = (System.Delegate)clicked.GetValue(holder);
+				Assert.Single(handlers.GetInvocationList());
+
+				adapter.OnViewRecycled(holder);
+				Assert.Null(clicked.GetValue(holder));
+				((IElementHandler)handler).DisconnectHandler();
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -742,6 +792,148 @@ namespace Microsoft.Maui.DeviceTests
 
 				groups.RemoveAt(0);
 				await AssertEventually(() => handler.PlatformView.GetAdapter() is EmptyViewAdapter);
+			});
+		}
+
+		[Fact(DisplayName = "Grouped source positions track group and item changes")]
+		public async Task GroupedSourcePositionsTrackGroupAndItemChanges()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<ObservableCollection<string>>
+				{
+					new() { "a", "b" },
+					new(),
+					new() { "c" },
+				};
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				};
+
+				using var source = new ObservableGroupedSource(collectionView, new MockCollectionChangedNotifier())
+				{
+					HasHeader = true,
+					HasFooter = true,
+				};
+
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[0].Add("d");
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[1].Insert(0, "e");
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[2].RemoveAt(0);
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Add(new() { "f", "g", "h" });
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Insert(0, new() { "i" });
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Move(0, 3);
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.RemoveAt(1);
+				AssertPositionsMatchGroups(source, groups);
+
+				groups[0] = new() { "j", "k", "l", "m" };
+				AssertPositionsMatchGroups(source, groups);
+
+				groups.Clear();
+				AssertPositionsMatchGroups(source, groups);
+			});
+
+			static void AssertPositionsMatchGroups(ObservableGroupedSource source, IList<ObservableCollection<string>> groups)
+			{
+				// Each group contributes its header, its items and its footer; the source adds its own header and footer.
+				var expectedCount = 2;
+
+				foreach (var group in groups)
+				{
+					expectedCount += group.Count + 2;
+				}
+
+				Assert.Equal(expectedCount, source.Count);
+				Assert.Equal(groups.Count, source.GroupCount);
+
+				var position = 1;
+
+				for (int g = 0; g < groups.Count; g++)
+				{
+					for (int index = 0; index < groups[g].Count + 2; index++, position++)
+					{
+						Assert.Equal((g, index), source.GetGroupAndIndex(position));
+						Assert.Equal(index == 0, source.IsGroupHeader(position));
+						Assert.Equal(index == groups[g].Count + 1, source.IsGroupFooter(position));
+
+						var expectedItem = index == 0 || index == groups[g].Count + 1 ? (object)groups[g] : groups[g][index - 1];
+						Assert.Same(expectedItem, source.GetItem(position));
+					}
+				}
+
+				Assert.True(source.IsFooter(position));
+			}
+		}
+
+		[Fact]
+		public async Task ReorderingAcrossGroupsUpdatesWarmedGroupOffsets()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new ObservableCollection<string> { "a", "b" };
+				var second = new ObservableCollection<string> { "c" };
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					CanMixGroups = true,
+					ItemsSource = new[] { first, second },
+				};
+				using var adapter = new ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource>(view);
+				var source = adapter.ItemsSource;
+				Assert.Equal(3, adapter.ItemCount);
+				Assert.Equal((0, 1), source.GetGroupAndIndex(1));
+
+				Assert.True(adapter.OnItemMove(0, 2));
+
+				Assert.Equal(new[] { "b" }, first);
+				Assert.Equal(new[] { "c", "a" }, second);
+				Assert.Equal((1, 0), source.GetGroupAndIndex(1));
+				Assert.Equal("c", source.GetItem(1));
+				Assert.Equal("a", source.GetItem(2));
+			});
+		}
+
+		[Fact]
+		public async Task HeaderRefreshReadsLiveGroupSizesFromPlainLists()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { first, new List<string> { "c" } },
+				};
+				using var adapter = new ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource>(view);
+				Assert.Equal(3, adapter.ItemCount);
+
+				first.RemoveAt(1);
+				view.Header = "Header";
+
+				Assert.Equal(3, adapter.ItemCount);
+				Assert.Equal((1, 0), adapter.ItemsSource.GetGroupAndIndex(2));
+				Assert.Equal("c", adapter.ItemsSource.GetItem(2));
 			});
 		}
 

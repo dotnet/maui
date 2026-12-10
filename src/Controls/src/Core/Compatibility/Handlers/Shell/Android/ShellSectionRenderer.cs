@@ -79,6 +79,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		#endregion IOnClickListener
 
 		readonly IShellContext _shellContext;
+		readonly List<ShellContent> _subscribedContents = new();
 		CoordinatorLayout _rootView;
 		bool _selecting;
 		TabLayout _tablayout;
@@ -88,7 +89,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		IShellToolbarTracker _toolbarTracker;
 		ViewPager2 _viewPager;
 		bool _disposed;
-		readonly List<ShellContent> _subscribedContent = new();
 		readonly NativeElementRegistrationSet _nativeTabRegistrations = new NativeElementRegistrationSet();
 		IShellController ShellController => _shellContext.Shell;
 		public event EventHandler AnimationFinished;
@@ -352,7 +352,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			UpdateTabSubscriptions();
+			UpdateContentSubscriptions();
 
 			if (e.Action == NotifyCollectionChangedAction.Reset)
 			{
@@ -494,7 +494,31 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged += OnItemsCollectionChanged;
 			((IShellController)_shellContext.Shell).AddAppearanceObserver(this, ShellSection);
 			ShellSection.PropertyChanged += OnShellItemPropertyChanged;
-			UpdateTabSubscriptions();
+			UpdateContentSubscriptions();
+		}
+
+		void UpdateContentSubscriptions()
+		{
+			var items = SectionController.GetItems();
+			for (int i = _subscribedContents.Count - 1; i >= 0; i--)
+			{
+				var item = _subscribedContents[i];
+				if (!items.Contains(item))
+				{
+					item.PropertyChanged -= OnShellContentPropertyChanged;
+					_subscribedContents.RemoveAt(i);
+				}
+			}
+
+			for (int i = 0; i < items.Count; i++)
+			{
+				var item = items[i];
+				if (_subscribedContents.Contains(item))
+					continue;
+
+				item.PropertyChanged += OnShellContentPropertyChanged;
+				_subscribedContents.Add(item);
+			}
 		}
 
 		void UnhookEvents()
@@ -502,34 +526,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged -= OnItemsCollectionChanged;
 			((IShellController)_shellContext?.Shell)?.RemoveAppearanceObserver(this);
 			ShellSection.PropertyChanged -= OnShellItemPropertyChanged;
-			foreach (var item in _subscribedContent)
+			for (int i = 0; i < _subscribedContents.Count; i++)
 			{
-				item.PropertyChanged -= OnShellContentPropertyChanged;
+				_subscribedContents[i].PropertyChanged -= OnShellContentPropertyChanged;
 			}
-			_subscribedContent.Clear();
-		}
-
-		void UpdateTabSubscriptions()
-		{
-			var items = SectionController.GetItems();
-			for (var i = _subscribedContent.Count - 1; i >= 0; i--)
-			{
-				var item = _subscribedContent[i];
-				if (!items.Contains(item))
-				{
-					item.PropertyChanged -= OnShellContentPropertyChanged;
-					_subscribedContent.RemoveAt(i);
-				}
-			}
-
-			foreach (var item in items)
-			{
-				if (!_subscribedContent.Contains(item))
-				{
-					item.PropertyChanged += OnShellContentPropertyChanged;
-					_subscribedContent.Add(item);
-				}
-			}
+			_subscribedContents.Clear();
 		}
 
 		protected virtual void OnPageSelected(int position)
