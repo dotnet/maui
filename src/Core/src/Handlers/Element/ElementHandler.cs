@@ -153,9 +153,10 @@ namespace Microsoft.Maui.Handlers
 			{
 				bool wasAccessibleLeaf = Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
 				_mapper?.UpdateProperty(this, VirtualView, property);
-				// A non-leaf mapper can change accessible descendants without changing this view's flags.
+				// A mapper or custom ancestor provider can change descendants without changing this view's role.
 				if (!wasAccessibleLeaf || !ReferenceEquals(platformView, PlatformView)
-					|| !Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView))
+					|| !Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView)
+					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(platformView.Superview))
 					RefreshAncestorContentRoles();
 				return;
 			}

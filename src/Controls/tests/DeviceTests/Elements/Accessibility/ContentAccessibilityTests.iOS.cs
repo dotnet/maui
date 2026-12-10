@@ -2447,6 +2447,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			new ChildDependentContentView { CrossPlatformLayout = VirtualView };
 	}
 
+	[Fact]
+	public Task AccessibleLeafLabelRefreshesAncestorAccessibilityProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var action = new Button { Text = "Action" };
+			SemanticProperties.SetDescription(action, "Show");
+			var host = new ContentView { Content = new VerticalStackLayout { action } };
+			SemanticProperties.SetDescription(host, "Items");
+			var provider = Assert.IsType<ChildDependentContentView>(
+				CreateHandler<ChildDependentContentViewHandler>(host).PlatformView);
+			provider.RequiredChildLabel = "Show";
+			host.Handler!.UpdateValue(nameof(IView.Semantics));
+			var actionHandler = Assert.IsAssignableFrom<IViewHandler>(action.Handler);
+			var nativeAction = Assert.IsAssignableFrom<UIView>(actionHandler.PlatformView);
+			Assert.True(Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleLeaf(actionHandler, nativeAction));
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(provider.IsAccessibilityElement);
+
+			SemanticProperties.SetDescription(action, "Hide");
+			Assert.Equal("Hide", nativeAction.AccessibilityLabel);
+			Assert.True(Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleLeaf(actionHandler, nativeAction));
+			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
+			Assert.True(provider.IsAccessibilityElement);
+			Assert.False(provider.ShouldGroupAccessibilityChildren);
+
+			SemanticProperties.SetDescription(action, "Show");
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(provider.IsAccessibilityElement);
+			Assert.True(provider.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class ChildDependentContentView : Microsoft.Maui.Platform.ContentView
 	{
 		readonly UIAccessibilityElement _action;
@@ -2454,9 +2485,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		public ChildDependentContentView() =>
 			_action = new UIAccessibilityElement(this) { AccessibilityLabel = "Action", IsAccessibilityElement = true };
 
+		public string? RequiredChildLabel { get; set; }
+
 		[Foundation.Export("accessibilityElementCount")]
 		public nint GetIndexedAccessibilityCount() =>
-			Subviews is [LayoutView layout] && layout.Subviews is [{ Hidden: false } child] && child.Alpha > 0.5 ? 1 : 0;
+			Subviews is [LayoutView layout] && layout.Subviews is [{ Hidden: false } child] && child.Alpha > 0.5
+				&& (RequiredChildLabel is null || child.AccessibilityLabel == RequiredChildLabel) ? 1 : 0;
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
 		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) =>
