@@ -2258,6 +2258,55 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task DecorativeLayoutMutationRefreshesAncestorAccessibilityProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var layout = new VerticalStackLayout();
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ChildDependentContentViewHandler>(host).PlatformView;
+			var provider = Assert.IsType<ChildDependentContentView>(nativeHost);
+			Assert.True(provider.IsAccessibilityElement);
+			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
+
+			var decoration = new BoxView();
+			layout.Add(decoration);
+
+			Assert.False(((UIView)decoration.Handler!.PlatformView!).IsAccessibilityElement);
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(provider.IsAccessibilityElement);
+			Assert.True(provider.ShouldGroupAccessibilityChildren);
+
+			layout.Remove(decoration);
+
+			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
+			Assert.True(provider.IsAccessibilityElement);
+			Assert.False(provider.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class ChildDependentContentViewHandler : ContentViewHandler
+	{
+		protected override Microsoft.Maui.Platform.ContentView CreatePlatformView() =>
+			new ChildDependentContentView { CrossPlatformLayout = VirtualView };
+	}
+
+	sealed class ChildDependentContentView : Microsoft.Maui.Platform.ContentView
+	{
+		readonly UIAccessibilityElement _action;
+
+		public ChildDependentContentView() =>
+			_action = new UIAccessibilityElement(this) { AccessibilityLabel = "Action", IsAccessibilityElement = true };
+
+		[Foundation.Export("accessibilityElementCount")]
+		public nint GetIndexedAccessibilityCount() =>
+			Subviews is [LayoutView { Subviews.Length: > 0 }] ? 1 : 0;
+
+		[Foundation.Export("accessibilityElementAtIndex:")]
+		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) =>
+			index == 0 && GetIndexedAccessibilityCount() == 1 ? _action : null;
+	}
+
 	sealed class NativeAccessibilityContainerHandler : ViewHandler<IView, UIView>
 	{
 		public NativeAccessibilityContainerHandler() : base(ViewMapper)
