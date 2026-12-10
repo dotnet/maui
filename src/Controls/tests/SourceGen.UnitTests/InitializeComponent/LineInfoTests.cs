@@ -196,6 +196,24 @@ public partial class TestPage : ContentPage
 		Assert.Equal(expected, LineDirectives.RepeatPerLine(code));
 	}
 
+	[Theory]
+	[InlineData("\"\"\"\n#line default\n\"\"\"")]
+	[InlineData("$\"\"\"\n{1}\n#line default\n\"\"\"")]
+	[InlineData("$$\"\"\"\"\n{{1}}\n\"\"\"\n\"\"\"\"")]
+	[InlineData("@$\"{\"first\"}\nsecond\"")]
+	[InlineData("$@\"{\"first\"}\nsecond\"")]
+	public void LineDirectivesPreserveMultilineLiterals(string literal)
+	{
+		const string directive = "#line 5 \"Test.xaml\"\n";
+		const string prefix = "class Test {\n" + directive + "string Text = ";
+		const string suffix = "int Value = 1;\n#line default\n}";
+
+		var rewritten = LineDirectives.RepeatPerLine(prefix + literal + ";\n" + suffix);
+		var tree = CSharpSyntaxTree.ParseText(rewritten, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.Empty(tree.GetDiagnostics(TestContext.Current.CancellationToken));
+		Assert.Equal(prefix + literal + ";\n" + directive + suffix, rewritten);
+	}
+
 	[Fact]
 	public void DiagnosticShowsLocationInInputXamlFile()
 	{
