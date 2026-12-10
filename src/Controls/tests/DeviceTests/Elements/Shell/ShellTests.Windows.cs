@@ -883,8 +883,8 @@ namespace Microsoft.Maui.DeviceTests
 			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
 			var leaf = new ContentPage { Title = "Leaf" };
 			var deepestShell = new Shell { Items = { leaf } };
-			var behaviorOwner = new Shell { Items = { deepestShell } };
-			var middleShell = new Shell { Items = { behaviorOwner } };
+			var behaviorOwner = new Shell { Items = { new ShellContent { Content = deepestShell } } };
+			var middleShell = new Shell { Items = { new ShellContent { Content = behaviorOwner } } };
 			var calls = 0;
 			var behavior = new BackButtonBehavior
 			{
@@ -971,7 +971,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(nestedToolbar, hiddenToolbar.Handler?.PlatformView);
 				Assert.True(ShowsBackName(cover, nativeName));
 
-				bool ShowsBackName(Page page, string name) =>
+				bool ShowsBackName(Controls.Page page, string name) =>
 					IsBackButtonVisible(handler) && GetPlatformToolbar(handler) is { } toolbar &&
 					toolbar.Title == page.Title && ReferenceEquals(toolbar.NavigationViewBackButton, button) &&
 					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == name;
