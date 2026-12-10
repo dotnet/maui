@@ -1,9 +1,9 @@
 #nullable enable
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 using static System.String;
 namespace Microsoft.Maui
@@ -11,32 +11,9 @@ namespace Microsoft.Maui
 	/// <summary>
 	/// Manages weak event subscriptions, preventing memory leaks by maintaining weak references to handlers.
 	/// </summary>
-	/// <remarks>
-	/// Collected subscriptions are periodically pruned when handlers are added, even if the event is never raised.
-	/// </remarks>
 	public class WeakEventManager
 	{
-		readonly Dictionary<string, SubscriptionList> _eventHandlers = new(StringComparer.Ordinal);
-
-		sealed class SubscriptionList : List<Subscription>
-		{
-			int _additionsUntilCleanup = 16;
-
-			public void AddSubscription(Subscription subscription)
-			{
-				if (--_additionsUntilCleanup == 0)
-				{
-					RemoveAll(static subscription => subscription.Subscriber is { IsAlive: false });
-					// Budget by survivors so quiet sources stay bounded without scanning on every add.
-					_additionsUntilCleanup = Math.Max(16, Count);
-				}
-
-				Add(subscription);
-			}
-
-			public void SubscriptionsRemoved()
-				=> _additionsUntilCleanup = Math.Min(_additionsUntilCleanup, Math.Max(16, Count));
-		}
+		readonly Dictionary<string, List<Subscription>> _eventHandlers = new(StringComparer.Ordinal);
 
 		/// <summary>
 		/// Adds an event handler for the specified event, storing a weak reference to the handler's target.
@@ -77,78 +54,74 @@ namespace Microsoft.Maui
 		}
 
 		/// <summary>
-		/// Returns whether any handler is registered for the specified event, so callers can skip
-		/// building event arguments nobody receives. Handlers whose targets were collected but not yet
-		/// pruned still count.
-		/// </summary>
-		internal bool HasSubscriptions(string eventName)
-			=> _eventHandlers.TryGetValue(eventName, out SubscriptionList? target) && target.Count != 0;
-
-		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
 		/// </summary>
+		/// <remarks>Exceptions thrown by handlers are wrapped in a <see cref="TargetInvocationException"/>.</remarks>
 		/// <param name="sender">The source of the event.</param>
 		/// <param name="args">The event arguments.</param>
 		/// <param name="eventName">The name of the event to raise.</param>
 		public void HandleEvent(object? sender, object? args, string eventName)
+			=> HandleEventCore(sender, args, eventName, false);
+
+		internal void HandleEventWithoutWrapping(object? sender, object? args, string eventName)
+			=> HandleEventCore(sender, args, eventName, true);
+
+		void HandleEventCore(object? sender, object? args, string eventName, bool doNotWrapExceptions)
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? target) || target.Count == 0)
-				return;
+			var toRaise = new List<(object? subscriber, MethodInfo handler)>();
+			var toRemove = new List<Subscription>();
 
-			int count = target.Count;
-
-			// Snapshot the live handlers before invoking any of them, so that handlers
-			// added or removed while the event is being raised don't affect this raise.
-			var toRaise = ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Rent(count);
-			int raiseCount = 0;
-
-			try
+			if (_eventHandlers.TryGetValue(eventName, out List<Subscription>? target))
 			{
-				int write = 0;
-				for (int i = 0; i < count; i++)
+				for (int i = 0; i < target.Count; i++)
 				{
 					Subscription subscription = target[i];
-
-					if (subscription.Subscriber is null)
+					bool isStatic = subscription.Subscriber == null;
+					if (isStatic)
 					{
 						// For a static method, we'll just pass null as the first parameter of MethodInfo.Invoke
-						toRaise[raiseCount++] = (null, subscription.Handler);
-					}
-					else if (subscription.Subscriber.Target is object subscriber)
-					{
-						toRaise[raiseCount++] = (subscriber, subscription.Handler);
-					}
-					else
-					{
-						// The subscriber was collected, so there's no need to keep this subscription around
+						toRaise.Add((null, subscription.Handler));
 						continue;
 					}
 
-					if (write != i)
-						target[write] = subscription;
-					write++;
+					object? subscriber = subscription.Subscriber?.Target;
+
+					if (subscriber == null)
+						// The subscriber was collected, so there's no need to keep this subscription around
+						toRemove.Add(subscription);
+					else
+						toRaise.Add((subscriber, subscription.Handler));
 				}
 
-				if (write < count)
+				for (int i = 0; i < toRemove.Count; i++)
 				{
-					target.RemoveRange(write, count - write);
-					target.SubscriptionsRemoved();
-				}
-
-				var parameters = new object?[2];
-				for (int i = 0; i < raiseCount; i++)
-				{
-					(var subscriber, var handler) = toRaise[i];
-					parameters[0] = sender;
-					parameters[1] = args;
-					handler.Invoke(subscriber, parameters);
+					Subscription subscription = toRemove[i];
+					target.Remove(subscription);
 				}
 			}
-			finally
+
+			for (int i = 0; i < toRaise.Count; i++)
 			{
-				// Clear the snapshot so the pool doesn't keep the subscribers alive
-				toRaise.AsSpan(0, raiseCount).Clear();
-				ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Return(toRaise);
+				(var subscriber, var handler) = toRaise[i];
+				if (!doNotWrapExceptions)
+				{
+					handler.Invoke(subscriber, new[] { sender, args });
+					continue;
+				}
+
+#if NETSTANDARD2_0
+				try
+				{
+					handler.Invoke(subscriber, new[] { sender, args });
+				}
+				catch (TargetInvocationException ex) when (ex.InnerException is not null)
+				{
+					// Match plain events, which surface the subscriber's exception.
+					ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+				}
+#else
+				handler.Invoke(subscriber, BindingFlags.DoNotWrapExceptions, null, new[] { sender, args }, null);
+#endif
 			}
 		}
 
@@ -192,25 +165,25 @@ namespace Microsoft.Maui
 
 		void AddEventHandler(string eventName, object? handlerTarget, MethodInfo methodInfo)
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? targets))
+			if (!_eventHandlers.TryGetValue(eventName, out List<Subscription>? targets))
 			{
-				targets = new SubscriptionList();
+				targets = new List<Subscription>();
 				_eventHandlers.Add(eventName, targets);
 			}
 
 			if (handlerTarget == null)
 			{
 				// This event handler is a static method
-				targets.AddSubscription(new Subscription(null, methodInfo));
+				targets.Add(new Subscription(null, methodInfo));
 				return;
 			}
 
-			targets.AddSubscription(new Subscription(new WeakReference(handlerTarget), methodInfo));
+			targets.Add(new Subscription(new WeakReference(handlerTarget), methodInfo));
 		}
 
 		void RemoveEventHandler(string eventName, object? handlerTarget, MemberInfo methodInfo)
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? subscriptions))
+			if (!_eventHandlers.TryGetValue(eventName, out List<Subscription>? subscriptions))
 				return;
 
 			for (int n = subscriptions.Count - 1; n >= 0; n--)
@@ -231,8 +204,6 @@ namespace Microsoft.Maui
 					break;
 				}
 			}
-
-			subscriptions.SubscriptionsRemoved();
 		}
 
 		readonly struct Subscription : IEquatable<Subscription>
