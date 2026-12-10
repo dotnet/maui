@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="end"> The fraction into the current animation at which to end the animation.</param>
 		/// <param name="easing"> The easing function to use to transition in, out, or in and out of the animation.</param>
 		/// <param name="finished"> An action to call when the animation is finished.</param>
-		public Animation(Action<double> callback, double start = 0.0f, double end = 1.0f, Easing easing = null, Action finished = null) : base(callback, start, end - start, easing, finished)
+		public Animation(Action<double> callback, double start = 0.0f, double end = 1.0f, Easing easing = null, Action finished = null) : base(callback, 0, end - start, easing, finished)
 		{
 
 			Easing = easing ?? Easing.Linear;

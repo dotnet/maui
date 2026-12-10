@@ -66,6 +66,7 @@ namespace Microsoft.Maui.Controls
 	internal class Tweener
 	{
 		readonly IAnimationManager _animationManager;
+		readonly double _startDelay;
 		long _lastMilliseconds;
 		int _animationManagerKey;
 		long _frames;
@@ -78,12 +79,13 @@ namespace Microsoft.Maui.Controls
 			Loop = false;
 		}
 
-		public Tweener(uint length, uint rate, IAnimationManager animationManager)
+		public Tweener(uint length, uint rate, IAnimationManager animationManager, double startDelay = 0)
 		{
 			Value = 0.0f;
 			Length = length;
 			Rate = rate;
 			_animationManager = animationManager;
+			_startDelay = startDelay;
 			Loop = false;
 		}
 
@@ -121,8 +123,14 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				long ms = step + _lastMilliseconds;
-				Value = Math.Min(1.0f, ms / (double)Length);
 				_lastMilliseconds = ms;
+
+				if (ms < _startDelay)
+				{
+					return true;
+				}
+
+				Value = Math.Min(1.0f, (ms - _startDelay) / Length);
 			}
 
 			long wantedFrames = (_lastMilliseconds / Rate) + 1;

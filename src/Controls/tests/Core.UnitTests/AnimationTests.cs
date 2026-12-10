@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Animations;
+using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -10,6 +11,140 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class AnimationTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(10, 0)]
+		[InlineData(0, 0.5)]
+		[InlineData(10, 0.5)]
+		public void CommittedAnimationHonorsStartDelay(double start, double delay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v, start, start + 20) { StartDelay = delay };
+
+			animation.Commit(view, "delayed", length: 1000, easing: Easing.CubicIn,
+				finished: (_, canceled) =>
+				{
+					Assert.False(canceled);
+					finished = true;
+				});
+
+			if (delay > 0)
+			{
+				Assert.Null(value);
+				manager.Tick(250);
+				Assert.Null(value);
+				Assert.False(finished);
+				Assert.True(view.AnimationIsRunning("delayed"));
+				manager.Tick(250);
+			}
+
+			Assert.Equal(start, value);
+			manager.Tick(500);
+			Assert.Equal(start + 2.5, value);
+			Assert.False(finished);
+			manager.Tick(500);
+			Assert.Equal(start + 20, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		[Fact]
+		public void DelayedAnimationRepeatsWithChildTimingPreserved()
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			int completed = 0;
+			var animation = new Animation { StartDelay = 0.5 };
+			animation.Add(0.5, 1, new Animation(v => value = v));
+			animation.Commit(view, "delayed", length: 1000, repeat: () => ++completed < 2);
+
+			for (int iteration = 0; iteration < 2; iteration++)
+			{
+				value = null;
+				manager.Tick(500);
+				Assert.Null(value);
+				manager.Tick(500);
+				Assert.Null(value);
+				manager.Tick(250);
+				Assert.Equal(0.5, value);
+				manager.Tick(250);
+				Assert.Equal(1, value);
+				Assert.Equal(iteration + 1, completed);
+			}
+
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		[Fact]
+		public void DelayedAnimationCanBeAbortedBeforeStarting()
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			bool stepCalled = false;
+			bool canceled = false;
+			var animation = new Animation(_ => stepCalled = true) { StartDelay = 1 };
+			animation.Commit(view, "delayed", finished: (_, wasCanceled) => canceled = wasCanceled);
+
+			manager.Tick(500);
+			Assert.True(view.AbortAnimation("delayed"));
+			manager.Tick(1000);
+
+			Assert.False(stepCalled);
+			Assert.True(canceled);
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DisablingAnimationsSkipsStartDelay(bool disableWhileWaiting)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v) { StartDelay = 10 };
+			if (!disableWhileWaiting)
+				manager.Ticker.SystemEnabled.Returns(false);
+
+			animation.Commit(view, "delayed", finished: (_, _) => finished = true);
+
+			if (disableWhileWaiting)
+			{
+				manager.Tick(500);
+				Assert.Null(value);
+				manager.Ticker.SystemEnabled.Returns(false);
+				manager.Tick(0);
+			}
+
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("delayed"));
+		}
+
+		sealed class ManualAnimationManager : AnimationManager
+		{
+			double _elapsed;
+
+			public ManualAnimationManager() : base(Substitute.For<ITicker>())
+			{
+				Ticker.SystemEnabled.Returns(true);
+				Ticker.IsRunning.Returns(true);
+			}
+
+			public void Tick(double milliseconds)
+			{
+				_elapsed = milliseconds;
+				Ticker.Fire();
+			}
+
+			internal override double AdjustSpeed(double elapsedMilliseconds) => _elapsed;
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
