@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -226,7 +227,7 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			var psi = new ProcessStartInfo
 			{
 				FileName = dotnet,
-				Arguments = $"{command} -v:{verbosity} -nologo {projectFile} -t:{target} -bl {additionalArgs}",
+				Arguments = $"{command} -v:{verbosity} -nologo \"{projectFile}\" -t:{target} -bl {additionalArgs}",
 				CreateNoWindow = true,
 				WindowStyle = ProcessWindowStyle.Hidden,
 				UseShellExecute = false,
@@ -334,6 +335,35 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			project.Add(NewElement("Import").WithAttribute("Project", targetsPath));
 		}
 
+		void CreateTrimAnalyzerPackage(string packagePath)
+		{
+			var buildTransitivePath = AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine(
+				"src", "Controls", "src", "Build.Tasks", "nuget", "buildTransitive",
+				"Microsoft.Maui.Controls.Build.Tasks.props"));
+			using var archive = ZipFile.Open(packagePath, ZipArchiveMode.Create);
+
+			var nuspec = archive.CreateEntry("Microsoft.Maui.Controls.Build.Tasks.nuspec");
+			using (var writer = new StreamWriter(nuspec.Open()))
+			{
+				writer.Write(@"<?xml version=""1.0""?>
+<package xmlns=""http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"">
+  <metadata>
+    <id>Microsoft.Maui.Controls.Build.Tasks</id>
+    <version>1.0.0</version>
+    <authors>Microsoft</authors>
+    <description>Test-only package for trim analyzer import ordering.</description>
+  </metadata>
+</package>");
+			}
+
+			var buildTransitiveDirectory = IOPath.GetDirectoryName(buildTransitivePath);
+			foreach (var file in Directory.EnumerateFiles(buildTransitiveDirectory, "*", SearchOption.AllDirectories))
+			{
+				var relativePath = IOPath.GetRelativePath(buildTransitiveDirectory, file);
+				archive.CreateEntryFromFile(file, $"buildTransitive/{relativePath.Replace('\\', '/')}");
+			}
+		}
+
 		void AddMauiReferences(XElement project)
 		{
 			var itemGroup = NewElement("ItemGroup");
@@ -363,6 +393,107 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 			AssertExists(IOPath.Combine(intermediateDirectory, "test.dll"), nonEmpty: true);
 			// Default inflator is SourceGen, so the XamlC target is skipped and no stamp is produced.
 			AssertDoesNotExist(IOPath.Combine(intermediateDirectory, "XamlC.stamp"));
+		}
+
+		[Fact]
+		public void PackageConsumerTrimAnalyzerOptInsUseSdkImportOrder()
+		{
+			SetUp();
+
+			// Keep this project independent of in-tree MAUI imports. NuGet still imports the local
+			// test package's buildTransitive targets through the SDK's generated .nuget.g.targets.
+			WriteFile("Directory.Build.props", "<Project />");
+			WriteFile("Directory.Build.targets", "<Project />");
+
+			var packageDirectory = IOPath.Combine(tempDirectory, "packages");
+			Directory.CreateDirectory(packageDirectory);
+			CreateTrimAnalyzerPackage(IOPath.Combine(packageDirectory, "Microsoft.Maui.Controls.Build.Tasks.1.0.0.nupkg"));
+
+			VerifyTrimAnalyzerConsumer(
+				"default", null, null, "false", "true", expectWarning: false);
+			VerifyTrimAnalyzerConsumer(
+				"is-trimmable", "IsTrimmable", "true", "true", null, expectWarning: true);
+			VerifyTrimAnalyzerConsumer(
+				"is-aot-compatible", "IsAotCompatible", "true", "true", null, expectWarning: true);
+			VerifyTrimAnalyzerConsumer(
+				"enable-trim-analyzer", "EnableTrimAnalyzer", "true", "true", null, expectWarning: true);
+			VerifyTrimAnalyzerConsumer(
+				"explicit-analyzer-off", null, null, "false", "false", expectWarning: false,
+				("EnableTrimAnalyzer", "false"),
+				("SuppressTrimAnalysisWarnings", "false"));
+			VerifyTrimAnalyzerConsumer(
+				"opt-out-of-inferred-analyzer", "IsTrimmable", "true", "false", "true", expectWarning: false,
+				("EnableTrimAnalyzer", "false"),
+				("SuppressTrimAnalysisWarnings", "true"));
+		}
+
+		void VerifyTrimAnalyzerConsumer(
+			string name,
+			string optInProperty,
+			string optInValue,
+			string expectedAnalyzer,
+			string expectedSuppression,
+			bool expectWarning,
+			params (string Name, string Value)[] additionalProperties)
+		{
+			var consumerDirectory = IOPath.Combine(tempDirectory, name);
+			Directory.CreateDirectory(consumerDirectory);
+			var project = NewElement("Project").WithAttribute("Sdk", "Microsoft.NET.Sdk");
+			var propertyGroup = NewElement("PropertyGroup");
+			propertyGroup.Add(NewElement("TargetFramework").WithValue(GetTfm()));
+			propertyGroup.Add(NewElement("EnableDefaultItems").WithValue("false"));
+			propertyGroup.Add(NewElement("DisableMauiAnalyzers").WithValue("true"));
+			propertyGroup.Add(NewElement("RestorePackagesPath").WithValue(IOPath.Combine(consumerDirectory, "package-cache")));
+			propertyGroup.Add(NewElement("RestoreAdditionalProjectSources").WithValue(IOPath.Combine(tempDirectory, "packages")));
+			if (optInProperty is not null)
+				propertyGroup.Add(NewElement(optInProperty).WithValue(optInValue));
+			foreach (var property in additionalProperties)
+				propertyGroup.Add(NewElement(property.Name).WithValue(property.Value));
+			project.Add(propertyGroup);
+
+			var itemGroup = NewElement("ItemGroup");
+			itemGroup.Add(NewElement("PackageReference")
+				.WithAttribute("Include", "Microsoft.Maui.Controls.Build.Tasks")
+				.WithAttribute("Version", "1.0.0"));
+			itemGroup.Add(NewElement("Compile").WithAttribute("Include", $"{name}.cs"));
+			project.Add(itemGroup);
+
+			var reportTarget = NewElement("Target")
+				.WithAttribute("Name", "ReportTrimAnalyzerProperties")
+				.WithAttribute("AfterTargets", "Build");
+			reportTarget.Add(NewElement("Error")
+				.WithAttribute("Condition", "'$(UsingMicrosoftMauiControlsSdk)' != 'true'")
+				.WithAttribute("Text", "The Controls build targets were not imported."));
+			reportTarget.Add(NewElement("Message")
+				.WithAttribute("Importance", "High")
+				.WithAttribute("Text", "TRIM_TEST_ENABLE=[$(EnableTrimAnalyzer)]"));
+			reportTarget.Add(NewElement("Message")
+				.WithAttribute("Importance", "High")
+				.WithAttribute("Text", "TRIM_TEST_SUPPRESS=[$(SuppressTrimAnalysisWarnings)]"));
+			project.Add(reportTarget);
+
+			File.WriteAllText(IOPath.Combine(consumerDirectory, $"{name}.cs"), @"
+using System.Diagnostics.CodeAnalysis;
+
+public static class TrimAnalyzerProbe
+{
+	[RequiresUnreferencedCode(""Intentional IL2026 trim analyzer probe for package consumers."")]
+	static void Unsafe() { }
+
+	public static void Probe() => Unsafe();
+}");
+
+			var projectFile = IOPath.Combine(consumerDirectory, $"{name}.csproj");
+			project.Save(projectFile);
+			var log = Build(projectFile);
+
+			Assert.Contains($"TRIM_TEST_ENABLE=[{expectedAnalyzer}]", log, StringComparison.Ordinal);
+			if (expectedSuppression is not null)
+				Assert.Contains($"TRIM_TEST_SUPPRESS=[{expectedSuppression}]", log, StringComparison.Ordinal);
+			var hasProbeWarning = log.Split('\n').Any(line =>
+				line.Contains("warning IL2026:", StringComparison.Ordinal) &&
+				line.Contains("Intentional IL2026 trim analyzer probe for package consumers.", StringComparison.Ordinal));
+			Assert.Equal(expectWarning, hasProbeWarning);
 		}
 
 		[Theory]
