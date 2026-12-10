@@ -284,6 +284,11 @@ namespace Microsoft.Maui.DeviceTests
 				Layout();
 				Assert.Same(platformTopButton, platformRoot.HitTest(point, null));
 
+				overlayContent.Children.Clear();
+				overlayContent.InputTransparent = true;
+				Layout();
+				Assert.Same(platformOverlay, platformRoot.HitTest(point, null));
+
 				if (withClip)
 				{
 					overlayContent.InputTransparent = true;
