@@ -162,7 +162,7 @@ internal sealed class PickerMenuPopup : Java.Lang.Object, AdapterView.IOnItemCli
 	{
 		int presentation = _presentation;
 		if (_picker is { IsEnabled: true } picker && position >= 0 && position < picker.GetCount())
-			picker.SelectMenuItem(position);
+			picker.SelectedIndex = position;
 
 		if (_presentation == presentation)
 			Dismiss();
