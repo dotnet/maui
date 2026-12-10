@@ -404,6 +404,56 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OuterShellBackCommandTakesPrecedenceOverDeeperShellBehavior(bool deeperShellHasCommand)
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var middleShell = new Issue30109NestedShell();
+			var innerShell = new Issue30109NestedShell();
+			var detail = new ContentPage { Title = "Nested detail" };
+			var outerCalls = 0;
+			var innerCalls = 0;
+			var canGoBack = true;
+			var outerCommand = new Command(() => outerCalls++, () => canGoBack);
+			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = outerCommand });
+			Shell.SetBackButtonBehavior(innerShell, new BackButtonBehavior
+			{
+				AccessibilityLabel = "Inner back",
+				Command = deeperShellHasCommand ? new Command(() => innerCalls++) : null
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(middleShell, false);
+				await middleShell.Navigation.PushAsync(innerShell, false);
+				await innerShell.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => ShowsDetailBack(true));
+
+				var window = (IWindow)shell.Window;
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, outerCalls);
+				Assert.Equal(0, innerCalls);
+				Assert.Same(detail, innerShell.CurrentPage);
+
+				canGoBack = false;
+				outerCommand.ChangeCanExecute();
+				await AssertEventually(() => ShowsDetailBack(false));
+				Assert.True(window.BackButtonClicked());
+				Assert.Equal(1, outerCalls);
+				Assert.Equal(0, innerCalls);
+				Assert.Same(detail, innerShell.CurrentPage);
+
+				bool ShowsDetailBack(bool enabled) =>
+					IsBackButtonVisible(handler) &&
+					GetPlatformToolbar(handler) is { NavigationViewBackButton: { } button } toolbar &&
+					toolbar.Title == detail.Title && toolbar.IsBackEnabled == enabled &&
+					Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Inner back";
+			});
+		}
+
 		[Fact]
 		public async Task NestedShellInheritsBackBehaviorFromRootOnlyIntermediateShell()
 		{

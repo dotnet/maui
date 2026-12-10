@@ -161,13 +161,13 @@ namespace Microsoft.Maui.Controls
 			if (visible.Page == null || visible.Page != visible.Shell.CurrentPage)
 				return null;
 
+			// With a pushed detail, each enclosing Shell gets its original Back command lookup
+			// before handing Back to its child, regardless of the deeper toolbar's behavior.
+			if (visible.Shell.CurrentItem?.CurrentItem?.Stack.Count > 1)
+				return GetLegacyNestedBackCommand(shell, currentPage);
+
 			if (Shell.GetBackButtonBehavior(visible.Page) != null)
-			{
-				// Back reached the enclosing Shell before the pushed detail, even if both had commands.
-				return visible.Shell.CurrentItem?.CurrentItem?.Stack.Count > 1
-					? GetLegacyNestedBackCommand(shell, currentPage)
-					: null;
-			}
+				return null;
 
 			Shell? owner = visible.Shell;
 			var behavior = Shell.GetBackButtonBehavior(visible.Shell);
@@ -230,22 +230,13 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyWindowsBackButtonState(bool hasBackStack, BackButtonBehavior? behavior, Page currentPage)
 		{
-			var hasDetailBehavior = hasBackStack && currentPage == _shell.CurrentPage && behavior != null &&
-				ReferenceEquals(behavior, Shell.GetBackButtonBehavior(currentPage));
-			BackButtonBehavior? dispatchBehavior = null;
-			if (!hasBackStack || behavior == null || hasDetailBehavior)
-			{
-				var ancestor = GetAncestorBackState(_shell, hasDetailBehavior);
-				// A command intercepts even an inner pop; appearance-only ancestors do not.
-				if (!hasBackStack || ancestor.Behavior?.Command != null)
-					behavior ??= ancestor.Behavior;
+			var ancestor = GetAncestorBackState(_shell, hasBackStack && currentPage == _shell.CurrentPage);
+			// A command intercepts even an inner pop; appearance-only ancestors do not.
+			if (!hasBackStack || ancestor.Behavior?.Command != null)
+				behavior ??= ancestor.Behavior;
 
-				hasBackStack |= ancestor.HasBackStack;
-				dispatchBehavior = ancestor.LegacyCommand;
-			}
-
-			BackButtonVisible = hasBackStack && (behavior?.IsVisible ?? true);
-			BackButtonEnabled = (behavior?.IsEnabled ?? true) && (dispatchBehavior?.IsEnabled ?? true);
+			BackButtonVisible = (hasBackStack || ancestor.HasBackStack) && (behavior?.IsVisible ?? true);
+			BackButtonEnabled = (behavior?.IsEnabled ?? true) && (ancestor.LegacyCommand?.IsEnabled ?? true);
 			BackButtonAccessibilityLabel = behavior?.AccessibilityLabel;
 		}
 
