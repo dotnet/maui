@@ -194,8 +194,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(300, updatedSize.Height);
 		}
 
-		[Fact]
-		public async Task CollapsedOverlayContentLetsHitsReachSibling()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollapsedOverlayContentRespectsInputTransparency(bool inputTransparent)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -211,7 +213,7 @@ namespace Microsoft.Maui.DeviceTests
 				var topButton = new Button { Text = "Top", HeightRequest = 100 };
 				var overlayContent = new Grid
 				{
-					InputTransparent = true,
+					InputTransparent = inputTransparent,
 					CascadeInputTransparent = false,
 					Children = { new Grid { Children = { new ScrollView { Content = topButton } } } }
 				};
@@ -237,14 +239,20 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				Layout();
+				var platformTopButton = Assert.IsType<ButtonHandler>(topButton.Handler).PlatformView;
+				var platformBottomButton = Assert.IsType<ButtonHandler>(bottomButton.Handler).PlatformView;
 				var point = new CGPoint(100, 50);
-				Assert.Same(topButton.ToPlatform(), platformRoot.HitTest(point, null));
+				Assert.Same(platformTopButton, platformRoot.HitTest(point, null));
 
 				overlayContent.IsVisible = false;
 				Layout();
-				Assert.Same(bottomButton.ToPlatform(), platformRoot.HitTest(point, null));
-
 				var platformOverlay = overlay.ToPlatform();
+				Assert.Same(inputTransparent ? platformBottomButton : platformOverlay, platformRoot.HitTest(point, null));
+
+				overlayContent.InputTransparent = !inputTransparent;
+				Assert.Same(inputTransparent ? platformOverlay : platformBottomButton, platformRoot.HitTest(point, null));
+				overlayContent.InputTransparent = inputTransparent;
+
 				using var tap = new UITapGestureRecognizer(static () => { });
 				platformOverlay.AddGestureRecognizer(tap);
 				Assert.Same(platformOverlay, platformRoot.HitTest(point, null));
@@ -252,7 +260,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				overlayContent.IsVisible = true;
 				Layout();
-				Assert.Same(topButton.ToPlatform(), platformRoot.HitTest(point, null));
+				Assert.Same(platformTopButton, platformRoot.HitTest(point, null));
 			});
 		}
 

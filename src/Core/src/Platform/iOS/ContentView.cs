@@ -30,12 +30,12 @@ namespace Microsoft.Maui.Platform
 		}
 
 		/// <inheritdoc/>
-		/// <remarks>A passive ContentView does not intercept hits when its presented content is collapsed.</remarks>
+		/// <remarks>A passive ContentView does not intercept hits when its presented content is collapsed and input-transparent.</remarks>
 		public override UIView? HitTest(CGPoint point, UIEvent? uievent)
 		{
 			var hitView = base.HitTest(point, uievent);
 			if (hitView is not null && Equals(hitView) &&
-				CrossPlatformLayout is IContentView { Handler: IContentViewHandler, PresentedContent.Visibility: Visibility.Collapsed } &&
+				CrossPlatformLayout is IContentView { Handler: IContentViewHandler, PresentedContent: { Visibility: Visibility.Collapsed, InputTransparent: true } } &&
 				BackgroundColor is null &&
 				GestureRecognizers is not { Length: > 0 } &&
 				Interactions is not { Length: > 0 })
