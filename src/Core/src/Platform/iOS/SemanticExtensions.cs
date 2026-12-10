@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Platform
 		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
 		static readonly NSString s_subviewsKey = new("subviews");
 		const int MaxAccessibleSubviewDepth = 32;
-		const int MaxDeepCustomAccessibilityVisits = 512;
+		const int MaxCustomAccessibilityVisits = 512;
 		[ThreadStatic]
 		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
 		[ThreadStatic]
@@ -381,7 +381,7 @@ namespace Microsoft.Maui.Platform
 			var settings = view as IContentViewAccessibility;
 			bool groupChildren = explicitRole != true && !defaults.HasSemanticHeading
 				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true
-				&& view.PresentedContent is not null && HasAccessibleSubview(platformView, 0);
+				&& view.PresentedContent is not null && HasAccessibleSubview(platformView);
 
 			var isElement = explicitRole ?? !groupChildren;
 			if (platformView.IsAccessibilityElement != isElement)
@@ -633,21 +633,30 @@ namespace Microsoft.Maui.Platform
 				&& (handler.ContainerView is not UIView container || ReferenceEquals(container, view)
 					|| IsAccessibleBranch(container));
 
-		internal static bool IsAccessibleSubtree(IViewHandler handler, UIView view) =>
-			HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0);
+		internal static bool IsAccessibleSubtree(IViewHandler handler, UIView view)
+		{
+			var scan = new AccessibilityScan();
+			return HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0, ref scan);
+		}
 
 		internal static bool IsAccessibleBranch(UIView view) =>
 			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
 
-		static bool HasAccessibleSubview(UIView platformView, int depth, DeepAccessibilityScan? scan = null)
+		static bool HasAccessibleSubview(UIView platformView)
 		{
-			if (platformView.AccessibilityElementsHidden)
+			var scan = new AccessibilityScan();
+			return HasAccessibleSubview(platformView, 0, ref scan);
+		}
+
+		static bool HasAccessibleSubview(UIView platformView, int depth, ref AccessibilityScan scan)
+		{
+			if (platformView.AccessibilityElementsHidden || scan.HasExpandedProvider(platformView))
 				return false;
 
 			// Even an empty explicit array replaces UIKit's subview traversal.
 			if (GetExplicitAccessibilityElements(platformView) is { } elements)
-				return HasAccessibleElement(elements, depth, scan);
-			if (TryGetAccessibleIndexedChildren(platformView, depth, out bool hasAccessibleChild, scan))
+				return HasAccessibleElement(platformView, elements, depth, ref scan);
+			if (TryGetAccessibleIndexedChildren(platformView, depth, out bool hasAccessibleChild, ref scan))
 				return hasAccessibleChild;
 
 			// The typed Subviews getter marshals every child, even when the first one qualifies.
@@ -660,7 +669,7 @@ namespace Microsoft.Maui.Platform
 				// around: app mappings can change visibility or reorder any subview.
 				for (nuint scanned = 0; scanned < count; scanned++)
 				{
-					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleBranch(child, depth, scan))
+					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleBranch(child, depth, ref scan))
 					{
 						if (position is not null)
 							position.Index = index;
@@ -679,37 +688,32 @@ namespace Microsoft.Maui.Platform
 			var children = platformView.Subviews;
 			foreach (var child in children)
 			{
-				if (HasAccessibleBranch(child, depth, scan))
+				if (HasAccessibleBranch(child, depth, ref scan))
 					return true;
 			}
 
 			return false;
 		}
 
-		static bool HasAccessibleBranch(UIView view, int parentDepth, DeepAccessibilityScan? scan = null) =>
+		static bool HasAccessibleBranch(UIView view, int parentDepth, ref AccessibilityScan scan) =>
 			IsAccessibleBranch(view) && (view.IsAccessibilityElement
-				|| (parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1)
-					: ContinueDeepAccessibilityScan(view, scan)));
+				|| (parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1, ref scan)
+					: scan.ScanDeep(view)));
 
-		static bool ContinueDeepAccessibilityScan(NSObject entry, DeepAccessibilityScan? scan)
+		struct AccessibilityScan()
 		{
-			if (scan is not null)
-			{
-				scan.Add(entry);
-				return false;
-			}
+			HashSet<NSObject>? _customProviders;
+			HashSet<NSObject>? _deferred;
+			Stack<NSObject>? _pending;
+			int _remainingCustomVisits = MaxCustomAccessibilityVisits;
+			bool _scanningDeep;
 
-			// Keep the common scan allocation-free; use an iterative, cycle-safe walk for deeper branches.
-			scan = new();
-			scan.Add(entry);
-			return scan.HasAccessibleChild();
-		}
+			public bool HasExpandedProvider(NSObject provider) => _customProviders?.Contains(provider) == true;
 
-		sealed class DeepAccessibilityScan
-		{
-			readonly HashSet<NSObject> _visited = new(ReferenceEqualityComparer.Instance);
-			readonly Stack<NSObject> _pending = new();
-			int _remainingCustomVisits = MaxDeepCustomAccessibilityVisits;
+			public bool BeginCustomProvider(NSObject provider) =>
+				_remainingCustomVisits > 0
+				&& (_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider)
+				&& TryVisitCustomEntry();
 
 			public bool TryVisitCustomEntry()
 			{
@@ -720,25 +724,26 @@ namespace Microsoft.Maui.Platform
 				return true;
 			}
 
-			public void Add(NSObject entry)
+			public bool ScanDeep(NSObject entry)
 			{
-				if (_visited.Add(entry))
-					_pending.Push(entry);
-			}
+				if (!(_deferred ??= new(ReferenceEqualityComparer.Instance)).Add(entry))
+					return false;
 
-			public bool HasAccessibleChild()
-			{
-				// UIKit subviews form a finite tree. Only custom accessibility
-				// providers can keep supplying new objects, so only they spend the budget.
-				while (_pending.TryPop(out var entry))
-				{
-					if (entry is UIView view
-						? HasAccessibleSubview(view, MaxAccessibleSubviewDepth, this)
-						: HasAccessibleObjectChildren(entry, MaxAccessibleSubviewDepth, this))
-						return true;
-				}
+				var pending = _pending ??= new();
+				pending.Push(entry);
+				if (_scanningDeep)
+					return false;
 
-				return false;
+				// Resolve the deep branch before moving to siblings so the subview cursor can cache it.
+				_scanningDeep = true;
+				bool found = false;
+				while (!found && pending.TryPop(out var next))
+					found = next is UIView view
+						? HasAccessibleSubview(view, MaxAccessibleSubviewDepth, ref this)
+						: HasAccessibleObjectChildren(next, MaxAccessibleSubviewDepth, ref this);
+
+				_scanningDeep = false;
+				return found;
 			}
 		}
 
@@ -751,40 +756,44 @@ namespace Microsoft.Maui.Platform
 			container.RespondsToSelector(s_accessibilityElementsSelector)
 				? container.ValueForKey(s_accessibilityElementsKey) as NSArray : null;
 
-		static bool HasAccessibleElement(NSArray elements, int depth, DeepAccessibilityScan? scan)
+		static bool HasAccessibleElement(NSObject container, NSArray elements, int depth, ref AccessibilityScan scan)
 		{
+			if (!scan.BeginCustomProvider(container))
+				return false;
+
 			var count = elements.Count;
-			for (nuint i = 0; i < count && (scan is null || scan.TryVisitCustomEntry()); i++)
+			for (nuint i = 0; i < count && scan.TryVisitCustomEntry(); i++)
 			{
-				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, scan))
+				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, ref scan))
 					return true;
 			}
 
 			return false;
 		}
 
-		static bool IsAccessibleEntry(NSObject? entry, int depth, DeepAccessibilityScan? scan)
+		static bool IsAccessibleEntry(NSObject? entry, int depth, ref AccessibilityScan scan)
 		{
-			if (entry is UIView view)
-				return HasAccessibleBranch(view, depth, scan);
-
-			if (entry is null)
+			if (entry is null || scan.HasExpandedProvider(entry))
 				return false;
+
+			if (entry is UIView view)
+				return HasAccessibleBranch(view, depth, ref scan);
 
 			if (entry is UIAccessibilityElement element ? element.IsAccessibilityElement
 				: entry.RespondsToSelector(s_isAccessibilityElementSelector)
 					&& entry.ValueForKey(s_isAccessibilityElementKey) is NSNumber { BoolValue: true })
 				return true;
 
-			return depth < MaxAccessibleSubviewDepth ? HasAccessibleObjectChildren(entry, depth + 1)
-				: ContinueDeepAccessibilityScan(entry, scan);
+			return depth < MaxAccessibleSubviewDepth ? HasAccessibleObjectChildren(entry, depth + 1, ref scan)
+				: scan.ScanDeep(entry);
 		}
 
-		static bool HasAccessibleObjectChildren(NSObject entry, int depth, DeepAccessibilityScan? scan = null) =>
-			GetExplicitAccessibilityElements(entry) is { } children ? HasAccessibleElement(children, depth, scan)
-				: TryGetAccessibleIndexedChildren(entry, depth, out bool hasAccessibleChild, scan) && hasAccessibleChild;
+		static bool HasAccessibleObjectChildren(NSObject entry, int depth, ref AccessibilityScan scan) =>
+			!scan.HasExpandedProvider(entry)
+				&& (GetExplicitAccessibilityElements(entry) is { } children ? HasAccessibleElement(entry, children, depth, ref scan)
+					: TryGetAccessibleIndexedChildren(entry, depth, out bool hasAccessibleChild, ref scan) && hasAccessibleChild);
 
-		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild, DeepAccessibilityScan? scan)
+		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild, ref AccessibilityScan scan)
 		{
 			hasAccessibleChild = false;
 			if (!container.RespondsToSelector(s_accessibilityElementCountSelector)
@@ -804,10 +813,11 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			for (nint i = 0; i < count && (scan is null || scan.TryVisitCustomEntry()); i++)
+			bool canExpand = scan.BeginCustomProvider(container);
+			for (nint i = 0; canExpand && i < count && scan.TryVisitCustomEntry(); i++)
 			{
 				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
-				if (IsAccessibleEntry(entry, depth, scan))
+				if (IsAccessibleEntry(entry, depth, ref scan))
 				{
 					hasAccessibleChild = true;
 					break;

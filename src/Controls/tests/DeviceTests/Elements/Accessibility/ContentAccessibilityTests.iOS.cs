@@ -194,6 +194,44 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ContentRoleVisitsExplicitProviderOnceWhenItReferencesItself(bool deep) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var childHandler = CreateHandler<LayoutHandler>(new Grid());
+			var container = childHandler.PlatformView;
+			UIView wrapper = container;
+			if (deep)
+			{
+				for (int i = 0; i < 34; i++)
+				{
+					var next = new UIView();
+					wrapper.AddSubview(next);
+					wrapper = next;
+				}
+			}
+
+			var provider = new CountedAccessibilityView();
+			wrapper.AddSubview(provider);
+			using var key = new Foundation.NSString("accessibilityElements");
+			using var action = new UIButton { IsAccessibilityElement = true };
+			provider.AddSubview(action);
+			using var elements = Foundation.NSArray.FromNSObjects(provider, action);
+			provider.SetValueForKey(elements, key);
+			try
+			{
+				provider.HiddenReads = 0;
+				Assert.True(Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleSubtree(childHandler, container));
+				Assert.Equal(1, provider.HiddenReads);
+			}
+			finally
+			{
+				provider.SetValueForKey(null, key);
+			}
+		});
+
+	[Theory]
 	[InlineData(false, false)]
 	[InlineData(true, false)]
 	[InlineData(false, true)]
@@ -1720,6 +1758,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task ContentRoleVisitsIndexedProviderOnceWhenItReferencesItself() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView { AutomationId = "IndexedCycle" };
+			var childHandler = CreateHandler<NativeAccessibilityContainerHandler>(child);
+			var indexed = Assert.IsType<IndexedAccessibilityContainer>(childHandler.PlatformView);
+			var parent = new Border { Content = child };
+			SemanticProperties.SetDescription(parent, "Chart");
+			var parentHandler = CreateHandler<BorderHandler>(parent);
+
+			indexed.CycleEntryReads = 0;
+			parentHandler.UpdateValue(nameof(IView.Semantics));
+
+			Assert.Equal(1, indexed.CycleEntryReads);
+			Assert.False(parentHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class NativeAccessibilityContainerHandler : ViewHandler<IView, UIView>
 	{
 		public NativeAccessibilityContainerHandler() : base(ViewMapper)
@@ -1728,7 +1785,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		protected override UIView CreatePlatformView()
 		{
-			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater" or "IndexedInvalidCount")
+			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater" or "IndexedInvalidCount" or "IndexedCycle")
 				return new IndexedAccessibilityContainer(VirtualView.AutomationId);
 
 			var view = new UIView();
@@ -1753,15 +1810,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		readonly UIAccessibilityElement? _entry;
 		readonly UIAccessibilityElement? _laterEntry;
 		readonly bool _invalidCount;
+		readonly bool _cycle;
+
+		public int CycleEntryReads { get; set; }
 
 		public IndexedAccessibilityContainer(string mode)
 		{
 			_invalidCount = mode == "IndexedInvalidCount";
+			_cycle = mode == "IndexedCycle";
 			if (mode == "IndexedEmpty" || _invalidCount)
 				AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
 			else
 				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = mode == "Indexed" };
-			if (mode == "IndexedLater")
+			if (mode is "IndexedLater" or "IndexedCycle")
 				_laterEntry = new UIAccessibilityElement(this) { AccessibilityLabel = "Second segment", IsAccessibilityElement = true };
 		}
 
@@ -1769,7 +1830,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		public nint GetIndexedAccessibilityCount() => _invalidCount ? nint.MaxValue : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
-		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) => index switch { 0 => _entry, 1 => _laterEntry, _ => null };
+		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) => index switch
+		{
+			// Keep the fixture bounded even if the traversal regresses.
+			0 when _cycle => ++CycleEntryReads == 1 ? this : null,
+			0 => _entry,
+			1 => _laterEntry,
+			_ => null,
+		};
 	}
 
 	[Theory]
