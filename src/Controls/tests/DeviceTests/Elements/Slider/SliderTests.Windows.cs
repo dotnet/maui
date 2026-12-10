@@ -47,6 +47,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SteppedWindowsBoundsChangeRunsCustomValueMapping(bool updateMinimum)
+		{
+			var slider = new Slider(0, 10, 3) { StepSize = 3 };
+			int calls = 0;
+			bool customize = false;
+			var mapper = slider.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, _) =>
+			{
+				if (customize && ++calls == 1)
+					((SliderHandler)handler).PlatformView.Value += 0.01;
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				customize = true;
+				handler.UpdateValue(nameof(ISlider.Value));
+				Assert.Equal(3.01, native.Value, 6);
+				calls = 0;
+
+				if (updateMinimum)
+					slider.Minimum = -3;
+				else
+					slider.Maximum = 11;
+
+				Assert.Equal(slider.Minimum, native.Minimum);
+				Assert.Equal(slider.Maximum, native.Maximum);
+				Assert.Equal(1, calls);
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(3.01, native.Value, 6);
+			});
+		}
+
 		[Fact]
 		public Task SteppedWindowsSliderSynchronizesNativeInputAndBinding()
 		{

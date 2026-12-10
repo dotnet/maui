@@ -62,12 +62,12 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapMinimum(ISliderHandler handler, ISlider slider)
 		{
-			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateMinimum(value));
+			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateMinimum(value), refreshValue: true);
 		}
 
 		public static void MapMaximum(ISliderHandler handler, ISlider slider)
 		{
-			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateMaximum(value));
+			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateMaximum(value), refreshValue: true);
 		}
 
 		public static void MapValue(ISliderHandler handler, ISlider slider)
@@ -97,7 +97,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		static void UpdatePlatform(ISliderHandler handler, ISlider slider, System.Action<Slider, ISlider> update)
+		static void UpdatePlatform(ISliderHandler handler, ISlider slider, System.Action<Slider, ISlider> update, bool refreshValue = false)
 		{
 			if (handler.PlatformView is not Slider platform)
 				return;
@@ -110,7 +110,8 @@ namespace Microsoft.Maui.Handlers
 				try
 				{
 					update(platform, slider);
-					platform.UpdateValue(slider);
+					if (refreshValue)
+						actual.UpdateValue(nameof(ISlider.Value));
 				}
 				finally
 				{
