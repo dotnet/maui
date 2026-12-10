@@ -13,6 +13,7 @@ public partial class J4 : ContentPage
 		InitializeComponent();
 	}
 
+#if NET9_0_OR_GREATER
 	Microsoft.Maui.Controls.TitleBar TitleBar = new Microsoft.Maui.Controls.TitleBar()
 	{
 		Title = "[TitleBar.TitleBar]",
@@ -48,4 +49,5 @@ public partial class J4 : ContentPage
 			this.Window.TitleBar = TitleBar;
 		}
 	}
+#endif
 }
