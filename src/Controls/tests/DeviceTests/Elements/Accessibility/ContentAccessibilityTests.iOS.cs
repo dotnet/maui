@@ -790,6 +790,77 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+
+			items.Add(0);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			nativeSentinel.HiddenReads = 0;
+			for (int i = 1; i <= 32; i++)
+			{
+				items.Add(i);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+			}
+			Assert.Equal(33, layout.Count);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+
+			int updates = handler.SemanticsUpdates;
+			items.Add(-1);
+			Assert.Equal(updates + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			items.RemoveAt(items.Count - 1);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task DecorativeLayoutAppendRefreshesRoleAfterCustomShapeMapping() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var shape = new BoxView();
+			var mapper = new PropertyMapper<IShapeView, IShapeViewHandler>(ShapeViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IShapeView.Shape), (_, _) => nativeSibling.IsAccessibilityElement = true);
+			var shapeHandler = new ShapeViewHandler(mapper);
+			shapeHandler.SetMauiContext(handler.MauiContext!);
+			// With the built-in handler type but a custom mapper, this is still a shape view.
+			shape.Handler = shapeHandler;
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			layout.Insert(1, shape);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel) : DataTemplateSelector
+	{
+		readonly DataTemplate _sentinel = new(() => sentinel);
+		readonly DataTemplate _decoration = new(() => new BoxView());
+		readonly DataTemplate _action = new(() => new Button { Text = "Action" });
+
+		protected override DataTemplate OnSelectTemplate(object item, BindableObject container) =>
+			(int)item switch { 0 => _sentinel, -1 => _action, _ => _decoration };
+	}
+
 	sealed class RangeObservableCollection : ObservableCollection<int>
 	{
 		public void AddRange(int[] values)

@@ -36,6 +36,11 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ILayoutHandler.UpdateZIndex)] = MapUpdateZIndex,
 		};
 
+#if __IOS__ || MACCATALYST
+		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultInsertCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Insert));
+#endif
+
 		public LayoutHandler() : base(Mapper, CommandMapper)
 		{
 		}

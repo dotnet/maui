@@ -32,8 +32,12 @@ namespace Microsoft.Maui.Platform
 			Class.GetHandle("UIView"), s_accessibilityElementCountSelector.Handle);
 		static readonly IntPtr s_defaultObjectAccessibilityCount = GetMethodImplementation(
 			Class.GetHandle("NSObject"), s_accessibilityElementCountSelector.Handle);
+		static readonly IntPtr s_defaultViewAccessibilityElements = GetMethodImplementation(
+			Class.GetHandle("UIView"), s_accessibilityElementsSelector.Handle);
 		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
 		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
+		static readonly IntPtr s_defaultViewIsAccessibilityElement = GetMethodImplementation(
+			Class.GetHandle("UIView"), s_isAccessibilityElementSelector.Handle);
 		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
 		static readonly NSString s_subviewsKey = new("subviews");
 		const int MaxAccessibleSubviewDepth = 32;
@@ -645,6 +649,35 @@ namespace Microsoft.Maui.Platform
 		internal static bool IsAccessibleBranch(UIView view) =>
 			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
 
+		internal static bool InsertionCanChangeContentRole(LayoutView layout, UIView child)
+		{
+			// A new decorative shape cannot change native subview traversal. Custom providers
+			// can use the new subview to produce other entries, so keep the full refresh for them.
+			var scan = new AccessibilityScan();
+			if (!ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan))
+				return true;
+
+			UIView? next = layout;
+			for (UIView? ancestor = layout; ancestor is not null; ancestor = ancestor.Superview)
+			{
+				if (!s_contentSemanticsDefaults.TryGetValue(ancestor, out _))
+					continue;
+
+				var end = ancestor.Superview;
+				for (; next is not null && !ReferenceEquals(next, end); next = next.Superview)
+				{
+					var type = GetObjectClass(next.Handle);
+					GC.KeepAlive(next);
+					if (GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement
+						|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
+						|| GetExplicitAccessibilityElements(next) is not null || HasIndexedAccessibilityProvider(next))
+						return true;
+				}
+			}
+
+			return false;
+		}
+
 		static bool HasAccessibleSubview(UIView platformView)
 		{
 			var scan = new AccessibilityScan();
@@ -802,19 +835,24 @@ namespace Microsoft.Maui.Platform
 				&& (GetExplicitAccessibilityElements(entry) is { } children ? HasAccessibleElement(entry, children, depth, ref scan)
 					: TryGetAccessibleIndexedChildren(entry, depth, out bool hasAccessibleChild, ref scan) && hasAccessibleChild);
 
-		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild, ref AccessibilityScan scan)
+		static bool HasIndexedAccessibilityProvider(NSObject container)
 		{
-			hasAccessibleChild = false;
 			if (!container.RespondsToSelector(s_accessibilityElementCountSelector)
 				|| !container.RespondsToSelector(s_accessibilityElementAtIndexSelector))
 				return false;
 
-			var handle = container.Handle;
 			// UIKit's inherited default is not an explicit container, even if it returns zero.
 			var defaultCount = container is UIView ? s_defaultViewAccessibilityCount : s_defaultObjectAccessibilityCount;
-			if (GetMethodImplementation(GetObjectClass(handle), s_accessibilityElementCountSelector.Handle) == defaultCount)
+			return GetMethodImplementation(GetObjectClass(container.Handle), s_accessibilityElementCountSelector.Handle) != defaultCount;
+		}
+
+		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild, ref AccessibilityScan scan)
+		{
+			hasAccessibleChild = false;
+			if (!HasIndexedAccessibilityProvider(container))
 				return false;
 
+			var handle = container.Handle;
 			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
 			if (count < 0 || count == nint.MaxValue)
 			{

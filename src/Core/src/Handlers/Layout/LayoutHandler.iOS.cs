@@ -91,6 +91,12 @@ namespace Microsoft.Maui.Handlers
 
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var childPlatformView = child.ToPlatform(MauiContext);
+			bool newShape = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& index == VirtualView.Count - 1 && targetIndex == index
+				&& GetType() == typeof(LayoutHandler) && child.Handler is ShapeViewHandler shapeHandler
+				&& shapeHandler.GetType() == typeof(ShapeViewHandler) && shapeHandler.UsesPropertyMapper(ShapeViewHandler.Mapper)
+				&& childPlatformView.GetType() == typeof(Platform.MauiShapeView)
+				&& childPlatformView.Superview is null;
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
 
 			if (child.FlowDirection == FlowDirection.MatchParent)
@@ -99,7 +105,8 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			if (!newShape || Platform.SemanticExtensions.InsertionCanChangeContentRole(PlatformView, childPlatformView))
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void Update(int index, IView child)

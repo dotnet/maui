@@ -236,6 +236,8 @@ namespace Microsoft.Maui.Handlers
 		}
 
 #if __IOS__ || MACCATALYST
+		internal bool UsesPropertyMapper(IPropertyMapper mapper) => ReferenceEquals(_mapper, mapper);
+
 		void RefreshAncestorContentRoles()
 		{
 			if (this is IViewHandler && PlatformView is UIKit.UIView platformView)
@@ -254,8 +256,12 @@ namespace Microsoft.Maui.Handlers
 				or nameof(ILayoutHandler.Insert) or nameof(ILayoutHandler.Update) or nameof(ILayoutHandler.Clear))
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
+				bool handlesInsertRefresh = command == nameof(ILayoutHandler.Insert)
+					&& GetType() == typeof(LayoutHandler)
+					&& ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultInsertCommand);
 				_commandMapper?.Invoke(this, VirtualView, command, args);
-				RefreshAncestorContentRoles();
+				if (!handlesInsertRefresh)
+					RefreshAncestorContentRoles();
 				return;
 			}
 #endif
