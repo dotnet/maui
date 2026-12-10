@@ -25,6 +25,27 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(handlerType, generics[1]);
 		}
 
+#if IOS || MACCATALYST
+		[Fact]
+		public void OrdinarySnapshotMappingDoesNotAllocate()
+		{
+			const string key = nameof(IView.Visibility);
+			var parent = new PropertyMapper<IView, IViewHandler> { [key] = static (_, _) => { } };
+			var mapper = new PropertyMapper<IView, IViewHandler>(parent);
+			var getSnapshotMapping = typeof(PropertyMapper)
+				.GetMethod("GetSnapshotMapping", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+				.CreateDelegate<Func<string, Action<IElementHandler, IElement>?>>(mapper);
+			var expected = mapper.GetProperty(key);
+			Assert.NotNull(expected);
+			Assert.Same(expected, getSnapshotMapping(key));
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				getSnapshotMapping(key);
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		}
+#endif
+
 		class MapperGenericTypeCases : IEnumerable<object[]>
 		{
 			private readonly List<object[]> _data = new()

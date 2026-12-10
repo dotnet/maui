@@ -220,10 +220,15 @@ namespace Microsoft.Maui
 			var mapping = GetProperty(key);
 #if IOS || MACCATALYST
 			if (mapping is not null && key == nameof(Platform.IContentViewAccessibility.IsInAccessibleTree))
-				return (handler, view) => Platform.SemanticExtensions.ApplyAutomationRoleMapping(mapping, handler, view);
+				return WrapAutomationRoleMapping(mapping);
 #endif
 			return mapping;
 		}
+
+#if IOS || MACCATALYST
+		static Action<IElementHandler, IElement> WrapAutomationRoleMapping(Action<IElementHandler, IElement> mapping) =>
+			(handler, view) => Platform.SemanticExtensions.ApplyAutomationRoleMapping(mapping, handler, view);
+#endif
 
 		public virtual IEnumerable<string> GetKeys()
 		{
