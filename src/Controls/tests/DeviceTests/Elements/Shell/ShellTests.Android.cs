@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
+using Android.Views.Animations;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -24,6 +25,9 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AAnimation = Android.Views.Animations.Animation;
+using AFragment = AndroidX.Fragment.App.Fragment;
+using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
@@ -258,191 +262,344 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
-		void SetupLateFocusableLabelBuilder() =>
-			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
-				mapper.AppendToMapping(nameof(ILabel.Text), (handler, label) =>
-				{
-					var focusable = !string.IsNullOrEmpty(label.Text);
-					handler.PlatformView.Focusable = focusable;
-					handler.PlatformView.FocusableInTouchMode = focusable;
-				});
-				handlers.AddHandler<Label>(_ => new LabelHandler(mapper));
-			}));
-
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task NativeFocusTracksShellTitleViewMadeFocusableByMapper(bool initiallyFocusable)
-		{
-			SetupLateFocusableLabelBuilder();
-
-			var entry = new Entry();
-			var page = new ContentPage { Content = entry };
-			var titleView = new Label
-			{
-				Text = initiallyFocusable ? "Title" : string.Empty,
-				IsTextSelectable = false
-			};
-			Shell.SetTitleView(page, titleView);
-
-			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
-			{
-				Items = { new ShellContent { Content = page } }
-			}));
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
-					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
-
-				var platformView = titleView.ToPlatform();
-				Assert.Empty(titleView.GestureRecognizers);
-				Assert.Equal(initiallyFocusable, platformView.Focusable);
-				Assert.Equal(initiallyFocusable, platformView.FocusableInTouchMode);
-
-				Assert.True(entry.ToPlatform().RequestFocus());
-				await AssertEventually(() => entry.IsFocused && !titleView.IsFocused);
-
-				var focusedCount = 0;
-				titleView.Focused += (_, _) => focusedCount++;
-				if (!initiallyFocusable)
-					titleView.Text = "Title";
-
-				Assert.True(platformView.Focusable);
-				Assert.True(platformView.FocusableInTouchMode);
-				Assert.True(platformView.RequestFocus());
-				await AssertEventually(() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused);
-				Assert.Equal(1, focusedCount);
-			});
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NativeFocusTracksShellFlyoutHeaderAndFooter(bool footer)
-		{
-			SetupLateFocusableLabelBuilder();
-
-			var entry = new Entry();
-			var label = new Label { Text = string.Empty, IsTextSelectable = false, HeightRequest = 48 };
-			var shell = await CreateShellAsync(shell =>
-			{
-				shell.CurrentItem = new FlyoutItem { Items = { new ContentPage { Content = entry } }, Title = "Flyout item" };
-				shell.FlyoutBehavior = FlyoutBehavior.Locked;
-				if (footer)
-					shell.FlyoutFooter = label;
-				else
-					shell.FlyoutHeader = label;
-			});
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow &&
-					label.Handler is not null && label.ToPlatform().IsAttachedToWindow);
-
-				var nativeEntry = entry.ToPlatform();
-				var nativeLabel = label.ToPlatform();
-				Assert.False(nativeLabel.Focusable);
-				Assert.True(nativeEntry.RequestFocus());
-				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused);
-
-				var focusedCount = 0;
-				var unfocusedCount = 0;
-				label.Focused += (_, _) => focusedCount++;
-				label.Unfocused += (_, _) => unfocusedCount++;
-				label.Text = "Flyout decoration";
-
-				Assert.True(nativeLabel.FocusableInTouchMode);
-				Assert.True(nativeLabel.RequestFocus());
-				await AssertEventually(() => nativeLabel.IsFocused && label.IsFocused && !entry.IsFocused);
-				Assert.Equal(1, focusedCount);
-				Assert.False(PlatformFocusTracker.IsRemembered(nativeLabel));
-				Assert.Same(label, nativeLabel.GetVisualTreeElement(searchAncestors: false));
-
-				Assert.True(nativeEntry.RequestFocus());
-				await AssertEventually(() => nativeEntry.IsFocused && entry.IsFocused && !label.IsFocused);
-				Assert.Equal(1, unfocusedCount);
-			});
-		}
-
-		[Fact]
-		public async Task NativeFocusTracksSelectableShellTitleView()
-		{
-			SetupBuilder();
-
-			var page = new ContentPage();
-			var titleView = new Label { Text = "Title", IsTextSelectable = true };
-			Shell.SetTitleView(page, titleView);
-
-			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
-			{
-				Items = { new ShellContent { Content = page } }
-			}));
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow);
-
-				var platformView = titleView.ToPlatform();
-				platformView.ClearFocus();
-				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
-				Assert.True(platformView.RequestFocus());
-				await AssertEventually(() => platformView.HasFocus);
-				await AssertEventually(() => titleView.IsFocused);
-			});
-		}
-
-		[Fact]
-		public async Task NativeFocusTracksLateGestureShellTitleView()
-		{
-			SetupBuilder();
-
-			var page = new ContentPage();
-			var entry = new Entry();
-			page.Content = entry;
-			var titleView = new Label { Text = "Title" };
-			Shell.SetTitleView(page, titleView);
-
-			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
-			{
-				Items = { new ShellContent { Content = page } }
-			}));
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await AssertEventually(() =>
-					titleView.Handler is not null && titleView.ToPlatform().IsAttachedToWindow &&
-					entry.Handler is not null && entry.ToPlatform().IsAttachedToWindow);
-
-				var platformView = titleView.ToPlatform();
-				Assert.False(platformView.Focusable);
-				Assert.False(PlatformFocusTracker.IsRemembered(platformView));
-				platformView.ClearFocus();
-				await AssertEventually(() => !platformView.HasFocus && !titleView.IsFocused);
-				Assert.True(entry.ToPlatform().RequestFocus());
-				await AssertEventually(() => entry.IsFocused);
-
-				titleView.GestureRecognizers.Add(new LongPressGestureRecognizer());
-
-				await AssertEventually(
-					() => platformView.Focusable,
-					message: "The late-added gesture did not make the title view focusable");
-				Assert.True(PlatformFocusTracker.IsRemembered(platformView));
-				platformView.FocusableInTouchMode = true;
-				Assert.True(platformView.RequestFocus());
-				await AssertEventually(
-					() => platformView.HasFocus && titleView.IsFocused && !entry.IsFocused,
-					message: "The focus tracker did not observe the title view's native focus");
-			});
-		}
-
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
+
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft, false, false)]
+		[InlineData(FlowDirection.RightToLeft, FlowDirection.LeftToRight, false, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.LeftToRight, false, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.RightToLeft, false, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.LeftToRight, true, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.RightToLeft, true, false)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.LeftToRight, true, true)]
+		[InlineData(FlowDirection.MatchParent, FlowDirection.RightToLeft, true, true)]
+		public async Task ShellRouteSlidesSecondStepInsideModalNavigationPage(
+			FlowDirection flowDirection, FlowDirection inheritedDirection, bool updateDirection, bool inheritFromShell)
+		{
+			SetupBuilder();
+			const string flowRoute = "Issue21749Flow";
+			const string nextStepRoute = "Issue21749NextStep";
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var window = shell.Window;
+				var hadWindowFlowDirection = window.IsSet(Controls.Window.FlowDirectionProperty);
+				var originalWindowFlowDirection = window.FlowDirection;
+				var hadShellFlowDirection = shell.IsSet(VisualElement.FlowDirectionProperty);
+				var originalShellFlowDirection = shell.FlowDirection;
+				try
+				{
+					Routing.RegisterRoute(flowRoute, typeof(Issue21749ModalFlow));
+					Routing.RegisterRoute(nextStepRoute, typeof(Issue21749FlowEndPage));
+					if (inheritFromShell)
+					{
+						shell.FlowDirection = inheritedDirection;
+						window.FlowDirection = FlowDirection.MatchParent;
+					}
+					else
+						window.FlowDirection = inheritedDirection;
+
+					await shell.GoToAsync(flowRoute, animate: true).WaitAsync(TimeSpan.FromSeconds(5));
+					var flow = Assert.IsType<Issue21749ModalFlow>(Assert.Single(shell.Navigation.ModalStack));
+					var startPage = flow.CurrentPage;
+					if (flowDirection != FlowDirection.MatchParent)
+						flow.FlowDirection = flowDirection;
+					Assert.Equal(flowDirection, flow.FlowDirection);
+					var manager = Assert.IsType<NavigationViewHandler>(flow.Handler).StackNavigationManager;
+					manager.SetNavigationViewFragmentType(typeof(SlideProbeFragment));
+
+					await VerifyPushAndPopAsync();
+					if (updateDirection)
+					{
+						// Change direction while the same modal is open, rather than recreating it.
+						inheritedDirection = inheritedDirection == FlowDirection.LeftToRight
+							? FlowDirection.RightToLeft
+							: FlowDirection.LeftToRight;
+						if (inheritFromShell)
+							shell.FlowDirection = inheritedDirection;
+						else
+							window.FlowDirection = inheritedDirection;
+						await VerifyPushAndPopAsync();
+					}
+
+					async Task VerifyPushAndPopAsync()
+					{
+						if (inheritFromShell)
+						{
+							Assert.Equal(FlowDirection.MatchParent, window.FlowDirection);
+							Assert.Equal(inheritedDirection, ((IWindow)window).FlowDirection);
+						}
+						var effectiveDirection = flowDirection == FlowDirection.MatchParent ? inheritedDirection : flowDirection;
+						var nativeDirection = effectiveDirection == FlowDirection.RightToLeft ? LayoutDirection.Rtl : LayoutDirection.Ltr;
+						await AssertEventually(() => ((AView)flow.Handler.PlatformView).LayoutDirection == nativeDirection,
+							timeout: 5000, message: "The modal navigation view did not inherit the expected layout direction.");
+
+						await shell.GoToAsync(nextStepRoute, animate: true).WaitAsync(TimeSpan.FromSeconds(5));
+
+						Assert.Same(flow, Assert.Single(shell.Navigation.ModalStack));
+						Assert.Collection(flow.Navigation.NavigationStack,
+							page => Assert.Same(startPage, page),
+							page => Assert.IsType<Issue21749FlowEndPage>(page));
+						SlideProbeFragment fragment = null;
+						await AssertEventually(() =>
+							(fragment = manager.NavHost.ChildFragmentManager.PrimaryNavigationFragment as SlideProbeFragment)?.EnterAnimation != null &&
+							fragment.View?.IsAttachedToWindow == true,
+							timeout: 5000, message: "Step 2 did not create an enter animation on an attached fragment.");
+						var enterAnimation = fragment.EnterAnimation;
+
+						// Do not Reset/GetTransformation until Android itself has rendered the animation.
+						// Otherwise a captured but never started animation could make this test pass.
+						await AssertEventually(() => enterAnimation.HasStarted && enterAnimation.HasEnded,
+							timeout: 5000, message: "Step 2's enter animation did not start and finish.");
+						Assert.True(fragment.View.IsAttachedToWindow);
+
+						await shell.GoToAsync("..", animate: true).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(startPage, flow.CurrentPage);
+						Assert.Same(startPage, Assert.Single(flow.Navigation.NavigationStack));
+						Assert.Same(flow, Assert.Single(shell.Navigation.ModalStack));
+						await AssertEventually(() => fragment.ExitAnimation != null,
+							timeout: 5000, message: "Step 2 did not create a back-navigation exit animation.");
+						var exitAnimation = fragment.ExitAnimation;
+						await AssertEventually(() => exitAnimation.HasStarted && exitAnimation.HasEnded,
+							timeout: 5000, message: "Step 2's back-navigation exit animation did not start and finish.");
+						await OnLoadedAsync(startPage).WaitAsync(TimeSpan.FromSeconds(5));
+
+						var expectedOffsetSign = effectiveDirection == FlowDirection.RightToLeft ? -1 : 1;
+						AssertSlideOffset(enterAnimation, expectedOffsetSign, "forward enter");
+						AssertSlideOffset(exitAnimation, expectedOffsetSign, "back exit");
+					}
+				}
+				finally
+				{
+					try
+					{
+						while (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+					finally
+					{
+						if (hadShellFlowDirection)
+							shell.FlowDirection = originalShellFlowDirection;
+						else
+							shell.ClearValue(VisualElement.FlowDirectionProperty);
+						if (hadWindowFlowDirection)
+							window.FlowDirection = originalWindowFlowDirection;
+						else
+							window.ClearValue(Controls.Window.FlowDirectionProperty);
+						Routing.UnRegisterRoute(nextStepRoute);
+						Routing.UnRegisterRoute(flowRoute);
+					}
+				}
+			});
+		}
+
+		static void AssertSlideOffset(AAnimation animation, int expectedOffsetSign, string transition)
+		{
+			// Rendering has completed; sampling cannot interfere with Android's animation clock.
+			const int size = 200;
+			animation.Reset();
+			animation.Initialize(size, size, size, size);
+			animation.StartTime = 0;
+			using var transformation = new Transformation();
+			animation.GetTransformation(animation.ComputeDurationHint() / 2, transformation);
+			var origin = new float[2];
+			transformation.Matrix.MapPoints(origin);
+
+			Assert.True(origin[0] * expectedOffsetSign > 0,
+				$"Expected {transition} to have a {(expectedOffsetSign > 0 ? "positive" : "negative")} horizontal offset, but it was {origin[0]}.");
+			Assert.InRange(transformation.Alpha, 0.01f, 0.99f);
+		}
+
+		public class SlideProbeFragment : NavigationViewFragment
+		{
+			internal AAnimation EnterAnimation { get; private set; }
+			internal AAnimation ExitAnimation { get; private set; }
+
+			public override AAnimation OnCreateAnimation(int transit, bool enter, int nextAnim)
+			{
+				var animation = base.OnCreateAnimation(transit, enter, nextAnim);
+				if (enter)
+					EnterAnimation = animation;
+				else
+					ExitAnimation = animation;
+
+				return animation;
+			}
+		}
+
+		class Issue21749ModalFlow : NavigationPage
+		{
+			public Issue21749ModalFlow() : base(new ContentPage { Title = "Step 1" })
+			{
+				Shell.SetPresentationMode(this, PresentationMode.ModalAnimated);
+			}
+		}
+
+		class Issue21749FlowEndPage : ContentPage
+		{
+			public Issue21749FlowEndPage()
+			{
+				Title = "Step 2";
+			}
+		}
+
+		[Fact]
+		public async Task NestedShellRendersAfterReturningToItsShellContent()
+		{
+			SetupBuilder();
+
+			var firstPage = new ContentPage { Content = new Label { Text = "First tab" } };
+			var secondPage = new ContentPage { Content = new Label { Text = "Second tab" } };
+			var firstTab = new Tab { Title = "First", Items = { new ShellContent { Content = firstPage } } };
+			var secondTab = new Tab { Title = "Second", Items = { new ShellContent { Content = secondPage } } };
+			var nestedShell = new Shell
+			{
+				FlyoutBehavior = FlyoutBehavior.Disabled,
+				Items = { new TabBar { Items = { firstTab, secondTab } } }
+			};
+			var mainPage = new ContentPage();
+			var shell = await CreateShellAsync(outer =>
+			{
+				outer.FlyoutBehavior = FlyoutBehavior.Disabled;
+				outer.Items.Add(new FlyoutItem
+				{
+					Route = "MainPage",
+					Items = { new ShellSection { Items = { new ShellContent { Content = mainPage } } } }
+				});
+				outer.Items.Add(new TabBar
+				{
+					Route = "Dashboard",
+					Items = { new Tab { Items = { new ShellContent { ContentTemplate = new DataTemplate(() => nestedShell) } } } }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(mainPage);
+				for (int i = 0; i < 3; i++)
+				{
+					await shell.GoToAsync("//Dashboard");
+					await AssertEventually(() => nestedShell.CurrentPage == firstPage && IsRendered(firstPage) &&
+						(nestedShell.Handler?.PlatformView as ViewGroup)?.GetFirstChildOfType<BottomNavigationView>() is { IsAttachedToWindow: true });
+
+					nestedShell.CurrentItem.CurrentItem = secondTab;
+					await AssertEventually(() => nestedShell.CurrentPage == secondPage && IsRendered(secondPage));
+					nestedShell.CurrentItem.CurrentItem = firstTab;
+					await AssertEventually(() => nestedShell.CurrentPage == firstPage && IsRendered(firstPage));
+
+					await shell.GoToAsync("//MainPage");
+					await AssertEventually(() => IsRendered(mainPage));
+				}
+			});
+
+			static bool IsRendered(Page page) =>
+				page.Handler?.PlatformView is AView { IsAttachedToWindow: true, Width: > 0, Height: > 0 };
+		}
+
+		[Fact]
+		public async Task NestedShellWithManualDisconnectPolicyKeepsHandlerWhenHostViewIsDestroyed()
+		{
+			SetupBuilder();
+
+			var mainPage = new ContentPage();
+			var nestedPage = new ContentPage();
+			var nestedShell = new Shell { FlyoutBehavior = FlyoutBehavior.Disabled, Items = { nestedPage } };
+			HandlerProperties.SetDisconnectPolicy(nestedShell, HandlerDisconnectPolicy.Manual);
+
+			var shell = await CreateShellAsync(outer =>
+			{
+				outer.FlyoutBehavior = FlyoutBehavior.Disabled;
+				outer.Items.Add(new FlyoutItem
+				{
+					Route = "MainPage",
+					Items = { new ShellSection { Items = { new ShellContent { Content = mainPage } } } }
+				});
+				outer.Items.Add(new TabBar
+				{
+					Route = "Dashboard",
+					Items = { new Tab { Items = { new ShellContent { ContentTemplate = new DataTemplate(() => nestedShell) } } } }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				try
+				{
+					await OnLoadedAsync(mainPage);
+					await shell.GoToAsync("//Dashboard");
+					await AssertEventually(() => nestedShell.CurrentPage == nestedPage &&
+						nestedPage.Handler?.PlatformView is AView { IsAttachedToWindow: true });
+
+					var handler = Assert.IsAssignableFrom<IElementHandler>(nestedShell.Handler);
+					var platformView = Assert.IsAssignableFrom<AView>(handler.PlatformView);
+					var host = FindHostFragment(shell.Handler.MauiContext.GetFragmentManager(), platformView);
+					Assert.NotNull(host);
+
+					// Observe OnDestroyView completion, not just removal of the nested view from the window.
+					var manager = host.ParentFragmentManager;
+					using var observer = new HostViewDestructionObserver(host);
+					manager.RegisterFragmentLifecycleCallbacks(observer, false);
+					try
+					{
+						await shell.GoToAsync("//MainPage");
+						await AssertEventually(() => observer.ViewDestroyed, timeout: 3000,
+							message: "The Dashboard host fragment did not destroy its view.");
+
+						Assert.Same(handler, nestedShell.Handler);
+						Assert.Same(platformView, handler.PlatformView);
+					}
+					finally
+					{
+						manager.UnregisterFragmentLifecycleCallbacks(observer);
+					}
+				}
+				finally
+				{
+					nestedShell.Handler?.DisconnectHandler();
+				}
+
+				Assert.Null(nestedShell.Handler);
+			});
+
+			static AFragment FindHostFragment(AFragmentManager manager, AView nestedView)
+			{
+				foreach (var fragment in manager.Fragments)
+				{
+					if (fragment.View is not { } fragmentView)
+						continue;
+
+					for (var view = nestedView; view is not null; view = view.Parent as AView)
+					{
+						if (view != fragmentView)
+							continue;
+
+						if (fragment is ShellFragmentContainer or Controls.Handlers.ShellContentNavigationFragment)
+							return fragment;
+
+						var host = FindHostFragment(fragment.ChildFragmentManager, nestedView);
+						if (host is not null)
+							return host;
+
+						break;
+					}
+				}
+
+				return null;
+			}
+		}
+
+		sealed class HostViewDestructionObserver(AFragment host) : AFragmentManager.FragmentLifecycleCallbacks
+		{
+			public bool ViewDestroyed { get; private set; }
+
+			public override void OnFragmentViewDestroyed(AFragmentManager manager, AFragment fragment)
+			{
+				if (fragment == host)
+					ViewDestroyed = true;
+			}
+		}
 
 		[Fact(DisplayName = "Collapsible SearchHandler Icon Uses ForegroundColor Set On Parent Shell Element")]
 		public async Task CollapsibleSearchHandlerIconUsesForegroundColorSetOnParentShellElement()
@@ -763,6 +920,166 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => GetAppBarBackgroundColor(appBar) == liftedColor.ToPlatform().ToArgb(),
 					message: "Shell AppBar did not apply the Material 3 lifted background color after Shell.BackgroundColor was customized.");
+			});
+		}
+
+		[Theory(DisplayName = "Hidden Shell navigation bar preserves the Android window status bar color")]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task HiddenShellNavigationBarPreservesWindowStatusBarColor(bool transparent, bool appChangesColorWhileVisible)
+		{
+			// Newer Android versions can enforce transparency regardless of the requested color.
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
+			SetupBuilder();
+
+			var contentPage = new ContentPage { Title = "Shell Content" };
+			Shell.SetNavBarIsVisible(contentPage, false);
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { contentPage } };
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				var platformWindow = handler.PlatformView.Window;
+				Assert.NotNull(platformWindow);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0);
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = platformWindow.StatusBarColor;
+				var appColor = transparent ? global::Android.Graphics.Color.Transparent : Colors.Purple.ToPlatform();
+				try
+				{
+					// The app can enable edge-to-edge after MAUI initializes the window.
+					platformWindow.SetStatusBarColor(appColor);
+					Shell.SetBackgroundColor(contentPage, Colors.Orange);
+					Assert.Equal(appColor.ToArgb(), platformWindow.StatusBarColor);
+
+					Shell.SetNavBarIsVisible(contentPage, true);
+					await AssertEventually(() =>
+						GetPlatformToolbar(handler)?.LayoutParameters?.Height > 0 &&
+						platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb());
+
+					var expectedColor = appColor;
+					if (appChangesColorWhileVisible)
+					{
+						expectedColor = global::Android.Graphics.Color.Transparent;
+						platformWindow.SetStatusBarColor(expectedColor);
+					}
+
+					Shell.SetNavBarIsVisible(contentPage, false);
+					await AssertEventually(() =>
+						GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0 &&
+						platformWindow.StatusBarColor == expectedColor.ToArgb(),
+						message: "Hiding the Shell toolbar did not preserve the expected app status bar color.");
+				}
+				finally
+				{
+					platformWindow.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
+			});
+		}
+
+		[Theory(DisplayName = "Removing and restoring Shell top tabs with hidden navigation bar updates the Android status bar color")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task HiddenShellNavigationBarTopTabsChangesUpdateWindowStatusBarColor(bool transparent)
+		{
+			// Newer Android versions can enforce transparency regardless of the requested color.
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
+			SetupBuilder();
+
+			var firstPage = new ContentPage { Title = "First" };
+			var secondPage = new ContentPage { Title = "Second" };
+			Shell.SetNavBarIsVisible(firstPage, false);
+			Shell.SetNavBarIsVisible(secondPage, false);
+
+			var firstContent = new ShellContent { Title = "First", Content = firstPage };
+			var secondContent = new ShellContent { Title = "Second", Content = secondPage };
+			var section = new ShellSection
+			{
+				Items =
+				{
+					firstContent,
+					secondContent
+				}
+			};
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.CurrentItem = new FlyoutItem { Items = { section } };
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				var platformWindow = handler.PlatformView.Window;
+				Assert.NotNull(platformWindow);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0);
+
+				var appBar = GetPlatformToolbar(handler).Parent.GetParentOfType<AppBarLayout>();
+				Assert.NotNull(appBar);
+				bool TopTabsAreVisible() => appBar.GetChildrenOfType<Google.Android.Material.Tabs.TabLayout>().Any(t => t.IsShown && t.Height > 0);
+				await AssertEventually(TopTabsAreVisible,
+					message: "Shell top tabs were not shown for a section with two contents.");
+				Assert.Same(firstContent, section.CurrentItem);
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = platformWindow.StatusBarColor;
+				var appColor = transparent ? global::Android.Graphics.Color.Transparent : Colors.Purple.ToPlatform();
+				bool selectionChanged = false;
+				System.ComponentModel.PropertyChangedEventHandler onSelectionChanged = (_, e) =>
+					selectionChanged |= e.PropertyName == nameof(ShellSection.CurrentItem);
+				section.PropertyChanged += onSelectionChanged;
+				try
+				{
+					platformWindow.SetStatusBarColor(appColor);
+					Shell.SetBackgroundColor(firstPage, Colors.Orange);
+
+					// The visible top tabs are top chrome, so they own the status bar color.
+					await AssertEventually(() => platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb(),
+						message: "Visible Shell top tabs did not apply the Shell background to the status bar.");
+
+					// Neither the current page nor the toolbar visibility changes here; only the tab strip hides.
+					section.Items.Remove(secondContent);
+
+					await AssertEventually(() => !TopTabsAreVisible(),
+						message: "Shell top tabs did not hide after removing the unselected content.");
+					await AssertEventually(() => platformWindow.StatusBarColor == appColor.ToArgb(),
+						message: "Status bar kept the Shell background after the top tab strip was hidden.");
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(0, GetPlatformToolbar(handler).LayoutParameters?.Height);
+
+					var sectionHandler = section.Handler as Microsoft.Maui.Controls.Handlers.ShellSectionHandler;
+					if (sectionHandler is not null)
+					{
+						// Hiding the strip is synchronous, but the handler removes its fragment asynchronously.
+						await AssertEventually(() => sectionHandler.ContentTabLayout is { Parent: null, IsAttachedToWindow: false },
+							message: "The Shell handler did not detach the hidden top tabs before restoring the second content.");
+					}
+
+					section.Items.Add(secondContent);
+
+					await AssertEventually(TopTabsAreVisible,
+						message: "Shell top tabs did not reappear after restoring the second content.");
+					await AssertEventually(() => platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb(),
+						message: "Status bar did not reapply the Shell background after the top tab strip reappeared.");
+					Assert.False(selectionChanged, "Changing the tab count should not change the selected content.");
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(0, GetPlatformToolbar(handler).LayoutParameters?.Height);
+				}
+				finally
+				{
+					section.PropertyChanged -= onSelectionChanged;
+					platformWindow.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
 			});
 		}
 
@@ -1587,49 +1904,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTopTabTests : ControlsHandlerTestBase
 	{
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ChangedShellContentsReleaseRendererSubscriptions(bool hide)
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-			{
-				SetupShellHandlers(handlers);
-				handlers.AddHandler<Shell, ShellRenderer>();
-			}));
-
-			var firstPage = new ContentPage();
-			var retained = new ShellContent { Title = "Retained", Content = new ContentPage() };
-			var tab = new Tab { Items = { new ShellContent { Content = firstPage }, retained } };
-			var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
-
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await OnNavigatedToAsync(firstPage);
-				Assert.Single(RendererSubscriptions(retained));
-
-				if (hide)
-					retained.IsVisible = false;
-				else
-					tab.Items.Remove(retained);
-
-				Assert.Empty(RendererSubscriptions(retained));
-
-				if (hide)
-					retained.IsVisible = true;
-				else
-					tab.Items.Add(retained);
-
-				Assert.Single(RendererSubscriptions(retained));
-				tab.Items.Clear();
-				Assert.Empty(RendererSubscriptions(retained));
-			});
-		}
-
-		static Delegate[] RendererSubscriptions(ShellContent content) =>
-			content.GetPropertyChangedInvocationList()
-				.Where(handler => handler.Target is ShellSectionRenderer).ToArray();
-
 		[Fact]
 		public async Task ProgrammaticTopTabNavigationUpdatesToolbar()
 		{

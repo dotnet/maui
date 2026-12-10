@@ -363,7 +363,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			while (true)
 			{
@@ -372,13 +372,13 @@ namespace UITest.Appium
 					return true;
 				}
 
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					return false;
 				}
 
-				Thread.Sleep(retryFrequency.Value.Milliseconds);
+				Thread.Sleep(retryFrequency.Value);
 			}
 		}
 
@@ -394,7 +394,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			while (true)
 			{
@@ -403,7 +403,7 @@ namespace UITest.Appium
 					return true;
 				}
 
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					return false;
@@ -1009,7 +1009,7 @@ namespace UITest.Appium
 		{
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			while (true)
 			{
@@ -1022,7 +1022,7 @@ namespace UITest.Appium
 				{
 
 					// Check if timeout has been reached
-					long elapsed = DateTime.Now.Subtract(start).Ticks;
+					long elapsed = timer.Elapsed.Ticks;
 					if (elapsed >= timeout.Value.Ticks)
 					{
 						// Timeout reached, rethrow the last exception
@@ -1030,7 +1030,7 @@ namespace UITest.Appium
 					}
 
 					// Wait before retrying
-					Task.Delay(retryFrequency.Value.Milliseconds).Wait();
+					Task.Delay(retryFrequency.Value).Wait();
 				}
 			}
 		}
@@ -1126,7 +1126,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			TimeSpan retryFrequency = TimeSpan.FromMilliseconds(500);
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 			string? lastObservedText = null;
 
 			while (true)
@@ -1142,7 +1142,7 @@ namespace UITest.Appium
 					}
 				}
 
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					Debug.WriteLine($">>>>> {elapsed} ticks elapsed, timeout value is {timeout.Value.Ticks}; last observed text for '{automationId}' was '{lastObservedText ?? "<unavailable>"}', expected '{expected}'");
@@ -2826,13 +2826,13 @@ namespace UITest.Appium
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 			timeoutMessage ??= "Timed out on query.";
 
-			DateTime start = DateTime.Now;
+			var timer = Stopwatch.StartNew();
 
 			IUIElement? result = query();
 
 			while (!satisfactory(result))
 			{
-				long elapsed = DateTime.Now.Subtract(start).Ticks;
+				long elapsed = timer.Elapsed.Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					Debug.WriteLine($">>>>> {elapsed} ticks elapsed, timeout value is {timeout.Value.Ticks}");
@@ -2840,7 +2840,7 @@ namespace UITest.Appium
 					throw new TimeoutException(timeoutMessage);
 				}
 
-				Task.Delay(retryFrequency.Value.Milliseconds).Wait();
+				Task.Delay(retryFrequency.Value).Wait();
 				result = query();
 			}
 
