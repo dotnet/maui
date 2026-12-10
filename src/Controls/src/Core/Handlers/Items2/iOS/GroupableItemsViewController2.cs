@@ -311,10 +311,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (resolvedFrame is not { IsEmpty: false } headerFrame)
 					return false;
 
-				// Offscreen attributes retain an estimated nonzero frame even when a templated
-				// header collapses. Attach a temporary root without disturbing UIKit's reusable views.
+				// Offscreen attributes still have a nonzero estimate for headers that measure to zero.
 				if (preflight && header is null && template is not null &&
-					(!IsOffscreenHeaderVisible(template, targetGroup) || !IsCurrentTarget(path)))
+					(!HasOffscreenHeaderExtent(template, targetGroup, headerFrame.Size) || !IsCurrentTarget(path)))
 					return false;
 
 				frame = headerFrame;
@@ -371,20 +370,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		bool IsOffscreenHeaderVisible(DataTemplate template, object group)
+		bool HasOffscreenHeaderExtent(DataTemplate template, object group, CGSize estimatedSize)
 		{
 			var itemsView = ItemsView;
 			var mauiContext = itemsView.FindMauiContext();
 			if (mauiContext is null || template.CreateContent(group, itemsView) is not View header)
 				return false;
 
-			// Match the supplementary cell so HandlerChanged can establish visibility.
+			// Match the supplementary cell's binding and handler setup before measuring.
 			try
 			{
 				header.BindingContext = group;
 				header.ToPlatform(mauiContext);
 				header.Parent = itemsView;
-				return ((IView)header).Visibility != Visibility.Collapsed;
+				IView view = header;
+				if (view.Visibility == Visibility.Collapsed)
+					return false;
+
+				return ScrollDirection == UICollectionViewScrollDirection.Vertical
+					? view.Measure(estimatedSize.Width, double.PositiveInfinity).Height > 0
+					: view.Measure(double.PositiveInfinity, estimatedSize.Height).Width > 0;
 			}
 			finally
 			{

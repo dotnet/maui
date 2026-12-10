@@ -192,9 +192,10 @@ namespace Microsoft.Maui.DeviceTests
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, directNativeScroll: true);
 
 		[Theory]
-		[InlineData(0)]
-		[InlineData(12)]
-		public async Task CollapsedGroupHeaderDoesNotStopAnimatedItemScroll(int collapsedGroup)
+		[InlineData(0, true)]
+		[InlineData(12, true)]
+		[InlineData(12, false)]
+		public async Task UnavailableGroupHeaderDoesNotStopAnimatedItemScroll(int unavailableGroup, bool collapsed)
 		{
 			SetupBuilder();
 
@@ -206,7 +207,12 @@ namespace Microsoft.Maui.DeviceTests
 				IsGrouped = true,
 				ItemsSource = groups,
 				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() => new Label { IsVisible = false, Text = "Group header" })
+				GroupHeaderTemplate = new DataTemplate(() => new Label
+				{
+					IsVisible = !collapsed,
+					HeightRequest = collapsed ? -1 : 0,
+					Text = "Group header"
+				})
 			};
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
@@ -217,8 +223,8 @@ namespace Microsoft.Maui.DeviceTests
 					nativeView.Window is not null &&
 					nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, firstHeaderPath)?.Frame.IsEmpty == true);
 
-				using var headerPath = NSIndexPath.FromItemSection(0, collapsedGroup);
-				if (collapsedGroup != 0)
+				using var headerPath = NSIndexPath.FromItemSection(0, unavailableGroup);
+				if (unavailableGroup != 0)
 				{
 					Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 					var estimate = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath);
@@ -227,11 +233,18 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(estimate.Frame.Y > nativeView.Bounds.Y + nativeView.Bounds.Height);
 				}
 
+				if (!collapsed)
+				{
+					var initialOffset = nativeView.ContentOffset;
+					collectionView.ScrollToGroup(unavailableGroup, animate: false);
+					Assert.Equal(initialOffset, nativeView.ContentOffset);
+				}
+
 				using var itemPath = NSIndexPath.FromItemSection(0, targetGroup);
 				Assert.Null(nativeView.CellForItem(itemPath));
 				collectionView.ScrollTo(0, groupIndex: targetGroup, animate: true);
 				var request = handler.Controller.CurrentScrollRequest;
-				collectionView.ScrollToGroup(collapsedGroup, animate: false);
+				collectionView.ScrollToGroup(unavailableGroup, animate: false);
 				Assert.Equal(request, handler.Controller.CurrentScrollRequest);
 
 				await AssertEventually(() => nativeView.IndexPathsForVisibleItems.Any(path => path.Equals(itemPath)),
