@@ -114,21 +114,16 @@ first open saved about 840 KB allocated and 420 KB retained, for a slower first 
 
 ## 10. Incremental updates must survive re-entrant notifications
 
-Collection-changed args describe the collection when the event was raised. If a handler changes
-the collection again, the outer args reach later handlers after the nested change, and applying
-their deltas double-counts: a nested Reset followed by the stale outer Add counted 5 items
-instead of 4 (#41547). For sources that don't expose a count, apply a delta only when it can't
-change the result (`Move`, or a `Replace` with as many new items as old ones) and recount
-otherwise (IndicatorView, #41611). Test nested changes from a handler.
+Re-entrant mutations stale outer `CollectionChanged` args; applying them after a nested Reset
+double-counts (#41547). For uncountable sources, skip recount only for count-neutral Move or
+equal-size Replace; recount other actions (IndicatorView, #41611). Test nested mutations.
 
 ## 11. Narrowing a snapshot must keep its semantics
 
-A snapshot taken before callbacks run fixes which values those callbacks see. Brush attachment
-captures resource values before owner callbacks run. Refreshing only the leaf's current keys cut
-5k-resource allocations from 452 KB to 1.2 KB, but missed a key that an owner callback registered
-during the refresh (rejected; `BrushAttachmentCapturesValuesBeforeOwnerCallbacks`, #41611). Make
-the per-descendant work cheaper and keep the snapshot. Turn every "unverified edge case" of a
-performance change into a test before shipping it.
+Brush snapshots preserve values visible to callbacks. Leaf-key refresh cut 5k-resource
+allocations from 452 KB to 1.2 KB, but missed a key registered during a callback
+(`#41611`, `BrushAttachmentCapturesValuesBeforeOwnerCallbacks`). Optimize per-descendant work
+without changing snapshot timing; test suspected edge cases.
 
 ## Guard the fix
 
