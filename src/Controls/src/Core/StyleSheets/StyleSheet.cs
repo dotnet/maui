@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	public sealed class StyleSheet : IStyle
 	{
 		static readonly ConcurrentDictionary<string, Func<StyleSheet>> s_compiledFactories = new();
+		ConditionalWeakTable<Element, MediaState> _mediaStates;
 
 		StyleSheet()
 		{
@@ -40,13 +41,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			public string Condition { get; }
 			public IDictionary<Selector, Style> Styles { get; }
-			public bool IsActive { get; set; }
 
 			/// <summary>CSS custom properties declared inside this @media block; in scope only while active.</summary>
 			public Dictionary<string, string> Variables { get; }
-
-			/// <summary>Values applied while this group was active, removed when it deactivates.</summary>
-			public CssAppliedValueTracker AppliedValues { get; } = new CssAppliedValueTracker();
 
 			public MediaGroup(string condition, IDictionary<Selector, Style> styles)
 			{
@@ -57,8 +54,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 		}
 
-		/// <summary>Whether the @media conditions have been evaluated at least once.</summary>
-		internal bool HasEvaluatedMediaQueries { get; private set; }
+		sealed class MediaState(int groupCount)
+		{
+			public readonly bool[] ActiveGroups = new bool[groupCount];
+			public readonly CssAppliedValueTracker AppliedValues = new();
+		}
+
+		internal bool HasEvaluatedMediaQueries(Element scope) => GetMediaState(scope) != null;
+
+		MediaState GetMediaState(Element scope)
+			=> scope != null && _mediaStates != null && _mediaStates.TryGetValue(scope, out var state) ? state : null;
+
+		internal bool IsMediaGroupActive(Element scope, int index) => GetMediaState(scope)?.ActiveGroups[index] == true;
+
+		internal ReadOnlySpan<bool> GetActiveMediaGroups(Element scope) => GetMediaState(scope)?.ActiveGroups;
 
 		/// <summary>Registers a compiled stylesheet factory. Used by source-generated code.</summary>
 		/// <param name="key">The resource key, formatted as <c>"{AssemblyName}|{resourcePath}"</c>.</param>
@@ -400,7 +409,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>
 		/// Applies this stylesheet to the given element, resolving var() references against the merged variable scope.
 		/// </summary>
-		internal void Apply(Element styleable, IDictionary<string, string> mergedVariables)
+		internal void Apply(Element styleable, IDictionary<string, string> mergedVariables, Element scope = null)
+		{
+			int sourceOrder = 0;
+			Apply(styleable, mergedVariables, scope, ref sourceOrder);
+		}
+
+		internal void Apply(Element styleable, IDictionary<string, string> mergedVariables, Element scope, ref int sourceOrder)
 		{
 			if (!(styleable is VisualElement visualStylable))
 				return;
@@ -418,23 +433,27 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					if (remaining.Matches(styleable))
 					{
 						PseudoClassStyleHandler.ApplyPseudoClassStyle(visualStylable, pseudoClass, style,
-							Selector.SelectorSpecificity.FromSelector(remaining), mergedVariables);
+							Selector.SelectorSpecificity.FromSelector(remaining), ++sourceOrder, mergedVariables,
+							mergedVariables != null && style.HasVariableReferences ? scope?.GetCssVariableTracker() : null);
 					}
 				}
 				else if (selector.Matches(styleable))
 				{
 					// Regular (non-pseudo-class) selector
-					style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables);
+					style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables,
+						tracker: mergedVariables != null && style.HasVariableReferences ? scope?.GetCssVariableTracker() : null);
 				}
 			}
 
 			// Apply active @media conditional styles
-			if (MediaGroups != null)
+			var state = GetMediaState(scope);
+			if (state != null)
 			{
-				foreach (var mg in MediaGroups)
+				for (int i = 0; i < MediaGroups.Count; i++)
 				{
-					if (!mg.IsActive)
+					if (!state.ActiveGroups[i])
 						continue;
+					var mg = MediaGroups[i];
 					foreach (var kvp in mg.Styles)
 					{
 						var selector = kvp.Key;
@@ -446,12 +465,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							if (remaining.Matches(styleable))
 							{
 								PseudoClassStyleHandler.ApplyPseudoClassStyle(visualStylable, pseudoClass, style,
-									Selector.SelectorSpecificity.FromSelector(remaining), mergedVariables, mg.AppliedValues);
+									Selector.SelectorSpecificity.FromSelector(remaining), ++sourceOrder, mergedVariables, state.AppliedValues);
 							}
 						}
 						else if (selector.Matches(styleable))
 						{
-							style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables, tracker: mg.AppliedValues);
+							style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables, tracker: state.AppliedValues);
 						}
 					}
 				}
@@ -462,25 +481,29 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// Evaluates all @media conditions against the current window size and theme,
 		/// returning true if any condition changed state (requiring style re-application).
 		/// </summary>
-		internal bool EvaluateMediaQueries(double windowWidth, double windowHeight, AppTheme appTheme)
+		internal bool EvaluateMediaQueries(Element scope, double windowWidth, double windowHeight, AppTheme appTheme)
 		{
-			HasEvaluatedMediaQueries = true;
 			if (MediaGroups == null || MediaGroups.Count == 0)
 				return false;
 
-			bool anyChanged = false;
-			foreach (var mg in MediaGroups)
+			var state = GetMediaState(scope);
+			if (state == null)
 			{
-				bool nowActive = MediaQueryEvaluator.Evaluate(mg.Condition, windowWidth, windowHeight, appTheme);
-				if (nowActive != mg.IsActive)
+				state = new MediaState(MediaGroups.Count);
+				(_mediaStates ??= new()).Add(scope, state);
+			}
+			bool anyChanged = false;
+			for (int i = 0; i < MediaGroups.Count; i++)
+			{
+				bool nowActive = MediaQueryEvaluator.Evaluate(MediaGroups[i].Condition, windowWidth, windowHeight, appTheme);
+				if (nowActive != state.ActiveGroups[i])
 				{
-					mg.IsActive = nowActive;
+					state.ActiveGroups[i] = nowActive;
 					anyChanged = true;
-					// Remove what the group applied; the caller re-applies the remaining rules afterwards
-					if (!nowActive)
-						mg.AppliedValues.Revert();
 				}
 			}
+			if (anyChanged)
+				state.AppliedValues.Revert();
 			return anyChanged;
 		}
 

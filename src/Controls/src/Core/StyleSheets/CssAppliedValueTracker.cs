@@ -18,7 +18,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			=> Add(new Key(target, property, specificity, element: null), null);
 
 		public void TrackSetter(VisualElement element, VisualState state, BindableProperty property, Setter setter)
-			=> Add(new Key(state, property, default, element), setter);
+			=> Add(new Key(state, property, default, element,
+				setter.Value is PseudoClassStyleHandler.CssStateValue value ? value.FontComponent : 0), setter);
 
 		public void TrackFontAttribute(BindableObject target, BindableProperty property, SetterSpecificity specificity, bool isWeight)
 			=> Add(new Key(target, property, specificity, element: null, component: isWeight ? 2 : 1), null);

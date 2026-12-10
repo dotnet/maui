@@ -80,7 +80,9 @@ namespace Microsoft.Maui.Controls
 			if (Property == null)
 				return;
 
-			if (Value is BindingBase binding)
+			if (Value is StyleSheets.PseudoClassStyleHandler.CssStateValue css)
+				css.Apply(targetObject, Property, specificity);
+			else if (Value is BindingBase binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);
 			else if (Value is DynamicResource dynamicResource)
 				targetObject.SetDynamicResource(Property, dynamicResource.Key, specificity);
@@ -108,6 +110,11 @@ namespace Microsoft.Maui.Controls
 
 			if (Property == null)
 				return;
+			if (Value is StyleSheets.PseudoClassStyleHandler.CssStateValue css)
+			{
+				css.Unapply(targetObject, Property, specificity);
+				return;
+			}
 			if (Value is BindingBase binding)
 				targetObject.RemoveBinding(Property, specificity);
 			else if (Value is DynamicResource dynamicResource)

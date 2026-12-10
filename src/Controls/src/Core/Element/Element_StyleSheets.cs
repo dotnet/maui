@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.StyleSheets;
 
@@ -10,6 +11,11 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class Element : IStyleSelectable
 	{
+		static readonly ConditionalWeakTable<Element, CssAppliedValueTracker> s_cssVariableTrackers = new();
+
+		internal CssAppliedValueTracker GetCssVariableTracker()
+			=> s_cssVariableTrackers.GetValue(this, static _ => new CssAppliedValueTracker());
+
 		/// <inheritdoc/>
 		IEnumerable<IStyleSelectable> IStyleSelectable.Children => LogicalChildrenInternal;
 
@@ -47,41 +53,24 @@ namespace Microsoft.Maui.Controls
 		//on parent set, or on parent stylesheet changed, reapply all
 		internal void ApplyStyleSheets()
 		{
-			var sheets = CollectStyleSheets();
-			EvaluateNewMediaQueries(sheets);
-			ApplyStyleSheets(sheets, this);
+			var sheets = CollectStyleSheets(out var scope);
+			EvaluateNewMediaQueries(sheets, scope);
+			ApplyStyleSheets(sheets, this, scope);
 		}
 
 		/// <summary>
 		/// Evaluates @media conditions of sheets that came into scope after the window was sized,
 		/// so they don't wait for the next window resize or theme change.
 		/// </summary>
-		void EvaluateNewMediaQueries(List<StyleSheet> sheets)
+		static void EvaluateNewMediaQueries(List<StyleSheet> sheets, Element scope)
 		{
-			Window window = null;
-			bool lookedUpWindow = false;
+			if (scope is not Window window || window.Width <= 0 || window.Height <= 0)
+				return;
+
 			foreach (var sheet in sheets)
 			{
-				if (sheet.HasEvaluatedMediaQueries || sheet.MediaGroups == null || sheet.MediaGroups.Count == 0)
-					continue;
-
-				if (!lookedUpWindow)
-				{
-					lookedUpWindow = true;
-					for (Element e = this; e != null; e = e.Parent)
-					{
-						if (e is Window w)
-						{
-							window = w;
-							break;
-						}
-					}
-				}
-
-				if (window == null || window.Width <= 0 || window.Height <= 0)
-					return;
-
-				sheet.EvaluateMediaQueries(window.Width, window.Height, Application.Current?.RequestedTheme ?? AppTheme.Unspecified);
+				if (!sheet.HasEvaluatedMediaQueries(scope))
+					sheet.EvaluateMediaQueries(scope, window.Width, window.Height, Application.Current?.RequestedTheme ?? AppTheme.Unspecified);
 			}
 		}
 
@@ -92,11 +81,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void EvaluateMediaQueriesAndReapply(double windowWidth, double windowHeight, AppTheme appTheme)
 		{
-			var sheets = CollectStyleSheets();
+			var sheets = CollectStyleSheets(out var scope);
 			bool anyChanged = false;
 			foreach (var sheet in sheets)
 			{
-				if (sheet.EvaluateMediaQueries(windowWidth, windowHeight, appTheme))
+				if (sheet.EvaluateMediaQueries(scope, windowWidth, windowHeight, appTheme))
 					anyChanged = true;
 			}
 
@@ -110,20 +99,27 @@ namespace Microsoft.Maui.Controls
 				foreach (var sheet in descendantSheets)
 				{
 					evaluated ??= new HashSet<StyleSheet>(sheets);
-					if (evaluated.Add(sheet) && sheet.EvaluateMediaQueries(windowWidth, windowHeight, appTheme))
+					if (evaluated.Add(sheet) && sheet.EvaluateMediaQueries(scope, windowWidth, windowHeight, appTheme))
 						anyChanged = true;
 				}
 			}
 			if (anyChanged)
-				ApplyStyleSheets(sheets, this);
+			{
+				if (s_cssVariableTrackers.TryGetValue(scope, out var tracker))
+					tracker.Revert();
+				ApplyStyleSheets(sheets, this, scope);
+			}
 		}
 
-		List<StyleSheet> CollectStyleSheets()
+		List<StyleSheet> CollectStyleSheets(out Element scope)
 		{
 			var sheets = new List<StyleSheet>();
 			Element parent = this;
+			scope = this;
 			while (parent != null)
 			{
+				if (scope is not Window && parent is not Application)
+					scope = parent;
 				var resourceProvider = parent as IResourcesProvider;
 				var vpSheets = resourceProvider?.GetStyleSheets();
 				if (vpSheets != null)
@@ -142,7 +138,7 @@ namespace Microsoft.Maui.Controls
 				mergedVariables[kvp.Key] = kvp.Value;
 		}
 
-		void ApplyStyleSheets(List<StyleSheet> sheets, IVisualTreeElement element)
+		void ApplyStyleSheets(List<StyleSheet> sheets, IVisualTreeElement element, Element scope)
 		{
 			// Merge CSS custom properties from all sheets (parent sheets first, child sheets override)
 			Dictionary<string, string> mergedVariables = null;
@@ -153,22 +149,20 @@ namespace Microsoft.Maui.Controls
 					MergeVariables(ref mergedVariables, sheets[i].Variables);
 
 					// Variables declared in active @media blocks override the sheet's base variables
-					var mediaGroups = sheets[i].MediaGroups;
-					if (mediaGroups != null)
+					var activeGroups = sheets[i].GetActiveMediaGroups(scope);
+					for (int groupIndex = 0; groupIndex < activeGroups.Length; groupIndex++)
 					{
-						foreach (var mg in mediaGroups)
-						{
-							if (mg.IsActive)
-								MergeVariables(ref mergedVariables, mg.Variables);
-						}
+						if (activeGroups[groupIndex])
+							MergeVariables(ref mergedVariables, sheets[i].MediaGroups[groupIndex].Variables);
 					}
 				}
 			}
 
+			int sourceOrder = 0;
 			for (var i = (sheets?.Count ?? 0) - 1; i >= 0; i--)
 			{
 				if (element is Element el)
-					sheets[i].Apply(el, mergedVariables);
+					sheets[i].Apply(el, mergedVariables, scope, ref sourceOrder);
 			}
 
 			foreach (var child in element.GetVisualChildren())
@@ -176,14 +170,15 @@ namespace Microsoft.Maui.Controls
 				var mergedSheets = sheets;
 				var resourceProvider = child as IResourcesProvider;
 				var childSheets = resourceProvider?.GetStyleSheets();
+				var childScope = child as Window ?? scope;
 				if (childSheets?.Any() ?? false)
 				{
-					if (child is Element childElement)
-						childElement.EvaluateNewMediaQueries(new List<StyleSheet>(childSheets));
 					mergedSheets = new List<StyleSheet>(childSheets);
 					mergedSheets.AddRange(sheets);
 				}
-				ApplyStyleSheets(mergedSheets, child);
+				if (child is Window || mergedSheets != sheets)
+					EvaluateNewMediaQueries(mergedSheets, childScope);
+				ApplyStyleSheets(mergedSheets, child, childScope);
 			}
 		}
 	}

@@ -571,15 +571,23 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
-		public void UnsetKeywordClearsValue()
+		public void ConditionalUnsetRevertsToBaseAndPreservesLocalValue()
 		{
 			var app = new MockApplication();
-			var label = new Label { BackgroundColor = Colors.Green };
-			app.Resources.Add(StyleSheet.FromString("label { background-color: unset; }"));
-			var page = new ContentPage { Content = label };
-			app.LoadPage(page);
-			// unset clears the value back to default
+			app.Resources.Add(StyleSheet.FromString("""
+				label { background-color: red; }
+				@media (min-width: 768px) { label { background-color: unset; } }
+				"""));
+			var label = new Label();
+			var local = new Label { BackgroundColor = Colors.Green };
+			var window = app.LoadPage(new ContentPage { Content = new VerticalStackLayout { Children = { label, local } } });
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
 			Assert.Null(label.BackgroundColor);
+			Assert.Equal(Colors.Green, local.BackgroundColor);
+			((IWindow)window).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(Colors.Red, label.BackgroundColor);
+			Assert.Equal(Colors.Green, local.BackgroundColor);
 		}
 
 		[Fact]
@@ -652,6 +660,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[Fact]
 		public void StyleSheet_MediaGroups_ActiveWhenConditionMet()
 		{
+			var scope = new Window();
 			var sheet = StyleSheet.CreateCompiled(
 				new CompiledCssRule[]
 				{
@@ -668,20 +677,20 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			// Initially no media groups active
 			Assert.NotNull(sheet.MediaGroups);
 			Assert.Single(sheet.MediaGroups);
-			Assert.False(sheet.MediaGroups[0].IsActive);
+			Assert.False(sheet.IsMediaGroupActive(scope, 0));
 
 			// Evaluate with wide window → group becomes active
-			bool changed = sheet.EvaluateMediaQueries(1024, 768, ApplicationModel.AppTheme.Light);
+			bool changed = sheet.EvaluateMediaQueries(scope, 1024, 768, ApplicationModel.AppTheme.Light);
 			Assert.True(changed);
-			Assert.True(sheet.MediaGroups[0].IsActive);
+			Assert.True(sheet.IsMediaGroupActive(scope, 0));
 
 			// Evaluate with narrow window → group becomes inactive
-			changed = sheet.EvaluateMediaQueries(500, 768, ApplicationModel.AppTheme.Light);
+			changed = sheet.EvaluateMediaQueries(scope, 500, 768, ApplicationModel.AppTheme.Light);
 			Assert.True(changed);
-			Assert.False(sheet.MediaGroups[0].IsActive);
+			Assert.False(sheet.IsMediaGroupActive(scope, 0));
 
 			// Evaluate again with same narrow window → no change
-			changed = sheet.EvaluateMediaQueries(500, 768, ApplicationModel.AppTheme.Light);
+			changed = sheet.EvaluateMediaQueries(scope, 500, 768, ApplicationModel.AppTheme.Light);
 			Assert.False(changed);
 		}
 
@@ -718,15 +727,15 @@ label { color: red; }
 
 			var label = new Label();
 			var page = new ContentPage { Content = label };
-			app.LoadPage(page);
+			var window = app.LoadPage(page);
 
 			// Base style applied (red) — media group not yet evaluated
 			Assert.Equal(Colors.Red, label.TextColor);
 
 			// Evaluate with wide window → media group becomes active
-			sheet.EvaluateMediaQueries(1024, 768, ApplicationModel.AppTheme.Light);
+			sheet.EvaluateMediaQueries(window, 1024, 768, ApplicationModel.AppTheme.Light);
 			// Re-apply to see the override
-			sheet.Apply(label, null);
+			sheet.Apply(label, null, window);
 
 			Assert.Equal(Colors.Blue, label.TextColor);
 		}
@@ -796,6 +805,162 @@ label { color: var(--fg); }
 
 			page.EvaluateMediaQueriesAndReapply(500, 768, ApplicationModel.AppTheme.Light);
 			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void SharedMediaQueriesRespondIndependentlyToWindowSizeAndTheme()
+		{
+			var app = new MockApplication { UserAppTheme = ApplicationModel.AppTheme.Light };
+			app.Resources.Add(StyleSheet.FromString("""
+				label { color: var(--fg); }
+				@media (min-width: 768px) { :root { --fg: blue; } label { opacity: 0.5; } }
+				@media (prefers-color-scheme: dark) { label { background-color: black; } }
+				"""));
+			var wideLabel = new Label();
+			var smallLabel = new Label();
+			var wide = new Window(new ContentPage { Content = wideLabel });
+			var small = new Window(new ContentPage { Content = smallLabel });
+			app.AddWindow(wide);
+			app.AddWindow(small);
+
+			((IWindow)wide).FrameChanged(new Rect(0, 0, 1024, 768));
+			((IWindow)small).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(Colors.Blue, wideLabel.TextColor);
+			Assert.Equal(0.5, wideLabel.Opacity);
+			Assert.Equal(Label.TextColorProperty.DefaultValue, smallLabel.TextColor);
+			Assert.Equal(1, smallLabel.Opacity);
+
+			app.UserAppTheme = ApplicationModel.AppTheme.Dark;
+			Assert.Equal(Colors.Black, wideLabel.BackgroundColor);
+			Assert.Equal(Colors.Black, smallLabel.BackgroundColor);
+
+			((IWindow)wide).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(Label.TextColorProperty.DefaultValue, wideLabel.TextColor);
+			Assert.Equal(1, wideLabel.Opacity);
+			Assert.Equal(Colors.Black, wideLabel.BackgroundColor);
+		}
+
+		[Fact]
+		public void DeferredShorthandsExpandAfterVariableSubstitution()
+		{
+			var sheet = StyleSheet.FromString("button { border: var(--border); font: var(--font); }");
+			var button = new Button();
+			sheet.Apply(button, new Dictionary<string, string>
+			{
+				["--border"] = "2 solid red",
+				["--font"] = "italic bold 16 Arial"
+			});
+			Assert.Equal(2, button.BorderWidth);
+			Assert.Equal(Colors.Red, button.BorderColor);
+			Assert.Equal(FontAttributes.Italic | FontAttributes.Bold, button.FontAttributes);
+		}
+
+		[Fact]
+		public void LonghandAfterDeferredShorthandWinsEvenWhenRepeated()
+		{
+			var variables = new Dictionary<string, string> { ["--b"] = "2 solid red" };
+			var first = new KeyValuePair<string, string>("border-color", "green");
+			var shorthand = new KeyValuePair<string, string>("border", "var(--b)");
+			var last = new KeyValuePair<string, string>("border-color", "blue");
+			var runtime = StyleSheet.FromString("button { border-color: green; border: var(--b); border-color: blue; }");
+			var compiled = StyleSheet.CreateCompiled(new[] { new CompiledCssRule("button", new[] { first, shorthand, last }) });
+			foreach (var sheet in new[] { runtime, compiled })
+			{
+				var button = new Button();
+				sheet.Apply(button, variables);
+				Assert.Equal(Colors.Blue, button.BorderColor);
+				Assert.Equal(2, button.BorderWidth);
+			}
+		}
+
+		[Fact]
+		public void FontWeightDoesNotResetItalic()
+		{
+			var label = new Label();
+			StyleSheet.FromString("label { font-style: italic; } label { font-weight: normal !important; }").Apply(label, null);
+			Assert.Equal(FontAttributes.Italic, label.FontAttributes);
+		}
+
+		[Fact]
+		public void NamedFontSizeConversionUsesTheTargetControlType()
+		{
+			var sheet = StyleSheet.FromString("label { font-size: Title; } button { font-size: Title; }");
+			var label = new Label();
+			var button = new Button();
+			sheet.Apply(label, null);
+			sheet.Apply(button, null);
+			Assert.Equal(17, label.FontSize);
+			Assert.Equal(15, button.FontSize);
+		}
+
+		[Fact]
+		public void LengthLikePlaceholderRemainsLiteral()
+		{
+			var entry = new Entry();
+			StyleSheet.FromString("entry { -maui-placeholder: 20px; }").Apply(entry, null);
+			Assert.Equal("20px", entry.Placeholder);
+		}
+
+		[Theory]
+		[InlineData("label:not(:checked)")]
+		[InlineData("label:not(:checked).ignored")]
+		public void InvalidNegationDoesNotStyleAnyLabel(string selector)
+		{
+			var sheet = StyleSheet.FromString($"{selector} {{ opacity: 0; }} label {{ color: red; }}");
+			var label = new Label { StyleClass = new[] { "ignored" } };
+			sheet.Apply(label, null);
+			Assert.Equal(1, label.Opacity);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void ResourceProviderOverridesCompiledStylesheet()
+		{
+			var assembly = typeof(StyleTests).Assembly;
+			const string path = "Autopilot.HotReload.css";
+			StyleSheet.RegisterCompiled(StyleSheet.GetCompiledKey(assembly, path), () => StyleSheet.FromString("label { color: blue; }"));
+			var previous = Internals.ResourceLoader.ResourceProvider2;
+			try
+			{
+				StyleSheet seen = null;
+				Internals.ResourceLoader.ResourceProvider2 = query =>
+				{
+					seen = Assert.IsType<StyleSheet>(query.Instance);
+					return new Internals.ResourceLoader.ResourceLoadingResponse { ResourceContent = "label { color: red; }" };
+				};
+				var sheet = StyleSheet.FromResource(path, assembly);
+				Assert.Same(seen, sheet);
+				var label = new Label();
+				sheet.Apply(label, null);
+				Assert.Equal(Colors.Red, label.TextColor);
+			}
+			finally
+			{
+				Internals.ResourceLoader.ResourceProvider2 = previous;
+			}
+		}
+
+		[Theory]
+		[InlineData("break-word", LineBreakMode.CharacterWrap)]
+		[InlineData("normal", LineBreakMode.WordWrap)]
+		public void OverflowWrapAcceptsCssKeywords(string value, LineBreakMode expected)
+		{
+			var label = new Label { LineBreakMode = LineBreakMode.NoWrap };
+			label.ClearValue(Label.LineBreakModeProperty);
+			StyleSheet.FromString($"label {{ overflow-wrap: {value}; }}").Apply(label, null);
+			Assert.Equal(expected, label.LineBreakMode);
+		}
+
+		[Fact]
+		public void UnsetOverridesCssWithoutRemovingLocalValues()
+		{
+			var sheet = StyleSheet.FromString("label { background-color: red; } label.reset { background-color: unset; }");
+			var reset = new Label { StyleClass = new[] { "reset" } };
+			var local = new Label { StyleClass = new[] { "reset" }, BackgroundColor = Colors.Blue };
+			sheet.Apply(reset, null);
+			sheet.Apply(local, null);
+			Assert.Equal(Label.BackgroundColorProperty.DefaultValue, reset.BackgroundColor);
+			Assert.Equal(Colors.Blue, local.BackgroundColor);
 		}
 
 		[Fact]

@@ -1,5 +1,6 @@
 using System.Linq;
 using Microsoft.Maui.Controls.Core.UnitTests;
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
@@ -50,7 +51,8 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 
 			Assert.NotNull(commonStates);
 			Assert.NotEmpty(commonStates.States.First(state => state.Name == VisualStateManager.CommonStates.PointerOver).Setters);
-			Assert.NotEmpty(commonStates.States.First(state => state.Name == VisualStateManager.CommonStates.Focused).Setters);
+			var focusStates = VisualStateManager.GetVisualStateGroups(button).Single(group => group.Name == PseudoClassStyleHandler.FocusGroupName);
+			Assert.NotEmpty(focusStates.States.Single(state => state.Name == PseudoClassStyleHandler.FocusedStateName).Setters);
 			Assert.NotEmpty(commonStates.States.First(state => state.Name == VisualStateManager.CommonStates.Disabled).Setters);
 		}
 
@@ -68,11 +70,16 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			var groups = VisualStateManager.GetVisualStateGroups(button);
 			var commonStates = groups.First(g => g.Name == "CommonStates").States;
 			Assert.Contains(commonStates, s => s.Name == VisualStateManager.CommonStates.Normal);
-			Assert.Contains(commonStates, s => s.Name == VisualStateManager.CommonStates.Unfocused);
+			Assert.DoesNotContain(commonStates, s => s.Name == VisualStateManager.CommonStates.Unfocused);
 
-			VisualStateManager.GoToState(button, VisualStateManager.CommonStates.PointerOver);
+			var pointer = ((IGestureController)button).CompositeGestureRecognizers.OfType<PointerGestureRecognizer>().Single();
+			pointer.SendPointerEntered(button, null);
 			Assert.Equal(0.5, button.Opacity);
-			VisualStateManager.GoToState(button, VisualStateManager.CommonStates.Normal);
+			button.SetValue(VisualElement.IsFocusedPropertyKey, true, specificity: SetterSpecificity.FromHandler);
+			Assert.Equal(0.7, button.Opacity);
+			button.SetValue(VisualElement.IsFocusedPropertyKey, false, specificity: SetterSpecificity.FromHandler);
+			Assert.Equal(0.5, button.Opacity);
+			pointer.SendPointerExited(button, null);
 			Assert.Equal(1.0, button.Opacity);
 		}
 
@@ -93,6 +100,43 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 				.First(g => g.Name == "CommonStates").States
 				.Single(s => s.Name == VisualStateManager.CommonStates.PointerOver);
 			Assert.Single(hover.Setters, s => s.Property == VisualElement.OpacityProperty);
+		}
+
+		[Theory]
+		[InlineData("button.primary:hover { opacity: 0.4; } button:focus { opacity: 0.8; }", 0.4)]
+		[InlineData("button:focus { opacity: 0.8; } button:hover { opacity: 0.4; }", 0.4)]
+		[InlineData("button:hover { opacity: 0.4; } button:focus { opacity: 0.8; }", 0.8)]
+		public void ConcurrentPseudoClassesUseSelectorSpecificityAndSourceOrder(string css, double expected)
+		{
+			var button = new Button { StyleClass = new[] { "primary" } };
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString(css));
+			app.LoadPage(new ContentPage { Content = button });
+			var pointer = ((IGestureController)button).CompositeGestureRecognizers.OfType<PointerGestureRecognizer>().Single();
+
+			pointer.SendPointerEntered(button, null);
+			button.SetValue(VisualElement.IsFocusedPropertyKey, true, specificity: SetterSpecificity.FromHandler);
+			Assert.Equal(expected, button.Opacity);
+			pointer.SendPointerExited(button, null);
+			Assert.Equal(0.8, button.Opacity);
+		}
+
+		[Theory]
+		[InlineData("button:hover { font: italic bold 16 Arial; }", FontAttributes.None)]
+		[InlineData("button { font-style: italic; } button:hover { font-weight: bold; }", FontAttributes.Italic)]
+		public void PseudoClassFontFlagsRemainIndependent(string css, FontAttributes beforeHover)
+		{
+			var app = new MockApplication();
+			var button = new Button();
+			app.Resources.Add(StyleSheet.FromString(css));
+			app.LoadPage(new ContentPage { Content = button });
+			var pointer = ((IGestureController)button).CompositeGestureRecognizers.OfType<PointerGestureRecognizer>().Single();
+
+			Assert.Equal(beforeHover, button.FontAttributes);
+			pointer.SendPointerEntered(button, null);
+			Assert.Equal(FontAttributes.Bold | FontAttributes.Italic, button.FontAttributes);
+			pointer.SendPointerExited(button, null);
+			Assert.Equal(beforeHover, button.FontAttributes);
 		}
 	}
 }

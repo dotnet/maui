@@ -12,6 +12,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	internal static class PseudoClassStyleHandler
 	{
 		private const string CommonStatesGroupName = "CommonStates";
+		internal const string FocusGroupName = "__MauiCssFocus";
+		internal const string FocusedStateName = "__MauiCssFocused";
+		internal const string UnfocusedStateName = "__MauiCssUnfocused";
 
 		/// <summary>
 		/// Checks if a selector contains a pseudo-class selector (Hover, Focused, or Disabled).
@@ -85,7 +88,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// Applies pseudo-class styles to an element by creating VisualStateManager states.
 		/// </summary>
 		internal static void ApplyPseudoClassStyle(VisualElement element, PseudoClass pseudoClass, Style style,
-			Selector.SelectorSpecificity specificity, IDictionary<string, string> variables, CssAppliedValueTracker tracker = null)
+			Selector.SelectorSpecificity specificity, int sourceOrder, IDictionary<string, string> variables, CssAppliedValueTracker tracker = null)
 		{
 			if (element == null || pseudoClass == PseudoClass.None)
 				return;
@@ -116,7 +119,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					continue;
 				}
 
-				setters.Add(new Setter { Property = property, Value = value });
+				int fontComponent = property == FontElement.FontAttributesProperty && value is FontAttributes
+					? decl.Key switch { "font-style" => 1, "font-weight" => 2, _ => 0 }
+					: 0;
+				setters.Add(new Setter
+				{
+					Property = property,
+					Value = new CssStateValue(value, fontComponent, specificity, style.ImportantDeclarations?.Contains(decl.Key) == true, sourceOrder)
+				});
 			}
 
 			if (setters.Count == 0)
@@ -129,15 +139,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				VisualStateManager.SetVisualStateGroups(element, vsm);
 			}
 
-			// Find or create the CommonStates group
-			var commonStatesGroup = vsm.FirstOrDefault(g => string.Equals(g.Name, CommonStatesGroupName, StringComparison.Ordinal));
+			var groupName = pseudoClass == PseudoClass.Focused ? FocusGroupName : CommonStatesGroupName;
+			var commonStatesGroup = vsm.FirstOrDefault(g => string.Equals(g.Name, groupName, StringComparison.Ordinal));
 			bool newGroup = commonStatesGroup == null;
 			if (newGroup)
-				commonStatesGroup = new VisualStateGroup { Name = CommonStatesGroupName };
+				commonStatesGroup = new VisualStateGroup { Name = groupName };
 
-			// Without Normal/Unfocused states, leaving :hover/:focus would never unapply the pseudo-class setters
-			EnsureState(commonStatesGroup, VisualStateManager.CommonStates.Normal, element);
-			EnsureState(commonStatesGroup, VisualStateManager.CommonStates.Unfocused, element);
+			EnsureState(commonStatesGroup, pseudoClass == PseudoClass.Focused
+				? UnfocusedStateName : VisualStateManager.CommonStates.Normal, element);
 
 			var stateName = GetVsmStateName(pseudoClass);
 			var visualState = commonStatesGroup.States.FirstOrDefault(s => string.Equals(s.Name, stateName, StringComparison.Ordinal));
@@ -157,12 +166,23 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				{
 					foreach (var setter in setters)
 					{
-						// Replace instead of duplicating: re-applying a stylesheet must not accumulate setters
+						var value = (CssStateValue)setter.Value;
+						bool keepExisting = false;
 						for (int i = stateSetters.Count - 1; i >= 0; i--)
 						{
-							if (stateSetters[i].Property == setter.Property)
+							if (stateSetters[i].Property == setter.Property && stateSetters[i].Value is CssStateValue existing
+								&& existing.FontComponent == value.FontComponent)
+							{
+								if (existing.Priority(default) > value.Priority(default))
+								{
+									keepExisting = true;
+									break;
+								}
 								stateSetters.RemoveAt(i);
+							}
 						}
+						if (keepExisting)
+							continue;
 						stateSetters.Add(setter);
 						tracker?.TrackSetter(element, visualState, setter.Property, setter);
 					}
@@ -173,6 +193,32 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				vsm.Add(commonStatesGroup);
 
 			element.ChangeVisualStateInternal();
+		}
+
+		internal sealed class CssStateValue(object value, int fontComponent, Selector.SelectorSpecificity selector, bool important, int sourceOrder)
+		{
+			public int FontComponent { get; } = fontComponent;
+
+			public SetterSpecificity Priority(SetterSpecificity specificity)
+				=> specificity.WithCssStatePriority(selector.Id, selector.Class, selector.Type, important, sourceOrder);
+
+			public void Apply(BindableObject target, BindableProperty property, SetterSpecificity specificity)
+			{
+				var priority = Priority(specificity);
+				if (FontComponent != 0)
+					CssFontAttributes.Apply(target, property, priority, (FontAttributes)value, FontComponent == 2);
+				else
+					target.SetValue(property, value, priority);
+			}
+
+			public void Unapply(BindableObject target, BindableProperty property, SetterSpecificity specificity)
+			{
+				var priority = Priority(specificity);
+				if (FontComponent != 0)
+					CssFontAttributes.Clear(target, property, priority, FontComponent == 2);
+				else
+					target.ClearValue(property, priority);
+			}
 		}
 
 		static void EnsureState(VisualStateGroup group, string name, VisualElement element)
@@ -222,7 +268,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return pseudoClass switch
 			{
 				PseudoClass.Hover => VisualStateManager.CommonStates.PointerOver,
-				PseudoClass.Focused => VisualStateManager.CommonStates.Focused,
+				PseudoClass.Focused => FocusedStateName,
 				PseudoClass.Disabled => VisualStateManager.CommonStates.Disabled,
 				_ => VisualStateManager.CommonStates.Normal
 			};
