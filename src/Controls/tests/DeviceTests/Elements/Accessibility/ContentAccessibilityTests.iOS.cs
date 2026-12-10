@@ -2456,12 +2456,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			new ChildDependentContentView { CrossPlatformLayout = VirtualView };
 	}
 
-	[Fact]
-	public Task AccessibleLeafLabelRefreshesAncestorAccessibilityProvider() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task AccessibleLeafLabelRefreshesAncestorAccessibilityProvider(bool useRenderer) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			var action = new Button { Text = "Action" };
+			View action = useRenderer ? new BoxView() : new Button { Text = "Action" };
 			SemanticProperties.SetDescription(action, "Show");
+			if (action is BoxView box)
+				CreateHandler<CallbackExcludingRenderer>(box);
 			var host = new ContentView { Content = new VerticalStackLayout { action } };
 			SemanticProperties.SetDescription(host, "Items");
 			var provider = Assert.IsType<ChildDependentContentView>(
@@ -2499,7 +2503,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		[Foundation.Export("accessibilityElementCount")]
 		public nint GetIndexedAccessibilityCount() =>
 			Subviews is [LayoutView layout] && layout.Subviews is [{ Hidden: false } child] && child.Alpha > 0.5
-				&& (RequiredChildLabel is null || child.AccessibilityLabel == RequiredChildLabel) ? 1 : 0;
+				&& (RequiredChildLabel is null || child.AccessibilityLabel == RequiredChildLabel
+					|| child.Subviews is [UILabel label] && label.AccessibilityLabel == RequiredChildLabel) ? 1 : 0;
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
 		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index) =>

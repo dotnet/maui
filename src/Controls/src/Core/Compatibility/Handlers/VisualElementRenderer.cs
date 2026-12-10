@@ -398,7 +398,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 				else if (isVisibility || isAutomationRole || isOpacity
 					|| (isSemantics && (!wasAccessibleLeaf || !ReferenceEquals(previousView, platformView)
-						|| !ContentSemantics.IsAccessibleLeaf(this, platformView))))
+						|| !ContentSemantics.IsAccessibleLeaf(this, platformView)
+						|| ContentSemantics.HasCustomContentRoleProvider(platformView.Superview))))
 				{
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
 				}
