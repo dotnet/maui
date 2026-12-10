@@ -43,24 +43,28 @@ on:
     issues: write
     pull-requests: write
   steps:
-    # A new /review autopilot either can't help (no src/ changes: fixes may only touch src/) or waits for a slot:
-    # about 45 loops at once trip GitHub's secondary rate limits and waste whole rounds. The watchdog starts queued loops.
+    # Before each step: fixes go to the PR's own branch only. A fork PR that doesn't allow maintainer edits waits
+    # for its author instead of getting a separate follow-up PR; the watchdog resumes it once edits are allowed.
+    # A new /review autopilot also can't help a PR with no src/ changes (fixes may only touch src/), and waits for a
+    # slot past 20 loops: about 45 at once trip GitHub's secondary rate limits. The watchdog starts queued loops.
     - name: Check the PR can start a loop now
       id: gate
-      if: github.event_name == 'issue_comment'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
         script: |
           const MAX_LOOPS = 20;
           const repo = context.repo;
-          const number = context.payload.issue?.number;
-          const body = context.payload.comment?.body || '';
-          if (!number || !context.payload.issue?.pull_request || !/^\s*\/review\s+autopilot\s*$/i.test(body)) return;
-          const login = context.payload.comment.user?.login || '';
-          const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username: login }).catch(() => ({ data: {} }));
-          if (!['admin', 'maintain', 'write'].includes(permission.permission)) return;
+          const command = context.eventName === 'issue_comment';
+          const number = Number(context.payload.issue?.number ?? context.payload.inputs?.pr_number);
+          if (!Number.isSafeInteger(number) || number < 1) return;
+          if (command && (!context.payload.issue?.pull_request || !/^\s*\/review\s+autopilot\s*$/i.test(context.payload.comment?.body || ''))) return;
+          const login = command ? context.payload.comment.user?.login || '' : '';
+          if (command) {
+            const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username: login }).catch(() => ({ data: {} }));
+            if (!['admin', 'maintain', 'write'].includes(permission.permission)) return;
+          }
           const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
-          if (pr.state !== 'open' || pr.labels.some(l => l.name === 's/autopilot-running')) return;
+          if (pr.state !== 'open') return;
           const status = async (title, text, label, color, description) => {
             for (const c of (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
               .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
@@ -70,17 +74,25 @@ on:
             await github.rest.issues.createLabel({ ...repo, name: label, color, description }).catch(() => {});
             await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [label] });
             await github.rest.issues.createComment({ ...repo, issue_number: number,
-              body: `## MAUI Autopilot \u2014 ${title}\n\n@${login} ${text}\n\n<!-- maui-expert-autopilot-status -->` });
+              body: `## MAUI Autopilot \u2014 ${title}\n\n${text}\n\n<!-- maui-expert-autopilot-status -->` });
             core.setOutput('skip', 'true');
           };
+          const fork = pr.head.repo?.full_name !== pr.base.repo.full_name;
+          if (fork && (!pr.head.repo || pr.head.ref === pr.head.repo.default_branch || pr.head.ref === pr.base.ref))
+            return status('Not started', `@${pr.user.login} \u274c This PR comes from your fork's \`${pr.head.ref}\` branch, which maintainers can't push to. Open it from a separate branch to let Autopilot push its fixes there.`,
+              's/autopilot-needs-maintainer-decision', 'B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue');
+          if (fork && !pr.maintainer_can_modify)
+            return status('Waiting for maintainer edits', `@${pr.user.login} Autopilot fixes review findings and failing tests by pushing commits to this PR's branch. Please enable **Allow edits by maintainers** on this PR; Autopilot starts automatically once you do (checked every 30 minutes).`,
+              's/autopilot-waiting-for-edits', 'FEF2C0', 'MAUI Autopilot: waiting for the author to allow edits by maintainers');
+          if (!command || pr.labels.some(l => l.name === 's/autopilot-running')) return;
           const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
           if (!files.some(f => /^src\//.test(f.filename)))
-            return status('Not started', '\u274c This PR changes no files under `src/`, and Autopilot can only fix files there. A maintainer reviews it instead.',
+            return status('Not started', `@${login} \u274c This PR changes no files under \`src/\`, and Autopilot can only fix files there. A maintainer reviews it instead.`,
               's/autopilot-needs-maintainer-decision', 'B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue');
           const { data: running } = await github.rest.search.issuesAndPullRequests({
             q: `repo:${repo.owner}/${repo.repo} is:pr is:open label:s/autopilot-running`, per_page: 1 });
           if (running.total_count >= MAX_LOOPS)
-            return status('Queued', `${running.total_count} Autopilot loops are already running. This one starts automatically when one finishes (checked every 30 minutes); remove \`s/autopilot-queued\` to cancel.`,
+            return status('Queued', `@${login} ${running.total_count} Autopilot loops are already running. This one starts automatically when one finishes (checked every 30 minutes); remove \`s/autopilot-queued\` to cancel.`,
               's/autopilot-queued', 'EDEDED', 'MAUI Autopilot: waiting for a free loop slot');
     - name: Decide the next step of the loop
       id: state

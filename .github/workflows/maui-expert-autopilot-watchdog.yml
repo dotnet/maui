@@ -3,7 +3,8 @@
 # keeps s/autopilot-running but nothing moves. Every 30 minutes this finds running loops with no
 # Autopilot activity for 2.5 hours (longer than any step's timeout) and dispatches maui-expert-autopilot
 # for them, which picks up from the PR's current state. Test runs in Azure DevOps are not stalls.
-# It also starts loops queued (s/autopilot-queued) while 20 were already running.
+# It also starts loops queued (s/autopilot-queued) while 20 were already running, and fork PRs that waited
+# (s/autopilot-waiting-for-edits) once their authors allow edits by maintainers.
 
 name: MAUI Autopilot watchdog
 
@@ -60,13 +61,20 @@ jobs:
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
               core.info(`#${number}: no Autopilot activity since ${new Date(last).toISOString()}; resumed.`);
             }
+            // Start fork PRs whose authors have since allowed edits by maintainers (they take a slot like queued loops).
+            const waiting = [];
+            for (const p of prs.filter(p => p.labels.some(l => l.name === 's/autopilot-waiting-for-edits'))) {
+              const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: p.number });
+              if (pr.maintainer_can_modify) waiting.push(pr);
+            }
             // Start queued loops (oldest PR first) while fewer than MAX_LOOPS run. The loop's requester is the
             // maintainer whose /review autopilot queued it.
             const MAX_LOOPS = 20;
             let free = MAX_LOOPS - prs.filter(p => p.labels.some(l => l.name === 's/autopilot-running')).length;
-            for (const pr of prs.filter(p => p.labels.some(l => l.name === 's/autopilot-queued')).sort((a, b) => a.number - b.number)) {
+            for (const pr of [...waiting, ...prs.filter(p => p.labels.some(l => l.name === 's/autopilot-queued'))].sort((a, b) => a.number - b.number)) {
               if (free <= 0) break;
-              await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name: 's/autopilot-queued' }).catch(() => {});
+              for (const name of ['s/autopilot-queued', 's/autopilot-waiting-for-edits'])
+                if (pr.labels.some(l => l.name === name)) await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name }).catch(() => {});
               await github.rest.issues.addLabels({ ...repo, issue_number: pr.number, labels: ['s/autopilot-running'] });
               await github.rest.actions.createWorkflowDispatch({ ...repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(pr.number) } });
