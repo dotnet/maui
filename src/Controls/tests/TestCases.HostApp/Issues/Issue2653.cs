@@ -11,6 +11,7 @@ namespace Maui.Controls.Sample.Issues
 		BoxView bv = null;
 		Grid layout = null;
 		Label labelInstructions = null;
+		Button insertButton = null;
 		const string ButtonText = "Insert Box View";
 		const string MoveUp = "Move Box View Up";
 		const string MoveDown = "Move Box View Down";
@@ -43,14 +44,7 @@ namespace Maui.Controls.Sample.Issues
 
 			labelInstructions = new Label { Text = instructions, AutomationId = "OverlapResult" };
 
-			void UpdateOverlapResult()
-			{
-				labelInstructions.Text = bv == null
-					? String.Empty
-					: layout.Children.Contains(bv) ? BoxViewIsOverlappingButton : Success;
-			}
-
-			layout.Children.Add(new Button()
+			insertButton = new Button()
 			{
 				AutomationId = ButtonText,
 				Text = ButtonText,
@@ -65,7 +59,8 @@ namespace Maui.Controls.Sample.Issues
 					}
 					UpdateOverlapResult();
 				})
-			});
+			};
+			layout.Children.Add(insertButton);
 
 			this.On<iOS>().SetUseSafeArea(true);
 
@@ -134,9 +129,25 @@ namespace Maui.Controls.Sample.Issues
 			{
 				Command = new Command(() => labelInstructions.Text = BoxViewTapped)
 			});
+			bv.SizeChanged += (_, _) =>
+			{
+				if (labelInstructions.Text == instructions)
+					UpdateOverlapResult();
+			};
+			labelInstructions.Text = instructions;
 
 			layout.Children.Insert(0, bv);
 			return true;
+		}
+
+		void UpdateOverlapResult()
+		{
+			if (bv == null)
+				labelInstructions.Text = String.Empty;
+			else if (!layout.Children.Contains(bv))
+				labelInstructions.Text = Success;
+			else if (bv.Bounds.Contains(insertButton.Bounds.Center))
+				labelInstructions.Text = BoxViewIsOverlappingButton;
 		}
 	}
 }

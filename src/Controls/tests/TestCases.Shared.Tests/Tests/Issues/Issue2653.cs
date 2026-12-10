@@ -28,7 +28,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.WaitForElement(ButtonText);
 			App.Tap(ButtonText);
 			Assert.That(App.WaitForTextEqualToElement(Result, BoxViewPresent), Is.True,
-				"The first tap should insert the box.");
+				"The first tap should insert the box over the button's center.");
 
 			TapBoxButtonCenter();
 
@@ -56,15 +56,16 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			void TapBoxButtonCenter()
 			{
 				var bounds = App.WaitForElementAndGetRect(ButtonText);
-				var box = App.WaitForElement("InsertedBox");
 				var x = bounds.CenterX();
 				var y = bounds.CenterY();
-				Assert.That(() => box.GetRect().Contains(x, y), Is.True.After(5000, 100),
-					"The inserted box must be arranged over the button's center before the tap.");
-				if (Device == TestDevice.Windows)
-					App.ClickCoordinates(x, y);
-				else
-					App.TapCoordinates(x, y);
+				if (Device != TestDevice.Windows)
+				{
+					var box = App.WaitForElement("InsertedBox");
+					Assert.That(() => box.GetRect().Contains(x, y), Is.True.After(5000, 100),
+						"The inserted box must be arranged over the button's center before the tap.");
+				}
+
+				App.TapCoordinates(x, y);
 			}
 		}
 	}
