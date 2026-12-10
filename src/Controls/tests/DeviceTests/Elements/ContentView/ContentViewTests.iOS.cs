@@ -2,6 +2,7 @@
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -195,9 +196,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task CollapsedOverlayContentRespectsInputTransparency(bool inputTransparent)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task CollapsedOverlayContentRespectsInputTransparency(bool inputTransparent, bool withClip)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -219,6 +222,10 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				var overlay = new ContentView { Content = overlayContent };
 				var frame = new Rect(0, 0, 200, 200);
+				if (withClip)
+				{
+					overlay.Clip = new RectangleGeometry { Rect = frame };
+				}
 
 				var root = new Grid
 				{
@@ -246,7 +253,12 @@ namespace Microsoft.Maui.DeviceTests
 
 				overlayContent.IsVisible = false;
 				Layout();
-				var platformOverlay = overlay.ToPlatform();
+				var overlayHandler = Assert.IsType<ContentViewHandler>(overlay.Handler);
+				var platformOverlay = overlayHandler.PlatformView;
+				if (withClip)
+				{
+					Assert.IsType<WrapperView>(overlayHandler.ContainerView);
+				}
 				Assert.Same(inputTransparent ? platformBottomButton : platformOverlay, platformRoot.HitTest(point, null));
 
 				overlayContent.InputTransparent = !inputTransparent;
@@ -257,6 +269,16 @@ namespace Microsoft.Maui.DeviceTests
 				platformOverlay.AddGestureRecognizer(tap);
 				Assert.Same(platformOverlay, platformRoot.HitTest(point, null));
 				platformOverlay.RemoveGestureRecognizer(tap);
+
+				if (withClip)
+				{
+					var wrapper = Assert.IsType<WrapperView>(overlayHandler.ContainerView);
+					overlayContent.InputTransparent = true;
+					wrapper.AddGestureRecognizer(tap);
+					Assert.Same(wrapper, platformRoot.HitTest(point, null));
+					wrapper.RemoveGestureRecognizer(tap);
+					overlayContent.InputTransparent = inputTransparent;
+				}
 
 				overlayContent.IsVisible = true;
 				Layout();
