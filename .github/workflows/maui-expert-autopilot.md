@@ -883,8 +883,14 @@ jobs:
               return core.info('Nothing was published; the loop is done (see the maui-expert-autopilot comment).');
             }
             if (followUp) {
-              // The loop moves to the follow-up PR.
+              // The loop moves to the follow-up PR, which supersedes this one: maintainers can't push to its branch.
               await stop();
+              if (pr.state === 'open') {
+                await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Superseded by #${followUp.number}\n\n` +
+                  `Maintainers can't push to this PR's branch (**Allow edits by maintainers** is off), so Autopilot continues in #${followUp.number}. ` +
+                  `It carries these changes plus the fixes, and @${pr.user.login} is credited as a co-author of its commits. Thank you for the contribution! Closing in favour of #${followUp.number}.` });
+                await github.rest.pulls.update({ ...context.repo, pull_number: number, state: 'closed' });
+              }
               target = followUp.number;
               await github.rest.issues.addLabels({ ...context.repo, issue_number: target, labels: [LABEL] });
             }
@@ -1086,16 +1092,17 @@ steps:
           -m "Rebased by MAUI Autopilot to resolve merge conflicts."
       fi
       MERGE_BASE="$(git merge-base "refs/remotes/origin/${BASE_REF}" HEAD)"
-      # A fork PR's fixes go to a follow-up PR whose patch replays every commit, and only src/ and
-      # PublicAPI.Unshipped.txt may change. If the contributor's commits touched other files (even ones a
-      # later commit reverted), squash them into one commit with the same net change, keeping the author.
-      if [ "${IS_FORK}" = "true" ] && git log --format= --name-only "${MERGE_BASE}..HEAD" | sort -u |
-           grep -v '^$' | grep -qvE '^src/|(^|/)PublicAPI\.Unshipped\.txt$'; then
+      # A fork PR maintainers can't push to gets a follow-up PR that supersedes it. Its publication re-creates the
+      # commits under the push token's identity, and only src/ and PublicAPI.Unshipped.txt may change, so squash the
+      # contributor's commits into one with the same net change and a Co-authored-by trailer for each of their authors:
+      # the merged commit credits them.
+      if [ "${IS_FORK}" = "true" ] && [ -n "$(git rev-list "${MERGE_BASE}..HEAD")" ]; then
         AUTHOR="$(git log --reverse --format='%an <%ae>' "${MERGE_BASE}..HEAD" | sed -n 1,1p)"
+        TRAILERS="$(git log --reverse --format='Co-authored-by: %an <%ae>' "${MERGE_BASE}..HEAD" | grep -v '\[bot\]' | awk '!seen[$0]++')"
         git reset -q --soft "${MERGE_BASE}"
-        git commit -q --author="${AUTHOR}" -m "Changes from #${PR_NUMBER}" \
-          -m "Squashed because some of its commits touch files outside src/; the net change is the same."
-        echo "Squashed the contributor's commits for the follow-up PR."
+        git commit -q --author="${AUTHOR}" -m "Changes from #${PR_NUMBER} by @${PR_AUTHOR}" \
+          -m "Squashed into one commit for the follow-up PR; the net change is the same." -m "${TRAILERS}"
+        echo "Squashed the contributor's commits for the follow-up PR, crediting: ${TRAILERS}"
       fi
       jq -n --arg pr "${PR_NUMBER}" --arg head "${HEAD_REF}" --arg base "${BASE_REF}" \
         --arg fork "${IS_FORK}" --arg branch "${WORK_BRANCH}" --arg sha "$(git rev-parse HEAD)" \

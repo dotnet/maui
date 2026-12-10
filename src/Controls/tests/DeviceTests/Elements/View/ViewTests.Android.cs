@@ -940,19 +940,22 @@ namespace Microsoft.Maui.DeviceTests
 				Microsoft.Maui.Controls.View view = usesFallbackSubscription ? new CheckBox() : new Label { Text = "Label" };
 				var handler = CreateHandler(view);
 				var platformView = MakeFocusable(view);
-				Assert.False(platformView.IsAttachedToWindow);
+				// Android refuses focus to a zero-sized view; give the detached view a size
+				// without attaching it so the no-window-observer path is still exercised.
+				platformView.Layout(0, 0, 100, 100);
+				Assert.False(platformView.IsAttachedToWindow, "Platform view should stay detached");
 
 				const string legacyBlurOrder = PlatformFocusTracker.UseLegacyNativeBlurOrderSwitch;
 				AppContext.TryGetSwitch(legacyBlurOrder, out var originalValue);
 				AppContext.SetSwitch(legacyBlurOrder, true);
 				try
 				{
-					Assert.True(platformView.RequestFocus());
-					Assert.True(view.IsFocused);
+					Assert.True(platformView.RequestFocus(), "Detached platform view should accept native focus");
+					Assert.True(view.IsFocused, "MAUI view should be focused after native focus");
 
 					platformView.Focusable = false;
-					Assert.False(platformView.IsFocused);
-					Assert.False(view.IsFocused);
+					Assert.False(platformView.IsFocused, "Platform view should lose focus when made unfocusable");
+					Assert.False(view.IsFocused, "MAUI view should be unfocused after native blur");
 				}
 				finally
 				{

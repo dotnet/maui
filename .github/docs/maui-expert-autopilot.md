@@ -217,9 +217,10 @@ How the fixes are published:
   Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
   which files still conflict.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
-  keeps the contributor's commits, and the loop moves to it. If any of those commits touched files outside `src/`
-  (even ones a later commit reverted), they're squashed into one commit by the contributor with the same net change,
-  because the follow-up patch may only change `src/` and `PublicAPI.Unshipped.txt`. A conflicts round there applies
+  carries the contributor's changes, squashed into one commit with the same net change and a `Co-authored-by` trailer
+  for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may
+  only change `src/` and `PublicAPI.Unshipped.txt`). The loop moves to it, and the original PR is closed with a
+  **Superseded by** comment that credits its author. A conflicts round there applies
   the PR's changes onto the base tip as one commit.
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the

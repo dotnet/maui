@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _hasLiveCountGroups;
 		bool _buildingGroupOffsets;
 		bool _disposed;
+		readonly WeakNotifyCollectionChangedProxy _proxy;
+		readonly NotifyCollectionChangedEventHandler _collectionChanged;
+		WeakEventProxyFinalizer _weakProxyFinalizer;
 
 		public int Count
 		{
@@ -47,7 +50,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_groupSource is INotifyCollectionChanged incc)
 			{
-				incc.CollectionChanged += CollectionChanged;
+				_collectionChanged = CollectionChanged;
+				_proxy = new WeakNotifyCollectionChangedProxy(incc, _collectionChanged);
+				WeakEventProxyFinalizer.Track(ref _weakProxyFinalizer, _proxy);
 			}
 
 			UpdateGroupTracking();
@@ -225,9 +230,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ClearGroupTracking();
 
-				if (_groupSource is INotifyCollectionChanged notifyCollectionChanged)
+				if (_proxy is not null)
 				{
-					notifyCollectionChanged.CollectionChanged -= CollectionChanged;
+					_proxy.Unsubscribe();
+					WeakEventProxyFinalizer.Untrack(_weakProxyFinalizer, _proxy);
 				}
 			}
 		}
