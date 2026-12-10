@@ -28,6 +28,7 @@ namespace Microsoft.Maui.Resizetizer
 		public override bool Execute()
 		{
 			var projectImagesByPath = ProjectImages.ToLookup(image => image.GetMetadata("FullPath"), StringComparer.Ordinal);
+			var imagesByOutputName = ProjectImages.Concat(ImportedImages).ToLookup(GetOutputName, StringComparer.Ordinal);
 
 			ImagesToImport = ImportedImages.Where(image =>
 			{
@@ -35,11 +36,25 @@ namespace Microsoft.Maui.Resizetizer
 				if (string.IsNullOrEmpty(sourceProject) || string.Equals(sourceProject, ProjectFile, StringComparison.Ordinal))
 					return true;
 
-				return !projectImagesByPath[image.GetMetadata("FullPath")].Any(projectImage =>
-					ImageMetadata.All(name => string.Equals(projectImage.GetMetadata(name), image.GetMetadata(name), StringComparison.Ordinal)));
+				if (!projectImagesByPath[image.GetMetadata("FullPath")].Any(projectImage => ImagesMatch(projectImage, image)))
+					return true;
+
+				// Keep the original order for genuine collisions so last-wins behavior is unchanged.
+				return imagesByOutputName[GetOutputName(image)].Any(other => !ImagesMatch(other, image));
 			}).ToArray();
 
 			return true;
 		}
+
+		static bool ImagesMatch(ITaskItem first, ITaskItem second) =>
+			string.Equals(first.GetMetadata("FullPath"), second.GetMetadata("FullPath"), StringComparison.Ordinal) &&
+			ImageMetadata.All(name => string.Equals(first.GetMetadata(name), second.GetMetadata(name), StringComparison.Ordinal));
+
+		static string GetOutputName(ITaskItem image) =>
+			new ResizeImageInfo
+			{
+				Filename = image.GetMetadata("FullPath"),
+				Alias = image.GetMetadata("Link"),
+			}.OutputName;
 	}
 }

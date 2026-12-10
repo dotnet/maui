@@ -72,6 +72,45 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void TransitiveMauiImagePreservesLastWinnerWhenOutputsCollide(bool differentSettings)
+		{
+			var project = CreateProject(throughLink: false);
+			Build(project);
+			var expectedImage = File.ReadAllBytes(Path.Combine(project.PhysicalDirectory, GeneratedImage));
+			var directory = project.PhysicalDirectory;
+			var libraryDirectory = Path.Combine(directory, "Library");
+			Directory.CreateDirectory(libraryDirectory);
+			File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "camera_color.png"),
+				Path.Combine(libraryDirectory, ImageName));
+
+			var library = new XDocument(
+				new XElement("Project",
+					new XElement("ItemGroup",
+						differentSettings
+							? new XElement("MauiImage", new XAttribute("Include", "../images/camera.png"),
+								new XAttribute("Resize", "true"), new XAttribute("TintColor", "#FF0000"))
+							: new XElement("MauiImage", new XAttribute("Include", ImageName)),
+						new XElement("MauiImage", new XAttribute("Include", "../images/camera.png"))),
+					new XElement("Import", new XAttribute("Project", "../Microsoft.Maui.Resizetizer.After.targets"))));
+			library.Save(Path.Combine(libraryDirectory, "Library.proj"));
+
+			var appPath = Path.Combine(directory, "App.proj");
+			var app = XDocument.Load(appPath);
+			app.Root.Add(new XElement("ItemGroup",
+				new XElement("ProjectReference", new XAttribute("Include", "Library/Library.proj"))));
+			app.Save(appPath);
+
+			Build(project, properties: new Dictionary<string, string>
+			{
+				["ResizetizerErrorOnDuplicateOutputFilename"] = "false",
+			});
+
+			Assert.Equal(expectedImage, File.ReadAllBytes(Path.Combine(directory, GeneratedImage)));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void ImagesSurviveTheFirstBuild(bool throughLink)
 		{
 			var project = CreateProject(throughLink);
