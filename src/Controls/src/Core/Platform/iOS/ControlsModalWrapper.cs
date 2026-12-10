@@ -14,6 +14,8 @@ namespace Microsoft.Maui.Controls.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The modal handler is owned by this wrapper while presented and is released in Dispose.")]
 		IPlatformViewHandler? _modal;
 		bool _isDisposed;
+		internal bool IsDisposed => _isDisposed;
+		internal bool IsModalDetached { get; private set; }
 		Page Page => ((Page?)_modal?.VirtualView) ?? throw new InvalidOperationException("Page cannot be null here");
 
 		internal ControlsModalWrapper(IPlatformViewHandler modal)
@@ -82,6 +84,11 @@ namespace Microsoft.Maui.Controls.Platform
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
 		public void DidDismiss(UIPresentationController _)
 		{
+			if (_modal is null)
+			{
+				return;
+			}
+
 			var window = (_modal?.VirtualView as Page)?.Window;
 			if (window?.Page is Shell shell)
 			{
@@ -200,7 +207,26 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public override UIViewController ChildViewControllerForStatusBarStyle()
 		{
-			return ChildViewControllers.Last();
+			var children = ChildViewControllers;
+			return children is { Length: > 0 } ? children[children.Length - 1] : base.ChildViewControllerForStatusBarStyle()!;
+		}
+
+		internal void DetachModal()
+		{
+			if (_modal?.VirtualView is Page modalPage)
+			{
+				modalPage.PropertyChanged -= OnModalPagePropertyChanged;
+			}
+
+			if (_modal?.ViewController is UIViewController controller && controller.ParentViewController == this)
+			{
+				controller.WillMoveToParentViewController(null);
+				controller.ViewIfLoaded?.RemoveFromSuperview();
+				controller.RemoveFromParentViewController();
+			}
+
+			_modal = null;
+			IsModalDetached = true;
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The modal page PropertyChanged subscription is removed in Dispose before the modal handler is released.")]
@@ -212,7 +238,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateBackgroundColor()
 		{
-			if (_isDisposed)
+			if (_isDisposed || _modal is null)
 				return;
 
 			if (ModalPresentationStyle == UIKit.UIModalPresentationStyle.FullScreen)
