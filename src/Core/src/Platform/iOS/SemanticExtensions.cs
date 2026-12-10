@@ -749,9 +749,11 @@ namespace Microsoft.Maui.Platform
 			public bool CustomVisitBudgetExhausted => _remainingCustomVisits == 0;
 
 			public bool BeginCustomProvider(NSObject provider) =>
+				TryExpandCustomProvider(provider) && TryVisitCustomEntry();
+
+			public bool TryExpandCustomProvider(NSObject provider) =>
 				_remainingCustomVisits > 0
-				&& (_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider)
-				&& TryVisitCustomEntry();
+				&& (_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider);
 
 			public bool TryVisitCustomEntry()
 			{
@@ -854,13 +856,14 @@ namespace Microsoft.Maui.Platform
 
 			var handle = container.Handle;
 			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
-			if (count < 0 || count == nint.MaxValue)
+			if (count <= 0 || count == nint.MaxValue)
 			{
 				GC.KeepAlive(container);
-				return false;
+				return count == 0;
 			}
 
-			bool canExpand = scan.BeginCustomProvider(container);
+			// Charge index reads; a nonempty provider consumes at least one visit.
+			bool canExpand = scan.TryExpandCustomProvider(container);
 			for (nint i = 0; i < count; i++)
 			{
 				if (!canExpand || !scan.TryVisitCustomEntry())

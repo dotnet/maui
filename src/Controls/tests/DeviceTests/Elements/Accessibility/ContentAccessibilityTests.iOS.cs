@@ -2117,7 +2117,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var indexed = Assert.IsType<IndexedAccessibilityContainer>(childHandler.PlatformView);
 				indexed.IndexedEntryReads = 0;
 				parentHandler.UpdateValue(nameof(IView.Semantics));
-				Assert.Equal(511, indexed.IndexedEntryReads);
+				Assert.Equal(512, indexed.IndexedEntryReads);
 			}
 			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
 			Assert.Equal(mode is "Empty" or "IndexedEmpty" or "IndexedInvalidCount",
@@ -2221,7 +2221,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			_invalidCount = mode == "IndexedInvalidCount";
 			_cycle = mode == "IndexedCycle";
-			_budgetTestCount = mode == "IndexedBeyondBudget" ? 513 : mode == "IndexedAtBudget" ? 511 : 0;
+			_budgetTestCount = mode == "IndexedBeyondBudget" ? 513 : mode == "IndexedAtBudget" ? 512 : 0;
 			if (mode == "IndexedEmpty" || _invalidCount)
 				AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
 			else if (_budgetTestCount != 0)
