@@ -581,6 +581,10 @@ namespace Microsoft.Maui.Controls
 			Destroying?.Invoke(this, EventArgs.Empty);
 			OnDestroying();
 
+			// The overlay's platform views reference this window, so leaving them keeps a closed window alive.
+			if (VisualDiagnosticsOverlay.IsPlatformViewInitialized)
+				VisualDiagnosticsOverlay.Deinitialize();
+
 			AlertManager.Unsubscribe();
 			Application?.RemoveWindow(this);
 
