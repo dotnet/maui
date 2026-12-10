@@ -924,9 +924,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory(DisplayName = "Hidden Shell navigation bar preserves the Android window status bar color")]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task HiddenShellNavigationBarPreservesWindowStatusBarColor(bool transparent)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task HiddenShellNavigationBarPreservesWindowStatusBarColor(bool transparent, bool appChangesColorWhileVisible)
 		{
 			// Newer Android versions can enforce transparency regardless of the requested color.
 			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
@@ -959,10 +960,22 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(appColor.ToArgb(), platformWindow.StatusBarColor);
 
 					Shell.SetNavBarIsVisible(contentPage, true);
-					await AssertEventually(() => platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb());
+					await AssertEventually(() =>
+						GetPlatformToolbar(handler)?.LayoutParameters?.Height > 0 &&
+						platformWindow.StatusBarColor == Colors.Orange.ToPlatform().ToArgb());
+
+					var expectedColor = appColor;
+					if (appChangesColorWhileVisible)
+					{
+						expectedColor = global::Android.Graphics.Color.Transparent;
+						platformWindow.SetStatusBarColor(expectedColor);
+					}
 
 					Shell.SetNavBarIsVisible(contentPage, false);
-					await AssertEventually(() => platformWindow.StatusBarColor == appColor.ToArgb());
+					await AssertEventually(() =>
+						GetPlatformToolbar(handler)?.LayoutParameters?.Height == 0 &&
+						platformWindow.StatusBarColor == expectedColor.ToArgb(),
+						message: "Hiding the Shell toolbar did not preserve the expected app status bar color.");
 				}
 				finally
 				{
