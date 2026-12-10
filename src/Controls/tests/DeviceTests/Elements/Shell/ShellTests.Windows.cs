@@ -96,6 +96,15 @@ namespace Microsoft.Maui.DeviceTests
 			public Issue30109DetailPage() => Title = "Detail";
 		}
 
+		static Task PushNestedShellAsync(Shell parent, Shell child)
+		{
+			// The Shell constructor assigns every instance the same route. Use the per-instance page route for a push.
+			if (Routing.IsImplicit(child))
+				child.ClearValue(Routing.RouteProperty);
+
+			return parent.Navigation.PushAsync(child, false);
+		}
+
 		[Fact]
 		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
 		{
@@ -136,7 +145,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				await AssertEventually(ShowsNestedRootTitleView);
 				Shell.SetNavBarIsVisible(nestedRoot, false);
 				await AssertEventually(() => !IsNavigationBarVisible(handler) && IsBackButtonVisible(handler));
@@ -211,7 +220,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == nestedRoot.Title &&
 					!IsBackButtonVisible(handler) && HasBackLabel("Nested back"));
 
@@ -312,7 +321,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				await AssertEventually(() => IsBackButtonVisible(handler) &&
 					GetPlatformToolbar(handler)?.Title == nestedRoot.Title);
 
@@ -371,9 +380,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				if (commandOnIntermediateShell)
-					await nestedShell.Navigation.PushAsync(detailShell, false);
+					await PushNestedShellAsync(nestedShell, detailShell);
 				await detailShell.Navigation.PushAsync(detail, false);
 				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
 
@@ -426,9 +435,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				if (forwardToChildShell)
-					await nestedShell.Navigation.PushAsync(detailShell, false);
+					await PushNestedShellAsync(nestedShell, detailShell);
 				await detailShell.Navigation.PushAsync(detail, false);
 				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
 
@@ -476,7 +485,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				await AssertEventually(() => IsBackButtonVisible(handler));
 
 				AppContext.TryGetSwitch(switchName, out var previous);
@@ -522,8 +531,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
 				if (startInNestedShell)
-					await shell.Navigation.PushAsync(origin, false);
-				await origin.Navigation.PushAsync(nestedShell, false);
+					await PushNestedShellAsync(shell, origin);
+				await PushNestedShellAsync(origin, nestedShell);
 				await nestedShell.Navigation.PushAsync(detail, false);
 				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
 
@@ -564,8 +573,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(outerShell, async handler =>
 			{
-				await outerShell.Navigation.PushAsync(origin, false);
-				await origin.Navigation.PushAsync(detailShell, false);
+				await PushNestedShellAsync(outerShell, origin);
+				await PushNestedShellAsync(origin, detailShell);
 				await detailShell.Navigation.PushAsync(detail, false);
 				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
 
@@ -628,7 +637,7 @@ namespace Microsoft.Maui.DeviceTests
 				AppContext.SetSwitch(switchName, inheritPresentation);
 				try
 				{
-					await shell.Navigation.PushAsync(nestedShell, false);
+					await PushNestedShellAsync(shell, nestedShell);
 					await AssertEventually(() => GetPlatformToolbar(handler)?.Title == root.Title && !IsBackButtonVisible(handler));
 					await nestedShell.Navigation.PushAsync(detail, false);
 					await AssertEventually(() => GetPlatformToolbar(handler) is { NavigationViewBackButton: { } button } toolbar &&
@@ -687,7 +696,7 @@ namespace Microsoft.Maui.DeviceTests
 				AppContext.SetSwitch(switchName, true);
 				try
 				{
-					await shell.Navigation.PushAsync(nestedShell, false);
+					await PushNestedShellAsync(shell, nestedShell);
 					await nestedShell.Navigation.PushAsync(detail, false);
 					await AssertEventually(() => ShowsDetailBack(enabled: true));
 
@@ -722,7 +731,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				await nestedShell.Navigation.PushAsync(detail, false);
 				await AssertEventually(() => ShowsDetailBack(false));
 
@@ -796,7 +805,7 @@ namespace Microsoft.Maui.DeviceTests
 				AppContext.SetSwitch(switchName, true);
 				try
 				{
-					await shell.Navigation.PushAsync(nestedShell, false);
+					await PushNestedShellAsync(shell, nestedShell);
 					await nestedShell.Navigation.PushAsync(detail, false);
 					await AssertEventually(() => ShowsDetailBack(false));
 
@@ -852,8 +861,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(middleShell, false);
-				await middleShell.Navigation.PushAsync(innerShell, false);
+				await PushNestedShellAsync(shell, middleShell);
+				await PushNestedShellAsync(middleShell, innerShell);
 				await innerShell.Navigation.PushAsync(detail, false);
 				await AssertEventually(() => ShowsDetailBack(true));
 
@@ -900,7 +909,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(middleShell, false);
+				await PushNestedShellAsync(shell, middleShell);
 				await AssertEventually(() => ShowsInheritedBack(false));
 
 				var window = (IWindow)shell.Window;
@@ -949,7 +958,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				await AssertEventually(() => IsBackButtonVisible(handler) &&
 					GetPlatformToolbar(handler) is { NavigationViewBackButton: not null } toolbar && toolbar.Title == root.Title);
 				var nestedToolbar = GetPlatformToolbar(handler);
@@ -996,8 +1005,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(middleShell, false);
-				await middleShell.Navigation.PushAsync(innerShell, false);
+				await PushNestedShellAsync(shell, middleShell);
+				await PushNestedShellAsync(middleShell, innerShell);
 				await innerShell.Navigation.PushAsync(detail, false);
 				await AssertEventually(() => GetPlatformToolbar(handler).Title == detail.Title);
 				var innerToolbar = GetPlatformToolbar(handler);
@@ -1052,7 +1061,7 @@ namespace Microsoft.Maui.DeviceTests
 				nestedShell.Navigated += DetachOnInsert;
 				try
 				{
-					await shell.Navigation.PushAsync(nestedShell, false);
+					await PushNestedShellAsync(shell, nestedShell);
 					await nestedShell.Navigation.PushAsync(detail, false);
 					await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
 					var nestedHandler = Assert.IsType<ShellHandler>(nestedShell.Handler);
@@ -1106,7 +1115,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
-				await shell.Navigation.PushAsync(nestedShell, false);
+				await PushNestedShellAsync(shell, nestedShell);
 				await AssertEventually(() => ShowsAction(firstAction));
 
 				tabs.CurrentItem = tabs.Items[1];
