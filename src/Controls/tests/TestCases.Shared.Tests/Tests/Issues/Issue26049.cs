@@ -1,4 +1,3 @@
-#if TEST_FAILS_ON_ANDROID //This issue will be fixed in Shell Handler Implementation PR - https://github.com/dotnet/maui/pull/34758
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -27,6 +26,8 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 		public void VerifyNewlyAddedShellContentTitle()
 		{
+			this.IgnoreOnAndroidShellRenderer("The Android Shell renderer does not update a dynamically added tab title: https://github.com/dotnet/maui/issues/26049");
+
 			TabNavigationViewItemIfWindows();
 			App.WaitForElement("AddShellContent");
 			App.Click("AddShellContent");
@@ -56,4 +57,3 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		}
 	}
 }
-#endif

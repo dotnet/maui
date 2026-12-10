@@ -18,7 +18,7 @@ namespace Microsoft.Maui
 	/// </remarks>
 	[DebuggerDisplay("{Value}.{GridUnitType}")]
 	[TypeConverter(typeof(GridLengthTypeConverter))]
-	public readonly struct GridLength : IEquatable<GridLength>
+	public readonly struct GridLength
 	{
 		/// <summary>A ready-to-use GridLength of <see cref="GridUnitType.Auto"/>. Value is ignored.</summary>
 		public static readonly GridLength Auto = new GridLength(1, GridUnitType.Auto);
@@ -82,12 +82,9 @@ namespace Microsoft.Maui
 			return obj is GridLength other && Equals(other);
 		}
 
-		/// <summary>Determines whether the specified GridLength is equal to the current GridLength.</summary>
-		/// <param name="other">The GridLength to compare with this GridLength.</param>
-		/// <returns><see langword="true"/> if <paramref name="other"/> is equal to this instance; otherwise, <see langword="false"/>.</returns>
-		public bool Equals(GridLength other)
+		bool Equals(GridLength other)
 		{
-			return GridUnitType == other.GridUnitType && Value.Equals(other.Value);
+			return GridUnitType == other.GridUnitType && Math.Abs(Value - other.Value) < double.Epsilon;
 		}
 
 		/// <summary>Returns the hash code for this GridLength.</summary>
@@ -105,6 +102,7 @@ namespace Microsoft.Maui
 			return new GridLength(absoluteValue);
 		}
 
+#if NET11_0_OR_GREATER
 		/// <summary>Converts a string to a GridLength using the type converter.</summary>
 		/// <param name="value">The string value representing a GridLength ("auto", "*", "2*", or a number).</param>
 		/// <returns>A GridLength instance parsed from the string.</returns>
@@ -114,9 +112,10 @@ namespace Microsoft.Maui
 		{
 			if (value is null)
 				throw new ArgumentNullException(nameof(value));
-
+			
 			return Converters.GridLengthTypeConverter.ParseStringToGridLength(value);
 		}
+#endif
 
 		/// <summary>Returns a string that represents this GridLength.</summary>
 		/// <returns>A string representation in the format "{Value}.{GridUnitType}".</returns>

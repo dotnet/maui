@@ -7,7 +7,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 
@@ -15,51 +14,15 @@ namespace Microsoft.Maui.HotReload
 {
 	public static class MauiHotReloadHelper
 	{
-		static long handlerCacheGeneration;
-		internal static long HandlerCacheGeneration => Interlocked.Read(ref handlerCacheGeneration);
-
 		static IMauiHandlersCollection? HandlerService;
 		//static IMauiHandlersServiceProvider? HandlerServiceProvider;
 		public static void RegisterHandlers(IMauiHandlersCollection handlerService)
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
-			lock (handlerReplacementLock)
-			{
-				if (ReferenceEquals(HandlerService, handlerService))
-					return;
-
-				// Replacements already applied to a previous collection still need to be applied to this one.
-				replacedHandlers.Clear();
-				HandlerService = handlerService;
-
-				if (!pendingHandlerReplacements.IsEmpty)
-				{
-					// Applying a replacement adds a descriptor, so enumerate a snapshot of the collection.
-					foreach (var descriptor in handlerService.ToArray())
-					{
-						if (handlerService.TryGetService(descriptor.ServiceType, out var currentDescriptor)
-							&& ReferenceEquals(descriptor, currentDescriptor)
-							&& GetRegisteredHandlerType(descriptor) is Type handlerType)
-						{
-							TryApplyPendingHandlerReplacement(handlerService, descriptor.ServiceType, handlerType);
-						}
-					}
-				}
-			}
+			HandlerService = handlerService;
 		}
-		public static void AddActiveView(IHotReloadableView view)
-		{
-			if (RuntimeFeature.IsHotReloadEnabled)
-				ActiveViews.Add(view);
-		}
+		public static void AddActiveView(IHotReloadableView view) => ActiveViews.Add(view);
 		public static void Reset()
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
-			Interlocked.Increment(ref handlerCacheGeneration);
 			replacedViews.Clear();
 			activatedHandlerTypes = new();
 
@@ -72,7 +35,11 @@ namespace Microsoft.Maui.HotReload
 		public static bool IsEnabled { get; set; } = Debugger.IsAttached;
 
 		internal static bool IsSupported
-			=> RuntimeFeature.IsHotReloadEnabled && System.Reflection.Metadata.MetadataUpdater.IsSupported;
+#if !NETSTANDARD
+			=> System.Reflection.Metadata.MetadataUpdater.IsSupported;
+#else
+			=> true;
+#endif
 
 		public static void Register(IHotReloadableView view, params object[] parameters)
 		{
@@ -160,76 +127,41 @@ namespace Microsoft.Maui.HotReload
 		static ConditionalWeakTable<ServiceDescriptor, ActivatedHandlerType> activatedHandlerTypes = new();
 		static readonly object handlerReplacementLock = new();
 
-		/// <summary>
-		/// Records the handler type activated from <paramref name="descriptor"/>, which a factory registration only reveals
-		/// on activation, and applies a pending Hot Reload replacement of that type when <paramref name="collection"/> is
-		/// the collection registered through <see cref="RegisterHandlers"/>.
-		/// </summary>
-		/// <returns><see langword="true"/> if a replacement was registered in <paramref name="collection"/>, so the caller
-		/// must resolve the view type again instead of returning the handler it activated.</returns>
 		[UnconditionalSuppressMessage("Trimming", "IL2026",
 			Justification = "Pending replacements are only populated by the trim-incompatible Hot Reload path.")]
 		[UnconditionalSuppressMessage("AOT", "IL3050",
 			Justification = "Pending replacements are only populated by the AOT-incompatible Hot Reload path.")]
-		internal static bool RegisterHandlerType(object collection, ServiceDescriptor descriptor, Type handlerType)
+		internal static void RegisterHandlerType(ServiceDescriptor descriptor, Type handlerType)
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return false;
-
 			activatedHandlerTypes.GetValue(descriptor, static _ => new()).Type = handlerType;
-			return ReferenceEquals(collection, HandlerService)
-				&& ApplyPendingHandlerReplacement(descriptor.ServiceType, handlerType);
-		}
 
-		/// <summary>
-		/// Applies a pending Hot Reload replacement of <paramref name="handlerType"/> to <paramref name="viewType"/> when
-		/// registering a new collection, or when resolving an <see cref="Handlers.ElementHandlerAttribute"/> without a
-		/// collection descriptor that <see cref="RegisterHandlerReplacement"/> can find.
-		/// Only the collection registered through <see cref="RegisterHandlers"/> receives replacements, so resolving
-		/// through another app's factory leaves both apps' registrations unchanged. The factory reinstalls an attribute
-		/// handler's replacement if its registration was removed.
-		/// </summary>
-		/// <returns><see langword="true"/> if a replacement was registered in <paramref name="collection"/>, so resolving the view again uses it.</returns>
-		[UnconditionalSuppressMessage("Trimming", "IL2026",
-			Justification = "Pending replacements are only populated by the trim-incompatible Hot Reload path.")]
-		[UnconditionalSuppressMessage("AOT", "IL3050",
-			Justification = "Pending replacements are only populated by the AOT-incompatible Hot Reload path.")]
-		internal static bool TryApplyPendingHandlerReplacement(object collection, Type viewType, Type handlerType) =>
-			RuntimeFeature.IsHotReloadEnabled && !pendingHandlerReplacements.IsEmpty
-				&& ReferenceEquals(collection, HandlerService)
-				&& ApplyPendingHandlerReplacement(viewType, handlerType, reinstall: true);
-
-		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
-		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
-		static bool ApplyPendingHandlerReplacement(Type viewType, Type handlerType, bool reinstall = false)
-		{
-			if (pendingHandlerReplacements.IsEmpty || HandlerService is null || handlerType.FullName is not string handlerTypeName)
-				return false;
+			if (pendingHandlerReplacements.IsEmpty || handlerType.FullName is not string handlerTypeName)
+				return;
 
 			lock (handlerReplacementLock)
 			{
 				if (!pendingHandlerReplacements.TryGetValue(handlerTypeName, out var newHandlerType))
-					return false;
+					return;
 
-				var handler = new KeyValuePair<Type, Type>(viewType, handlerType);
+				var handler = new KeyValuePair<Type, Type>(descriptor.ServiceType, handlerType);
 				if (!replacedHandlers.TryGetValue(handlerTypeName, out var views))
 				{
 					views = new List<KeyValuePair<Type, Type>>();
 					replacedHandlers[handlerTypeName] = views;
 				}
 
-				if (!views.Contains(handler))
-					views.Add(handler);
-				else if (!reinstall)
-					return false;
+				if (views.Contains(handler))
+					return;
 
+				views.Add(handler);
 				RegisterHandler(handler, newHandlerType);
-				return true;
 			}
 		}
 
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
+#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
+#endif
 		public static void RegisterReplacedView(string oldViewType, Type newViewType)
 		{
 			// Check separately to avoid trim warnings
@@ -238,8 +170,6 @@ namespace Microsoft.Maui.HotReload
 
 			if (!IsEnabled)
 				return;
-
-			Interlocked.Increment(ref handlerCacheGeneration);
 
 			Action<MethodInfo> executeStaticMethod = (method) =>
 			{
@@ -266,12 +196,11 @@ namespace Microsoft.Maui.HotReload
 		}
 
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
+#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
+#endif
 		internal static void RegisterHandlerReplacement(string oldHandlerType, Type newHandlerType)
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
 			_ = HandlerService ?? throw new ArgumentNullException(nameof(HandlerService));
 
 			List<KeyValuePair<Type, Type>> views;
@@ -284,14 +213,17 @@ namespace Microsoft.Maui.HotReload
 				}
 				else
 				{
-					// Match by name, like the replacement request itself. Looking the name up in the loaded
-					// assemblies can find a different Type when an assembly is loaded more than once.
-					views = HandlerService
-						.Select(x => new KeyValuePair<Type, Type?>(x.ServiceType, GetRegisteredHandlerType(x)))
-						.Where(x => x.Value?.FullName == oldHandlerType)
-						.Select(x => new KeyValuePair<Type, Type>(x.Key, x.Value!))
-						.Distinct()
-						.ToList();
+					var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+					var handlerType = assemblies.Select(x => x.GetType(oldHandlerType)).FirstOrDefault(x => x != null);
+
+					views = handlerType is null
+						? new List<KeyValuePair<Type, Type>>()
+						: HandlerService
+							.Select(x => new KeyValuePair<Type, Type?>(x.ServiceType, GetRegisteredHandlerType(x)))
+							.Where(x => x.Value == handlerType)
+							.Select(x => new KeyValuePair<Type, Type>(x.Key, x.Value!))
+							.Distinct()
+							.ToList();
 
 					if (views.Count > 0)
 						replacedHandlers[oldHandlerType] = views.ToList();
@@ -312,7 +244,9 @@ namespace Microsoft.Maui.HotReload
 		}
 
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
+#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
+#endif
 		static void RegisterHandler(KeyValuePair<Type, Type> pair, Type newHandler)
 		{
 			_ = HandlerService ?? throw new ArgumentNullException(nameof(HandlerService));
@@ -325,9 +259,6 @@ namespace Microsoft.Maui.HotReload
 
 		public static void TriggerReload()
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
 			List<IHotReloadableView>? roots = null;
 			while (roots == null)
 			{
@@ -348,25 +279,16 @@ namespace Microsoft.Maui.HotReload
 		}
 		#region Metadata Update Handler
 		[RequiresUnreferencedCode("Hot Reload is not trim compatible")]
+#if !NETSTANDARD
 		[RequiresDynamicCode("Hot Reload is not AOT compatible")]
+#endif
 		public static void UpdateApplication(Type[] types)
 		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
-			Interlocked.Increment(ref handlerCacheGeneration);
 			IsEnabled = true;
 			foreach (var t in types)
 				RegisterReplacedView(t.FullName ?? "", t);
 		}
-		public static void ClearCache(Type[] types)
-		{
-			if (!RuntimeFeature.IsHotReloadEnabled)
-				return;
-
-			Interlocked.Increment(ref handlerCacheGeneration);
-			TriggerReload();
-		}
+		public static void ClearCache(Type[] types) => TriggerReload();
 		#endregion
 	}
 }

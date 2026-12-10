@@ -1,4 +1,3 @@
-#if TEST_FAILS_ON_ANDROID //more information: https://github.com/dotnet/maui/issues/26050
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -17,6 +16,8 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 		public void Shell_Issue21916()
 		{
+			this.IgnoreOnAndroidShellRenderer("The Android Shell renderer does not show the lifecycle counts after returning to the main page.");
+
 			App.WaitForElement("Button");
 			App.Click("Button");
 			App.WaitForElement("Button");
@@ -25,4 +26,3 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		}
 	}
 }
-#endif
