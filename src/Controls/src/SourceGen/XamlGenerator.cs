@@ -435,7 +435,7 @@ $"""
 
 		if (projItem.ManifestResourceName != null && projItem.TargetPath != null)
 		{
-			sb.AppendLine($"[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId(\"{projItem.ManifestResourceName}\", \"{projItem.TargetPath.Replace('\\', '/')}\", null)]");
+			sb.AppendLine($"[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId({Css.CssCodeGenerator.Literal(projItem.ManifestResourceName)}, {Css.CssCodeGenerator.Literal(projItem.TargetPath.Replace('\\', '/'))}, null)]");
 		}
 
 		sourceProductionContext.AddSource(hintName, SourceText.From(sb.ToString(), Encoding.UTF8));

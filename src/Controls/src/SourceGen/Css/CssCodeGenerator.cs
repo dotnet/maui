@@ -26,7 +26,7 @@ static class CssCodeGenerator
 		// Keep the XamlResourceId attribute for backwards compat (FromResource still works)
 		if (manifestResourceName != null && targetPath != null)
 		{
-			sb.AppendLine($"[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId(\"{manifestResourceName}\", \"{targetPath.Replace('\\', '/')}\", null)]");
+			sb.AppendLine($"[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId({Literal(manifestResourceName)}, {Literal(targetPath.Replace('\\', '/'))}, null)]");
 			sb.AppendLine();
 		}
 
@@ -43,10 +43,10 @@ static class CssCodeGenerator
 		sb.AppendLine("        internal static void Register()");
 		sb.AppendLine("        {");
 		// Keyed by assembly so same-path resources in different assemblies don't overwrite each other
-		sb.AppendLine($"            global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(typeof({safeClassName}).Assembly.GetName().Name + \"|{EscapeString(registrationKey)}\", GetStyleSheet);");
+		sb.AppendLine($"            global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(typeof({safeClassName}).Assembly.GetName().Name + {Literal("|" + registrationKey)}, GetStyleSheet);");
 		sb.AppendLine("        }");
 		sb.AppendLine();
-		// A new StyleSheet per call: @media state is per instance and must not be shared across windows/pages
+		// Return a new StyleSheet on each resource load.
 		sb.AppendLine("        internal static global::Microsoft.Maui.Controls.StyleSheets.StyleSheet GetStyleSheet()");
 		sb.AppendLine($"            => {EmitCreateCompiled(rules, mediaGroups, "            ")};");
 		sb.AppendLine("    }");
@@ -72,7 +72,7 @@ static class CssCodeGenerator
 			for (int m = 0; m < mediaGroups.Count; m++)
 			{
 				var mg = mediaGroups[m];
-				sb.Append($"{indent}    new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup(\"{EscapeString(mg.Condition)}\", ");
+				sb.Append($"{indent}    new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup({Literal(mg.Condition)}, ");
 				EmitRuleArray(sb, mg.Rules, indent + "    ");
 				sb.Append(")");
 				sb.AppendLine(m < mediaGroups.Count - 1 ? "," : "");
@@ -103,7 +103,7 @@ static class CssCodeGenerator
 		for (int i = 0; i < rules.Count; i++)
 		{
 			var rule = rules[i];
-			sb.Append($"{indent}new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule(\"{EscapeString(rule.Selector)}\"");
+			sb.Append($"{indent}new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule({Literal(rule.Selector)}");
 
 			if (rule.Declarations.Count == 0)
 			{
@@ -118,7 +118,7 @@ static class CssCodeGenerator
 				for (int j = 0; j < rule.Declarations.Count; j++)
 				{
 					var decl = rule.Declarations[j];
-					sb.Append($"{indent}        new global::System.Collections.Generic.KeyValuePair<string, string>(\"{EscapeString(decl.Key)}\", \"{EscapeString(decl.Value)}\")");
+					sb.Append($"{indent}        new global::System.Collections.Generic.KeyValuePair<string, string>({Literal(decl.Key)}, {Literal(decl.Value)})");
 					if (j < rule.Declarations.Count - 1)
 						sb.AppendLine(",");
 					else
@@ -137,7 +137,7 @@ static class CssCodeGenerator
 				{
 					if (!first)
 						sb.Append(", ");
-					sb.Append($"\"{EscapeString(prop)}\"");
+					sb.Append(Literal(prop));
 					first = false;
 				}
 				sb.Append(" }");
@@ -174,8 +174,5 @@ static class CssCodeGenerator
 		return sb.ToString();
 	}
 
-	static string EscapeString(string s)
-	{
-		return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
-	}
+	internal static string Literal(string value) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(value, quote: true);
 }
