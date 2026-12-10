@@ -172,6 +172,23 @@ namespace Microsoft.Maui.Controls
 
 		Paint? IShapeView.Fill => Fill ?? Color?.AsPaint();
 
+		// Color and Fill take the place of the background instead of being drawn over it,
+		// so a translucent Color blends with what is behind the BoxView.
+		Paint? IView.Background
+		{
+			get
+			{
+				if (((IShapeView)this).Fill is not null)
+					return null;
+				if (!Brush.IsNullOrEmpty(Background))
+					return Background;
+				if (BackgroundColor.IsNotDefault())
+					return new SolidColorBrush(BackgroundColor);
+
+				return null;
+			}
+		}
+
 		Paint? IStroke.Stroke => null;
 
 		double IStroke.StrokeThickness => 0;
