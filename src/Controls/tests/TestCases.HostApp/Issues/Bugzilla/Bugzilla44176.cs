@@ -106,6 +106,9 @@
 				HeightRequest = 50,
 				Content = child
 			};
+			if (OperatingSystem.IsWindows())
+				AutomationProperties.SetIsInAccessibleTree(target, true);
+
 			AddTapGesture(result, target, true);
 			return target;
 		}
