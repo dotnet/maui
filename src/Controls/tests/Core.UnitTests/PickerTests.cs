@@ -2927,6 +2927,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		sealed class SelfSelectionPicker : Picker
 		{
 			public string Choice { get; set; }
+			public ObservableCollection<string> Options { get; set; }
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void InputOnlySelectionReconcilesCollectionBeforeLaterBindings(bool selfBoundItems)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new SelfSelectionPicker { Options = items };
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (selfBoundItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.Self));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			if (!selfBoundItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "First" };
+			Assert.Equal(1, picker.SelectedIndex);
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+
+			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "Second" };
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+		}
+
+		static List<(int, string)> ObserveRemovalDuringContextChange(Picker picker, ObservableCollection<string> items)
+		{
+			var observed = new List<(int, string)>();
+			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+			return observed;
 		}
 
 		[Theory]
