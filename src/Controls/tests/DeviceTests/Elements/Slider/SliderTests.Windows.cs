@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Windows.System;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -43,6 +44,48 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, calls);
 				Assert.Equal(3d, slider.Value);
 				Assert.Equal(3.01, native.Value, 6);
+			});
+		}
+
+		[Fact]
+		public Task SteppedWindowsSliderSynchronizesNativeInputAndBinding()
+		{
+			var source = new Slider(0, 10, 3);
+			var slider = new Slider(0, 10, 3);
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				double continuousFrequency = native.StepFrequency;
+
+				slider.StepSize = 3;
+				Assert.InRange(native.StepFrequency, double.Epsilon, 0.001);
+				Assert.Equal(3d, native.Value);
+
+				native.Value = 9.75;
+				AssertSelection(10);
+
+				Assert.True(handler.TryHandleStepKey(native, VirtualKey.Down));
+				AssertSelection(9);
+
+				slider.StepSize = 2;
+				Assert.Equal(2d, native.StepFrequency);
+				Assert.Equal(10d, native.Value);
+
+				slider.StepSize = null;
+				Assert.Equal(continuousFrequency, native.StepFrequency);
+				Assert.False(handler.TryHandleStepKey(native, VirtualKey.Down));
+				native.Value = 8.25;
+				AssertSelection(8.25);
+
+				void AssertSelection(double expected)
+				{
+					Assert.Equal(expected, slider.Value);
+					Assert.Equal(expected, native.Value);
+					Assert.Equal(expected, source.Value);
+				}
 			});
 		}
 	}
