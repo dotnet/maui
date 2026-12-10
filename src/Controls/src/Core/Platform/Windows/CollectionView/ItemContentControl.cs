@@ -22,9 +22,26 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			DefaultStyleKey = typeof(ItemContentControl);
 			IsTabStop = false;
+			DataContextChanged += OnDataContextChanged;
 		}
 
 		internal bool IsHeaderOrFooter => DataContext is ItemTemplateContext { IsHeaderOrFooter: true };
+
+		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+		{
+			if (args.NewValue is not ItemTemplateContext { IsHeaderOrFooter: false, Container: CollectionView, Item: { } item } context ||
+				_visualElement is not { } element ||
+				!ReferenceEquals(context.Container, FormsContainer) ||
+				!ReferenceEquals(context.FormsDataTemplate, FormsDataTemplate) ||
+				!ReferenceEquals(item, element.BindingContext))
+			{
+				return;
+			}
+
+			// Reset can replace the native wrapper without changing FormsDataContext. Rebind the retained row.
+			element.BindingContext = null;
+			element.BindingContext = item;
+		}
 
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
 			nameof(MauiContext), typeof(IMauiContext), typeof(ItemContentControl),

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -20,6 +21,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task LegacyCollectionResetRefreshesWholeItemBinding()
+		{
+			SetupBuilder();
+
+			var first = new StringBuilder("First item");
+			var second = new StringBuilder("Second item");
+			var items = new ResettableItems { first, second };
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 400,
+				Header = new Label { Text = "Items" },
+				ItemsSource = items,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, new Binding(".", converter: new ToStringValueConverter()));
+					return label;
+				}),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				bool HasNativeText(string text) => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(label => label.IsLoaded && label.Text == text);
+
+				await AssertEventually(() => HasNativeText("First item") && HasNativeText("Second item"));
+
+				first.Append(" updated");
+				second.Append(" updated");
+				items.RaiseReset();
+
+				await AssertEventually(() => HasNativeText("First item updated") && HasNativeText("Second item updated"));
+			});
+		}
+
+		sealed class ResettableItems : ObservableCollection<StringBuilder>
+		{
+			public void RaiseReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		}
+
 		[Fact]
 		public async Task LegacyHeaderAndFooterTemplatesAreCleanedUpOnDisconnect()
 		{
