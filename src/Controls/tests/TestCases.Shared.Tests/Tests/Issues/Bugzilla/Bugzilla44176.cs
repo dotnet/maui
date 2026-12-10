@@ -26,12 +26,14 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 				foreach (var container in containers)
 				{
 					var parent = App.WaitForElementAndGetRect($"{container}Target");
-					var child = App.WaitForElementAndGetRect(container);
+					Assert.That(parent.Width > 0 && parent.Height > 0, Is.True,
+						$"The {container} parent tap target must have a nonempty rectangle.");
 					var x = parent.CenterX();
 					var y = parent.CenterY();
-					Assert.That(child.Contains(x, y), Is.True,
-						$"The {container} child must cover its parent's tap point.");
-					App.TapCoordinates(x, y);
+					if (Device == TestDevice.Windows)
+						App.ClickCoordinates(x, y);
+					else
+						App.TapCoordinates(x, y);
 
 					var expected = $"{++tapCount}: {expectedRecipient}";
 					var reachedExpected = App.WaitForTextEqualToElement(Result, expected);

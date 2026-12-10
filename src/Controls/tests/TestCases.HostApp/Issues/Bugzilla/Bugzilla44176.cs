@@ -95,20 +95,16 @@
 			};
 		}
 
-		Border CreateTapTarget(Label result, View child)
+		Grid CreateTapTarget(Label result, View child)
 		{
-			var target = new Border
+			var target = new Grid
 			{
 				AutomationId = $"{child.AutomationId}Target",
 				BackgroundColor = Colors.LightGray,
-				StrokeThickness = 0,
 				WidthRequest = 250,
 				HeightRequest = 50,
-				Content = child
+				Children = { child }
 			};
-			if (OperatingSystem.IsWindows())
-				AutomationProperties.SetIsInAccessibleTree(target, true);
-
 			AddTapGesture(result, target, true);
 			return target;
 		}
