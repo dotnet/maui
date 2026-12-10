@@ -53,6 +53,10 @@ namespace Microsoft.Maui.Handlers
 
 		PlatformView IShapeViewHandler.PlatformView => PlatformView;
 
+#if __IOS__ || MACCATALYST
+		internal virtual bool IsStockShapeHandler => GetType() == typeof(ShapeViewHandler);
+#endif
+
 #if WINDOWS || IOS || MACCATALYST || ANDROID
 		public static void MapBackground(IShapeViewHandler handler, IShapeView shapeView)
 		{

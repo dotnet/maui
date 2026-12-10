@@ -136,7 +136,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		static bool IsStockShape(IView view, PlatformView nativeView) =>
-			view.Handler is ShapeViewHandler handler && handler.GetType() == typeof(ShapeViewHandler)
+			view.Handler is ShapeViewHandler { IsStockShapeHandler: true } handler
 			&& ShapeViewHandler.PlatformViewFactory is null
 			&& handler.UsesOnlyFrameworkMappings && ReferenceEquals(handler.PlatformView, nativeView)
 			&& nativeView.GetType() == typeof(Platform.MauiShapeView);

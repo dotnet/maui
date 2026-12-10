@@ -867,6 +867,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
 			}
 			Assert.Equal(33, layout.Count);
+			var stockDecoration = layout[32];
+			if (stockDecoration is ILayout wrapperLayout)
+				stockDecoration = wrapperLayout[0];
+			if (stockDecoration is IContentView { PresentedContent: { } wrappedContent })
+				stockDecoration = wrappedContent;
+			Assert.IsType<Controls.Handlers.BoxViewHandler>(stockDecoration.Handler);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
@@ -1180,6 +1186,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				ShapeViewHandler.PlatformViewFactory = original;
 			}
 		});
+
+	[Fact]
+	public Task DecorativeLayoutAppendRefreshesRoleAfterCustomBoxViewHandler() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			var customHandler = new SiblingRevealingBoxViewHandler(nativeSibling);
+			customHandler.SetMauiContext(MauiContext);
+			var decoration = new BoxView { Handler = customHandler };
+			layout.Add(decoration);
+
+			Assert.Same(customHandler, decoration.Handler);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class SiblingRevealingBoxViewHandler(UIView sibling) : Controls.Handlers.BoxViewHandler
+	{
+		protected override MauiShapeView CreatePlatformView()
+		{
+			sibling.IsAccessibilityElement = true;
+			return base.CreatePlatformView();
+		}
+	}
 
 	public enum DecorationWrapper
 	{
