@@ -50,13 +50,19 @@ namespace Microsoft.Maui.Handlers
 			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 
+			bool needsRoleRefresh = true;
 			if (child?.ToPlatform() is PlatformView childView)
 			{
+				needsRoleRefresh = !RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					|| GetType() != typeof(LayoutHandler) || PlatformView.GetType() != typeof(LayoutView)
+					|| !IsStockShape(child, childView)
+					|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childView);
 				childView.RemoveFromSuperview();
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			if (needsRoleRefresh)
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void Clear()
@@ -89,7 +95,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			if (!canSkipDecorativeAppend || Platform.SemanticExtensions.InsertionCanChangeContentRole(PlatformView, childPlatformView))
+			if (!canSkipDecorativeAppend || Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childPlatformView))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 

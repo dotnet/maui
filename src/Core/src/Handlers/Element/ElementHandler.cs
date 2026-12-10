@@ -256,14 +256,15 @@ namespace Microsoft.Maui.Handlers
 				or nameof(ILayoutHandler.Insert) or nameof(ILayoutHandler.Update) or nameof(ILayoutHandler.Clear))
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
-				bool handlesInsertionRefresh = GetType() == typeof(LayoutHandler) && command switch
+				bool handlesRoleRefresh = GetType() == typeof(LayoutHandler) && command switch
 				{
 					nameof(ILayoutHandler.Add) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultAddCommand),
 					nameof(ILayoutHandler.Insert) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultInsertCommand),
+					nameof(ILayoutHandler.Remove) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultRemoveCommand),
 					_ => false,
 				};
 				_commandMapper?.Invoke(this, VirtualView, command, args);
-				if (!handlesInsertionRefresh)
+				if (!handlesRoleRefresh)
 					RefreshAncestorContentRoles();
 				return;
 			}

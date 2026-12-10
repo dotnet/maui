@@ -42,6 +42,9 @@ namespace Microsoft.Maui.Handlers
 
 		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultInsertCommand =
 			CommandMapper.GetCommand(nameof(ILayoutHandler.Insert));
+
+		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultRemoveCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Remove));
 #endif
 
 		public LayoutHandler() : base(Mapper, CommandMapper)

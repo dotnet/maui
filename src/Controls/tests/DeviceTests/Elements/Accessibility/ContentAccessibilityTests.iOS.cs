@@ -665,6 +665,31 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(native.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task DecorativeLayoutRemoveRefreshesRoleAfterCustomCommand() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var decoration = new BoxView();
+			var layout = new VerticalStackLayout { sibling, decoration };
+			var commands = new CommandMapper<ILayout, ILayoutHandler>(LayoutHandler.CommandMapper);
+			commands.AppendToMapping(nameof(ILayoutHandler.Remove), (_, _, _) => nativeSibling.IsAccessibilityElement = true);
+			var layoutHandler = new LayoutHandler(commandMapper: commands);
+			layoutHandler.SetMauiContext(MauiContext);
+			layoutHandler.SetVirtualView(layout);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			layout.Remove(decoration);
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class InterfaceLayoutHandler : ViewHandler<ILayout, LayoutView>, ILayoutHandler
 	{
 		public InterfaceLayoutHandler() : base(LayoutHandler.Mapper, LayoutHandler.CommandMapper)
@@ -865,6 +890,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			items.RemoveAt(items.Count - 1);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			if (wrapper == DecorationWrapper.None)
+			{
+				nativeSentinel.HiddenReads = 0;
+				updates = handler.SemanticsUpdates;
+				while (items.Count > 1)
+					items.RemoveAt(items.Count - 1);
+
+				Assert.Single(layout);
+				Assert.Same(nativeSentinel, Assert.Single(((LayoutView)layout.Handler!.PlatformView!).Subviews));
+				Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+				Assert.Equal(updates, handler.SemanticsUpdates);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+			}
 		});
 
 	[Theory]

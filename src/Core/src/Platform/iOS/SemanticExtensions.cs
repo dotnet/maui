@@ -649,10 +649,10 @@ namespace Microsoft.Maui.Platform
 		internal static bool IsAccessibleBranch(UIView view) =>
 			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
 
-		internal static bool InsertionCanChangeContentRole(LayoutView layout, UIView child)
+		internal static bool ChildCanChangeContentRole(LayoutView layout, UIView child)
 		{
-			// A new decorative branch cannot change native subview traversal. Custom providers
-			// can use the new subview to produce other entries, so keep the full refresh for them.
+			// Inserting or removing a decorative branch cannot change ordinary traversal.
+			// Custom providers can use the child to produce other entries.
 			var scan = new AccessibilityScan();
 			if (!ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan))
 				return true;
