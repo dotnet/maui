@@ -43,8 +43,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(GlideReplacement.EmptyUri, true)]
 		public async Task SourceCanBeReplacedFromGlideCompletion(GlideReplacement replacement, bool queueGlideLoad)
 		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<Image, PendingLoadImageHandler>()));
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Image, PendingLoadImageHandler>());
+				AddControlsUriImageSourceService(builder);
+			});
 			var image = new Image { Source = "green.png", WidthRequest = 50, HeightRequest = 50 };
 
 			await CreateHandlerAndAddToWindow<PendingLoadImageHandler>(image, async handler =>
@@ -103,8 +106,11 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task ClearedGlideLoadDoesNotTakeOwnershipOfNewerLoad()
 		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<Image, PendingLoadImageHandler>()));
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Image, PendingLoadImageHandler>());
+				AddControlsUriImageSourceService(builder);
+			});
 			var image = new Image { Source = "green.png" };
 
 			await CreateHandlerAndAddToWindow<PendingLoadImageHandler>(image, async handler =>
@@ -165,6 +171,7 @@ namespace Microsoft.Maui.DeviceTests
 			EnsureHandlerCreated(builder =>
 			{
 				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Image, PendingLoadImageHandler>());
+				AddControlsUriImageSourceService(builder);
 				if (useEmptyFileFallback)
 					builder.ConfigureImageSources(services => services.AddService<IFileImageSource>(static _ => new EmptyFileFallbackService()));
 			});
@@ -225,6 +232,12 @@ namespace Microsoft.Maui.DeviceTests
 					await view.AssertContainsColor(Colors.Blue, MauiContext);
 			});
 		}
+
+		// The device test host does not apply the UseMauiApp defaults that map the Controls image source types
+		// to their services. With IStreamImageSource and IUriImageSource both registered, a Controls UriImageSource
+		// is an ambiguous match, so the concrete Controls type gets its own registration here.
+		static void AddControlsUriImageSourceService(MauiAppBuilder builder) =>
+			builder.ConfigureImageSources(services => services.AddService<UriImageSource>(static _ => new UriImageSourceService()));
 
 		public enum GlideReplacement
 		{
