@@ -634,17 +634,13 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller)
-		{
-			// SAFETY: the handles belong to live managed wrappers rooted by controller for the duration of the call,
-			// and the signature matches navigationBar:shouldPopItem: (BOOL return, two object arguments).
-			return unsafe (SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
-				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle));
-		}
+		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller) =>
+			SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
+				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle);
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
 		[return: MarshalAs(UnmanagedType.I1)]
-		static unsafe extern bool SendShellHandlerShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
+		static extern bool SendShellHandlerShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
 
 		[Fact(DisplayName = "Cancel BackButton Navigation")]
 		public async Task CancelBackButtonNavigation()

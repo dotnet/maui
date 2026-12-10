@@ -50,6 +50,10 @@ namespace Microsoft.Maui.Controls.Platform
 		/// interface methods or provide an empty implementation otherwise.
 		/// </summary>
 		[Obsolete("Page busy notifications are obsolete and have no replacement. Remove usage. Implementers may omit this member on target frameworks that support default interface methods or provide an empty implementation otherwise. This method will be removed in a future release.")]
+#if !NETSTANDARD2_0
 		void OnPageBusy(Page sender, bool enabled) { }
+#else
+		void OnPageBusy(Page sender, bool enabled);
+#endif
 	}
 }
