@@ -569,6 +569,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NestedRootPrecedenceStillLetsOuterCommandHandleCompetingDetailCommand()
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.PreferNestedShellRootBackBehavior";
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var outerCalls = 0;
+			var detailCalls = 0;
+			var nestedShell = new Issue30109NestedShell();
+			var detail = new ContentPage { Title = "Nested detail" };
+			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = new Command(() => outerCalls++) });
+			Shell.SetBackButtonBehavior(detail, new BackButtonBehavior { Command = new Command(() => detailCalls++) });
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await shell.Navigation.PushAsync(nestedShell, false);
+				await nestedShell.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => GetPlatformToolbar(handler)?.Title == detail.Title);
+
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					Assert.True(((IWindow)shell.Window).BackButtonClicked());
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				Assert.Equal(1, outerCalls);
+				Assert.Equal(0, detailCalls);
+				Assert.Same(detail, nestedShell.CurrentPage);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
