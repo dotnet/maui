@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls
 		Shell _shell;
 		Page? _currentPage;
 		BackButtonBehavior? _backButtonBehavior;
+		BackButtonBehaviorSubscription? _backButtonBehaviorSubscription;
 		ToolbarTracker _toolbarTracker = new ToolbarTracker();
 #if WINDOWS
 		MenuBarTracker _menuBarTracker = new MenuBarTracker();
@@ -66,6 +67,8 @@ namespace Microsoft.Maui.Controls
 					_currentPage.PropertyChanged += OnCurrentPagePropertyChanged;
 			}
 
+			UpdateBackbuttonBehavior();
+
 			if (currentPage == null)
 				return;
 
@@ -82,7 +85,6 @@ namespace Microsoft.Maui.Controls
 			if (stack.Count > 1)
 				previousPage = stack[stack.Count - 1];
 
-			UpdateBackbuttonBehavior();
 			bool backButtonVisible = true;
 
 			if (_backButtonBehavior != null)
@@ -115,7 +117,7 @@ namespace Microsoft.Maui.Controls
 			{
 				// Shell.GetEffectiveValue doesn't check the Shell itself, so check it here
 				if (_shell.IsSet(Shell.NavBarIsVisibleProperty))
-					return _shell.GetValue((BindableProperty<bool>)Shell.NavBarIsVisibleProperty);
+					return (bool)_shell.GetValue(Shell.NavBarIsVisibleProperty);
 
 #if WINDOWS
 				return (!String.IsNullOrEmpty(Title) ||
@@ -145,18 +147,59 @@ namespace Microsoft.Maui.Controls
 			if (bbb == _backButtonBehavior)
 				return;
 
-			if (_backButtonBehavior != null)
-				_backButtonBehavior.PropertyChanged -= OnBackButtonCommandPropertyChanged;
-
+			_backButtonBehaviorSubscription?.Dispose();
 			_backButtonBehavior = bbb;
-
-			if (_backButtonBehavior != null)
-				_backButtonBehavior.PropertyChanged += OnBackButtonCommandPropertyChanged;
+			_backButtonBehaviorSubscription = bbb == null ? null : new(bbb, this);
 		}
 
-		void OnBackButtonCommandPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		sealed class BackButtonBehaviorSubscription : IDisposable
 		{
-			ApplyChanges();
+			readonly BackButtonBehaviorListener _listener;
+
+			public BackButtonBehaviorSubscription(BackButtonBehavior source, ShellToolbar toolbar)
+			{
+				_listener = new(source, toolbar);
+			}
+
+			~BackButtonBehaviorSubscription() => _listener?.Unsubscribe();
+
+			public void Dispose()
+			{
+				_listener.Unsubscribe();
+				GC.SuppressFinalize(this);
+			}
+		}
+
+		sealed class BackButtonBehaviorListener
+		{
+			readonly WeakReference<BackButtonBehavior> _source;
+			readonly WeakReference<ShellToolbar> _toolbar;
+			readonly PropertyChangedEventHandler _handler;
+
+			public BackButtonBehaviorListener(BackButtonBehavior source, ShellToolbar toolbar)
+			{
+				// The publisher roots this listener so the weak source reference survives subscription finalization.
+				_source = new(source);
+				_toolbar = new(toolbar);
+				_handler = OnPropertyChanged;
+				source.PropertyChanged += _handler;
+			}
+
+			void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+			{
+				if (_toolbar.TryGetTarget(out var toolbar))
+				{
+					toolbar.ApplyChanges();
+				}
+			}
+
+			public void Unsubscribe()
+			{
+				if (_source.TryGetTarget(out var source))
+				{
+					source.PropertyChanged -= _handler;
+				}
+			}
 		}
 
 		void OnCurrentPagePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
