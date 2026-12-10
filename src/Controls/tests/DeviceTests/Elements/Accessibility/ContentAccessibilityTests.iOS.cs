@@ -145,12 +145,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task ContentRoleKeepsTraversalBeyondTheNativeSubviewScanLimit(bool hasAccessibleChild) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public Task ContentRoleKeepsTraversalBeyondTheNativeSubviewScanLimit(bool hasAccessibleChild, bool beyondLimit) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			var child = new BoxView { AutomationId = hasAccessibleChild ? "DeepAction" : null };
+			var child = new BoxView
+			{
+				AutomationId = beyondLimit
+					? (hasAccessibleChild ? "VeryDeepAction" : "VeryDeepDecorative")
+					: (hasAccessibleChild ? "DeepAction" : null),
+			};
 			CreateHandler<DeepNativeWrapperHandler>(child);
 			var parent = new Border { Content = child };
 			SemanticProperties.SetDescription(parent, "Actions");
@@ -199,16 +206,21 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var root = new UIView();
 			var wrapper = root;
 			// The Grid cases need one fewer wrapper to reach the same depth.
-			int wrappers = VirtualView?.AutomationId is "DeepDecorative" or "DeepActionUnderGrid" ? 30 : 31;
+			int wrappers = VirtualView?.AutomationId switch
+			{
+				"DeepDecorative" or "DeepActionUnderGrid" => 30,
+				"VeryDeepAction" or "VeryDeepDecorative" => 34,
+				_ => 31,
+			};
 			for (int i = 0; i < wrappers; i++)
 			{
 				var next = new UIView();
 				wrapper.AddSubview(next);
 				wrapper = next;
 			}
-			if (VirtualView?.AutomationId is "DeepAction" or "DeepActionUnderGrid")
+			if (VirtualView?.AutomationId is "DeepAction" or "DeepActionUnderGrid" or "VeryDeepAction")
 				wrapper.AddSubview(new UIButton { IsAccessibilityElement = true });
-			else if (VirtualView?.AutomationId == "DeepDecorative")
+			else if (VirtualView?.AutomationId is "DeepDecorative" or "VeryDeepDecorative")
 				wrapper.AddSubview(new UIView { IsAccessibilityElement = false });
 			return root;
 		}
