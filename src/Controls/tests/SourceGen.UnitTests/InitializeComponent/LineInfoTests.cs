@@ -135,6 +135,35 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
+	public void MixedLineEndingsDoNotAffectLineMapping()
+	{
+		const string prefix = "class Test {\n#line 5 \"Test.xaml\"\n";
+		const string literal = "const string Text = @\"a\r\nb\";\n";
+		const string field = "int Value = Missing;\n";
+		const string suffix = "#line default\n}";
+
+		var rewritten = LineDirectives.RepeatPerLine(prefix + literal + field + suffix);
+		Assert.Equal(prefix + literal + "#line 5 \"Test.xaml\"\n" + field + suffix, rewritten);
+
+		var tree = CSharpSyntaxTree.ParseText(rewritten, cancellationToken: TestContext.Current.CancellationToken);
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation().AddSyntaxTrees(tree);
+		var error = Assert.Single(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Id == "CS0103"));
+		var location = error.Location.GetMappedLineSpan();
+		Assert.Equal("Test.xaml", location.Path);
+		Assert.Equal(4, location.StartLinePosition.Line);
+	}
+
+	[Fact]
+	public void InsertedDirectiveUsesPreviousSeparatorBeforeUnterminatedLine()
+	{
+		const string prefix = "#line 5 \"Test.xaml\"\r\nFirst();\r\n";
+		const string lastLine = "Second();";
+
+		Assert.Equal(prefix + "#line 5 \"Test.xaml\"\r\n" + lastLine,
+			LineDirectives.RepeatPerLine(prefix + lastLine));
+	}
+
+	[Fact]
 	public void LineDirectivesAreRepeatedPerLineButNotInsideVerbatimStrings()
 	{
 		var code = string.Join("\n",

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
@@ -20,51 +21,54 @@ static class LineDirectives
 		if (code is null || code.IndexOf("#line ", StringComparison.Ordinal) < 0)
 			return code!;
 
-		var newLine = code.IndexOf("\r\n", StringComparison.Ordinal) >= 0 ? "\r\n" : "\n";
-		var lines = code.Split([newLine], StringSplitOptions.None);
+		var lines = SourceText.From(code).Lines;
 		var sb = new StringBuilder(code.Length + code.Length / 4);
-		var active = new Stack<string>();
-		string? lastWritten = null;
+		var active = new Stack<TextSpan>();
+		TextSpan lastWritten = default;
+		TextSpan lastLineBreak = default;
 		var inVerbatimString = false;
 
-		for (var i = 0; i < lines.Length; i++)
+		foreach (var line in lines)
 		{
-			var line = lines[i];
+			var content = line.Span;
+			var lineBreak = TextSpan.FromBounds(line.End, line.EndIncludingLineBreak);
+			if (!lineBreak.IsEmpty)
+				lastLineBreak = lineBreak;
+			var trimmed = code.AsSpan(content.Start, content.Length).TrimStart();
 			if (!inVerbatimString)
 			{
-				var trimmed = line.TrimStart();
-				if (trimmed.StartsWith("#line default", StringComparison.Ordinal))
+				if (trimmed.StartsWith("#line default".AsSpan(), StringComparison.Ordinal))
 				{
 					if (active.Count > 0)
 						active.Pop();
 					if (active.Count > 0)
-						line = active.Peek();
+						content = active.Peek();
 				}
-				else if (trimmed.StartsWith("#line ", StringComparison.Ordinal))
-					active.Push(line);
-				else if (active.Count > 0 && trimmed.Length > 0 && trimmed[0] != '#' && lastWritten != active.Peek())
-					Append(active.Peek());
+				else if (trimmed.StartsWith("#line ".AsSpan(), StringComparison.Ordinal))
+					active.Push(content);
+				else if (active.Count > 0 && trimmed.Length > 0 && trimmed[0] != '#')
+				{
+					var directive = active.Peek();
+					if (!code.AsSpan(lastWritten.Start, lastWritten.Length).SequenceEqual(code.AsSpan(directive.Start, directive.Length)))
+					{
+						sb.Append(code, directive.Start, directive.Length);
+						sb.Append(code, lastLineBreak.Start, lastLineBreak.Length);
+					}
+				}
 			}
 
-			if (i < lines.Length - 1)
-				Append(line);
-			else
-				sb.Append(line);
+			sb.Append(code, content.Start, content.Length);
+			sb.Append(code, lineBreak.Start, lineBreak.Length);
+			lastWritten = content;
 
-			if (!line.TrimStart().StartsWith("#", StringComparison.Ordinal) || inVerbatimString)
-				inVerbatimString = EndsInVerbatimString(line, inVerbatimString);
+			if (trimmed.IsEmpty || trimmed[0] != '#' || inVerbatimString)
+				inVerbatimString = EndsInVerbatimString(code.AsSpan(content.Start, content.Length), inVerbatimString);
 		}
 
 		return sb.ToString();
-
-		void Append(string l)
-		{
-			sb.Append(l).Append(newLine);
-			lastWritten = l;
-		}
 	}
 
-	static bool EndsInVerbatimString(string line, bool inVerbatimString)
+	static bool EndsInVerbatimString(ReadOnlySpan<char> line, bool inVerbatimString)
 	{
 		for (var i = 0; i < line.Length; i++)
 		{
