@@ -192,6 +192,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void BrushAttachmentCapturesValuesBeforeOwnerCallbacks()
+		{
+			var firstColor = Colors.Red;
+			var width = 100.0;
+			var parent = new ContentView();
+			parent.Resources.AddFactory("first", () => firstColor, shared: false);
+			parent.Resources.AddFactory("second", () => width, shared: false);
+			var owner = new ContentView();
+			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "first");
+			owner.Parent = parent;
+			var updates = new List<double>();
+			owner.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.WidthRequest))
+					updates.Add(owner.WidthRequest);
+				if (args.PropertyName == nameof(VisualElement.BackgroundColor) && owner.BackgroundColor == Colors.Green)
+				{
+					width = 200.0;
+					owner.SetDynamicResource(VisualElement.WidthRequestProperty, "second");
+				}
+			};
+			firstColor = Colors.Green;
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Green, owner.BackgroundColor);
+			Assert.Equal(200.0, width);
+			Assert.Equal(new[] { 200.0, 100.0 }, updates);
+			Assert.Equal(100.0, owner.WidthRequest);
+		}
+
+		[Fact]
 		public void BrushAttachmentCapturesValuesReadByLaterListeners()
 		{
 			var color = Colors.Red;
