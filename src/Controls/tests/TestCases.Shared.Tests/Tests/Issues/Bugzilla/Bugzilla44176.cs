@@ -25,15 +25,15 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			{
 				foreach (var container in containers)
 				{
-					var parent = App.WaitForElementAndGetRect($"{container}Target");
-					Assert.That(parent.Width > 0 && parent.Height > 0, Is.True,
-						$"The {container} parent tap target must have a nonempty rectangle.");
-					var x = parent.CenterX();
-					var y = parent.CenterY();
-					if (Device == TestDevice.Windows)
-						App.ClickCoordinates(x, y);
+					var targetId = $"{container}Target";
+					var target = App.WaitForElementAndGetRect(targetId);
+					Assert.That(target.Width > 0 && target.Height > 0, Is.True,
+						$"The {container} tap target must have a nonempty rectangle.");
+					// Let the driver resolve the hit point for the parent Grid instead of passing raw screen coordinates.
+					if (Device is TestDevice.Android or TestDevice.Windows)
+						App.Tap(targetId);
 					else
-						App.TapCoordinates(x, y);
+						App.TapCoordinates(target.CenterX(), target.CenterY());
 
 					var expected = $"{++tapCount}: {expectedRecipient}";
 					var reachedExpected = App.WaitForTextEqualToElement(Result, expected);
