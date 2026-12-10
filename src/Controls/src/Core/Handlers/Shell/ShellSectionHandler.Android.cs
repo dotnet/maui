@@ -12,8 +12,10 @@ using Android.Widget;
 using AndroidX.Fragment.App;
 using AndroidX.ViewPager2.Adapter;
 using AndroidX.ViewPager2.Widget;
+using Google.Android.Material.AppBar;
 using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
@@ -443,6 +445,8 @@ namespace Microsoft.Maui.Controls.Handlers
             _tabbedViewManager?.RemoveTabs();
 
             _contentTabLayout?.Visibility = ViewStates.Gone;
+
+            AndroidSystemChrome.UpdateTopChromeVisibility(topTabsContainer?.GetParentOfType<AppBarLayout>());
         }
 
         protected override void DisconnectHandler(AView platformView)
