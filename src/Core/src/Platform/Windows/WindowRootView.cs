@@ -363,7 +363,6 @@ namespace Microsoft.Maui.Platform
 			if (newContent is RootNavigationView mnv)
 			{
 				NavigationViewControl = mnv;
-				NavigationViewControl.SetHasCustomTitleBar(_titleBar is not null);
 				UpdateNavigationViewTitleBarClip();
 				NavigationViewControl.DisplayModeChanged += OnNavigationViewControlDisplayModeChanged;
 				NavigationViewControl.BackRequested += OnNavigationViewBackRequested;
@@ -475,7 +474,6 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_titleBar = titlebar;
-			NavigationViewControl?.SetHasCustomTitleBar(_titleBar is not null);
 			UpdateNavigationViewTitleBarClip();
 
 			if (_titleBar is null || mauiContext is null)
