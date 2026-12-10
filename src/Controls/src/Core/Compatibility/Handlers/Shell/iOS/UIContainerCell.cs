@@ -91,7 +91,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		internal void ReloadRow()
 		{
-			TableView.ReloadRows(new[] { IndexPath }, UITableViewRowAnimation.Automatic);
+			var tableView = TableView;
+			var indexPath = IndexPath;
+			if (tableView is null || indexPath is null)
+			{
+				return;
+			}
+
+			if (indexPath is not null && indexPath.Handle != IntPtr.Zero)
+			{
+				tableView.ReloadRows(new[] { indexPath }, UITableViewRowAnimation.Automatic);
+			}
 		}
 
 		internal void Disconnect(Shell shell = null, bool keepRenderer = false)

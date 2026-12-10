@@ -262,6 +262,37 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_onElementSelected(element);
 		}
 
+		public override bool CanFocusRow(UITableView tableView, NSIndexPath indexPath) =>
+			IsRowFocusable(indexPath.Section, indexPath.Row);
+
+		public override NSIndexPath GetIndexPathForPreferredFocusedView(UITableView tableView)
+		{
+			var groups = Groups;
+			for (int section = 0; section < groups.Count; section++)
+			{
+				for (int row = 0; row < groups[section].Count; row++)
+				{
+					if (IsRowFocusable(section, row))
+						return NSIndexPath.FromRowSection(row, section);
+				}
+			}
+
+			return null;
+		}
+
+		bool IsRowFocusable(int section, int row)
+		{
+			var groups = Groups;
+			if (section < 0 || section >= groups.Count || row < 0 || row >= groups[section].Count)
+				return false;
+
+			// Hidden flyout items are laid out with a zero height and must not receive focus.
+			if (_cells.TryGetValue(groups[section][row], out var cell) && cell.View is View view)
+				return view.IsVisible;
+
+			return true;
+		}
+
 		public override nint RowsInSection(UITableView tableview, nint section)
 		{
 			return Groups[(int)section].Count;
