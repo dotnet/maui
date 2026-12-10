@@ -428,9 +428,19 @@ namespace Microsoft.Maui.Controls
 
 			// Apply in binding order when the linked selection cannot write to the outgoing
 			// context and coercion cannot write an incorrect index back.
-			int itemCount = Items.Count;
 			var indexMode = binding.GetRealizedMode(SelectedIndexProperty);
 			var index = (int)value;
+			if (index >= Items.Count && indexMode is BindingMode.OneWay or BindingMode.OneTime &&
+				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
+			{
+				var bindingContext = BindingContext;
+				RefreshTypedAncestorItemsBeforeClamping();
+				// Reloading the items can synchronously rebind selection.
+				if (!ReferenceEquals(bindingContext, BindingContext) || binding != context.Bindings.GetValue())
+					return true;
+			}
+
+			int itemCount = Items.Count;
 			bool explicitItemsSource = HasExplicitItemsSourceBinding;
 			bool applyImmediately = itemCount > 0 &&
 				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
@@ -544,12 +554,32 @@ namespace Microsoft.Maui.Controls
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
 			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
 
+		void RefreshTypedAncestorItemsBeforeClamping()
+		{
+			var itemsContext = GetContext(ItemsSourceProperty);
+			if (itemsContext?.Bindings.GetValue() is not TypedBindingBase
+				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding ||
+				!binding.HasOutgoingBindingContextSource(this))
+				return;
+
+			// Leave input-only ancestor bindings in notification order unless the outgoing items would clamp the request.
+			var specificity = itemsContext.Bindings.GetSpecificity();
+			binding.Unapply();
+			binding.Apply(BindingContext, this, ItemsSourceProperty, fromBindingContextChanged: false, specificity);
+		}
+
 		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
 		{
 			if (property == ItemsSourceProperty)
-				return GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
-					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } itemSelection &&
-					 itemSelection.GetRealizedMode(SelectedItemProperty) is not (BindingMode.OneWay or BindingMode.OneTime));
+			{
+				var index = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var item = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				if (index is not null)
+					return item is not null || !IsInputOnlySelectionBinding(SelectedIndexProperty) ||
+						GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not TypedBindingBase;
+
+				return item is not null && !IsInputOnlySelectionBinding(SelectedItemProperty);
+			}
 
 			if (property == SelectedItemProperty)
 				return !IsInputOnlySelectionBinding(property) ||

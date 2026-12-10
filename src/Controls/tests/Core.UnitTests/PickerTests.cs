@@ -3928,6 +3928,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("D", picker.SelectedItem);
 		}
 
+		[Fact]
+		public void ReentrantTypedAncestorItemsRefreshKeepsLatestBoundIndex()
+		{
+			var picker = new Picker();
+			var parent = new ContentView { Content = picker };
+			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PickerSelectionContext, IList<string>>(
+				model => (model.Items, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			BindableObject.SetInheritedBindingContext(parent, new PickerSelectionContext(new[] { "A" }, selectedIndex: 0));
+			var intermediate = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: 2);
+			var latest = new PickerSelectionContext(new[] { "E", "F", "G" }, selectedIndex: 0);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.ItemsSource) && ReferenceEquals(picker.ItemsSource, intermediate.Items))
+					BindableObject.SetInheritedBindingContext(parent, latest);
+			};
+
+			BindableObject.SetInheritedBindingContext(parent, intermediate);
+
+			Assert.Same(latest, picker.BindingContext);
+			Assert.Same(latest.Items, picker.ItemsSource);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("E", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(BindingMode.OneWayToSource, false)]
 		[InlineData(BindingMode.TwoWay, false)]
@@ -4006,10 +4035,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForInputOnlySelection(bool bindItem)
+		[InlineData(false, true)]
+		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForInputOnlySelection(bool bindItem, bool bindIndex = false)
 		{
-			var previous = new PickerSelectionContext(new[] { "A", "B" }, "A");
-			var next = new PickerSelectionContext(new[] { "A", "C" }, "A");
+			var previous = new PickerSelectionContext(new[] { "A", "B" }, "A", 0);
+			var next = new PickerSelectionContext(new[] { "A", "C" }, "A", 0);
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			System.Collections.IList itemsAtContextChange = null;
@@ -4022,12 +4052,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 			if (bindItem)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 
 			parent.BindingContext = next;
 
 			Assert.Same(previous.Items, itemsAtContextChange);
 			Assert.Same(next.Items, picker.ItemsSource);
-			if (bindItem)
+			if (bindItem || bindIndex)
 				Assert.Equal("A", picker.SelectedItem);
 		}
 
