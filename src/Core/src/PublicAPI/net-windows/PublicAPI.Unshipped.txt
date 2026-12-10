@@ -1,5 +1,8 @@
 #nullable enable
 Microsoft.Maui.IContentButton
+Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
+static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void
+static Microsoft.Maui.Handlers.ImageButtonHandler.MapMenu(Microsoft.Maui.Handlers.IImageButtonHandler! handler, Microsoft.Maui.IImageButton! button) -> void
 Microsoft.Maui.Handlers.IContentButtonHandler
 Microsoft.Maui.Handlers.IContentButtonHandler.VirtualView.get -> Microsoft.Maui.IContentButton!
 Microsoft.Maui.Handlers.IContentButtonHandler.PlatformView.get -> Microsoft.UI.Xaml.Controls.Button!

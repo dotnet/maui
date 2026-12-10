@@ -23,7 +23,8 @@ namespace Microsoft.Maui.Handlers
 
 		void OnClicked(object sender, UI.Xaml.RoutedEventArgs e)
 		{
-			VirtualView.Clicked();
+			if (VirtualView is { } item && ButtonMenu.GetPrimaryOwner(item) is not { IsEnabled: false })
+				item.Clicked();
 		}
 
 		public static void MapSource(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)

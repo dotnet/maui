@@ -28,9 +28,12 @@ namespace Microsoft.Maui.Platform
 {
 	public static partial class ElementExtensions
 	{
-		public static IElementHandler ToHandler(this IElement view, IMauiContext context)
+		public static IElementHandler ToHandler(this IElement view, IMauiContext context) =>
+			view.ToHandler(context, required: true)!;
+
+		internal static IElementHandler? ToHandler(this IElement view, IMauiContext context, bool required)
 		{
-			var handler = view.ToHandlerForFramework(context);
+			var handler = view.ToHandlerForFramework(context, required);
 #if ANDROID
 			// The caller may insert this view into a native-only host. Compatibility renderers
 			// can alias a child's native view rather than owning it.
@@ -40,7 +43,10 @@ namespace Microsoft.Maui.Platform
 			return handler;
 		}
 
-		internal static IElementHandler ToHandlerForFramework(this IElement view, IMauiContext context)
+		internal static IElementHandler ToHandlerForFramework(this IElement view, IMauiContext context) =>
+			view.ToHandlerForFramework(context, required: true)!;
+
+		static IElementHandler? ToHandlerForFramework(this IElement view, IMauiContext context, bool required)
 		{
 			_ = view ?? throw new ArgumentNullException(nameof(view));
 			_ = context ?? throw new ArgumentNullException(nameof(context));
@@ -57,11 +63,15 @@ namespace Microsoft.Maui.Platform
 
 			if (handler == null)
 			{
-				handler = context.Handlers.GetHandlerWithInjection(view.GetType(), context);
+				handler = context.Handlers.GetHandlerWithInjection(view.GetType(), context, required);
 			}
 
 			if (handler == null)
-				throw new HandlerNotFoundException(view);
+			{
+				if (required)
+					throw new HandlerNotFoundException(view);
+				return null;
+			}
 
 			handler.SetMauiContext(context);
 

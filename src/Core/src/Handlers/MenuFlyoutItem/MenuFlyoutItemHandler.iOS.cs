@@ -84,7 +84,21 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIsEnabled(IMenuFlyoutItemHandler handler, IMenuFlyoutItem view)
 		{
-			handler.PlatformView?.UpdateIsEnabled(view);
+			if (handler.PlatformView is UIAction action && IsInPrimaryOnlyMenu(view))
+				action.Attributes = (action.Attributes & ~UIMenuElementAttributes.Disabled) | view.IsEnabled.ToUIMenuElementAttributes();
+			else
+				handler.PlatformView?.UpdateIsEnabled(view);
+		}
+
+		static bool IsInPrimaryOnlyMenu(IMenuFlyoutItem item)
+		{
+			for (var parent = item.Parent; parent is not null; parent = parent.Parent)
+			{
+				if (parent is IMenuFlyout menu)
+					return menu.Parent is IButton button && ReferenceEquals(button.Menu, menu) &&
+						!ReferenceEquals((button as IContextFlyoutElement)?.ContextFlyout, menu);
+			}
+			return false;
 		}
 
 		public override void SetVirtualView(IElement view)
