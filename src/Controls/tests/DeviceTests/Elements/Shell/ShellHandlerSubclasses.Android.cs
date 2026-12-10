@@ -1,13 +1,13 @@
-using System.Collections;
-using System.Linq;
-using System.Reflection;
+using System;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Graphics.Drawable;
 using AndroidX.CoordinatorLayout.Widget;
+using AndroidX.Core.View;
 using AndroidX.DrawerLayout.Widget;
 using AndroidX.RecyclerView.Widget;
 using Google.Android.Material.AppBar;
+using Google.Android.Material.Shape;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -51,89 +51,62 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellHandlerTests_Shell : ShellTests
 	{
 		[Fact]
-		public async Task SwitchingShellItemsReplacesAppearanceObserver()
+		public async Task ReattachingTopTabsPreservesShellBackgroundBrush()
 		{
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
 			SetupBuilder();
 
-			var colors = new[] { Colors.Red, Colors.Green, Colors.Blue };
-			var pages = colors.Select((_, index) => new ContentPage { Title = $"Page {index}" }).ToArray();
-			var items = pages.Select(page => new TabBar
-			{
-				Items =
-				{
-					new ShellSection { Items = { new ShellContent { Content = page } } },
-					new ShellSection { Items = { new ShellContent { Content = new ContentPage() } } }
-				}
-			}).ToArray();
+			var firstContent = new ShellContent { Content = new ContentPage { Title = "First" } };
+			var secondContent = new ShellContent { Content = new ContentPage { Title = "Second" } };
+			var section = new ShellSection { Items = { firstContent, secondContent } };
 			var shell = await CreateShellAsync(shell =>
 			{
-				for (int i = 0; i < items.Length; i++)
-				{
-					Shell.SetTabBarBackgroundColor(items[i], colors[i]);
-					shell.Items.Add(items[i]);
-				}
-				shell.CurrentItem = items[0];
+				shell.CurrentItem = new FlyoutItem { Items = { section } };
 			});
 
-			await CreateHandlerAndAddToWindow(shell, async () =>
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
 			{
-				await OnLoadedAsync(pages[0]);
-				var itemHandler = Assert.IsType<ShellItemHandler>(items[0].Handler);
+				var window = handler.PlatformView.Window;
+				Assert.NotNull(window);
+				await AssertEventually(() => section.Handler is ShellSectionHandler { ContentTabLayout: { IsShown: true } });
+				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var toolbar = GetPlatformToolbar(handler);
+				Assert.NotNull(toolbar);
+				var appBar = toolbar.Parent.GetParentOfType<AppBarLayout>();
+				Assert.NotNull(appBar);
 
-				for (int walk = 0; walk < 3; walk++)
+				var blue = Colors.Blue.ToPlatform().ToArgb();
+				int? AppBarColor() => ViewCompat.GetBackgroundTintList(appBar)?.DefaultColor
+					?? (appBar.Background as MaterialShapeDrawable)?.FillColor?.DefaultColor;
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = window.StatusBarColor;
+				try
 				{
-					for (int i = 0; i < items.Length; i++)
-					{
-						shell.CurrentItem = items[i];
-						await OnLoadedAsync(pages[i]);
+					section.Items.Remove(secondContent);
+					await AssertEventually(() => sectionHandler.ContentTabLayout is { Parent: null, IsAttachedToWindow: false });
 
-						Assert.Same(itemHandler, items[i].Handler);
-						AssertSingleAppearanceObserver(shell, itemHandler, items[i]);
-						await AssertEventually(() => itemHandler._toolbar.Title == pages[i].Title);
-						var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
-						Assert.Equal(colors[i].ToPlatform(), background.EndColor);
-					}
+					Shell.SetBackgroundColor(shell, Colors.Orange);
+					Shell.SetBackground(shell, new SolidColorBrush(Colors.Blue));
+					await AssertEventually(() => toolbar.IsShown && toolbar.Height > 0 &&
+						AppBarColor() == blue && window.StatusBarColor == blue,
+						message: "The visible toolbar did not apply the Shell background brush.");
+
+					section.Items.Add(secondContent);
+					await AssertEventually(() => sectionHandler.ContentTabLayout is { IsShown: true, Height: > 0 });
+
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(blue, AppBarColor());
+					Assert.Equal(blue, window.StatusBarColor);
 				}
-
-				Shell.SetTabBarBackgroundColor(items[2], Colors.Purple);
-				var updatedBackground = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
-				Assert.Equal(Colors.Purple.ToPlatform(), updatedBackground.EndColor);
-
-				((IElementHandler)itemHandler).DisconnectHandler();
-				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
+				finally
+				{
+					window.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
 			});
-		}
-
-		[Fact]
-		public async Task RegisteringShellItemAppearanceObserverIsIdempotent()
-		{
-			SetupBuilder();
-
-			var page = new ContentPage();
-			var shell = await CreateShellAsync(shell => shell.Items.Add(page));
-			await CreateHandlerAndAddToWindow(shell, async () =>
-			{
-				await OnLoadedAsync(page);
-				var item = shell.CurrentItem;
-				var itemHandler = Assert.IsType<ShellItemHandler>(item.Handler);
-
-				itemHandler.RegisterAppearanceObserver();
-				itemHandler.RegisterAppearanceObserver();
-
-				AssertSingleAppearanceObserver(shell, itemHandler, item);
-				((IElementHandler)itemHandler).DisconnectHandler();
-				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
-			});
-		}
-
-		static void AssertSingleAppearanceObserver(Shell shell, ShellItemHandler handler, ShellItem pivot)
-		{
-			var field = typeof(Shell).GetField("_appearanceObservers", BindingFlags.Instance | BindingFlags.NonPublic);
-			Assert.NotNull(field);
-			var registrations = Assert.IsAssignableFrom<IList>(field.GetValue(shell));
-			var registration = Assert.Single(registrations.Cast<object>().Where(registration =>
-				ReferenceEquals(registration.GetType().GetField("Observer").GetValue(registration), handler)));
-			Assert.Same(pivot, registration.GetType().GetField("Pivot").GetValue(registration));
 		}
 
 		[Fact]

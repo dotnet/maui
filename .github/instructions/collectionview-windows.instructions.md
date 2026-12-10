@@ -8,7 +8,7 @@ applyTo:
 ---
 # CollectionView — Windows
 
-Since .NET 11, Items2/ is the default Windows CollectionView implementation. Items/ remains the obsolete CollectionView fallback behind `RuntimeFeature.IsWindowsCollectionView2HandlerEnabled` and the only Windows CarouselView implementation.
+On .NET 11, Items2/ is the default Windows CollectionView implementation. Items/ remains the obsolete CollectionView fallback behind `RuntimeFeature.IsWindowsCollectionView2HandlerEnabled` and the only Windows CarouselView implementation.
 
 ## Which Handler to Change
 
@@ -19,7 +19,7 @@ Since .NET 11, Items2/ is the default Windows CollectionView implementation. Ite
 
 ## WinUI ListView/ItemsRepeater Patterns
 - Preserve WinUI XAML styles applied via native theming — clearing a MAUI property must restore the style-applied value, not a hardcoded default
-- WinUI `double.NaN` means auto-size (`Width`/`Height`); unconstrained measure uses `double.PositiveInfinity`, as in MAUI
+- `double.NaN` is the WinUI convention for unconstrained dimensions — do not confuse with MAUI's `double.PositiveInfinity`
 - Use `DispatcherQueue.TryEnqueue` for deferred UI thread work — do not use `Dispatcher.BeginInvoke`
 
 ## Data Source and Change Notifications
@@ -28,7 +28,7 @@ Since .NET 11, Items2/ is the default Windows CollectionView implementation. Ite
 - Selection mode changes must propagate correctly to the native `SelectionMode` property
 
 ## Layout Configuration
-- `ItemsLayout` changes require reconfiguration of the underlying layout (Items2: `ItemsRepeater` layouts such as `GroupableUniformGridLayout`; Items/: `ItemsWrapGrid`, `ItemsStackPanel`)
+- `ItemsLayout` changes require reconfiguration of the underlying panel (e.g., `ItemsWrapGrid`, `ItemsStackPanel`)
 - Verify that `ItemsLayout.Span` for grid layouts maps correctly to WinUI's `MaximumRowsOrColumns`
 
 ## Cross-Platform Consistency

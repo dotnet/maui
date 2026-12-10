@@ -145,7 +145,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			titleView.ToPlatformForHandler(MauiContext);
+			titleView.ToPlatform(MauiContext);
 			_platformTitleViewHandler = titleView.Handler;
 
 			if (_platformTitleView == null || _platformTitleView.Context != MauiContext.Context)
@@ -321,15 +321,13 @@ namespace Microsoft.Maui.Controls
 
 
 
-		internal class Container : ViewGroup, IVisualTreeElementProvidable
+		internal class Container : ViewGroup
 		{
 			IPlatformViewHandler? _child;
 
 			public Container(Context context) : base(context)
 			{
 			}
-
-			IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => _child?.VirtualView as IVisualTreeElement;
 
 			public IPlatformViewHandler? Child
 			{
