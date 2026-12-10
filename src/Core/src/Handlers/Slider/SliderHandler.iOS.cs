@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using CoreGraphics;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
@@ -56,28 +57,8 @@ namespace Microsoft.Maui.Handlers
 					_sliderTapRecognizer = new UITapGestureRecognizer((recognizer) =>
 					{
 						if (weakPlatformSlider.TryGetTarget(out var platformSlider) && proxy.Handler is SliderHandler handler &&
-							((IElementHandler)handler).PlatformView == platformSlider && proxy.VirtualView is ISlider slider)
-						{
-							var tappedLocation = recognizer.LocationInView(platformSlider);
-							if (tappedLocation != default)
-							{
-								if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
-								{
-									var track = platformSlider.TrackRectForBounds(platformSlider.Bounds);
-									if (track.Width > 0)
-									{
-										double position = (tappedLocation.X - track.X) / track.Width;
-										if (platformSlider.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
-											position = 1 - position;
-										SliderSteps.ApplyInput(handler, stepped, steps.AtPosition(position));
-									}
-								}
-								else
-								{
-									slider.Value = tappedLocation.X * platformSlider.MaxValue / platformSlider.Frame.Size.Width;
-								}
-							}
-						}
+							((IElementHandler)handler).PlatformView == platformSlider)
+							handler.OnTrackTapped(platformSlider, recognizer.LocationInView(platformSlider));
 					})
                     {
       					CancelsTouchesInView = false,
@@ -94,6 +75,29 @@ namespace Microsoft.Maui.Handlers
 					PlatformView.RemoveGestureRecognizer(_sliderTapRecognizer);
 					_sliderTapRecognizer = null;
 				}
+			}
+		}
+
+		internal void OnTrackTapped(UISlider platformSlider, CGPoint tappedLocation)
+		{
+			if (tappedLocation == default || ((IElementHandler)this).PlatformView != platformSlider ||
+				_proxy.VirtualView is not ISlider slider)
+				return;
+
+			if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
+			{
+				var track = platformSlider.TrackRectForBounds(platformSlider.Bounds);
+				if (track.Width > 0)
+				{
+					double position = (tappedLocation.X - track.X) / track.Width;
+					if (platformSlider.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
+						position = 1 - position;
+					SliderSteps.ApplyInput(this, stepped, steps.AtPosition(position));
+				}
+			}
+			else
+			{
+				slider.Value = tappedLocation.X * platformSlider.MaxValue / platformSlider.Frame.Size.Width;
 			}
 		}
 

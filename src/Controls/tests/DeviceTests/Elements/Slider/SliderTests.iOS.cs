@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -8,6 +9,7 @@ using Xunit;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Slider = Microsoft.Maui.Controls.Slider;
 using Microsoft.Maui.Controls.PlatformConfiguration;
+using UIKit;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -120,6 +122,49 @@ namespace Microsoft.Maui.DeviceTests
                     Assert.Equal((min, max), (native.MinValue, native.MaxValue));
                     Assert.Equal(position, native.Value, 5);
                 }
+            });
+
+        [Fact]
+        public Task SteppedRtlTrackTapRunsValueMapperOncePerTap() =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var slider = new Slider(0, 10, 3) { StepSize = 3 };
+                slider.On<iOS>().SetUpdateOnTap(true);
+                int calls = 0;
+                bool customize = false;
+                var mapper = slider.GetRendererOverrides<ISlider>();
+                mapper.Chained = [SliderHandler.Mapper];
+                mapper.AppendToMapping(nameof(ISlider.Value), (elementHandler, _) =>
+                {
+                    if (customize)
+                    {
+                        calls++;
+                        ((SliderHandler)elementHandler).PlatformView.Value += 0.01f;
+                    }
+                });
+                var handler = CreateHandler<SliderHandler>(slider);
+                var native = handler.PlatformView;
+                Assert.Contains(native.GestureRecognizers, recognizer => recognizer is UITapGestureRecognizer);
+                native.SemanticContentAttribute = UISemanticContentAttribute.ForceRightToLeft;
+                native.Frame = new CGRect(0, 0, 200, 40);
+                var track = native.TrackRectForBounds(native.Bounds);
+                Assert.True(track.Width > 0);
+                Assert.Equal(UIUserInterfaceLayoutDirection.RightToLeft, native.EffectiveUserInterfaceLayoutDirection);
+                customize = true;
+                Tap(0.2);
+                Assert.Equal(9d, slider.Value);
+                Assert.Equal(0.91f, native.Value, 5);
+                Assert.Equal(1, calls);
+
+                calls = 0;
+                native.Value = 0.8f;
+                Tap(0.12);
+                Assert.Equal(9d, slider.Value);
+                Assert.Equal(0.91f, native.Value, 5);
+                Assert.Equal(1, calls);
+
+                void Tap(double position) =>
+                    handler.OnTrackTapped(native, new CGPoint(track.X + position * track.Width, track.Y + track.Height / 2));
             });
 
         [Fact("Slider Does Not Leak")]
