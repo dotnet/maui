@@ -1737,6 +1737,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SameSizeBoundItemsReconcileBeforeLaterBindings()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "A") { Caption = "First" };
+			Assert.Equal("A", picker.SelectedItem);
+			var observed = new List<(int, object)>();
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			};
+
+			picker.BindingContext = new PickerSelectionContext(new[] { "X", "Y" }, "X") { Caption = "Second" };
+
+			Assert.Equal((0, (object)"X"), Assert.Single(observed));
+			Assert.Equal("X", picker.SelectedItem);
+		}
+
+		[Fact]
 		public void ManualIndexMapsAfterReplacementItemsWhileRebinding()
 		{
 			var picker = new Picker();
