@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls.Platform
 						element.GetContext(property)?.Bindings.GetValue() is { } binding &&
 						binding is not Binding { Source: not null } &&
 						binding is not TypedBindingBase { Source: not null } &&
-						binding.GetRealizedMode(property) != BindingMode.OneWayToSource)
+						binding.GetRealizedMode(property) is not (BindingMode.OneTime or BindingMode.OneWayToSource))
 					{
 						(properties ??= new()).Add(property);
 					}
