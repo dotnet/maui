@@ -3,8 +3,6 @@
   <Import Condition=" '$(UseMaui)' != 'true' " Project="..\..\src\Maui\build\Microsoft.AspNetCore.Components.WebView.Maui.props" />
 
   <PropertyGroup>
-    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFrameworks>$(MauiDeviceTestsPlatforms)</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <SingleProject>true</SingleProject>
@@ -23,7 +21,6 @@
     <ApplicationTitle>BlazorWebView Tests</ApplicationTitle>
     <ApplicationId>com.microsoft.maui.mauiblazorwebview.devicetests</ApplicationId>
     <ApplicationVersion>1</ApplicationVersion>
-    <UseXHarnessSceneManifest>true</UseXHarnessSceneManifest>
   </PropertyGroup>
 
   <ItemGroup>

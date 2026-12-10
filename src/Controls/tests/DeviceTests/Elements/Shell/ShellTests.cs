@@ -1176,8 +1176,7 @@ namespace Microsoft.Maui.DeviceTests
 				int count = appearanceObservers.Count;
 				shell.Items.Clear();
 				shell.CurrentItem = new ShellContent { Content = page };
-				// Removing duplicate registrations may reduce the count, but live observers must remain.
-				Assert.InRange(appearanceObservers.Count, 1, count);
+				Assert.Equal(count, appearanceObservers.Count); // Count doesn't increase
 			});
 		}
 
