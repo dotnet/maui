@@ -55,7 +55,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				needsRoleRefresh = !RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 					|| GetType() != typeof(LayoutHandler) || PlatformView.GetType() != typeof(LayoutView)
-					|| !IsStockShape(child, childView)
+					|| !IsStockShapeOrWrappedShape(child, childView)
 					|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childView);
 				childView.RemoveFromSuperview();
 			}

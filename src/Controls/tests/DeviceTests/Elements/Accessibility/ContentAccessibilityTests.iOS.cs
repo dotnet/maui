@@ -844,7 +844,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.Border)]
 	[InlineData(DecorationWrapper.Grid)]
 	[InlineData(DecorationWrapper.GridWithBorder)]
-	public Task BindableLayoutDecorativeAppendsDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
+	public Task BindableLayoutDecorativeChangesDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<int>();
@@ -891,19 +891,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
-			if (wrapper == DecorationWrapper.None)
-			{
-				nativeSentinel.HiddenReads = 0;
-				updates = handler.SemanticsUpdates;
-				while (items.Count > 1)
-					items.RemoveAt(items.Count - 1);
+			nativeSentinel.HiddenReads = 0;
+			updates = handler.SemanticsUpdates;
+			while (items.Count > 1)
+				items.RemoveAt(items.Count - 1);
 
-				Assert.Single(layout);
-				Assert.Same(nativeSentinel, Assert.Single(((LayoutView)layout.Handler!.PlatformView!).Subviews));
-				Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
-				Assert.Equal(updates, handler.SemanticsUpdates);
-				Assert.True(handler.PlatformView.IsAccessibilityElement);
-			}
+			Assert.Single(layout);
+			var remaining = Assert.Single(((LayoutView)layout.Handler!.PlatformView!).Subviews);
+			if (wrapper == DecorationWrapper.None)
+				Assert.Same(nativeSentinel, remaining);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
 	[Theory]
@@ -1002,6 +1001,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				ShapeViewHandler.Mapper = original;
 			}
+		});
+
+	[Fact]
+	public Task DecorativeWrapperRemovalRefreshesRoleAfterCustomShapeMapping() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var shape = new BoxView();
+			bool exposeSibling = false;
+			var mapper = new PropertyMapper<IShapeView, IShapeViewHandler>(ShapeViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IShapeView.Shape), (_, _) => nativeSibling.IsAccessibilityElement = exposeSibling);
+			var shapeHandler = new ShapeViewHandler(mapper);
+			shapeHandler.SetMauiContext(MauiContext);
+			shape.Handler = shapeHandler;
+
+			var wrapper = new ContentView { Content = shape };
+			var layout = new VerticalStackLayout { sibling, wrapper };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			exposeSibling = true;
+			shapeHandler.UpdateValue(nameof(IShapeView.Shape));
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			layout.Remove(wrapper);
+
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
 		});
 
 	[Theory]
@@ -2258,8 +2289,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(parentHandler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task DecorativeLayoutMutationRefreshesAncestorAccessibilityProvider() =>
+	[Theory]
+	[InlineData(DecorationWrapper.None)]
+	[InlineData(DecorationWrapper.ContentView)]
+	[InlineData(DecorationWrapper.Border)]
+	[InlineData(DecorationWrapper.Grid)]
+	[InlineData(DecorationWrapper.GridWithBorder)]
+	public Task DecorativeLayoutMutationRefreshesAncestorAccessibilityProvider(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var layout = new VerticalStackLayout();
@@ -2270,7 +2306,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(provider.IsAccessibilityElement);
 			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
 
-			var decoration = new BoxView();
+			var decoration = WrapDecoration(new BoxView(), wrapper);
 			layout.Add(decoration);
 
 			Assert.False(((UIView)decoration.Handler!.PlatformView!).IsAccessibilityElement);
