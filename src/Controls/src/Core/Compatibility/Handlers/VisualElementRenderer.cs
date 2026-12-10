@@ -125,6 +125,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 #if IOS || MACCATALYST
 				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
+					|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+						&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
 					|| e.PropertyName == nameof(IView.Visibility))
 					ContentSemantics.UpdateContentRoleMapping(_mapper, this, element, e.PropertyName);
 				else
@@ -322,6 +324,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
 				using var refresh = ContentSemantics.BeginContentRoleRefresh();
+				ContentSemantics.SaveEffectiveContentRole(this);
 				ContentSemantics.RefreshContentSemantics(this);
 				ContentSemantics.RefreshAncestorContentRoles(platformView);
 			}
@@ -369,6 +372,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
 					return;
+
+				if (isAutomationRole)
+					ContentSemantics.SaveEffectiveContentRole(this);
 
 				// Derived renderers and event subscribers can change the native role after the mapper.
 				if (contentChanged)

@@ -351,8 +351,7 @@ namespace Microsoft.Maui.Platform
 
 		static void UpdateContentSemantics(UIView platformView, IContentView view, Semantics? semantics)
 		{
-			var settings = view as IContentViewAccessibility;
-			bool? explicitRole = settings?.IsInAccessibleTree;
+			bool? explicitRole = GetExplicitContentRole(platformView, view);
 			if (semantics is null || !HasContentSemantics(semantics))
 			{
 				if (s_contentSemanticsDefaults.TryGetValue(platformView, out var saved))
@@ -368,14 +367,13 @@ namespace Microsoft.Maui.Platform
 			defaults.SetContent(view, semantics.IsHeading);
 			platformView.AccessibilityLabel = semantics.Description;
 			platformView.AccessibilityHint = semantics.Hint;
-			ApplyContentRole(platformView, view, defaults);
+			ApplyContentRole(platformView, view, defaults, explicitRole);
 			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
 		}
 
-		static void ApplyContentRole(UIView platformView, IContentView view, ContentSemanticsDefaults defaults)
+		static void ApplyContentRole(UIView platformView, IContentView view, ContentSemanticsDefaults defaults, bool? explicitRole)
 		{
 			var settings = view as IContentViewAccessibility;
-			bool? explicitRole = settings?.IsInAccessibleTree;
 			bool groupChildren = explicitRole != true && !defaults.HasSemanticHeading
 				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true
 				&& view.PresentedContent is not null && HasAccessibleSubview(platformView, 0);
@@ -492,6 +490,33 @@ namespace Microsoft.Maui.Platform
 			if (handler.PlatformView is UIView platformView && (!RefreshContentSemantics(handler)
 				|| handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping)))
 				RefreshAncestorContentRoles(platformView);
+		}
+
+		static bool? GetExplicitContentRole(UIView platformView, IContentView view)
+		{
+			bool? role = (view as IContentViewAccessibility)?.IsInAccessibleTree;
+			if (role.HasValue && view.Handler is { } handler
+				&& !ReferenceEquals(s_mappingExplicitRole, platformView)
+				&& !handler.IsMappingProperties()
+				&& !IsMappingContentRole(handler, nameof(IContentViewAccessibility.IsInAccessibleTree))
+				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved)
+				&& saved.RequestedRole == role)
+				return saved.EffectiveRole;
+
+			return role;
+		}
+
+		internal static void SaveEffectiveContentRole(IViewHandler handler)
+		{
+			// Read the native value after the automation mapper and its app customizations finish.
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& handler.VirtualView is IContentView and IContentViewAccessibility { IsInAccessibleTree: { } requestedRole }
+				&& handler.PlatformView is UIView platformView
+				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved))
+			{
+				saved.EffectiveRole = platformView.IsAccessibilityElement;
+				saved.RequestedRole = requestedRole;
+			}
 		}
 
 		internal static bool MapContentAccessibilityRole(IViewHandler handler, bool? role)
@@ -691,6 +716,8 @@ namespace Microsoft.Maui.Platform
 		sealed class ContentRoleDefault(bool value)
 		{
 			public bool Value { get; } = value;
+			public bool? RequestedRole { get; set; }
+			public bool EffectiveRole { get; set; }
 		}
 
 		sealed class ContentSemanticsDefaults(UIView platformView)

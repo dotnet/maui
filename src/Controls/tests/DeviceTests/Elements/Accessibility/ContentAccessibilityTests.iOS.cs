@@ -946,6 +946,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			AutomationProperties.SetIsInAccessibleTree(child, true);
 			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			childHandler.BeforeExclusion = () => Assert.Fail("Content changes should not rerun the automation mapper.");
+			var button = new Button { Text = "Action" };
+			child.Content = button;
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(childHandler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True(Assert.IsAssignableFrom<UIView>(button.Handler!.PlatformView).IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+
+			child.ClearValue(SemanticProperties.DescriptionProperty);
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.Null(childHandler.PlatformView.AccessibilityLabel);
+			child.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			SemanticProperties.SetDescription(child, "Child again");
+			child.Content = new BoxView();
+			Assert.True(childHandler.PlatformView.IsAccessibilityElement);
 		});
 	}
 
@@ -1896,6 +1912,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
 				Assert.True(native.IsAccessibilityElement);
 				Assert.Equal("Actions", native.AccessibilityLabel);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
+	[Fact]
+	public Task CompatibilityContentPreservesCustomAutomationExclusion() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, (handler, frame) =>
+			{
+				if (AutomationProperties.GetIsInAccessibleTree(frame) == true)
+					Assert.IsAssignableFrom<UIView>(((IElementHandler)handler).PlatformView).IsAccessibilityElement = false;
+			});
+
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new BoxView() };
+				SemanticProperties.SetDescription(frame, "Actions");
+				var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+				var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+				AutomationProperties.SetIsInAccessibleTree(frame, true);
+				Assert.False(native.IsAccessibilityElement);
+
+				frame.Content = new Button { Text = "Action" };
+				Assert.False(native.IsAccessibilityElement);
+				Assert.True(native.ShouldGroupAccessibilityChildren);
 			}
 			finally
 			{
