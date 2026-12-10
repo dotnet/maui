@@ -324,7 +324,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
 				using var refresh = ContentSemantics.BeginContentRoleRefresh();
-				ContentSemantics.SaveEffectiveContentRole(this);
 				ContentSemantics.RefreshContentSemantics(this);
 				ContentSemantics.RefreshAncestorContentRoles(platformView);
 			}
@@ -374,7 +373,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return;
 
 				if (isAutomationRole)
-					ContentSemantics.SaveEffectiveContentRole(this);
+					ContentSemantics.SaveRendererAutomationRole(this, platformView);
 
 				// Derived renderers and event subscribers can change the native role after the mapper.
 				if (contentChanged)

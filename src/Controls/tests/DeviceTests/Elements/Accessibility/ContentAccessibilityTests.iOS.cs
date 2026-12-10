@@ -988,6 +988,81 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ContentRolePreservesReplacementAutomationMapping(bool setRoleBeforeAttachment) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(view, "Actions");
+			if (setRoleBeforeAttachment)
+				AutomationProperties.SetIsInAccessibleTree(view, true);
+			var handler = CreateHandler<AutomationReplacingContentViewHandler>(view);
+
+			if (!setRoleBeforeAttachment)
+				AutomationProperties.SetIsInAccessibleTree(view, true);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+
+			var button = new Button { Text = "Action" };
+			view.Content = button;
+
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True(Assert.IsAssignableFrom<UIView>(button.Handler!.PlatformView).IsAccessibilityElement);
+
+			view.Content = new BoxView();
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task ContentRolePreservesAutomationAppendWithUnsetAttachedRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(view, "Actions");
+			var handler = CreateHandler<AutomationAppendingContentViewHandler>(view);
+
+			Assert.Null(AutomationProperties.GetIsInAccessibleTree(view));
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			var button = new Button { Text = "Action" };
+			view.Content = button;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.True(Assert.IsAssignableFrom<UIView>(button.Handler!.PlatformView).IsAccessibilityElement);
+			view.Content = new BoxView();
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class AutomationReplacingContentViewHandler : ContentViewHandler
+	{
+		public AutomationReplacingContentViewHandler()
+			: base(new PropertyMapper<IContentView, IContentViewHandler>(Mapper)
+			{
+				[AutomationProperties.IsInAccessibleTreeProperty.PropertyName] =
+					static (handler, _) => handler.PlatformView.IsAccessibilityElement = false
+			})
+		{
+		}
+	}
+
+	sealed class AutomationAppendingContentViewHandler : ContentViewHandler
+	{
+		public AutomationAppendingContentViewHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName,
+				static (handler, _) => handler.PlatformView.IsAccessibilityElement = false);
+			return mapper;
+		}
+	}
+
 	[Fact]
 	public async Task ExcludingAnAccessibleButtonFromItsSemanticsMapperRefreshesAncestorRole()
 	{

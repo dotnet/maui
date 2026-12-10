@@ -88,7 +88,7 @@ namespace Microsoft.Maui
 
 			// CachedMappers initially contains only the UpdateProperties keys which may not contain the key we are looking for.
 			// This should never happen, but there's a chance someone may have customized `GetKeys` to return a subset of the actual registered mapper keys.
-			var mapper = GetProperty(key);
+			var mapper = GetSnapshotMapping(key);
 			cachedMappers[key] = mapper;
 
 			if (mapper is not null)
@@ -215,6 +215,16 @@ namespace Microsoft.Maui
 
 		void ClearMergedMappers() => _merged = null;
 
+		Action<IElementHandler, IElement>? GetSnapshotMapping(string key)
+		{
+			var mapping = GetProperty(key);
+#if IOS || MACCATALYST
+			if (mapping is not null && key == nameof(Platform.IContentViewAccessibility.IsInAccessibleTree))
+				return (handler, view) => Platform.SemanticExtensions.ApplyAutomationRoleMapping(mapping, handler, view);
+#endif
+			return mapping;
+		}
+
 		public virtual IEnumerable<string> GetKeys()
 		{
 			// We want to retain the initial order of the keys to avoid race conditions
@@ -248,7 +258,7 @@ namespace Microsoft.Maui
 
 			foreach (var key in keys)
 			{
-				var mapper = GetProperty(key)!;
+				var mapper = GetSnapshotMapping(key)!;
 				mappers.Add(mapper);
 				cachedMappers[key] = mapper;
 			}

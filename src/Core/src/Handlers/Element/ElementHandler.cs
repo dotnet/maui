@@ -132,7 +132,6 @@ namespace Microsoft.Maui.Handlers
 			if (this is IViewHandler contentHandler && Platform.SemanticExtensions.RefreshesAfterContentMapping(this))
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
-				Platform.SemanticExtensions.SaveEffectiveContentRole(contentHandler);
 				Platform.SemanticExtensions.RefreshContentSemantics(contentHandler);
 				RefreshAncestorContentRoles();
 			}
@@ -224,10 +223,9 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			if (property == nameof(Platform.IContentViewAccessibility.IsInAccessibleTree)
-				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler automationHandler)
+				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler)
 			{
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
-				Platform.SemanticExtensions.SaveEffectiveContentRole(automationHandler);
 				RefreshAncestorContentRoles();
 				return;
 			}

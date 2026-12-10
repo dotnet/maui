@@ -43,6 +43,10 @@ namespace Microsoft.Maui.Platform
 		static bool s_collectContentRoleRefreshes;
 		[ThreadStatic]
 		static UIView? s_mappingExplicitRole;
+		[ThreadStatic]
+		static UIView? s_automationMappingView;
+		[ThreadStatic]
+		static bool s_roleBeforeAutomationCustomization;
 
 		internal const string ExcludedWithChildrenPropertyName = "ExcludedWithChildren";
 
@@ -495,27 +499,74 @@ namespace Microsoft.Maui.Platform
 		static bool? GetExplicitContentRole(UIView platformView, IContentView view)
 		{
 			bool? role = (view as IContentViewAccessibility)?.IsInAccessibleTree;
-			if (role.HasValue && view.Handler is { } handler
+			if (view.Handler is { } handler
 				&& !ReferenceEquals(s_mappingExplicitRole, platformView)
+				&& !ReferenceEquals(s_automationMappingView, platformView)
 				&& !handler.IsMappingProperties()
 				&& !IsMappingContentRole(handler, nameof(IContentViewAccessibility.IsInAccessibleTree))
 				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved)
-				&& saved.RequestedRole == role)
-				return saved.EffectiveRole;
+				&& saved.RequestedRole == role
+				&& saved.EffectiveRole is { } effectiveRole)
+				return effectiveRole;
 
 			return role;
 		}
 
-		internal static void SaveEffectiveContentRole(IViewHandler handler)
+		internal static void ApplyAutomationRoleMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
 		{
-			// Read the native value after the automation mapper and its app customizations finish.
-			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
-				&& handler.VirtualView is IContentView and IContentViewAccessibility { IsInAccessibleTree: { } requestedRole }
-				&& handler.PlatformView is UIView platformView
+			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || view is not IView content
+				|| !ReferenceEquals(handler.VirtualView, view) || handler.PlatformView is not UIView platformView
+				|| !IsContentSemanticsHost(platformView, content))
+			{
+				mapping(handler, view);
+				return;
+			}
+
+			var previousView = s_automationMappingView;
+			var previousRole = s_roleBeforeAutomationCustomization;
+			bool nativeRole = platformView.IsAccessibilityElement;
+			s_automationMappingView = platformView;
+			s_roleBeforeAutomationCustomization = nativeRole;
+			try
+			{
+				mapping(handler, view);
+				if (!ReferenceEquals(handler.VirtualView, view) || !ReferenceEquals(handler.PlatformView, platformView))
+					return;
+
+				var requestedRole = (content as IContentViewAccessibility)?.IsInAccessibleTree;
+				bool effectiveRole = platformView.IsAccessibilityElement;
+				if (requestedRole is null && effectiveRole == s_roleBeforeAutomationCustomization)
+				{
+					s_contentRoleDefaults.Remove(platformView);
+					return;
+				}
+
+				if (!s_contentRoleDefaults.TryGetValue(platformView, out var saved))
+				{
+					bool defaultRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
+						? semantics.IsAccessibilityElement : nativeRole;
+					saved = new(defaultRole);
+					s_contentRoleDefaults.Add(platformView, saved);
+				}
+
+				saved.RequestedRole = requestedRole;
+				saved.EffectiveRole = effectiveRole;
+			}
+			finally
+			{
+				s_automationMappingView = previousView;
+				s_roleBeforeAutomationCustomization = previousRole;
+			}
+		}
+
+		internal static void SaveRendererAutomationRole(IViewHandler handler, UIView platformView)
+		{
+			// Compatibility renderers can change the mapped role from their property callbacks.
+			if (handler.VirtualView is IContentViewAccessibility { IsInAccessibleTree: { } requestedRole }
 				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved))
 			{
-				saved.EffectiveRole = platformView.IsAccessibilityElement;
 				saved.RequestedRole = requestedRole;
+				saved.EffectiveRole = platformView.IsAccessibilityElement;
 			}
 		}
 
@@ -553,6 +604,10 @@ namespace Microsoft.Maui.Platform
 			// A replacement Semantics mapping can map the label and hint without applying the role.
 			if (role.HasValue)
 				platformView.IsAccessibilityElement = role.Value;
+
+			// Compare appends with the role produced by the framework, not with the role on entry.
+			if (ReferenceEquals(s_automationMappingView, platformView))
+				s_roleBeforeAutomationCustomization = platformView.IsAccessibilityElement;
 
 			if (handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping))
 				RefreshAncestorContentRoles(platformView);
@@ -717,7 +772,7 @@ namespace Microsoft.Maui.Platform
 		{
 			public bool Value { get; } = value;
 			public bool? RequestedRole { get; set; }
-			public bool EffectiveRole { get; set; }
+			public bool? EffectiveRole { get; set; }
 		}
 
 		sealed class ContentSemanticsDefaults(UIView platformView)
