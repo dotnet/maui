@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.Versioning;
+using System.Threading;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Devices.Sensors;
 using Xunit;
 using AndroidLocation = Android.Locations.Location;
 using AndroidLocationManager = Android.Locations.LocationManager;
+using ILocationListener = Android.Locations.ILocationListener;
 using LocationRequestQuality = Android.Locations.LocationRequestQuality;
 
 namespace Microsoft.Maui.Essentials.DeviceTests
@@ -53,6 +56,65 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		public void GetAccuracyDistance_ReturnsExpectedDistance(GeolocationAccuracy accuracy, float expectedDistance)
 		{
 			Assert.Equal(expectedDistance, GeolocationImplementation.GetAccuracyDistance(accuracy));
+		}
+
+		[Theory]
+		[InlineData(PermissionStatus.Restricted, false, false, false, true)]
+		[InlineData(PermissionStatus.Restricted, true, false, false, false)]
+		[InlineData(PermissionStatus.Restricted, true, false, true, true)]
+		[InlineData(PermissionStatus.Restricted, false, true, false, false)]
+		[InlineData(PermissionStatus.Restricted, false, true, true, true)]
+		[InlineData(PermissionStatus.Granted, false, false, false, false)]
+		[InlineData(PermissionStatus.Granted, true, false, true, false)]
+		public void SingleLocationListener_CompletesOnceOrKeepsBetterFallback(
+			PermissionStatus status, bool hasTimeout, bool hasCallerCancellation, bool acceptBeforeTimeout, bool acceptsApproximateFix)
+		{
+			var timeout = hasTimeout ? TimeSpan.FromSeconds(20) : TimeSpan.Zero;
+			using var callerCancellation = hasCallerCancellation ? new CancellationTokenSource() : null;
+			var acceptApproximateFix = GeolocationImplementation.ShouldAcceptApproximateFix(
+				status, timeout, callerCancellation?.Token ?? CancellationToken.None, acceptBeforeTimeout);
+			using var listener = new SingleLocationListener(null, 50f, [], acceptApproximateFix);
+			using var first = new AndroidLocation("test") { Accuracy = 2000f, Time = 1000 };
+			using var better = new AndroidLocation("test") { Accuracy = 1000f, Time = 2000 };
+			using var precise = new AndroidLocation("test") { Accuracy = 20f, Time = 3000 };
+			var received = new List<AndroidLocation>();
+			listener.LocationHandler = received.Add;
+
+			var callbacks = (ILocationListener)listener;
+			callbacks.OnLocationChanged(first);
+			callbacks.OnLocationChanged(better);
+
+			if (acceptsApproximateFix)
+				Assert.Same(first, Assert.Single(received));
+			else
+			{
+				Assert.Empty(received);
+				Assert.Same(better, listener.BestLocation);
+			}
+
+			callbacks.OnLocationChanged(precise);
+			Assert.Same(acceptsApproximateFix ? first : precise, Assert.Single(received));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContinuousLocationListener_DeliversUpdatesAtAllowedAccuracy(bool reducedAccuracy)
+		{
+			using var listener = new ContinuousLocationListener(null, 50f, [], reducedAccuracy);
+			using var first = new AndroidLocation("test") { Accuracy = 2000f };
+			using var better = new AndroidLocation("test") { Accuracy = 1000f };
+			using var precise = new AndroidLocation("test") { Accuracy = 20f };
+			var received = new List<AndroidLocation>();
+			listener.LocationHandler = received.Add;
+
+			var callbacks = (ILocationListener)listener;
+			callbacks.OnLocationChanged(first);
+			callbacks.OnLocationChanged(better);
+			callbacks.OnLocationChanged(precise);
+
+			AndroidLocation[] expected = reducedAccuracy ? [first, better, precise] : [precise];
+			Assert.Equal(expected, received);
 		}
 
 		[Theory]
