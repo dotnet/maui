@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Controls.Platform
 		bool? _defaultShouldGroupAccessibilityChildren;
 		bool _setShouldGroupAccessibilityChildren;
 		WeakReference<Microsoft.Maui.Platform.MauiView>? _accessibilityActivateTarget;
+		Func<bool>? _accessibilityActivateCallback;
 
 		double _previousScale = 1.0;
 		ShouldReceiveTouchProxy? _proxy;
@@ -987,7 +988,7 @@ namespace Microsoft.Maui.Controls.Platform
 			// UIKit's simulated-touch activation is unreliable for tap recognizers on Mac Catalyst.
 			var weakThis = new WeakReference<GesturePlatformManager>(this);
 			var target = new WeakReference<Microsoft.Maui.Platform.MauiView>(mauiView);
-			mauiView.AccessibilityActivateCallback = () =>
+			_accessibilityActivateCallback = () =>
 			{
 				if (!weakThis.TryGetTarget(out var manager) ||
 					manager._accessibilityActivateTarget != target || !target.TryGetTarget(out var nativeView) ||
@@ -1055,6 +1056,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return true;
 			};
 			_accessibilityActivateTarget = target;
+			mauiView.AccessibilityActivateCallback = _accessibilityActivateCallback;
 		}
 
 		void OnTapGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -1254,13 +1256,15 @@ namespace Microsoft.Maui.Controls.Platform
 				platformView.ShouldGroupAccessibilityChildren = _defaultShouldGroupAccessibilityChildren ?? false;
 			}
 
-			if (_accessibilityActivateTarget?.TryGetTarget(out var target) == true)
+			if (_accessibilityActivateTarget?.TryGetTarget(out var target) == true
+				&& ReferenceEquals(target.AccessibilityActivateCallback, _accessibilityActivateCallback))
 			{
 				target.AccessibilityActivateCallback = null;
 			}
 
 			_setShouldGroupAccessibilityChildren = false;
 			_accessibilityActivateTarget = null;
+			_accessibilityActivateCallback = null;
 			_defaultShouldGroupAccessibilityChildren = null;
 		}
 

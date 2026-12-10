@@ -2167,6 +2167,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task ReusedBorderHandlerKeepsReplacementAccessibilityActivation() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			int originalTaps = 0;
+			int replacementTaps = 0;
+			var original = CreateBorder("Original", () => originalTaps++);
+			var replacement = CreateBorder("Replacement", () => replacementTaps++);
+			var handler = CreateHandler<BorderHandler>(original);
+			var native = handler.PlatformView;
+			Assert.NotNull(native.AccessibilityActivateCallback);
+
+			handler.SetVirtualView(replacement);
+
+			Assert.Same(native, handler.PlatformView);
+			Assert.Null(original.Handler);
+			Assert.NotNull(native.AccessibilityActivateCallback);
+			Assert.True(native.AccessibilityActivate());
+			Assert.Equal(0, originalTaps);
+			Assert.Equal(1, replacementTaps);
+
+			static Border CreateBorder(string description, Action onTap)
+			{
+				var border = new Border { Content = new BoxView() };
+				SemanticProperties.SetDescription(border, description);
+				var tap = new TapGestureRecognizer();
+				tap.Tapped += (_, _) => onTap();
+				border.GestureRecognizers.Add(tap);
+				return border;
+			}
+		});
+
 	[Theory]
 	[InlineData("Eligible", true)]
 	[InlineData("Ineligible", false)]
