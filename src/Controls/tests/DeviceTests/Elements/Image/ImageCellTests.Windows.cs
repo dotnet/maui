@@ -22,6 +22,8 @@ public class ImageCellTests : ControlsHandlerTestBase
 	[InlineData("Default")]
 	[InlineData("Custom")]
 	[InlineData("GroupHeader")]
+	[InlineData("LocalHeight")]
+	[InlineData("BoundHeight")]
 	public async Task OnlyDefaultCellTemplateTracksRenderHeight(string templateKind)
 	{
 		var button = new Button { Text = "Cell host" };
@@ -31,11 +33,11 @@ public class ImageCellTests : ControlsHandlerTestBase
 			var table = new TableView { HasUnevenRows = true, Parent = button };
 			var cell = new TextCell { Height = 40, Parent = table };
 #pragma warning restore CS0618
-			var useDefault = templateKind == "Default";
+			var useDefault = templateKind is "Default" or "LocalHeight" or "BoundHeight";
 			var resources = Microsoft.UI.Xaml.Application.Current.Resources;
 			var row = templateKind switch
 			{
-				"Default" => Assert.IsType<CellControl>(
+				"Default" or "LocalHeight" or "BoundHeight" => Assert.IsType<CellControl>(
 					Assert.IsType<Microsoft.UI.Xaml.DataTemplate>(resources["CellTemplate"]).LoadContent()),
 				"GroupHeader" => Assert.IsType<CellControl>(
 					Assert.IsType<Microsoft.UI.Xaml.Controls.GroupStyle>(resources["ListViewGroup"]).HeaderTemplate.LoadContent()),
@@ -47,8 +49,25 @@ public class ImageCellTests : ControlsHandlerTestBase
 			await row.OnLoadedAsync();
 
 			Assert.Equal(useDefault ? 40 : templateHeight, row.Height);
+			var nativeHeight = new Microsoft.UI.Xaml.Controls.Border { Height = 80 };
+			if (templateKind == "LocalHeight")
+				row.Height = nativeHeight.Height;
+			else if (templateKind == "BoundHeight")
+				row.SetBinding(FrameworkElement.HeightProperty, new Binding
+				{
+					Source = nativeHeight,
+					Path = new PropertyPath(nameof(nativeHeight.Height))
+				});
+
+			var tracksHeight = templateKind == "Default";
 			await Task.Run(() => cell.Height = 50);
-			await AssertionExtensions.AssertEventually(() => row.Height.Equals(useDefault ? 50 : templateHeight));
+			if (tracksHeight)
+				await AssertionExtensions.AssertEventually(() => row.Height == 50);
+			else
+			{
+				cell.Height = 55;
+				Assert.Equal(templateHeight, row.Height);
+			}
 
 			var unloaded = row.OnUnloadedAsync();
 			handler.PlatformView.Content = null;
@@ -56,7 +75,13 @@ public class ImageCellTests : ControlsHandlerTestBase
 			cell.Height = 60;
 			handler.PlatformView.Content = row;
 			await row.OnLoadedAsync();
-			Assert.Equal(useDefault ? 60 : templateHeight, row.Height);
+			Assert.Equal(tracksHeight ? 60 : templateHeight, row.Height);
+			if (templateKind == "BoundHeight")
+			{
+				Assert.NotNull(row.GetBindingExpression(FrameworkElement.HeightProperty));
+				nativeHeight.Height = 90;
+				Assert.Equal(90, row.Height);
+			}
 		});
 	}
 

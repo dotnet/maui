@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -567,7 +568,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			var renderHeight = Cell?.RenderHeight ?? 0;
-			Height = renderHeight > 0 ? renderHeight : double.NaN;
+			TemplatePropertyValues.Set(this, HeightProperty, renderHeight > 0 ? renderHeight : double.NaN);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
