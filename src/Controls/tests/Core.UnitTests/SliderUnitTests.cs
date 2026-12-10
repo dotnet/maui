@@ -90,6 +90,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SettingStepSizeThroughBindablePropertyAcceptsANullReset()
+		{
+			var slider = new Slider(0, 10, 4);
+
+			slider.SetValue(Slider.StepSizeProperty, 3d);
+			Assert.Equal(3d, slider.Value);
+
+			slider.SetValue(Slider.StepSizeProperty, null);
+			Assert.Null(slider.StepSize);
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void DirectionalStepUsesOffGridEndpointAndReplacesRequestedValue()
 		{
 			var slider = new Slider(0, 10, 8) { StepSize = 3 };

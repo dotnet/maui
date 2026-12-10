@@ -63,10 +63,10 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="StepSize"/>.</summary>
-		public static readonly BindableProperty StepSizeProperty = BindableProperty.Create(
-			nameof(StepSize), typeof(double?), typeof(Slider), null,
-			validateValue: (_, value) => value is null || value is double width && width > 0 && SliderSteps.IsFinite(width),
-			propertyChanged: (bindable, _, _) => ((Slider)bindable).RecoerceValue(stepChanged: true));
+		public static readonly BindableProperty StepSizeProperty = BindableProperty<double?>.CreateCompatible(
+			nameof(StepSize), typeof(Slider),
+			validateValue: static (_, value) => value is null || value is double width && width > 0 && SliderSteps.IsFinite(width),
+			propertyChanged: static (bindable, _, _) => ((Slider)bindable).RecoerceValue(stepChanged: true));
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Slider), 0d, BindingMode.TwoWay, coerceValue: (bindable, value) =>
@@ -257,8 +257,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public double? StepSize
 		{
-			get => (double?)GetValue(StepSizeProperty);
-			set => SetValue(StepSizeProperty, value);
+			get => GetValue((BindableProperty<double?>)StepSizeProperty);
+			set => SetValue((BindableProperty<double?>)StepSizeProperty, value);
 		}
 
 		/// <summary>
