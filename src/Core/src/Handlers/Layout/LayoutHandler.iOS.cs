@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void Add(IView child)
@@ -59,7 +59,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void Remove(IView child)
@@ -73,14 +73,14 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void Clear()
 		{
 			PlatformView.ClearSubviews();
 			PlatformView.InvalidateAncestorsMeasures();
-			SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void Insert(int index, IView child)
@@ -99,7 +99,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void Update(int index, IView child)
@@ -114,7 +114,7 @@ namespace Microsoft.Maui.Handlers
 			PlatformView.InsertSubview(child.ToPlatform(MauiContext), targetIndex);
 			PlatformView.SetNeedsLayout();
 			PlatformView.InvalidateAncestorsMeasures();
-			SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void UpdateZIndex(IView child)

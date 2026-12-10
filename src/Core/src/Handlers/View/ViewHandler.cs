@@ -520,9 +520,9 @@ namespace Microsoft.Maui.Handlers
 
 			((PlatformView?)handler.PlatformView)?.UpdateVisibility(view);
 #if __IOS__ || MACCATALYST
-			if (!SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Visibility))
+			if (!Platform.SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Visibility))
 				&& handler.PlatformView is PlatformView platformView)
-				SemanticExtensions.RefreshAncestorContentRoles(platformView);
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
 		}
 
@@ -588,7 +588,7 @@ namespace Microsoft.Maui.Handlers
 #if __IOS__ || MACCATALYST
 			var platformView = handler is not (ElementHandler or IRefreshesContentRolesAfterMapping)
 				? handler.PlatformView as PlatformView : null;
-			bool wasNonTransparent = platformView is not null && SemanticExtensions.IsNonTransparent(handler, platformView);
+			bool wasNonTransparent = platformView is not null && Platform.SemanticExtensions.IsNonTransparent(handler, platformView);
 #endif
 
 			if (handler.HasContainer)
@@ -601,8 +601,8 @@ namespace Microsoft.Maui.Handlers
 				((PlatformView?)handler.PlatformView)?.UpdateOpacity(view);
 
 #if __IOS__ || MACCATALYST
-			if (platformView is not null && wasNonTransparent != SemanticExtensions.IsNonTransparent(handler, platformView))
-				SemanticExtensions.RefreshAncestorContentRoles(platformView);
+			if (platformView is not null && wasNonTransparent != Platform.SemanticExtensions.IsNonTransparent(handler, platformView))
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
 		}
 
@@ -672,7 +672,7 @@ namespace Microsoft.Maui.Handlers
 			// Independent handlers may not have a post-mapping path.
 			if (handler is not (ElementHandler or IRefreshesContentRolesAfterMapping)
 				&& handler.PlatformView is PlatformView platformView)
-				SemanticExtensions.RefreshAncestorContentRoles(platformView);
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
 		}
 

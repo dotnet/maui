@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Handlers
 			_ = handler.VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 
 			handler.PlatformView.UpdateContent(view, handler.MauiContext);
-			SemanticExtensions.ContentMapped(handler);
+			Platform.SemanticExtensions.ContentMapped(handler);
 		}
 
 		public static void MapIsEnabled(ISwipeViewHandler handler, ISwipeView swipeView)
