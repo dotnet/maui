@@ -55,6 +55,11 @@ namespace Microsoft.Maui.Controls
 		/// already forwarded the request. To allow one of those commands to handle the forwarded request,
 		/// set <c>Microsoft.Maui.Controls.Windows.RecheckEnclosingShellBackCommandForForwardedBack</c>
 		/// to <see langword="true"/>. This setting does not control toolbar visibility.
+		/// A pushed detail page in a nested Shell keeps its local Back button visibility and accessibility label
+		/// by default, even when an enclosing Shell handles Back. If no local behavior is set, apps can opt in
+		/// to using those settings from a command-bearing enclosing Shell by setting
+		/// <c>Microsoft.Maui.Controls.Windows.InheritEnclosingShellBackPresentationOnDetails</c>
+		/// to <see langword="true"/>. This switch does not affect command dispatch or nested roots.
 		/// </remarks>
 		public ICommand Command
 		{

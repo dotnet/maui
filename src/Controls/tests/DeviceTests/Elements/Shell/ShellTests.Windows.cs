@@ -598,6 +598,63 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NestedDetailUsesEnclosingBackPresentationOnlyWhenOptedIn(bool inheritPresentation)
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.InheritEnclosingShellBackPresentationOnDetails";
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var root = new ContentPage { Title = "Nested root" };
+			var nestedShell = new Shell { Items = { root } };
+			var detail = new ContentPage { Title = "Nested detail" };
+			var calls = 0;
+			var behavior = new BackButtonBehavior
+			{
+				IsVisible = false,
+				AccessibilityLabel = "Confirm exit",
+				Command = new Command(() => calls++)
+			};
+			Shell.SetBackButtonBehavior(shell, behavior);
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				AppContext.TryGetSwitch(switchName, out var previous);
+				AppContext.SetSwitch(switchName, inheritPresentation);
+				try
+				{
+					await shell.Navigation.PushAsync(nestedShell, false);
+					await AssertEventually(() => GetPlatformToolbar(handler)?.Title == root.Title && !IsBackButtonVisible(handler));
+					await nestedShell.Navigation.PushAsync(detail, false);
+					await AssertEventually(() => GetPlatformToolbar(handler) is { NavigationViewBackButton: { } button } toolbar &&
+						toolbar.Title == detail.Title &&
+						IsBackButtonVisible(handler) == !inheritPresentation &&
+						toolbar.IsBackEnabled == !inheritPresentation &&
+						(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == behavior.AccessibilityLabel) == inheritPresentation);
+
+					if (inheritPresentation)
+					{
+						behavior.IsVisible = true;
+						await AssertEventually(() => IsBackButtonVisible(handler) &&
+							GetPlatformToolbar(handler) is { IsBackEnabled: true });
+					}
+
+					Assert.True(((IWindow)shell.Window).BackButtonClicked());
+					Assert.Equal(1, calls);
+					Assert.Same(detail, nestedShell.CurrentPage);
+
+					behavior.IsEnabled = false;
+					await AssertEventually(() => IsBackButtonVisible(handler) &&
+						GetPlatformToolbar(handler) is { IsBackEnabled: false });
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task OuterShellBackCommandStillHandlesBackFromNestedDetail()
 		{

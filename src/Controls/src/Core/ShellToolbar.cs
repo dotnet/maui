@@ -162,6 +162,9 @@ namespace Microsoft.Maui.Controls
 		static bool RecheckEnclosingShellBackCommandForForwardedBack =>
 			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.RecheckEnclosingShellBackCommandForForwardedBack", out var enabled) && enabled;
 
+		static bool InheritEnclosingShellBackPresentationOnDetails =>
+			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.InheritEnclosingShellBackPresentationOnDetails", out var enabled) && enabled;
+
 		internal static BackButtonBehavior? GetWindowsBackButtonDispatchBehavior(Shell shell, Page currentPage, Shell? dispatchOrigin)
 		{
 			var visible = GetVisibleNestedShell(shell, currentPage);
@@ -258,13 +261,15 @@ namespace Microsoft.Maui.Controls
 		{
 			var ancestor = GetAncestorBackState(_shell,
 				currentPage == _shell.CurrentPage && (hasBackStack || !PreferNestedShellRootBackBehavior));
-			// A command intercepts even an inner pop; appearance-only ancestors do not.
+			var enabledBehavior = behavior;
 			if (!hasBackStack || ancestor.Behavior?.Command != null)
-				behavior ??= ancestor.Behavior;
+				enabledBehavior ??= ancestor.Behavior;
 
-			BackButtonVisible = (hasBackStack || ancestor.HasBackStack) && (behavior?.IsVisible ?? true);
-			BackButtonEnabled = (behavior?.IsEnabled ?? true) && (ancestor.LegacyCommand?.IsEnabled ?? true);
-			BackButtonAccessibilityLabel = behavior?.AccessibilityLabel;
+			// Keep the local presentation of an existing detail button unless the app opts into inheritance.
+			var presentation = hasBackStack && !InheritEnclosingShellBackPresentationOnDetails ? behavior : enabledBehavior;
+			BackButtonVisible = (hasBackStack || ancestor.HasBackStack) && (presentation?.IsVisible ?? true);
+			BackButtonEnabled = (enabledBehavior?.IsEnabled ?? true) && (ancestor.LegacyCommand?.IsEnabled ?? true);
+			BackButtonAccessibilityLabel = presentation?.AccessibilityLabel;
 		}
 
 		void UpdateVisibleNestedBackButtonState(Page currentPage)
