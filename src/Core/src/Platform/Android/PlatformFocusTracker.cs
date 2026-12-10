@@ -83,6 +83,17 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		// Views connected before parenting can be found through the visual tree once attached.
+		static void ForgetIfFoundThroughVisualTree(AView view)
+		{
+			if (!s_remembered.TryGetValue(view, out var remembered) || view.Focusable)
+				return;
+
+			s_remembered.Remove(view);
+			if (!ReferenceEquals(GetHandler(view), remembered))
+				s_remembered.AddOrUpdate(view, remembered);
+		}
+
 		static bool HasEarlyFocusCallback(AView view) =>
 			view is MauiMaterialButton or MauiShapeableImageView or MauiTextView or ContentViewGroup or LayoutViewGroup;
 
@@ -217,7 +228,10 @@ namespace Microsoft.Maui.Platform
 			public void OnViewAttachedToWindow(AView? view)
 			{
 				if (view is not null)
+				{
+					ForgetIfFoundThroughVisualTree(view);
 					Observe(view);
+				}
 			}
 
 			public void OnViewDetachedFromWindow(AView? view)
