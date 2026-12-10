@@ -77,7 +77,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.MacOS
 					var valueKey = view.ValueForKey(key);
 					if (valueKey != null)
 					{
-						view.AddObserver(nativePropertyListener, key, Foundation.NSKeyValueObservingOptions.New, IntPtr.Zero);
+						nativePropertyListener.StartObserving(view, key);
 					}
 				}
 				catch (ObjCRuntime.ObjCException ex) when (ex.Name == "NSUnknownKeyException")
