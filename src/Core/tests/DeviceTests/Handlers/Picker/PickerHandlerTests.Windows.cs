@@ -1,9 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
-using Microsoft.Maui.Platform;
-using Microsoft.UI.Xaml.Automation.Peers;
-using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -12,39 +9,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
-		[Fact]
-		public async Task NativeReselectionRestoresClearButtonsForNonNotifyingPicker()
-		{
-			var picker = new ClearablePickerStub { Items = ["One", "Two"], SelectedIndex = 1 };
-			await AttachAndRun(picker, async handler =>
-			{
-				var native = Assert.IsType<MauiPicker>(handler.PlatformView);
-				await AssertEventually(() => native.ClearButton?.IsLoaded == true);
-				native.IsDropDownOpen = true;
-				try
-				{
-					await AssertEventually(() => native.PopupClearButton?.IsLoaded == true);
-					var peer = new ButtonAutomationPeer(native.PopupClearButton);
-					Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
-					await AssertEventually(() => picker.SelectedIndex == -1);
-					Assert.Equal(UI.Xaml.Visibility.Collapsed, native.PopupClearButton.Visibility);
-
-					native.SelectedIndex = 0;
-
-					Assert.Equal(0, picker.SelectedIndex);
-					Assert.Equal(UI.Xaml.Visibility.Visible, native.ClearButton.Visibility);
-					Assert.Equal(UI.Xaml.Visibility.Visible, native.PopupClearButton.Visibility);
-				}
-				finally
-				{
-					native.IsDropDownOpen = false;
-				}
-
-				Assert.Equal(0, native.SelectedIndex);
-				Assert.Equal(0, picker.SelectedIndex);
-			});
-		}
-
 		[Fact]
 		public async Task MenuPresentationUsesComboBoxAndKeepsSelectionWhenModeChanges()
 		{

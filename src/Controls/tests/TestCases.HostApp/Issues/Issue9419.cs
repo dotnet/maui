@@ -24,13 +24,13 @@ namespace Maui.Controls.Sample.Issues
 
 		class ConditionalToolbarItem : ToolbarItem
 		{
-			public static readonly BindableProperty IsVisibleProperty = BindableProperty.Create(nameof(IsVisible), typeof(bool), typeof(ConditionalToolbarItem), true, propertyChanged: IsVisiblePropertyChanged);
+			public static readonly BindableProperty IsInToolbarProperty = BindableProperty.Create(nameof(IsInToolbar), typeof(bool), typeof(ConditionalToolbarItem), true, propertyChanged: IsInToolbarPropertyChanged);
 			public static readonly BindableProperty IndexProperty = BindableProperty.Create(nameof(Index), typeof(int), typeof(ConditionalToolbarItem), 0);
 
-			public bool IsVisible
+			public bool IsInToolbar
 			{
-				get { return (bool)GetValue(IsVisibleProperty); }
-				set { SetValue(IsVisibleProperty, value); }
+				get { return (bool)GetValue(IsInToolbarProperty); }
+				set { SetValue(IsInToolbarProperty, value); }
 			}
 
 			public int Index
@@ -39,7 +39,7 @@ namespace Maui.Controls.Sample.Issues
 				set { SetValue(IndexProperty, value); }
 			}
 
-			static void IsVisiblePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+			static void IsInToolbarPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 			{
 				var item = (ConditionalToolbarItem)bindable;
 
@@ -52,7 +52,7 @@ namespace Maui.Controls.Sample.Issues
 					if (items == null)
 						return;
 
-					bool setValue = item.IsVisible;
+					bool setValue = item.IsInToolbar;
 
 					if (setValue && !items.Contains(item))
 					{
@@ -100,13 +100,13 @@ namespace Maui.Controls.Sample.Issues
 
 				while (true)
 				{
-					_conditionalToolbarItem.IsVisible = !_conditionalToolbarItem.IsVisible;
+					_conditionalToolbarItem.IsInToolbar = !_conditionalToolbarItem.IsInToolbar;
 
 					await Task.Delay(TimeSpan.FromSeconds(1));
 
 					if (!_isVisible)
 					{
-						_conditionalToolbarItem.IsVisible = !_conditionalToolbarItem.IsVisible;
+						_conditionalToolbarItem.IsInToolbar = !_conditionalToolbarItem.IsInToolbar;
 
 						return;
 					}

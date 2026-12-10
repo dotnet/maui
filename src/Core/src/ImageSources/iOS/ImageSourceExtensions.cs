@@ -81,6 +81,10 @@ namespace Microsoft.Maui
 		internal static UIImage? GetPlatformImage(this IFileImageSource imageSource)
 		{
 			var file = imageSource.File;
+			if (string.IsNullOrEmpty(file))
+			{
+				return null;
+			}
 
 			// On iOS/MacCatalyst, MauiImage assets are flattened into the app bundle root.
 			// UIImage.FromBundle() therefore requires just the base filename without path or extension.
