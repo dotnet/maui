@@ -16,9 +16,26 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		public IDictionary<string, string> Declarations { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 		internal HashSet<string> ImportantDeclarations { get; set; }
-		// Keyed by target property (not CSS property name): the same CSS value can convert to different
-		// types for different BindableProperties (e.g. "red" for Color vs Brush).
-		internal static readonly Dictionary<(BindableProperty Property, string Value), object> ConvertedValues = new Dictionary<(BindableProperty, string), object>();
+		static readonly Dictionary<(BindableProperty Property, Type Target, string Value), object> ConvertedValues = new();
+		bool? _hasVariableReferences;
+		List<(string Name, string Value, bool Important)> _deferredDeclarations;
+
+		internal bool HasVariableReferences
+		{
+			get
+			{
+				if (_hasVariableReferences is { } known)
+					return known;
+				if (_deferredDeclarations != null)
+					return true;
+				foreach (var value in Declarations.Values)
+				{
+					if (value.IndexOf("var(", StringComparison.Ordinal) >= 0)
+						return (_hasVariableReferences = true).Value;
+				}
+				return (_hasVariableReferences = false).Value;
+			}
+		}
 
 		public static Style Parse(CssReader reader, char stopChar = '\0')
 		{
@@ -79,16 +96,42 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				important = true;
 			}
 
-			// Expand shorthand properties
-			if (TryExpandShorthand(style, name, trimmed, important))
-				return;
+			style.AddParsedDeclaration(name, trimmed, important);
+		}
 
-			if (important)
+		internal void AddParsedDeclaration(string name, string value, bool important)
+		{
+			bool defer = name is "border" or "font" && value.IndexOf("var(", StringComparison.Ordinal) >= 0;
+			if (defer && _deferredDeclarations == null)
 			{
-				style.ImportantDeclarations ??= new HashSet<string>(StringComparer.Ordinal);
-				style.ImportantDeclarations.Add(name);
+				_deferredDeclarations = new(Declarations.Count + 1);
+				foreach (var declaration in Declarations)
+					_deferredDeclarations.Add((declaration.Key, declaration.Value, ImportantDeclarations?.Contains(declaration.Key) == true));
 			}
-			style.Declarations[name] = trimmed;
+			// A later longhand must stay later than a deferred shorthand, even when it repeats an earlier property.
+			_deferredDeclarations?.Add((name, value, important));
+			if (defer || !TryExpandShorthand(this, name, value, important))
+				SetExpanded(this, name, value, important);
+		}
+
+		internal Style ResolveShorthands(IDictionary<string, string> variables)
+		{
+			if (_deferredDeclarations == null)
+				return this;
+
+			var result = new Style();
+			foreach (var (name, rawValue, important) in _deferredDeclarations)
+			{
+				if (name is "border" or "font")
+				{
+					var value = CssVariableResolver.Resolve(rawValue, variables);
+					if (!string.IsNullOrEmpty(value))
+						TryExpandShorthand(result, name, value, important);
+				}
+				else
+					SetExpanded(result, name, rawValue, important);
+			}
+			return result;
 		}
 
 		static bool TryExpandShorthand(Style style, string name, string value, bool important)
@@ -106,12 +149,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		static void SetExpanded(Style style, string name, string value, bool important)
 		{
-			style.Declarations[name] = value;
+			if (!important && style.ImportantDeclarations?.Contains(name) == true)
+				return;
 			if (important)
 			{
 				style.ImportantDeclarations ??= new HashSet<string>(StringComparer.Ordinal);
 				style.ImportantDeclarations.Add(name);
 			}
+			style.Declarations[name] = value;
 		}
 
 		// border: [width] [style] [color]  e.g. "1 solid red", "2 #ff0000"
@@ -197,8 +242,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>
 		/// Normalizes CSS keyword values that have no direct MAUI type-converter equivalent.
 		/// </summary>
-		internal static string NormalizeValue(string propertyName, string value)
+		internal static string NormalizeValue(string propertyName, BindableProperty property, string value)
 		{
+			if (property.ReturnType == typeof(double) || property.ReturnType == typeof(float)
+				|| property.ReturnType == typeof(int) || property.ReturnType == typeof(Thickness)
+				|| property.ReturnType == typeof(CornerRadius))
+				value = CssValueResolver.ResolveUnits(value);
+
+			if (propertyName == "overflow-wrap")
+			{
+				if (value.Equals("normal", StringComparison.OrdinalIgnoreCase))
+					return nameof(LineBreakMode.WordWrap);
+				if (value.Equals("break-word", StringComparison.OrdinalIgnoreCase) || value.Equals("anywhere", StringComparison.OrdinalIgnoreCase))
+					return nameof(LineBreakMode.CharacterWrap);
+			}
 			if (string.Equals(propertyName, "font-weight", StringComparison.Ordinal))
 			{
 				var v = value.Trim();
@@ -223,7 +280,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (styleable == null)
 				throw new ArgumentNullException(nameof(styleable));
 
-			foreach (var decl in Declarations)
+			var style = ResolveShorthands(variables);
+			foreach (var decl in style.Declarations)
 			{
 				var property = ((IStylable)styleable).GetProperty(decl.Key, inheriting);
 				if (property == null)
@@ -235,45 +293,39 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (string.IsNullOrEmpty(resolvedValue))
 					continue;
 
-				// Resolve calc(), rem, em units to plain numeric values
-				resolvedValue = NormalizeValue(decl.Key, CssValueResolver.ResolveUnits(resolvedValue));
+				resolvedValue = NormalizeValue(decl.Key, property, resolvedValue);
 
 				// !important boosts specificity to max CSS values
-				bool isImportant = ImportantDeclarations != null && ImportantDeclarations.Contains(decl.Key);
+				bool isImportant = style.ImportantDeclarations?.Contains(decl.Key) == true;
 				byte idSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Id;
 				byte classSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Class;
 				byte typeSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Type;
 
 				var specificity = new SetterSpecificity(SetterSpecificity.StyleImplicit, idSpec, classSpec, typeSpec);
 
-				if (string.Equals(resolvedValue, "initial", StringComparison.OrdinalIgnoreCase))
+				bool unset = string.Equals(resolvedValue, "unset", StringComparison.OrdinalIgnoreCase);
+				object value;
+				if (string.Equals(resolvedValue, "initial", StringComparison.OrdinalIgnoreCase)
+					|| (unset && ((IStylable)styleable).GetProperty(decl.Key, true) == null))
 				{
-					styleable.SetValue(property, property.DefaultValue, specificity);
-					tracker?.TrackValue(styleable, property, specificity);
+					value = property.GetDefaultValue(styleable);
 				}
-				else if (string.Equals(resolvedValue, "inherit", StringComparison.OrdinalIgnoreCase))
+				else if (unset || string.Equals(resolvedValue, "inherit", StringComparison.OrdinalIgnoreCase))
 				{
-					// Inherit from parent: walk up the visual tree to find the current value
-					var parent = (styleable as Element)?.Parent as VisualElement;
-					var inheritedValue = parent != null ? parent.GetValue(property) : property.DefaultValue;
-					styleable.SetValue(property, inheritedValue, specificity);
-					tracker?.TrackValue(styleable, property, specificity);
+					value = GetInheritedValue(styleable, decl.Key, property);
 				}
-				else if (string.Equals(resolvedValue, "unset", StringComparison.OrdinalIgnoreCase))
+				else
+					value = ConvertCached(styleable, resolvedValue, property);
+
+				if (property == FontElement.FontAttributesProperty && value is FontAttributes attributes
+					&& decl.Key is "font-style" or "font-weight")
 				{
-					// unset = inherit for inherited properties, initial for non-inherited
-					// We approximate by checking if the property has the Inherited flag in the style registry
-					styleable.ClearValue(property);
+					bool isWeight = decl.Key == "font-weight";
+					CssFontAttributes.Apply(styleable, property, specificity, attributes, isWeight);
+					tracker?.TrackFontAttribute(styleable, property, specificity, isWeight);
 				}
 				else
 				{
-					object value;
-					var cacheKey = (property, resolvedValue);
-					lock (ConvertedValues)
-					{
-						if (!ConvertedValues.TryGetValue(cacheKey, out value))
-							ConvertedValues[cacheKey] = value = Convert(styleable, resolvedValue, property);
-					}
 					styleable.SetValue(property, value, specificity);
 					tracker?.TrackValue(styleable, property, specificity);
 				}
@@ -285,6 +337,28 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (ve == null)
 					continue;
 				Apply(ve, inheriting: true, variables: variables, tracker: tracker);
+			}
+		}
+
+		static object GetInheritedValue(VisualElement target, string name, BindableProperty property)
+		{
+			for (var current = target.Parent; current != null; current = current.Parent)
+			{
+				if (current is IStylable stylable && stylable.GetProperty(name, false) is { } inheritedProperty
+					&& inheritedProperty.ReturnType == property.ReturnType)
+					return current.GetValue(inheritedProperty);
+			}
+			return property.GetDefaultValue(target);
+		}
+
+		internal static object ConvertCached(VisualElement target, string value, BindableProperty property)
+		{
+			var key = (property, target.GetType(), value);
+			lock (ConvertedValues)
+			{
+				if (!ConvertedValues.TryGetValue(key, out var converted))
+					ConvertedValues[key] = converted = Convert(target, value, property);
+				return converted;
 			}
 		}
 

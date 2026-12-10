@@ -107,14 +107,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				var style = new Style();
 				if (rule.Declarations != null)
 				{
+					var important = rule.ImportantProperties is { Length: > 0 }
+						? new HashSet<string>(rule.ImportantProperties, StringComparer.Ordinal) : null;
 					foreach (var decl in rule.Declarations)
-						style.Declarations[decl.Key] = decl.Value;
-				}
-				if (rule.ImportantProperties != null && rule.ImportantProperties.Length > 0)
-				{
-					style.ImportantDeclarations = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
-					foreach (var prop in rule.ImportantProperties)
-						style.ImportantDeclarations.Add(prop);
+						style.AddParsedDeclaration(decl.Key, decl.Value, important?.Contains(decl.Key) == true);
 				}
 				sheet.Styles[selector] = style;
 				ExtractVariables(sheet, style);

@@ -142,11 +142,15 @@ static class CssParser
 					important = true;
 				}
 
-				// Resolve calc/rem/em at compile time
-				value = ResolveUnits(value);
+				// Only normalize known length properties; preserve string values and variable tokens.
+				if (name is "font-size" or "margin" or "padding" or "width" or "height"
+					or "min-width" or "max-width" or "min-height" or "max-height" or "border-width"
+					or "border-radius" or "letter-spacing" or "line-height")
+					value = ResolveUnits(value);
 
 				// Expand shorthands at compile time
-				if (!TryExpandShorthand(declarations, importantProps, name, value, important))
+				if (value.IndexOf("var(", StringComparison.Ordinal) >= 0
+					|| !TryExpandShorthand(declarations, importantProps, name, value, important))
 				{
 					declarations.Add(new KeyValuePair<string, string>(name, value));
 					if (important)

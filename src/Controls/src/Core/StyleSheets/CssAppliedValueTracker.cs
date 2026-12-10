@@ -20,6 +20,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public void TrackSetter(VisualElement element, VisualState state, BindableProperty property, Setter setter)
 			=> Add(new Key(state, property, default, element), setter);
 
+		public void TrackFontAttribute(BindableObject target, BindableProperty property, SetterSpecificity specificity, bool isWeight)
+			=> Add(new Key(target, property, specificity, element: null, component: isWeight ? 2 : 1), null);
+
 		void Add(Key key, Setter setter)
 		{
 			if (_entries.Count >= _pruneThreshold)
@@ -67,7 +70,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				}
 				else if (target is BindableObject bindable)
 				{
-					bindable.ClearValue(key.Property, key.Specificity);
+					if (key.Component == 0)
+						bindable.ClearValue(key.Property, key.Specificity);
+					else
+						CssFontAttributes.Clear(bindable, key.Property, key.Specificity, key.Component == 2);
 				}
 			}
 		}
@@ -76,25 +82,28 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			readonly int _hashCode;
 
-			public Key(object target, BindableProperty property, SetterSpecificity specificity, VisualElement element)
+			public Key(object target, BindableProperty property, SetterSpecificity specificity, VisualElement element, int component = 0)
 			{
 				Target = new WeakReference<object>(target);
 				Element = element != null ? new WeakReference<VisualElement>(element) : null;
 				Property = property;
 				Specificity = specificity;
-				_hashCode = (RuntimeHelpers.GetHashCode(target) * 397) ^ property.GetHashCode() ^ specificity.GetHashCode();
+				Component = component;
+				_hashCode = (RuntimeHelpers.GetHashCode(target) * 397) ^ property.GetHashCode() ^ specificity.GetHashCode() ^ component;
 			}
 
 			public WeakReference<object> Target { get; }
 			public WeakReference<VisualElement> Element { get; }
 			public BindableProperty Property { get; }
 			public SetterSpecificity Specificity { get; }
+			public int Component { get; }
 			public bool IsAlive => Target.TryGetTarget(out _);
 
 			public bool Equals(Key other)
 				=> _hashCode == other._hashCode
 				&& ReferenceEquals(Property, other.Property)
 				&& Specificity.Equals(other.Specificity)
+				&& Component == other.Component
 				&& Target.TryGetTarget(out var a) && other.Target.TryGetTarget(out var b) && ReferenceEquals(a, b);
 
 			public override bool Equals(object obj) => obj is Key other && Equals(other);

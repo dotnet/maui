@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>The CSS selector text (e.g. ".primary", "label > .title").</summary>
 		public readonly string Selector;
 
-		/// <summary>The CSS declarations as key-value pairs (already shorthand-expanded and unit-resolved).</summary>
+		/// <summary>The CSS declarations as key-value pairs.</summary>
 		public readonly KeyValuePair<string, string>[] Declarations;
 
 		/// <summary>Property names that were declared with !important.</summary>
