@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int? _rendererPosition;
 		int _scrollToCounter = 0;
 		int _currentItemUpdateCounter;
+		int _adapterResetPositionUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
 		bool _isVisible;
@@ -226,7 +227,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_isUpdatingAdapter = true;
 				try
 				{
-					ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, 0);
+					SetPositionFromRenderer(0);
 					SetCurrentItemFromRenderer(null);
 				}
 				finally
@@ -347,6 +348,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var count = observableItemsSource.Count;
 			var savedScrollToCounter = _scrollToCounter;
 			var savedCurrentItemUpdateCounter = _currentItemUpdateCounter;
+			var savedAdapterResetPositionUpdateCounter = _adapterResetPositionUpdateCounter;
 
 			// Equal-count Replace keeps the item count unchanged, so the position is preserved
 			// explicitly instead of relying on GetPosition(CurrentItem), which returns -1 for the
@@ -403,7 +405,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// after the adapter is rebuilt. Without this, _itemsSource stays stale and
 					// GetNearestAdapterPosition produces wrong results
 					_carouselViewLoopManager.SetItemsSource(ItemsViewAdapter.ItemsSource);
-					ScrollToPosition(carouselPosition);
+					// UpdateInitialPosition already centered any position selected during the reset.
+					if (_adapterResetPositionUpdateCounter == savedAdapterResetPositionUpdateCounter)
+						ScrollToPosition(carouselPosition);
 				}
 			}
 			//If we are adding a new item make sure to maintain the CurrentItemPosition
@@ -451,10 +455,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						{
 							bool scrollRequested = _scrollToCounter != savedScrollToCounter;
 							bool currentItemUpdated = _currentItemUpdateCounter != savedCurrentItemUpdateCounter;
+							bool resetPositionUpdated = _adapterResetPositionUpdateCounter != savedAdapterResetPositionUpdateCounter;
 
 							// Do not let this deferred collection update override a ScrollTo or
-							// CurrentItem request made after the collection notification.
-							if (!scrollRequested && !currentItemUpdated)
+							// selection made after the collection notification.
+							if (!scrollRequested && !currentItemUpdated && !resetPositionUpdated)
 							{
 								SetCurrentItem(carouselPosition);
 								UpdatePosition(carouselPosition);
@@ -993,17 +998,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_gotoPosition = -1;
 
 			if (_gotoPosition == -1 && carouselPosition != position)
+				SetPositionFromRenderer(position);
+		}
+
+		void SetPositionFromRenderer(int position)
+		{
+			var previousRendererPosition = _rendererPosition;
+			_rendererPosition = position;
+			try
 			{
-				var previousRendererPosition = _rendererPosition;
-				_rendererPosition = position;
-				try
-				{
-					Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
-				}
-				finally
-				{
-					_rendererPosition = previousRendererPosition;
-				}
+				Carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			}
+			finally
+			{
+				_rendererPosition = previousRendererPosition;
 			}
 		}
 
@@ -1071,7 +1079,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_isUpdatingAdapter)
 			{
-				// UpdateInitialPosition applies the final selection using the new adapter.
+				// Count application selections without scrolling the outgoing adapter.
+				// UpdateInitialPosition will apply the selection to the new adapter.
+				if (Carousel.Position != _rendererPosition)
+					_adapterResetPositionUpdateCounter++;
+
 				return;
 			}
 

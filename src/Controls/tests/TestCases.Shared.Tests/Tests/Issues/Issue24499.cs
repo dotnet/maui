@@ -101,12 +101,18 @@ public class Issue24499 : _IssuesUITest
 
 	[Test]
 	[Category(UITestCategories.CarouselView)]
-	public void PreservesCurrentItemSelectedWhileRemovingCurrentItem()
+	public void PreservesCurrentItemSelectedWhileRemovingCurrentItem() => AssertSelectionSurvivesRemoval("RemoveAndSelectButton");
+
+	[Test]
+	[Category(UITestCategories.CarouselView)]
+	public void PreservesPositionSelectedWhileRemovingCurrentItem() => AssertSelectionSurvivesRemoval("RemoveAndSetPositionButton");
+
+	void AssertSelectionSurvivesRemoval(string automationId)
 	{
 		TapAction("SelectMiddleItemButton");
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:2 CurrentItem:C"), Is.True);
 
-		TapAction("RemoveAndSelectButton");
+		TapAction(automationId);
 
 		App.WaitForElement("Removal processed");
 		Assert.That(App.WaitForTextToBePresentInElement("StatusLabel", "Position:3 CurrentItem:E"), Is.True);

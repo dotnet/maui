@@ -137,16 +137,34 @@ public class Issue24499 : ContentPage
 		};
 
 		var removeAndSelect = new Button { Text = "Remove and select", AutomationId = "RemoveAndSelectButton" };
-		removeAndSelect.Clicked += (_, _) =>
+		removeAndSelect.Clicked += (_, _) => RemoveCurrentItem(selectByPosition: false);
+
+		var removeAndSetPosition = new Button { Text = "Remove and set position", AutomationId = "RemoveAndSetPositionButton" };
+		removeAndSetPosition.Clicked += (_, _) => RemoveCurrentItem(selectByPosition: true);
+
+		void RemoveCurrentItem(bool selectByPosition)
 		{
 			if (carousel.ItemsSource != observableItems || !observableItems.Contains("C"))
 				return;
 
-			carousel.CurrentItemChanged += SelectOnRemoval;
+			if (selectByPosition)
+				carousel.PositionChanged += SetPositionOnRemoval;
+			else
+				carousel.CurrentItemChanged += SelectOnRemoval;
+
 			observableItems.Remove("C");
 			// Signal after the carousel's deferred collection update has run.
 			Dispatcher.Dispatch(() => directionLabel.Text = "Removal processed");
-		};
+		}
+
+		void SetPositionOnRemoval(object sender, PositionChangedEventArgs args)
+		{
+			if (args.CurrentPosition == 0)
+			{
+				carousel.PositionChanged -= SetPositionOnRemoval;
+				carousel.Position = 3;
+			}
+		}
 
 		void SelectOnRemoval(object sender, CurrentItemChangedEventArgs args)
 		{
@@ -163,7 +181,7 @@ public class Issue24499 : ContentPage
 		};
 
 		Button[] actions = [goToLastItem, reloadItems, selectTwice, selectDuringReset, selectPositionThenItem, reloadAtZero,
-			scrollToLast, reloadAndJump, reloadAndJumpToIndex, selectDuringLayout, selectMiddleItem, removeAndSelect];
+			scrollToLast, reloadAndJump, reloadAndJumpToIndex, selectDuringLayout, selectMiddleItem, removeAndSelect, removeAndSetPosition];
 		for (int i = 0; i < actions.Length; i++)
 		{
 			if (i % 2 == 0)
