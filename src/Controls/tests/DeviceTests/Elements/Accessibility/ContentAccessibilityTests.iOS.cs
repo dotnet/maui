@@ -891,6 +891,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.Border)]
 	[InlineData(DecorationWrapper.Grid)]
 	[InlineData(DecorationWrapper.GridWithBorder)]
+	[InlineData(DecorationWrapper.BorderWithGrid)]
 	public Task BindableLayoutDecorativeChangesDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -915,17 +916,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 			Assert.Equal(33, layout.Count);
 			var stockDecoration = layout[32];
-			if (stockDecoration is ILayout wrapperLayout)
-				stockDecoration = wrapperLayout[0];
-			if (stockDecoration is IContentView { PresentedContent: { } wrappedContent })
-				stockDecoration = wrappedContent;
+			while (stockDecoration is ILayout or IContentView)
+				stockDecoration = stockDecoration is ILayout wrapperLayout
+					? wrapperLayout[0]
+					: Assert.IsAssignableFrom<IView>(((IContentView)stockDecoration).PresentedContent);
 			Assert.IsType<Controls.Handlers.BoxViewHandler>(stockDecoration.Handler);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
-			if (wrapper is DecorationWrapper.Grid or DecorationWrapper.GridWithBorder)
+			var decoration = layout[32] switch
 			{
-				var decoration = Assert.IsType<Grid>(layout[32]);
+				Grid grid => grid,
+				Border { Content: Grid grid } => grid,
+				_ => null,
+			};
+			if (decoration is not null)
+			{
 				var action = new Button { Text = "Nested action" };
 				decoration.Add(action);
 				Assert.False(handler.PlatformView.IsAccessibilityElement);
@@ -1273,6 +1279,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		Border,
 		Grid,
 		GridWithBorder,
+		BorderWithGrid,
 	}
 
 	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper) : DataTemplateSelector
@@ -1291,6 +1298,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		DecorationWrapper.Border => new Border { Content = child },
 		DecorationWrapper.Grid => new Grid { child, new BoxView() },
 		DecorationWrapper.GridWithBorder => new Grid { new Border { Content = child }, new BoxView() },
+		DecorationWrapper.BorderWithGrid => new Border { Content = new Grid { child } },
 		_ => child
 	};
 
@@ -2380,6 +2388,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.Border)]
 	[InlineData(DecorationWrapper.Grid)]
 	[InlineData(DecorationWrapper.GridWithBorder)]
+	[InlineData(DecorationWrapper.BorderWithGrid)]
 	public Task DecorativeLayoutMutationRefreshesAncestorAccessibilityProvider(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{

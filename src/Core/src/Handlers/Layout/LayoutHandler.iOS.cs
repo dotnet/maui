@@ -99,8 +99,12 @@ namespace Microsoft.Maui.Handlers
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView)
+		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView, int remainingWrappers = 2)
 		{
+			// Deeper templates fall back to the normal accessibility scan.
+			if (remainingWrappers == 0)
+				return IsStockShape(child, childPlatformView);
+
 			if (child is ILayout { Count: > 0 } layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
 				&& layoutHandler.UsesOnlyFrameworkMappings && ReferenceEquals(layoutHandler.PlatformView, childPlatformView)
@@ -111,18 +115,13 @@ namespace Microsoft.Maui.Handlers
 					var item = layout[i];
 					if (item.Handler?.PlatformView is not PlatformView nativeItem
 						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
-						|| !IsStockShapeOrContentShape(item, nativeItem))
+						|| !IsStockShapeOrWrappedShape(item, nativeItem, remainingWrappers - 1))
 						return false;
 				}
 
 				return true;
 			}
 
-			return IsStockShapeOrContentShape(child, childPlatformView);
-		}
-
-		static bool IsStockShapeOrContentShape(IView child, PlatformView childPlatformView)
-		{
 			if (child is IContentView { PresentedContent: { } content }
 				&& child.Handler is ElementHandler contentHandler
 				&& (contentHandler.GetType() == typeof(ContentViewHandler)
@@ -130,7 +129,7 @@ namespace Microsoft.Maui.Handlers
 				&& contentHandler.UsesOnlyFrameworkMappings && ReferenceEquals(contentHandler.PlatformView, childPlatformView)
 				&& childPlatformView.GetType() == typeof(Platform.ContentView)
 				&& content.Handler?.PlatformView is PlatformView nativeContent && ReferenceEquals(nativeContent.Superview, childPlatformView))
-				return IsStockShape(content, nativeContent);
+				return IsStockShapeOrWrappedShape(content, nativeContent, remainingWrappers - 1);
 
 			return IsStockShape(child, childPlatformView);
 		}
