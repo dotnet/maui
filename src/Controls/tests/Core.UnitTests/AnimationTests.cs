@@ -81,6 +81,88 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData("Add", false)]
+		[InlineData("Add", true)]
+		[InlineData("Insert", false)]
+		[InlineData("Insert", true)]
+		[InlineData("WithConcurrent", false)]
+		[InlineData("WithConcurrent", true)]
+		[InlineData("WithConcurrentCallback", false)]
+		[InlineData("WithConcurrentCallback", true)]
+		[InlineData("CoreAdd", false)]
+		[InlineData("CoreAdd", true)]
+		public void ChildPlacementDoesNotChangeStandaloneDelay(string placement, bool hasExplicitDelay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			var child = new Animation(v => value = v);
+			if (hasExplicitDelay)
+				child.StartDelay = 0.25;
+
+			var parent = new Animation();
+			switch (placement)
+			{
+				case "Add":
+					parent.Add(0.5, 1, child);
+					break;
+				case "Insert":
+					parent.Insert(0.5, 1, child);
+					break;
+				case "WithConcurrent":
+					parent.WithConcurrent(child, 0.5, 1);
+					break;
+				case "WithConcurrentCallback":
+					parent.WithConcurrent(v => value = v, beginAt: 0.5, finishAt: 1);
+					foreach (Animation animation in parent)
+						child = animation;
+					if (hasExplicitDelay)
+						child.StartDelay = 0.25;
+					break;
+				case "CoreAdd":
+					((Microsoft.Maui.Animations.Animation)parent).Add(0.5, 1, child);
+					break;
+				default:
+					throw new ArgumentOutOfRangeException(nameof(placement));
+			}
+
+			child.Commit(view, "standalone", length: 1000);
+
+			if (hasExplicitDelay)
+			{
+				Assert.Null(value);
+				manager.Tick(125);
+				Assert.Null(value);
+				manager.Tick(125);
+			}
+
+			Assert.Equal(0, value);
+			manager.Tick(500);
+			Assert.Equal(0.5, value);
+			manager.Tick(500);
+			Assert.Equal(1, value);
+			Assert.False(view.AnimationIsRunning("standalone"));
+		}
+
+		[Fact]
+		public void ConcurrentChildRetainsParentRelativeTimingWithStandaloneDelay()
+		{
+			double? value = null;
+			var child = new Animation(v => value = v) { StartDelay = 0.25 };
+			var parent = new Animation().WithConcurrent(child, 0.5, 1);
+			var callback = parent.GetCallback();
+
+			callback(0.25);
+			Assert.Null(value);
+			callback(0.5);
+			Assert.Null(value);
+			callback(0.75);
+			Assert.Equal(0.5, value);
+			callback(1);
+			Assert.Equal(1, value);
+		}
+
+		[Theory]
 		[InlineData(0, 0)]
 		[InlineData(0.5, 500)]
 		[InlineData(0.5, 501)]

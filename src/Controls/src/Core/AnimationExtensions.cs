@@ -158,8 +158,7 @@ namespace Microsoft.Maui.Controls
 				};
 			}
 
-			// The Controls constructor's start value is an interpolation endpoint, not an explicit delay.
-			var startDelay = animation.IsStartDelayExplicitlySet ? animation.StartDelay * 1000 : 0;
+			var startDelay = animation.ExplicitStartDelay * 1000;
 			AnimateCore(self, name, x => x, animation.GetCallback(), rate, length, easing, finished, repeatCallback, null, startDelay);
 		}
 

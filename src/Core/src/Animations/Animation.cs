@@ -86,13 +86,16 @@ namespace Microsoft.Maui.Animations
 			set
 			{
 				_startDelay = value;
-				IsStartDelayExplicitlySet = true;
+				ExplicitStartDelay = value;
 			}
 		}
 
 		double _startDelay;
 
-		internal bool IsStartDelayExplicitlySet { get; private set; }
+		internal double ExplicitStartDelay { get; private set; }
+
+		// Child placement changes the legacy timing value, not the standalone delay.
+		internal void SetChildStartDelay(double startDelay) => _startDelay = startDelay;
 
 		/// <summary>
 		/// The duration of this animation in seconds.
@@ -152,7 +155,7 @@ namespace Microsoft.Maui.Animations
 			if (duration <= beginAt)
 				throw new ArgumentException($"{nameof(duration)} must be greater than {nameof(beginAt)}");
 
-			animation.StartDelay = beginAt;
+			animation.SetChildStartDelay(beginAt);
 			animation.Duration = duration;
 			childrenAnimations.Add(animation);
 		}
