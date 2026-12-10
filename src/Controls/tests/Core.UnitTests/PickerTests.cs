@@ -1686,10 +1686,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(true, null)]
-		[InlineData(false, "X")]
-		[InlineData(false, null)]
-		public void ShrinkingBoundItemsPreserveManagedSelectionOrderWithoutHandler(bool echoIndexOnReload, string choice)
+		[InlineData(true, null, true)]
+		[InlineData(true, "X", true)]
+		[InlineData(true, "X", false)]
+		[InlineData(false, "X", false)]
+		[InlineData(false, null, false)]
+		public void ShrinkingBoundItemsPreserveManagedSelectionOrder(bool attachHandler, string choice, bool echoIndexOnReload)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
@@ -1697,8 +1699,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
 			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B", "C" }, "C") { Caption = "First" };
 			Assert.Equal(2, picker.SelectedIndex);
-			if (echoIndexOnReload)
-				AttachPickerReloadHandler(picker, mapItemsSource: true);
+			string selectionAtItemsSourceMapping = null;
+			if (attachHandler)
+			{
+				var nativeItems = picker.Items.ToArray();
+				var handler = AttachPickerReloadHandler(picker, mapItemsSource: true, echoIndexOnReload: false);
+				handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ =>
+				{
+					nativeItems = picker.Items.ToArray();
+					if (echoIndexOnReload)
+						((IPicker)picker).SelectedIndex = picker.SelectedIndex;
+				});
+				handler.When(h => h.UpdateValue(nameof(IPicker.SelectedIndex))).Do(_ =>
+				{
+					if (picker.SelectedIndex >= 0)
+						Assert.Equal(picker.SelectedItem, nativeItems[picker.SelectedIndex]);
+				});
+				handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ =>
+					selectionAtItemsSourceMapping = picker.SelectedIndex < 0 ? null : nativeItems[picker.SelectedIndex]);
+			}
 			var notifications = new List<(string Property, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => notifications.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
 			picker.PropertyChanged += (_, args) =>
@@ -1709,9 +1728,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			picker.BindingContext = new PickerSelectionContext(new[] { "X" }, choice) { Caption = "Second" };
 
-			if (echoIndexOnReload)
-				Assert.Equal(new[] { ("Title", 2, (object)"C"), ("Index", -1, (object)null) }, notifications);
-			else if (choice is null)
+			if (attachHandler)
+				Assert.Equal("X", selectionAtItemsSourceMapping);
+			if (choice is null)
 				Assert.Equal(new[] { ("Index", 0, (object)"X"), ("Title", 0, (object)"X"), ("Index", -1, (object)null) }, notifications);
 			else
 				Assert.Equal(new[] { ("Index", 0, (object)"X"), ("Title", 0, (object)"X") }, notifications);
