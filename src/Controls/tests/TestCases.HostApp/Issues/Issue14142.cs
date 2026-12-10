@@ -18,13 +18,7 @@ public class Issue14142 : ContentPage
 
 #if WINDOWS
 	[DllImport("user32.dll")]
-	private static unsafe extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-	// SAFETY: hwnd is the live handle of a window owned by this page; ShowWindow takes no pointers.
-	private static void ShowWindowSafe(IntPtr hwnd, int nCmdShow)
-	{
-		unsafe { ShowWindow(hwnd, nCmdShow); }
-	}
+	private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
 	private const int SW_MINIMIZE = 6;
 	private const int SW_RESTORE = 9;
@@ -127,7 +121,7 @@ public class Issue14142 : ContentPage
 	protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
 	{
 		base.OnNavigatedFrom(args);
-
+		
 		if (_window != null)
 		{
 			_window.Activated -= OnWindowActivated;
@@ -177,7 +171,7 @@ public class Issue14142 : ContentPage
 		var hwnd = GetWindowHandle();
 		if (hwnd != IntPtr.Zero)
 		{
-			ShowWindowSafe(hwnd, SW_MINIMIZE);
+			ShowWindow(hwnd, SW_MINIMIZE);
 		}
 #endif
 	}
@@ -188,7 +182,7 @@ public class Issue14142 : ContentPage
 		var hwnd = GetWindowHandle();
 		if (hwnd != IntPtr.Zero)
 		{
-			ShowWindowSafe(hwnd, SW_RESTORE);
+			ShowWindow(hwnd, SW_RESTORE);
 		}
 #endif
 	}
@@ -216,11 +210,11 @@ public class Issue14142 : ContentPage
 		for (int i = 0; i < 2; i++)
 		{
 			// Minimize first - this should trigger Deactivated
-			ShowWindowSafe(hwnd, SW_MINIMIZE);
+			ShowWindow(hwnd, SW_MINIMIZE);
 			await Task.Delay(500);
 
 			// Restore - this should trigger Activated
-			ShowWindowSafe(hwnd, SW_RESTORE);
+			ShowWindow(hwnd, SW_RESTORE);
 			await Task.Delay(500);
 		}
 
@@ -235,7 +229,7 @@ public class Issue14142 : ContentPage
 	{
 		// Expected: activated=2, deactivated=2 after 2 minimize/restore cycles
 		bool passed = _activated >= 2 && _deactivated >= 2;
-
+		
 		if (passed)
 		{
 			_resultLabel.Text = "PASSED";

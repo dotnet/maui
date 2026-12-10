@@ -5,7 +5,7 @@ using Android.Gms.Maps;
 using PlatformView = Android.Gms.Maps.Model.MarkerOptions;
 #elif WINDOWS
 using PlatformView = System.Object;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0 && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
