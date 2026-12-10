@@ -101,7 +101,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (nav.PaneDisplayMode != UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left || disconnected)
 						return;
 					disconnected = true;
-					handler.DisconnectHandler();
+					((IElementHandler)handler).DisconnectHandler();
 				});
 				try
 				{
