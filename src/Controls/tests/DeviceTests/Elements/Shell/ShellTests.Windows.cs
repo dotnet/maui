@@ -46,7 +46,11 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					await shell.GoToAsync(loginRoute, false);
 					await shell.GoToAsync(nestedRoute, false);
-					await AssertEventually(() => IsBackButtonVisible(handler) && GetPlatformToolbar(handler)?.Title == "Role home");
+					var nestedShell = Assert.IsType<Issue30109NestedShell>(shell.CurrentPage);
+					await AssertEventually(() => IsBackButtonVisible(handler) &&
+						GetPlatformToolbar(handler) is { Title: "Role home" } toolbar &&
+						ReferenceEquals(toolbar, ((IToolbarElement)nestedShell).Toolbar.Handler?.PlatformView),
+						message: "The window header did not switch to the nested Shell toolbar with Back visible.");
 					await shell.GoToAsync(detailRoute, false);
 
 					Assert.IsType<Issue30109DetailPage>(shell.CurrentPage);
