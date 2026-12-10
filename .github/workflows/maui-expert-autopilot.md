@@ -43,8 +43,48 @@ on:
     issues: write
     pull-requests: write
   steps:
+    # A new /review autopilot either can't help (no src/ changes: fixes may only touch src/) or waits for a slot:
+    # about 45 loops at once trip GitHub's secondary rate limits and waste whole rounds. The watchdog starts queued loops.
+    - name: Check the PR can start a loop now
+      id: gate
+      if: github.event_name == 'issue_comment'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const MAX_LOOPS = 20;
+          const repo = context.repo;
+          const number = context.payload.issue?.number;
+          const body = context.payload.comment?.body || '';
+          if (!number || !context.payload.issue?.pull_request || !/^\s*\/review\s+autopilot\s*$/i.test(body)) return;
+          const login = context.payload.comment.user?.login || '';
+          const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username: login }).catch(() => ({ data: {} }));
+          if (!['admin', 'maintain', 'write'].includes(permission.permission)) return;
+          const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+          if (pr.state !== 'open' || pr.labels.some(l => l.name === 's/autopilot-running')) return;
+          const status = async (title, text, label, color, description) => {
+            for (const c of (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
+              .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- maui-expert-autopilot-status -->')))
+              await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+            for (const l of pr.labels.filter(l => l.name.startsWith('s/autopilot-')))
+              await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: l.name }).catch(() => {});
+            await github.rest.issues.createLabel({ ...repo, name: label, color, description }).catch(() => {});
+            await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [label] });
+            await github.rest.issues.createComment({ ...repo, issue_number: number,
+              body: `## MAUI Autopilot \u2014 ${title}\n\n@${login} ${text}\n\n<!-- maui-expert-autopilot-status -->` });
+            core.setOutput('skip', 'true');
+          };
+          const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
+          if (!files.some(f => /^src\//.test(f.filename)))
+            return status('Not started', '\u274c This PR changes no files under `src/`, and Autopilot can only fix files there. A maintainer reviews it instead.',
+              's/autopilot-needs-maintainer-decision', 'B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue');
+          const { data: running } = await github.rest.search.issuesAndPullRequests({
+            q: `repo:${repo.owner}/${repo.repo} is:pr is:open label:s/autopilot-running`, per_page: 1 });
+          if (running.total_count >= MAX_LOOPS)
+            return status('Queued', `${running.total_count} Autopilot loops are already running. This one starts automatically when one finishes (checked every 30 minutes); remove \`s/autopilot-queued\` to cancel.`,
+              's/autopilot-queued', 'EDEDED', 'MAUI Autopilot: waiting for a free loop slot');
     - name: Decide the next step of the loop
       id: state
+      if: steps.gate.outputs.skip != 'true'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         # A maintainer's token that can push to fork PR branches and merges that bring in workflow changes.
@@ -73,13 +113,14 @@ on:
               await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(e => core.warning(`Could not hide ${c.id}: ${e.message}`));
             return github.rest.issues.createComment({ ...repo, issue_number: number, body: `${body}\n\n<!-- ${marker} -->` });
           };
-          // Phase labels: exactly one of these sits next to s/autopilot-running while the loop runs.
+          // Phase labels: one sits next to s/autopilot-running while the loop runs.
           const PHASES = {
             reviewing: ['FBCA04', 'MAUI Autopilot: MAUI expert review in progress'],
             fixing: ['D93F0B', 'MAUI Autopilot: fixing review findings or failing tests (GPT-6.2 Sol, MAI Code 2)'],
             testing: ['1D76DB', 'MAUI Autopilot: relevant UI/device tests are being selected or run'],
             'waiting-for-maintainer-review': ['0E8A16', 'MAUI Autopilot finished: expert review clean and tests passed; waiting for maintainer review'],
             'needs-maintainer-decision': ['B60205', 'MAUI Autopilot stopped: a maintainer needs to decide how to continue'],
+            paused: ['C5DEF5', 'MAUI Autopilot paused; /review autopilot resumes'],
           };
           const current = new Set(pr.labels.map(l => l.name));
           const setPhase = async phase => {
@@ -140,7 +181,12 @@ on:
               return core.info('A newer /review autopilot command supersedes this one.');
             }
           } else if (kicked) {
-            if (!hasLabel) { await stopLoop(''); return core.info(`#${number}: the loop is not running.`); }
+            if (!hasLabel) {
+              // Removed mid-loop: leave a trace.
+              const mid = [...current].some(n => /^s\/autopilot-(rev|fix|tes|ret|rat|wai.*y$)/.test(n));
+              await stopLoop(mid ? '## MAUI Autopilot — Paused\n\nThe loop was paused. Comment `/review autopilot` to resume.' : '', mid ? 'paused' : '');
+              return core.info(`#${number}: not running.`);
+            }
             let owner = await ownerOf(number);
             if (!owner.login && originOf(pr)) owner = await ownerOf(originOf(pr));
             requester = owner.login;
@@ -159,7 +205,7 @@ on:
             return;
           }
 
-          // Unresolved threads from trusted reviewers that maui-expert-autopilot hasn't answered, on any head.
+          // Unanswered unresolved threads from trusted reviewers, on any head.
           const TRUSTED_BOTS = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
           const openReviewThreads = async () => {
             const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
@@ -167,7 +213,7 @@ on:
                 isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...repo, number });
             const threads = repository.pullRequest.reviewThreads.nodes;
             const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
-            // Replies from an earlier run don't count: a new /review autopilot reconsiders every open thread.
+            // Replies from before this loop don't count.
             const answered = c => isAutopilot(c) && (c.createdAt || '') >= loopStart;
             const open = threads.filter(t => {
               const first = t.comments.nodes[0];
@@ -320,7 +366,7 @@ on:
               '</details>',
             ].join('\n'));
           }
-          // Review, test and fix on the current base: rebase a branch that is behind (or merge), then run on the new head. At most twice per loop.
+          // Rebase (or merge) a branch that is behind its base, then run on the new head. At most twice per loop.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
@@ -715,8 +761,10 @@ jobs:
             const noop = jobFailed ? '' : [...(await readLog('safe_outputs')).matchAll(/^\S+Z\s+✓ Recorded noop message: ([^\r\n]*)/gm)].pop()?.[1] || '';
             // The build fails on the base branch too: the agent opened (or found) a fix there, and the loop waits for it.
             const baseBroken = /\bMAUI_AUTOPILOT_BASE_BROKEN\b/.test(noop);
+            // Both models judged every failing test unrelated: the PR is ready.
+            const unrelated = process.env.SOURCE === 'tests' && /^MAUI_AUTOPILOT_TESTS_UNRELATED\b/.test(noop);
             const incompleteRound = async () => {
-              if (baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
+              if (unrelated || baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
               const blocked = /\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i;
               if (blocked.test(noop)) return noop.slice(0, 300);
               // Without a noop, the round's own comment is its explanation: an incomplete attempt still gets the retry.
@@ -828,6 +876,16 @@ jobs:
                 return core.info(`#${number}: every thread is answered; the loop continues.`);
               }
               await stop();
+              if (pr.state === 'open' && unrelated && !failed) {
+                // Ready, like a clean finish; this round's comment keeps the triage table.
+                const t = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 }))
+                  .filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
+                await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-maintainer-review'] });
+                await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
+                  `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No more findings on \`${pr.head.sha.slice(0, 7)}\` |\n` +
+                  `| Tests | Failures unrelated to this PR${t ? ` ([triage](${t.html_url}))` : ''} |\n\n</details>\n\n<!-- maui-expert-autopilot-result -->` });
+                return core.info(`#${number}: failing tests are unrelated; ready.`);
+              }
               if (pr.state === 'open') {
                 await finishNoop(failed, incomplete);
                 await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
@@ -837,8 +895,14 @@ jobs:
               return core.info('Nothing was published; the loop is done (see the maui-expert-autopilot comment).');
             }
             if (followUp) {
-              // The loop moves to the follow-up PR.
+              // The loop moves to the follow-up PR, which supersedes this one: maintainers can't push to its branch.
               await stop();
+              if (pr.state === 'open') {
+                await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Superseded by #${followUp.number}\n\n` +
+                  `Maintainers can't push to this PR's branch (**Allow edits by maintainers** is off), so Autopilot continues in #${followUp.number}. ` +
+                  `It carries these changes plus the fixes, and @${pr.user.login} is credited as a co-author of its commits. Thank you for the contribution! Closing in favour of #${followUp.number}.` });
+                await github.rest.pulls.update({ ...context.repo, pull_number: number, state: 'closed' });
+              }
               target = followUp.number;
               await github.rest.issues.addLabels({ ...context.repo, issue_number: target, labels: [LABEL] });
             }
@@ -892,8 +956,8 @@ engine:
     COPILOT_GITHUB_TOKEN: ${{ case(needs.pat_pool.outputs.pat_number == '0', secrets.COPILOT_PAT_0, needs.pat_pool.outputs.pat_number == '1', secrets.COPILOT_PAT_1, needs.pat_pool.outputs.pat_number == '2', secrets.COPILOT_PAT_2, needs.pat_pool.outputs.pat_number == '3', secrets.COPILOT_PAT_3, needs.pat_pool.outputs.pat_number == '4', secrets.COPILOT_PAT_4, needs.pat_pool.outputs.pat_number == '5', secrets.COPILOT_PAT_5, needs.pat_pool.outputs.pat_number == '6', secrets.COPILOT_PAT_6, needs.pat_pool.outputs.pat_number == '7', secrets.COPILOT_PAT_7, needs.pat_pool.outputs.pat_number == '8', secrets.COPILOT_PAT_8, needs.pat_pool.outputs.pat_number == '9', secrets.COPILOT_PAT_9, secrets.COPILOT_GITHUB_TOKEN) }}
 
 timeout-minutes: 120
-max-ai-credits: -1
-max-daily-ai-credits: -1
+max-ai-credits: 1500
+max-daily-ai-credits: 15000
 
 tools:
   github:
@@ -1040,16 +1104,17 @@ steps:
           -m "Rebased by MAUI Autopilot to resolve merge conflicts."
       fi
       MERGE_BASE="$(git merge-base "refs/remotes/origin/${BASE_REF}" HEAD)"
-      # A fork PR's fixes go to a follow-up PR whose patch replays every commit, and only src/ and
-      # PublicAPI.Unshipped.txt may change. If the contributor's commits touched other files (even ones a
-      # later commit reverted), squash them into one commit with the same net change, keeping the author.
-      if [ "${IS_FORK}" = "true" ] && git log --format= --name-only "${MERGE_BASE}..HEAD" | sort -u |
-           grep -v '^$' | grep -qvE '^src/|(^|/)PublicAPI\.Unshipped\.txt$'; then
+      # A fork PR maintainers can't push to gets a follow-up PR that supersedes it. Its publication re-creates the
+      # commits under the push token's identity, and only src/ and PublicAPI.Unshipped.txt may change, so squash the
+      # contributor's commits into one with the same net change and a Co-authored-by trailer for each of their authors:
+      # the merged commit credits them.
+      if [ "${IS_FORK}" = "true" ] && [ -n "$(git rev-list "${MERGE_BASE}..HEAD")" ]; then
         AUTHOR="$(git log --reverse --format='%an <%ae>' "${MERGE_BASE}..HEAD" | sed -n 1,1p)"
+        TRAILERS="$(git log --reverse --format='Co-authored-by: %an <%ae>' "${MERGE_BASE}..HEAD" | grep -v '\[bot\]' | awk '!seen[$0]++')"
         git reset -q --soft "${MERGE_BASE}"
-        git commit -q --author="${AUTHOR}" -m "Changes from #${PR_NUMBER}" \
-          -m "Squashed because some of its commits touch files outside src/; the net change is the same."
-        echo "Squashed the contributor's commits for the follow-up PR."
+        git commit -q --author="${AUTHOR}" -m "Changes from #${PR_NUMBER} by @${PR_AUTHOR}" \
+          -m "Squashed into one commit for the follow-up PR; the net change is the same." -m "${TRAILERS}"
+        echo "Squashed the contributor's commits for the follow-up PR, crediting: ${TRAILERS}"
       fi
       jq -n --arg pr "${PR_NUMBER}" --arg head "${HEAD_REF}" --arg base "${BASE_REF}" \
         --arg fork "${IS_FORK}" --arg branch "${WORK_BRANCH}" --arg sha "$(git rev-parse HEAD)" \
@@ -1427,6 +1492,13 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      - Then delegate the `autopilot-mai-fixer` agent in `triage` mode (it writes `/tmp/gh-aw/autopilot/mai-triage.md`).
      - The verdict is `unrelated` only when both models say so. A split, or an `unsure` with a credible argument
        that the PR causes it, counts as `related`. Only `related` failures become items; never "fix" the others.
+     - Never stop at `unsure` or "blocked": each failure ends as `related` or `unrelated`. A failure whose test or
+       code path the PR doesn't change, with no concrete link to the changed code, is `unrelated`, even when its full
+       log is unavailable, the failure can't be pinpointed, or it matches a known flaky or infrastructure issue (for
+       example broad Appium timeouts). Say what evidence was missing in the table. A failure the CI summary counts but
+       no extract identifies is `unrelated` unless the job runs tests of the changed code. Missing logs alone are
+       never `MAUI_AUTOPILOT_INCOMPLETE`; that is only for your own unfinished work (a helper failed, validation
+       couldn't start). The goal is a mergeable PR: fix every `related` failure, and finish when none is left.
      - Keep each model's verdict per failure for your comment.
      - **Before proposing fixes or concluding there are no related failures**, check for a build or restore
        error that prevented selected tests from running. Start with the first causal task error in the linked CI
@@ -1550,6 +1622,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      `- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**`
      then list the fixes.
    - If every item was assessed and there is nothing you can fix, don't publish. That ends the loop.
+   - When `source` is `tests` and the final verdict of **every** failure is `unrelated` (both models agree, and
+     **Base build-break triage** found no base defect that kept the selected tests from running), publish nothing,
+     post the triage table comment, and call `noop` with a message starting `MAUI_AUTOPILOT_TESTS_UNRELATED:` and one
+     line on why. The loop then finishes as ready for maintainer review. Use it only for a completed assessment;
+     an unfinished triage is `MAUI_AUTOPILOT_INCOMPLETE`.
      An unfinished helper or blocked validation is not this outcome; use `MAUI_AUTOPILOT_INCOMPLETE` instead.
 7. **Answer in the review threads.** The conversation happens where the code is.
    `/tmp/gh-aw/autopilot/threads.json` lists the PR's review threads. For every unresolved thread you handled

@@ -238,6 +238,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			GetOrCreateLogicalChildrenBackingStore().Insert(index, element);
+			OnLogicalChildrenMutated();
 			OnChildAdded(element);
 		}
 
@@ -253,6 +254,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			GetOrCreateLogicalChildrenBackingStore().Add(element);
+			OnLogicalChildrenMutated();
 			OnChildAdded(element);
 		}
 
@@ -304,10 +306,20 @@ namespace Microsoft.Maui.Controls
 		internal bool RemoveLogicalChild(Element element, int index)
 		{
 			LogicalChildrenInternalBackingStore.Remove(element);
+			OnLogicalChildrenMutated();
 			OnChildRemoved(element, index);
 
 			return true;
 		}
+
+		// Counts changes to logical children on this thread, so that Layout.Clear can detect
+		// reentrant changes without a field on every layout.
+		[ThreadStatic]
+		static int t_logicalChildrenMutations;
+
+		internal static int LogicalChildrenMutations => t_logicalChildrenMutations;
+
+		static void OnLogicalChildrenMutated() => t_logicalChildrenMutations++;
 
 		internal bool Owned { get; set; }
 
@@ -437,11 +449,23 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			var newLayout = value as Layout;
+			var zIndexChild = newLayout is not null && !ReferenceEquals(ParentOverride, newLayout) ? this as VisualElement : null;
+			var oldZIndex = zIndexChild?.ZIndex ?? 0;
 			OnPropertyChanging(nameof(Parent));
 
 			if (_parentOverride == null)
 			{
 				OnParentChangingCore(Parent, value);
+			}
+
+			if (zIndexChild is not null)
+			{
+				// Nested parenting may already have reported part of the change to the layout.
+				if (ReferenceEquals(RealParent, newLayout))
+					newLayout.RecountChildrenWithZIndex();
+				else
+					newLayout.OnChildZIndexChanged(zIndexChild, oldZIndex, zIndexChild.ZIndex);
 			}
 
 			if (realParent is Element element)
@@ -453,6 +477,11 @@ namespace Microsoft.Maui.Controls
 					MauiLogger<Element>.Log(LogLevel.Warning, $"{this} is already a child of {element}. Remove {this} from {element} before adding to {value}.");
 				}
 			}
+
+			// A child removed during a deferral still has a listener entry, which must be removed
+			// before the child is added back or it would be listed twice.
+			if (value is not null && ReferenceEquals(t_deferringListenerRemovals, value))
+				value.EndDeferringResourcesChangedListenerRemovals();
 
 			RealParent = value;
 			if (RealParent != null)
@@ -495,15 +524,115 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_changeHandlers == null)
 				return;
+
+			if (listener is Element child)
+			{
+				// While this element defers removals, the entry is left in place: the removed child
+				// no longer has this element as its real parent, which is how it is skipped and
+				// later removed (see EndDeferringResourcesChangedListenerRemovals).
+				if (ReferenceEquals(t_deferringListenerRemovals, this))
+				{
+					if (ReferenceEquals(child.TryGetRealParent(false), this))
+						t_deferredListenerRemovalCount++;
+					return;
+				}
+
+				// SetParent adds an element to its real parent's listeners only after removing it
+				// from the previous real parent, so an element is listed at most once. Searching
+				// from both ends therefore removes the same entry as a forward search, and children
+				// removed from either end of a layout are found in constant time.
+				for (int lo = 0, hi = _changeHandlers.Count - 1; lo <= hi; lo++, hi--)
+				{
+					if (ReferenceEquals(_changeHandlers[hi].Listener, listener))
+					{
+						_changeHandlers.RemoveAt(hi);
+						return;
+					}
+
+					if (ReferenceEquals(_changeHandlers[lo].Listener, listener))
+					{
+						_changeHandlers.RemoveAt(lo);
+						return;
+					}
+				}
+
+				return;
+			}
+
 			for (var i = 0; i < _changeHandlers.Count; i++)
 			{
-				if (listener is Element or ElementTemplate
+				if (listener is ElementTemplate
 					? !ReferenceEquals(_changeHandlers[i].Listener, listener)
 					: !Equals(_changeHandlers[i].Listener, listener))
 					continue;
 				_changeHandlers.RemoveAt(i);
 				break;
 			}
+		}
+
+		// The element whose removals of element listeners are deferred on this thread, if any, and
+		// how many have been deferred. Static rather than per instance so that elements carry no
+		// extra state for this.
+		[ThreadStatic]
+		static Element t_deferringListenerRemovals;
+
+		[ThreadStatic]
+		static int t_deferredListenerRemovalCount;
+
+		bool HasResourcesChangedListeners
+			=> _changeHandlers is { Count: > 0 } handlers
+				&& (!ReferenceEquals(t_deferringListenerRemovals, this) || handlers.Count > t_deferredListenerRemovalCount);
+
+		/// <summary>
+		/// Removing a child's listener searches the listeners and shifts every listener after it.
+		/// While a layout removes many children at once, those removals are deferred instead:
+		/// listeners of elements whose real parent is no longer this element are skipped, and
+		/// <see cref="EndDeferringResourcesChangedListenerRemovals"/> removes them in a single pass
+		/// that keeps the order of the others. Returns <see langword="false"/> when removals cannot
+		/// be deferred, in which case the caller must not call the end method.
+		/// </summary>
+		internal bool TryBeginDeferringResourcesChangedListenerRemovals()
+		{
+			if (t_deferringListenerRemovals is not null)
+				return false;
+
+			if (_changeHandlers is not null)
+			{
+				// Only listeners removed during the deferral may be stale, or they would be dropped too.
+				foreach (var (listener, _, _) in _changeHandlers)
+				{
+					if (listener is Element element && !ReferenceEquals(element.TryGetRealParent(false), this))
+						return false;
+				}
+			}
+
+			t_deferringListenerRemovals = this;
+			t_deferredListenerRemovalCount = 0;
+			return true;
+		}
+
+		internal void EndDeferringResourcesChangedListenerRemovals()
+		{
+			if (!ReferenceEquals(t_deferringListenerRemovals, this))
+				return;
+
+			var removed = t_deferredListenerRemovalCount;
+			t_deferringListenerRemovals = null;
+			t_deferredListenerRemovalCount = 0;
+
+			if (removed == 0 || _changeHandlers is not { } handlers)
+				return;
+
+			int kept = 0;
+			for (int i = 0; i < handlers.Count; i++)
+			{
+				var handler = handlers[i];
+				if (handler.Listener is Element element && !ReferenceEquals(element.TryGetRealParent(false), this))
+					continue;
+				handlers[kept++] = handler;
+			}
+
+			handlers.RemoveRange(kept, handlers.Count - kept);
 		}
 
 		/// <summary>For internal use by .NET MAUI.</summary>
@@ -851,7 +980,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal virtual void OnParentResourceScopeChanged(ResourceScopeChangedEventArgs e)
 		{
-			if (_changeHandlers?.Count > 0)
+			if (HasResourcesChangedListeners)
 				InvokeResourcesChangedHandlers(e);
 
 			AppThemeSetterValues?.OnResourceScopeChanged(e);
@@ -960,13 +1089,21 @@ namespace Microsoft.Maui.Controls
 		{
 			if (values == null)
 				return;
-			if (_changeHandlers != null)
+			if (HasResourcesChangedListeners)
 			{
+				ResourcesChangedEventArgs e;
+				if (values is Dictionary<string, object> snapshot)
+				{
+					// Descendants can look up their own keys in the snapshot instead of scanning all of them.
+					e = new ResourcesChangedEventArgs(snapshot.Keys, key => snapshot.TryGetValue(key, out var value) ? value : null);
+				}
+				else
+				{
 #pragma warning disable CS0618 // Legacy code path for backward compatibility
-				var e = new ResourcesChangedEventArgs(values);
+					e = new ResourcesChangedEventArgs(values);
 #pragma warning restore CS0618
-				foreach (var (handler, _, _) in _changeHandlers.ToList())
-					InvokeResourcesChangedListener(handler, e);
+				}
+				InvokeResourcesChangedHandlers(e);
 			}
 			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources.IsEmpty)
@@ -1013,6 +1150,31 @@ namespace Microsoft.Maui.Controls
 
 		Func<string, object> _resourceKeyResolver;
 
+		internal void RefreshResourcesOnBrushAttachment()
+		{
+			if (!this.HasResourceScope())
+				return;
+
+			if (!HasResourcesChangedListeners && AppThemeSetterValues is null)
+			{
+				// Implicit-style registrations alone do not require a refresh if none are in scope.
+				bool hasMatchingResource = false;
+				foreach (var registration in _dynamicResources)
+				{
+					if (registration.Key is { } key && this.DefinesResourceKey(key))
+					{
+						hasMatchingResource = true;
+						break;
+					}
+				}
+				if (!hasMatchingResource)
+					return;
+			}
+
+			// Callbacks can consume keys that had no registrations before this refresh.
+			OnParentResourcesChanged(this.GetMergedResources());
+		}
+
 		object ResolveResourceKey(string key)
 		{
 			// Style class keys need to be merged across the entire parent chain,
@@ -1032,7 +1194,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			// Notify change handlers with keys + resolver (they can resolve on-demand)
-			if (_changeHandlers?.Count > 0)
+			if (HasResourcesChangedListeners)
 				InvokeResourcesChangedHandlers(new ResourcesChangedEventArgs(keys, resolver, isRemoval));
 
 			AppThemeSetterValues?.OnResourcesChanged(keys, resolver, isRemoval);
@@ -1046,6 +1208,9 @@ namespace Microsoft.Maui.Controls
 					NotifyVisualStateChangedListeners(keys, resolver, isRemoval: true);
 				return;
 			}
+
+			if (keys is Dictionary<string, object>.KeyCollection snapshotKeys && TryOnSnapshotResourceKeysChanged(snapshotKeys, resolver))
+				return;
 
 			var dynamicResourceKeys = GetDynamicResourceKeyFilter();
 			if (keys is HashSet<string> keySet)
@@ -1074,6 +1239,49 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		/// <summary>
+		/// Handles a resource snapshot by looking up this element's own keys instead of scanning every snapshot key.
+		/// Returns false when the ordered scan is needed, i.e. when more than one registered key changed.
+		/// </summary>
+		bool TryOnSnapshotResourceKeysChanged(Dictionary<string, object>.KeyCollection keys, Func<string, object> resolver)
+		{
+			string changedKey = null;
+			foreach (var registration in _dynamicResources)
+			{
+				var key = registration.Key;
+				if (key is null || !keys.Contains(key) || string.Equals(key, changedKey, StringComparison.Ordinal))
+					continue;
+				if (changedKey is not null)
+					return false;
+				changedKey = key;
+			}
+
+			if (changedKey is null)
+				return true;
+
+			var version = _dynamicResourceRegistrationVersion;
+			OnResourceKeyChanged(changedKey, keys, resolver);
+			if (version == _dynamicResourceRegistrationVersion)
+				return true;
+
+			// Registrations added by the callback must still see the keys that follow, as the ordered scan would.
+			bool reachedChangedKey = false;
+			foreach (string key in keys)
+			{
+				if (!reachedChangedKey)
+				{
+					reachedChangedKey = string.Equals(key, changedKey, StringComparison.Ordinal);
+					continue;
+				}
+				if (_dynamicResources.IsEmpty)
+					break;
+				var dynamicResourceKeys = GetDynamicResourceKeyFilter();
+				if (dynamicResourceKeys is null || dynamicResourceKeys.Contains(key))
+					OnResourceKeyChanged(key, keys, resolver);
+			}
+			return true;
+		}
+
 		// Below this many dynamic-resource properties, scanning them per changed key is cheaper than a set lookup.
 		const int DynamicResourceKeyFilterThreshold = 8;
 
@@ -1099,10 +1307,11 @@ namespace Microsoft.Maui.Controls
 		void InvokeResourcesChangedHandlers(ResourcesChangedEventArgs e)
 		{
 			int count = _changeHandlers.Count;
+			bool hasDeferredRemovals = ReferenceEquals(t_deferringListenerRemovals, this) && t_deferredListenerRemovalCount > 0;
 			if (count == 1)
 			{
 				var (handler, includeRemovals, resourceScopeAware) = _changeHandlers[0];
-				if (!e.IsRemoval || includeRemovals)
+				if ((!e.IsRemoval || includeRemovals) && (!hasDeferredRemovals || IsCurrentResourceListener(handler)))
 					InvokeResourcesChangedListener(handler, e is ResourceScopeChangedEventArgs scope && NeedsResourceScopeSnapshot(handler, resourceScopeAware) ? scope.ToSnapshot() : e);
 				return;
 			}
@@ -1110,7 +1319,22 @@ namespace Microsoft.Maui.Controls
 			var handlers = ArrayPool<(object Listener, bool IncludeRemovals, bool ResourceScopeAware)>.Shared.Rent(count);
 			try
 			{
-				_changeHandlers.CopyTo(handlers);
+				if (hasDeferredRemovals)
+				{
+					// Exclude removed listeners before invoking any callbacks, which can end the deferral.
+					count = 0;
+					foreach (var handler in _changeHandlers)
+					{
+						if (IsCurrentResourceListener(handler.Listener))
+							handlers[count++] = handler;
+					}
+				}
+				else
+				{
+					_changeHandlers.CopyTo(handlers);
+				}
+
+				// Retaining listeners share one snapshot, built before any callback can change resources.
 				ResourcesChangedEventArgs snapshot = e;
 				if (e is ResourceScopeChangedEventArgs scope)
 				{
@@ -1124,6 +1348,7 @@ namespace Microsoft.Maui.Controls
 						}
 					}
 				}
+
 				for (var i = 0; i < count; i++)
 				{
 					var (handler, includeRemovals, resourceScopeAware) = handlers[i];
@@ -1136,6 +1361,9 @@ namespace Microsoft.Maui.Controls
 				ArrayPool<(object Listener, bool IncludeRemovals, bool ResourceScopeAware)>.Shared.Return(handlers, clearArray: true);
 			}
 		}
+
+		bool IsCurrentResourceListener(object listener)
+			=> listener is not Element child || ReferenceEquals(child.TryGetRealParent(false), this);
 
 		static bool NeedsResourceScopeSnapshot(object listener, bool resourceScopeAware)
 			=> !resourceScopeAware && (listener is not ElementTemplate template || template.HasResourcesChangedListeners);

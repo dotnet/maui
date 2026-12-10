@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 	public sealed class EventTrigger : TriggerBase
 	{
 		static readonly MethodInfo s_handlerinfo = typeof(EventTrigger).GetRuntimeMethods().Single(mi => mi.Name == "OnEventTriggered" && mi.IsPublic == false);
-		readonly List<WeakReference<BindableObject>> _associatedObjects = new List<WeakReference<BindableObject>>();
+		readonly WeakList<BindableObject> _associatedObjects = new();
 
 		EventInfo _eventinfo;
 
@@ -58,20 +58,22 @@ namespace Microsoft.Maui.Controls
 			base.OnAttachedTo(bindable);
 			if (!string.IsNullOrEmpty(Event))
 				AttachHandlerTo(bindable);
-			_associatedObjects.Add(new WeakReference<BindableObject>(bindable));
+			_associatedObjects.Add(bindable);
 		}
 
 		internal override void OnDetachingFrom(BindableObject bindable)
 		{
-			_associatedObjects.RemoveAll(wr =>
+			var count = 0;
+			foreach (var target in _associatedObjects)
 			{
-				if (wr.TryGetTarget(out var target) && target == bindable)
-				{
-					DetachHandlerFrom(bindable);
-					return true;
-				}
-				return false;
-			});
+				if (target == bindable)
+					count++;
+			}
+			for (int i = 0; i < count; i++)
+			{
+				DetachHandlerFrom(bindable);
+				_associatedObjects.Remove(bindable);
+			}
 			base.OnDetachingFrom(bindable);
 		}
 
