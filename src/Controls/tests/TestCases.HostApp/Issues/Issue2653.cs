@@ -10,10 +10,12 @@ namespace Maui.Controls.Sample.Issues
 	{
 		BoxView bv = null;
 		Grid layout = null;
+		Label labelInstructions = null;
 		const string ButtonText = "Insert Box View";
 		const string MoveUp = "Move Box View Up";
 		const string MoveDown = "Move Box View Down";
 		const string BoxViewIsOverlappingButton = "Box View Is Overlapping";
+		const string BoxViewTapped = "Box View Tapped";
 		const string Success = "BoxView Not Overlapping";
 		string instructions = $"Click {ButtonText}. If Box View shows up over me test has failed.";
 		const string TestForButtonClicked = "Test For Clicked";
@@ -39,7 +41,7 @@ namespace Maui.Controls.Sample.Issues
 				}
 			});
 
-			var labelInstructions = new Label { Text = instructions, AutomationId = "OverlapResult" };
+			labelInstructions = new Label { Text = instructions, AutomationId = "OverlapResult" };
 
 			void UpdateOverlapResult()
 			{
@@ -128,6 +130,10 @@ namespace Maui.Controls.Sample.Issues
 				HorizontalOptions = LayoutOptions.Fill,
 				VerticalOptions = LayoutOptions.Fill
 			};
+			bv.GestureRecognizers.Add(new TapGestureRecognizer
+			{
+				Command = new Command(() => labelInstructions.Text = BoxViewTapped)
+			});
 
 			layout.Children.Insert(0, bv);
 			return true;
