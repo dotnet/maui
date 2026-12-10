@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Graphics.Drawable;
@@ -335,6 +336,50 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, shellHandler.BottomNavAppearanceTrackerCreationCount);
 				var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
 				Assert.Equal(expectedTabBackground.ToPlatform(), background.EndColor);
+			});
+		}
+
+		[Fact]
+		public async Task ShellContainersDoNotGroupPageContentForTalkBack()
+		{
+			SetupBuilder();
+
+			var label = new Label { Text = "First" };
+			var tapLayout = new VerticalStackLayout { new Label { Text = "Tap" } };
+			tapLayout.GestureRecognizers.Add(new TapGestureRecognizer());
+			var describedLayout = new VerticalStackLayout { new Label { Text = "Described" } };
+			SemanticProperties.SetDescription(describedLayout, "Group");
+			var page = new ContentPage
+			{
+				Content = new VerticalStackLayout
+				{
+					new VerticalStackLayout { label, new Label { Text = "Second" } },
+					tapLayout,
+					describedLayout
+				}
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ShellContent { Content = page }));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+
+				// TalkBack sees the navigation layout as a ScrollView and reads each of its important
+				// children as one item, so an important Shell container would swallow every Label (#36304).
+				var importantContainers = new List<string>();
+				for (var parent = ((AView)label.Handler.PlatformView).Parent as AView;
+					parent is not null && parent.Id != Resource.Id.navigation_layout;
+					parent = parent.Parent as AView)
+				{
+					if (parent.IsImportantForAccessibility)
+						importantContainers.Add(parent.GetType().Name);
+				}
+
+				Assert.Empty(importantContainers);
+
+				// Layouts with a gesture or a description stay a single TalkBack item.
+				Assert.True(((AView)tapLayout.Handler.PlatformView).IsImportantForAccessibility);
+				Assert.True(((AView)describedLayout.Handler.PlatformView).IsImportantForAccessibility);
 			});
 		}
 
