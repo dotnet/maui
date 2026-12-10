@@ -2116,11 +2116,10 @@ static class CSharpExpressionHelpers
 		ITypeSymbol? dataTypeSymbol = null,
 		ITypeSymbol? rootType = null)
 	{
-		// Re-run after parenthesizing global:: interpolation expressions so Roslyn re-parses
-		// nested calls/named arguments that initially fell inside an unparenthesized format clause.
-		const int maxPasses = 4;
+		// Each expansion can expose another xmlns reference initially parsed as format text.
+		// Resolve them all before parenthesizing, so a later prefix isn't kept as a format clause.
 		var current = code;
-		for (var pass = 0; pass < maxPasses; pass++)
+		while (true)
 		{
 			var next = ResolveXmlnsPrefixesPass(
 				current,
@@ -2130,13 +2129,12 @@ static class CSharpExpressionHelpers
 				typeCache,
 				dataTypeSymbol,
 				rootType);
-			next = ParenthesizeInterpolationGlobalAliases(next);
 			if (string.Equals(next, current, StringComparison.Ordinal))
 				break;
 			current = next;
 		}
 
-		return current;
+		return ParenthesizeInterpolationGlobalAliases(current);
 	}
 
 	static string ResolveXmlnsPrefixesPass(
@@ -2219,7 +2217,10 @@ static class CSharpExpressionHelpers
 
 			if (!string.IsNullOrEmpty(clrNamespace))
 			{
-				return $"global::{clrNamespace}.{typeName}";
+				// A malformed CLR namespace can reintroduce an xmlns prefix and make repeated expansion grow forever.
+				return clrNamespace!.IndexOf(':') >= 0
+					? match.Value
+					: $"global::{clrNamespace}.{typeName}";
 			}
 
 			return match.Value;
@@ -2759,7 +2760,8 @@ static class CSharpExpressionHelpers
 
 		if (token.Parent is not NameColonSyntax nameColon
 			|| nameColon.Parent is not ArgumentSyntax argument
-			|| argument.Parent is not TupleExpressionSyntax)
+			|| argument.Parent is not TupleExpressionSyntax tuple
+			|| !tuple.Arguments.GetSeparators().Any(separator => !separator.IsMissing))
 		{
 			return false;
 		}
@@ -4917,7 +4919,12 @@ static class CSharpExpressionHelpers
 		if (matches.Length == 0)
 			return code;
 
-		var syntaxRoot = ParseExpressionSyntaxRoot(code);
+		// Mask alias colons only in interpolation expressions, keeping offsets intact.
+		// Otherwise Roslyn consumes the rest of the hole as format text after "global:".
+		var parseCode = allowInterpolationFormatClause && code.IndexOf("::", StringComparison.Ordinal) >= 0
+			? TransformInterpolationHoles(code, MaskAliasQualifiers)
+			: code;
+		var syntaxRoot = ParseExpressionSyntaxRoot(parseCode);
 		var literalSpans = GetLiteralSegmentSpans(syntaxRoot);
 		var result = new StringBuilder(code.Length);
 		var currentIndex = 0;
