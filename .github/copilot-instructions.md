@@ -352,6 +352,12 @@ git commit -m "Fix: Description of the change"
   the user requested, and ask before substituting another.
 - Tie each optimisation to the trace frame or metric that motivated it. Keep the host otherwise
   idle, discard interrupted runs, and report inconclusive results as inconclusive.
+- For algorithmic scaling work, first ask whether the work can be avoided, then what N real apps
+  reach (dynamic resources per element: usually 1–3; indicator dots: a few). Benchmark small,
+  realistic and large N (for example 10, 1k and 10k) against `main`. Reject changes that slow down
+  small N, add allocations to win only at unrealistic N, or whose gain is masked by O(n) work
+  elsewhere on the same path (for example handlers rebuilding every indicator). On a shared host, treat
+  allocations and operation counts (enumerations, scans) as primary evidence and timings as secondary.
 - On Android, select the device in every layer (`adb -s <serial>` and MSBuild `-p:Device=<serial>`, which sets `AdbTarget`;
   `ADB_TARGET` alone is not enough), then verify which device ran.
 - Check free disk and emulator storage before long builds, traces or installs. Delete only outputs you created.
