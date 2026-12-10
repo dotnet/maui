@@ -160,6 +160,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, 1)]
+		[InlineData(false, 4)]
+		public async Task LatestSelectionWinsDuringItemsSourceReset(bool positionLast, int expectedIndex)
+		{
+			SetupBuilder();
+
+			var items = new[] { "A", "B", "C", "D", "E" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Position = 2,
+				Loop = true,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => IsSelected(2), timeout: 5000, message: "The initial carousel should center C.");
+
+				bool selectedDuringReset = false;
+				carouselView.CurrentItemChanged += SelectDuringReset;
+				carouselView.ItemsSource = items.ToArray();
+
+				Assert.True(selectedDuringReset, "The new selection should be requested during the adapter reset.");
+				await AssertEventually(() => IsSelected(expectedIndex), timeout: 5000, message: "The new adapter should center the latest selection.");
+
+				void SelectDuringReset(object sender, CurrentItemChangedEventArgs args)
+				{
+					if (args.CurrentItem is not null)
+						return;
+
+					carouselView.CurrentItemChanged -= SelectDuringReset;
+					selectedDuringReset = true;
+					if (positionLast)
+						carouselView.CurrentItem = items[4];
+					else
+						carouselView.PositionChanged += SelectFromPositionChanged;
+
+					carouselView.Position = 1;
+				}
+
+				void SelectFromPositionChanged(object sender, PositionChangedEventArgs args)
+				{
+					carouselView.PositionChanged -= SelectFromPositionChanged;
+					carouselView.CurrentItem = items[4];
+				}
+
+				bool IsSelected(int index) =>
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task SelectingCurrentItemInsideCurrentItemChangedUpdatesRenderedItem(bool loop)

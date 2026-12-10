@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Android.Content;
 using Android.Views;
 using AndroidX.RecyclerView.Widget;
@@ -220,19 +221,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// So we give it an alternate delegate for creating the views
 
 			var oldItemViewAdapter = ItemsViewAdapter;
+			var preferPosition = false;
 
 			UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
 			if (oldItemViewAdapter != null && _initialized)
 			{
+				var carousel = Carousel;
+				var savedPositionUpdateCounter = _adapterResetPositionUpdateCounter;
+				object currentItemAtPositionChange = null;
+
 				_isUpdatingAdapter = true;
+				carousel.PropertyChanging += CaptureCurrentItemBeforePositionChange;
 				try
 				{
 					SetPositionFromRenderer(0);
 					SetCurrentItemFromRenderer(null);
+					preferPosition = _adapterResetPositionUpdateCounter != savedPositionUpdateCounter
+						&& Equals(carousel.CurrentItem, currentItemAtPositionChange);
 				}
 				finally
 				{
+					carousel.PropertyChanging -= CaptureCurrentItemBeforePositionChange;
 					_isUpdatingAdapter = false;
+				}
+
+				void CaptureCurrentItemBeforePositionChange(object sender, PropertyChangingEventArgs args)
+				{
+					if (args.PropertyName != nameof(CarouselView.Position))
+						return;
+
+					currentItemAtPositionChange = carousel.CurrentItem;
+					// CurrentItem writes queued before Position belong to the earlier selection.
+					if (carousel.GetContext(CarouselView.CurrentItemProperty)?.DelayedSetters is { } pendingItems)
+					{
+						foreach (var pendingItem in pendingItems)
+							currentItemAtPositionChange = pendingItem.Value;
+					}
 				}
 			}
 
@@ -242,7 +266,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			base.UpdateAdapter();
 
-			UpdateInitialPosition();
+			UpdateInitialPosition(preferPosition);
 
 			SubscribeCollectionItemsSourceChanged(ItemsViewAdapter);
 		}
@@ -578,7 +602,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void UpdateInitialPosition()
+		void UpdateInitialPosition(bool preferPosition = false)
 		{
 			var itemCount = ItemsViewAdapter?.ItemsSource.Count ?? 0;
 			if (itemCount == 0)
@@ -586,7 +610,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			int position;
 
-			if (Carousel.CurrentItem != null)
+			var carouselPosition = Carousel.Position;
+			var hasPreferredPosition = preferPosition && carouselPosition >= 0 && carouselPosition < itemCount;
+			if (!hasPreferredPosition && Carousel.CurrentItem != null)
 			{
 				var carouselEnumerator = ItemsView.ItemsSource.GetEnumerator();
 				var items = new List<object>();
@@ -601,7 +627,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// The CurrentItem isn't found if, for example, enumerating the ItemsSource creates new items
 				// each time. Keep the current Position then, as iOS does, instead of setting it to -1
 				if (position == -1 && Carousel.Position >= 0 && Carousel.Position < items.Count)
-					position = Carousel.Position;
+					position = carouselPosition;
 
 				Carousel.Position = position;
 			}
