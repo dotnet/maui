@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UISlider CreatePlatformView()
 		{
-			var platformSlider = new SteppedNativeSlider(_proxy) { Continuous = true };
+			var platformSlider = new SteppedNativeSlider { Continuous = true };
 
 			if (OperatingSystem.IsMacCatalystVersionAtLeast(15) && platformSlider.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
 				platformSlider.PreferredBehavioralStyle = UIBehavioralStyle.Pad;
@@ -24,12 +24,16 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(UISlider platformView)
 		{
 			base.ConnectHandler(platformView);
-			_proxy.Connect(VirtualView, platformView);
+			_proxy.Connect(this, platformView);
+			if (platformView is SteppedNativeSlider stepped)
+				stepped.Proxy = _proxy;
 		}
 
 		protected override void DisconnectHandler(UISlider platformView)
 		{
-			base.DisconnectHandler(platformView);
+			if (platformView is SteppedNativeSlider stepped)
+				stepped.Proxy = null;
+
 			_proxy.Disconnect(platformView);
 			if (_sliderTapRecognizer is not null)
 			{
@@ -38,6 +42,7 @@ namespace Microsoft.Maui.Handlers
 				_sliderTapRecognizer.Dispose();
 				_sliderTapRecognizer = null;
 			}
+			base.DisconnectHandler(platformView);
 		}
 
 		internal void MapUpdateOnTap(bool isMapUpdateOnTapEnabled)
@@ -47,10 +52,11 @@ namespace Microsoft.Maui.Handlers
 				if (_sliderTapRecognizer is null)
 				{
 					var weakPlatformSlider = new WeakReference<UISlider>(PlatformView);
-					var weakVirtualSlider = new WeakReference<ISlider>(VirtualView);
+					var proxy = _proxy;
 					_sliderTapRecognizer = new UITapGestureRecognizer((recognizer) =>
 					{
-						if (weakPlatformSlider.TryGetTarget(out var platformSlider) && weakVirtualSlider.TryGetTarget(out var slider))
+						if (weakPlatformSlider.TryGetTarget(out var platformSlider) && proxy.Handler is SliderHandler handler &&
+							((IElementHandler)handler).PlatformView == platformSlider && proxy.VirtualView is ISlider slider)
 						{
 							var tappedLocation = recognizer.LocationInView(platformSlider);
 							if (tappedLocation != default)
@@ -130,11 +136,13 @@ namespace Microsoft.Maui.Handlers
 				.FireAndForget(handler);
 		}
 
-		sealed class SteppedNativeSlider(SliderProxy proxy) : UISlider
+		sealed class SteppedNativeSlider : UISlider
 		{
+			internal SliderProxy? Proxy { get; set; }
+
 			public override string? AccessibilityValue
 			{
-				get => proxy.VirtualView is ISlider slider && SliderSteps.TryCreate(slider, out _)
+				get => Proxy?.VirtualView is ISlider slider && SliderSteps.TryCreate(slider, out _)
 					? slider.Value.ToString("G", CultureInfo.CurrentCulture)
 					: base.AccessibilityValue;
 				set => base.AccessibilityValue = value;
@@ -142,13 +150,13 @@ namespace Microsoft.Maui.Handlers
 
 			public override void AccessibilityIncrement()
 			{
-				if (!SliderSteps.TryMove(proxy.VirtualView, 1))
+				if (!SliderSteps.TryMove(Proxy?.VirtualView, 1))
 					base.AccessibilityIncrement();
 			}
 
 			public override void AccessibilityDecrement()
 			{
-				if (!SliderSteps.TryMove(proxy.VirtualView, -1))
+				if (!SliderSteps.TryMove(Proxy?.VirtualView, -1))
 					base.AccessibilityDecrement();
 			}
 
@@ -165,7 +173,7 @@ namespace Microsoft.Maui.Handlers
 						UIKeyboardHidUsage.KeyboardDownArrow => -1,
 						_ => 0
 					};
-					if (direction != 0 && SliderSteps.TryMove(proxy.VirtualView, direction))
+					if (direction != 0 && SliderSteps.TryMove(Proxy?.VirtualView, direction))
 						return;
 				}
 
@@ -175,13 +183,14 @@ namespace Microsoft.Maui.Handlers
 
 		class SliderProxy
 		{
-			WeakReference<ISlider>? _virtualView;
+			WeakReference<SliderHandler>? _handler;
 
-			internal ISlider? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
+			internal SliderHandler? Handler => _handler is not null && _handler.TryGetTarget(out var handler) ? handler : null;
+			internal ISlider? VirtualView => ((IElementHandler?)Handler)?.VirtualView as ISlider;
 
-			public void Connect(ISlider virtualView, UISlider platformView)
+			public void Connect(SliderHandler handler, UISlider platformView)
 			{
-				_virtualView = new(virtualView);
+				_handler = new(handler);
 				platformView.ValueChanged += OnControlValueChanged;
 				platformView.AddTarget(OnTouchDownControlEvent, UIControlEvent.TouchDown);
 				platformView.AddTarget(OnTouchUpControlEvent, UIControlEvent.TouchUpInside | UIControlEvent.TouchUpOutside);
@@ -189,6 +198,7 @@ namespace Microsoft.Maui.Handlers
 
 			public void Disconnect(UISlider platformView)
 			{
+				_handler = null;
 				platformView.ValueChanged -= OnControlValueChanged;
 				platformView.RemoveTarget(OnTouchDownControlEvent, UIControlEvent.TouchDown);
 				platformView.RemoveTarget(OnTouchUpControlEvent, UIControlEvent.TouchUpInside | UIControlEvent.TouchUpOutside);
