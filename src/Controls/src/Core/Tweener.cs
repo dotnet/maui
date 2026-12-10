@@ -130,7 +130,7 @@ namespace Microsoft.Maui.Controls
 					return true;
 				}
 
-				Value = Math.Min(1.0f, (ms - _startDelay) / Length);
+				Value = Length == 0 ? 1.0f : Math.Min(1.0f, (ms - _startDelay) / Length);
 			}
 
 			long wantedFrames = (_lastMilliseconds / Rate) + 1;

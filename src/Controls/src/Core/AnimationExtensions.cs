@@ -142,6 +142,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Runs <paramref name="animation"/> on <paramref name="self"/>.</summary>
+		/// <remarks>An explicitly assigned <see cref="Microsoft.Maui.Animations.Animation.StartDelay"/> is measured in seconds and is added before <paramref name="length"/>, which is measured in milliseconds. Child animation timing remains relative to the parent animation's duration.</remarks>
 		public static void Animate(this IAnimatable self, string name, Animation animation, uint rate = 16, uint length = 250, Easing easing = null, Action<double, bool> finished = null,
 								   Func<bool> repeat = null)
 		{
@@ -157,7 +158,9 @@ namespace Microsoft.Maui.Controls
 				};
 			}
 
-			AnimateCore(self, name, x => x, animation.GetCallback(), rate, length, easing, finished, repeatCallback, null, animation.StartDelay * 1000);
+			// The Controls constructor's start value is an interpolation endpoint, not an explicit delay.
+			var startDelay = animation.IsStartDelayExplicitlySet ? animation.StartDelay * 1000 : 0;
+			AnimateCore(self, name, x => x, animation.GetCallback(), rate, length, easing, finished, repeatCallback, null, startDelay);
 		}
 
 		/// <summary>Animates <paramref name="self"/> from <paramref name="start"/> to <paramref name="end"/>.</summary>

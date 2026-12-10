@@ -12,6 +12,112 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class AnimationTests : BaseTestFixture
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DirectManagerCommitPreservesConstructorTiming(bool explicitlySetDelay)
+		{
+			using var manager = new ManualAnimationManager();
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v, 0.5, 1, finished: () => finished = true);
+			if (explicitlySetDelay)
+				animation.StartDelay = 0.5;
+
+			animation.Commit(manager);
+			manager.Tick(250);
+			Assert.Null(value);
+			Assert.False(finished);
+			manager.Tick(250);
+			Assert.Equal(0.5, value);
+			Assert.False(finished);
+			manager.Tick(250);
+			Assert.Equal(0.75, value);
+			Assert.False(finished);
+			manager.Tick(250);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+		}
+
+		[Fact]
+		public void ControlsCommitDoesNotTreatConstructorStartValueAsDelay()
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			var animation = new Animation(v => value = v, 0.5, 1);
+
+			animation.Commit(view, "constructor-start", length: 1000, finished: (_, _) => finished = true);
+
+			Assert.Equal(0.5, value);
+			manager.Tick(500);
+			Assert.Equal(0.75, value);
+			Assert.False(finished);
+			manager.Tick(500);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+		}
+
+		[Fact]
+		public void ControlsCommitHonorsExplicitDelayAssignedThroughBaseReference()
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			var animation = new Animation(v => value = v, 0.5, 1);
+			Microsoft.Maui.Animations.Animation baseAnimation = animation;
+			baseAnimation.StartDelay = 0.5;
+
+			animation.Commit(view, "explicit-delay", length: 1000);
+
+			Assert.Null(value);
+			manager.Tick(250);
+			Assert.Null(value);
+			manager.Tick(250);
+			Assert.Equal(0.5, value);
+			manager.Tick(1000);
+			Assert.Equal(1, value);
+			Assert.False(view.AnimationIsRunning("explicit-delay"));
+		}
+
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(0.5, 500)]
+		[InlineData(0.5, 501)]
+		public void ZeroDurationAnimationFinishesOnFirstTickAtOrAfterDelay(double delay, double elapsed)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double? value = null;
+			bool finished = false;
+			bool receivedNaN = false;
+			var animation = new Animation(v =>
+			{
+				receivedNaN |= double.IsNaN(v);
+				value = v;
+			}) { StartDelay = delay };
+
+			animation.Commit(view, "zero-duration", length: 0, finished: (_, _) => finished = true);
+
+			if (delay > 0)
+			{
+				manager.Tick(499);
+				Assert.Null(value);
+				Assert.False(finished);
+				manager.Tick(elapsed - 499);
+			}
+			else
+			{
+				manager.Tick(elapsed);
+			}
+
+			Assert.False(receivedNaN);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("zero-duration"));
+		}
+
+		[Theory]
 		[InlineData(0, 0)]
 		[InlineData(10, 0)]
 		[InlineData(0, 0.5)]
