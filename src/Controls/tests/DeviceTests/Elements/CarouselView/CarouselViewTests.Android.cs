@@ -107,13 +107,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 2, false, false)]
-		[InlineData(true, 0, false, false)]
-		[InlineData(true, 1, true, false)]
-		[InlineData(true, 0, true, false)]
-		[InlineData(true, 1, true, true)]
+		[InlineData(false, 2, false, false, false)]
+		[InlineData(true, 0, false, false, false)]
+		[InlineData(true, 1, true, false, false)]
+		[InlineData(true, 0, true, false, false)]
+		[InlineData(true, 1, true, true, false)]
+		[InlineData(false, 2, true, false, true)]
 		public async Task LatestStartupSelectionSupersedesCurrentItemWithoutBlockingLaterScroll(
-			bool selectByCurrentItem, int expectedIndex, bool afterReplay, bool animateReplacement)
+			bool selectByCurrentItem, int expectedIndex, bool afterReplay, bool animateReplacement, bool explicitScrollTo)
 		{
 			SetupBuilder();
 
@@ -154,7 +155,10 @@ namespace Microsoft.Maui.DeviceTests
 							recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
 							Equals(element.BindingContext, items[0]);
 						carouselView.IsScrollAnimated = animateReplacement;
-						carouselView.CurrentItem = items[expectedIndex];
+						if (explicitScrollTo)
+							carouselView.ScrollTo(expectedIndex, position: ScrollToPosition.Center, animate: false);
+						else
+							carouselView.CurrentItem = items[expectedIndex];
 					}, recyclerView);
 				}
 				else if (selectByCurrentItem)

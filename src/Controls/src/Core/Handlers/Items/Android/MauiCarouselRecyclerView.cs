@@ -372,7 +372,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				_replayedJumpAwaitsLayout |= ReferenceEquals(args, _replayingScrollTo);
+				if (ReferenceEquals(args, _replayingScrollTo))
+					_replayedJumpAwaitsLayout = true;
+				else if (_replayedJumpAwaitsLayout &&
+					(args.Mode != ScrollToMode.Position || args.ScrollToPosition != Microsoft.Maui.Controls.ScrollToPosition.Center ||
+						args.Index != _gotoPosition))
+				{
+					// A property-driven centered jump may already have set its own target.
+					_gotoPosition = -1;
+				}
+
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
 		}
