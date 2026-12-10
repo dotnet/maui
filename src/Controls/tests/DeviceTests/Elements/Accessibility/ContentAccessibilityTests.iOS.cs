@@ -2895,6 +2895,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 #pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
 	[Fact]
+	public Task PositiveFrameOpacityRefreshesAncestorAccessibilityProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var frame = new Frame { Content = new BoxView() };
+			var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+			var host = new ContentView { Content = new Grid { frame } };
+			SemanticProperties.SetDescription(host, "Actions");
+			var provider = Assert.IsType<ChildDependentContentView>(
+				CreateHandler<ChildDependentContentViewHandler>(host).PlatformView);
+
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(provider.IsAccessibilityElement);
+
+			frame.Opacity = 0.5;
+			Assert.True(renderer.Alpha > 0);
+			Assert.True(renderer.NativeFrameView.Alpha > 0);
+			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
+			Assert.True(provider.IsAccessibilityElement);
+			Assert.False(provider.ShouldGroupAccessibilityChildren);
+
+			frame.Opacity = 0.75;
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(provider.IsAccessibilityElement);
+			Assert.True(provider.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
 	public Task PositiveFrameOpacityDoesNotRefreshAttachedAncestor() =>
 		InvokeOnMainThreadAsync(() =>
 		{

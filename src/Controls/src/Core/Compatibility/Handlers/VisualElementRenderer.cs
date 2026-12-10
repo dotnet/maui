@@ -384,7 +384,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return;
 
 				if (opacityView is not null && ReferenceEquals(opacityView.Superview, this)
-					&& wasWrapperNonTransparent == (Alpha > 0) && wasNativeNonTransparent == (opacityView.Alpha > 0))
+					&& wasWrapperNonTransparent == (Alpha > 0) && wasNativeNonTransparent == (opacityView.Alpha > 0)
+					&& !ContentSemantics.HasCustomContentRoleProvider(opacityView.Superview))
 					return;
 
 				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
