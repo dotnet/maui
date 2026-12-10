@@ -276,11 +276,28 @@ namespace Microsoft.Maui.Controls
 			// Some wrappers forward the publisher's CollectionChanged event without replacing
 			// its sender. The per-source proxy prevents a detached invocation from reaching
 			// this handler after the source has been replaced.
-			UpdateCount((sender as IEnumerable) ?? ItemsSource);
+			var source = (sender as IEnumerable) ?? ItemsSource;
+
+			// Recounting an enumerable-only source is O(n). Move and same-size Replace never change
+			// the count, even when they arrive after a nested change, so the last count stays valid.
+			// Add/Remove deltas can't be trusted: after a nested Reset, a stale outer Add would be
+			// counted twice.
+			if (_enumeratedCount == Count && IsCountNeutral(e) && source is not ICollection && source is not IReadOnlyCollection<object>)
+				return;
+
+			UpdateCount(source);
 		}
+
+		static bool IsCountNeutral(NotifyCollectionChangedEventArgs e) =>
+			e.Action == NotifyCollectionChangedAction.Move ||
+			(e.Action == NotifyCollectionChangedAction.Replace && e.OldItems is not null && e.NewItems is not null && e.OldItems.Count == e.NewItems.Count);
+
+		// The last count computed by enumerating the source, or -1 when Count didn't come from enumeration.
+		int _enumeratedCount = -1;
 
 		void UpdateCount(IEnumerable source)
 		{
+			_enumeratedCount = -1;
 			if (source is ICollection collection)
 			{
 				Count = collection.Count;
@@ -298,6 +315,7 @@ namespace Microsoft.Maui.Controls
 			{
 				count++;
 			}
+			_enumeratedCount = count;
 			Count = count;
 		}
 
