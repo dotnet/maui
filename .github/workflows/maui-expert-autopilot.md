@@ -1098,7 +1098,7 @@ steps:
       # the merged commit credits them.
       if [ "${IS_FORK}" = "true" ] && [ -n "$(git rev-list "${MERGE_BASE}..HEAD")" ]; then
         AUTHOR="$(git log --reverse --format='%an <%ae>' "${MERGE_BASE}..HEAD" | sed -n 1,1p)"
-        TRAILERS="$(git log --reverse --format='Co-authored-by: %an <%ae>' "${MERGE_BASE}..HEAD" | grep -v 'noreply@github.com>$' | awk '!seen[$0]++')"
+        TRAILERS="$(git log --reverse --format='Co-authored-by: %an <%ae>' "${MERGE_BASE}..HEAD" | grep -v '\[bot\]' | awk '!seen[$0]++')"
         git reset -q --soft "${MERGE_BASE}"
         git commit -q --author="${AUTHOR}" -m "Changes from #${PR_NUMBER} by @${PR_AUTHOR}" \
           -m "Squashed into one commit for the follow-up PR; the net change is the same." -m "${TRAILERS}"
