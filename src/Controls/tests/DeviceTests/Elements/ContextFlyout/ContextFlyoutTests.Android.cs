@@ -718,11 +718,15 @@ namespace Microsoft.Maui.DeviceTests
 				var earlierCopy = FindItem(menu, "Copy");
 				using var queuedToolbar = new global::AndroidX.AppCompat.Widget.PopupMenu(editText.Context!, editText);
 				var queuedCopy = queuedToolbar.Menu.Add(earlierCopy.GroupId, earlierCopy.ItemId, 0, "Copy")!;
-				Assert.NotSame(earlierCopy, queuedCopy);
+				Assert.NotEqual(earlierCopy, queuedCopy);
 
 				// An app can replace its menu and claim the IDs the writer would reuse for Copy.
 				menu.Clear();
-				var appItem = menu.Add(earlierCopy.GroupId, earlierCopy.ItemId, 0, "App")!;
+				var appItem = menu.Add(earlierCopy.GroupId, earlierCopy.ItemId, 0, "Former App")!;
+				var staleAppItem = queuedToolbar.Menu.Add(appItem.GroupId, appItem.ItemId, 0, "Former App")!;
+				appItem.SetTitle("App");
+				var copiedAppItem = queuedToolbar.Menu.Add(appItem.GroupId, appItem.ItemId, 0, "App")!;
+				Assert.NotEqual(appItem, copiedAppItem);
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "Copy", "Disabled", "Edit", "Parent" }, GetTitles(menu));
@@ -747,7 +751,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(callback.OnActionItemClicked(null, appItem));
 				Assert.Equal(1, appCallback.Clicks);
 				Assert.Equal(2, copyClicks);
+				Assert.True(callback.OnActionItemClicked(null, copiedAppItem));
+				Assert.Equal(2, appCallback.Clicks);
+				Assert.Equal(2, copyClicks);
+				Assert.True(callback.OnActionItemClicked(null, staleAppItem));
+				Assert.Equal(2, appCallback.Clicks);
+				Assert.Equal(2, copyClicks);
 				Assert.True(callback.OnActionItemClicked(null, currentCopy));
+				Assert.Equal(3, copyClicks);
+
+				// If the IDs and title match both owners, the current app item takes precedence.
+				appItem.SetTitle("Copy");
+				Assert.True(callback.OnActionItemClicked(null, queuedCopy));
+				Assert.Equal(3, appCallback.Clicks);
 				Assert.Equal(3, copyClicks);
 
 				callback.OnDestroyActionMode(null);
@@ -781,11 +797,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(callback.OnPrepareActionMode(null, menu));
 				Assert.Equal(new[] { "App", "B", "Parent" }, GetTitles(menu));
 				Assert.True(callback.OnActionItemClicked(null, obsoleteItem));
-				Assert.Equal(1, appCallback.Clicks);
+				Assert.Equal(3, appCallback.Clicks);
 				Assert.True(callback.OnActionItemClicked(null, queuedItem));
 				Assert.Equal(0, aClicks);
 				Assert.Equal(0, bClicks);
-				Assert.Equal(1, appCallback.Clicks);
+				Assert.Equal(3, appCallback.Clicks);
 				Assert.True(callback.OnActionItemClicked(null, FindItem(menu, "B")));
 				Assert.Equal(1, bClicks);
 

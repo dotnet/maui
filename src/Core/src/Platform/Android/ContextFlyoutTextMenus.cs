@@ -93,7 +93,7 @@ namespace Microsoft.Maui.Platform
 
 			Dictionary<int, (int GroupId, HashSet<int>? EarlierGroups, WeakReference<IMenuElement> Element)>? _items;
 			ConditionalWeakTable<AMenuItem, WeakReference<IMenuElement>>? _issuedItems;
-			Dictionary<(int ItemId, int GroupId), WeakReference<IMenuElement>>? _issuedIds;
+			Dictionary<(int ItemId, int GroupId), (WeakReference<IMenuElement> Element, string Title)>? _issuedIds;
 			List<AMenuItem>? _appItemsWithIssuedIds;
 
 			// The items this callback added to the toolbar itself (sub menus go with their item). They're removed by
@@ -143,17 +143,30 @@ namespace Microsoft.Maui.Platform
 
 				if (item is not null && _issuedIds?.TryGetValue((item.ItemId, item.GroupId), out var queued) == true)
 				{
-					// An app may have claimed the IDs, but only its actual menu item is known to be current.
+					// A copied callback with reused IDs can reach the old action only when its title
+					// identifies that action and no current app item matches it.
 					if (_appItemsWithIssuedIds is not null)
 					{
-						foreach (var appItem in _appItemsWithIssuedIds)
+						var itemId = item.ItemId;
+						var groupId = item.GroupId;
+						var title = item.TitleFormatted?.ToString();
+						var hasAppOwner = false;
+						for (int i = 0; i < _appItemsWithIssuedIds.Count; i++)
 						{
-							if (appItem.Equals(item))
+							var appItem = _appItemsWithIssuedIds[i];
+							if (appItem.ItemId != itemId || appItem.GroupId != groupId)
+								continue;
+
+							hasAppOwner = true;
+							if (appItem.Equals(item) || title == appItem.TitleFormatted?.ToString())
 								return _inner?.OnActionItemClicked(mode, item) ?? false;
 						}
+
+						if (hasAppOwner && title != queued.Title)
+							return true;
 					}
 
-					ClickIfCurrent(mode, queued);
+					ClickIfCurrent(mode, queued.Element);
 					return true;
 				}
 
@@ -243,7 +256,7 @@ namespace Microsoft.Maui.Platform
 
 					items[itemId] = (groupId, earlierGroups, target);
 					(_issuedItems ??= new()).Add(menuItem, target);
-					(_issuedIds ??= new())[(itemId, groupId)] = target;
+					(_issuedIds ??= new())[(itemId, groupId)] = (target, element.Text ?? string.Empty);
 				})
 				{
 					FirstGroupId = FirstGroupId,
