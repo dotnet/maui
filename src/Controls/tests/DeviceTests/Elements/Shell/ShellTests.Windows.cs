@@ -364,6 +364,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AppOwnedBackFromNestedRootWithoutBehaviorUsesOuterCommandWhenOptedIn()
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.PreferNestedShellRootBackBehavior";
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+			var outerCalls = 0;
+			Shell.SetBackButtonBehavior(shell, new BackButtonBehavior { Command = new Command(() => outerCalls++) });
+			var nestedRoot = new ContentPage { Title = "Nested root" };
+			var nestedShell = new Shell { Items = { nestedRoot } };
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await PushNestedShellAsync(shell, nestedShell);
+				await AssertEventually(() => ReferenceEquals(nestedShell, shell.CurrentPage) &&
+					ReferenceEquals(nestedRoot, nestedShell.CurrentPage));
+
+				AppContext.TryGetSwitch(switchName, out var previous);
+				AppContext.SetSwitch(switchName, true);
+				try
+				{
+					Assert.True(shell.SendBackButtonPressed());
+					Assert.Equal(1, outerCalls);
+					Assert.Same(nestedShell, shell.CurrentPage);
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
