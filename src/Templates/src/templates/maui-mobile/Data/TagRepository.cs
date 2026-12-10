@@ -9,20 +9,6 @@ namespace MauiApp._1.Data;
 /// </summary>
 public class TagRepository
 {
-	private const string CreateTagTableSql = @"
-            CREATE TABLE IF NOT EXISTS Tag (
-                ID INTEGER PRIMARY KEY AUTOINCREMENT,
-                Title TEXT NOT NULL,
-                Color TEXT NOT NULL
-            );";
-
-	private const string CreateProjectsTagsTableSql = @"
-            CREATE TABLE IF NOT EXISTS ProjectsTags (
-                ProjectID INTEGER NOT NULL,
-                TagID INTEGER NOT NULL,
-                PRIMARY KEY(ProjectID, TagID)
-            );";
-
 	private bool _hasBeenInitialized = false;
 	private readonly ILogger _logger;
 
@@ -49,10 +35,20 @@ public class TagRepository
 		try
 		{
 			var createTableCmd = connection.CreateCommand();
-			createTableCmd.CommandText = CreateTagTableSql;
+			createTableCmd.CommandText = @"
+            CREATE TABLE IF NOT EXISTS Tag (
+                ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                Title TEXT NOT NULL,
+                Color TEXT NOT NULL
+            );";
 			await createTableCmd.ExecuteNonQueryAsync();
 
-			createTableCmd.CommandText = CreateProjectsTagsTableSql;
+			createTableCmd.CommandText = @"
+            CREATE TABLE IF NOT EXISTS ProjectsTags (
+                ProjectID INTEGER NOT NULL,
+                TagID INTEGER NOT NULL,
+                PRIMARY KEY(ProjectID, TagID)
+            );";
 			await createTableCmd.ExecuteNonQueryAsync();
 		}
 		catch (Exception e)
@@ -167,20 +163,7 @@ public class TagRepository
 		await using var connection = new SqliteConnection(Constants.DatabasePath);
 		await connection.OpenAsync();
 
-		return await SaveItemAsync(item, connection, null);
-	}
-
-	/// <summary>
-	/// Saves a tag using an open connection and an optional transaction.
-	/// </summary>
-	/// <param name="item">The tag to save.</param>
-	/// <param name="connection">The open database connection.</param>
-	/// <param name="transaction">The transaction to enlist in, if any.</param>
-	/// <returns>The ID of the saved tag.</returns>
-	public async Task<int> SaveItemAsync(Tag item, SqliteConnection connection, SqliteTransaction? transaction)
-	{
 		var saveCmd = connection.CreateCommand();
-		saveCmd.Transaction = transaction;
 		if (item.ID == 0)
 		{
 			saveCmd.CommandText = @"
@@ -215,32 +198,18 @@ public class TagRepository
 	public async Task<int> SaveItemAsync(Tag item, int projectID)
 	{
 		await Init();
-		await using var connection = new SqliteConnection(Constants.DatabasePath);
-		await connection.OpenAsync();
+		await SaveItemAsync(item);
 
-		return await SaveItemAsync(item, projectID, connection, null);
-	}
-
-	/// <summary>
-	/// Saves a tag and associates it with a project using an open connection and an optional transaction.
-	/// </summary>
-	/// <param name="item">The tag to save.</param>
-	/// <param name="projectID">The ID of the project.</param>
-	/// <param name="connection">The open database connection.</param>
-	/// <param name="transaction">The transaction to enlist in, if any.</param>
-	/// <returns>The number of rows affected.</returns>
-	public async Task<int> SaveItemAsync(Tag item, int projectID, SqliteConnection connection, SqliteTransaction? transaction)
-	{
-		await SaveItemAsync(item, connection, transaction);
-
-		var isAssociated = await IsAssociated(item, projectID, connection, transaction);
+		var isAssociated = await IsAssociated(item, projectID);
 		if (isAssociated)
 		{
 			return 0; // No need to save again if already associated
 		}
 
+		await using var connection = new SqliteConnection(Constants.DatabasePath);
+		await connection.OpenAsync();
+
 		var saveCmd = connection.CreateCommand();
-		saveCmd.Transaction = transaction;
 		saveCmd.CommandText = @"
         INSERT INTO ProjectsTags (ProjectID, TagID) VALUES (@projectID, @tagID)";
 		saveCmd.Parameters.AddWithValue("@projectID", projectID);
@@ -254,13 +223,16 @@ public class TagRepository
 	/// </summary>
 	/// <param name="item">The tag to save.</param>
 	/// <param name="projectID">The ID of the project.</param>
-	/// <param name="connection">The open database connection.</param>
-	/// <param name="transaction">The transaction to enlist in, if any.</param>
 	/// <returns>If tag is already associated with this project</returns>
-	static async Task<bool> IsAssociated(Tag item, int projectID, SqliteConnection connection, SqliteTransaction? transaction)
+	async Task<bool> IsAssociated(Tag item, int projectID)
 	{
+		await Init();
+
+		await using var connection = new SqliteConnection(Constants.DatabasePath);
+		await connection.OpenAsync();
+
+		// First check if the association already exists
 		var checkCmd = connection.CreateCommand();
-		checkCmd.Transaction = transaction;
 		checkCmd.CommandText = @"
 			SELECT COUNT(*) FROM ProjectsTags 
 			WHERE ProjectID = @projectID AND TagID = @tagID";
@@ -327,18 +299,5 @@ public class TagRepository
 		await dropTableCmd.ExecuteNonQueryAsync();
 
 		_hasBeenInitialized = false;
-	}
-
-	/// <summary>
-	/// Drops and recreates the Tag and ProjectsTags tables using an open connection and transaction.
-	/// </summary>
-	/// <param name="connection">The open database connection.</param>
-	/// <param name="transaction">The transaction to enlist in.</param>
-	public async Task ResetTableAsync(SqliteConnection connection, SqliteTransaction transaction)
-	{
-		var resetCmd = connection.CreateCommand();
-		resetCmd.Transaction = transaction;
-		resetCmd.CommandText = "DROP TABLE IF EXISTS Tag; DROP TABLE IF EXISTS ProjectsTags;" + CreateTagTableSql + CreateProjectsTagsTableSql;
-		await resetCmd.ExecuteNonQueryAsync();
 	}
 }

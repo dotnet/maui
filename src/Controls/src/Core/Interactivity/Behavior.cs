@@ -23,56 +23,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected Type AssociatedType { get; }
 
-		WeakList<BindableObject> _attachedTo;
-
-		/// <summary>
-		/// The element this behavior is attached to when it is attached to exactly one element, otherwise null.
-		/// RelativeSource bindings set on the behavior resolve from this element, because a behavior is not part
-		/// of the element tree and the same instance can be shared by several elements.
-		/// </summary>
-		internal Element AssociatedElement
-		{
-			get
-			{
-				if (_attachedTo is null)
-					return null;
-
-				BindableObject single = null;
-				foreach (var attached in _attachedTo)
-				{
-					if (single is not null)
-						return null;
-					single = attached;
-				}
-
-				return single as Element;
-			}
-		}
-
 		void IAttachedObject.AttachTo(BindableObject bindable)
 		{
 			if (bindable == null)
 				throw new ArgumentNullException(nameof(bindable));
 			if (!AssociatedType.IsInstanceOfType(bindable))
 				throw new InvalidOperationException("bindable not an instance of AssociatedType");
-
-			(_attachedTo ??= new()).Add(bindable);
-			// Resolve RelativeSource bindings before OnAttachedTo, so the behavior can read their values there.
-			ReapplyRelativeSourceBindings();
 			OnAttachedTo(bindable);
 		}
 
-		void IAttachedObject.DetachFrom(BindableObject bindable)
-		{
-			OnDetachingFrom(bindable);
-
-			if (_attachedTo is null)
-				return;
-
-			_attachedTo.Remove(bindable);
-
-			ReapplyRelativeSourceBindings();
-		}
+		void IAttachedObject.DetachFrom(BindableObject bindable) => OnDetachingFrom(bindable);
 
 		/// <summary>
 		/// Application developers override this method to implement the behaviors that will be associated with <paramref name="bindable" />.
