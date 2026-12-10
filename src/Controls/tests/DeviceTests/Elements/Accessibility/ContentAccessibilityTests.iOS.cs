@@ -596,6 +596,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task LayoutAddOfDecorativeViewRefreshesRoleAfterCustomAddCommand() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var commands = new CommandMapper<ILayout, ILayoutHandler>(LayoutHandler.CommandMapper);
+			commands.AppendToMapping(nameof(ILayoutHandler.Add), (_, _, _) => nativeSibling.IsAccessibilityElement = true);
+			var layoutHandler = new LayoutHandler(commandMapper: commands);
+			layoutHandler.SetMauiContext(MauiContext);
+			layout.Handler = layoutHandler;
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout.Add(new BoxView());
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class ExcludingLayoutHandler : LayoutHandler
 	{
 		public ExcludingLayoutHandler() : base(commandMapper: CreateCommandMapper())
@@ -823,6 +846,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			items.RemoveAt(items.Count - 1);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutAddOfDecorativeViewsDoesNotProbeExistingChildren(bool wrapDecoration) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout { sentinel };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeSentinel.HiddenReads = 0;
+			int updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 32; i++)
+			{
+				var decoration = new BoxView();
+				layout.Add(wrapDecoration ? new ContentView { Content = decoration } : decoration);
+			}
+
+			Assert.Equal(33, layout.Count);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			View reordered = wrapDecoration ? new ContentView { Content = new BoxView() } : new BoxView();
+			reordered.ZIndex = -1;
+			layout.Add(reordered);
+			Assert.Equal(++updates, handler.SemanticsUpdates);
+
+			layout.Insert(0, wrapDecoration ? new ContentView { Content = new BoxView() } : new BoxView());
+			Assert.Equal(++updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var action = new Button { Text = "Action" };
+			layout.Add(action);
+			Assert.Equal(updates + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			layout.Remove(action);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});

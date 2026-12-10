@@ -37,6 +37,9 @@ namespace Microsoft.Maui.Handlers
 		};
 
 #if __IOS__ || MACCATALYST
+		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultAddCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Add));
+
 		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultInsertCommand =
 			CommandMapper.GetCommand(nameof(ILayoutHandler.Insert));
 #endif

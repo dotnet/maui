@@ -43,24 +43,7 @@ namespace Microsoft.Maui.Handlers
 			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		public void Add(IView child)
-		{
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
-			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
-
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
-			var childPlatformView = child.ToPlatform(MauiContext);
-			PlatformView.InsertSubview(childPlatformView, targetIndex);
-
-			if (child.FlowDirection == FlowDirection.MatchParent)
-			{
-				childPlatformView.UpdateFlowDirection(child);
-			}
-
-			PlatformView.InvalidateAncestorsMeasures();
-			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
-		}
+		public void Add(IView child) => InsertChild(child, index: null);
 
 		public void Remove(IView child)
 		{
@@ -83,7 +66,9 @@ namespace Microsoft.Maui.Handlers
 			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		public void Insert(int index, IView child)
+		public void Insert(int index, IView child) => InsertChild(child, index);
+
+		void InsertChild(IView child, int? index)
 		{
 			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
@@ -92,7 +77,8 @@ namespace Microsoft.Maui.Handlers
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var childPlatformView = child.ToPlatform(MauiContext);
 			bool canSkipDecorativeAppend = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
-				&& index == VirtualView.Count - 1 && targetIndex == index
+				&& targetIndex >= 0 && targetIndex == VirtualView.Count - 1
+				&& (index.HasValue ? targetIndex == index.Value : ReferenceEquals(VirtualView[targetIndex], child))
 				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
 				&& IsStockShapeOrWrappedShape(child, childPlatformView);
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
