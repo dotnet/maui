@@ -95,14 +95,16 @@
 			};
 		}
 
-		Grid CreateTapTarget(Label result, View child)
+		Border CreateTapTarget(Label result, View child)
 		{
-			var target = new Grid
+			var target = new Border
 			{
+				AutomationId = $"{child.AutomationId}Target",
 				BackgroundColor = Colors.LightGray,
+				StrokeThickness = 0,
 				WidthRequest = 250,
 				HeightRequest = 50,
-				Children = { child }
+				Content = child
 			};
 			AddTapGesture(result, target, true);
 			return target;

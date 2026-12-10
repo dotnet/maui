@@ -25,15 +25,18 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			{
 				foreach (var container in containers)
 				{
-					var bounds = App.WaitForElement(container, $"Could not find the {container} tap target.").GetRect();
-					if (Device == TestDevice.Windows)
-						App.ClickCoordinates(bounds.CenterX(), bounds.CenterY());
-					else
-						App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
+					var parent = App.WaitForElementAndGetRect($"{container}Target");
+					var child = App.WaitForElementAndGetRect(container);
+					var x = parent.CenterX();
+					var y = parent.CenterY();
+					Assert.That(child.Contains(x, y), Is.True,
+						$"The {container} child must cover its parent's tap point.");
+					App.TapCoordinates(x, y);
 
 					var expected = $"{++tapCount}: {expectedRecipient}";
-					Assert.That(App.WaitForTextEqualToElement(Result, expected), Is.True,
-						$"Expected '{expected}' after tapping {container}.");
+					var reachedExpected = App.WaitForTextEqualToElement(Result, expected);
+					Assert.That(reachedExpected, Is.True, () =>
+						$"Expected '{expected}' after tapping {container}; got '{App.FindElement(Result).GetText()}'.");
 				}
 			}
 
