@@ -2217,7 +2217,10 @@ static class CSharpExpressionHelpers
 
 			if (!string.IsNullOrEmpty(clrNamespace))
 			{
-				return $"global::{clrNamespace}.{typeName}";
+				// A malformed CLR namespace can reintroduce an xmlns prefix and make repeated expansion grow forever.
+				return clrNamespace!.IndexOf(':') >= 0
+					? match.Value
+					: $"global::{clrNamespace}.{typeName}";
 			}
 
 			return match.Value;

@@ -64,6 +64,39 @@ public partial class PrefixedExpressionsPage : ContentPage
 	}
 
 	[Fact]
+	public void MalformedClrNamespace_DoesNotReintroduceXmlnsPrefixDuringFallback()
+	{
+		var xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:local:Helper"
+             x:Class="Repro.MalformedXmlnsPage">
+    <Label Text="{= local:Helper.Greeting}" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Repro;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class MalformedXmlnsPage : ContentPage
+{
+	public MalformedXmlnsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("local:Helper.Greeting", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::local:Helper.Helper.Greeting", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void AmbiguousMember_ReportsMAUIX2008()
 	{
 		var xaml =
