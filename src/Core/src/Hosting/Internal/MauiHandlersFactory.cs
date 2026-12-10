@@ -55,7 +55,7 @@ namespace Microsoft.Maui.Hosting.Internal
 		internal IElementHandler? GetHandler(Type type, IMauiContext mauiContext) =>
 			GetHandler(type, new HandlerActivationServiceProvider(this, mauiContext));
 
-		internal static IElementHandler? GetHandlerWithInjection(IMauiHandlersFactory handlers, Type viewType, IMauiContext mauiContext)
+		internal static IElementHandler? GetHandlerWithInjection(IMauiHandlersFactory handlers, Type viewType, IMauiContext mauiContext, bool required)
 		{
 			var activationServices = handlers is MauiHandlersFactory factory
 				? new HandlerActivationServiceProvider(factory, mauiContext, useConstructorInjection: true)
@@ -63,7 +63,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			try
 			{
 				if (activationServices is not null && handlers is MauiHandlersFactory handlersFactory)
-					return handlersFactory.GetHandler(viewType, activationServices);
+					return handlersFactory.GetHandler(viewType, activationServices, required);
 
 				return handlers.GetHandler(viewType, mauiContext);
 			}
@@ -131,7 +131,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			return (IElementHandler)ActivatorUtilities.CreateInstance(mauiContext.Services, handlerType);
 		}
 
-		IElementHandler? GetHandler(Type type, IServiceProvider implementationFactoryServiceProvider)
+		IElementHandler? GetHandler(Type type, IServiceProvider implementationFactoryServiceProvider, bool required = true)
 		{
 			// 1. Exact DI registration (allows overriding attribute-based defaults)
 			if (InternalCollection.TryGetService(type, out ServiceDescriptor? exactDescriptor)
@@ -171,6 +171,9 @@ namespace Microsoft.Maui.Hosting.Internal
 			{
 				return GetReplacementHandler(serviceType, assignedDescriptor, assignedHandler, implementationFactoryServiceProvider);
 			}
+
+			if (!required && exactDescriptor is null && resolution.ServiceType is null)
+				return null;
 
 			throw new HandlerNotFoundException($"Unable to find a {nameof(IElementHandler)} corresponding to {type}. Please register a handler for {type} using `Microsoft.Maui.Hosting.MauiHandlersCollectionExtensions.AddHandler` or `Microsoft.Maui.Hosting.MauiHandlersCollectionExtensions.TryAddHandler`");
 		}
@@ -443,8 +446,8 @@ namespace Microsoft.Maui.Hosting.Internal
 
 	static class MauiHandlersFactoryExtensions
 	{
-		internal static IElementHandler? GetHandlerWithInjection(this IMauiHandlersFactory handlers, Type type, IMauiContext mauiContext) =>
-			MauiHandlersFactory.GetHandlerWithInjection(handlers, type, mauiContext);
+		internal static IElementHandler? GetHandlerWithInjection(this IMauiHandlersFactory handlers, Type type, IMauiContext mauiContext, bool required) =>
+			MauiHandlersFactory.GetHandlerWithInjection(handlers, type, mauiContext, required);
 
 		internal static IElementHandler? GetHandler(this IMauiHandlersFactory handlers, Type type, IMauiContext mauiContext) =>
 			handlers is MauiHandlersFactory handlersFactory

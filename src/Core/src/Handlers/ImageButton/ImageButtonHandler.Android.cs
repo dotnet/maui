@@ -22,6 +22,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(ShapeableImageView platformView)
 		{
+			_menu?.Dispose();
+			_menu = null;
+
 			platformView.Click -= OnClick;
 			platformView.Touch -= OnTouch;
 			platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
@@ -108,7 +111,10 @@ namespace Microsoft.Maui.Handlers
 
 		void OnClick(object? sender, EventArgs e)
 		{
-			VirtualView?.Clicked();
+			if (_menu is { } menu)
+				menu.Show();
+			else
+				VirtualView?.Clicked();
 		}
 
 		void OnPlatformViewAttachedToWindow(object? sender, View.ViewAttachedToWindowEventArgs e)

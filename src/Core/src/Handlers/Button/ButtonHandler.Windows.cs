@@ -58,6 +58,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(Button platformView)
 		{
+			_menu?.Dispose();
+			_menu = null;
+
 			platformView.UnregisterPropertyChangedCallback(ContentControl.ContentProperty, _contentChangedToken);
 			platformView.UnregisterPropertyChangedCallback(FrameworkElement.FlowDirectionProperty, _flowDirectionChangedToken);
 			RestoreHorizontalTextAlignment(platformView);
@@ -281,7 +284,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapCornerRadius(IButtonHandler handler, IButtonStroke buttonStroke)
 		{
 			handler.PlatformView?.UpdateCornerRadius(buttonStroke);
-			
+
 			if (handler.VirtualView.Shadow is not null)
 			{
 				handler.UpdateValue(nameof(IButton.Shadow));
@@ -323,7 +326,8 @@ namespace Microsoft.Maui.Handlers
 
 		void OnClick(object sender, RoutedEventArgs e)
 		{
-			VirtualView?.Clicked();
+			if (VirtualView is { Menu: null } button)
+				button.Clicked();
 		}
 
 		void OnPointerPressed(object sender, PointerRoutedEventArgs e)

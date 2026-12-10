@@ -6,13 +6,43 @@ namespace Microsoft.Maui.Controls
 {
 	public abstract class FlyoutBase : Element, IFlyout
 	{
+		/// <summary>Bindable property for the attached primary-action <c>Menu</c> property.</summary>
+		public static readonly BindableProperty MenuProperty = BindableProperty<MenuFlyout>.CreateCompatible(
+			"Menu", typeof(FlyoutBase), null,
+			validateValue: (bindable, value) => bindable is Button || bindable is ImageButton
+				? true
+				: throw new ArgumentException("Primary-action menus are supported only on Button and ImageButton.", nameof(bindable)),
+			propertyChanged: (bindable, oldValue, newValue) =>
+				UpdateLogicalChildren(bindable, oldValue, newValue, GetContextFlyout(bindable)));
+
+		/// <summary>Sets the menu opened by a <see cref="Button"/> or <see cref="ImageButton"/> primary action.</summary>
+		/// <remarks>
+		/// A non-null menu replaces Clicked and Command execution. Setting null restores the normal action.
+		/// The button's IsEnabled and Command.CanExecute restrictions still apply.
+		/// </remarks>
+		/// <param name="bindable">The button.</param>
+		/// <param name="value">The menu, or null to restore the normal action.</param>
+		public static void SetMenu(BindableObject bindable, MenuFlyout value) => bindable.SetValue(MenuProperty, value);
+
+		/// <summary>Gets the primary-action menu of a <see cref="Button"/> or <see cref="ImageButton"/>.</summary>
+		/// <param name="bindable">The button.</param>
+		/// <returns>The menu, or null when the button has its normal action.</returns>
+		public static MenuFlyout GetMenu(BindableObject bindable) => (MenuFlyout)bindable.GetValue(MenuProperty);
+
 		/// <summary>Bindable property for attached property <c>ContextFlyout</c>.</summary>
 		/// <remarks>Use <see cref="ShowContextFlyout"/> to request programmatic presentation on supported platforms.</remarks>
 		public static readonly BindableProperty ContextFlyoutProperty = BindableProperty<FlyoutBase>.CreateCompatible("ContextFlyout", typeof(FlyoutBase), null,
 			propertyChanged: (bo, oldV, newV) =>
 			{
-				bo.AddRemoveLogicalChildren(oldV, newV);
+				UpdateLogicalChildren(bo, oldV, newV, bo is Button or ImageButton ? GetMenu(bo) : null);
 			});
+
+		static void UpdateLogicalChildren(BindableObject owner, object oldValue, object newValue, FlyoutBase otherMenu)
+		{
+			owner.AddRemoveLogicalChildren(
+				ReferenceEquals(oldValue, otherMenu) ? null : oldValue,
+				ReferenceEquals(newValue, otherMenu) ? null : newValue);
+		}
 
 		/// <summary>Sets the context menu that is shown for an element.</summary>
 		/// <param name="b">The element that shows the context menu.</param>
