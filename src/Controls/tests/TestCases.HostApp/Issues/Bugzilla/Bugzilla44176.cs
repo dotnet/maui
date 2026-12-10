@@ -75,19 +75,17 @@
 
 			var parent = new StackLayout
 			{
-				BackgroundColor = Colors.LightGray,
 				Spacing = 10,
 				Orientation = StackOrientation.Vertical,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
 				Children =
 				{
-					grid,
-					contentView,
-					stackLayout
+					CreateTapTarget(result, grid),
+					CreateTapTarget(result, contentView),
+					CreateTapTarget(result, stackLayout)
 				}
 			};
-			AddTapGesture(result, parent, true);
 
 			Content = new StackLayout
 			{
@@ -95,6 +93,19 @@
 				VerticalOptions = LayoutOptions.Center,
 				Children = { color, nonTransparent, result, parent }
 			};
+		}
+
+		Grid CreateTapTarget(Label result, View child)
+		{
+			var target = new Grid
+			{
+				BackgroundColor = Colors.LightGray,
+				WidthRequest = 250,
+				HeightRequest = 50,
+				Children = { child }
+			};
+			AddTapGesture(result, target, true);
+			return target;
 		}
 
 		void AddTapGesture(Label result, View view, bool isParent = false)
