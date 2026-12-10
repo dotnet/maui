@@ -74,31 +74,26 @@ namespace Microsoft.Maui.DeviceTests
 			await AssertionExtensions.WaitForGC(handlerReference, platformViewReference);
 		}
 
-		[Fact]
-		public async Task ProgressBarResetsFlowDirectionWhenExplicitAncestorIsRemoved()
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight, UISemanticContentAttribute.ForceLeftToRight)]
+		[InlineData(FlowDirection.RightToLeft, UISemanticContentAttribute.ForceRightToLeft)]
+		public async Task ProgressBarResetsFlowDirectionWhenTitleBarReturnsToMatchParent(
+			FlowDirection initialDirection, UISemanticContentAttribute initialSemanticContentAttribute)
 		{
 			SetupBuilder();
 
-			var titleBar = new TitleBar { FlowDirection = FlowDirection.LeftToRight };
-			var grid = new Grid { FlowDirection = FlowDirection.MatchParent };
-			var progressBar = new ProgressBar { FlowDirection = FlowDirection.MatchParent };
-			grid.Add(progressBar);
-			grid.Parent = titleBar;
-
-			var directions = await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(() =>
 			{
+				var progressBar = new ProgressBar();
+				var grid = new Grid { Children = { progressBar } };
+				var titleBar = new TitleBar { FlowDirection = initialDirection, Content = grid };
+
 				var handler = CreateHandler<ProgressBarHandler>(progressBar);
-				var initialDirection = handler.PlatformView.SemanticContentAttribute;
+				Assert.Equal(initialSemanticContentAttribute, handler.PlatformView.SemanticContentAttribute);
 
 				titleBar.FlowDirection = FlowDirection.MatchParent;
-				Controls.Internals.PropertyPropagationExtensions.PropagatePropertyChanged(
-					nameof(VisualElement.FlowDirection), grid, titleBar);
-
-				return (initialDirection, handler.PlatformView.SemanticContentAttribute);
+				Assert.Equal(UISemanticContentAttribute.Unspecified, handler.PlatformView.SemanticContentAttribute);
 			});
-
-			Assert.Equal(UISemanticContentAttribute.ForceLeftToRight, directions.initialDirection);
-			Assert.Equal(UISemanticContentAttribute.Unspecified, directions.SemanticContentAttribute);
 		}
 	}
 }
