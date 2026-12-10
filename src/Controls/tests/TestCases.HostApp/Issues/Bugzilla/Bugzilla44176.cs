@@ -75,6 +75,7 @@
 
 			var parent = new StackLayout
 			{
+				BackgroundColor = Colors.LightGray,
 				Spacing = 10,
 				Orientation = StackOrientation.Vertical,
 				HorizontalOptions = LayoutOptions.Center,
