@@ -42,7 +42,7 @@ head and does the next step:
 | Expert review has findings | **Fix round** |
 | Expert review is clean, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
-| Tests failed | **Fix round** for the failures this PR causes. If it publishes nothing, the loop stops for a maintainer decision |
+| Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol and MAI Code 2 both judge every failure unrelated to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
 | Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
 | Test run still could not complete after 3 hours | Stop for a maintainer decision |
@@ -217,9 +217,10 @@ How the fixes are published:
   Conflicts outside `src/` (for example in `.github/`) are left for the author: the round publishes nothing and says
   which files still conflict.
 - **Any other fork PR**, or any PR when `AUTOPILOT_PUSH_TOKEN` is missing: the round opens an `[autopilot]` follow-up PR. That PR
-  keeps the contributor's commits, and the loop moves to it. If any of those commits touched files outside `src/`
-  (even ones a later commit reverted), they're squashed into one commit by the contributor with the same net change,
-  because the follow-up patch may only change `src/` and `PublicAPI.Unshipped.txt`. A conflicts round there applies
+  carries the contributor's changes, squashed into one commit with the same net change and a `Co-authored-by` trailer
+  for each of their commit authors (publication re-creates commits under the push token's identity, and the patch may
+  only change `src/` and `PublicAPI.Unshipped.txt`). The loop moves to it, and the original PR is closed with a
+  **Superseded by** comment that credits its author. A conflicts round there applies
   the PR's changes onto the base tip as one commit.
 
 `AUTOPILOT_PUSH_TOKEN` is a secret in the `copilot-pat-pool` environment: a classic PAT of a maintainer with the

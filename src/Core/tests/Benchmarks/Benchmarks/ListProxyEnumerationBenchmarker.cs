@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.ObjectModel;
 using BenchmarkDotNet.Attributes;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Dispatching;
@@ -15,6 +16,8 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 		IEnumerable _synchronizedSource;
 		ListProxy _cached;
 		ListProxy _indexed;
+		ObservableCollection<object> _observable;
+		ListProxy _observableProxy;
 
 		[GlobalSetup]
 		public void Setup()
@@ -31,12 +34,15 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 			_indexed = new ListProxy(items);
 			_ = _cached[0];
 			_ = _indexed[0];
+			_observable = new ObservableCollection<object>(items);
+			_observableProxy = new ListProxy(_observable);
 		}
 
 		[GlobalCleanup]
 		public void Cleanup()
 		{
 			BindingBase.DisableCollectionSynchronization(_synchronizedSource);
+			System.GC.KeepAlive(_observableProxy);
 			DispatcherProvider.SetCurrent(null);
 		}
 
@@ -51,6 +57,12 @@ namespace Microsoft.Maui.Handlers.Benchmarks
 
 		[Benchmark]
 		public object IndexedAccess() => _indexed[Count - 1];
+
+		[Benchmark]
+		public void IndexedCollectionChanged()
+		{
+			_observable[0] = _observable[1];
+		}
 
 		static IEnumerable Enumerate(object[] items)
 		{
