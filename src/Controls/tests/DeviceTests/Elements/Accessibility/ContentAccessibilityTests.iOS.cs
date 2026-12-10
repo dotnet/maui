@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Hosting;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
@@ -549,6 +550,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	{
 		public CustomizedScrollViewHandler() : base(CreateMapper())
 		{
+		}
+
+		[Fact]
+		public Task CoreRefreshViewRefreshesAncestorAfterContentAppend() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var refresh = new CoreRefreshView { Content = new Button { Text = "Initial action" } };
+				var refreshHandler = CreateHandler<CustomizedRefreshViewHandler>(refresh);
+				var host = new ContentView { Content = refresh };
+				SemanticProperties.SetDescription(host, "Actions");
+				var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+				Assert.Same(refreshHandler, refresh.Handler);
+				Assert.False(nativeHost.IsAccessibilityElement);
+
+				refresh.Content = new Button { AutomationId = "HiddenAction", Text = "Replaced action" };
+				refreshHandler.UpdateValue(nameof(IRefreshView.Content));
+				Assert.True(Assert.Single(refreshHandler.PlatformView.Subviews).AccessibilityElementsHidden);
+				Assert.True(nativeHost.IsAccessibilityElement);
+				Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+
+				refresh.Content = new Button { Text = "Restored action" };
+				refreshHandler.UpdateValue(nameof(IRefreshView.Content));
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			});
+
+		sealed class CoreRefreshView : View, IRefreshView
+		{
+			public IView Content { get; set; } = null!;
+			public bool IsRefreshing { get; set; }
+			public Paint? RefreshColor => null;
+		}
+
+		sealed class CustomizedRefreshViewHandler : RefreshViewHandler
+		{
+			public CustomizedRefreshViewHandler() : base(CreateMapper())
+			{
+			}
+
+			static PropertyMapper<IRefreshView, IRefreshViewHandler> CreateMapper()
+			{
+				var mapper = new PropertyMapper<IRefreshView, IRefreshViewHandler>(Mapper);
+				mapper.AppendToMapping(nameof(IRefreshView.Content), (handler, view) =>
+					Assert.Single(handler.PlatformView.Subviews).AccessibilityElementsHidden = view.Content.AutomationId == "HiddenAction");
+				return mapper;
+			}
 		}
 
 		static PropertyMapper<IScrollView, IScrollViewHandler> CreateMapper()

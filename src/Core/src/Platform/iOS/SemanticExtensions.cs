@@ -65,7 +65,7 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool RefreshesAfterContentMapping(IElementHandler handler) =>
 			RuntimeFeature.IsAccessibilityContentHierarchyEnabled && handler is Handlers.ElementHandler and IViewHandler
-				&& handler.VirtualView is IContentView;
+				&& handler.VirtualView is IContentView or IRefreshView;
 
 		internal static void ContentMapped(IViewHandler handler)
 		{
