@@ -545,8 +545,9 @@ namespace Microsoft.Maui.Controls
 		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
 		{
 			if (property == ItemsSourceProperty)
-				return GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
-					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null;
+				return GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
+					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } itemSelection &&
+					 itemSelection.GetRealizedMode(SelectedItemProperty) is not (BindingMode.OneWay or BindingMode.OneTime));
 
 			if (property == SelectedItemProperty)
 				return !IsInputOnlySelectionBinding(property) ||

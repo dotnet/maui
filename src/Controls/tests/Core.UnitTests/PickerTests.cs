@@ -3792,6 +3792,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.ChangedItemWrites);
 		}
 
+		[Fact]
+		public void TypedAncestorItemsSourceRefreshesBeforeInputIndexCanClampToOutgoingList()
+		{
+			var picker = new Picker();
+			var parent = new ContentView { Content = picker };
+			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PickerSelectionContext, IList<string>>(
+				model => (model.Items, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			parent.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0);
+
+			parent.BindingContext = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: 2);
+
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Equal("D", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(BindingMode.OneWayToSource, false)]
 		[InlineData(BindingMode.TwoWay, false)]
@@ -3867,11 +3887,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("D", picker.SelectedItem);
 		}
 
-		[Fact]
-		public void TypedAncestorItemsSourceWithoutSelectionBindingsRetainsContextNotificationOrder()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForInputOnlySelection(bool bindItem)
 		{
-			var previous = new PickerSelectionContext(new[] { "A" });
-			var next = new PickerSelectionContext(new[] { "B" });
+			var previous = new PickerSelectionContext(new[] { "A", "B" }, "A");
+			var next = new PickerSelectionContext(new[] { "A", "C" }, "A");
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			System.Collections.IList itemsAtContextChange = null;
@@ -3882,11 +3904,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
 
 			parent.BindingContext = next;
 
 			Assert.Same(previous.Items, itemsAtContextChange);
 			Assert.Same(next.Items, picker.ItemsSource);
+			if (bindItem)
+				Assert.Equal("A", picker.SelectedItem);
 		}
 
 		[Theory]
