@@ -479,11 +479,14 @@ namespace Microsoft.Maui.Platform
 		static bool HasContentSemantics(Semantics semantics) =>
 			semantics.IsHeading || !string.IsNullOrWhiteSpace(semantics.Description) || !string.IsNullOrWhiteSpace(semantics.Hint);
 
+		internal static bool CanRefreshContentSemantics(IViewHandler handler) =>
+			handler.VirtualView is { } view && handler.PlatformView is UIView platformView
+				&& UsesContentSemantics(platformView, view)
+				&& view.Semantics is { } semantics && HasContentSemantics(semantics);
+
 		internal static bool RefreshContentSemantics(IViewHandler handler)
 		{
-			if (handler.VirtualView is not { } view || handler.PlatformView is not UIView platformView
-				|| !UsesContentSemantics(platformView, view)
-				|| !(view.Semantics is { } semantics && HasContentSemantics(semantics)))
+			if (!CanRefreshContentSemantics(handler))
 				return false;
 
 			handler.UpdateValue(nameof(IView.Semantics));

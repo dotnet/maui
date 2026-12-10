@@ -1057,7 +1057,7 @@ namespace Microsoft.Maui.Controls.Platform
 			bool buttonsChanged = e.Is(TapGestureRecognizer.ButtonsProperty);
 			bool tapCountChanged = e.Is(TapGestureRecognizer.NumberOfTapsRequiredProperty);
 			if ((buttonsChanged || tapCountChanged)
-				&& (Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler)
+				&& (Microsoft.Maui.Platform.SemanticExtensions.CanRefreshContentSemantics(_handler)
 					|| (RuntimeFeature.IsAccessibilityDirectActivationEnabled
 						&& _handler.PlatformView is Microsoft.Maui.Platform.MauiView nativeView
 						&& _handler.VirtualView is View view

@@ -231,7 +231,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	{
 		var border = new Border { Content = new Button { Text = "Child action" } };
 		SemanticProperties.SetDescription(border, "Actions");
-		var handler = await CreateHandlerAsync<BorderHandler>(border);
+		var handler = await CreateHandlerAsync<CountingBorderHandler>(border);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
@@ -245,7 +245,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) != 0);
+			int semanticsUpdates = handler.SemanticsUpdates;
 			tap.NumberOfTapsRequired = 2;
+			Assert.Equal(semanticsUpdates + 1, handler.SemanticsUpdates);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True((handler.PlatformView.AccessibilityTraits & UIAccessibilityTrait.Button) == 0);
 			tap.NumberOfTapsRequired = 1;
