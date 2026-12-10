@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public DataTemplate CurrentTemplate
 		{
 			get => _currentTemplate is not null && _currentTemplate.TryGetTarget(out var target) ? target : null;
-			private set => WeakReferenceExtensions.SetWeakTarget(ref _currentTemplate, value);
+			private set => _currentTemplate = value is null ? null : new(value);
 		}
 
 		// Keep track of the cell size so we can verify whether a measure invalidation 
@@ -61,7 +61,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal IPlatformViewHandler PlatformHandler
 		{
 			get => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
-			set => WeakReferenceExtensions.SetWeakTarget(ref _handler, value);
+			set => _handler = value == null ? null : new(value);
 		}
 
 		public override void ConstrainTo(CGSize constraint)
