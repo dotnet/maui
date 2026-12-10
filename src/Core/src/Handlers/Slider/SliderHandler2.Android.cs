@@ -14,12 +14,7 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
                 [nameof(ISlider.MaximumTrackColor)] = MapMaximumTrackColor,
                 [nameof(ISlider.ThumbColor)] = MapThumbColor,
                 [nameof(ISlider.ThumbImageSource)] = MapThumbImageSource,
-                [nameof(ISteppedSlider.StepSize)] = (handler, _) =>
-                {
-                    handler.UpdateValue(nameof(ISlider.Minimum));
-                    handler.UpdateValue(nameof(ISlider.Maximum));
-                    handler.UpdateValue(nameof(ISlider.Value));
-                },
+                [nameof(ISteppedSlider.StepSize)] = SliderHandler.MapStepSize,
             };
 
     public static CommandMapper<ISlider, SliderHandler2> CommandMapper =

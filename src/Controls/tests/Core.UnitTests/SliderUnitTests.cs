@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -9,6 +10,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class SliderUnitTests : BaseTestFixture
 	{
+		[Fact]
+		public void ContinuousSliderMapsRangeAndValueOnceOnAttach()
+		{
+			var slider = new Slider(2, 12, 5);
+			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
+			var calls = new List<string>();
+			var mapper = new PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper);
+			foreach (var key in keys)
+				mapper.AppendToMapping(key, (_, _) => calls.Add(key));
+
+			var handler = new PlatformlessSliderHandler(mapper);
+			handler.SetVirtualView(slider);
+
+			Assert.Equal(keys.Order(), calls.Order());
+
+			foreach (double? stepSize in new double?[] { 3, null })
+			{
+				calls.Clear();
+				slider.StepSize = stepSize;
+				Assert.Equal(5d, slider.Value);
+				Assert.Equal(keys, calls);
+			}
+
+			slider.StepSize = 3;
+			calls.Clear();
+			handler.SetVirtualView(new Slider(2, 12, 5));
+			Assert.Equal(keys.Order(), calls.Order());
+		}
+
+		sealed class PlatformlessSliderHandler(IPropertyMapper mapper) : SliderHandler(mapper)
+		{
+			protected override object CreatePlatformView() => new object();
+		}
+
 		[Theory]
 		[InlineData(0, 10, 3, 9.49, 9)]
 		[InlineData(0, 10, 3, 9.5, 10)]
