@@ -479,4 +479,54 @@ button { color: blue; }
 			=> System.Text.RegularExpressions.Regex.Match(source, @"internal static class (\w+)").Groups[1].Value;
 		Assert.NotEqual(ClassName(compiled[0]), ClassName(compiled[1]));
 	}
+
+	[Theory]
+	[InlineData('\u0085', "0085")]
+	[InlineData('\u2028', "2028")]
+	[InlineData('\u2029', "2029")]
+	public void CompiledCssEscapesCSharpNewlines(char newline, string escape)
+	{
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
+		var css = new AdditionalCssFile("Styles.css", $"label {{ font-family: A{newline}B; }}");
+		var result = RunGenerator<XamlGenerator>(compilation, css);
+		var source = result.Results.Single().GeneratedSources.Single(s => s.HintName.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal)).SourceText;
+		Assert.Contains($"A\\u{escape}B", source.ToString(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CompiledCssPreservesStringValuesAndDeferredShorthands()
+	{
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
+		var css = new AdditionalCssFile("Styles.css",
+			"entry { -maui-placeholder: 20px; } :root { --border: 2 solid red; } button { border: var(--border); }");
+		var result = RunGenerator<XamlGenerator>(compilation, css);
+		var source = result.Results.Single().GeneratedSources.Single(s => s.HintName.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal)).SourceText.ToString();
+		Assert.Contains("\"-maui-placeholder\", \"20px\"", source, StringComparison.Ordinal);
+		Assert.Contains("\"border\", \"var(--border)\"", source, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CssResourceWithoutCompiledRuntimeUsesLegacyMetadata()
+	{
+		var compilation = CreateMauiCompilation();
+		var controls = compilation.References.Single(r => r.Display == typeof(Button).Assembly.Location);
+		compilation = compilation.RemoveReferences(controls);
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalCssFile("Legacy.css", "label { color: red; }"),
+			assertNoCompilationErrors: false);
+		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal));
+		Assert.Contains(result.GeneratedTrees, t => t.ToString().Contains("XamlResourceId", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void CompiledCssRegenerationUpdatesAndCompilesFactory()
+	{
+		var compilation = CreateMauiCompilation();
+		var css = new AdditionalCssFile("Mutable.css", "label { color: red; }");
+		var edited = new AdditionalCssFile("Mutable.css", "label { color: blue; }");
+		var (_, updated, output, _) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(compilation,
+			(driver, input) => (driver.ReplaceAdditionalText(css.Text, edited.Text), input), css);
+		Assert.Contains("\"blue\"", updated.GeneratedTrees.Single(t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal)).ToString(), StringComparison.Ordinal);
+		Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error
+			&& d.Location.SourceTree?.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal) == true);
+	}
 }
