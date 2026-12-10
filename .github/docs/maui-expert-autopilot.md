@@ -42,7 +42,7 @@ head and does the next step:
 | Expert review has findings | **Fix round** |
 | Expert review is clean, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
-| Tests failed | **Fix round** for the failures this PR causes. If it publishes nothing, the loop stops for a maintainer decision |
+| Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol and MAI Code 2 both judge every failure unrelated to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run) | Done: comment, remove the label |
 | Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
 | Test run still could not complete after 3 hours | Stop for a maintainer decision |
