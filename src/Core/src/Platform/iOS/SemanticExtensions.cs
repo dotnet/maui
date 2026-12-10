@@ -545,16 +545,7 @@ namespace Microsoft.Maui.Platform
 					return;
 				}
 
-				if (!s_contentRoleDefaults.TryGetValue(platformView, out var saved))
-				{
-					bool defaultRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
-						? semantics.IsAccessibilityElement : nativeRole;
-					saved = new(defaultRole);
-					s_contentRoleDefaults.Add(platformView, saved);
-				}
-
-				saved.RequestedRole = requestedRole;
-				saved.EffectiveRole = effectiveRole;
+				SaveAutomationRole(platformView, requestedRole, effectiveRole, previous?.Value ?? nativeRole);
 			}
 			finally
 			{
@@ -563,15 +554,26 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static void SaveRendererAutomationRole(IViewHandler handler, UIView platformView)
+		static void SaveAutomationRole(UIView platformView, bool? requestedRole, bool effectiveRole, bool nativeDefault)
 		{
-			// Compatibility renderers can change the mapped role from their property callbacks.
-			if (handler.VirtualView is IContentViewAccessibility { IsInAccessibleTree: { } requestedRole }
-				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved))
+			if (!s_contentRoleDefaults.TryGetValue(platformView, out var saved))
 			{
-				saved.RequestedRole = requestedRole;
-				saved.EffectiveRole = platformView.IsAccessibilityElement;
+				bool defaultRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
+					? semantics.IsAccessibilityElement : nativeDefault;
+				saved = new(defaultRole);
+				s_contentRoleDefaults.Add(platformView, saved);
 			}
+
+			saved.RequestedRole = requestedRole;
+			saved.EffectiveRole = effectiveRole;
+		}
+
+		internal static void SaveRendererAutomationRole(IViewHandler handler, UIView platformView, bool mappedRole)
+		{
+			bool effectiveRole = platformView.IsAccessibilityElement;
+			if (effectiveRole != mappedRole && handler.VirtualView is IView content
+				&& content is IContentViewAccessibility view && IsContentSemanticsHost(platformView, content))
+				SaveAutomationRole(platformView, view.IsInAccessibleTree, effectiveRole, mappedRole);
 		}
 
 		internal static bool MapContentAccessibilityRole(IViewHandler handler, bool? role)

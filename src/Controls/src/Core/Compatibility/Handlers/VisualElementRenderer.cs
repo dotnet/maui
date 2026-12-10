@@ -119,6 +119,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		partial void ElementPropertyChangedPartial(object sender, PropertyChangedEventArgs e);
 
+#if IOS || MACCATALYST
+		[ThreadStatic]
+		static IViewHandler? s_rendererMappingAutomationRole;
+		[ThreadStatic]
+		static bool s_mappedAutomationRole;
+#endif
+
 		protected virtual void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			if (Element is TElement element && e.PropertyName != null)
@@ -134,6 +141,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 					_mapper.UpdateProperty(this, element, e.PropertyName);
 				}
+#if IOS || MACCATALYST
+				if (ReferenceEquals(s_rendererMappingAutomationRole, this)
+					&& e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+					&& ((IElementHandler)this).PlatformView is PlatformView nativeView)
+					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
+#endif
 			}
 
 			ElementPropertyChanged?.Invoke(sender, e);
@@ -359,9 +372,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool affectsRole = enabled && (contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
 				// Avoid a refresh batch on the opacity hot path.
 				using var refresh = affectsRole && !isOpacity ? ContentSemantics.BeginContentRoleRefresh() : default;
+				if (enabled && isAutomationRole && ((IElementHandler)this).PlatformView is PlatformView automationView)
+					UpdateRendererAutomationRole(element, property, automationView);
+				else
+				{
 #endif
-				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+					OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
 #if IOS || MACCATALYST
+				}
 				if (!affectsRole || !ReferenceEquals(Element, element))
 					return;
 
@@ -371,9 +389,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
 					return;
-
-				if (isAutomationRole)
-					ContentSemantics.SaveRendererAutomationRole(this, platformView);
 
 				// Derived renderers and event subscribers can change the native role after the mapper.
 				if (contentChanged)
@@ -390,6 +405,27 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #endif
 			}
 		}
+
+#if IOS || MACCATALYST
+		void UpdateRendererAutomationRole(IElement element, string property, PlatformView platformView)
+		{
+			var previousRenderer = s_rendererMappingAutomationRole;
+			bool previousRole = s_mappedAutomationRole;
+			s_rendererMappingAutomationRole = this;
+			s_mappedAutomationRole = platformView.IsAccessibilityElement;
+			try
+			{
+				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+				if (ReferenceEquals(Element, element) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView))
+					ContentSemantics.SaveRendererAutomationRole(this, platformView, s_mappedAutomationRole);
+			}
+			finally
+			{
+				s_rendererMappingAutomationRole = previousRenderer;
+				s_mappedAutomationRole = previousRole;
+			}
+		}
+#endif
 
 		void IElementHandler.Invoke(string command, object? args)
 		{

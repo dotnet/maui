@@ -2028,6 +2028,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task CompatibilityCallbackPreservesExclusionWhenAutomationRoleIsCleared() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var frame = new Frame { Content = new BoxView() };
+			SemanticProperties.SetDescription(frame, "Actions");
+			var renderer = CreateHandler<ExcludeOnClearFrameRenderer>(frame);
+			var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+
+			AutomationProperties.SetIsInAccessibleTree(frame, true);
+			Assert.True(native.IsAccessibilityElement);
+			frame.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.Null(AutomationProperties.GetIsInAccessibleTree(frame));
+			Assert.False(native.IsAccessibilityElement);
+
+			frame.Content = new BoxView();
+			Assert.False(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class ExcludeOnClearFrameRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer
+	{
+		protected override void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			base.OnElementPropertyChanged(sender, e);
+			if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+				&& Element is { } frame && AutomationProperties.GetIsInAccessibleTree(frame) is null
+				&& ((IElementHandler)this).PlatformView is UIView native)
+				native.IsAccessibilityElement = false;
+		}
+	}
+
+	[Fact]
 	public async Task ReplacingCompatibilityContentRestoresParentFocus()
 	{
 		var frame = new Frame { Content = new Button { Text = "Action" } };
