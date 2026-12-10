@@ -5,7 +5,9 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Dispatching;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.UnitTests;
 using Xunit;
 
@@ -21,6 +23,7 @@ public static class ExprHelper
 public class UserInfo : INotifyPropertyChanged
 {
 	public int Age { get; set; }
+	public Point Position { get; set; }
 
 	private string _displayName = "John Doe";
 	public string DisplayName
@@ -190,6 +193,48 @@ public partial class CSharpExpressions : ContentPage
 				Assert.Equal(7, vm.User.Age);
 				page.conditionalAgeEntry.Text = null;
 				Assert.Equal(7, vm.User.Age);
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
+		[Fact]
+		public void ConditionalAccessStructSetterPreservesOtherComponentsAndIgnoresNull()
+		{
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			try
+			{
+				var page = new CSharpExpressions(XamlInflator.SourceGen);
+				var vm = new SimpleViewModel { User = new UserInfo { Position = new Point(2, 5) } };
+				page.BindingContext = vm;
+				var entry = page.conditionalPositionXEntry;
+				Assert.Equal("2", entry.Text);
+
+				var failures = new List<BindingErrorEventArgs>();
+				EventHandler<BindingBaseErrorEventArgs> onBindingFailed = (_, args) =>
+				{
+					if (args is BindingErrorEventArgs error && error.Target == entry && error.TargetProperty == Entry.TextProperty)
+						failures.Add(error);
+				};
+				var diagnosticsEnabled = RuntimeFeature.EnableMauiDiagnostics;
+				RuntimeFeature.EnableMauiDiagnostics = true;
+				BindingDiagnostics.BindingFailed += onBindingFailed;
+				try
+				{
+					entry.Text = "7";
+					Assert.Equal(new Point(7, 5), vm.User.Position);
+
+					entry.Text = null;
+					Assert.Equal(new Point(7, 5), vm.User.Position);
+					Assert.Empty(failures);
+				}
+				finally
+				{
+					BindingDiagnostics.BindingFailed -= onBindingFailed;
+					RuntimeFeature.EnableMauiDiagnostics = diagnosticsEnabled;
+				}
 			}
 			finally
 			{
