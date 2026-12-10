@@ -81,6 +81,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(-0.5)]
+		[InlineData(-2)]
+		public void NegativeStartDelayRunsForFullCommittedDuration(double delay)
+		{
+			using var manager = new ManualAnimationManager();
+			var view = new BoxView { Handler = new AnimationReadyHandler<BlockingTicker>(manager) };
+			double value = -1;
+			bool finished = false;
+			var animation = new Animation(v => value = v) { StartDelay = delay };
+
+			animation.Commit(view, "negative-delay", length: 1000, finished: (_, canceled) =>
+			{
+				Assert.False(canceled);
+				finished = true;
+			});
+
+			Assert.Equal(0, value);
+			manager.Tick(16);
+			Assert.Equal(0.016, value, precision: 6);
+			manager.Tick(484);
+			Assert.Equal(0.5, value);
+			Assert.False(finished);
+			Assert.True(view.AnimationIsRunning("negative-delay"));
+			manager.Tick(499);
+			Assert.False(finished);
+			manager.Tick(1);
+			Assert.Equal(1, value);
+			Assert.True(finished);
+			Assert.False(view.AnimationIsRunning("negative-delay"));
+		}
+
+		[Theory]
 		[InlineData(double.NaN)]
 		[InlineData(double.PositiveInfinity)]
 		[InlineData(double.NegativeInfinity)]

@@ -142,7 +142,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Runs <paramref name="animation"/> on <paramref name="self"/>.</summary>
-		/// <remarks>An explicitly assigned <see cref="Microsoft.Maui.Animations.Animation.StartDelay"/> is measured in seconds and is added before <paramref name="length"/>, which is measured in milliseconds. Child animation timing remains relative to the parent animation's duration.</remarks>
+		/// <remarks>An explicitly assigned <see cref="Microsoft.Maui.Animations.Animation.StartDelay"/> is measured in seconds and is added before <paramref name="length"/>, which is measured in milliseconds. Negative delays that are finite when expressed in milliseconds are treated as zero. Child animation timing remains relative to the parent animation's duration.</remarks>
 		/// <exception cref="ArgumentOutOfRangeException">The explicit start delay is not finite when expressed in milliseconds.</exception>
 		public static void Animate(this IAnimatable self, string name, Animation animation, uint rate = 16, uint length = 250, Easing easing = null, Action<double, bool> finished = null,
 								   Func<bool> repeat = null)
@@ -150,6 +150,8 @@ namespace Microsoft.Maui.Controls
 			var startDelay = animation.ExplicitStartDelay * 1000;
 			if (double.IsNaN(startDelay) || double.IsInfinity(startDelay))
 				throw new ArgumentOutOfRangeException(nameof(animation), "The animation's StartDelay must be finite when expressed in milliseconds.");
+
+			startDelay = Math.Max(0, startDelay);
 
 			Func<bool> repeatCallback = repeat;
 			if (repeat != null)
