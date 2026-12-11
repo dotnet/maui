@@ -1742,6 +1742,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, "Y")]
 		[InlineData(false, "X", true)]
 		[InlineData(false, "Y", true)]
+		[InlineData(true, "X", true)]
+		[InlineData(true, "Y", true)]
 		public void SameSizeBoundItemsReconcileBeforeLaterBindings(bool attachHandler, string nextChoice, bool bindIndex = false)
 		{
 			var picker = new Picker();

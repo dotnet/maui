@@ -1171,14 +1171,17 @@ namespace Microsoft.Maui.Controls
 
 		bool DeferItemsUpdateForBindingContext(bool reset = false, bool itemsSourceChanged = false, bool itemsCountUnchanged = false)
 		{
-			if (!ShouldDeferItemsForBindingContext ||
-				(reset ? CanReconcileItemsBeforeInputOnlyItem ||
-					(itemsSourceChanged && itemsCountUnchanged && CanReconcileSameSizeItemsBeforeInputOnlySelection)
-					: CanReconcileIndependentCollectionInOrder))
+			if (!ShouldDeferItemsForBindingContext)
+				return false;
+
+			bool reconcileSameSizeReplacement = itemsSourceChanged && itemsCountUnchanged &&
+				CanReconcileSameSizeItemsBeforeInputOnlySelection;
+			if (reset ? CanReconcileItemsBeforeInputOnlyItem || (reconcileSameSizeReplacement && Handler is null)
+				: CanReconcileIndependentCollectionInOrder)
 				return false;
 
 			bool updateItemBeforeMapping = itemsSourceChanged && SelectedIndex >= 0 && SelectedIndex < Items.Count &&
-				!_hasPendingSelectedIndex && CanReconcileBeforeInputOnlyItem;
+				!_hasPendingSelectedIndex && (reconcileSameSizeReplacement || CanReconcileBeforeInputOnlyItem);
 			_itemsChangedWhileApplyingBindingContext = true;
 			_handlerItemsPending = true;
 			_itemsResetWhileApplyingBindingContext |= reset;
@@ -1198,7 +1201,7 @@ namespace Microsoft.Maui.Controls
 			CanReconcileBeforeInputOnlyItem;
 
 		bool CanReconcileSameSizeItemsBeforeInputOnlySelection =>
-			Handler is null && SelectedIndex >= 0 && SelectedIndex < Items.Count && !_hasPendingSelectedIndex &&
+			SelectedIndex >= 0 && SelectedIndex < Items.Count && !_hasPendingSelectedIndex &&
 			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 			_indexRequest is null && !_itemBindingApplied && _reattachedIndexBinding is null &&
 			HasTwoInputOnlySelectionBindings &&
