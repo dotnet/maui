@@ -610,34 +610,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool HasPotentialSizingBindings(Element element)
 		{
-			// IsEnabled can affect sizing indirectly through visual-state setters.
-			if (element is Grid grid && grid.GetIsBound(VisualElement.IsEnabledProperty) && grid.HasVisualStateGroups())
+			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
+			if (element is Layout layout && layout.GetIsBound(VisualElement.IsEnabledProperty) &&
+				(layout.HasVisualStateGroups() || (layout.IsSet(VisualElement.TriggersProperty) && layout.Triggers.Count > 0)))
 				return true;
 
-			// Keep the broader exemptions limited to plain, childless Grid templates.
-			bool hasBindings = element is Grid { Count: 0 } && element.GetType() == typeof(Grid)
-				? element.HasBindingsOtherThan(static (property, binding) => property == VisualElement.OpacityProperty ||
-					property == VisualElement.InputTransparentProperty ||
-					property == VisualElement.IsEnabledProperty ||
-					property == VisualElement.BackgroundColorProperty ||
-					property == VisualElement.ZIndexProperty ||
-					property == Element.AutomationIdProperty ||
-					// A direct source supplies the height before the template gets its binding context.
-					(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding)))
-				: element is Grid { Count: 0 }
-					? element.HasBindingsOtherThan(static (property, binding) =>
-						(property == VisualElement.OpacityProperty ||
-						 property == VisualElement.InputTransparentProperty ||
-						 property == VisualElement.BackgroundColorProperty ||
-						 property == VisualElement.HeightRequestProperty) &&
-						HasExplicitSource(binding))
-					: element is StackBase { Count: 0 }
-						? element.HasBindingsOtherThan(static (property, binding) =>
-							(property == VisualElement.OpacityProperty ||
-							 property == VisualElement.InputTransparentProperty ||
-							 property == VisualElement.BackgroundColorProperty) &&
-							HasExplicitSource(binding))
-						: element.HasBindingsOtherThan();
+			bool hasBindings = element switch
+			{
+				// Keep the broader exemptions limited to plain, childless Grid templates.
+				Grid { Count: 0 } when element.GetType() == typeof(Grid) =>
+					element.HasBindingsOtherThan(static (property, binding) => IsPresentationProperty(property) ||
+						property == VisualElement.IsEnabledProperty ||
+						property == VisualElement.ZIndexProperty ||
+						property == Element.AutomationIdProperty ||
+						(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding))),
+				Grid { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
+					(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
+						property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				// Only leaf layouts can ignore IsEnabled without checking inherited state on their children.
+				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
+					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				Grid => element.HasBindingsOtherThan(static (property, binding) =>
+					IsPresentationProperty(property) && HasExplicitSource(binding)),
+				_ => element.HasBindingsOtherThan(),
+			};
 			if (hasBindings)
 				return true;
 
@@ -650,6 +646,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			return false;
 		}
+
+		static bool IsPresentationProperty(BindableProperty property) =>
+			property == VisualElement.OpacityProperty ||
+			property == VisualElement.InputTransparentProperty ||
+			property == VisualElement.BackgroundColorProperty;
 
 		static bool HasExplicitSource(BindingBase binding) => binding is
 			Binding { Source: not null and not RelativeBindingSource } or
