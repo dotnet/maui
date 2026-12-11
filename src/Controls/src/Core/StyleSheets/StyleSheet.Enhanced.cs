@@ -46,74 +46,125 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return sheet;
 		}
 
-		static CssRules FromCompiledRules(CompiledCssRule[] rules, List<CssRule>? imported = null)
+		static CssRules FromCompiledRules(CompiledCssRule[] rules)
 		{
-			var builder = new CssRules.Builder(imported);
+			var builder = new CssRules.Builder();
 			foreach (var rule in rules)
 				builder.Add(rule.Selector, rule.Declarations, rule.Media);
 			return builder.Build();
 		}
 
-		static CssRules FromText(string css, Func<string, CssRules?>? resolveImport)
+		static CssParsedSheet ParseEnhancedSheet(string css)
 		{
 			var parsed = CssSheetParser.Parse(css);
 			foreach (var issue in parsed.Issues)
 				MauiLogger<StyleSheet>.Log(LogLevel.Debug, $"CSS: {issue.Message}");
+			return parsed;
+		}
 
-			var builder = new CssRules.Builder(ResolveImports(parsed.Imports, resolveImport));
+		static CssRules FromText(string css)
+		{
+			var parsed = ParseEnhancedSheet(css);
+			foreach (var url in parsed.Imports)
+				MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" is ignored; only stylesheets loaded from a resource can import other resources.");
+			var builder = new CssRules.Builder();
 			foreach (var rule in parsed.Rules)
 				builder.Add(rule.Selector, rule.Declarations, rule.Media);
 			return builder.Build();
 		}
 
-		static List<CssRule>? ResolveImports(IList<string> imports, Func<string, CssRules?>? resolveImport)
-		{
-			if (imports.Count == 0)
-				return null;
-			var rules = new List<CssRule>();
-			foreach (var url in imports)
-			{
-				if (resolveImport?.Invoke(url) is { } imported)
-					rules.AddRange(imported.Items);
-				else if (resolveImport == null)
-					MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" is ignored; only stylesheets loaded from a resource can import other resources.");
-			}
-			return rules;
-		}
+		internal const int MaxEnhancedImportDepth = 32;
+		internal const int MaxEnhancedImportAttempts = 256;
+		internal const int MaxEnhancedImportedRules = 16_384;
 
-		static CssRules LoadEnhancedResource(string resourcePath, Assembly assembly, XamlLineInfo lineInfo, StyleSheet? instance, HashSet<string> loading)
+		static CssRules LoadEnhancedResource(string resourcePath, Assembly assembly, XamlLineInfo lineInfo, StyleSheet instance)
 		{
-			loading.Add(resourcePath);
-			CssRules? ResolveImport(string url)
+			var builder = new CssRules.Builder();
+			var loading = new HashSet<string>(StringComparer.Ordinal);
+			var remainingAttempts = MaxEnhancedImportAttempts;
+			var importedRuleLimitReached = false;
+
+			// Append into one builder in depth-first source order instead of copying each imported subtree.
+			Load(resourcePath, instance);
+			return builder.Build();
+
+			void Load(string path, StyleSheet? target)
 			{
-				var importPath = CombineResourcePath(resourcePath, url);
-				if (importPath == null)
-				{
-					MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" in '{resourcePath}' is ignored; only resources of the same assembly can be imported.");
-					return null;
-				}
-				if (loading.Contains(importPath))
-				{
-					MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" in '{resourcePath}' is ignored because it imports itself.");
-					return null;
-				}
+				var ruleLimit = target is null ? MaxEnhancedImportedRules : int.MaxValue;
+				loading.Add(path);
 				try
 				{
-					return LoadEnhancedResource(importPath, assembly, lineInfo, instance: null, new HashSet<string>(loading, StringComparer.Ordinal));
+					var css = GetResourceOverride(path, assembly, target);
+					if (css == null && s_compiledRules.TryGetValue(GetCompiledKey(assembly, path), out var compiled) && compiled.Enhanced)
+					{
+						var rules = compiled.Rules();
+						ResolveImports(path, compiled.Imports);
+						if (target is null && importedRuleLimitReached)
+							return;
+						foreach (var rule in rules)
+							if (!AddRule(rule.Selector, rule.Declarations, rule.Media, ruleLimit))
+								break;
+					}
+					else
+					{
+						var parsed = ParseEnhancedSheet(css ?? GetEmbeddedResource(path, assembly, lineInfo));
+						ResolveImports(path, parsed.Imports);
+						if (target is null && importedRuleLimitReached)
+							return;
+						foreach (var rule in parsed.Rules)
+							if (!AddRule(rule.Selector, rule.Declarations, rule.Media, ruleLimit))
+								break;
+					}
 				}
-				catch (XamlParseException e)
+				finally
 				{
-					MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" in '{resourcePath}' is ignored: {e.Message}");
-					return null;
+					loading.Remove(path);
 				}
 			}
 
-			var css = GetResourceOverride(resourcePath, assembly, instance);
-			if (css == null && s_compiledRules.TryGetValue(GetCompiledKey(assembly, resourcePath), out var compiled) && compiled.Enhanced)
-				return FromCompiledRules(compiled.Rules(), ResolveImports(compiled.Imports, ResolveImport));
+			bool AddRule(string selector, IReadOnlyList<KeyValuePair<string, string>> declarations, string? media, int limit)
+			{
+				if (builder.Add(selector, declarations, media, limit))
+					return true;
+				importedRuleLimitReached = true;
+				MauiLogger<StyleSheet>.Log(LogLevel.Warning, "CSS: the imported rule limit was reached; remaining imported rules are ignored.");
+				return false;
+			}
 
-			css ??= GetEmbeddedResource(resourcePath, assembly, lineInfo);
-			return FromText(css, ResolveImport);
+			void ResolveImports(string path, IList<string> imports)
+			{
+				for (var i = 0; i < imports.Count && !importedRuleLimitReached; i++)
+				{
+					if (remainingAttempts <= 0)
+					{
+						if (remainingAttempts == 0)
+							MauiLogger<StyleSheet>.Log(LogLevel.Warning, "CSS: the @import limit was reached; remaining imports are ignored.");
+						remainingAttempts = -1;
+						break;
+					}
+					remainingAttempts--;
+
+					var url = imports[i];
+					var importPath = CombineResourcePath(path, url);
+					if (importPath == null)
+						MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" in '{path}' is ignored; only resources of the same assembly can be imported.");
+					else if (loading.Contains(importPath))
+						MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" in '{path}' is ignored because it imports itself.");
+					else if (loading.Count >= MaxEnhancedImportDepth)
+						MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" in '{path}' is ignored because the import depth limit was reached.");
+					else
+					{
+						try
+						{
+							Load(importPath, target: null);
+						}
+						catch (XamlParseException e)
+						{
+							MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: @import \"{url}\" in '{path}' is ignored: {e.Message}");
+						}
+					}
+				}
+			}
 		}
 
 		/// <summary>Resolves an <c>@import</c> url against the path of the importing resource. Returns <see langword="null"/> for urls that aren't resource paths.</summary>
@@ -167,29 +218,33 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		internal sealed class Builder
 		{
-			readonly List<CssRule> _rules;
+			readonly List<CssRule> _rules = new();
 			readonly Dictionary<string, CssMediaQuery> _mediaQueries = new(StringComparer.Ordinal);
 
-			public Builder(List<CssRule>? imported) => _rules = imported ?? new List<CssRule>();
-
-			public void Add(string selectorText, IReadOnlyList<KeyValuePair<string, string>> declarations, string? media)
+			public bool Add(string selectorText, IReadOnlyList<KeyValuePair<string, string>> declarations, string? media, int ruleLimit = int.MaxValue)
 			{
+				if (_rules.Count >= ruleLimit)
+					return false;
 				var selector = Selector.ParseEnhanced(selectorText);
 				if (selector == Selector.Invalid)
 				{
 					MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: rule with the unsupported selector '{selectorText}' is ignored.");
-					return;
+					return true;
 				}
+
+				var alternatives = new List<Selector>();
+				Selector.AddAlternatives(selector, alternatives);
+				if (alternatives.Count > ruleLimit - _rules.Count)
+					return false;
 
 				CssMediaQuery? mediaQuery = null;
 				if (media != null && !_mediaQueries.TryGetValue(media, out mediaQuery))
 					_mediaQueries[media] = mediaQuery = CssMediaQuery.Parse(media);
 
 				var block = CssDeclaration.CreateBlock(declarations);
-				var alternatives = new List<Selector>();
-				Selector.AddAlternatives(selector, alternatives);
 				foreach (var alternative in alternatives)
 					_rules.Add(new CssRule(alternative, block, mediaQuery));
+				return true;
 			}
 
 			public CssRules Build() => new CssRules(_rules);

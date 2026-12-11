@@ -481,6 +481,61 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Red, label.TextColor);
 		}
 
+		[Fact]
+		public void ImportBudgetLeavesTheRootRulesInSourceOrder()
+		{
+			const string root = "ImportBudget/app.css";
+			var assembly = typeof(EnhancedCssTests).Assembly;
+			var imports = new string[StyleSheet.MaxEnhancedImportAttempts + 1];
+			Array.Fill(imports, "theme.css");
+			imports[^1] = "later.css";
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "ImportBudget/theme.css"),
+				() => [new CompiledCssRule("label", [new("color", "red"), new("opacity", "0.5")])], []);
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "ImportBudget/later.css"),
+				() => [new CompiledCssRule("label", [new("opacity", "0.25")])], []);
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, root),
+				() => [new CompiledCssRule("label", [new("color", "blue")])], imports);
+
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			var sheet = StyleSheet.FromResource(root, assembly);
+			Assert.Equal(StyleSheet.MaxEnhancedImportAttempts + 1, sheet.Rules.Items.Count);
+			page.Resources.Add(sheet);
+			Assert.Equal(Colors.Blue, label.TextColor);
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
+		public void ImportDepthIncludesTheLastAllowedResource()
+		{
+			var assembly = typeof(EnhancedCssTests).Assembly;
+			var limit = StyleSheet.MaxEnhancedImportDepth;
+			for (var i = 0; i <= limit; i++)
+			{
+				var rules = i == limit - 1
+					? new CompiledCssRule[] { new("label", [new("opacity", "0.5")]) }
+					: i == limit ? [new("label", [new("color", "red")])] : [];
+				StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, $"ImportDepth/{i}.css"),
+					() => rules, i < limit ? [$"{i + 1}.css"] : []);
+			}
+
+			var sheet = StyleSheet.FromResource("ImportDepth/0.css", assembly);
+			var rule = Assert.Single(sheet.Rules.Items);
+			Assert.Equal("opacity", Assert.Single(rule.Declarations).Name);
+		}
+
+		[Fact]
+		public void RuleBudgetDoesNotPartiallyAppendSelectorLists()
+		{
+			var builder = new CssRules.Builder();
+			KeyValuePair<string, string>[] opacity = [new("opacity", "0.5")];
+			Assert.True(builder.Add("label", opacity, media: null, ruleLimit: 2));
+			Assert.False(builder.Add("button, entry", opacity, media: null, ruleLimit: 2));
+			Assert.Single(builder.Build().Items);
+			Assert.True(builder.Add("button, entry", opacity, media: null));
+			Assert.Equal(3, builder.Build().Items.Count);
+		}
+
 		[Theory]
 		[InlineData("Styles/app.css", "theme.css", "Styles/theme.css")]
 		[InlineData("Styles/app.css", "../theme.css", "theme.css")]

@@ -89,7 +89,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			var styleSheet = new StyleSheet();
 			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 			{
-				styleSheet.SetEnhancedRules(LoadEnhancedResource(resourcePath, assembly, lineInfo, styleSheet, new HashSet<string>(StringComparer.Ordinal)));
+				styleSheet.SetEnhancedRules(LoadEnhancedResource(resourcePath, assembly, lineInfo, styleSheet));
 				return styleSheet;
 			}
 
@@ -126,7 +126,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			var sheet = new StyleSheet();
 			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 			{
-				sheet.SetEnhancedRules(FromText(reader.ReadToEnd(), resolveImport: null));
+				sheet.SetEnhancedRules(FromText(reader.ReadToEnd()));
 				return sheet;
 			}
 			using (var cssReader = new CssReader(reader))
