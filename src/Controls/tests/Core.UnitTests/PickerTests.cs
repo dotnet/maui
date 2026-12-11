@@ -4089,6 +4089,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.ItemWrites);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearDuringMixedRebindingCancelsDeferredIndex(bool assignedItemsSource)
+		{
+			var assigned = new ObservableCollection<string> { "A", "B", "C" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (assignedItemsSource)
+				picker.ItemsSource = assigned;
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+				picker.Items.Add("C");
+			}
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+				{
+					if (assignedItemsSource)
+						assigned.Clear();
+					else
+						picker.Items.Clear();
+				}
+			};
+
+			var next = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+			picker.BindingContext = next;
+			Assert.Equal(-1, picker.SelectedIndex);
+			if (assignedItemsSource)
+			{
+				assigned.Add("X");
+				assigned.Add("Y");
+			}
+			else
+			{
+				picker.Items.Add("X");
+				picker.Items.Add("Y");
+			}
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.Null(next.SelectedItem);
+		}
+
 		[Fact]
 		public void RemovingBoundItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers()
 		{

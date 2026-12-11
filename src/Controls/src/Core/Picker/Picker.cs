@@ -776,7 +776,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			bool canReconcileReattachedSelection = ItemsSource is null &&
-				e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove &&
+				e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset &&
 				CanReconcileReattachedSelectionInOrder;
 			if (ShouldDeferItemsForBindingContext &&
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
