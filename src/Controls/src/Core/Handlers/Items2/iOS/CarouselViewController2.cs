@@ -292,8 +292,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (!_pagingAxisChanged && _animateBoundsSelection)
 			{
 				// Replay after the rotation hook so a selection it redirected can also animate.
-				bool sourceReset = carousel.Position == position &&
-					(_sourceResetDebounceOrigin >= 0 || (_gotoPosition == position && _gotoPositionIsSourceReset));
+				bool sourceReset = (_sourceResetDebounceOrigin >= 0 && carousel.Position == position) ||
+					(_gotoPosition == position && _gotoPositionIsSourceReset &&
+						ItemsSource is { } resetSource && IsCurrentSourceResetTarget(carousel, resetSource, position));
 				CancelPositionDebounce();
 				var alignment = _boundsScrollToAlignment;
 				CancelBoundsChangeRestoration();
@@ -716,18 +717,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (ItemsView is not CarouselView { CurrentItem: null } carousel || carousel.Position != target ||
-				IsScrollInteractionActive())
+			if (ItemsView is not CarouselView carousel || ItemsSource is not { } source ||
+				IsScrollInteractionActive() || !IsCurrentSourceResetTarget(carousel, source, target))
 			{
 				CancelAnimatedSourceResetScroll();
 				return;
 			}
 
 			// A clamped edge can be the native destination without producing an integral layout page.
-			if (!_isRotating && !_isResizing && ItemsSource is { } source && IsAtNativeScrollDestination(target))
+			if (!_isRotating && !_isResizing && IsAtNativeScrollDestination(target))
 			{
 				SetPosition(target, source);
 			}
+		}
+
+		bool IsCurrentSourceResetTarget(CarouselView carousel, Items.IItemsViewSource source, int target)
+		{
+			if (target < 0 || target >= source.ItemCount)
+			{
+				return false;
+			}
+
+			if (carousel.CurrentItem is not { } item)
+			{
+				return carousel.Position == target;
+			}
+
+			using var indexPath = NSIndexPath.FromItemSection(target, _section);
+			return Equals(source[indexPath], item);
 		}
 
 		internal void CancelAnimatedSourceResetScroll()
@@ -1334,8 +1351,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (sourceReset is not null && (!ReferenceEquals(sourceReset, source) ||
 				carousel.Position != position || _gotoPosition >= 0 ||
-				_scrollToTarget >= 0 || carousel.CurrentItem is not null))
+				_scrollToTarget >= 0))
 			{
+				return;
+			}
+
+			if (sourceReset is not null && carousel.CurrentItem is not null)
+			{
+				if (IsCurrentSourceResetTarget(carousel, source, position))
+				{
+					UpdateVisualStates();
+				}
 				return;
 			}
 
@@ -1554,7 +1580,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool supersedesPositionDebounce = _scrollDebounce is not null &&
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
 			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges,
-				supersedePositionDebounce: supersedesPositionDebounce);
+				supersedePositionDebounce: supersedesPositionDebounce, sourceReset: IsNotifyingSourceReset);
 
 			UpdateVisualStates();
 		}

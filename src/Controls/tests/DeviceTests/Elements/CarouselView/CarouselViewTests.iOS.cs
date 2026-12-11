@@ -163,11 +163,14 @@ namespace Microsoft.Maui.DeviceTests
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
 		[Theory]
-		[InlineData(3, false, false)]
-		[InlineData(4, true, false)]
-		[InlineData(4, true, true)]
+		[InlineData(3, false, false, false, false)]
+		[InlineData(4, true, false, false, false)]
+		[InlineData(4, true, true, false, false)]
+		[InlineData(4, true, false, true, false)]
+		[InlineData(4, true, false, true, true)]
+		[InlineData(4, true, true, true, false)]
 		public async Task AnimatedReplacementRedirectToOffCenterTargetPreservesAnimation(
-			int target, bool clampedEdge, bool superseded)
+			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -184,6 +187,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var indicator = new IndicatorView();
 			var carousel = new CarouselView
 			{
 				Loop = false,
@@ -195,6 +199,7 @@ namespace Microsoft.Maui.DeviceTests
 				PeekAreaInsets = clampedEdge ? new Thickness(0, 20, 0, 20) : Thickness.Zero,
 				ItemsSource = items,
 				IsScrollAnimated = true,
+				IndicatorView = indicator,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
@@ -203,6 +208,7 @@ namespace Microsoft.Maui.DeviceTests
 				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]) &&
 					!controller.IsScrollInteractionActive());
+				controller.UpdateResizeState();
 				controller.SelectionScrolls.Clear();
 
 				var changes = new List<object>();
@@ -210,27 +216,57 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					changes.Add(e.CurrentItem);
 					if (e.CurrentItem is null)
-						carousel.Position = target;
+					{
+						if (redirectCurrentItem)
+							carousel.CurrentItem = replacement[target];
+						else
+							carousel.Position = target;
+					}
 				};
 
 				const int supersedingTarget = 2;
+				bool completedFirstTarget = false;
 				if (superseded)
 				{
+					if (redirectCurrentItem)
+						carousel.PositionChanged += (_, e) => completedFirstTarget |= e.CurrentPosition == target;
 					controller.SelectionScrollStarted = () =>
 					{
 						controller.SelectionScrollStarted = null;
-						carousel.Position = supersedingTarget;
+						if (redirectCurrentItem)
+							carousel.CurrentItem = replacement[supersedingTarget];
+						else
+							carousel.Position = supersedingTarget;
 					};
 				}
 
 				carousel.ItemsSource = replacement;
-				Assert.Equal(target, carousel.Position);
-				Assert.Null(carousel.CurrentItem);
-				var collectionView = controller.CollectionView;
 				int expectedPosition = superseded ? supersedingTarget : target;
+				if (redirectCurrentItem)
+				{
+					Assert.Same(replacement[expectedPosition], carousel.CurrentItem);
+				}
+				else
+				{
+					Assert.Equal(target, carousel.Position);
+					Assert.Null(carousel.CurrentItem);
+				}
+				var collectionView = controller.CollectionView;
+				if (resize)
+				{
+					var bounds = collectionView.Bounds;
+					carousel.HeightRequest = (double)bounds.Height - 40;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+					controller.ViewWillLayoutSubviews();
+					Assert.Equal(target, controller.PositionBeforeBoundsChange);
+					collectionView.LayoutIfNeeded();
+					controller.ViewDidLayoutSubviews();
+				}
+
 				using var indexPath = controller.GetScrollToIndexPath(expectedPosition);
 				await AssertEventually(() =>
-					carousel.Position == expectedPosition && ReferenceEquals(carousel.CurrentItem, replacement[expectedPosition]) &&
+					carousel.Position == expectedPosition && indicator.Position == expectedPosition &&
+					ReferenceEquals(carousel.CurrentItem, replacement[expectedPosition]) &&
 					collectionView.CellForItem(indexPath) is TemplatedCell2 { Hidden: false } cell &&
 					cell.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, replacement[expectedPosition]) &&
 					ReachedDestination(cell));
@@ -240,19 +276,26 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Collection(controller.SelectionScrolls,
 						scroll => Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, true), scroll),
 						scroll => Assert.Equal(supersedingTarget, scroll.Item));
-					Assert.DoesNotContain(replacement[target], changes);
+					if (redirectCurrentItem)
+						Assert.False(completedFirstTarget);
+					else
+						Assert.DoesNotContain(replacement[target], changes);
 				}
 				else
 				{
-					Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, true),
-						Assert.Single(controller.SelectionScrolls));
+					Assert.Equal(resize ? 2 : 1, controller.SelectionScrolls.Count);
+					Assert.All(controller.SelectionScrolls,
+						scroll => Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, true), scroll));
+					if (redirectCurrentItem)
+						Assert.Equal(new object[] { null, replacement[target] }, changes);
 				}
 
 				if (clampedEdge)
 				{
 					carousel.IsScrollAnimated = false;
 					carousel.Position = 1;
-					await AssertEventually(() => carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, replacement[1]));
+					await AssertEventually(() => carousel.Position == 1 && indicator.Position == 1 &&
+						ReferenceEquals(carousel.CurrentItem, replacement[1]));
 				}
 
 				bool ReachedDestination(TemplatedCell2 cell)
