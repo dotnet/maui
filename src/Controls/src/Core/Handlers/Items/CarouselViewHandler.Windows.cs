@@ -148,7 +148,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (itemTemplate == null)
 				return;
 
+			if (ItemsView.Loop)
+				InitialPositionSet = false;
+
 			base.UpdateItemsSource();
+
+			if (_isCarouselViewReady && ItemsView.Loop)
+				UpdateInitialPosition();
 		}
 
 		protected override void UpdateItemTemplate()
@@ -308,7 +314,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public static void MapCurrentItem(CarouselViewHandler handler, CarouselView carouselView)
 		{
 			// The initial looping scroll is handled by UpdateInitialPosition using the middle copy.
-			if (!carouselView.Loop || handler._isCarouselViewReady)
+			if (!carouselView.Loop || handler.InitialPositionSet)
 				handler.UpdateCurrentItem();
 		}
 
@@ -596,6 +602,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					SetCarouselViewPosition(currentItemPosition);
 				else
 					UpdatePosition();
+
+				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+					return;
+
+				// App callbacks can select a different item while the initial selection is published.
+				currentItemPosition = GetItemPositionInCarousel(itemsView.CurrentItem);
+				if (IsValidPosition(currentItemPosition))
+					SetCarouselViewPosition(currentItemPosition);
 
 				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 					return;
