@@ -4010,6 +4010,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
 		public void TypedAncestorInputItemRetainsBindingContextChangedOrder(bool bindExplicitItems, bool bindSelfItems = false,
 			bool bindIndex = false)
 		{
