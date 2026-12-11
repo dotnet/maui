@@ -26,6 +26,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	List<GroupEntry> _groupEntries = new();
 	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
 	Dictionary<object, GroupEntry>? _materializedValueGroups;
+	HashSet<object>? _changedDeferredGroups;
 	bool _suppressNotifications;
 	bool _isCleanedUp;
 	bool _updatingGroupItems;
@@ -60,10 +61,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		ObservesChanges = observeChanges;
 
 		var groups = RebuildFlatList(previousUntemplatedRows);
+		UpdateGroupSubscriptions(groups);
 		if (!observeChanges)
 			return;
 
-		UpdateGroupSubscriptions(groups);
 		if (_itemsSource is INotifyCollectionChanged incc)
 		{
 			_groupsProxy.Subscribe(incc, _groupsChanged);
@@ -146,7 +147,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	void SubscribeToGroup(object group, int occurrences)
 	{
-		if (group is not INotifyCollectionChanged incc)
+		if (group is not INotifyCollectionChanged incc || (!ObservesChanges && group is ICollection))
 			return;
 
 		if (_groupSubscriptions.TryGetValue(group, out var subscription))
@@ -156,10 +157,30 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 		else
 		{
-			var handler = CreateGroupItemsChangedHandler(group);
+			var handler = ObservesChanges ? CreateGroupItemsChangedHandler(group) : TrackDeferredGroupChanges(group);
 			var proxy = new WeakNotifyCollectionChangedProxy(incc, handler);
 			_groupSubscriptions[group] = (proxy, handler, occurrences);
 		}
+	}
+
+	NotifyCollectionChangedEventHandler TrackDeferredGroupChanges(object group)
+	{
+		// The no-observer projection stays static. Remember which deferred groups need to be read again on opt-in.
+		var changedGroups = _changedDeferredGroups ??= new(ReferenceEqualityComparer.Instance);
+		return (_, _) =>
+		{
+			lock (changedGroups)
+				changedGroups.Add(group);
+		};
+	}
+
+	bool HasDeferredGroupChanged(object group)
+	{
+		if (_changedDeferredGroups is not { } changedGroups)
+			return false;
+
+		lock (changedGroups)
+			return changedGroups.Contains(group);
 	}
 
 	NotifyCollectionChangedEventHandler CreateGroupItemsChangedHandler(object group) =>
@@ -333,7 +354,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			var previousGroup = previousUntemplatedRows is not null && groupIndex < previousUntemplatedRows._groupEntries.Count
 				? previousUntemplatedRows._groupEntries[groupIndex] : null;
 			// A deferred group may generate new instances each time. The observer switch must not
-			// replace displayed rows; observable groups are refreshed on opt-in to catch up on changes.
+			// replace displayed rows; refresh notifying groups on opt-in only if their snapshot is no longer current.
 			if (previousDeferredRows is not null && previousDeferredRows.TryGetValue(sourceIndex, out var snapshot) &&
 				IsSameGroup(snapshot.Group, group))
 			{
@@ -346,7 +367,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				}
 			}
 			else if (previousGroup is not null && itemsList is not ICollection &&
-				(!ObservesChanges || itemsList is not INotifyCollectionChanged) && IsSameGroup(previousGroup.Group, group))
+				IsSameGroup(previousGroup.Group, group) &&
+				(!ObservesChanges || itemsList is not INotifyCollectionChanged ||
+					(ReferenceEquals(previousGroup.Group, group) && !previousUntemplatedRows!.HasDeferredGroupChanged(group))))
 			{
 				groupEntry.ItemCount = previousGroup.ItemCount;
 				for (int i = 0; i < previousGroup.ItemCount; i++)

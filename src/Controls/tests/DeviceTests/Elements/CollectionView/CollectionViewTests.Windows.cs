@@ -741,6 +741,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedGroupingRefreshesOnlyChangedNotifyingDeferredRowsOnTapOptIn()
+		{
+			SetupBuilderCollectionView2();
+			var unchanged = new ProjectingNotifyingGroup(1);
+			var changed = new ProjectingNotifyingGroup(2);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { unchanged, changed }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var selectedRow = rows[0];
+				var staleRow = rows[1];
+				collectionView.SelectedItems.Add(selectedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(selectedRow, item)));
+
+				changed.Refresh();
+				Assert.Same(staleRow, rows[1]);
+
+				collectionView.ItemTapped += (_, _) => { };
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.NotSame(staleRow, rows[1]);
+				Assert.Same(selectedRow, rows[0]);
+				Assert.Same(selectedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Same(selectedRow, Assert.Single(collectionView.SelectedItems));
+
+				var refreshedRow = rows[1];
+				changed.Refresh();
+				Assert.NotSame(refreshedRow, rows[1]);
+				Assert.Same(selectedRow, rows[0]);
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingObservesChangesOnlyWithItemTapEnabled()
 		{
 			SetupBuilderCollectionView2();
