@@ -10,69 +10,25 @@ namespace Microsoft.Maui.Handlers
 	{
 		partial void ConnectingHandler(PlatformView? platformView)
 		{
-			// An app-supplied view can already be attached when an initial mapper requests focus.
-			if (platformView is not null)
-			{
-				PlatformFocusTracker.StartTracking(platformView, this);
-				RememberAttachedForFocusTracking(platformView);
-			}
-		}
-
-		partial void ConnectedHandler(PlatformView platformView)
-		{
-			// Custom handlers can also attach their platform view during ConnectHandler.
-			RememberAttachedForFocusTracking(platformView);
-		}
-
-		void RememberAttachedForFocusTracking(PlatformView platformView)
-		{
-			if (platformView.IsAttachedToWindow)
-			{
-				PlatformFocusTracker.Remember(platformView, this);
-				PlatformFocusTracker.Observe(platformView);
-			}
-		}
-
-		internal static void RememberFocusableForFocusTracking(IViewHandler handler)
-		{
-			if (handler.VirtualView is not null &&
-				handler.PlatformView is PlatformView { Focusable: true } platformView)
-			{
-				PlatformFocusTracker.Remember(platformView, handler);
-				PlatformFocusTracker.Observe(platformView);
-				PlatformFocusTracker.SubscribeToFocusChangesIfNeeded(platformView);
-			}
-		}
-
-		internal static void RememberForFocusTracking(IViewHandler handler)
-		{
-			if (handler.PlatformView is PlatformView platformView)
-				PlatformFocusTracker.Remember(platformView, handler);
+			platformView?.FocusChange += OnPlatformViewFocusChange;
 		}
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
-			PlatformFocusTracker.StopTracking(platformView, this);
-
 			if (platformView.IsAlive())
 			{
-				MauiContextMenu.Remove(platformView);
+				platformView.FocusChange -= OnPlatformViewFocusChange;
 
 				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
 				{
 					ad.Handler = null;
-					ViewCompat.SetAccessibilityDelegate(platformView, ad.WrappedDelegate);
+					ViewCompat.SetAccessibilityDelegate(platformView, null);
 				}
 			}
 
 			if (VirtualView is IToolbarElement te)
 			{
 				te.Toolbar?.Handler?.DisconnectHandler();
-			}
-
-			if (VirtualView is IContextFlyoutElement { ContextFlyout: not null })
-			{
-				ContextFlyoutManager.Detach(platformView);
 			}
 		}
 
@@ -202,7 +158,7 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView == null)
 				return;
 
-			MauiAccessibilityDelegateCompat? accessibilityDelegate = null;
+			AccessibilityDelegateCompat? accessibilityDelegate = null;
 			if (handler.PlatformView is View viewPlatform)
 				accessibilityDelegate = ViewCompat.GetAccessibilityDelegate(viewPlatform) as MauiAccessibilityDelegateCompat;
 
@@ -219,8 +175,7 @@ namespace Microsoft.Maui.Handlers
 			// the use of our MauiAccessibilityDelegateCompat
 			if (!string.IsNullOrWhiteSpace(hint) ||
 				!string.IsNullOrWhiteSpace(desc) ||
-				!string.IsNullOrWhiteSpace(view.AutomationId) ||
-				view is IButton { Menu: not null })
+				!string.IsNullOrWhiteSpace(view.AutomationId))
 			{
 				if (accessibilityDelegate == null)
 				{
@@ -244,8 +199,7 @@ namespace Microsoft.Maui.Handlers
 			}
 			else if (accessibilityDelegate != null)
 			{
-				ViewCompat.SetAccessibilityDelegate(platformView, accessibilityDelegate.WrappedDelegate);
-				accessibilityDelegate.Handler = null;
+				ViewCompat.SetAccessibilityDelegate(platformView, null);
 			}
 		}
 
@@ -292,24 +246,11 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapContextFlyout(IViewHandler handler, IView view)
 		{
-			if (handler.PlatformView is not PlatformView platformView)
-				return;
+		}
 
-			MauiContextMenu.Remove(platformView);
-			if (!RuntimeFeature.AreMobileContextFlyoutsEnabled ||
-				view is not IContextFlyoutElement contextFlyoutContainer)
-				return;
-
-			if (contextFlyoutContainer.ContextFlyout is null)
-			{
-				// Views without a context flyout never get a manager, so there is nothing to remove
-				if (!handler.IsConnectingHandler())
-					ContextFlyoutManager.Detach(platformView);
-			}
-			else
-			{
-				ContextFlyoutManager.Attach(handler, platformView);
-			}
+		void OnPlatformViewFocusChange(object? sender, PlatformView.FocusChangeEventArgs e)
+		{
+			VirtualView?.IsFocused = e.HasFocus;
 		}
 
 		internal static void MapSafeAreaEdges(IViewHandler handler, IView view)
@@ -342,11 +283,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				listener?.ResetAppliedSafeAreas(msv);
 				msv.MarkSafeAreaEdgeConfigurationChanged();
-			}
-			else if (handler.PlatformView is MauiContentButton mcb)
-			{
-				listener?.ResetAppliedSafeAreas(mcb);
-				mcb.MarkSafeAreaEdgeConfigurationChanged();
 			}
 
 			view.InvalidateMeasure();
