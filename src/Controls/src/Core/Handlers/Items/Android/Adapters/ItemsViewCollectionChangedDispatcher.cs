@@ -17,6 +17,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		MarshalingObservableCollection? _orderedAddSnapshot;
 		int _orderedAddCount;
 		int _lastOrderedAddIndex;
+		MarshalingObservableCollection? _replacementSnapshot;
+		int _replacementSuffixCount;
+		int _replacementMinStart;
+		int _replacementMaxEnd;
+		Dictionary<int, int>? _pendingReplacementIndices;
 		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
 		RecyclerView? _recyclerView;
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
@@ -457,7 +462,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_orderedAddSnapshot = null;
 			}
 
+			if (snapshot is not null && change is not null && IsIndexedReplacement(change))
+			{
+				if (ReferenceEquals(snapshot, _replacementSnapshot))
+				{
+					_replacementSuffixCount++;
+					_replacementMinStart = Math.Min(_replacementMinStart, change.NewStartingIndex);
+					_replacementMaxEnd = Math.Max(_replacementMaxEnd, change.NewStartingIndex + change.NewItems!.Count);
+					if (_pendingReplacementIndices is not null)
+						UpdateReplacementIndices(change, 1);
+				}
+				else
+				{
+					ClearReplacementSummary();
+					_replacementSnapshot = snapshot;
+					_replacementSuffixCount = 1;
+					_replacementMinStart = change.NewStartingIndex;
+					_replacementMaxEnd = change.NewStartingIndex + change.NewItems!.Count;
+				}
+			}
+			else
+				ClearReplacementSummary();
+
 			_pending.Enqueue((action, kind, change, snapshot));
+		}
+
+		void ClearReplacementSummary()
+		{
+			_replacementSnapshot = null;
+			_replacementSuffixCount = 0;
+			_pendingReplacementIndices = null;
+		}
+
+		void UpdateReplacementIndices(NotifyCollectionChangedEventArgs change, int delta)
+		{
+			var indices = _pendingReplacementIndices!;
+			var end = change.NewStartingIndex + change.NewItems!.Count;
+			for (var i = change.NewStartingIndex; i < end; i++)
+			{
+				indices.TryGetValue(i, out var count);
+				if (count + delta == 0)
+					indices.Remove(i);
+				else
+					indices[i] = count + delta;
+			}
 		}
 
 		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
@@ -469,6 +517,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_orderedAddCount > 0 && _orderedAddCount == _pending.Count)
 				return ReferenceEquals(snapshot, _orderedAddSnapshot) && _pending.Peek().Change!.NewStartingIndex >= end;
+
+			if (_replacementSuffixCount > 1 && _replacementSuffixCount == _pending.Count)
+			{
+				if (!ReferenceEquals(snapshot, _replacementSnapshot))
+					return false;
+				if (_replacementMinStart >= end || _replacementMaxEnd <= start)
+					return true;
+
+				// The bounds may still include delivered ranges. Build exact coverage only for a query inside them.
+				if (_pendingReplacementIndices is null)
+				{
+					_pendingReplacementIndices = new();
+					foreach (var pending in _pending)
+						UpdateReplacementIndices(pending.Change!, 1);
+				}
+
+				for (var i = start; i < end; i++)
+					if (_pendingReplacementIndices.ContainsKey(i))
+						return false;
+				return true;
+			}
 
 			// A replacement can precede disjoint changes in the same snapshot, but not a selection barrier.
 			foreach (var pending in _pending)
@@ -485,11 +554,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		static bool IsDisjointReplacement(NotifyCollectionChangedEventArgs change, int start, int end) =>
+		static bool IsIndexedReplacement(NotifyCollectionChangedEventArgs change) =>
 			change.Action == NotifyCollectionChangedAction.Replace &&
 			change.OldStartingIndex >= 0 && change.OldStartingIndex == change.NewStartingIndex &&
-			change.OldItems!.Count == change.NewItems!.Count &&
-			(change.OldStartingIndex >= end || change.OldStartingIndex + change.OldItems.Count <= start);
+			change.OldItems!.Count == change.NewItems!.Count;
+
+		static bool IsDisjointReplacement(NotifyCollectionChangedEventArgs change, int start, int end) =>
+			IsIndexedReplacement(change) &&
+			(change.OldStartingIndex >= end || change.OldStartingIndex + change.OldItems!.Count <= start);
 
 		void ScheduleDrain()
 		{
@@ -516,6 +588,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 						if (_orderedAddCount == _pending.Count && --_orderedAddCount == 0)
 							_orderedAddSnapshot = null;
+						if (_replacementSuffixCount == _pending.Count)
+						{
+							if (--_replacementSuffixCount == 0)
+								ClearReplacementSummary();
+							else if (_pendingReplacementIndices is not null)
+								UpdateReplacementIndices(_pending.Peek().Change!, -1);
+						}
 						pending = _pending.Dequeue();
 						if (pending.Kind == PendingKind.Selection)
 							_pendingSelectionCount--;
@@ -570,6 +649,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pending.Clear();
 				_orderedAddCount = 0;
 				_orderedAddSnapshot = null;
+				ClearReplacementSummary();
 				_indexScroll = null;
 				_pendingChangeCount = 0;
 				_pendingSelectionCount = 0;

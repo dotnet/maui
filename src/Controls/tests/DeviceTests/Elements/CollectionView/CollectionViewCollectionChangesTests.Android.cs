@@ -9,6 +9,7 @@ using Android.Content;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Xunit;
@@ -1229,6 +1230,38 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});
+		}
+
+		[Fact]
+		public void ObserverReplacementsDoNotRescanReplacementBacklog()
+		{
+			const int backlogLength = 128;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher);
+			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(
+				new ObservableCollection<int>(Enumerable.Range(0, 2 * backlogLength)), collectionDispatcher);
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			var countedItems = new CountedReplacementItems { "item" };
+			var inlineCount = 0;
+			for (var i = 0; i < backlogLength; i++)
+			{
+				var pending = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
+					countedItems, countedItems, 2 * i + 1);
+				var observer = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
+					"new", "old", i % 2 == 0 ? 0 : 2);
+				changeDispatcher.DispatchChange(() =>
+				{
+					var before = inlineCount;
+					changeDispatcher.DispatchChange(() => inlineCount++, true, observer, snapshot);
+					Assert.Equal(before + 1, inlineCount);
+				}, true, pending, snapshot);
+			}
+
+			dispatcher.IsDispatchRequired = false;
+			var readsBeforeDrain = countedItems.CountReads;
+			dispatcher.RunPending();
+			Assert.Equal(backlogLength, inlineCount);
+			Assert.InRange(countedItems.CountReads - readsBeforeDrain, 0, 12 * backlogLength);
 		}
 
 		[Fact]
@@ -2682,6 +2715,43 @@ namespace Microsoft.Maui.DeviceTests
 					action();
 				}
 				base.OnLayoutChildren(recycler, state);
+			}
+		}
+
+		sealed class QueuedDispatcher : IDispatcher
+		{
+			Action _pending;
+			public bool IsDispatchRequired { get; set; }
+
+			public bool Dispatch(Action action)
+			{
+				Assert.Null(_pending);
+				_pending = action;
+				return true;
+			}
+
+			public void RunPending()
+			{
+				var action = _pending;
+				_pending = null;
+				action();
+			}
+
+			public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
+			public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+		}
+
+		sealed class CountedReplacementItems : List<object>, IList
+		{
+			public int CountReads { get; private set; }
+
+			int ICollection.Count
+			{
+				get
+				{
+					CountReads++;
+					return Count;
+				}
 			}
 		}
 
