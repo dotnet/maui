@@ -372,6 +372,15 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void FontWithOmittedLineHeightResetsEarlierShorthand()
+		{
+			var label = new Label();
+			CreatePage("label { font: 16px/2 Arial; } label { font: 18px Arial; }", label);
+			Assert.Equal(18, label.FontSize);
+			Assert.Equal(new Label().LineHeight, label.LineHeight);
+		}
+
+		[Fact]
 		public void FontWeightAndFontStyleCombine()
 		{
 			var label = new Label { StyleClass = ["bold"] };
