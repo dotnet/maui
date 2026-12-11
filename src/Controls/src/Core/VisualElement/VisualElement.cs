@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -2920,6 +2921,38 @@ namespace Microsoft.Maui.Controls
 		/// and the initial KVO-based loaded watcher may not have fired.
 		/// </summary>
 		internal void RefreshPlatformLoadedStatus() => HandlePlatformUnloadedLoaded();
+
+		internal static void RefreshPlatformLoadedStatusForSubtree(IVisualTreeElement element)
+		{
+			if (element is VisualElement { _watchingPlatformLoaded: true } visualElement)
+				visualElement.HandlePlatformUnloadedLoaded();
+
+			var children = element.GetVisualChildren();
+			var count = children.Count;
+			if (count == 0)
+				return;
+
+			if (count == 1)
+			{
+				RefreshPlatformLoadedStatusForSubtree(children[0]);
+				return;
+			}
+
+			// A synchronous Loaded callback can remove a child and shift its siblings.
+			var snapshot = ArrayPool<IVisualTreeElement>.Shared.Rent(count);
+			try
+			{
+				for (int i = 0; i < count; i++)
+					snapshot[i] = children[i];
+
+				for (int i = 0; i < count; i++)
+					RefreshPlatformLoadedStatusForSubtree(snapshot[i]);
+			}
+			finally
+			{
+				ArrayPool<IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
+			}
+		}
 #endif
 
 		internal IView? ParentView => ((this as IView)?.Parent as IView);

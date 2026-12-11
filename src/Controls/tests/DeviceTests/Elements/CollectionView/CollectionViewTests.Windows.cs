@@ -20,6 +20,388 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task CollectionView2HorizontalGroupHeaderAlignmentDoesNotOverrideNewerItemScroll()
+		{
+			SetupBuilderCollectionView2();
+
+			const int groupSize = 5;
+			var groups = Enumerable.Range(0, 16)
+				.Select(_ => new[] { 56d, 96d, 144d, 56d, 96d }).ToArray();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 120,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var item = new Label { Text = "Item" };
+					item.SetBinding(VisualElement.WidthRequestProperty, ".");
+					return item;
+				}),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 48, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableWidth: > 0 });
+				var scroll = native.ScrollViewerControl;
+				const int firstGroup = 11;
+				const int nextGroup = 5;
+				const int nextHeaderIndex = nextGroup * (groupSize + 1);
+
+				collectionView.ScrollToGroup(firstGroup, animate: false);
+				await AssertEventually(() => IsAligned(firstGroup * (groupSize + 1)), timeout: 5000);
+				await DrainDispatcher();
+				Assert.True(IsAligned(firstGroup * (groupSize + 1)));
+				Assert.Null(native.ItemsRepeaterControl.TryGetElement(nextHeaderIndex));
+
+				var itemRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				scroll.ViewChanged += OnHeaderScrollCompleted;
+				try
+				{
+					collectionView.ScrollToGroup(nextGroup, animate: false);
+					await itemRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => IsAligned(nextHeaderIndex - 1), timeout: 5000);
+					await DrainDispatcher();
+					Assert.True(IsAligned(nextHeaderIndex - 1));
+					var supersededHeader = Assert.IsAssignableFrom<FrameworkElement>(native.ItemsRepeaterControl.TryGetElement(nextHeaderIndex));
+					Assert.InRange(supersededHeader.TransformToVisual(scroll).TransformPoint(default).X, 2, scroll.ViewportWidth);
+				}
+				finally
+				{
+					scroll.ViewChanged -= OnHeaderScrollCompleted;
+				}
+
+				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (args.IsIntermediate ||
+						native.ItemsRepeaterControl.TryGetElement(nextHeaderIndex) is not FrameworkElement { ActualWidth: > 0 })
+						return;
+
+					// The handler queues the header correction on the same final ViewChanged, before this listener.
+					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					collectionView.ScrollTo(groupSize - 1, nextGroup - 1, ScrollToPosition.Start, animate: false);
+					scroll.UpdateLayout();
+					itemRequested.SetResult();
+				}
+
+				bool IsAligned(int index) =>
+					native.ItemsRepeaterControl?.TryGetElement(index) is FrameworkElement { ActualWidth: > 0 } item &&
+					Math.Abs(item.TransformToVisual(scroll).TransformPoint(default).X) <= 1;
+
+				Task DrainDispatcher()
+				{
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
+					return idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2AlignedGroupHeaderDoesNotOverrideLaterNativeScroll()
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 120,
+				IsGrouped = true,
+				ItemsSource = new[] { Enumerable.Range(0, 20).ToArray() },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				ItemTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 80, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableWidth: > 30 } &&
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { ActualWidth: > 30 });
+				var scroll = native.ScrollViewerControl;
+				Assert.Equal(0, scroll.HorizontalOffset);
+
+				collectionView.ScrollToGroup(0, animate: false);
+				await DrainDispatcher();
+				var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				scroll.ViewChanged += OnScrollCompleted;
+				try
+				{
+					Assert.True(scroll.ChangeView(30, null, null, disableAnimation: true));
+					await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await DrainDispatcher();
+					var header = Assert.IsAssignableFrom<FrameworkElement>(native.ItemsRepeaterControl.TryGetElement(0));
+					Assert.InRange(header.TransformToVisual(scroll).TransformPoint(default).X, -31, -29);
+					Assert.InRange(scroll.HorizontalOffset, 29, 31);
+				}
+				finally
+				{
+					scroll.ViewChanged -= OnScrollCompleted;
+				}
+
+				void OnScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (!args.IsIntermediate && Math.Abs(scroll.HorizontalOffset - 30) < 1)
+						completed.TrySetResult();
+				}
+
+				Task DrainDispatcher()
+				{
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
+					return idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task CollectionView2ScrollToGroupAlignsEmptyGroupHeader(bool byObject, bool animate)
+		{
+			SetupBuilderCollectionView2();
+
+			var first = Enumerable.Range(0, 30).ToArray();
+			var empty = Array.Empty<int>();
+			var last = Enumerable.Range(30, 30).ToArray();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = new[] { first, empty, last },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 48, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableHeight: > 0 } &&
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 });
+				var scroll = native.ScrollViewerControl;
+				var repeater = native.ItemsRepeaterControl;
+				int emptyHeaderIndex = first.Length + 1;
+				Assert.Null(repeater.TryGetElement(emptyHeaderIndex));
+
+				var scrollCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				scroll.ViewChanged += OnScrollCompleted;
+				try
+				{
+					if (byObject)
+						collectionView.ScrollToGroup(empty, animate);
+					else
+						collectionView.ScrollToGroup(1, animate);
+
+					await scrollCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() =>
+						scroll.VerticalOffset > 1 && scroll.VerticalOffset < scroll.ScrollableHeight - 1 &&
+						repeater.TryGetElement(emptyHeaderIndex) is FrameworkElement { IsLoaded: true, ActualHeight: > 0 } header &&
+						Math.Abs(header.TransformToVisual(scroll).TransformPoint(default).Y) <= 1, timeout: 5000);
+				}
+				finally
+				{
+					scroll.ViewChanged -= OnScrollCompleted;
+				}
+
+				var context = Assert.IsType<ItemTemplateContext2>(repeater.ItemsSourceView.GetAt(emptyHeaderIndex));
+				Assert.True(context.IsHeader);
+				Assert.Same(empty, context.Item);
+
+				void OnScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (!args.IsIntermediate && scroll.VerticalOffset > 1)
+						scrollCompleted.TrySetResult();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(global::Windows.System.VirtualKey.Right, 40d)]
+		[InlineData(global::Windows.System.VirtualKey.A, 0d)]
+		public async Task CollectionView2OnlyNavigationKeysCancelQueuedGroupHeaderAlignment(global::Windows.System.VirtualKey key, double expectedOffset)
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 120,
+				IsGrouped = true,
+				ItemsSource = new[] { Enumerable.Range(0, 20).ToArray() },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				ItemTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { WidthRequest = 80, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableWidth: > 40 } &&
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { ActualWidth: > 40 });
+				var scroll = native.ScrollViewerControl;
+				Assert.True(scroll.ChangeView(20, null, null, disableAnimation: true));
+				await AssertEventually(() => Math.Abs(scroll.HorizontalOffset - 20) <= 1);
+				await DrainDispatcher();
+				Assert.True(IsHeaderAt(-20));
+
+				var newerScroll = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var replacementCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				scroll.ViewChanged += OnHeaderScrollCompleted;
+				scroll.ViewChanged += OnReplacementCompleted;
+				try
+				{
+					collectionView.ScrollToGroup(0, animate: false);
+					Assert.True(await newerScroll.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+					await replacementCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => Math.Abs(scroll.HorizontalOffset - expectedOffset) <= 1);
+					await DrainDispatcher();
+					Assert.InRange(scroll.HorizontalOffset, expectedOffset - 1, expectedOffset + 1);
+					Assert.True(IsHeaderAt(-expectedOffset));
+				}
+				finally
+				{
+					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					scroll.ViewChanged -= OnReplacementCompleted;
+				}
+
+				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (args.IsIntermediate || Math.Abs(scroll.HorizontalOffset) > 1)
+						return;
+
+					// The handler queues its correction before this listener sees the final ViewChanged.
+					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					handler.CancelHeaderAlignmentForNavigationKey(key);
+					bool moved = scroll.ChangeView(40, null, null, disableAnimation: true);
+					scroll.UpdateLayout();
+					newerScroll.SetResult(moved);
+				}
+
+				void OnReplacementCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+				{
+					if (!args.IsIntermediate && Math.Abs(scroll.HorizontalOffset - 40) <= 1)
+						replacementCompleted.TrySetResult();
+				}
+
+				bool IsHeaderAt(double offset) =>
+					native.ItemsRepeaterControl.TryGetElement(0) is FrameworkElement { ActualWidth: > 0 } header &&
+					Math.Abs(header.TransformToVisual(scroll).TransformPoint(default).X - offset) <= 1;
+
+				Task DrainDispatcher()
+				{
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(scroll.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
+					return idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(SnapPointsType.None, false)]
+		[InlineData(SnapPointsType.MandatorySingle, false)]
+		[InlineData(SnapPointsType.MandatorySingle, true)]
+		public async Task CollectionView2ScrollToGroupRealizesNeighborsAfterDistantGridJumps(SnapPointsType snapPoints, bool animate)
+		{
+			SetupBuilderCollectionView2();
+
+			const int groupSize = 10;
+			var groups = Enumerable.Range(0, 18)
+				.Select(group => Enumerable.Range(0, groupSize).Select(item => $"{group}: {item}").ToArray())
+				.ToList<object>();
+			groups.Insert(1, null);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical) { SnapPointsType = snapPoints },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 50, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableHeight: > 0 });
+				var scroll = native.ScrollViewerControl;
+				const int distantGroup = 12;
+				int distantHeader = distantGroup * (groupSize + 1);
+
+				foreach (var (sourceIndex, headerIndex) in new[] { (distantGroup + 1, distantHeader), (0, 0) })
+				{
+					collectionView.ScrollToGroup(sourceIndex, animate);
+					await AssertEventually(() =>
+					{
+						var repeater = native.ItemsRepeaterControl;
+						return repeater?.TryGetElement(headerIndex) is FrameworkElement { ActualHeight: > 0 } header &&
+							Math.Abs(header.TransformToVisual(scroll).TransformPoint(default).Y) <= 1 &&
+							HasVisibleNeighbor(headerIndex + 1) && HasVisibleNeighbor(headerIndex + 2) &&
+							HasVisibleNeighbor(headerIndex + 7) && HasVisibleNeighbor(headerIndex + 8);
+
+						bool HasVisibleNeighbor(int index)
+						{
+							if (repeater.TryGetElement(index) is not FrameworkElement { ActualHeight: > 0, ActualWidth: > 0 } item)
+								return false;
+
+							double top = item.TransformToVisual(scroll).TransformPoint(default).Y;
+							return top > 0 && top + item.ActualHeight <= scroll.ViewportHeight + 1;
+						}
+					});
+				}
+			});
+		}
+
+		[Fact]
+		public async Task CollectionView2ScrollToGroupedItemUsesUpdatedRanges()
+		{
+			SetupBuilderCollectionView2();
+
+			var first = new ObservableCollection<string>(Enumerable.Range(0, 20).Select(i => $"First {i}"));
+			var second = new ObservableCollection<string>(Enumerable.Range(0, 20).Select(i => $"Second {i}"));
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = new System.Collections.IEnumerable[] { first, second, first.ToArray() },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 50, Text = "Item" }),
+				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" }),
+				GroupFooterTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "End of group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				await AssertEventually(() => native.ScrollViewerControl is { ScrollableHeight: > 0 });
+				var scroll = native.ScrollViewerControl;
+
+				first.Insert(0, "Inserted");
+				collectionView.ScrollTo(12, 1, ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => IsAligned(first.Count + 3 + 12));
+
+				first.RemoveAt(0);
+				collectionView.ScrollTo(second[4], second, ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => IsAligned(first.Count + 3 + 4));
+
+				double previousOffset = scroll.VerticalOffset;
+				collectionView.ScrollTo(second.Count, 1, ScrollToPosition.Start, animate: false);
+				native.UpdateLayout();
+				await Task.Yield();
+				Assert.InRange(scroll.VerticalOffset - previousOffset, -1, 1);
+
+				bool IsAligned(int index) =>
+					native.ItemsRepeaterControl?.TryGetElement(index) is FrameworkElement { ActualHeight: > 0 } item &&
+					Math.Abs(item.TransformToVisual(scroll).TransformPoint(default).Y) <= 1;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
