@@ -774,7 +774,7 @@ namespace Microsoft.Maui.Controls
 			{
 				// A standalone index over stable unbound items has no other selection binding to write to.
 				if (!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
-					GetStandaloneUnboundItemsAncestorIndexBinding() is not null)
+					GetStandaloneUnboundItemsAncestorIndexBinding() is not null && CanReconcileEquivalentItemsInOrder())
 					return false;
 
 				return true;
@@ -788,7 +788,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		TypedBindingBase GetStandaloneUnboundItemsAncestorIndexBinding() =>
-			Handler is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 			{
