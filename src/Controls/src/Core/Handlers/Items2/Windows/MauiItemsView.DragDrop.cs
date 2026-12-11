@@ -584,8 +584,8 @@ internal partial class MauiItemsView
 			return;
 		}
 
-		if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported
-			&& RuntimeFeature.IsWindowsCollectionViewReflectiveMoveEnabled
+		// NativeAOT can invoke Move when the collection's reflection metadata was preserved.
+		if (RuntimeFeature.IsWindowsCollectionViewReflectiveMoveEnabled
 			&& TryInvokeMove(list, oldIndex, newIndex))
 		{
 			return;
@@ -654,7 +654,7 @@ internal partial class MauiItemsView
 
 			try
 			{
-				bool reordered = PerformGroupedReorder(groupsList);
+				bool reordered = PerformGroupedReorder(groupsList, _draggedItem, _insertionIndex, _insertAfter);
 				if (reordered)
 				{
 					ReorderCompleted?.Invoke(this, EventArgs.Empty);
@@ -814,9 +814,9 @@ internal partial class MauiItemsView
 	/// Groups that implement only IEnumerable (not IList) are traversed for item lookup
 	/// but cannot be mutated — a reorder into or out of such a group returns false.
 	/// </summary>
-	bool PerformGroupedReorder(IList groupsList)
+	internal bool PerformGroupedReorder(IList groupsList, object draggedItem, int insertionIndex, bool insertAfter)
 	{
-		if (_draggedItem is null || _mauiVirtualView is not GroupableItemsView groupableView)
+		if (_mauiVirtualView is not GroupableItemsView groupableView)
 		{
 			return false;
 		}
@@ -841,7 +841,7 @@ internal partial class MauiItemsView
 			int i = 0;
 			foreach (var groupItem in groupItems)
 			{
-				if (ReferenceEquals(groupItem, _draggedItem) || Equals(groupItem, _draggedItem))
+				if (ReferenceEquals(groupItem, draggedItem) || Equals(groupItem, draggedItem))
 				{
 					sourceGroupIndex = g;
 					sourceItemIndex = i;
@@ -865,7 +865,7 @@ internal partial class MauiItemsView
 		}
 
 		// Use the hovered element to resolve a slot shared by adjacent groups.
-		int targetAnchorIndex = _insertionIndex - (_insertAfter ? 1 : 0);
+		int targetAnchorIndex = insertionIndex - (insertAfter ? 1 : 0);
 		int targetGroupIndex = -1;
 		int targetItemIndex = -1;
 		IList? targetGroup = null;
@@ -901,7 +901,7 @@ internal partial class MauiItemsView
 			if (targetAnchorIndex >= groupStart && targetAnchorIndex < flatPos)
 			{
 				targetGroupIndex = g;
-				targetItemIndex = Math.Clamp(_insertionIndex - itemsStart, 0, groupItemCount);
+				targetItemIndex = Math.Clamp(insertionIndex - itemsStart, 0, groupItemCount);
 				targetGroup = groupsList[g] as IList;
 				break;
 			}
