@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal static class ItemsSourceFactory
 	{
-		public static IItemsViewSource Create(IEnumerable itemsSource, UICollectionViewController collectionViewController)
+		public static IItemsViewSource Create(IEnumerable itemsSource, UICollectionViewController collectionViewController, bool materializeDeferredItems)
 		{
 			if (itemsSource == null)
 			{
@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				case IList _ when itemsSource is INotifyCollectionChanged:
 					return new ObservableItemsSource(itemsSource as IList, collectionViewController);
 				case IEnumerable _ when itemsSource is INotifyCollectionChanged:
-					return new ObservableItemsSource(itemsSource as IEnumerable, collectionViewController);
+					return new ObservableItemsSource(itemsSource as IEnumerable, collectionViewController, materializeDeferredItems: materializeDeferredItems);
 				case IList list:
 					return new ListSource(list);
 				case IEnumerable<object> generic:

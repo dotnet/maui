@@ -464,7 +464,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual IItemsViewSource CreateItemsViewSource()
 		{
-			return ItemsSourceFactory.Create(ItemsView.ItemsSource, this);
+			return ItemsSourceFactory.Create(ItemsView.ItemsSource, this, ItemsView is SelectableItemsView { IsItemTapEnabled: true });
 		}
 
 		public virtual void UpdateItemsSource()

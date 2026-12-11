@@ -1945,11 +1945,13 @@ namespace Microsoft.Maui.DeviceTests
 
 		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task ProjectedGroupSelectionSurvivesLayoutChanges(bool useItems2, bool notifyingGroup)
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		public async Task ProjectedItemSelectionSurvivesLayoutChanges(bool useItems2, bool notifyingSource, bool isGrouped)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1959,11 +1961,11 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<CollectionView, CollectionViewHandler>();
 			}));
 
-			var group = notifyingGroup ? (IEnumerable)new ObservableGeneratingGroup() : new GeneratingGroup(2);
+			var items = notifyingSource ? (IEnumerable)new ObservableGeneratingGroup() : new GeneratingGroup(2);
 			var collectionView = new CollectionView
 			{
-				IsGrouped = true,
-				ItemsSource = new[] { group },
+				IsGrouped = isGrouped,
+				ItemsSource = isGrouped ? new[] { items } : items,
 				SelectionMode = SelectionMode.Multiple
 			};
 			var taps = new List<ItemTappedEventArgs>();
@@ -1987,14 +1989,16 @@ namespace Microsoft.Maui.DeviceTests
 				var drained = new TaskCompletionSource();
 				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
 				await drained.Task;
-				Assert.Same(item, Assert.Single(taps).Item);
+				var tap = Assert.Single(taps);
+				Assert.Same(item, tap.Item);
+				Assert.Equal(isGrouped ? 2 : 1, tap.ItemIndex);
 
 				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
 				Assert.Same(item, source[index]);
 				((UICollectionViewDelegate)platform.Delegate).ItemDeselected(platform, index);
 				Assert.Empty(collectionView.SelectedItems);
 
-				if (group is ObservableGeneratingGroup observable)
+				if (items is ObservableGeneratingGroup observable)
 				{
 					var currentDelegate = (UICollectionViewDelegate)platform.Delegate;
 					Assert.True(currentDelegate.ShouldSelectItem(platform, index));
