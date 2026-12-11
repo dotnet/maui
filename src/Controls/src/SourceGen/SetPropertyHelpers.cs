@@ -1006,7 +1006,9 @@ static class SetPropertyHelpers
 		{
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
-				var valueString = valueNode.ConvertTo(property, writer, context, parentVar);
+				var valueString = GetValueTargetProperty(valueNode, localName, context) is { } targetProperty
+					? valueNode.ConvertTo(targetProperty, writer, context)
+					: valueNode.ConvertTo(property, writer, context, parentVar);
 				writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = {valueString};");
 			}
 		}
@@ -1017,6 +1019,42 @@ static class SetPropertyHelpers
 				string intermediateCast = HasDoubleImplicitConversion(localVar.Type, property.Type, context, out var conv) ? "(" + conv!.ReturnType.ToFQDisplayString() + ")" : string.Empty;
 				writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = ({property.Type.ToFQDisplayString()}){intermediateCast}{localVar.ValueAccessor};");
 			}
+	}
+
+	static readonly string[] s_markupValueProperties =
+		["Default", "Android", "GTK", "iOS", "macOS", "MacCatalyst", "Tizen", "UWP", "WPF", "WinUI", "Phone", "Tablet", "Desktop", "TV", "Watch", "Light", "Dark"];
+
+	/// <summary>
+	/// Some <see cref="object"/> properties hold a value for a bindable property named elsewhere: <c>Trigger.Value</c> and
+	/// <c>PropertyCondition.Value</c> (named by their <c>Property</c>), and the values of an <c>OnPlatform</c>, <c>OnIdiom</c>
+	/// or <c>AppThemeBinding</c> extension used as a <c>Setter.Value</c> (named by the setter's <c>Property</c>).
+	/// At run time only the converter of the property's type is known, not a <c>[TypeConverter]</c> on the CLR property
+	/// or attached getter, so convert such values at build time when they convert to that property.
+	/// </summary>
+	static IFieldSymbol? GetValueTargetProperty(ValueNode valueNode, string localName, SourceGenContext context)
+	{
+		if (valueNode.Parent is not ElementNode owner)
+			return null;
+
+		ElementNode? propertyOwner = null;
+		if (localName == "Value" && owner.XmlType.IsOfAnyType("Trigger", "PropertyCondition"))
+			propertyOwner = owner;
+		else if (Array.IndexOf(s_markupValueProperties, localName) >= 0
+			&& owner.XmlType.IsOfAnyType("OnPlatformExtension", "OnIdiomExtension", "AppThemeBindingExtension")
+			&& !owner.Properties.ContainsKey(new XmlName("", "Converter"))
+			&& owner.Parent is ElementNode setter
+			&& setter.XmlType.IsOfAnyType("Setter")
+			&& owner.TryGetPropertyName(setter, out var setterProperty)
+			&& setterProperty.LocalName == "Value")
+			propertyOwner = setter;
+
+		if (propertyOwner is null
+			|| !propertyOwner.Properties.TryGetValue(new XmlName("", "Property"), out var propertyNode)
+			|| propertyNode is not ValueNode { Value: string } bindablePropertyNode)
+			return null;
+
+		var bpFieldSymbol = bindablePropertyNode.GetBindableProperty(context);
+		return bpFieldSymbol is not null && valueNode.CanConvertTo(bpFieldSymbol, context) ? bpFieldSymbol : null;
 	}
 
 	static IPropertySymbol? GetInstanceProperty(ITypeSymbol targetType, string name, SourceGenContext context)
