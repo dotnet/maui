@@ -1285,6 +1285,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ObserverReplacementWaitsForOverlappingReplacementBacklog()
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c", "d", "e" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 4, onFirstChange: _ =>
+				{
+					items[1] = "R";
+					Assert.Equal("b", adapter.ItemsSource.GetItem(1));
+				});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items[4] = "E";
+						items[1] = "B";
+						items[3] = "D";
+					}).GetAwaiter().GetResult();
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:4:1|a,b,c,d,E", "change:1:1|a,B,c,d,E",
+						"change:3:1|a,B,c,D,E", "change:1:1|a,R,c,D,E" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task ObserverReplacementsAtDifferentIndicesStayInlineThroughAppendBacklog()
 		{
 			const int appendCount = 256;
@@ -2890,6 +2931,7 @@ namespace Microsoft.Maui.DeviceTests
 			readonly bool _recordItems;
 			Action<RecordingObserver> _onFirstInsert;
 			Action<RecordingObserver> _onFirstReset;
+			Action<RecordingObserver> _onFirstChange;
 			readonly Action<RecordingObserver> _onInsert;
 			public List<string> Events { get; } = new();
 			public TaskCompletionSource<bool> Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2897,7 +2939,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			public RecordingObserver(RecyclerView recyclerView, IItemsViewSource source, int expectedCount, bool recordItems = true,
 				Action<RecordingObserver> onFirstInsert = null, Action<RecordingObserver> onFirstReset = null,
-				Action<RecordingObserver> onInsert = null)
+				Action<RecordingObserver> onInsert = null, Action<RecordingObserver> onFirstChange = null)
 			{
 				_recyclerView = recyclerView;
 				_source = source;
@@ -2906,6 +2948,7 @@ namespace Microsoft.Maui.DeviceTests
 				_onFirstInsert = onFirstInsert;
 				_onFirstReset = onFirstReset;
 				_onInsert = onInsert;
+				_onFirstChange = onFirstChange;
 			}
 
 			void Record(string change)
@@ -2932,7 +2975,13 @@ namespace Microsoft.Maui.DeviceTests
 				_onInsert?.Invoke(this);
 			}
 			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Record($"remove:{positionStart}:{itemCount}");
-			public override void OnItemRangeChanged(int positionStart, int itemCount) => Record($"change:{positionStart}:{itemCount}");
+			public override void OnItemRangeChanged(int positionStart, int itemCount)
+			{
+				Record($"change:{positionStart}:{itemCount}");
+				var callback = _onFirstChange;
+				_onFirstChange = null;
+				callback?.Invoke(this);
+			}
 			public override void OnItemRangeChanged(int positionStart, int itemCount, Java.Lang.Object payload) => OnItemRangeChanged(positionStart, itemCount);
 			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) => Record($"move:{fromPosition}:{toPosition}:{itemCount}");
 		}
