@@ -4337,9 +4337,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true, false, BindingMode.TwoWay)]
 		[InlineData(true, false, true, BindingMode.TwoWay)]
 		[InlineData(true, true, true, BindingMode.TwoWay)]
+		[InlineData(true, false, false, BindingMode.TwoWay, false, BindingMode.OneWay)]
+		[InlineData(true, true, false, BindingMode.TwoWay, false, BindingMode.OneWay)]
 		public void AssignedOrBoundItemsRemovalAfterMixedBindingsReattachPreservesIncomingItem(
 			bool bindItems, bool thirdItem, bool explicitSource = false, BindingMode indexMode = BindingMode.OneWay,
-			bool keepIndexBindingFallback = false)
+			bool keepIndexBindingFallback = false, BindingMode itemMode = BindingMode.TwoWay)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (thirdItem)
@@ -4347,7 +4349,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var picker = new Picker();
 			if (bindItems && !explicitSource)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			if (keepIndexBindingFallback)
 				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex), indexMode),
 					SetterSpecificity.FromBinding);
