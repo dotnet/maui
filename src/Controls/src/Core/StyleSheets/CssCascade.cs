@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
 		static readonly ConditionalWeakTable<Window, Dictionary<CssMediaQuery, bool>> s_mediaResults = new();
 
-		/// <summary>Applies <paramref name="sheets"/> (nearest first) to <paramref name="element"/> and its descendants.</summary>
+		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
 		{
 			var parentState = element.Parent is { } parent ? GetComputedState(parent) : ElementState.Empty;
@@ -89,7 +89,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (s_states.TryGetValue(element, out var state))
 				return state;
 			var parentState = element.Parent is { } parent ? GetComputedState(parent) : ElementState.Empty;
-			return Compute(element, element.GetStyleSheetsInScope(), parentState, new Context(FindWindow(element)), out _);
+			return Compute(element, element.GetStyleSheetsInScope(cascadeOrder: true), parentState, new Context(FindWindow(element)), out _);
 		}
 
 		static void Walk(Element element, List<StyleSheet>? sheets, ElementState parentState, Context context)
@@ -108,9 +108,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				var ownSheets = (child as IResourcesProvider)?.GetStyleSheets();
 				if (ownSheets != null && ownSheets.Count > 0)
 				{
-					childSheets = new List<StyleSheet>(ownSheets);
+					childSheets = new List<StyleSheet>((sheets?.Count ?? 0) + ownSheets.Count);
 					if (sheets != null)
 						childSheets.AddRange(sheets);
+					childSheets.AddRange(ownSheets);
 				}
 				Walk(childElement, childSheets, state, child is Window window ? new Context(window) : context);
 			}
@@ -123,8 +124,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			var usesSiblings = false;
 			var order = 0;
 
-			// Sheets are listed nearest first; the nearest comes last in the cascade, so it wins at equal specificity.
-			for (var i = (sheets?.Count ?? 0) - 1; i >= 0; i--)
+			for (var i = 0; i < (sheets?.Count ?? 0); i++)
 			{
 				if (sheets![i].Rules is not { } rules)
 					continue;

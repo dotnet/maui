@@ -73,6 +73,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void LaterSheetsWithinTheNearestScopeWin()
+		{
+			var label = new Label();
+			var layout = new StackLayout { Children = { label } };
+			layout.Resources.Add(StyleSheet.FromString("label { color: red; }"));
+			layout.Resources.Add(StyleSheet.FromString("label { color: blue; }"));
+			CreatePage("label { color: green; }", layout);
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
 		public void VariablesFollowSourceOrderAcrossMediaRules()
 		{
 			var label = new Label();

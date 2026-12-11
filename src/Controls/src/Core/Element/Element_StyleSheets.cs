@@ -52,14 +52,13 @@ namespace Microsoft.Maui.Controls
 		//on parent set, or on parent stylesheet changed, reapply all
 		internal void ApplyStyleSheets()
 		{
-			var sheets = GetStyleSheetsInScope();
 			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 			{
-				CssCascade.Apply(this, sheets);
+				CssCascade.Apply(this, GetStyleSheetsInScope(cascadeOrder: true));
 				return;
 			}
 
-			ApplyStyleSheets(sheets, this);
+			ApplyStyleSheets(GetStyleSheetsInScope(), this);
 		}
 
 		void OnCssChildrenChanged()
@@ -68,8 +67,8 @@ namespace Microsoft.Maui.Controls
 				CssCascade.OnChildrenChanged(this);
 		}
 
-		/// <summary>The stylesheets of this element and its ancestors, nearest first, or <see langword="null"/>.</summary>
-		internal List<StyleSheet> GetStyleSheetsInScope()
+		/// <summary>Returns the sheets in scope, or <see langword="null"/>. Cascade order is ancestor first, preserving insertion order within each scope.</summary>
+		internal List<StyleSheet> GetStyleSheetsInScope(bool cascadeOrder = false)
 		{
 			List<StyleSheet> sheets = null;
 			Element parent = this;
@@ -77,9 +76,17 @@ namespace Microsoft.Maui.Controls
 			{
 				var vpSheets = (parent as IResourcesProvider)?.GetStyleSheets();
 				if (vpSheets != null)
-					(sheets ??= new List<StyleSheet>(vpSheets.Count)).AddRange(vpSheets);
+				{
+					sheets ??= new List<StyleSheet>(vpSheets.Count);
+					var start = sheets.Count;
+					sheets.AddRange(vpSheets);
+					if (cascadeOrder)
+						sheets.Reverse(start, sheets.Count - start);
+				}
 				parent = parent.Parent;
 			}
+			if (cascadeOrder)
+				sheets?.Reverse();
 			return sheets;
 		}
 
