@@ -342,6 +342,9 @@ namespace Microsoft.Maui.Controls
 					indexBinding == _reattachedIndexBinding &&
 					IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 				bool indexIsUnbound = indexBinding is null;
+				if (itemBinding is null && IsInputOnlySelectionBinding(SelectedIndexProperty) && HasSelfSource(itemsBinding))
+					return true;
+
 				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding)
 				{
 					return inputOnlySelection ||
@@ -525,9 +528,9 @@ namespace Microsoft.Maui.Controls
 		static bool HasOnlyIndependentSources(BindingBase binding)
 		{
 			if (binding is not MultiBinding multiBinding)
-				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || binding is
-					Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self or RelativeBindingSourceMode.TemplatedParent } } or
-					TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self or RelativeBindingSourceMode.TemplatedParent } };
+				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) || binding is
+					Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
+					TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } };
 
 			for (var i = 0; i < multiBinding.Bindings.Count; i++)
 				if (!HasOnlyIndependentSources(multiBinding.Bindings[i]))
@@ -542,6 +545,10 @@ namespace Microsoft.Maui.Controls
 		static bool HasAncestorElementSource(BindingBase binding) => binding is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } };
+
+		static bool HasSelfSource(BindingBase binding) => binding is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } };
 
 		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
 
