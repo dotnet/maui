@@ -40,9 +40,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(UIButton platformView)
 		{
-			_menu?.Dispose();
-			_menu = null;
-
 			_proxy.Disconnect(platformView);
 
 			base.DisconnectHandler(platformView);
@@ -132,7 +129,6 @@ namespace Microsoft.Maui.Handlers
 
 				platformView.TouchUpInside += OnButtonTouchUpInside;
 				platformView.TouchUpOutside += OnButtonTouchUpOutside;
-				platformView.TouchCancel += OnButtonTouchUpOutside;
 				platformView.TouchDown += OnButtonTouchDown;
 			}
 
@@ -140,7 +136,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				platformView.TouchUpInside -= OnButtonTouchUpInside;
 				platformView.TouchUpOutside -= OnButtonTouchUpOutside;
-				platformView.TouchCancel -= OnButtonTouchUpOutside;
 				platformView.TouchDown -= OnButtonTouchDown;
 			}
 
@@ -149,8 +144,7 @@ namespace Microsoft.Maui.Handlers
 				if (VirtualView is IImageButton imageButton)
 				{
 					imageButton.Released();
-					if (imageButton.Menu is null)
-						imageButton.Clicked();
+					imageButton.Clicked();
 				}
 			}
 
