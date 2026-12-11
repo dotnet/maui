@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -9,6 +10,33 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public class TextCellAccessibilityTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task CellUpdatesDoNotAllocateAccessibilityCallbacks(bool accessibilityUpdate) => InvokeOnMainThreadAsync(() =>
+		{
+			using var table = new UITableView();
+			var renderer = new CellRenderer();
+			var cell = new TextCell { TableView = table };
+			cell.SetValue(AutomationProperties.LegacyNameProperty, "Legacy description");
+			renderer.SetVirtualView(cell);
+			using var nativeCell = renderer.PlatformView;
+
+			var property = accessibilityUpdate ? SemanticProperties.DescriptionProperty.PropertyName : nameof(TextCell.Text);
+			const int iterations = 256;
+			for (int i = 0; i < iterations; i++)
+				renderer.UpdateValue(property);
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < iterations; i++)
+				renderer.UpdateValue(property);
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			renderer.DisconnectHandler();
+			// Allow the existing PropertyChangedEventArgs, but not a display class per update.
+			Assert.InRange(allocated, 0, iterations * 32L);
+		});
+
 		[Fact]
 		public Task AttachedCellUpdatesAndClearsSemanticProperties() => InvokeOnMainThreadAsync(() =>
 		{
@@ -30,8 +58,18 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal("Legacy description", nativeCell.AccessibilityLabel);
 			Assert.Equal("Legacy hint", nativeCell.AccessibilityHint);
 
+			nativeCell.AccessibilityLabel = "Native description";
+			nativeCell.AccessibilityHint = "Native hint";
+			SemanticProperties.SetDescription(cell, "New semantic description");
+			SemanticProperties.SetHint(cell, "New semantic hint");
+			Assert.Equal("Native description", nativeCell.AccessibilityLabel);
+			Assert.Equal("Native hint", nativeCell.AccessibilityHint);
+
 			cell.ClearValue(AutomationProperties.LegacyNameProperty);
+			Assert.Equal("New semantic description", nativeCell.AccessibilityLabel);
+			Assert.Equal("Native hint", nativeCell.AccessibilityHint);
 			cell.ClearValue(AutomationProperties.LegacyHelpTextProperty);
+			Assert.Equal("New semantic hint", nativeCell.AccessibilityHint);
 			cell.ClearValue(SemanticProperties.DescriptionProperty);
 			cell.ClearValue(SemanticProperties.HintProperty);
 			Assert.Null(nativeCell.AccessibilityLabel);
