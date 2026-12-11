@@ -621,7 +621,7 @@ namespace Microsoft.Maui.Controls
 				var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				return !IsInputOnlySelectionBinding(property) ||
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
-					(itemsSourceBinding is not null && (!HasExplicitSource(itemsSourceBinding) ||
+					(itemsSourceBinding is not null && ((!HasExplicitSource(itemsSourceBinding) && !HasSelfSource(itemsSourceBinding)) ||
 						_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext));
 			}
 

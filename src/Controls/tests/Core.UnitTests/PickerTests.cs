@@ -3896,10 +3896,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void TypedAncestorInputItemRetainsBindingContextChangedOrder(bool bindExplicitItems)
+		[InlineData(false, true)]
+		public void TypedAncestorInputItemRetainsBindingContextChangedOrder(bool bindExplicitItems, bool bindSelfItems = false)
 		{
-			var picker = new Picker();
-			if (bindExplicitItems)
+			var picker = new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } };
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.Self));
+			else if (bindExplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
 			else
