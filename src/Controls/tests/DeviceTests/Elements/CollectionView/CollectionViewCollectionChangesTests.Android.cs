@@ -909,6 +909,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task NativeCrossGroupReorderWaitsForPendingChildChanges()
+		{
+			var first = new ObservableCollection<string> { "a", "b", "c" };
+			var second = new ObservableCollection<string> { "d", "e", "f" };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => first[0] = "x").GetAwaiter().GetResult();
+					Assert.False(adapter.OnItemMove(1, 3));
+					Assert.Equal(new[] { "x", "b", "c" }, first);
+					Assert.Equal(new[] { "d", "e", "f" }, second);
+					AssertItems(adapter.ItemsSource, "a", "b", "c", "d", "e", "f");
+					Assert.Empty(observer.Events);
+					Assert.Equal(0, completed);
+
+					await DispatchBarrier(view);
+					Assert.True(adapter.OnItemMove(1, 3));
+					Assert.Equal(new[] { "x", "c" }, first);
+					Assert.Equal(new[] { "d", "b", "e", "f" }, second);
+					Assert.Equal(new[] { "change:0:1|x,b,c,d,e,f", "move:1:3:1|x,c,d,b,e,f" }, observer.Events);
+					Assert.Equal(1, completed);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task NativeReorderRejectsLayoutAndPendingChangesThenMovesSynchronouslyOnce()
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
