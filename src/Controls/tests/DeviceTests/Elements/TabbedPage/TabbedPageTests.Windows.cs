@@ -173,6 +173,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RestoringDefaultBackgroundCanDisconnectTabbedPageHandler()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			tabs.BarBackgroundColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(tabs)), async windowHandler =>
+			{
+				var nav = GetMauiNavigationView(windowHandler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid?.Background is WSolidColorBrush brush &&
+					brush.Color == Colors.Blue.ToWindowsColor());
+				var pane = nav.PaneContentGrid;
+				var handler = tabs.Handler;
+				bool disconnected = false;
+				long token = pane.RegisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, (_, _) =>
+				{
+					if (disconnected)
+						return;
+					disconnected = true;
+					handler.DisconnectHandler();
+				});
+				try
+				{
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+					Assert.True(disconnected);
+					Assert.Null(tabs.Handler);
+					Assert.Null(nav.PinPaneDisplayModeTo);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Assert.False(nav.IsPaneOpen);
+				}
+				finally
+				{
+					pane.UnregisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToDefaultPreservesLivePaneAndOriginalTopForeground()
 		{
 			SetupBuilder();

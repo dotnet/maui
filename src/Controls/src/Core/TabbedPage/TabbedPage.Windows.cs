@@ -656,15 +656,28 @@ namespace Microsoft.Maui.Controls
 				if (_paneBeforeOptIn is not { } pane)
 					return;
 
-				_paneBeforeOptIn = null;
 				RestoreSidebarAppearance();
+				if (!StillRestoring())
+					return;
 				RestoreTopBackground(navigationView);
+				if (!StillRestoring())
+					return;
 				RestoreTopForeground(navigationView);
+				if (!StillRestoring())
+					return;
 				navigationView.PinPaneDisplayModeTo = null;
 				navigationView.PaneDisplayMode = pane.Mode;
+				if (!StillRestoring())
+					return;
 				navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+				if (!StillRestoring())
+					return;
 				navigationView.IsPaneOpen = pane.IsOpen;
+				if (StillRestoring())
+					_paneBeforeOptIn = null;
 				return;
+
+				bool StillRestoring() => StillApplying() && _paneBeforeOptIn == pane;
 			}
 
 			bool alreadyOwnsView = OwnsNavigationView(navigationView);
