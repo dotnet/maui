@@ -1537,10 +1537,20 @@ namespace Microsoft.Maui.DeviceTests
 
 					if (useFreshHandler)
 					{
-						var freshHandler = CreateHandler<SearchBarHandler>(searchBar);
-						Assert.Equal(FocusState.Unfocused, freshHandler.PlatformView.FocusState);
+						var freshPlatform = CreateHandler<SearchBarHandler>(searchBar).PlatformView;
+						Assert.Equal(FocusState.Unfocused, freshPlatform.FocusState);
 						Assert.False(searchBar.IsFocused);
-						Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(freshHandler.PlatformView));
+
+						layout.Children.Add(freshPlatform);
+						try
+						{
+							await AssertEventually(() => freshPlatform.IsLoaded);
+							Assert.False(MauiTextBox.GetIsDeleteButtonEnabled(freshPlatform));
+						}
+						finally
+						{
+							layout.Children.Remove(freshPlatform);
+						}
 						return;
 					}
 
