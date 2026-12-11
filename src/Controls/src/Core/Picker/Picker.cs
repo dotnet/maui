@@ -335,6 +335,9 @@ namespace Microsoft.Maui.Controls
 					return true;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				if (itemsBinding is null && itemBinding is null && CanReconcileWithReattachedIndex(indexBinding))
+					return true;
+
 				if (HasTwoInputOnlySelectionBindings && (itemsBinding is null || HasOnlyIndependentSources(itemsBinding)))
 					return true;
 

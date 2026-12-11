@@ -2862,6 +2862,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true)]
 		[InlineData(false, false, true, BindingMode.TwoWay)]
 		[InlineData(false, true, false, BindingMode.TwoWay)]
+		[InlineData(true, true, false, BindingMode.TwoWay)]
 		public void UnboundItemsRemovalDuringRebindingUpdatesSelectionBeforeCollectionObservers(bool useItemsSource, bool bindIndex,
 			bool bindItem = false, BindingMode selectionMode = BindingMode.OneWay)
 		{
