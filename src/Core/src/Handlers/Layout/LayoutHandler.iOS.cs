@@ -82,9 +82,10 @@ namespace Microsoft.Maui.Handlers
 
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var childPlatformView = child.ToPlatform(MauiContext);
-			bool canSkipDecorativeAppend = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
-				&& targetIndex >= 0 && targetIndex == VirtualView.Count - 1
-				&& (index.HasValue ? targetIndex == index.Value : ReferenceEquals(VirtualView[targetIndex], child))
+			bool canSkipDecorativeInsertion = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& (uint)targetIndex < (uint)VirtualView.Count
+				&& (index.HasValue ? targetIndex == index.Value : targetIndex == VirtualView.Count - 1)
+				&& ReferenceEquals(VirtualView[targetIndex], child)
 				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
 				&& PlatformView.GetType() == typeof(LayoutView)
 				&& IsStockShapeOrWrappedShape(child, childPlatformView);
@@ -96,7 +97,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
-			if (!canSkipDecorativeAppend || Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childPlatformView))
+			if (!canSkipDecorativeInsertion || Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childPlatformView))
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 

@@ -1025,6 +1025,70 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.Border)]
 	[InlineData(DecorationWrapper.Grid)]
 	[InlineData(DecorationWrapper.GridWithBorder)]
+	[InlineData(DecorationWrapper.BorderWithGrid)]
+	public Task BindableLayoutDecorativePrependsDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel, wrapper));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+
+			items.Add(0);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var original = Assert.Single(layout);
+			nativeSentinel.HiddenReads = 0;
+			int updates = handler.SemanticsUpdates;
+			for (int i = 1; i <= 32; i++)
+				items.Insert(0, i);
+
+			Assert.Equal(33, layout.Count);
+			Assert.Same(original, layout[32]);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var action = new BoxView();
+			AutomationProperties.SetIsInAccessibleTree(action, true);
+			layout.Insert(0, action);
+			Assert.True(Assert.IsAssignableFrom<UIView>(action.Handler?.PlatformView).IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task BindableLayoutDecorativePrependRefreshesCustomAccessibilityProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new BoxView()));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var provider = Assert.IsType<ChildDependentContentView>(
+				CreateHandler<ChildDependentContentViewHandler>(host).PlatformView);
+
+			Assert.True(provider.IsAccessibilityElement);
+			items.Insert(0, 1);
+			Assert.False(provider.IsAccessibilityElement);
+			Assert.True(provider.ShouldGroupAccessibilityChildren);
+			items.Insert(0, 2);
+			Assert.True(provider.IsAccessibilityElement);
+			Assert.False(provider.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(DecorationWrapper.None)]
+	[InlineData(DecorationWrapper.ContentView)]
+	[InlineData(DecorationWrapper.Border)]
+	[InlineData(DecorationWrapper.Grid)]
+	[InlineData(DecorationWrapper.GridWithBorder)]
 	public Task LayoutAddOfDecorativeViewsDoesNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
