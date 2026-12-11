@@ -9,6 +9,18 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests;
 public class HybridHostPageRendererTests
 {
 	[Fact]
+	public async Task InteractiveBoundaryRejectsAuthoredParameter()
+	{
+		using var services = new ServiceCollection().BuildServiceProvider();
+
+		var exception = await Assert.ThrowsAsync<NotSupportedException>(
+			() => HybridHostPageRenderer.RenderAsync(services, typeof(HostWithParameterizedBoundary)));
+
+		Assert.Contains($"'{typeof(ParameterizedBoundary).FullName}'", exception.Message, StringComparison.Ordinal);
+		Assert.Contains($"'{nameof(ParameterizedBoundary.Label)}'", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task AsyncHostRegistersOnlySurvivingInteractiveBoundaries()
 	{
 		var gate = new RenderGate();
@@ -71,4 +83,20 @@ public class HybridHostPageRendererTests
 
 	private sealed class LoadingBoundary : ComponentBase { }
 	internal sealed class LiveBoundary : ComponentBase { }
+
+	private sealed class HostWithParameterizedBoundary : ComponentBase
+	{
+		protected override void BuildRenderTree(RenderTreeBuilder builder)
+		{
+			builder.OpenComponent<ParameterizedBoundary>(0);
+			builder.AddComponentParameter(1, nameof(ParameterizedBoundary.Label), "Authored label");
+			builder.AddComponentRenderMode(RenderMode.InteractiveAuto);
+			builder.CloseComponent();
+		}
+	}
+
+	private sealed class ParameterizedBoundary : ComponentBase
+	{
+		[Parameter, EditorRequired] public string Label { get; set; } = "";
+	}
 }
