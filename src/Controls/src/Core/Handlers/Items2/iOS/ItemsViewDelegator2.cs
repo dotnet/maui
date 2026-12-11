@@ -69,6 +69,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			PreviousHorizontalOffset = (float)contentOffsetX;
 			PreviousVerticalOffset = (float)contentOffsetY;
 
+			CheckRemainingItemsThreshold(viewController, itemsView, source, visibleItems, lastVisibleItemIndex);
+		}
+
+		internal void CheckRemainingItemsThreshold(TViewController viewController, TItemsView itemsView, Items.IItemsViewSource source, bool visibleItems, int lastVisibleItemIndex)
+		{
 			if (!visibleItems || viewController.ItemsSource != source ||
 				_notifyingThreshold)
 			{
