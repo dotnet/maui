@@ -246,6 +246,84 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReentrantScrollToGroupCompletesNewerHeaderCorrection()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, ReentrantScrollCollectionViewHandler>();
+			}));
+
+			const int targetGroup = 2;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 10).Select(_ => new[] { "First", "Second" }).ToArray(),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 32, Text = "Group header" })
+			};
+
+			await CreateHandlerAndAddToWindow<ReentrantScrollCollectionViewHandler>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<DetachingScrollCollectionView>(handler.Controller.CollectionView);
+				var headerKind = UICollectionElementKindSectionKey.Header;
+				using var firstPath = NSIndexPath.FromItemSection(0, 1);
+				using var targetPath = NSIndexPath.FromItemSection(0, targetGroup);
+				await AssertEventually(() => native.Window is not null &&
+					native.GetSupplementaryView(headerKind, firstPath) is { Frame.IsEmpty: false } &&
+					native.GetSupplementaryView(headerKind, targetPath) is { Frame.IsEmpty: false });
+				double firstOffset = native.GetSupplementaryView(headerKind, firstPath).Frame.Y - native.AdjustedContentInset.Top;
+				Assert.True(firstOffset - native.ContentOffset.Y > 1);
+
+				bool requested = false;
+				double TargetOffset()
+				{
+					var header = native.GetSupplementaryView(headerKind, targetPath);
+					Assert.NotNull(header);
+					return header.Frame.Y - native.AdjustedContentInset.Top;
+				}
+
+				void ScrollToNewerGroup(object sender, ItemsViewScrolledEventArgs args)
+				{
+					if (requested || Math.Abs((double)native.ContentOffset.Y - firstOffset) > 1)
+						return;
+
+					requested = true;
+					collectionView.ScrollToGroup(targetGroup, animate: false);
+
+					native.AfterNextLayout = () =>
+					{
+						// Model a self-sizing alignment error without replacing the managed request.
+						Assert.True(handler.Controller.IsInScrollLayout);
+						native.SetContentOffset(new CGPoint(native.ContentOffset.X, TargetOffset() - 32), false);
+					};
+					native.SetNeedsLayout();
+					handler.Controller.LayoutGroupHeaderIfNeeded(native);
+				}
+
+				collectionView.Scrolled += ScrollToNewerGroup;
+				try
+				{
+					collectionView.ScrollToGroup(1, animate: false);
+					Assert.True(requested, "The newer group request must occur inside Scrolled.");
+					Assert.Null(native.AfterNextLayout);
+					Assert.InRange((double)native.ContentOffset.Y - TargetOffset(), -33d, -31d);
+
+					var afterCorrection = new TaskCompletionSource<bool>();
+					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
+					await afterCorrection.Task;
+					Assert.InRange((double)native.ContentOffset.Y - TargetOffset(), -1d, 1d);
+				}
+				finally
+				{
+					native.AfterNextLayout = null;
+					collectionView.Scrolled -= ScrollToNewerGroup;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(0, true)]
 		[InlineData(12, true)]
