@@ -978,6 +978,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			internal override void ScrollToSelection(NSIndexPath indexPath, UICollectionViewScrollPosition alignment, bool animated)
 			{
+				Assert.True(indexPath.Handle != IntPtr.Zero, "The selection index path was disposed before the native scroll.");
 				SelectionScrolls.Add(((int)indexPath.Item, alignment, animated));
 				base.ScrollToSelection(indexPath, alignment, animated);
 				SelectionScrollStarted?.Invoke();

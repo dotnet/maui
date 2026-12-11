@@ -755,7 +755,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return carousel.Position == target;
 			}
 
-			using var indexPath = NSIndexPath.FromItemSection(target, _section);
+			var indexPath = NSIndexPath.FromItemSection(target, _section);
 			return Equals(source[indexPath], item);
 		}
 
@@ -1174,7 +1174,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return false;
 			}
 
-			using var indexPath = GetScrollToIndexPath(position);
+			return IsAtNativeScrollDestination(GetScrollToIndexPath(position));
+		}
+
+		bool IsAtNativeScrollDestination(NSIndexPath indexPath)
+		{
 			if (CollectionView.CellForItem(indexPath) is not { Hidden: false } cell)
 			{
 				return false;
@@ -1243,7 +1247,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_gotoPosition == -1 && (goToPosition != carouselPosition || forceScroll))
 			{
 				UICollectionViewScrollPosition uICollectionViewScrollPosition = IsHorizontal ? UICollectionViewScrollPosition.CenteredHorizontally : UICollectionViewScrollPosition.CenteredVertically;
-				using var goToIndexPath = GetScrollToIndexPath(goToPosition);
+				// UIKit can return the same managed index path to a reentrant scroll or layout callback.
+				var goToIndexPath = GetScrollToIndexPath(goToPosition);
 
 				if (!LayoutFactory2.IsIndexPathValid(goToIndexPath, CollectionView))
 				{
@@ -1256,7 +1261,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				// UIKit need not report an animation ending if the replacement target is already reached.
-				animate = animate && (!sourceReset || !IsAtNativeScrollDestination(goToPosition));
+				animate = animate && (!sourceReset || !IsAtNativeScrollDestination(goToIndexPath));
 				SetScrollTarget(goToPosition, animate, sourceReset);
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
@@ -1291,7 +1296,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 
 					if (IsPendingSelection() && IsCurrentSourceResetTarget(carousel, source, goToPosition) &&
-						(IsHorizontal || IsAtNativeScrollDestination(goToPosition)))
+						(IsHorizontal || IsAtNativeScrollDestination(goToIndexPath)))
 					{
 						SetPosition(goToPosition, source);
 					}
