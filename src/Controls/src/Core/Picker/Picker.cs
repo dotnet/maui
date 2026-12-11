@@ -342,7 +342,7 @@ namespace Microsoft.Maui.Controls
 					indexBinding == _reattachedIndexBinding &&
 					IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 				bool indexIsUnbound = indexBinding is null;
-				if (itemBinding is null && IsInputOnlySelectionBinding(SelectedIndexProperty) && HasSelfSource(itemsBinding))
+				if (itemBinding is null && IsInputOnlySelectionBinding(SelectedIndexProperty) && HasOnlyIndependentSources(itemsBinding))
 					return true;
 
 				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding)

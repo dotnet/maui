@@ -3023,6 +3023,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void InputOnlyIndexReconcilesIndependentBoundItemsBeforeCollectionObservers(bool templatedParent)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			if (templatedParent)
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			ItemsTemplateHost parent = null;
+			if (templatedParent)
+			{
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.TemplatedParent));
+				parent = new ItemsTemplateHost { Options = items, ControlTemplate = new ControlTemplate(() => picker) };
+			}
+			else
+			{
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+				{
+					Mode = BindingMode.OneWay,
+					Bindings = new[] { new Binding(nameof(PickerSelectionContext.Items), source: new PickerSelectionContext(items)) },
+					Converter = new PickerItemConverter()
+				});
+			}
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			Assert.Equal("B", picker.SelectedItem);
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			GC.KeepAlive(parent);
+		}
+
+		sealed class ItemsTemplateHost : ContentView
+		{
+			public ObservableCollection<string> Options { get; set; }
+		}
+
+		[Theory]
 		[InlineData(false, null)]
 		[InlineData(true, null)]
 		[InlineData(false, BindingMode.OneWay)]
