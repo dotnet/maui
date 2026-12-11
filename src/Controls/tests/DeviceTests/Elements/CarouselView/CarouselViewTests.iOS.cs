@@ -170,10 +170,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(4, true, false, true, true, true)]
 		[InlineData(4, true, true, true, false, true)]
 		[InlineData(4, true, false, true, false, false)]
+		[InlineData(4, true, false, false, false, false)]
 		public async Task ReplacementRedirectReachesNativeDestination(
 			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize, bool animate)
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			if ((!clampedEdge || superseded || resize) && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
 				return;
 			}
@@ -250,7 +251,8 @@ namespace Microsoft.Maui.DeviceTests
 				else
 				{
 					Assert.Equal(target, carousel.Position);
-					Assert.Null(carousel.CurrentItem);
+					if (animate || OperatingSystem.IsIOSVersionAtLeast(26))
+						Assert.Null(carousel.CurrentItem);
 				}
 				var collectionView = controller.CollectionView;
 				if (resize)

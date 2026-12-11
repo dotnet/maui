@@ -1756,7 +1756,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			else
 			{
-				ScrollToPosition(carouselPosition, currentItemPosition, carousel.AnimatePositionChanges);
+				ScrollToPosition(carouselPosition, currentItemPosition, carousel.AnimatePositionChanges,
+					sourceReset: sourceResetOrigin >= 0);
 			}
 
 			// SetCurrentItem(carouselPosition);
