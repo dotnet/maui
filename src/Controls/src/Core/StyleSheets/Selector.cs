@@ -71,6 +71,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						setCurrentSelector(new And(), new Id(id));
 						break;
 					case '[' when enhanced:
+#if !__SOURCEGEN__
+						if (!(RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled))
+							return Invalid;
+#endif
 						reader.Read();
 						var attribute = ParseAttribute(reader);
 						if (attribute == null)
@@ -81,6 +85,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					case '[':
 						throw new NotImplementedException("Attributes not implemented");
 					case ':' when enhanced:
+#if !__SOURCEGEN__
+						if (!(RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled))
+							return Invalid;
+#endif
 						reader.Read();
 						var pseudoClass = ParsePseudoClass(reader, nesting);
 						if (pseudoClass == null)

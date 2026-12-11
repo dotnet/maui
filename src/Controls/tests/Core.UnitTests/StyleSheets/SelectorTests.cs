@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -6,6 +7,7 @@ using Xunit;
 namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 {
 
+	[Collection("EnhancedCss")]
 	public class SelectorTests
 	{
 		IStyleSelectable Page;
@@ -131,7 +133,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		public void EnhancedSelectors(string selectorString, bool label0match, bool label1match, bool label2match, bool label3match, bool label4match, bool content0match)
 		{
 			((MockStylable)Label1).States.Add(CssPseudoClass.Disabled);
-			var selector = Selector.ParseEnhanced(selectorString);
+			var selector = ParseEnhanced(selectorString);
 			Assert.NotSame(Selector.Invalid, selector);
 			Assert.Equal(label0match, selector.Matches(Label0));
 			Assert.Equal(label1match, selector.Matches(Label1));
@@ -150,7 +152,27 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[InlineData("label,")]
 		[InlineData("label > > label")]
 		public void UnsupportedEnhancedSelectorsAreInvalid(string selectorString)
-			=> Assert.Same(Selector.Invalid, Selector.ParseEnhanced(selectorString));
+			=> Assert.Same(Selector.Invalid, ParseEnhanced(selectorString));
+
+		[Theory]
+		[InlineData(":first-child")]
+		[InlineData("[class=test]")]
+		public void EnhancedGrammarRequiresTheRuntimeSwitch(string selectorString)
+			=> Assert.Same(Selector.Invalid, ParseEnhanced(selectorString, enabled: false));
+
+		static Selector ParseEnhanced(string selector, bool enabled = true)
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			AppContext.SetSwitch(switchName, enabled);
+			try
+			{
+				return Selector.ParseEnhanced(selector);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, false);
+			}
+		}
 
 		[Theory]
 		[InlineData("label:hover")]
