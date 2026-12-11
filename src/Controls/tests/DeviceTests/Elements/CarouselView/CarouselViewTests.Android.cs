@@ -294,6 +294,74 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoopingCarouselItemsUpdatingScrollModeControlsAppend()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string> { "A", "B" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => IsSelected(0), timeout: 5000,
+					message: "The initial carousel should center A.");
+
+				await InvokeOnMainThreadAsync(() => items.Add("C"));
+				await AssertEventually(() => IsSelected(0), timeout: 5000,
+					message: "KeepItemsInView should retain the first item after an append.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView;
+					items.Add("D");
+				});
+				await AssertEventually(() => IsSelected(3), timeout: 5000,
+					message: "KeepLastItemInView should select the appended item.");
+
+				await InvokeOnMainThreadAsync(() => items.Add("E"));
+				await AssertEventually(() => IsSelected(4), timeout: 5000,
+					message: "Repeated KeepLastItemInView appends should select the new last item.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+					items.Add("F");
+				});
+				await AssertEventually(() => IsSelected(4), timeout: 5000,
+					message: "KeepScrollOffset should retain the currently centered item.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+					items.Add("G");
+				});
+				await AssertEventually(() => IsSelected(0), timeout: 5000,
+					message: "Switching back to KeepItemsInView should select the first item.");
+
+				bool IsSelected(int index) =>
+					!recyclerView.IsLayoutRequested &&
+					recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
