@@ -78,12 +78,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			var previousNotifyingRequest = _notifyingScrolledRequest;
 			_notifyingScrolledRequest = viewController.CurrentScrollRequest;
+			viewController.ScrolledNotificationDepth++;
 			try
 			{
 				itemsView.SendScrolled(itemsViewScrolledEventArgs);
 			}
 			finally
 			{
+				viewController.ScrolledNotificationDepth--;
 				_notifyingScrolledRequest = previousNotifyingRequest;
 			}
 

@@ -101,7 +101,14 @@ namespace Microsoft.Maui.DeviceTests
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: true);
 
 		[Fact]
-		public async Task ScrollToStartFromScrolledSupersedesGroupHeaderPreflight()
+		public Task ScrollToStartFromScrolledSupersedesGroupHeaderPreflight() =>
+			CheckScrollFromScrolledSupersedesGroupHeaderPreflight(useNativeScroll: false);
+
+		[Fact]
+		public Task NativeScrollFromScrolledSupersedesGroupHeaderPreflight() =>
+			CheckScrollFromScrolledSupersedesGroupHeaderPreflight(useNativeScroll: true);
+
+		async Task CheckScrollFromScrolledSupersedesGroupHeaderPreflight(bool useNativeScroll)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -135,18 +142,29 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(attributes.Frame.IsEmpty);
 				Assert.True(attributes.Frame.Y > native.Bounds.Y + native.Bounds.Height);
 
-				bool requestedStart = false;
+				const double nativeReplacementOffset = 140;
+				double expectedOffset = useNativeScroll ? nativeReplacementOffset : 0;
+				bool requestedReplacement = false;
 				bool duringPreflight = false;
-				void ScrollToStart(object sender, ItemsViewScrolledEventArgs args)
+				void ReplaceScroll(object sender, ItemsViewScrolledEventArgs args)
 				{
-					if (!duringPreflight || requestedStart)
+					if (!duringPreflight || requestedReplacement)
 						return;
 
-					requestedStart = true;
-					collectionView.ScrollToStart(animate: false);
+					requestedReplacement = true;
+					if (useNativeScroll)
+					{
+						double previousOffset = native.ContentOffset.Y + native.AdjustedContentInset.Top;
+						native.SetContentOffset(new CGPoint(native.ContentOffset.X, nativeReplacementOffset - native.AdjustedContentInset.Top), false);
+						double replacementOffset = native.ContentOffset.Y + native.AdjustedContentInset.Top;
+						Assert.True(Math.Abs(replacementOffset - previousOffset) > 1);
+						Assert.InRange(replacementOffset - expectedOffset, -1d, 1d);
+					}
+					else
+						collectionView.ScrollToStart(animate: false);
 				}
 
-				collectionView.Scrolled += ScrollToStart;
+				collectionView.Scrolled += ReplaceScroll;
 				try
 				{
 					native.AfterNextLayout = () =>
@@ -165,18 +183,18 @@ namespace Microsoft.Maui.DeviceTests
 					};
 					native.SetNeedsLayout();
 					collectionView.ScrollToGroup(targetGroup, animate: false);
-					Assert.True(requestedStart, "The replacement must be requested from Scrolled during preflight.");
-					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top), -1d, 1d);
+					Assert.True(requestedReplacement, "The replacement must be requested from Scrolled during preflight.");
+					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top) - expectedOffset, -1d, 1d);
 
 					var afterCorrection = new TaskCompletionSource<bool>();
 					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
 					await afterCorrection.Task;
-					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top), -1d, 1d);
+					Assert.InRange((double)(native.ContentOffset.Y + native.AdjustedContentInset.Top) - expectedOffset, -1d, 1d);
 				}
 				finally
 				{
 					native.AfterNextLayout = null;
-					collectionView.Scrolled -= ScrollToStart;
+					collectionView.Scrolled -= ReplaceScroll;
 				}
 			});
 		}
@@ -291,7 +309,15 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					requested = true;
+					native.AfterNextLayout = () =>
+					{
+						// An ordinary layout notification is not a replacement for the newer group request.
+						Assert.True(handler.Controller.IsInScrollLayout);
+						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(native.Delegate).Scrolled(native);
+					};
+					native.SetNeedsLayout();
 					collectionView.ScrollToGroup(targetGroup, animate: false);
+					Assert.Null(native.AfterNextLayout);
 
 					native.AfterNextLayout = () =>
 					{

@@ -303,6 +303,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		/// <returns>The request, for <see cref="IsLatestScrollRequest"/>.</returns>
 		internal int StartScrollRequest() => ++_scrollRequests;
 		internal int CurrentScrollRequest => _scrollRequests;
+		internal int ScrolledNotificationDepth { get; set; }
 
 		/// <summary>
 		/// Gets whether <paramref name="request"/> is the latest scroll request. The app can make a newer one from what a

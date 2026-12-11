@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _groupHeaderScrollVersion;
 		bool _groupHeaderScrollCorrectionPending;
 		int? _executingGroupHeaderRequest;
+		(int Request, int ScrolledDepth)? _groupHeaderPreflight;
 
 		public GroupableItemsViewController2(TItemsView groupableItemsView, UICollectionViewLayout layout)
 			: base(groupableItemsView, layout)
@@ -262,7 +263,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			int preflightRequest = CurrentScrollRequest;
 			int preflightVersion = _groupHeaderScrollVersion;
 
-			bool hasHeader = TryGetCurrentHeaderFrame(out var initialFrame, preflight: true);
+			CGRect initialFrame;
+			bool hasHeader;
+			var previousPreflight = _groupHeaderPreflight;
+			_groupHeaderPreflight = (preflightRequest, ScrolledNotificationDepth);
+			try
+			{
+				hasHeader = TryGetCurrentHeaderFrame(out initialFrame, preflight: true);
+			}
+			finally
+			{
+				_groupHeaderPreflight = previousPreflight;
+			}
+
 			if (preflightRequest != CurrentScrollRequest || preflightVersion != _groupHeaderScrollVersion)
 				return true;
 			if (!hasHeader)
@@ -451,11 +464,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal override void NativeScrolled(bool reenteredScrolled)
 		{
-			// A nested native scroll from the app's Scrolled callback also owns the viewport,
-			// even before the outer SetContentOffset has returned to queue its correction.
-			if (!IsInScrollLayout &&
-				((_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest) ||
-				 (reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest)))
+			// Preflight layout can raise Scrolled before the header request starts. A scroll from
+			// that callback takes precedence, unlike the layout notification that raised it.
+			if ((reenteredScrolled && _groupHeaderPreflight is { } preflight &&
+				 preflight.Request == CurrentScrollRequest && ScrolledNotificationDepth > preflight.ScrolledDepth) ||
+				(!IsInScrollLayout &&
+				 ((_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest) ||
+				  (reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest))))
 				CancelGroupHeaderScroll();
 		}
 
