@@ -1351,9 +1351,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var animate = Carousel.AnimateCurrentItemChanges;
 				ItemsView.RequestScroll(new SelectionReplayScrollRequest(position, animate));
-				if (ItemsViewAdapter == adapter && Carousel is { Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } &&
+				if (ItemsViewAdapter == adapter && Carousel is
+					({ Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } or
+					 { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset }) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepReplayTarget(adapter, position, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter, animate: animate);
+					KeepReplayTarget(adapter, position, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter, animate: animate,
+						centerLoop: Carousel.Loop);
 			}
 		}
 

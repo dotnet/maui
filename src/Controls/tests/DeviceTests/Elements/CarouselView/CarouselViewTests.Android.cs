@@ -551,8 +551,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task QueuedLoopingPositionFollowsEarlierRemovalOnExistingAdapter()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedLoopingSelectionFollowsEarlierRemovalOnExistingAdapter(bool selectByItem)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -578,7 +580,10 @@ namespace Microsoft.Maui.DeviceTests
 				var adapter = recycler.GetAdapter();
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				carousel.Position = 3;
+				if (selectByItem)
+					carousel.CurrentItem = "D";
+				else
+					carousel.Position = 3;
 				items.RemoveAt(0);
 
 				await AssertEventually(() =>
