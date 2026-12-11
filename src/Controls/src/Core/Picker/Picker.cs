@@ -976,7 +976,7 @@ namespace Microsoft.Maui.Controls
 						index >= newValue.Count || !Equals(newValue[index], SelectedItem) ||
 						(itemBinding is MultiBinding && !HaveEquivalentItems(oldValue, newValue));
 				}
-				else if (itemBinding is null && Handler is null && _indexRequest is null && !_hasPendingSelectedIndex &&
+				else if (itemBinding is null && CanReconcileEquivalentItemsForIndex && _indexRequest is null && !_hasPendingSelectedIndex &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					IsInputOnlySelectionBinding(SelectedIndexProperty) && HasTypedAncestorSource(indexBinding) &&
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()))
@@ -1003,6 +1003,25 @@ namespace Microsoft.Maui.Controls
 				((LockableObservableListWrapper)Items).InternalClear();
 				_itemsResetAfterIndexRequest = IsApplyingBindingContext;
 				_reconcileCollectionAfterAppliedIndex = false;
+			}
+		}
+
+		bool CanReconcileEquivalentItemsForIndex
+		{
+			get
+			{
+				var handler = Handler;
+#if ANDROID
+				// The stock Android items mapper refreshes display text without changing selection.
+				return handler is null || (handler is PickerHandler pickerHandler &&
+					pickerHandler.GetType() == typeof(PickerHandler) &&
+					ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) &&
+					s_defaultItemsSourceMapping is not null &&
+					ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
+					ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping));
+#else
+				return handler is null;
+#endif
 			}
 		}
 
@@ -1262,7 +1281,9 @@ namespace Microsoft.Maui.Controls
 				itemsCountUnchanged: previousCount == Items.Count))
 				return;
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
+			// The equivalent ItemsSource replacement will map Items via the ItemsSource property change.
+			if (!reconcileInOrder)
+				Handler?.UpdateValue(nameof(IPicker.Items));
 			ReconcileSelectionWithItems();
 		}
 

@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
@@ -57,6 +58,52 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(() => picker.ItemsSource = newItems);
 			Assert.NotEqual("2", await GetPlatformControlText(handler.PlatformView));
 		}
+
+#if ANDROID
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems)
+		{
+			var picker = new Picker();
+			var parent = new ContentView
+			{
+				BindingContext = new AncestorIndexContext(["A", "B"], 0),
+				Content = picker
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			var observed = new List<(int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorIndexContext, int>(
+				model => (model.Index, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorIndexContext))
+			});
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal("A", picker.SelectedItem);
+					observed.Clear();
+					parent.BindingContext = equivalentItems
+						? new AncestorIndexContext(["A", "B"], 1)
+						: new AncestorIndexContext(["C", "D"], 1);
+					var expected = equivalentItems ? (0, (object)"A") : (1, (object)"D");
+					Assert.Equal(expected, Assert.Single(observed));
+					Assert.Equal(1, picker.SelectedIndex);
+				});
+				Assert.Equal(equivalentItems ? "B" : "D", await GetPlatformControlText(handler.PlatformView));
+			});
+		}
+
+		sealed class AncestorIndexContext(string[] items, int index)
+		{
+			public string[] Items { get; } = items;
+			public int Index { get; } = index;
+		}
+#endif
 
 		[Theory]
 		[InlineData(false)]

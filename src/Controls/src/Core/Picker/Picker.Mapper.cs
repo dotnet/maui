@@ -6,6 +6,10 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class Picker
 	{
+#if ANDROID
+		static Action<IElementHandler, IElement> s_defaultItemsSourceMapping;
+#endif
+
 		internal static new void RemapForControls()
 		{
 			// Adjust the mappings to preserve Controls.Picker legacy behaviors
@@ -16,6 +20,9 @@ namespace Microsoft.Maui.Controls
 			PickerHandler.Mapper.ReplaceMapping<Picker, IPickerHandler>(nameof(Picker.VerticalOptions), MapVerticalOptions);
 #endif
 			PickerHandler.Mapper.ReplaceMapping<Picker, IPickerHandler>(nameof(Picker.ItemsSource), MapItemsSource);
+#if ANDROID
+			s_defaultItemsSourceMapping = PickerHandler.Mapper.GetProperty(nameof(ItemsSource));
+#endif
 		}
 
 		internal static void MapItemsSource(IPickerHandler handler, IPicker view)
