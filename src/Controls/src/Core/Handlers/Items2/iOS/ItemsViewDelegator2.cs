@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 	{
 		readonly WeakReference<TViewController> _viewController;
 		bool _notifyingThreshold;
+		int? _notifyingScrolledRequest;
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		public UICollectionViewLayout ItemsViewLayout { get; }
@@ -39,9 +40,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void Scrolled(UIScrollView scrollView)
 		{
-			if (scrollView is UICollectionView scrolledCollectionView && ViewController is { ScrollAnchor: { } scrollAnchor } controller)
+			if (scrollView is UICollectionView scrolledCollectionView && ViewController is { } controller)
 			{
-				scrollAnchor.Scrolled(scrolledCollectionView, controller.ItemsView as StructuredItemsView,
+				controller.NativeScrolled(_notifyingScrolledRequest == controller.CurrentScrollRequest);
+				controller.ScrollAnchor?.Scrolled(scrolledCollectionView, controller.ItemsView as StructuredItemsView,
 					controller.GetScrollDirection() == UICollectionViewScrollDirection.Vertical);
 			}
 
@@ -74,38 +76,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (itemsView is null || source is null)
 				return;
 
-			itemsView.SendScrolled(itemsViewScrolledEventArgs);
-
-			PreviousHorizontalOffset = (float)contentOffsetX;
-			PreviousVerticalOffset = (float)contentOffsetY;
-
-			if (!visibleItems || viewController.ItemsSource != source ||
-				_notifyingThreshold)
-			{
-				return;
-			}
-
-			// Collection updates can synchronously scroll and reach the threshold again.
-			_notifyingThreshold = true;
+			var previousNotifyingRequest = _notifyingScrolledRequest;
+			_notifyingScrolledRequest = viewController.CurrentScrollRequest;
+			viewController.ScrolledNotificationDepth++;
 			try
 			{
-				switch (itemsView.RemainingItemsThreshold)
+				itemsView.SendScrolled(itemsViewScrolledEventArgs);
+
+				PreviousHorizontalOffset = (float)contentOffsetX;
+				PreviousVerticalOffset = (float)contentOffsetY;
+
+				if (!visibleItems || viewController.ItemsSource != source || _notifyingThreshold)
+					return;
+
+				// Collection updates can synchronously scroll and reach the threshold again.
+				_notifyingThreshold = true;
+				try
 				{
-					case -1:
-						return;
-					case 0:
-						if (lastVisibleItemIndex == source.ItemCount - 1)
-							itemsView.SendRemainingItemsThresholdReached();
-						break;
-					default:
-						if (source.ItemCount - 1 - lastVisibleItemIndex <= itemsView.RemainingItemsThreshold)
-							itemsView.SendRemainingItemsThresholdReached();
-						break;
+					switch (itemsView.RemainingItemsThreshold)
+					{
+						case -1:
+							return;
+						case 0:
+							if (lastVisibleItemIndex == source.ItemCount - 1)
+								itemsView.SendRemainingItemsThresholdReached();
+							break;
+						default:
+							if (source.ItemCount - 1 - lastVisibleItemIndex <= itemsView.RemainingItemsThreshold)
+								itemsView.SendRemainingItemsThresholdReached();
+							break;
+					}
+				}
+				finally
+				{
+					_notifyingThreshold = false;
 				}
 			}
 			finally
 			{
-				_notifyingThreshold = false;
+				viewController.ScrolledNotificationDepth--;
+				_notifyingScrolledRequest = previousNotifyingRequest;
 			}
 		}
 

@@ -41,8 +41,7 @@
         "Markout",
         "Emscripten",
         "Trimmable",
-        "typemap",
-        "Flyouts"
+        "typemap"
     ],
     "ignoreWords": [],
     "patterns": [
