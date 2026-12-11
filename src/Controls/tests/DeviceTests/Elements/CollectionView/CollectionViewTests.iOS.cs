@@ -385,8 +385,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReentrantScrollToGroupCompletesNewerHeaderCorrection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReentrantScrollToGroupCompletesNewerHeaderCorrection(bool fromProvisionalHeaderLoaded)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -395,13 +397,26 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 
 			const int targetGroup = 2;
+			const int offscreenGroup = 7;
+			var groups = Enumerable.Range(0, 10).Select(_ => new[] { "First", "Second" }).ToArray();
+			Action requestFromLoaded = null;
 			var collectionView = new CollectionView
 			{
 				HeightRequest = 300,
 				IsGrouped = true,
-				ItemsSource = Enumerable.Range(0, 10).Select(_ => new[] { "First", "Second" }).ToArray(),
+				ItemsSource = groups,
 				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 32, Text = "Group header" })
+				GroupHeaderTemplate = new DataTemplate(() =>
+				{
+					var header = new Label { HeightRequest = 32, Text = "Group header" };
+					if (fromProvisionalHeaderLoaded)
+						header.Loaded += (sender, _) =>
+						{
+							if (ReferenceEquals(((Label)sender).BindingContext, groups[offscreenGroup]))
+								requestFromLoaded?.Invoke();
+						};
+					return header;
+				})
 			};
 
 			await CreateHandlerAndAddToWindow<ReentrantScrollCollectionViewHandler>(collectionView, async handler =>
@@ -410,6 +425,7 @@ namespace Microsoft.Maui.DeviceTests
 				var headerKind = UICollectionElementKindSectionKey.Header;
 				using var firstPath = NSIndexPath.FromItemSection(0, 1);
 				using var targetPath = NSIndexPath.FromItemSection(0, targetGroup);
+				using var offscreenPath = NSIndexPath.FromItemSection(0, offscreenGroup);
 				await AssertEventually(() => native.Window is not null &&
 					native.GetSupplementaryView(headerKind, firstPath) is { Frame.IsEmpty: false } &&
 					native.GetSupplementaryView(headerKind, targetPath) is { Frame.IsEmpty: false });
@@ -424,12 +440,11 @@ namespace Microsoft.Maui.DeviceTests
 					return header.Frame.Y - native.AdjustedContentInset.Top;
 				}
 
-				void ScrollToNewerGroup(object sender, ItemsViewScrolledEventArgs args)
+				void ScrollToNewerGroup()
 				{
-					if (requested || Math.Abs((double)native.ContentOffset.Y - firstOffset) > 1)
-						return;
-
+					requestFromLoaded = null;
 					requested = true;
+					Assert.True(TargetOffset() - native.ContentOffset.Y > 1);
 					native.AfterNextLayout = () =>
 					{
 						// An ordinary layout notification is not a replacement for the newer group request.
@@ -450,11 +465,31 @@ namespace Microsoft.Maui.DeviceTests
 					handler.Controller.LayoutGroupHeaderIfNeeded(native);
 				}
 
-				collectionView.Scrolled += ScrollToNewerGroup;
+				void ReplaceFromScrolled(object sender, ItemsViewScrolledEventArgs args)
+				{
+					if (!requested && Math.Abs((double)native.ContentOffset.Y - firstOffset) <= 1)
+						ScrollToNewerGroup();
+				}
+
+				if (fromProvisionalHeaderLoaded)
+				{
+					Assert.Null(native.GetSupplementaryView(headerKind, offscreenPath));
+					var estimate = native.GetLayoutAttributesForSupplementaryElement(headerKind, offscreenPath);
+					Assert.NotNull(estimate);
+					Assert.True(estimate.Frame.Y > native.Bounds.Y + native.Bounds.Height);
+					requestFromLoaded = ScrollToNewerGroup;
+				}
+				else
+				{
+					collectionView.Scrolled += ReplaceFromScrolled;
+				}
+
 				try
 				{
-					collectionView.ScrollToGroup(1, animate: false);
-					Assert.True(requested, "The newer group request must occur inside Scrolled.");
+					collectionView.ScrollToGroup(fromProvisionalHeaderLoaded ? offscreenGroup : 1, animate: false);
+					Assert.True(requested, fromProvisionalHeaderLoaded
+						? "The newer request must occur inside the provisional header's Loaded callback."
+						: "The newer request must occur inside Scrolled.");
 					Assert.Null(native.AfterNextLayout);
 					Assert.InRange((double)native.ContentOffset.Y - TargetOffset(), -33d, -31d);
 
@@ -466,7 +501,8 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					native.AfterNextLayout = null;
-					collectionView.Scrolled -= ScrollToNewerGroup;
+					requestFromLoaded = null;
+					collectionView.Scrolled -= ReplaceFromScrolled;
 				}
 			});
 		}
