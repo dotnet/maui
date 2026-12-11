@@ -27,6 +27,16 @@ public class MauiKeyValueObserver: NSObject {
         observations.append(layer.observe(\.bounds) { _, _ in handler() })
     }
 
+    /// Invokes `handler` whenever the layer's `cornerRadius` is assigned.
+    @objc(observeCornerRadiusOfLayer:beforeChange:handler:)
+    public func observeCornerRadius(of layer: CALayer, beforeChange: Bool, handler: @escaping @Sendable () -> Void) {
+        observations.append(layer.observe(\.cornerRadius, options: beforeChange ? [.prior] : []) { _, change in
+            if change.isPrior == beforeChange {
+                handler()
+            }
+        })
+    }
+
     // UIKit properties are main-actor isolated, so their key paths can only be formed on the main actor.
     // Every caller is UI code on the main thread.
 
