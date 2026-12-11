@@ -442,7 +442,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					window.AddSubview(host);
 					host.AddSubview(platformHeader);
-					header.RefreshPlatformLoadedStatus();
+					VisualElement.RefreshPlatformLoadedStatusForSubtree(header);
 					bool hasExtent = HasExtent(header, estimatedSize);
 					needsLoaded = hasExtent && !hadExtent;
 					return hasExtent;

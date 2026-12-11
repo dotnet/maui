@@ -2920,6 +2920,16 @@ namespace Microsoft.Maui.Controls
 		/// and the initial KVO-based loaded watcher may not have fired.
 		/// </summary>
 		internal void RefreshPlatformLoadedStatus() => HandlePlatformUnloadedLoaded();
+
+		internal static void RefreshPlatformLoadedStatusForSubtree(IVisualTreeElement element)
+		{
+			if (element is VisualElement { _watchingPlatformLoaded: true } visualElement)
+				visualElement.HandlePlatformUnloadedLoaded();
+
+			var children = element.GetVisualChildren();
+			for (int i = 0; i < children.Count; i++)
+				RefreshPlatformLoadedStatusForSubtree(children[i]);
+		}
 #endif
 
 		internal IView? ParentView => ((this as IView)?.Parent as IView);

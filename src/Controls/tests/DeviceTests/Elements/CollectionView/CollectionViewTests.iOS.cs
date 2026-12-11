@@ -418,11 +418,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, true, false)]
-		[InlineData(12, true, false)]
-		[InlineData(12, false, false)]
-		[InlineData(12, false, true)]
-		public async Task UnavailableGroupHeaderDoesNotStopAnimatedItemScroll(int unavailableGroup, bool collapsed, bool collapseOnLoaded)
+		[InlineData(0, true, false, false)]
+		[InlineData(12, true, false, false)]
+		[InlineData(12, false, false, false)]
+		[InlineData(12, false, true, false)]
+		[InlineData(12, false, true, true)]
+		public async Task UnavailableGroupHeaderDoesNotStopAnimatedItemScroll(int unavailableGroup, bool collapsed, bool collapseOnLoaded,
+			bool child)
 		{
 			SetupBuilder();
 
@@ -455,7 +457,7 @@ namespace Microsoft.Maui.DeviceTests
 							}
 						};
 					}
-					return header;
+					return child ? new VerticalStackLayout { Children = { header } } : header;
 				})
 			};
 
@@ -512,13 +514,16 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenHandlerAttaches() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnHandlerAttached: true);
 
-		[Fact]
-		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenLoaded() =>
-			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnLoaded: true);
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenLoaded(bool child) =>
+			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnLoaded: true,
+				loadedOnChild: child);
 
 		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool? startDrag = null,
 			bool useValueTypeGroups = false, bool directNativeScroll = false, bool visibleOnHandlerAttached = false,
-			bool visibleOnLoaded = false)
+			bool visibleOnLoaded = false, bool loadedOnChild = false)
 		{
 			if (startDrag.HasValue)
 			{
@@ -567,7 +572,7 @@ namespace Microsoft.Maui.DeviceTests
 							var label = (Label)sender;
 							label.IsVisible = true;
 						};
-					return header;
+					return loadedOnChild ? new VerticalStackLayout { Children = { header } } : header;
 				})
 			};
 
