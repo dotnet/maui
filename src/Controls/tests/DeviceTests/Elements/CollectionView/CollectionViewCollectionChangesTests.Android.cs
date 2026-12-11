@@ -1499,6 +1499,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ObserverReplacementWaitsForOverlappingGroupBacklog()
+		{
+			var first = new ObservableCollection<string> { "a", "b", "c" };
+			var second = new ObservableCollection<string> { "d", "e", "f" };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 4, onFirstChange: _ =>
+				{
+					first[1] = "R";
+					Assert.Equal("b", adapter.ItemsSource.GetItem(1));
+				});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						first[2] = "C";
+						first[1] = "B";
+						second[1] = "E";
+					}).GetAwaiter().GetResult();
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:2:1|a,b,C,d,e,f", "change:1:1|a,B,C,d,e,f",
+						"change:4:1|a,B,C,d,E,f", "change:1:1|a,R,C,d,E,f" }, observer.Events);
+					Assert.Equal(first.Concat(second), Items(adapter.ItemsSource));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task ObserverReplacementsAtDifferentIndicesStayInlineThroughAppendBacklog()
 		{
 			const int appendCount = 256;
