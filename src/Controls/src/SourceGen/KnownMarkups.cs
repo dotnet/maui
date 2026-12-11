@@ -372,7 +372,7 @@ internal class KnownMarkups
 			var styleContent = (styleNode as ValueNode)!.Value as string ?? "";
 			if (context.ProjectItem.EnhancedCss && Css.CssCodeGenerator.CanEmitCompiledEnhancedCss(context.Compilation))
 			{
-				var enhanced = Css.CssParser.ParseEnhanced(styleContent);
+				var enhanced = Css.CssParser.ParseEnhanced(styleContent, context.SourceProductionContext.CancellationToken);
 				foreach (var diagnostic in enhanced.Diagnostics)
 					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
 						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
@@ -383,7 +383,7 @@ internal class KnownMarkups
 			if (Css.CssCodeGenerator.CanEmitCompiledCss(context.Compilation))
 			{
 				var result = Css.CssParser.Parse(styleContent);
-				foreach (var diagnostic in Css.CssParser.WithEnhancedCssHint(result.Diagnostics, styleContent))
+				foreach (var diagnostic in Css.CssParser.WithEnhancedCssHint(result.Diagnostics, styleContent, context.SourceProductionContext.CancellationToken))
 					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
 						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
 

@@ -6,7 +6,9 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.SourceGen;
+using Microsoft.Maui.Controls.SourceGen.Css;
 using Xunit;
 
 using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
@@ -405,6 +407,47 @@ label { color: white; }
 		Assert.Equal(DiagnosticSeverity.Info, diagnostic.Severity);
 		Assert.Contains("label::before", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 		Assert.Equal(1, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void CssLimitsMalformedInputDiagnosticsWithoutLosingLaterRules(bool enhanced)
+	{
+		const int limit = CssParser.MaxEnhancedDiagnostics;
+		var css = string.Concat(Enumerable.Repeat("  }\r\n", limit + 20)) + "label { color: red; }";
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("Malformed.css", css, TargetPath: "Malformed.css", Enhanced: enhanced));
+
+		if (!enhanced)
+		{
+			var diagnostic = Assert.Single(result.Diagnostics);
+			Assert.Equal("MAUIG1050", diagnostic.Id);
+			Assert.DoesNotContain("MauiEnhancedCssEnabled", diagnostic.GetMessage(), StringComparison.Ordinal);
+			return;
+		}
+
+		Assert.Equal(limit + 1, result.Diagnostics.Length);
+		Assert.All(result.Diagnostics, diagnostic => Assert.Equal("MAUIG1051", diagnostic.Id));
+		Assert.Equal(new LinePosition(0, 2), result.Diagnostics[0].Location.GetLineSpan().StartLinePosition);
+		Assert.Equal(new LinePosition(limit - 1, 2), result.Diagnostics[limit - 1].Location.GetLineSpan().StartLinePosition);
+		Assert.Equal(new LinePosition(limit, 2), result.Diagnostics[limit].Location.GetLineSpan().StartLinePosition);
+		Assert.Contains("suppressed", result.Diagnostics[limit].GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("\"label\"", CompiledSource(result), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ValidRulesDoNotConsumeTheEnhancedCssDiagnosticBudget()
+	{
+		const int validRules = CssParser.MaxEnhancedDiagnostics + 1;
+		var css = string.Concat(Enumerable.Repeat("label { color: red; }\n", validRules))
+			+ "{ invalid; }\n label::before { color: blue; }";
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("LateIssues.css", css, TargetPath: "LateIssues.css", Enhanced: true));
+
+		Assert.Equal(
+			new[] { new LinePosition(validRules, 0), new LinePosition(validRules, 2), new LinePosition(validRules + 1, 1) },
+			result.Diagnostics.Select(diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition));
 	}
 
 	[Fact]

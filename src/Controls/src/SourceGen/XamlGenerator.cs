@@ -880,14 +880,14 @@ $"""
 		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.compiled.css.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
 		if (projItem.EnhancedCss && canRegisterEnhanced)
 		{
-			var enhanced = Css.CssParser.ParseEnhanced(cssText);
+			var enhanced = Css.CssParser.ParseEnhanced(cssText, sourceProductionContext.CancellationToken);
 			Report(enhanced.Diagnostics);
 			sourceProductionContext.AddSource(hintName, SourceText.From(Css.CssCodeGenerator.GenerateEnhanced(enhanced.Sheet, projItem.TargetPath), Encoding.UTF8));
 			return;
 		}
 
 		var result = Css.CssParser.Parse(cssText);
-		Report(Css.CssParser.WithEnhancedCssHint(result.Diagnostics, cssText));
+		Report(Css.CssParser.WithEnhancedCssHint(result.Diagnostics, cssText, sourceProductionContext.CancellationToken));
 
 		// When the runtime parser rejects the stylesheet, keep parsing (and failing) at runtime.
 		if (result.Rules == null)

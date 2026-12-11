@@ -55,11 +55,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// </summary>
 	static class CssSheetParser
 	{
-		public static CssParsedSheet Parse(string css)
+		public static CssParsedSheet Parse(string css, int issueLimit = int.MaxValue)
 		{
 			if (css == null)
 				throw new ArgumentNullException(nameof(css));
-			var parser = new Parser(css);
+			var parser = new Parser(css, issueLimit);
 			parser.ParseSheet();
 			return parser.Result;
 		}
@@ -87,17 +87,26 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		sealed class Parser
 		{
 			readonly string _css;
+			readonly int _issueLimit;
 			int _pos;
 			bool _hasRules;
 
-			public Parser(string css) => _css = css;
+			public Parser(string css, int issueLimit)
+			{
+				_css = css;
+				_issueLimit = issueLimit;
+			}
 
 			public CssParsedSheet Result { get; } = new CssParsedSheet();
 
 			bool AtEnd => _pos >= _css.Length;
 			char Current => _css[_pos];
 
-			void Issue(int position, string message) => Result.Issues.Add(new CssParseIssue(position, message));
+			void Issue(int position, string message)
+			{
+				if (Result.Issues.Count < _issueLimit)
+					Result.Issues.Add(new CssParseIssue(position, message));
+			}
 
 			public void ParseSheet()
 			{
