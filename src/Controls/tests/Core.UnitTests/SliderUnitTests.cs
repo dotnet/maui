@@ -398,6 +398,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void LocalVisualStateRestoresRawManualSliderRequest()
+		{
+			var slider = new Slider { Maximum = 10, StepSize = 3, Value = 4 };
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup
+				{
+					States =
+					{
+						new VisualState { Name = "Override", Setters = { new Setter { Property = Slider.ValueProperty, Value = 8d } } },
+						new VisualState { Name = "Reset" }
+					}
+				}
+			});
+
+			Assert.Equal(3d, slider.Value);
+			Assert.True(VisualStateManager.GoToState(slider, "Override"));
+			Assert.Equal(9d, slider.Value);
+			Assert.True(VisualStateManager.GoToState(slider, "Reset"));
+			Assert.Equal(3d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void DirectionalStepUsesOffGridEndpointAndReplacesRequestedValue()
 		{
 			var slider = new Slider(0, 10, 8) { StepSize = 3 };
