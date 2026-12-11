@@ -143,7 +143,7 @@ namespace Microsoft.Maui.Handlers
 				.FireAndForget(handler);
 		}
 
-		sealed class SteppedNativeSlider : UISlider
+		internal class SteppedNativeSlider : UISlider
 		{
 			internal SliderProxy? Proxy { get; set; }
 
@@ -169,10 +169,10 @@ namespace Microsoft.Maui.Handlers
 
 			public override void PressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
 			{
-				if (presses.Count == 1 && presses.AnyObject?.Key is UIKey key && key.ModifierFlags == 0)
+				if (ReadKeyboardPress(presses) is { Modifiers: 0 } key)
 				{
 					int horizontal = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft ? -1 : 1;
-					int direction = key.KeyCode switch
+					int direction = key.Code switch
 					{
 						UIKeyboardHidUsage.KeyboardLeftArrow => -horizontal,
 						UIKeyboardHidUsage.KeyboardRightArrow => horizontal,
@@ -184,11 +184,17 @@ namespace Microsoft.Maui.Handlers
 						return;
 				}
 
-				base.PressesBegan(presses, evt);
+				ForwardPressesBegan(presses, evt);
 			}
+
+			internal virtual (UIKeyboardHidUsage Code, UIKeyModifierFlags Modifiers)? ReadKeyboardPress(NSSet<UIPress> presses)
+				=> presses.Count == 1 && presses.AnyObject?.Key is UIKey key ? (key.KeyCode, key.ModifierFlags) : null;
+
+			internal virtual void ForwardPressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
+				=> base.PressesBegan(presses, evt);
 		}
 
-		class SliderProxy
+		internal class SliderProxy
 		{
 			WeakReference<SliderHandler>? _handler;
 

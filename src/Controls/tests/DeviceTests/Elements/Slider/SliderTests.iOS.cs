@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -123,6 +124,49 @@ namespace Microsoft.Maui.DeviceTests
                     Assert.Equal(position, native.Value, 5);
                 }
             });
+
+        [Fact]
+        public Task SteppedRtlKeyboardHandlesOnlyUnmodifiedRightArrow() =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var slider = new Slider(0, 10, 10) { StepSize = 3 };
+                var native = new KeyboardProbeSlider
+                {
+                    SemanticContentAttribute = UISemanticContentAttribute.ForceRightToLeft
+                };
+                var handler = new KeyboardProbeSliderHandler(native);
+                handler.SetMauiContext(MauiContext);
+                handler.SetVirtualView(slider);
+                Assert.Same(native, handler.PlatformView);
+                using var presses = new NSSet<UIPress>();
+
+                native.Modifiers = UIKeyModifierFlags.Shift;
+                native.PressesBegan(presses, null);
+                Assert.Equal(1, native.ForwardedPresses);
+                Assert.Equal(10d, slider.Value);
+
+                native.Modifiers = 0;
+                native.PressesBegan(presses, null);
+                Assert.Equal(1, native.ForwardedPresses);
+                Assert.Equal(9d, slider.Value);
+            });
+
+        sealed class KeyboardProbeSliderHandler(KeyboardProbeSlider native) : SliderHandler
+        {
+            protected override UISlider CreatePlatformView() => native;
+        }
+
+        sealed class KeyboardProbeSlider : SliderHandler.SteppedNativeSlider
+        {
+            internal UIKeyModifierFlags Modifiers { get; set; }
+            internal int ForwardedPresses { get; private set; }
+
+            internal override (UIKeyboardHidUsage Code, UIKeyModifierFlags Modifiers)? ReadKeyboardPress(NSSet<UIPress> presses)
+                => (UIKeyboardHidUsage.KeyboardRightArrow, Modifiers);
+
+            internal override void ForwardPressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
+                => ForwardedPresses++;
+        }
 
         [Fact]
         public Task SteppedRtlTrackTapRunsValueMapperOncePerTap() =>
