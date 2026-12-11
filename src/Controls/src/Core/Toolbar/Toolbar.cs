@@ -34,6 +34,9 @@ namespace Microsoft.Maui.Controls
 		string _backButtonAccessibilityLabel;
 		double? _barHeight;
 		IEnumerable<ToolbarItem> _toolbarItems;
+#if ANDROID || WINDOWS
+		readonly HashSet<ToolbarItem> _trackedToolbarItems = new(ReferenceEqualityComparer.Instance);
+#endif
 		bool _dynamicOverflowEnabled;
 		bool _isVisible;
 		bool _backButtonVisible;
@@ -139,6 +142,48 @@ namespace Microsoft.Maui.Controls
 
 		partial void OnHandlerChanging(IElementHandler oldHandler, IElementHandler newHandler);
 		public event PropertyChangedEventHandler PropertyChanged;
+
+#if ANDROID || WINDOWS
+		List<ToolbarItem> GetVisibleToolbarItems(PropertyChangedEventHandler itemChanged)
+		{
+			StopTrackingToolbarItems(itemChanged);
+			var visibleItems = new List<ToolbarItem>();
+			if (ToolbarItems is not null)
+			{
+				foreach (var item in ToolbarItems)
+				{
+					if (_trackedToolbarItems.Add(item))
+						item.PropertyChanged += itemChanged;
+
+					if (item.IsVisible)
+						visibleItems.Add(item);
+				}
+			}
+
+			return visibleItems;
+		}
+
+		void StopTrackingToolbarItems(PropertyChangedEventHandler itemChanged)
+		{
+			foreach (var item in _trackedToolbarItems)
+				item.PropertyChanged -= itemChanged;
+
+			_trackedToolbarItems.Clear();
+		}
+
+		void RefreshToolbarItemVisibility(ToolbarItem item)
+		{
+			var handler = Handler;
+			if (handler is null)
+				return;
+
+			item.Dispatcher.DispatchIfRequired(() =>
+			{
+				if (ReferenceEquals(Handler, handler) && _trackedToolbarItems.Contains(item))
+					handler.UpdateValue(nameof(ToolbarItems));
+			});
+		}
+#endif
 
 		public Maui.IElement Parent => _parent;
 

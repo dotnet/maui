@@ -63,6 +63,7 @@ Avoiding expensive operations on hot paths: measure/arrange, scrolling, binding 
 - CHECK: Allocate early, check cheap conditions first — test boolean flags and null checks before allocating strings or doing I/O in mapper callbacks
 - CHECK: Don't remove caches without benchmarks — replacements must prove equivalent or better performance via `dotnet-trace`/`speedscope.app`
 - CHECK: Flatten nested LINQ into single-level iteration when possible, but benchmark to verify improvement
+- CHECK: Product code avoids hidden allocations (method-group delegates per `+=`/`-=`, boxing, per-object scratch buffers, new value-type generic instantiations); see `allocations.instructions.md`
 - CHECK: Per-element code (constructors, `OnParentSet`, handler attach) doesn't eagerly create rarely used state or `Lazy<T>`; see `controls-core-performance.instructions.md`
 - CHECK: No `GetValue` as an existence check on creator-backed properties, and no per-element writes of default values
 - CHECK: Getters handlers read on every map (`IView.Background` etc.) don't create `Element`s (brushes, shapes)

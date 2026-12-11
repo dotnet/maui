@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
@@ -78,6 +79,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		#endregion IOnClickListener
 
 		readonly IShellContext _shellContext;
+		readonly List<ShellContent> _subscribedContents = new();
 		CoordinatorLayout _rootView;
 		bool _selecting;
 		TabLayout _tablayout;
@@ -329,6 +331,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			UpdateContentSubscriptions();
+
 			if (e.Action == NotifyCollectionChangedAction.Reset)
 			{
 				_nativeTabRegistrations.Clear();
@@ -469,9 +473,30 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged += OnItemsCollectionChanged;
 			((IShellController)_shellContext.Shell).AddAppearanceObserver(this, ShellSection);
 			ShellSection.PropertyChanged += OnShellItemPropertyChanged;
-			foreach (var item in SectionController.GetItems())
+			UpdateContentSubscriptions();
+		}
+
+		void UpdateContentSubscriptions()
+		{
+			var items = SectionController.GetItems();
+			for (int i = _subscribedContents.Count - 1; i >= 0; i--)
 			{
+				var item = _subscribedContents[i];
+				if (!items.Contains(item))
+				{
+					item.PropertyChanged -= OnShellContentPropertyChanged;
+					_subscribedContents.RemoveAt(i);
+				}
+			}
+
+			for (int i = 0; i < items.Count; i++)
+			{
+				var item = items[i];
+				if (_subscribedContents.Contains(item))
+					continue;
+
 				item.PropertyChanged += OnShellContentPropertyChanged;
+				_subscribedContents.Add(item);
 			}
 		}
 
@@ -480,10 +505,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			SectionController.ItemsCollectionChanged -= OnItemsCollectionChanged;
 			((IShellController)_shellContext?.Shell)?.RemoveAppearanceObserver(this);
 			ShellSection.PropertyChanged -= OnShellItemPropertyChanged;
-			foreach (var item in SectionController.GetItems())
+			for (int i = 0; i < _subscribedContents.Count; i++)
 			{
-				item.PropertyChanged -= OnShellContentPropertyChanged;
+				_subscribedContents[i].PropertyChanged -= OnShellContentPropertyChanged;
 			}
+			_subscribedContents.Clear();
 		}
 
 		protected virtual void OnPageSelected(int position)
