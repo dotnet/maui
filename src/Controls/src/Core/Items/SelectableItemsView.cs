@@ -337,7 +337,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!isGrouped)
 			{
-				indexInGroup = IndexOf(source, item);
+				indexInGroup = source.IndexOf(item);
 				return;
 			}
 
@@ -352,7 +352,7 @@ namespace Microsoft.Maui.Controls
 
 				if (candidate is IEnumerable groupItems)
 				{
-					var index = IndexOf(groupItems, item);
+					var index = groupItems.IndexOf(item);
 
 					if (index >= 0)
 					{
@@ -437,28 +437,6 @@ namespace Microsoft.Maui.Controls
 			}
 
 			return count;
-		}
-
-		static int IndexOf(IEnumerable source, object item)
-		{
-			if (source is IList list)
-			{
-				return list.IndexOf(item);
-			}
-
-			var index = 0;
-
-			foreach (var candidate in source)
-			{
-				if (Equals(candidate, item))
-				{
-					return index;
-				}
-
-				index++;
-			}
-
-			return -1;
 		}
 
 		/// <param name="newSelection">The newSelection parameter.</param>
