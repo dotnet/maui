@@ -197,6 +197,22 @@ namespace Microsoft.Maui.Handlers
 		public void OnCommitted(string? url, WebViewRequestHeaderScope? scope) =>
 			_current = scope is not null && scope.IsAllowed(url) ? scope : null;
 
+		public void OnAndroidPageStarted(string? url)
+		{
+			// A custom WebViewClient can start a replacement load before calling base for the old URL.
+			if (_pending is not null &&
+				!string.Equals(NormalizeUrl(url), _navigationUrl ?? _pendingUrl, StringComparison.Ordinal))
+				return;
+
+			OnCommitted(url);
+		}
+
+		public void OnAndroidRedirect(string? url)
+		{
+			if (_pending is not null)
+				_navigationUrl = NormalizeUrl(url);
+		}
+
 		public void OnWindowsContentLoading(ulong navigationId, string? url)
 		{
 			if (_pendingNavigationId == navigationId)

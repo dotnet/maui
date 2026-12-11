@@ -129,6 +129,27 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void StaleAndroidPageStartDoesNotConsumeReplacementHeaders()
+		{
+			const string previous = "https://api.example.com/previous";
+			const string replacement = "https://api.example.com/replacement";
+			const string redirected = "https://api.example.com/landing";
+			var state = new WebViewRequestHeaders();
+			state.BeginRequest(previous, Headers("previous"));
+			state.BeginRequest(replacement, Headers("replacement"));
+			var pending = state.PendingScope;
+
+			state.OnAndroidPageStarted(previous);
+			Assert.Same(pending, state.PendingScope);
+			Assert.Null(state.GetReloadHeaders(previous));
+
+			state.OnAndroidRedirect(redirected);
+			state.OnAndroidPageStarted(redirected);
+			Assert.Null(state.PendingScope);
+			Assert.Equal("replacement", state.GetReloadHeaders(redirected)!["Authorization"]);
+		}
+
+		[Fact]
 		public void ReloadDoesNotSendTheHeadersAfterARedirectToAnotherOrigin()
 		{
 			var state = new WebViewRequestHeaders();

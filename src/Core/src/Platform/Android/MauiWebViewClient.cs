@@ -47,8 +47,10 @@ namespace Microsoft.Maui.Platform
 			// Android sends the headers of LoadUrl(url, headers) to the target of a redirect, also on another origin.
 			// The redirect is dropped and its target loaded without them. Only GET: a 307 keeps the method and body,
 			// LoadUrl cannot. Navigating was raised above for this URL and is not raised again by OnPageStarted.
+			var requestHeaders = handler.RequestHeaders;
+			requestHeaders?.OnAndroidRedirect(url);
 			if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase) &&
-				handler.RequestHeaders?.MustDropOnRedirect(url) == true)
+				requestHeaders?.MustDropOnRedirect(url) == true)
 			{
 				view.LoadUrl(url!);
 				return true;
@@ -69,7 +71,7 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			// A new top-level document was committed, after any redirect.
-			handler.RequestHeaders?.OnCommitted(url);
+			handler.RequestHeaders?.OnAndroidPageStarted(url);
 
 			if (!string.IsNullOrWhiteSpace(url))
 			{
