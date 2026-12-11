@@ -8,7 +8,12 @@ using AResource = Android.Resource;
 
 namespace Microsoft.Maui.Handlers;
 
-public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTextInputLayout>
+internal interface IMaterialPickerHandler
+{
+	bool HasDefaultSelectionMappings(string itemsSourceProperty);
+}
+
+public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTextInputLayout>, IMaterialPickerHandler
 {
 	AppCompatAlertDialog? _dialog;
 	ColorStateList? _defaultHintTextColors;
@@ -30,10 +35,15 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
 		};
 
-	internal static readonly Action<IElementHandler, IElement>? DefaultItemsMapping =
+	static readonly Action<IElementHandler, IElement>? s_defaultItemsMapping =
 		Mapper.GetProperty(nameof(IPicker.Items));
-	internal static readonly Action<IElementHandler, IElement>? DefaultSelectedIndexMapping =
+	static readonly Action<IElementHandler, IElement>? s_defaultSelectedIndexMapping =
 		Mapper.GetProperty(nameof(IPicker.SelectedIndex));
+
+	bool IMaterialPickerHandler.HasDefaultSelectionMappings(string itemsSourceProperty) =>
+		ReferenceEquals(_mapper.GetProperty(nameof(IPicker.Items)), s_defaultItemsMapping) &&
+		ReferenceEquals(_mapper.GetProperty(nameof(IPicker.SelectedIndex)), s_defaultSelectedIndexMapping) &&
+		_mapper.GetProperty(itemsSourceProperty) is null;
 
 	public static CommandMapper<IPicker, PickerHandler2> CommandMapper = new(ViewCommandMapper)
 	{
