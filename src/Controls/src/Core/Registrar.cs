@@ -470,7 +470,7 @@ namespace Microsoft.Maui.Controls.Internals
 				new StylePropertyAttribute("-maui-shell-unselected", typeof(Element), nameof(Shell.UnselectedColorProperty)) { PropertyOwnerType = typeof(Shell) },
 			];
 
-			if (enhanced)
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled && enhanced)
 				styleAttributes = [.. styleAttributes, .. EnhancedStyleAttributes()];
 
 			foreach (var attribute in styleAttributes)
