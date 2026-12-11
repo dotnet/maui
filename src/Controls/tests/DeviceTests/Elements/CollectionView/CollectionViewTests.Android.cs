@@ -25,6 +25,130 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisconnectingOwnerDuringBindRemovesUnwrappedNativeContent(bool rebind)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler>(collectionView);
+				var root = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				using var content = new ItemContentView(ownerHandler.PlatformView.Context);
+				using var holder = new TemplatedItemViewHolder(content, new DataTemplate(() => root));
+				AView underlying = null;
+
+				void DisconnectOwner()
+				{
+					var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler);
+					var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
+					underlying = handler.PlatformView;
+					Assert.Same(content, wrapper.Parent);
+					Assert.Same(wrapper, underlying.Parent);
+					((IElementHandler)ownerHandler).DisconnectHandler();
+					Assert.Same(content, underlying.Parent);
+				}
+
+				if (rebind)
+				{
+					holder.Bind("First", collectionView);
+					holder.Recycle(collectionView);
+					root.BindingContextChanged += (_, _) => DisconnectOwner();
+				}
+				else
+				{
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, root))
+							DisconnectOwner();
+					};
+				}
+
+				holder.Bind("Next", collectionView);
+
+				Assert.NotNull(underlying);
+				Assert.Null(underlying.Parent);
+				Assert.Equal(0, content.ChildCount);
+				Assert.Null(holder.View);
+				Assert.Null(root.Handler);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		public async Task DisconnectingOwnerDuringFirstBindAbandonsCell(bool adoptTemplate, bool duringRealization)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler>(collectionView);
+				var child = new Label { Text = "Item" };
+				var root = new Grid { child };
+				var destination = adoptTemplate ? new Grid() : null;
+				var destinationHandler = destination is not null ? CreateHandler<LayoutHandler>(destination) : null;
+				using var content = new ItemContentView(ownerHandler.PlatformView.Context);
+				using var holder = new TemplatedItemViewHolder(content, new DataTemplate(() => root));
+				IElementHandler rootHandler = null;
+				IElementHandler childHandler = null;
+				void DisconnectOwner()
+				{
+					if (child.Handler is null || childHandler is not null)
+						return;
+
+					rootHandler = root.Handler;
+					childHandler = child.Handler;
+					if (destination is not null)
+					{
+						if (!duringRealization)
+						{
+							collectionView.RemoveLogicalChild(root);
+							content.RemoveView(root.ToPlatform(MauiContext));
+						}
+						destination.Add(root);
+					}
+					((IElementHandler)ownerHandler).DisconnectHandler();
+				}
+
+				if (duringRealization)
+					child.HandlerChanged += (_, _) => DisconnectOwner();
+				else
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, root))
+							DisconnectOwner();
+					};
+
+				holder.Bind("Item", collectionView);
+
+				Assert.NotNull(rootHandler);
+				Assert.NotNull(childHandler);
+				Assert.Null(collectionView.Handler);
+				Assert.Null(holder.View);
+				Assert.Equal(0, content.ChildCount);
+				Assert.Same(destination, root.Parent);
+				if (adoptTemplate)
+				{
+					Assert.Same(rootHandler, root.Handler);
+					Assert.Same(childHandler, child.Handler);
+					Assert.Same(destinationHandler.PlatformView, root.ToPlatform(MauiContext).Parent);
+					destination.DisconnectHandlers();
+				}
+				else
+				{
+					Assert.Null(root.Handler);
+					Assert.Null(child.Handler);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
 		[InlineData(ItemsLayoutOrientation.Horizontal, ItemSizingStrategy.MeasureAllItems)]

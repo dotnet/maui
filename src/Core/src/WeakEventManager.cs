@@ -15,6 +15,20 @@ namespace Microsoft.Maui
 	{
 		readonly Dictionary<string, List<Subscription>> _eventHandlers = new(StringComparer.Ordinal);
 
+		internal bool HasSubscriber<T>(string eventName)
+		{
+			if (_eventHandlers.TryGetValue(eventName, out var subscriptions))
+			{
+				foreach (var subscription in subscriptions)
+				{
+					if (subscription.Subscriber?.Target is T)
+						return true;
+				}
+			}
+
+			return false;
+		}
+
 		/// <summary>
 		/// Adds an event handler for the specified event, storing a weak reference to the handler's target.
 		/// </summary>
