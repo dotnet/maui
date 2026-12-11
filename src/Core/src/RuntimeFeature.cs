@@ -29,6 +29,7 @@ namespace Microsoft.Maui
 		const bool IsMaterial3EnabledByDefault = false;
 		const bool IsCssEnabledByDefault = true;
 		const bool IsWindowsCollectionView2HandlerEnabledByDefault = true;
+		const bool IsFlexLayout2EnabledByDefault = false;
 		const bool IsiOSShellHandlerEnabledByDefault = false;
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
 		const bool IsHotReloadEnabledByDefault = true;
@@ -113,6 +114,12 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
+
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsFlexLayout2Enabled)}")]
+		internal static bool IsFlexLayout2Enabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsFlexLayout2Enabled)}", out bool isEnabled)
+				? isEnabled
+				: IsFlexLayout2EnabledByDefault;
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]
 		public static bool IsiOSShellHandlerEnabled =>

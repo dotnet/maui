@@ -77,7 +77,81 @@ namespace Microsoft.Maui.Benchmarks
 						layout.Remove(view);
 					}
 				}
+
 			}
+		}
+	}
+
+	[MemoryDiagnoser]
+	public class FlexLayoutComparisonBenchmarker
+	{
+		FlexLayout _layout;
+		BenchmarkView _updatedChild;
+		BenchmarkView _extraChild;
+		bool _toggle;
+
+		[Params(10, 100, 1000)]
+		public int ChildCount { get; set; }
+
+		[Params(false, true)]
+		public bool UseFlexLayout2 { get; set; }
+
+		[GlobalSetup]
+		public void Setup()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled";
+			bool previous = AppContext.TryGetSwitch(switchName, out bool enabled) && enabled;
+			AppContext.SetSwitch(switchName, UseFlexLayout2);
+			try
+			{
+				_layout = new FlexLayout();
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+			_layout.Wrap = FlexWrap.Wrap;
+			_layout.AlignContent = FlexAlignContent.Start;
+			_layout.AlignItems = FlexAlignItems.Start;
+			new Grid().Add(_layout);
+			for (int i = 0; i < ChildCount; i++)
+				_layout.Add(new BenchmarkView { WidthRequest = 20, HeightRequest = 20 });
+			_updatedChild = (BenchmarkView)_layout[ChildCount / 2];
+			_extraChild = new BenchmarkView { WidthRequest = 20, HeightRequest = 20 };
+		}
+
+		[Benchmark]
+		public Size MeasureAndArrange() => PerformLayout();
+
+		[Benchmark]
+		public Size UpdateChildAndLayout()
+		{
+			_toggle = !_toggle;
+			_updatedChild.WidthRequest = _toggle ? 18 : 22;
+			return PerformLayout();
+		}
+
+		[Benchmark]
+		public Size AddRemoveChildAndLayout()
+		{
+			_layout.Add(_extraChild);
+			var size = PerformLayout();
+			_layout.Remove(_extraChild);
+			return size;
+		}
+
+		Size PerformLayout()
+		{
+			var layout = (IFlexLayout)_layout;
+			var size = layout.CrossPlatformMeasure(320, double.PositiveInfinity);
+			layout.CrossPlatformArrange(new Rect(0, 0, 320, size.Height));
+			return size;
+		}
+
+		class BenchmarkView : View
+		{
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint) =>
+				new Size(WidthRequest, HeightRequest);
 		}
 	}
 }

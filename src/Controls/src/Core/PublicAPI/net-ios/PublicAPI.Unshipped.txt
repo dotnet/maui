@@ -483,3 +483,9 @@ static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Co
 Microsoft.Maui.Controls.Picker.IsClearButtonVisible.get -> bool
 Microsoft.Maui.Controls.Picker.IsClearButtonVisible.set -> void
 ~static readonly Microsoft.Maui.Controls.Picker.IsClearButtonVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.FlexLayout.ColumnGap.get -> double
+Microsoft.Maui.Controls.FlexLayout.ColumnGap.set -> void
+Microsoft.Maui.Controls.FlexLayout.RowGap.get -> double
+Microsoft.Maui.Controls.FlexLayout.RowGap.set -> void
+~static readonly Microsoft.Maui.Controls.FlexLayout.ColumnGapProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.FlexLayout.RowGapProperty -> Microsoft.Maui.Controls.BindableProperty

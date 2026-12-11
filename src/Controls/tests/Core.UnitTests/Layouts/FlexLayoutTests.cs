@@ -8,8 +8,52 @@ using Xunit;
 namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 {
 	[Category("Layout")]
-	public class FlexLayoutTests
+	public class FlexLayoutTests : IDisposable
 	{
+		protected const string FlexLayout2Switch = "Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled";
+		readonly bool _previousFlexLayout2Enabled = RuntimeFeature.IsFlexLayout2Enabled;
+
+		public FlexLayoutTests() => AppContext.SetSwitch(FlexLayout2Switch, false);
+
+		public void Dispose() => AppContext.SetSwitch(FlexLayout2Switch, _previousFlexLayout2Enabled);
+
+		protected virtual FlexLayout CreateLayout() => new FlexLayout();
+
+		protected static FlexLayout CreateLegacyLayout()
+		{
+			bool previous = RuntimeFeature.IsFlexLayout2Enabled;
+			AppContext.SetSwitch(FlexLayout2Switch, false);
+			try
+			{
+				return new FlexLayout();
+			}
+			finally
+			{
+				AppContext.SetSwitch(FlexLayout2Switch, previous);
+			}
+		}
+
+		[Fact]
+		public void LegacyEngineIgnoresGaps()
+		{
+			var layout = CreateLegacyLayout();
+			layout.AlignItems = FlexAlignItems.Start;
+			var first = new FixedSizeLabel(20, 10);
+			var second = new FixedSizeLabel(20, 10);
+			layout.Add(first);
+			layout.Add(second);
+			new Grid().Add(layout);
+			bool invalidated = false;
+			layout.MeasureInvalidated += (_, _) => invalidated = true;
+
+			layout.RowGap = 7;
+			layout.ColumnGap = 5;
+
+			Assert.False(invalidated);
+			Assert.Equal(new Size(40, 10), layout.CrossPlatformMeasure(100, double.PositiveInfinity));
+			Assert.Equal(20, layout.GetFlexFrame(second).X);
+		}
+
 		class TestImage : Image
 		{
 			public bool Passed { get; private set; }
@@ -33,7 +77,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			}
 		}
 
-		class FixedSizeLabel : Label
+		protected class FixedSizeLabel : Label
 		{
 			readonly double _width;
 			readonly double _height;
@@ -54,7 +98,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void FlexLayoutMeasuresImagesUnconstrained()
 		{
 			var root = new Grid();
-			var flexLayout = new FlexLayout() as IFlexLayout;
+			var flexLayout = CreateLayout() as IFlexLayout;
 			var image = new TestImage();
 
 			root.Add(flexLayout);
@@ -69,7 +113,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void FlexLayoutRecognizesVisibilityChange()
 		{
 			var root = new Grid();
-			var flexLayout = new FlexLayout() as IFlexLayout;
+			var flexLayout = CreateLayout() as IFlexLayout;
 			var view = new TestLabel();
 			var view2 = new TestLabel();
 
@@ -111,14 +155,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		{
 			var root = new Grid(); // FlexLayout requires a parent, at least for now
 
-			var controlsFlexLayout = new FlexLayout();
+			var controlsFlexLayout = CreateLayout();
 			configure?.Invoke(controlsFlexLayout);
 
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 
-			var view = Substitute.For<IView>();
-			var size = new Size(100, 100);
-			view.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(size);
+			var view = CreateMeasuredCoreView(100, 100);
 
 			root.Add(flexLayout);
 			flexLayout.Add(view);
@@ -156,7 +198,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			// Arrange
 			var padding = 16;
 			var root = new Grid();
-			var flexLayout = new FlexLayout { Padding = padding };
+			var flexLayout = CreateLayout();
+			flexLayout.Padding = padding;
 			var view1 = new TestLabel();
 			var view2 = new TestLabel();
 
@@ -191,7 +234,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			// Arrange
 			var padding = 16;
 			var root = new Grid();
-			var flexLayout = new FlexLayout { Padding = padding, Direction = FlexDirection.Column };
+			var flexLayout = CreateLayout();
+			flexLayout.Padding = padding;
+			flexLayout.Direction = FlexDirection.Column;
 			var view1 = new TestLabel();
 			var view2 = new TestLabel();
 
@@ -255,7 +300,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ArrangeOnlyPassUsesUpdatedWidthRequest()
 		{
 			var root = new Grid();
-			var flexLayout = new FlexLayout() { Direction = FlexDirection.Row };
+			var flexLayout = CreateLayout();
+			flexLayout.Direction = FlexDirection.Row;
 			var view = new FlexTestView { WidthRequest = 200 };
 
 			root.Add(flexLayout);
@@ -284,7 +330,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ArrangeOnlyPassUsesUpdatedHeightRequest()
 		{
 			var root = new Grid();
-			var flexLayout = new FlexLayout() { Direction = FlexDirection.Column };
+			var flexLayout = CreateLayout();
+			flexLayout.Direction = FlexDirection.Column;
 			var view = new FlexTestView { HeightRequest = 80 };
 
 			root.Add(flexLayout);
@@ -313,7 +360,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ArrangeOnlyPassUsesDesiredSizeWhenNoWidthRequest()
 		{
 			var root = new Grid();
-			var flexLayout = new FlexLayout() { Direction = FlexDirection.Row };
+			var flexLayout = CreateLayout();
+			flexLayout.Direction = FlexDirection.Row;
 			var view = new TestLabel(); // No WidthRequest set, MeasureOverride returns (150, 100)
 
 			root.Add(flexLayout);
@@ -339,7 +387,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ArrangeOnlyPassFallsBackToDesiredSizeWhenWidthRequestCleared()
 		{
 			var root = new Grid();
-			var flexLayout = new FlexLayout() { Direction = FlexDirection.Row };
+			var flexLayout = CreateLayout();
+			flexLayout.Direction = FlexDirection.Row;
 			var view = new FlexTestView { WidthRequest = 200 };
 
 			root.Add(flexLayout);
@@ -361,8 +410,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var clearedFrame = (flexLayout as IFlexLayout).GetFlexFrame(view as IView);
 			Assert.Equal(100, clearedFrame.Width);
 		}
-    
-    [Fact]
+
+		[Fact]
 		public void GrowItemsPreserveNaturalSizeAndDistributeFreeSpaceEqually_Issue34464()
 		{
 			// Items with different natural widths but equal Grow values should each receive
@@ -371,7 +420,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			// distributed proportionally, causing items with larger natural sizes to receive
 			// less growth than smaller items (violating the flex-grow spec).
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout();
+			var controlsFlexLayout = CreateLayout();
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 
 			// item1 is narrower (50px), item2 is wider (100px); both have equal Grow
@@ -424,7 +473,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void StretchedItemWithMarginIsMeasuredAtArrangedWidth_Issue27520()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = FlexDirection.Column;
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 			var view = new ConstraintRecordingView { Margin = new Thickness(10) };
 
@@ -449,7 +499,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void StretchedItemWithMarginIsMeasuredAtArrangedHeight_Issue27520()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = FlexDirection.Row;
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 			var view = new ConstraintRecordingView { Margin = new Thickness(10) };
 
@@ -477,7 +528,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void GrowingItemMainAxisMeasureConstraintIsNotClampedToBasis_Issue27520()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = FlexDirection.Row;
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 			var view = new ConstraintRecordingView { WidthRequest = 100 };
 
@@ -516,7 +568,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ShrunkRowItemWithMarginIsMeasuredAtArrangedWidth_Issue27520()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = FlexDirection.Row;
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 			var view = new GreedyWidthConstraintRecordingView { Margin = new Thickness(10, 0, 10, 0) };
 
@@ -545,7 +598,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void HandlerBackedItemWithMarginIsMeasuredAtArrangedWidth_Issue27520(FlexDirection direction)
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = direction };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = direction;
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 
 			double handlerMeasuredWidth = double.NaN;
@@ -574,10 +628,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(360, handlerMeasuredWidth);
 		}
 
-		static IFlexLayout SetUpOrderTest(out FixedSizeLabel[] labels, int count = 4)
+		IFlexLayout SetUpOrderTest(out FixedSizeLabel[] labels, int count = 4)
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = FlexDirection.Column;
 			root.Add(controlsFlexLayout);
 
 			labels = new FixedSizeLabel[count];
@@ -710,9 +765,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void FlexPropertyChangesInNestedFlexLayoutAreApplied()
 		{
 			var root = new Grid();
-			var outer = new FlexLayout { Direction = FlexDirection.Column };
+			var outer = CreateLayout();
+			outer.Direction = FlexDirection.Column;
 			root.Add(outer);
-			var inner = new FlexLayout { Direction = FlexDirection.Row };
+			var inner = CreateLayout();
+			inner.Direction = FlexDirection.Row;
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(args =>
+				((IFlexLayout)inner).CrossPlatformMeasure(args.ArgAt<double>(0), args.ArgAt<double>(1)));
+			inner.Handler = handler;
 			(outer as IFlexLayout).Add(inner);
 			var item0 = new FixedSizeLabel(10, 10);
 			var item1 = new FixedSizeLabel(10, 10);
@@ -755,14 +816,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void CoreViewFlexPropertyChangesAfterLayoutAreApplied()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Row };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = FlexDirection.Row;
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 			root.Add(controlsFlexLayout);
 
-			var view0 = Substitute.For<IView>();
-			view0.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(10, 10));
-			var view1 = Substitute.For<IView>();
-			view1.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(10, 10));
+			var view0 = CreateMeasuredCoreView(10, 10);
+			var view1 = CreateMeasuredCoreView(10, 10);
 			flexLayout.Add(view0);
 			flexLayout.Add(view1);
 
@@ -779,6 +839,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			controlsFlexLayout.SetOrder(view0, 0);
 			_ = flexLayout.CrossPlatformMeasure(100, 100);
 			Assert.Equal(0, flexLayout.GetFlexFrame(view0).X);
+		}
+
+		[Fact]
+		public void ManagedChildrenCanBeRemovedAndClearedWithoutCoreBookkeeping()
+		{
+			var flexLayout = CreateLayout();
+			var child = new Label();
+			flexLayout.Add(child);
+
+			Assert.True(flexLayout.Remove(child));
+			Assert.Empty(flexLayout);
+
+			flexLayout.Add(child);
+			flexLayout.Clear();
+			Assert.Empty(flexLayout);
+		}
+
+		static IView CreateMeasuredCoreView(double width, double height)
+		{
+			var view = Substitute.For<IView>();
+			view.Width.Returns(double.NaN);
+			view.Height.Returns(double.NaN);
+			view.MaximumWidth.Returns(double.PositiveInfinity);
+			view.MaximumHeight.Returns(double.PositiveInfinity);
+			view.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(width, height));
+			return view;
 		}
 
 		class ReentrantMeasureLabel : Label
@@ -801,7 +887,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ReentrantLayoutWithOrderChangesDoesNotCorruptOuterPassOrder()
 		{
 			var root = new Grid();
-			var controlsFlexLayout = new FlexLayout { Direction = FlexDirection.Column };
+			var controlsFlexLayout = CreateLayout();
+			controlsFlexLayout.Direction = FlexDirection.Column;
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 			root.Add(controlsFlexLayout);
 
@@ -832,6 +919,601 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(10, flexLayout.GetFlexFrame(l2).Y);
 			Assert.Equal(20, flexLayout.GetFlexFrame(l3).Y);
 			Assert.Equal(30, flexLayout.GetFlexFrame(l0).Y);
+		}
+	}
+
+	[Category("Layout")]
+	public class FlexLayout2Tests : FlexLayoutTests
+	{
+		public FlexLayout2Tests() => AppContext.SetSwitch(FlexLayout2Switch, true);
+
+		[Fact]
+		public void SwitchSelectsEngineForNewInstancesOnly()
+		{
+			var enabled = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			AppContext.SetSwitch(FlexLayout2Switch, false);
+			var disabled = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			AppContext.SetSwitch(FlexLayout2Switch, true);
+
+			foreach (var layout in new[] { enabled, disabled })
+			{
+				new Grid().Add(layout);
+				layout.Add(new FixedSizeLabel(20, 10));
+				layout.Add(new FixedSizeLabel(20, 10));
+			}
+
+			Assert.Equal(new Size(45, 10), enabled.CrossPlatformMeasure(100, double.PositiveInfinity));
+			Assert.Equal(25, enabled.GetFlexFrame(enabled[1]).X);
+			Assert.Equal(new Size(40, 10), disabled.CrossPlatformMeasure(100, double.PositiveInfinity));
+			Assert.Equal(20, disabled.GetFlexFrame(disabled[1]).X);
+		}
+
+		[Fact]
+		public void CenteredChildContributesFullUnconstrainedHeight_Issue23956()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Center };
+			var child = new FixedSizeLabel(50, 40);
+			root.Add(layout);
+			layout.Add(child);
+
+			var size = ((IFlexLayout)layout).CrossPlatformMeasure(300, double.PositiveInfinity);
+
+			Assert.Equal(40, size.Height);
+		}
+
+		[Fact]
+		public void AllOverflowingChildrenContributeToShrink_Issue20064()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start };
+			root.Add(layout);
+
+			for (int i = 0; i < 6; i++)
+				layout.Add(new FixedSizeLabel(128, 20));
+
+			var flexLayout = (IFlexLayout)layout;
+			flexLayout.CrossPlatformMeasure(300, 100);
+
+			Assert.Equal(300, flexLayout.GetFlexFrame(layout[5]).Right, 2);
+		}
+
+		class WidthSensitiveView : View
+		{
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint) =>
+				new Size(Math.Min(100, widthConstraint), widthConstraint < 200 ? 40 : 20);
+		}
+
+		[Fact]
+		public void GrowingChildrenAreMeasuredAtTheirFinalWidth_Issue22371()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start };
+			var first = new WidthSensitiveView();
+			var second = new WidthSensitiveView();
+			FlexLayout.SetGrow(first, 1);
+			FlexLayout.SetGrow(second, 1);
+			root.Add(layout);
+			layout.Add(first);
+			layout.Add(second);
+
+			var flexLayout = (IFlexLayout)layout;
+			var size = flexLayout.CrossPlatformMeasure(300, double.PositiveInfinity);
+
+			Assert.Equal(150, flexLayout.GetFlexFrame(first).Width);
+			Assert.Equal(40, size.Height);
+
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 500, 100));
+			Assert.Equal(new Rect(0, 0, 250, 20), first.Frame);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 300, 100));
+			Assert.Equal(new Rect(0, 0, 150, 40), first.Frame);
+		}
+
+		[Fact]
+		public void ArrangeRemeasuresWhenWidthTightensToThePreviouslyMeasuredWidth()
+		{
+			var child = new WidthSensitiveView();
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start, Children = { child } };
+
+			Assert.Equal(new Size(100, 20), layout.CrossPlatformMeasure(300, double.PositiveInfinity));
+			layout.CrossPlatformArrange(new Rect(0, 0, 100, 100));
+
+			Assert.Equal(new Rect(0, 0, 100, 40), child.Frame);
+		}
+
+		[Fact]
+		public void UnconstrainedMainAxisDoesNotWrap_Issue6796()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start
+			};
+			root.Add(layout);
+			layout.Add(new FixedSizeLabel(50, 20));
+			layout.Add(new FixedSizeLabel(50, 20));
+
+			var size = ((IFlexLayout)layout).CrossPlatformMeasure(double.PositiveInfinity, 400);
+
+			Assert.Equal(new Size(100, 20), size);
+		}
+
+		[Fact]
+		public void CoreViewUsesDefaultShrink_Issue8240()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout();
+			var child = Substitute.For<IView>();
+			root.Add(layout);
+			layout.Add(child);
+
+			Assert.Equal(1, layout.GetShrink(child));
+		}
+
+		[Fact]
+		public void CenteredWrappedContentRetainsMeasuredHeight_Issue5697()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout { Wrap = FlexWrap.Wrap, AlignContent = FlexAlignContent.Center };
+			var child = new FixedSizeLabel(50, 40);
+			root.Add(layout);
+			layout.Add(child);
+
+			var flexLayout = (IFlexLayout)layout;
+			flexLayout.CrossPlatformMeasure(300, 200);
+
+			Assert.Equal(40, flexLayout.GetFlexFrame(child).Height);
+		}
+
+		[Theory]
+		[InlineData(FlexDirection.Row)]
+		[InlineData(FlexDirection.Column)]
+		public void GapsAffectWrapMeasurementAndPlacement(FlexDirection direction)
+		{
+			var layout = new FlexLayout
+			{
+				Direction = direction,
+				Wrap = FlexWrap.Wrap,
+				AlignItems = FlexAlignItems.Start,
+				AlignContent = FlexAlignContent.Start,
+				RowGap = 7,
+				ColumnGap = 5
+			};
+			new Grid().Add(layout);
+			for (int i = 0; i < 3; i++)
+				layout.Add(new FixedSizeLabel(20, 10));
+
+			var flexLayout = (IFlexLayout)layout;
+			var size = direction == FlexDirection.Row
+				? flexLayout.CrossPlatformMeasure(45, double.PositiveInfinity)
+				: flexLayout.CrossPlatformMeasure(double.PositiveInfinity, 27);
+			Assert.Equal(new Size(45, 27), size);
+
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 45, 27));
+			Assert.Equal(new Rect(0, 0, 20, 10), flexLayout.GetFlexFrame(layout[0]));
+			Assert.Equal(direction == FlexDirection.Row ? new Rect(25, 0, 20, 10) : new Rect(0, 17, 20, 10),
+				flexLayout.GetFlexFrame(layout[1]));
+			Assert.Equal(direction == FlexDirection.Row ? new Rect(0, 17, 20, 10) : new Rect(25, 0, 20, 10),
+				flexLayout.GetFlexFrame(layout[2]));
+		}
+
+		[Fact]
+		public void GapsFollowReversedDirections()
+		{
+			var layout = new FlexLayout
+			{
+				Direction = FlexDirection.RowReverse,
+				Wrap = FlexWrap.Reverse,
+				AlignItems = FlexAlignItems.Start,
+				AlignContent = FlexAlignContent.Start,
+				RowGap = 7,
+				ColumnGap = 5
+			};
+			new Grid().Add(layout);
+			for (int i = 0; i < 3; i++)
+				layout.Add(new FixedSizeLabel(20, 10));
+
+			var flexLayout = (IFlexLayout)layout;
+			Assert.Equal(new Size(45, 27), flexLayout.CrossPlatformMeasure(45, double.PositiveInfinity));
+			Assert.Equal(new Rect(25, 17, 20, 10), flexLayout.GetFlexFrame(layout[0]));
+			Assert.Equal(new Rect(0, 17, 20, 10), flexLayout.GetFlexFrame(layout[1]));
+			Assert.Equal(new Rect(25, 0, 20, 10), flexLayout.GetFlexFrame(layout[2]));
+
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 45, 27));
+
+			Assert.Equal(new Rect(25, 17, 20, 10), flexLayout.GetFlexFrame(layout[0]));
+			Assert.Equal(new Rect(0, 17, 20, 10), flexLayout.GetFlexFrame(layout[1]));
+			Assert.Equal(new Rect(25, 0, 20, 10), flexLayout.GetFlexFrame(layout[2]));
+		}
+
+		[Fact]
+		public void InheritedRightToLeftLeavesWrappedSlotsLogicalForPlatformArrange()
+		{
+			var parent = new Grid { FlowDirection = FlowDirection.RightToLeft };
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignItems = FlexAlignItems.Start,
+				AlignContent = FlexAlignContent.Start,
+				RowGap = 7,
+				ColumnGap = 5
+			};
+			parent.Add(layout);
+			for (int i = 0; i < 3; i++)
+				layout.Add(new FixedSizeLabel(20, 10));
+			var flex = (IFlexLayout)layout;
+
+			Assert.Equal(new Size(45, 27), flex.CrossPlatformMeasure(45, double.PositiveInfinity));
+			flex.CrossPlatformArrange(new Rect(0, 0, 45, 27));
+
+			Assert.Equal(new Rect(0, 0, 20, 10), layout[0].Frame);
+			Assert.Equal(new Rect(25, 0, 20, 10), layout[1].Frame);
+			Assert.Equal(new Rect(0, 17, 20, 10), layout[2].Frame);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WrapMeasurementUsesLayoutWidthLimitBeforeAddingGaps(bool explicitWidth)
+		{
+			var layout = new FlexLayout { Wrap = FlexWrap.Wrap, RowGap = 7, ColumnGap = 5 };
+			if (explicitWidth)
+				layout.WidthRequest = 45;
+			else
+				layout.MaximumWidthRequest = 45;
+			for (int i = 0; i < 3; i++)
+				layout.Add(new FixedSizeLabel(20, 10));
+
+			Assert.Equal(new Size(45, 27), ((IFlexLayout)layout).CrossPlatformMeasure(100, double.PositiveInfinity));
+		}
+
+		[Fact]
+		public void UpdatingOrderAndBasisReflowsExistingChildren()
+		{
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start,
+				RowGap = 7,
+				ColumnGap = 5
+			};
+			var first = new FixedSizeLabel(20, 10);
+			var second = new FixedSizeLabel(20, 10);
+			layout.Add(first);
+			layout.Add(second);
+			var flex = (IFlexLayout)layout;
+			Assert.Equal(new Size(45, 10), flex.CrossPlatformMeasure(45, double.PositiveInfinity));
+			bool invalidated = false;
+			layout.MeasureInvalidated += (_, _) => invalidated = true;
+
+			FlexLayout.SetOrder(first, 1);
+			FlexLayout.SetBasis(first, 30);
+
+			Assert.True(invalidated);
+			Assert.Equal(new Size(30, 27), flex.CrossPlatformMeasure(45, double.PositiveInfinity));
+			flex.CrossPlatformArrange(new Rect(0, 0, 45, 27));
+			Assert.Equal(new Rect(0, 0, 20, 10), second.Frame);
+			Assert.Equal(new Rect(0, 17, 30, 10), first.Frame);
+		}
+
+		[Theory]
+		[InlineData(FlexWrap.Wrap, FlexAlignItems.Start, 0, 27)]
+		[InlineData(FlexWrap.Wrap, FlexAlignItems.Center, 5, 32)]
+		[InlineData(FlexWrap.Wrap, FlexAlignItems.End, 10, 37)]
+		[InlineData(FlexWrap.Reverse, FlexAlignItems.Start, 27, 0)]
+		[InlineData(FlexWrap.Reverse, FlexAlignItems.Center, 32, 5)]
+		[InlineData(FlexWrap.Reverse, FlexAlignItems.End, 37, 10)]
+		public void StretchedLinesAlignChildrenWithinTheirExpandedBounds(
+			FlexWrap wrap, FlexAlignItems align, double firstY, double secondY)
+		{
+			var layout = new FlexLayout
+			{
+				Wrap = wrap,
+				AlignContent = FlexAlignContent.Stretch,
+				AlignItems = align,
+				RowGap = 7
+			};
+			new Grid().Add(layout);
+			layout.Add(new FixedSizeLabel(20, 10));
+			layout.Add(new FixedSizeLabel(20, 10));
+			var flexLayout = (IFlexLayout)layout;
+
+			flexLayout.CrossPlatformMeasure(20, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 20, 47));
+			Assert.Equal(firstY, flexLayout.GetFlexFrame(layout[0]).Y);
+			Assert.Equal(secondY, flexLayout.GetFlexFrame(layout[1]).Y);
+		}
+
+		[Fact]
+		public void GapUpdatesInvalidateAndExcludeCollapsedChildrenAndOuterEdges()
+		{
+			var layout = new FlexLayout { ColumnGap = 5, Padding = new Thickness(2, 3, 4, 5), AlignItems = FlexAlignItems.Start };
+			new Grid().Add(layout);
+			var first = new FixedSizeLabel(20, 10);
+			var second = new FixedSizeLabel(20, 10);
+			layout.Add(first);
+			layout.Add(second);
+			var flexLayout = (IFlexLayout)layout;
+
+			Assert.Equal(new Size(51, 18), flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			bool invalidated = false;
+			layout.MeasureInvalidated += (_, _) => invalidated = true;
+			layout.ColumnGap = 10;
+
+			Assert.True(invalidated);
+			Assert.Equal(new Size(56, 18), flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 56, 18));
+			Assert.Equal(2, first.Frame.X);
+			Assert.Equal(32, second.Frame.X);
+
+			first.IsVisible = false;
+			Assert.Equal(new Size(26, 18), flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+		}
+
+		[Fact]
+		public void GapIsReservedBeforeDistributingFreeSpace()
+		{
+			var layout = new FlexLayout { ColumnGap = 5, JustifyContent = FlexJustify.SpaceBetween, AlignItems = FlexAlignItems.Start };
+			new Grid().Add(layout);
+			layout.Add(new FixedSizeLabel(20, 10));
+			layout.Add(new FixedSizeLabel(20, 10));
+			var flexLayout = (IFlexLayout)layout;
+
+			Assert.Equal(new Size(45, 10), flexLayout.CrossPlatformMeasure(80, double.PositiveInfinity));
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 80, 10));
+			Assert.Equal(0, flexLayout.GetFlexFrame(layout[0]).X);
+			Assert.Equal(60, flexLayout.GetFlexFrame(layout[1]).X);
+		}
+
+		[Fact]
+		public void GapIsReservedBeforeShrinkingChildren()
+		{
+			var layout = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			new Grid().Add(layout);
+			for (int i = 0; i < 3; i++)
+				layout.Add(new FixedSizeLabel(30, 10));
+			var flexLayout = (IFlexLayout)layout;
+
+			flexLayout.CrossPlatformMeasure(70, 20);
+			Assert.Equal(new Rect(0, 0, 20, 10), flexLayout.GetFlexFrame(layout[0]));
+			Assert.Equal(new Rect(25, 0, 20, 10), flexLayout.GetFlexFrame(layout[1]));
+			Assert.Equal(new Rect(50, 0, 20, 10), flexLayout.GetFlexFrame(layout[2]));
+		}
+
+		[Fact]
+		public void ShrinkRedistributesSpaceAfterAChildReachesZero()
+		{
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start };
+			new Grid().Add(layout);
+			var small = new FixedSizeLabel(10, 10);
+			var large = new FixedSizeLabel(100, 10);
+			FlexLayout.SetShrink(small, 10);
+			layout.Add(small);
+			layout.Add(large);
+			var flexLayout = (IFlexLayout)layout;
+
+			flexLayout.CrossPlatformMeasure(55, 20);
+			Assert.Equal(0, flexLayout.GetFlexFrame(small).Width);
+			Assert.Equal(55, flexLayout.GetFlexFrame(large).Width);
+			Assert.Equal(55, flexLayout.GetFlexFrame(large).Right);
+		}
+
+		[Theory]
+		[InlineData(FlexDirection.Row, true)]
+		[InlineData(FlexDirection.Column, true)]
+		[InlineData(FlexDirection.Row, false)]
+		[InlineData(FlexDirection.Column, false)]
+		public void ClampedItemsRedistributeSpaceAcrossMultipleRounds(FlexDirection direction, bool grow)
+		{
+			bool vertical = direction == FlexDirection.Column;
+			int basis = grow ? 10 : 100;
+			var first = new FixedSizeLabel(vertical ? 10 : basis, vertical ? basis : 10);
+			var second = new FixedSizeLabel(vertical ? 10 : basis, vertical ? basis : 10);
+			var third = new FixedSizeLabel(vertical ? 10 : basis, vertical ? basis : 10);
+			var layout = new FlexLayout
+			{
+				Direction = direction,
+				RowGap = 3,
+				ColumnGap = 3,
+				AlignItems = FlexAlignItems.Start,
+				Children = { first, second, third }
+			};
+			if (grow)
+			{
+				if (vertical)
+					(first.MaximumHeightRequest, second.MaximumHeightRequest) = (20, 40);
+				else
+					(first.MaximumWidthRequest, second.MaximumWidthRequest) = (20, 40);
+				FlexLayout.SetGrow(first, 1);
+				FlexLayout.SetGrow(second, 1);
+				FlexLayout.SetGrow(third, 1);
+			}
+			else if (vertical)
+				(first.MinimumHeightRequest, second.MinimumHeightRequest) = (85, 55);
+			else
+				(first.MinimumWidthRequest, second.MinimumWidthRequest) = (85, 55);
+
+			var size = vertical ? new Size(10, grow ? 111 : 186) : new Size(grow ? 111 : 186, 10);
+			Assert.Equal(size, layout.CrossPlatformMeasure(size.Width, size.Height));
+			layout.CrossPlatformArrange(new Rect(Point.Zero, size));
+
+			double offset = 0;
+			var expected = grow ? new[] { 20.0, 40, 45 } : new[] { 85.0, 55, 40 };
+			for (int i = 0; i < expected.Length; i++)
+			{
+				var frame = layout.GetFlexFrame(layout[i]);
+				Assert.Equal(expected[i], vertical ? frame.Height : frame.Width, 8);
+				Assert.Equal(offset, vertical ? frame.Y : frame.X, 8);
+				offset += expected[i] + 3;
+			}
+		}
+
+		class CountingWrappingView : View
+		{
+			public int MeasureCount { get; private set; }
+			public double LastWidth { get; private set; }
+
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+			{
+				MeasureCount++;
+				LastWidth = widthConstraint;
+				return new Size(Math.Min(128, widthConstraint), widthConstraint < 128 ? 40 : 20);
+			}
+		}
+
+		[Fact]
+		public void ShrinkAndGrowReuseAllocatedMeasureWhenArrangedAtDesiredHeight()
+		{
+			var layout = new FlexLayout();
+			var children = new[] { new CountingWrappingView(), new CountingWrappingView(), new CountingWrappingView(), new CountingWrappingView() };
+			foreach (var child in children)
+			{
+				FlexLayout.SetGrow(child, 1);
+				layout.Add(child);
+			}
+
+			foreach (var size in new[] { new Size(300, 40), new Size(600, 20) })
+			{
+				Assert.Equal(size, layout.CrossPlatformMeasure(size.Width, double.PositiveInfinity));
+				layout.CrossPlatformArrange(new Rect(Point.Zero, size));
+				Assert.All(children, child =>
+				{
+					Assert.Equal(size.Width / 4, child.LastWidth);
+					Assert.Equal(size.Height, child.Frame.Height);
+					Assert.Equal(size.Width == 300 ? 2 : 4, child.MeasureCount);
+				});
+			}
+		}
+
+		[Fact]
+		public void AbsoluteNestedLayoutDoesNotCreateAGap()
+		{
+			var layout = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			new Grid().Add(layout);
+			layout.Add(new FixedSizeLabel(20, 10));
+			layout.Add(new MeasurableFlexLayout2 { Position = FlexPosition.Absolute, WidthRequest = 10, HeightRequest = 10 });
+			layout.Add(new FixedSizeLabel(20, 10));
+			var flexLayout = (IFlexLayout)layout;
+
+			Assert.Equal(new Size(45, 10), flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			Assert.Equal(25, flexLayout.GetFlexFrame(layout[2]).X);
+		}
+
+		[Fact]
+		public void ZeroMainConstraintIsNotTreatedAsUnconstrained()
+		{
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignItems = FlexAlignItems.Start,
+				AlignContent = FlexAlignContent.Start,
+				RowGap = 7,
+				ColumnGap = 5
+			};
+			new Grid().Add(layout);
+			layout.Add(new FixedSizeLabel(20, 10));
+			layout.Add(new FixedSizeLabel(20, 10));
+			var flexLayout = (IFlexLayout)layout;
+
+			Assert.Equal(new Size(0, 27), flexLayout.CrossPlatformMeasure(0, double.PositiveInfinity));
+			Assert.Equal(new Size(45, 10), flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+		}
+
+		[Fact]
+		public void LayoutManagerFactoryIsUsedForMeasureAndArrange()
+		{
+			var manager = Substitute.For<ILayoutManager>();
+			manager.Measure(100, 200).Returns(new Size(30, 40));
+			manager.ArrangeChildren(Arg.Any<Rect>()).Returns(new Size(50, 60));
+			var factory = Substitute.For<Controls.ILayoutManagerFactory>();
+			factory.CreateLayoutManager(Arg.Any<Layout>()).Returns(manager);
+			var services = Substitute.For<IServiceProvider>();
+			services.GetService(typeof(Controls.ILayoutManagerFactory)).Returns(factory);
+			var context = Substitute.For<IMauiContext>();
+			context.Services.Returns(services);
+			var handler = Substitute.For<IViewHandler>();
+			handler.MauiContext.Returns(context);
+			var layout = new FlexLayout();
+			new Grid().Add(layout);
+			layout.Handler = handler;
+			var flexLayout = (IFlexLayout)layout;
+			var bounds = new Rect(0, 0, 100, 200);
+
+			Assert.Equal(new Size(30, 40), flexLayout.CrossPlatformMeasure(100, 200));
+			Assert.Equal(new Size(50, 60), flexLayout.CrossPlatformArrange(bounds));
+			manager.Received(1).ArrangeChildren(bounds);
+		}
+
+		[Fact]
+		public void NestedFlexLayout2MeasuresItsWrappedContent()
+		{
+			var outer = new FlexLayout { AlignItems = FlexAlignItems.Start };
+			var inner = new MeasurableFlexLayout2
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start,
+				RowGap = 7,
+				ColumnGap = 5
+			};
+			new Grid().Add(outer);
+			outer.Add(inner);
+			for (int i = 0; i < 3; i++)
+				inner.Add(new FixedSizeLabel(20, 10));
+
+			Assert.Equal(new Size(45, 27), ((IFlexLayout)outer).CrossPlatformMeasure(45, double.PositiveInfinity));
+		}
+
+		class MeasurableFlexLayout2 : FlexLayout
+		{
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint) =>
+				((IFlexLayout)this).CrossPlatformMeasure(widthConstraint, heightConstraint);
+		}
+
+		[Fact]
+		public void LegacyParentCanMeasureANestedFlexLayout2()
+		{
+			var outer = CreateLegacyLayout();
+			outer.AlignItems = FlexAlignItems.Start;
+			var inner = new MeasurableFlexLayout2 { AlignItems = FlexAlignItems.Start, ColumnGap = 5 };
+			new Grid().Add(outer);
+			outer.Add(inner);
+			inner.Add(new FixedSizeLabel(20, 10));
+			inner.Add(new FixedSizeLabel(20, 10));
+
+			Assert.Equal(new Size(45, 10),
+				((IFlexLayout)outer).CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+		}
+
+		[Fact]
+		public void LegacyLayoutKeepsItsExistingShrinkBehavior()
+		{
+			var layout = CreateLegacyLayout();
+			layout.AlignItems = FlexAlignItems.Start;
+			new Grid().Add(layout);
+			for (int i = 0; i < 6; i++)
+				layout.Add(new FixedSizeLabel(128, 20));
+			var flexLayout = (IFlexLayout)layout;
+
+			flexLayout.CrossPlatformMeasure(300, 100);
+			Assert.Equal(684, flexLayout.GetFlexFrame(layout[5]).Right, 2);
+		}
+
+		[Theory]
+		[InlineData(-1)]
+		[InlineData(double.NaN)]
+		[InlineData(double.PositiveInfinity)]
+		[InlineData(1e40)]
+		public void InvalidGapsAreRejected(double gap)
+		{
+			var layout = new FlexLayout { RowGap = 2, ColumnGap = 3 };
+			layout.RowGap = gap;
+			layout.ColumnGap = gap;
+			Assert.Equal(2, layout.RowGap);
+			Assert.Equal(3, layout.ColumnGap);
 		}
 	}
 }

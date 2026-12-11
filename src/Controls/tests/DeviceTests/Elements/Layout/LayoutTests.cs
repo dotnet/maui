@@ -8,6 +8,7 @@ using Microsoft.Maui.DeviceTests.ImageAnalysis;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Layouts;
 using Microsoft.Maui.Platform;
 using Xunit;
 using Xunit.Sdk;
@@ -208,21 +209,25 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact, Category(TestCategory.FlexLayout)]
-		public async Task FlexLayoutInVerticalStackLayoutDoesNotCycle()
+		[Theory, Category(TestCategory.FlexLayout)]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlexLayoutInVerticalStackLayoutDoesNotCycle(bool useFlexLayout2)
 		{
-			await FlexLayoutInStackLayoutDoesNotCycle(new VerticalStackLayout());
+			await FlexLayoutInStackLayoutDoesNotCycle(new VerticalStackLayout(), useFlexLayout2);
 		}
 
-		[Fact, Category(TestCategory.FlexLayout)]
-		public async Task FlexLayoutInHorizontalStackLayoutDoesNotCycle()
+		[Theory, Category(TestCategory.FlexLayout)]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlexLayoutInHorizontalStackLayoutDoesNotCycle(bool useFlexLayout2)
 		{
-			await FlexLayoutInStackLayoutDoesNotCycle(new HorizontalStackLayout());
+			await FlexLayoutInStackLayoutDoesNotCycle(new HorizontalStackLayout(), useFlexLayout2);
 		}
 
-		async Task FlexLayoutInStackLayoutDoesNotCycle(IStackLayout root)
+		async Task FlexLayoutInStackLayoutDoesNotCycle(IStackLayout root, bool useFlexLayout2)
 		{
-			var flexLayout = new FlexLayout();
+			var flexLayout = CreateFlexLayout(useFlexLayout2, () => new FlexLayout());
 			var label = new Label { Text = "Hello" };
 
 			flexLayout.Add(label);
@@ -238,6 +243,120 @@ namespace Microsoft.Maui.DeviceTests
 				// without crashing, then we're good.
 
 				await AttachAndRun(root, (handler) => { });
+			});
+		}
+
+		[Theory, Category(TestCategory.FlexLayout)]
+		[InlineData(FlowDirection.LeftToRight)]
+		[InlineData(FlowDirection.RightToLeft)]
+		public async Task FlexLayout2GapsWrapAndUpdateInWindow(FlowDirection flowDirection)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler(typeof(Layout), typeof(LayoutHandler));
+				handlers.AddHandler(typeof(BoxView), typeof(BoxViewHandler));
+			}));
+
+			var layout = CreateFlexLayout(true, () => new FlexLayout
+			{
+				WidthRequest = 45,
+				HeightRequest = 27,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				FlowDirection = flowDirection,
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start,
+				ColumnGap = 5,
+				RowGap = 7
+			});
+			var first = new BoxView { WidthRequest = 20, HeightRequest = 10 };
+			var second = new BoxView { WidthRequest = 20, HeightRequest = 10 };
+			var third = new BoxView { WidthRequest = 20, HeightRequest = 10 };
+			layout.Add(first);
+			layout.Add(second);
+			layout.Add(third);
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await AssertionExtensions.AssertEventually(() => HasGaps(first, second, third, 5, 7));
+				var firstX = first.GetLocationOnScreen().Value.X;
+				var secondX = second.GetLocationOnScreen().Value.X;
+				Assert.True(flowDirection == FlowDirection.RightToLeft ? secondX < firstX : secondX > firstX);
+
+				layout.ColumnGap = 10;
+				layout.RowGap = 9;
+				layout.WidthRequest = 50;
+				layout.HeightRequest = 29;
+				await AssertionExtensions.AssertEventually(() => HasGaps(first, second, third, 10, 9));
+			});
+		}
+
+		static bool HasGaps(BoxView first, BoxView second, BoxView third, double columnGap, double rowGap)
+		{
+			var firstLocation = first.GetLocationOnScreen();
+			var secondLocation = second.GetLocationOnScreen();
+			var thirdLocation = third.GetLocationOnScreen();
+			return firstLocation.HasValue && secondLocation.HasValue && thirdLocation.HasValue
+				&& Math.Abs(first.Width - 20) < 1
+				&& Math.Abs(Math.Abs(secondLocation.Value.X - firstLocation.Value.X) - 20 - columnGap) < 1.5
+				&& Math.Abs(thirdLocation.Value.Y - firstLocation.Value.Y - 10 - rowGap) < 1.5;
+		}
+
+		[Fact, Category(TestCategory.FlexLayout)]
+		public async Task FlexLayout2IncludesCenteredPaddedChildrenInScrollContent()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler(typeof(Layout), typeof(LayoutHandler));
+				handlers.AddHandler(typeof(Label), typeof(LabelHandler));
+				handlers.AddHandler(typeof(Button), typeof(ButtonHandler));
+				handlers.AddHandler(typeof(IScrollView), typeof(ScrollViewHandler));
+			}));
+
+			var label = new Label { Text = "Centered padded label", Padding = 12 };
+			var button = new Button { Text = "Centered button" };
+			var row = CreateFlexLayout(true, () => new FlexLayout { AlignItems = FlexAlignItems.Center, JustifyContent = FlexJustify.SpaceEvenly });
+			row.Add(button);
+			row.Add(label);
+			var next = new Label { Text = "Following content" };
+			var scroll = new ScrollView { Content = new StackLayout { Children = { row, next } } };
+
+			await CreateHandlerAndAddToWindow(scroll, async () =>
+			{
+				await AssertionExtensions.AssertEventually(() => row.Height > 0 && label.Height > 0 && button.Height > 0);
+				Assert.True(label.Y >= -1 && label.Y + label.Height <= row.Height + 1);
+				Assert.True(button.Y >= -1 && button.Y + button.Height <= row.Height + 1);
+				Assert.True(next.Y >= row.Y + row.Height - 1);
+			});
+		}
+
+		[Fact, Category(TestCategory.FlexLayout)]
+		public async Task LegacyFlexLayoutCanHostFlexLayout2WithGaps()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler(typeof(Layout), typeof(LayoutHandler));
+				handlers.AddHandler(typeof(BoxView), typeof(BoxViewHandler));
+			}));
+
+			var outer = CreateFlexLayout(false, () => new FlexLayout { AlignItems = FlexAlignItems.Start });
+			var inner = CreateFlexLayout(true, () => new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start });
+			var first = new BoxView { WidthRequest = 20, HeightRequest = 10 };
+			var second = new BoxView { WidthRequest = 20, HeightRequest = 10 };
+			inner.Add(first);
+			inner.Add(second);
+			outer.Add(inner);
+
+			await CreateHandlerAndAddToWindow(outer, async () =>
+			{
+				await AssertionExtensions.AssertEventually(() =>
+				{
+					var a = first.GetLocationOnScreen();
+					var b = second.GetLocationOnScreen();
+					return a.HasValue && b.HasValue && first.Width > 0
+						&& Math.Abs(b.Value.X - a.Value.X - 25) < 1.5;
+				});
 			});
 		}
 
@@ -340,9 +459,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		[Category(TestCategory.Button, TestCategory.FlexLayout)]
-		public async Task ButtonWithImageInFlexLayoutInGridDoesNotCycle()
+		public async Task ButtonWithImageInFlexLayoutInGridDoesNotCycle(bool useFlexLayout2)
 		{
 			EnsureHandlerCreated((builder) =>
 			{
@@ -353,17 +474,18 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 
-			await ButtonWithImageInFlexLayoutInGridDoesNotCycleCore();
+			await ButtonWithImageInFlexLayoutInGridDoesNotCycleCore(useFlexLayout2);
 			// Cycle does not occur on first run
-			await ButtonWithImageInFlexLayoutInGridDoesNotCycleCore();
+			await ButtonWithImageInFlexLayoutInGridDoesNotCycleCore(useFlexLayout2);
 		}
 
-		async Task ButtonWithImageInFlexLayoutInGridDoesNotCycleCore()
+		async Task ButtonWithImageInFlexLayoutInGridDoesNotCycleCore(bool useFlexLayout2)
 		{
 			var grid = new Grid() { MaximumWidthRequest = 150 };
 			grid.AddRowDefinition(new RowDefinition(GridLength.Auto));
 
-			var flexLayout = new FlexLayout() { Wrap = Layouts.FlexWrap.Wrap };
+			var flexLayout = CreateFlexLayout(useFlexLayout2, () => new FlexLayout());
+			flexLayout.Wrap = Layouts.FlexWrap.Wrap;
 			grid.Add(flexLayout);
 
 			for (int i = 0; i < 2; i++)
@@ -378,6 +500,21 @@ namespace Microsoft.Maui.DeviceTests
 				// without crashing, then we're good.
 				await AttachAndRun(grid, (handler) => { });
 			});
+		}
+
+		static FlexLayout CreateFlexLayout(bool useFlexLayout2, Func<FlexLayout> create)
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled";
+			bool previous = AppContext.TryGetSwitch(switchName, out bool enabled) && enabled;
+			AppContext.SetSwitch(switchName, useFlexLayout2);
+			try
+			{
+				return create();
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
 		}
 
 		/* Commented out of for now due to inconsistent platform behavior

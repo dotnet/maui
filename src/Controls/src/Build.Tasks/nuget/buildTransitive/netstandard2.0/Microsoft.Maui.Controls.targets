@@ -283,6 +283,7 @@
       <MauiCssEnabled Condition="'$(MauiCssEnabled)' == ''">true</MauiCssEnabled>
       <MauiNamescopesSupported Condition="'$(MauiNamescopesSupported)' == ''">true</MauiNamescopesSupported>
       <UseWindowsCollectionView2Handler Condition="'$(UseWindowsCollectionView2Handler)' == ''">true</UseWindowsCollectionView2Handler>
+      <UseFlexLayout2 Condition="'$(UseFlexLayout2)' == ''">false</UseFlexLayout2>
       <UseiOSShellHandler Condition="'$(UseiOSShellHandler)' == ''">false</UseiOSShellHandler>
       <MauiAndroidSystemBarsUseMauiChrome Condition="'$(MauiAndroidSystemBarsUseMauiChrome)' == ''">false</MauiAndroidSystemBarsUseMauiChrome>
       <MauiImageDownsamplingEnabled Condition="'$(MauiImageDownsamplingEnabled)' == ''">true</MauiImageDownsamplingEnabled>
@@ -343,6 +344,10 @@
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsWindowsCollectionView2HandlerEnabled"
                                       Condition="'$(UseWindowsCollectionView2Handler)' != ''"
                                       Value="$(UseWindowsCollectionView2Handler)"
+                                      Trim="true" />
+      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled"
+                                      Condition="'$(UseFlexLayout2)' != ''"
+                                      Value="$(UseFlexLayout2)"
                                       Trim="true" />
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsiOSShellHandlerEnabled"
                                       Condition="'$(UseiOSShellHandler)' != ''"
