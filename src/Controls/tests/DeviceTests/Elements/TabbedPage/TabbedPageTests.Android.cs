@@ -128,8 +128,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SidebarIconUpdateDoesNotLoadForHiddenBottomTabs()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SidebarIconUpdateDoesNotLoadForHiddenBottomTabs(bool addTab)
 		{
 			SetupBuilder();
 			var page = CreateBasicTabbedPage(bottomTabs: true, pages: new[] { new ContentPage { Title = "First" } });
@@ -144,13 +146,20 @@ namespace Microsoft.Maui.DeviceTests
 				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
 
-				page.Children[0].IconImageSource = ImageSource.FromStream(async token =>
+				var source = ImageSource.FromStream(async token =>
 				{
 					loads++;
 					started.TrySetResult(token);
 					await iconGate.Task.WaitAsync(token);
 					return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
 				});
+				var tab = addTab ? new ContentPage { Title = "Added", IconImageSource = source } : page.Children[0];
+				if (addTab)
+					page.Children.Add(tab);
+				else
+					tab.IconImageSource = source;
+
+				var index = addTab ? 1 : 0;
 				try
 				{
 					var firstLoad = await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -164,10 +173,10 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					iconGate.TrySetResult();
 				}
-				await AssertEventually(() => sidebar.Menu.GetItem(0).Icon is not null);
+				await AssertEventually(() => sidebar.Menu.GetItem(index).Icon is not null);
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Default;
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.GetItem(0).Icon is not null);
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(index)?.Icon is not null);
 				Assert.Equal(2, loads);
 			});
 		}

@@ -80,6 +80,7 @@ internal class TabbedViewManager
     IDisposable _pendingFragment;
     TabbedNavigationSidebar _sidebar;
     HashSet<int> _deferredTabIconUpdates;
+    bool _bottomMenuNeedsRefresh;
     AView _navigationLayout;
     bool _tabsVisible;
 
@@ -354,6 +355,7 @@ internal class TabbedViewManager
         }
 
         _deferredTabIconUpdates = null;
+        _bottomMenuNeedsRefresh = false;
         Element = tabbedView;
 
         if (Element is not null)
@@ -544,6 +546,15 @@ internal class TabbedViewManager
         _pendingFragment?.Dispose();
         _pendingFragment = null;
 
+        if (_bottomMenuNeedsRefresh && Element is { } bottomElement)
+        {
+            _bottomMenuNeedsRefresh = false;
+            _deferredTabIconUpdates = null;
+            SetupBottomNavigationView();
+            if (!ReferenceEquals(Element, bottomElement) || !_tabsVisible || IsSidebarVisible)
+                return;
+        }
+
         if (_deferredTabIconUpdates is { } deferred && Element is { } element)
         {
             _deferredTabIconUpdates = null;
@@ -664,8 +675,12 @@ internal class TabbedViewManager
                 NotifyDataSetChanged();
             }
 
+            if (!ReferenceEquals(Element, element))
+                return;
+
             if (Element.Tabs.Count == 0)
             {
+                _bottomMenuNeedsRefresh = false;
                 bottomNavigationView.Menu.Clear();
                 _bottomNavigationView?.SetOnItemSelectedListener(null);
                 _bottomNavigationView?.SetOnItemReselectedListener(null);
@@ -957,6 +972,12 @@ internal class TabbedViewManager
     {
         if (_bottomNavigationView is null)
         {
+            return;
+        }
+
+        if (IsSidebarVisible)
+        {
+            _bottomMenuNeedsRefresh = true;
             return;
         }
 
