@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Handlers
 #if WINDOWS
 			[nameof(ISlider.Background)] = MapBackgroundColor
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ISlider, ISliderHandler> CommandMapper = new(ViewCommandMapper)
 		{

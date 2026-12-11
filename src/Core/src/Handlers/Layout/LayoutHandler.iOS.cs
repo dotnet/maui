@@ -194,6 +194,13 @@ namespace Microsoft.Maui.Handlers
 					&& switchHandler.PlatformView?.GetType() == typeof(UISwitch)
 					&& childPlatformView.GetType() == typeof(WrapperView)
 					&& ReferenceEquals(switchHandler.ContainerView, childPlatformView)
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is SliderHandler sliderHandler && sliderHandler.GetType() == typeof(SliderHandler)
+					&& SliderHandler.PlatformViewFactory is null && sliderHandler.UsesOnlyFrameworkMappings
+					&& sliderHandler.PlatformView?.GetType() == typeof(UISlider)
+					&& (ReferenceEquals(sliderHandler.PlatformView, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(sliderHandler.ContainerView, childPlatformView)))
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView));
 		}
 

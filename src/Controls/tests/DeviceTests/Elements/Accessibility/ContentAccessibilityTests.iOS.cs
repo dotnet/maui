@@ -1074,6 +1074,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Editor", true)]
 	[InlineData("Switch", false)]
 	[InlineData("Switch", true)]
+	[InlineData("Slider", false)]
+	[InlineData("Slider", true)]
+	[InlineData("ClippedSlider", false)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1089,6 +1092,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Entry" => new Entry { Placeholder = "Action" },
 					"Editor" => new Editor { Text = "Action" },
 					"Switch" => new Switch(),
+					"Slider" => new Slider(),
+					"ClippedSlider" => new Slider
+					{
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
 					_ => new Button { Text = "Action" },
 				};
 				if (templateItem is Image)
@@ -1125,9 +1133,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Entry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
+				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control is "Button" or "Switch" || (control == "Editor" && itemHandler.HasContainer)
+			var nativeRoot = control is "Button" or "Switch" or "ClippedSlider" || (control == "Editor" && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Equal(!transparent, nativeItem.Hidden);
 			Assert.Equal(!transparent, nativeRoot.Hidden);
@@ -1205,6 +1214,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Entry")]
 	[InlineData("Editor")]
 	[InlineData("Switch")]
+	[InlineData("Slider")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1231,6 +1241,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
 				item = new Switch { IsVisible = false };
 				itemHandler = new SwitchHandler(mapper);
+			}
+			else if (control == "Slider")
+			{
+				var mapper = new PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new Slider { IsVisible = false };
+				itemHandler = new SliderHandler(mapper);
 			}
 			else
 			{
@@ -1689,6 +1706,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			finally
 			{
 				SwitchHandler.PlatformViewFactory = original;
+			}
+		});
+
+	[Fact]
+	public Task HiddenSliderAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			var original = SliderHandler.PlatformViewFactory;
+			try
+			{
+				SliderHandler.PlatformViewFactory = _ =>
+				{
+					nativeSibling.IsAccessibilityElement = true;
+					return new UISlider();
+				};
+
+				var slider = new Slider { IsVisible = false };
+				layout.Add(slider);
+
+				Assert.True(Assert.IsType<SliderHandler>(slider.Handler).PlatformView.Hidden);
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				SliderHandler.PlatformViewFactory = original;
 			}
 		});
 
