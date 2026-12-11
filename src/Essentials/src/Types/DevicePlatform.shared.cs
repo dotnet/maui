@@ -102,7 +102,9 @@ namespace Microsoft.Maui.Devices
 		/// <returns>The computed hash code for this device platform or <c>0</c> when the device platform is <see langword="null"/>.</returns>
 		public override int GetHashCode() =>
 			devicePlatform == null ? 0 : devicePlatform.GetHashCode(
+#if !NETSTANDARD2_0
 					StringComparison.Ordinal
+#endif
 				);
 
 		/// <summary>
