@@ -1740,13 +1740,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, "X")]
 		[InlineData(true, "X")]
 		[InlineData(true, "Y")]
-		public void SameSizeBoundItemsReconcileBeforeLaterBindings(bool attachHandler, string nextChoice)
+		[InlineData(false, "X", true)]
+		[InlineData(false, "Y", true)]
+		public void SameSizeBoundItemsReconcileBeforeLaterBindings(bool attachHandler, string nextChoice, bool bindIndex = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
-			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "A") { Caption = "First" };
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "A", 0) { Caption = "First" };
 			Assert.Equal("A", picker.SelectedItem);
 			var handler = attachHandler ? AttachPickerReloadHandler(picker, mapItemsSource: true, echoIndexOnReload: false) : null;
 			var nativeSelection = attachHandler ? "A" : null;
@@ -1759,7 +1763,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					observed.Add((picker.SelectedIndex, picker.SelectedItem, nativeSelection));
 			};
 
-			picker.BindingContext = new PickerSelectionContext(new[] { "X", "Y" }, nextChoice) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(new[] { "X", "Y" }, nextChoice, nextChoice == "X" ? 0 : 1) { Caption = "Second" };
 
 			Assert.Equal((0, (object)"X", attachHandler ? "X" : null), Assert.Single(observed));
 			Assert.Equal(nextChoice, picker.SelectedItem);

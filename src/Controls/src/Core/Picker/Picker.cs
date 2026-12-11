@@ -1155,22 +1155,26 @@ namespace Microsoft.Maui.Controls
 			if (ItemsSource == null)
 				return;
 
+			int previousCount = Items.Count;
 			((LockableObservableListWrapper)Items).InternalClear();
 
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
-			if (DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged))
+			if (DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
+				itemsCountUnchanged: previousCount == Items.Count))
 				return;
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 			ReconcileSelectionWithItems();
 		}
 
-		bool DeferItemsUpdateForBindingContext(bool reset = false, bool itemsSourceChanged = false)
+		bool DeferItemsUpdateForBindingContext(bool reset = false, bool itemsSourceChanged = false, bool itemsCountUnchanged = false)
 		{
 			if (!ShouldDeferItemsForBindingContext ||
-				(reset ? CanReconcileItemsBeforeInputOnlyItem : CanReconcileIndependentCollectionInOrder))
+				(reset ? CanReconcileItemsBeforeInputOnlyItem ||
+					(itemsSourceChanged && itemsCountUnchanged && CanReconcileSameSizeItemsBeforeInputOnlySelection)
+					: CanReconcileIndependentCollectionInOrder))
 				return false;
 
 			bool updateItemBeforeMapping = itemsSourceChanged && SelectedIndex >= 0 && SelectedIndex < Items.Count &&
@@ -1192,6 +1196,14 @@ namespace Microsoft.Maui.Controls
 		bool CanReconcileItemsBeforeInputOnlyItem =>
 			(SelectedIndex >= Items.Count || (Handler is null && SelectedIndex >= 0)) &&
 			CanReconcileBeforeInputOnlyItem;
+
+		bool CanReconcileSameSizeItemsBeforeInputOnlySelection =>
+			Handler is null && SelectedIndex >= 0 && SelectedIndex < Items.Count && !_hasPendingSelectedIndex &&
+			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+			_indexRequest is null && !_itemBindingApplied && _reattachedIndexBinding is null &&
+			HasTwoInputOnlySelectionBindings &&
+			IsImplicitBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue()) &&
+			IsImplicitBinding(GetContext(SelectedIndexProperty)?.Bindings.GetValue());
 
 		bool CanReconcileBeforeInputOnlyItem =>
 			!_itemsChangedWhileApplyingBindingContext && _indexRequest is null && !_itemBindingApplied &&
