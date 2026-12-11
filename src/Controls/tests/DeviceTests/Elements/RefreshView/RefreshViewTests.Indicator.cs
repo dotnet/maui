@@ -175,6 +175,49 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupIndicatorBuilder();
 
+#if WINDOWS
+			// Removing and re-adding a RefreshView within the same window crashed WinUI with "PointerEventRouter
+			// (Interaction) object already has an owner", even on the baseline without a template. Attaching to
+			// separate windows, with fresh content, avoids it.
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: true);
+				var oldLayout = new Grid { refreshView };
+				RefreshViewHandler oldHandler = null;
+				object oldPlatformView = null;
+
+				await AttachAndRun<LayoutHandler>(oldLayout, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					oldHandler = (RefreshViewHandler)refreshView.Handler;
+					oldPlatformView = oldHandler.PlatformView;
+				});
+
+				oldLayout.Remove(refreshView);
+				((IElementHandler)oldHandler).DisconnectHandler();
+
+				Assert.Null(refreshView.Handler);
+				Assert.Null(refreshView.IndicatorView.Handler);
+				Assert.Equal(RefreshIndicatorState.Idle, refreshView.IndicatorContext.State);
+				AssertNativeIndicatorRestored(oldPlatformView);
+
+				refreshView.Content = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Content" } } };
+				var newLayout = new Grid { refreshView };
+
+				// Attaching the RefreshView again creates a new handler and platform view and reattaches the indicator.
+				await AttachAndRun<LayoutHandler>(newLayout, async _ =>
+				{
+					Assert.NotNull(refreshView.Handler);
+					Assert.NotSame(oldHandler, refreshView.Handler);
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+
+					refreshView.IsRefreshing = true;
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Refreshing, "The reconnected handler did not report Refreshing");
+					refreshView.IsRefreshing = false;
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Idle, "The reconnected handler did not return to Idle");
+				});
+			});
+#else
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var refreshView = CreateRefreshView(withIndicator: true);
@@ -194,13 +237,6 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(RefreshIndicatorState.Idle, refreshView.IndicatorContext.State);
 					AssertNativeIndicatorRestored(oldPlatformView);
 
-#if WINDOWS
-					// WinUI's ScrollViewer refresh adapter keeps its interaction source on the ScrollViewer until the
-					// old RefreshContainer (kept alive here) is destroyed, so adapting the same ScrollViewer again
-					// fails with "PointerEventRouter (Interaction) object already has an owner", even without a template.
-					refreshView.Content = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Content" } } };
-#endif
-
 					// Adding the RefreshView back creates a new handler and platform view and reattaches the indicator.
 					layout.Add(refreshView);
 					Assert.NotNull(refreshView.Handler);
@@ -212,6 +248,7 @@ namespace Microsoft.Maui.DeviceTests
 					refreshView.IsRefreshing = false;
 				});
 			});
+#endif
 		}
 
 		[Fact(DisplayName = "Removing the indicator template restores the platform indicator")]
