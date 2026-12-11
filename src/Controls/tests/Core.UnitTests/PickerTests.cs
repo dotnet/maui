@@ -4697,9 +4697,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false)
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false,
+			bool equivalentReplacement = false)
 		{
-			var items = new ObservableCollection<string> { "A", "B" };
+			IList<string> items = equivalentReplacement ? new[] { "A", "B" } : new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
 			var parent = new ContentView
 			{
@@ -4730,13 +4733,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContextChanged += (_, _) => selectionAfterAncestorCallbacks = (picker.SelectedIndex, picker.SelectedItem);
 			Assert.Equal("A", picker.SelectedItem);
 
-			var nextItems = replaceItems ? new ObservableCollection<string> { "A", "C" } : items;
-			parent.BindingContext = new PickerSelectionContext(nextItems, replaceItems ? "C" : "B", 1);
+			var incomingItem = replaceItems && !equivalentReplacement ? "C" : "B";
+			var nextItems = replaceItems ? new[] { "A", incomingItem } : items;
+			parent.BindingContext = new PickerSelectionContext(nextItems, incomingItem, 1);
 
-			Assert.Equal((replaceItems ? 1 : 0, replaceItems ? (object)"C" : "A"), Assert.Single(observed));
-			Assert.Equal((1, replaceItems ? (object)"C" : "B"), selectionAfterAncestorCallbacks);
+			Assert.Equal(replaceItems && !equivalentReplacement ? (1, (object)"C") : (0, (object)"A"), Assert.Single(observed));
+			Assert.Equal((1, (object)incomingItem), selectionAfterAncestorCallbacks);
 			Assert.Equal(1, picker.SelectedIndex);
-			Assert.Equal(replaceItems ? "C" : "B", picker.SelectedItem);
+			Assert.Equal(incomingItem, picker.SelectedItem);
 		}
 
 		[Theory]

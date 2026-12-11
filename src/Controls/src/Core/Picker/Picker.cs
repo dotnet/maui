@@ -716,9 +716,9 @@ namespace Microsoft.Maui.Controls
 			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
 				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
-				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) || HasAncestorElementSource(itemsSourceBinding) ||
-				  (IsImplicitBinding(itemsSourceBinding) && (itemsSourceBinding == _reattachedItemsSourceBinding ||
-				   GetContext(property)?.Bindings.GetValue() is TypedBindingBase))))) &&
+				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) || HasAncestorElementSource(itemsSourceBinding))) ||
+				 (IsImplicitBinding(itemsSourceBinding) && (itemsSourceBinding == _reattachedItemsSourceBinding ||
+				  GetContext(property)?.Bindings.GetValue() is TypedBindingBase))) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 				HasTwoInputOnlySelectionBindings)
 				return false;
@@ -1024,7 +1024,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemsSourceChanged(IList oldValue, IList newValue)
 		{
-			bool reconcileEquivalentItemsForIndex = false;
+			bool reconcileEquivalentItemsInOrder = false;
 			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
 			{
 				_itemsSourceChangedSinceBindingsCompleted = true;
@@ -1038,11 +1038,12 @@ namespace Microsoft.Maui.Controls
 						index >= newValue.Count || !Equals(newValue[index], SelectedItem) ||
 						(itemBinding is MultiBinding && !HaveEquivalentItems(oldValue, newValue));
 				}
-				else if (itemBinding is null && CanReconcileEquivalentItemsForIndex && _indexRequest is null && !_hasPendingSelectedIndex &&
+				else if (_indexRequest is null && !_hasPendingSelectedIndex &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					IsInputOnlySelectionBinding(SelectedIndexProperty) && HasTypedAncestorSource(indexBinding) &&
-					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()))
-					reconcileEquivalentItemsForIndex = HaveEquivalentItems(oldValue, newValue);
+					(itemBinding is null || (IsInputOnlySelectionBinding(SelectedItemProperty) && HasTypedAncestorSource(itemBinding))) &&
+					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) && CanReconcileEquivalentItemsInOrder)
+					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue);
 			}
 
 			if (ReferenceEquals(oldValue, _subscribedItemsSourceCollection))
@@ -1056,7 +1057,7 @@ namespace Microsoft.Maui.Controls
 			if (newValue != null)
 			{
 				((LockableObservableListWrapper)Items).IsLocked = true;
-				ResetItems(itemsSourceChanged: true, reconcileInOrder: reconcileEquivalentItemsForIndex);
+				ResetItems(itemsSourceChanged: true, reconcileInOrder: reconcileEquivalentItemsInOrder);
 			}
 			else
 			{
@@ -1068,7 +1069,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanReconcileEquivalentItemsForIndex
+		bool CanReconcileEquivalentItemsInOrder
 		{
 			get
 			{
