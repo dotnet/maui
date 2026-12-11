@@ -1319,6 +1319,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ObserverReplacementWaitsForQueuedInsertionThatShiftsItsIndex()
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, onFirstInsert: _ =>
+				{
+					items[1] = "R";
+					AssertItems(adapter.ItemsSource, "a", "b", "c", "d");
+				});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items.Add("d");
+						items.Insert(0, "x");
+					}).GetAwaiter().GetResult();
+
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(new[]
+					{
+						"insert:3:1|a,b,c,d",
+						"insert:0:1|x,a,b,c,d",
+						"change:1:1|x,R,b,c,d",
+					}, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
