@@ -256,6 +256,28 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(12, label.FontSize);
 		}
 
+		[Theory]
+		[InlineData("")]
+		[InlineData("label { font-size: inherit; }")]
+		public void InheritedValuesFallBackToTheNextValidDeclaration(string childRule)
+		{
+			var label = new Label();
+			CreatePage("stacklayout { font-size: 12; font-size: not-a-size; } " + childRule,
+				new StackLayout { Children = { label } });
+			Assert.Equal(12, label.FontSize);
+		}
+
+		[Fact]
+		public void InvalidNearerDeclarationsFallBackAcrossAncestors()
+		{
+			var label = new Label();
+			var inner = new StackLayout { StyleClass = ["inner"], Children = { label } };
+			var outer = new StackLayout { StyleClass = ["outer"], Children = { inner } };
+			CreatePage(".outer { font-size: 12; } .inner { font-size: bogus; font-size: inherit; font-size: also-bogus; } label { font-size: invalid; }", outer);
+
+			Assert.Equal(12, label.FontSize);
+		}
+
 		[Fact]
 		public void LastDeclarationWithoutSemicolonIsApplied()
 		{

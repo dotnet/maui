@@ -225,23 +225,38 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		// Inherited properties (color, font-*, ...) that aren't declared on the children take the value computed here.
-		static Dictionary<string, Candidate>? ComputeInherited(List<Candidate> sortedCandidates, Dictionary<string, Candidate>? inherited)
+		static Dictionary<string, List<Candidate>>? ComputeInherited(List<Candidate> sortedCandidates, Dictionary<string, List<Candidate>>? inherited)
 		{
-			Dictionary<string, Candidate>? result = null;
-			HashSet<string>? seen = null;
+			Dictionary<string, List<Candidate>>? declared = null;
+			HashSet<string>? inheritParent = null;
 			foreach (var candidate in sortedCandidates)
 			{
-				if (!CssProperties.IsInherited(candidate.Name) || !(seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name))
+				if (!CssProperties.IsInherited(candidate.Name) || inheritParent?.Contains(candidate.Name) == true)
 					continue;
-				// inherit and unset keep the value inherited from the parent.
-				if (IsKeyword(candidate.Value, "inherit") || IsKeyword(candidate.Value, "unset"))
+
+				if (IsKeyword(candidate.Value, "inherit") || IsKeyword(candidate.Value, "unset") || IsKeyword(candidate.Value, "revert"))
+				{
+					(inheritParent ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name);
 					continue;
-				result ??= inherited == null
-					? new Dictionary<string, Candidate>(StringComparer.Ordinal)
-					: new Dictionary<string, Candidate>(inherited, StringComparer.Ordinal);
-				result[candidate.Name] = candidate.AsInherited();
+				}
+
+				declared ??= new Dictionary<string, List<Candidate>>(StringComparer.Ordinal);
+				if (!declared.TryGetValue(candidate.Name, out var values))
+					declared[candidate.Name] = values = new List<Candidate>();
+				values.Add(candidate.AsInherited());
 			}
-			return result ?? inherited;
+
+			if (declared != null && inherited != null)
+			{
+				foreach (var pair in inherited)
+				{
+					if (declared.TryGetValue(pair.Key, out var values))
+						values.AddRange(pair.Value);
+					else
+						declared.Add(pair.Key, pair.Value);
+				}
+			}
+			return declared ?? inherited;
 		}
 
 		static Dictionary<BindableProperty, AppliedValue>? ApplyValues(VisualElement element, List<Candidate> sortedCandidates,
@@ -249,7 +264,6 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			var stylable = (IStylable)element;
 			Dictionary<BindableProperty, List<Candidate>>? byProperty = null;
-			HashSet<string>? declared = null;
 
 			void Add(BindableProperty property, Candidate candidate)
 			{
@@ -263,16 +277,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				if (candidate.Name.StartsWith("--", StringComparison.Ordinal))
 					continue;
-				(declared ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name);
 				if (stylable.GetProperty(candidate.Name, inheriting: false) is { } property)
 					Add(property, candidate);
 			}
 			if (parentState.Inherited != null)
 			{
-				foreach (var candidate in parentState.Inherited.Values)
+				foreach (var pair in parentState.Inherited)
 				{
-					if (declared?.Contains(candidate.Name) != true && stylable.GetProperty(candidate.Name, inheriting: true) is { } property)
-						Add(property, candidate);
+					if (stylable.GetProperty(pair.Key, inheriting: true) is { } property)
+						foreach (var candidate in pair.Value)
+							Add(property, candidate);
 				}
 			}
 
@@ -360,8 +374,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			if (IsKeyword(text, "inherit"))
 			{
-				if (parentState.Inherited != null && parentState.Inherited.TryGetValue(candidate.Name, out var inherited) && !IsKeyword(inherited.Value, "inherit"))
-					return TryConvert(element, property, inherited, ElementState.Empty, out value);
+				if (parentState.Inherited != null && parentState.Inherited.TryGetValue(candidate.Name, out var inherited))
+				{
+					foreach (var fallback in inherited)
+						if (TryConvert(element, property, fallback, ElementState.Empty, out value))
+							return true;
+				}
 				value = GetParentValue(element, candidate.Name, property);
 				return true;
 			}
@@ -473,7 +491,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			public static readonly ElementState Empty = new ElementState(null, null, false, false);
 
-			public ElementState(Dictionary<string, string>? variables, Dictionary<string, Candidate>? inherited, bool usesStatePseudoClasses, bool usesSiblings)
+			public ElementState(Dictionary<string, string>? variables, Dictionary<string, List<Candidate>>? inherited, bool usesStatePseudoClasses, bool usesSiblings)
 			{
 				Variables = variables;
 				Inherited = inherited;
@@ -485,7 +503,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			public Dictionary<string, string>? Variables { get; }
 
 			/// <summary>Values of inherited properties, for the children.</summary>
-			public Dictionary<string, Candidate>? Inherited { get; }
+			public Dictionary<string, List<Candidate>>? Inherited { get; }
 
 			public bool UsesStatePseudoClasses { get; }
 			public bool UsesSiblings { get; }
