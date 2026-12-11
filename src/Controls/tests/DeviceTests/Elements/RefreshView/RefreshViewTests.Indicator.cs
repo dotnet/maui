@@ -176,9 +176,8 @@ namespace Microsoft.Maui.DeviceTests
 			SetupIndicatorBuilder();
 
 #if WINDOWS
-			// Removing and re-adding a RefreshView within the same window crashed WinUI with "PointerEventRouter
-			// (Interaction) object already has an owner", even on the baseline without a template. Attaching to
-			// separate windows, with fresh content, avoids it.
+			// This test uses separate window attachments with fresh content because reattaching a RefreshView
+			// within the same window can crash WinUI, even with no template.
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var refreshView = CreateRefreshView(withIndicator: true);
