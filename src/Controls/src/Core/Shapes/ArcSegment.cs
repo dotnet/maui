@@ -37,31 +37,31 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Point"/>.</summary>
 		public static readonly BindableProperty PointProperty =
-			BindableProperty<Point>.CreateCompatible(nameof(Point), typeof(ArcSegment), new Point(0, 0));
+			BindableProperty.Create(nameof(Point), typeof(Point), typeof(ArcSegment), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="Size"/>.</summary>
 		public static readonly BindableProperty SizeProperty =
-			BindableProperty<Size>.CreateCompatible(nameof(Size), typeof(ArcSegment), new Size(0, 0));
+			BindableProperty.Create(nameof(Size), typeof(Size), typeof(ArcSegment), new Size(0, 0));
 
 		/// <summary>Bindable property for <see cref="RotationAngle"/>.</summary>
 		public static readonly BindableProperty RotationAngleProperty =
-			BindableProperty<double>.CreateCompatible(nameof(RotationAngle), typeof(ArcSegment), 0.0);
+			BindableProperty.Create(nameof(RotationAngle), typeof(double), typeof(ArcSegment), 0.0);
 
 		/// <summary>Bindable property for <see cref="SweepDirection"/>.</summary>
 		public static readonly BindableProperty SweepDirectionProperty =
-			BindableProperty<SweepDirection>.CreateCompatible(nameof(SweepDirection), typeof(ArcSegment), SweepDirection.CounterClockwise);
+			BindableProperty.Create(nameof(SweepDirection), typeof(SweepDirection), typeof(ArcSegment), SweepDirection.CounterClockwise);
 
 		/// <summary>Bindable property for <see cref="IsLargeArc"/>.</summary>
 		public static readonly BindableProperty IsLargeArcProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsLargeArc), typeof(ArcSegment), false);
+			BindableProperty.Create(nameof(IsLargeArc), typeof(bool), typeof(ArcSegment), BooleanBoxes.FalseBox);
 
 		/// <summary>
 		/// Gets or sets the endpoint of the arc. This is a bindable property.
 		/// </summary>
 		public Point Point
 		{
-			set { SetValue((BindableProperty<Point>)PointProperty, value); }
-			get { return GetValue((BindableProperty<Point>)PointProperty); }
+			set { SetValue(PointProperty, value); }
+			get { return (Point)GetValue(PointProperty); }
 		}
 
 		/// <summary>
@@ -70,8 +70,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(SizeTypeConverter))]
 		public Size Size
 		{
-			set { SetValue((BindableProperty<Size>)SizeProperty, value); }
-			get { return GetValue((BindableProperty<Size>)SizeProperty); }
+			set { SetValue(SizeProperty, value); }
+			get { return (Size)GetValue(SizeProperty); }
 		}
 
 		/// <summary>
@@ -79,8 +79,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double RotationAngle
 		{
-			set { SetValue((BindableProperty<double>)RotationAngleProperty, value); }
-			get { return GetValue((BindableProperty<double>)RotationAngleProperty); }
+			set { SetValue(RotationAngleProperty, value); }
+			get { return (double)GetValue(RotationAngleProperty); }
 		}
 
 		/// <summary>
@@ -88,8 +88,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public SweepDirection SweepDirection
 		{
-			set { SetValue((BindableProperty<SweepDirection>)SweepDirectionProperty, value); }
-			get { return GetValue((BindableProperty<SweepDirection>)SweepDirectionProperty); }
+			set { SetValue(SweepDirectionProperty, value); }
+			get { return (SweepDirection)GetValue(SweepDirectionProperty); }
 		}
 
 		/// <summary>
@@ -97,8 +97,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public bool IsLargeArc
 		{
-			set { SetValue((BindableProperty<bool>)IsLargeArcProperty, value); }
-			get { return GetValue((BindableProperty<bool>)IsLargeArcProperty); }
+			set { SetValue(IsLargeArcProperty, BooleanBoxes.Box(value)); }
+			get { return (bool)GetValue(IsLargeArcProperty); }
 		}
 	}
 }

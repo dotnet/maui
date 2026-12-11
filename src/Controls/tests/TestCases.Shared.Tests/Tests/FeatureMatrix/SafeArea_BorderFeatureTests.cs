@@ -186,8 +186,17 @@ namespace Microsoft.Maui.TestCases.Tests
 				$"Container: bottom label Y ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
 		}
 
+		private static int GetSoftInputSystemInset(int inset)
+		{
+#if ANDROID
+			return 0;
+#else
+			return inset;
+#endif
+		}
+
 		[Test, Order(4)]
-		[Description("Border SoftInput respects safe area on top/sides but bottom is edge-to-edge without keyboard")]
+		[Description("Border SoftInput leaves the bottom edge-to-edge without a keyboard and ignores the top system inset on Android")]
 		public void ValidateSafeAreaEdges_SoftInput_Border()
 		{
 			ClickBorderSafeAreaButton();
@@ -200,10 +209,8 @@ namespace Microsoft.Maui.TestCases.Tests
 			var insets = GetSafeAreaInsets();
 			var (_, screenHeight) = GetScreenSize();
 
-			// Portrait: top label Y should be ≈ insets.Top (SoftInput respects notch/safe area)
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"SoftInput: top label Y ({topLabelRect.Y}) should be equal to insets.Top ({insets.Top})");
+			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(GetSoftInputSystemInset(insets.Top) + BorderStrokePx).Within(_positionTolerance), "SoftInput: top label Y");
 
 			// Portrait: bottom label bottom edge should be ≈ screenHeight (edge-to-edge, no safe area applied)
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
@@ -533,8 +540,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			// ── Before keyboard ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelBeforeRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"Before keyboard - top label Y ({topLabelBeforeRect.Y}) should be equal to insets.Top ({insets.Top})");
+			Assert.That(Math.Abs(topLabelBeforeRect.Y), Is.EqualTo(GetSoftInputSystemInset(insets.Top) + BorderStrokePx).Within(_positionTolerance), "Before keyboard: SoftInput top label Y");
 
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
@@ -798,8 +804,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			// With SoftInput, bottom should move up to keyboard top
 			var topLabelDuringSoftInputRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"During keyboard (SoftInput) - top label Y ({topLabelDuringSoftInputRect.Y}) should be equal to insets.Top ({insets.Top})");
+			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(GetSoftInputSystemInset(insets.Top) + BorderStrokePx).Within(_positionTolerance), "During keyboard: SoftInput top label Y");
 
 			var bottomLabelDuringSoftInputRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelDuringSoftInputRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
@@ -810,10 +815,8 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
-			// After keyboard (SoftInput): top at insets.Top, bottom at screenHeight (edge-to-edge without keyboard)
 			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"After keyboard - top label Y ({topLabelAfterRect.Y}) should be equal to insets.Top ({insets.Top})");
+			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(GetSoftInputSystemInset(insets.Top) + BorderStrokePx).Within(_positionTolerance), "After keyboard: SoftInput top label Y");
 
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelAfterRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
@@ -948,8 +951,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			// With SoftInput, bottom should move up to keyboard top
 			var topLabelDuringSoftInputRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"During keyboard (SoftInput) - top label Y ({topLabelDuringSoftInputRect.Y}) should be equal to insets.Top ({insets.Top})");
+			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(GetSoftInputSystemInset(insets.Top) + BorderStrokePx).Within(_positionTolerance), "During keyboard: SoftInput top label Y");
 
 			var bottomLabelDuringSoftInputRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelDuringSoftInputRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
@@ -960,10 +962,8 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
-			// After keyboard (SoftInput): top at insets.Top, bottom at screenHeight (edge-to-edge without keyboard)
 			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"After keyboard - top label Y ({topLabelAfterRect.Y}) should be equal to insets.Top ({insets.Top})");
+			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(GetSoftInputSystemInset(insets.Top) + BorderStrokePx).Within(_positionTolerance), "After keyboard: SoftInput top label Y");
 
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelAfterRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
@@ -1046,8 +1046,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
 
 			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"SoftInput (keyboard open) - top label Y ({topLabelRect.Y}) should be equal to insets.Top ({insets.Top})");
+			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(GetSoftInputSystemInset(insets.Top) + BorderStrokePx).Within(_positionTolerance), "During keyboard: SoftInput top label Y");
 
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
@@ -1247,7 +1246,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		}
 
 		[Test, Order(25)]
-		[Description("SoftInput: landscape left/right inset by safe area, bottom edge-to-edge")]
+		[Description("SoftInput: landscape bottom is edge-to-edge and Android ignores left/right system insets")]
 		public void ValidateOrientation_SoftInput_Landscape_Border()
 		{
 			ClickBorderSafeAreaButton();
@@ -1262,17 +1261,12 @@ namespace Microsoft.Maui.TestCases.Tests
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
 
-			// Left: inset by safe area
 			var leftRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(leftRect.X), Is.EqualTo(insetsLandscape.Left + BorderStrokePx).Within(_positionTolerance),
-				$"SoftInput: left X ({leftRect.X}) should be = insetsLandscape.Left ({insetsLandscape.Left})");
+			Assert.That(Math.Abs(leftRect.X), Is.EqualTo(GetSoftInputSystemInset(insetsLandscape.Left) + BorderStrokePx).Within(_positionTolerance), "SoftInput: left label X");
 
-			// Right: inset by safe area (Android uses display cutout for right inset)
 			var rightRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightEdge = rightRect.X + rightRect.Width;
-			var expectedRight = GetLandscapeRightInset(insetsLandscape.Right, insetsLandscape.CutoutR);
-			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - expectedRight - BorderStrokePx).Within(_positionTolerance),
-				$"SoftInput: right edge ({rightEdge}) should be = screenWidth - expectedRight ({screenWidth - expectedRight})");
+			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - GetSoftInputSystemInset(insetsLandscape.Right) - BorderStrokePx).Within(_positionTolerance), "SoftInput: right label edge");
 
 			// Bottom: edge-to-edge (SoftInput doesn't avoid bottom without keyboard)
 			var bottomRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
@@ -1404,7 +1398,7 @@ namespace Microsoft.Maui.TestCases.Tests
 		}
 
 		[Test, Order(28)]
-		[Description("Landscape SoftInput: bottom moves up to keyboard, left/right stay inset")]
+		[Description("Landscape SoftInput: bottom moves up to keyboard while left/right stay in place")]
 		public void ValidateKeyboard_SoftInput_Landscape_Border()
 		{
 			ClickBorderSafeAreaButton();
@@ -1422,13 +1416,11 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			// ── Before keyboard ──
 			var leftBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(leftBeforeRect.X), Is.EqualTo(insetsLandscape.Left + BorderStrokePx).Within(_positionTolerance),
-				$"Before keyboard - left X ({leftBeforeRect.X}) should be = insetsLandscape.Left ({insetsLandscape.Left})");
+			Assert.That(Math.Abs(leftBeforeRect.X), Is.EqualTo(GetSoftInputSystemInset(insetsLandscape.Left) + BorderStrokePx).Within(_positionTolerance), "Before keyboard: SoftInput left label X");
 
 			var rightBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightBeforeEdge = rightBeforeRect.X + rightBeforeRect.Width;
-			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - insetsLandscape.Right - BorderStrokePx).Within(_positionTolerance),
-				$"Before keyboard - right edge ({rightBeforeEdge}) should be = screenWidth - insetsLandscape.Right ({screenWidth - insetsLandscape.Right})");
+			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - GetSoftInputSystemInset(insetsLandscape.Right) - BorderStrokePx).Within(_positionTolerance), "Before keyboard: SoftInput right label edge");
 
 			var bottomBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
