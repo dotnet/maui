@@ -77,6 +77,22 @@ public class Issue40332 : _IssuesUITest
 		WaitForLog("Selection:B;Tapped:B@3/OriginalG2");
 	}
 
+	[TestCase("ModeSingle")]
+	[TestCase("ModeMultiple")]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
+	public void ChildPointerActionsDoNotActivateTheCollectionWithSelectionEnabled(string mode)
+	{
+		ResetPage();
+		App.Tap("UseItems2WithCommandAndEvent");
+		App.Tap(mode);
+
+		ClickRowElement("InnerB");
+		ClickRowElement("GestureC");
+		ClickRowElement("ItemA");
+
+		WaitForLog("Inner:B;Gesture:C;Selection:A;Command:A;Tapped:A@0");
+	}
+
 	void ClickRowElement(string automationId)
 	{
 		var bounds = App.WaitForElement(automationId).GetRect();

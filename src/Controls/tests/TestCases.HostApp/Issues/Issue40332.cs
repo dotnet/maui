@@ -5,13 +5,16 @@ namespace Maui.Controls.Sample.Issues;
 [Issue(IssueTracker.Github, 40332, "[CollectionView] ItemTapped event - Parity with ListView", PlatformAffected.All)]
 public class Issue40332 : ContentPage
 {
-	readonly CollectionView _collectionView;
+	CollectionView _collectionView;
 	readonly Label _eventLog;
 	readonly List<string> _entries = new();
 	readonly List<string> _items = new() { "A", "B", "C" };
 	readonly List<string> _duplicates = new() { "A", "B", "A" };
 	readonly List<string> _plainItems = new() { "Plain1", "Plain2" };
 	readonly DataTemplate _itemTemplate;
+#if WINDOWS
+	readonly CollectionView _defaultCollectionView;
+#endif
 	readonly List<Issue40332Group> _groups = new()
 	{
 		new Issue40332Group("G1", new[] { "A", "B" }),
@@ -44,6 +47,16 @@ public class Issue40332 : ContentPage
 					Children = { label, button }
 				};
 				grid.SetColumn(button, 1);
+#if WINDOWS
+				var gestureLabel = new Label { Text = "Gesture", Padding = new Thickness(12), VerticalOptions = LayoutOptions.Center };
+				gestureLabel.SetBinding(AutomationIdProperty, new Binding(".", stringFormat: "Gesture{0}"));
+				var tap = new TapGestureRecognizer();
+				tap.Tapped += (s, e) => Log($"Gesture:{gestureLabel.BindingContext}");
+				gestureLabel.GestureRecognizers.Add(tap);
+				grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+				grid.SetColumn(gestureLabel, 2);
+				grid.Children.Add(gestureLabel);
+#endif
 				return grid;
 			}),
 			GroupHeaderTemplate = new DataTemplate(() =>
@@ -57,6 +70,9 @@ public class Issue40332 : ContentPage
 		_collectionView.SelectionChanged += (s, e) =>
 			Log($"Selection:{string.Join(",", e.CurrentSelection)}");
 		_collectionView.ItemTapped += OnItemTapped;
+#if WINDOWS
+		_defaultCollectionView = _collectionView;
+#endif
 
 		Grid.SetRow(_eventLog, 1);
 		Grid.SetRow(_collectionView, 2);
@@ -119,6 +135,7 @@ public class Issue40332 : ContentPage
 							Spacing = 4,
 							Children =
 							{
+								CreateButton("UseItems2WithCommandAndEvent", ShowItems2Scenario),
 								CreateButton("ReplaceGroupedSource", ShowGroupedReplacementScenario),
 							}
 						},
@@ -135,8 +152,9 @@ public class Issue40332 : ContentPage
 	{
 #if WINDOWS
 		var grid = (Grid)Content;
-		if (!ReferenceEquals(grid.Children[2], _collectionView))
-			grid.Children[2] = _collectionView;
+		if (!ReferenceEquals(grid.Children[2], _defaultCollectionView))
+			grid.Children[2] = _defaultCollectionView;
+		_collectionView = _defaultCollectionView;
 #endif
 		_collectionView.ItemTapped -= OnItemTapped;
 		_collectionView.ItemTapped += OnItemTapped;
@@ -152,6 +170,21 @@ public class Issue40332 : ContentPage
 	}
 
 #if WINDOWS
+	void ShowItems2Scenario()
+	{
+		_collectionView = new CollectionView2
+		{
+			SelectionMode = SelectionMode.Single,
+			ItemsSource = _items,
+			ItemTemplate = _itemTemplate,
+			ItemTappedCommand = new Command(p => Log($"Command:{p}")),
+		};
+		_collectionView.SelectionChanged += (_, e) => Log($"Selection:{string.Join(",", e.CurrentSelection)}");
+		_collectionView.ItemTapped += OnItemTapped;
+		Grid.SetRow(_collectionView, 2);
+		((Grid)Content).Children[2] = _collectionView;
+	}
+
 	void ShowGroupedReplacementScenario()
 	{
 		var first = new Issue40332Group("G1", new[] { "A" });
