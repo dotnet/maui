@@ -907,9 +907,9 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
-				if (styleRequest != null)
+				if (styleRequest != null || (specificity.IsHandler && property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true))
 				{
-					SetProjectedStyleValue(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest);
+					SetValueObjectGuarded(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest);
 					return;
 				}
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
@@ -926,10 +926,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		// These typed setters use the object pipeline only to carry the raw request.
-		// Keep the typed pipeline's exception-safe notification guard.
+		// Preserve the typed pipeline's exception-safe notifications for projected writes.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetProjectedStyleValue(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest)
+		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest)
 		{
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try

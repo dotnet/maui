@@ -876,6 +876,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ThrowingStepRecoercionDoesNotBlockLaterValueWrites()
+		{
+			var slider = new Slider(0, 10, 4);
+			EventHandler<ValueChangedEventArgs> subscriber = (_, _) => throw new InvalidOperationException();
+			slider.ValueChanged += subscriber;
+
+			Assert.Throws<InvalidOperationException>(() => slider.StepSize = 3);
+			Assert.Equal(3d, slider.Value);
+
+			slider.ValueChanged -= subscriber;
+			slider.Value = 6;
+			Assert.Equal(6d, slider.Value);
+			slider.StepSize = 4;
+			Assert.Equal(8d, slider.Value);
+		}
+
+		[Fact]
 		public void DeferredStepChangeRetainsTheRequestAcrossATwoWayBindingEcho()
 		{
 			var source = new Slider(0, 10, 3);
