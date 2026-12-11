@@ -298,6 +298,7 @@ namespace Microsoft.Maui.Controls
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		bool _manualIndexAfterBindingRequest;
+		bool _indexWriteDeferredUntilItemsSourceReattaches;
 		int _indexRequestVersion;
 		(BindingBase Binding, int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately)? _indexRequest;
@@ -362,6 +363,9 @@ namespace Microsoft.Maui.Controls
 				if (HasSelfSource(itemsBinding) && itemBinding is null && CanReconcileWithAppliedIndex(indexBinding))
 					return true;
 
+				if (itemBinding is null && CanReconcileIndexBeforeImplicitItemsSourceReattaches(itemsBinding, indexBinding))
+					return true;
+
 				return _reattachedItemsSourceBinding is not null &&
 					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
 					(indexIsUnbound
@@ -386,6 +390,12 @@ namespace Microsoft.Maui.Controls
 			!_hasPendingSelectedIndex &&
 			indexBinding == _reattachedIndexBinding &&
 			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay;
+
+		bool CanReconcileIndexBeforeImplicitItemsSourceReattaches(BindingBase itemsBinding, BindingBase indexBinding) =>
+			itemsBinding != _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
+			IsImplicitBinding(indexBinding) && CanReconcileWithReattachedIndex(indexBinding) &&
+			CanReconcileWithAppliedIndex(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
+			!_itemsSourceChangedSinceBindingsCompleted && !_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest;
 
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
@@ -441,8 +451,22 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			if (property != SelectedIndexProperty || _settingSelectedIndexInternally)
+			if (property != SelectedIndexProperty)
 				return false;
+
+			if (_settingSelectedIndexInternally)
+			{
+				if (specificity == SetterSpecificity.FromHandler && (int)value != SelectedIndex &&
+					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+					CanReconcileIndexBeforeImplicitItemsSourceReattaches(
+						GetContext(ItemsSourceProperty)?.Bindings.GetValue(), GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
+				{
+					// Normalize the current items now, but don't write their index to a model that may supply a different list.
+					privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+					_indexWriteDeferredUntilItemsSourceReattaches = true;
+				}
+				return false;
+			}
 
 			if (specificity == SetterSpecificity.ManualValueSetter)
 			{
@@ -480,6 +504,7 @@ namespace Microsoft.Maui.Controls
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			_indexRequestVersion = unchecked(_indexRequestVersion + 1);
+			_indexWriteDeferredUntilItemsSourceReattaches = false;
 			_indexRequest = (binding, index, attributes, privateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately);
 			_itemSelectedAfterIndexRequest = false;
@@ -517,6 +542,17 @@ namespace Microsoft.Maui.Controls
 			else if (property == ItemsSourceProperty)
 			{
 				_reattachedItemsSourceBinding = binding;
+				if (_indexWriteDeferredUntilItemsSourceReattaches && !_itemsSourceChangedSinceBindingsCompleted)
+				{
+					_indexWriteDeferredUntilItemsSourceReattaches = false;
+					if (!_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest &&
+						_indexRequest is { AppliedImmediately: true } request && request.Index != SelectedIndex &&
+						request.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue() &&
+						request.Binding.HasAppliedSource(BindingContext) &&
+						binding == GetContext(ItemsSourceProperty)?.Bindings.GetValue())
+						ApplyBindingFromTarget(request.Binding);
+				}
+
 				if (_itemsSourceChangedSinceBindingsCompleted && !HasExplicitSource(binding) && !HasSelfSource(binding) &&
 					binding == GetContext(ItemsSourceProperty)?.Bindings.GetValue())
 				{
@@ -1275,6 +1311,7 @@ namespace Microsoft.Maui.Controls
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
 			_manualIndexAfterBindingRequest = false;
+			_indexWriteDeferredUntilItemsSourceReattaches = false;
 			_indexRequest = null;
 		}
 
@@ -1290,6 +1327,8 @@ namespace Microsoft.Maui.Controls
 			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext || _selectedItemChangedBeforeAbortedBindingContext;
 			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
 			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
+			var restoringIndexAfterItemsReplacement = _indexWriteDeferredUntilItemsSourceReattaches &&
+				_itemsSourceChangedSinceBindingsCompleted;
 			var request = _indexRequest;
 			if (request is { } currentRequest &&
 				!ReferenceEquals(currentRequest.Binding, GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
@@ -1388,8 +1427,12 @@ namespace Microsoft.Maui.Controls
 					}
 					else if (!indexRequest.AppliedImmediately || itemsChanged)
 					{
+						var privateAttributes = indexRequest.PrivateAttributes;
+						// Restoring the same bound index on a replacement list must not echo it back to the source.
+						if (restoringIndexAfterItemsReplacement && indexRequest.Index >= -1 && indexRequest.Index < Items.Count)
+							privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
 						SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
-							indexRequest.PrivateAttributes, indexRequest.Specificity);
+							privateAttributes, indexRequest.Specificity);
 					}
 				}
 				finally

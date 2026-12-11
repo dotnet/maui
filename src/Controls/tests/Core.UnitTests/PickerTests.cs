@@ -3222,11 +3222,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(BindingMode.TwoWay)]
 		[InlineData(BindingMode.OneWay)]
-		public void SharedBoundItemsReconcileBeforeObserversAfterIndexReattaches(BindingMode mode)
+		[InlineData(BindingMode.TwoWay, true)]
+		[InlineData(BindingMode.TwoWay, true, true)]
+		public void SharedBoundItemsReconcileBeforeObserversAfterIndexReattaches(BindingMode mode, bool itemsLast = false, bool typed = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false, mode: mode);
+			var picker = new Picker();
+			if (!itemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), mode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (itemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, typed
+					? new TypedBinding<PickerSelectionContext, IList<string>>(p => (p.Items, true), null, null)
+					: new Binding(nameof(PickerSelectionContext.Items)));
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			picker.BindingContext = previous;
 			var writes = previous.IndexWrites;
