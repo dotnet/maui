@@ -78,15 +78,8 @@ namespace Microsoft.Maui.ApplicationModel
 			this.activityResultRequests = activityResultRequests;
 		}
 
-		static IActivityForResultRequest[] CreateDefaultActivityResultRequests()
-		{
-			// The MediaPicker contracts only exist so AndroidX can replay results to MediaPicker recovery.
-			// When trimming removed MediaPicker there is nothing to launch or recover, so skip them.
-			if (!MediaPickerActivityResults.IsHandlerInstalled)
-				return [];
-
-			return [CapturePhotoForResult.Instance, CaptureVideoForResult.Instance, PickVisualMediaForResult.Instance, PickMultipleVisualMediaForResult.Instance];
-		}
+		static IActivityForResultRequest[] CreateDefaultActivityResultRequests() =>
+			[CapturePhotoForResult.Instance, CaptureVideoForResult.Instance, PickVisualMediaForResult.Instance, PickMultipleVisualMediaForResult.Instance];
 
 		public Activity? GetCurrentActivity() => lifecycleListener?.Activity;
 

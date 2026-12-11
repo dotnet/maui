@@ -34,7 +34,6 @@ namespace Microsoft.Maui.Controls
 			if (newHandler is null ||
 				!ReferenceEquals(oldHandler?.PlatformView, newHandler.PlatformView))
 			{
-				StopTrackingToolbarItems(OnToolbarItemVisibilityChanged);
 				_nativeMenuRegistrations.Clear();
 			}
 
@@ -55,7 +54,7 @@ namespace Microsoft.Maui.Controls
 
 				Controls.Platform.ToolbarExtensions.DisposeMenuItems(
 					oldHandler?.PlatformView as AToolbar,
-					_currentToolbarItems,
+					ToolbarItems,
 					OnToolbarItemPropertyChanged);
 			}
 			else if (newHandler.MauiContext?.Context != oldHandler?.MauiContext?.Context)
@@ -67,11 +66,16 @@ namespace Microsoft.Maui.Controls
 
 		void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (e.PropertyName != nameof(ToolbarItem.IsVisible) && sender is ToolbarItem ti)
+			var toolbarItems = ToolbarItems;
+			List<ToolbarItem> newToolBarItems = new List<ToolbarItem>();
+			if (toolbarItems != null)
+				newToolBarItems.AddRange(toolbarItems);
+
+			if (sender is ToolbarItem ti)
 				PlatformView.OnToolbarItemPropertyChanged(
 					e,
 					ti,
-					_currentToolbarItems,
+					newToolBarItems,
 					MauiContext!,
 					BarTextColor,
 					OnToolbarItemPropertyChanged,
@@ -80,12 +84,6 @@ namespace Microsoft.Maui.Controls
 					updateMenuItemIcon: UpdateMenuItemIcon,
 					nativeElementRegistrations: _nativeMenuRegistrations,
 					nativeToolbarOwner: Parent);
-		}
-
-		void OnToolbarItemVisibilityChanged(object? sender, PropertyChangedEventArgs e)
-		{
-			if (e.PropertyName == nameof(ToolbarItem.IsVisible) && sender is ToolbarItem item)
-				RefreshToolbarItemVisibility(item);
 		}
 
 		void UpdateMenuItemIcon(Context context, IMenuItem menuItem, ToolbarItem toolBarItem)
@@ -102,7 +100,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			PlatformView.UpdateMenuItems(
-				GetVisibleToolbarItems(OnToolbarItemVisibilityChanged),
+				ToolbarItems,
 				MauiContext,
 				BarTextColor,
 				OnToolbarItemPropertyChanged,
@@ -147,7 +145,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			titleView.ToPlatformForHandler(MauiContext);
+			titleView.ToPlatform(MauiContext);
 			_platformTitleViewHandler = titleView.Handler;
 
 			if (_platformTitleView == null || _platformTitleView.Context != MauiContext.Context)
@@ -323,15 +321,13 @@ namespace Microsoft.Maui.Controls
 
 
 
-		internal class Container : ViewGroup, IVisualTreeElementProvidable
+		internal class Container : ViewGroup
 		{
 			IPlatformViewHandler? _child;
 
 			public Container(Context context) : base(context)
 			{
 			}
-
-			IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => _child?.VirtualView as IVisualTreeElement;
 
 			public IPlatformViewHandler? Child
 			{
