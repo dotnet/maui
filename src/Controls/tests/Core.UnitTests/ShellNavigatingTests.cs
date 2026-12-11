@@ -1664,11 +1664,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(detail, shell.Navigation.NavigationStack[1]);
 		}
 
+		[Theory]
+		[InlineData(false, "//tabs/snapshotTab/snapshotRoot/first")]
+		[InlineData(true, "//tabs/snapshotTab/snapshotRoot/first/second")]
+		public async Task TabReselectionPreservesTargetForDifferentStackSnapshot(bool replacePage, string expectedTarget)
+		{
+			var section = MakeSimpleShellSection("snapshotTab", "snapshotRoot");
+			var tabBar = new SnapshotReselectionTabBar { Route = "tabs", Items = { section } };
+			var shell = new TestShell(tabBar);
+			Routing.RegisterRoute("first", typeof(ContentPage));
+			Routing.RegisterRoute("second", typeof(ContentPage));
+			await shell.GoToAsync("first/second");
+			var stack = shell.Navigation.NavigationStack.ToArray();
+
+			var replacement = new ContentPage();
+			// Keep the route unchanged so only page identity distinguishes the equal-length snapshot.
+			Routing.SetRoute(replacement, "second");
+			tabBar.ForwardedStack = replacePage ? [stack[0], stack[1], replacement] : stack[..^1];
+			var proposals = new List<ShellNavigatingEventArgs>();
+			shell.Navigating += (_, args) =>
+			{
+				proposals.Add(args);
+				args.Cancel();
+			};
+
+			Assert.False(tabBar.ProposeTabReselection(section));
+
+			var proposal = Assert.Single(proposals);
+			Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+			Assert.Equal(expectedTarget, proposal.Target.Location.ToString());
+			Assert.Equal(stack, shell.Navigation.NavigationStack);
+		}
+
 		sealed class SnapshotReselectionTabBar : TabBar, IShellItemController
 		{
+			public IReadOnlyList<Page> ForwardedStack { get; set; }
+
 			bool IShellItemController.ProposeSection(ShellSection section, bool setValue) =>
 				((IShellController)Parent).ProposeNavigation(ShellNavigationSource.ShellSectionChanged, this,
-					section, section.CurrentItem, section.Stack.ToArray(), canCancel: true);
+					section, section.CurrentItem, ForwardedStack ?? section.Stack.ToArray(), canCancel: true);
 		}
 
 		sealed class VetoReselectionTabBar : TabBar, IShellItemController
