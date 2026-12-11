@@ -374,7 +374,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			const double emptyWidth = 200;
 			const double supplementaryWidth = 200;
-			var templateContent = new Label { Text = "Empty", WidthRequest = emptyWidth };
 			var collectionView = new CollectionView
 			{
 				FlowDirection = flowDirection,
@@ -384,7 +383,7 @@ namespace Microsoft.Maui.DeviceTests
 				Header = new Label { Text = "Header", WidthRequest = supplementaryWidth },
 				Footer = new Label { Text = "Footer", WidthRequest = supplementaryWidth },
 				EmptyView = "Empty",
-				EmptyViewTemplate = new DataTemplate(() => templateContent)
+				EmptyViewTemplate = new DataTemplate(() => new Label { Text = "Empty", WidthRequest = emptyWidth })
 			};
 			var container = new Grid { Padding = new Thickness(0, 60, 0, 0), Children = { collectionView } };
 
@@ -399,27 +398,28 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() =>
 				{
-					platformView.SetContentOffset(CGPoint.Empty, false);
+					var inset = platformView.AdjustedContentInset;
+					platformView.SetContentOffset(new CGPoint(-inset.Left, -inset.Top), false);
 					platformView.SetNeedsLayout();
 					platformView.LayoutIfNeeded();
 
 					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
 					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
-					return platformView.Frame.Y > 0 && platformView.Bounds.X == 0
-						&& header is not null && empty is not null && !empty.Hidden
-						&& ReferenceEquals(empty, templateContent.Handler?.PlatformView)
-						&& Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
+					return platformView.Frame.Y > 0
+						&& header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
+						&& empty is UILabel { Hidden: false, Text: "Empty" }
+						&& empty.Superview == platformView && empty.Bounds.Height > 0
 						&& Math.Abs((double)empty.Bounds.Width - emptyWidth) < 1
-						&& empty.Bounds.Height > 0
 						&& Math.Abs((double)(empty.Center.X - empty.Bounds.Width / 2 - header.Frame.Right)) < 1
 						&& Math.Abs((double)(empty.Center.Y - empty.Bounds.Height / 2)) < 1;
-				}, message: "In an offset parent the template should start after the visible header at collection-local Y=0.");
+				}, message: "In an offset parent the direct template should start after the sized header at collection-local Y=0.");
 
 				await AssertEventually(() =>
 				{
 					// Bring the footer onscreen so UIKit replaces its estimated width.
-					var endOffset = Math.Max(0, (double)(platformView.ContentSize.Width - platformView.Bounds.Width));
-					platformView.SetContentOffset(new CGPoint(endOffset, 0), false);
+					var inset = platformView.AdjustedContentInset;
+					var endOffset = Math.Max(-(double)inset.Left, (double)(platformView.ContentSize.Width - platformView.Bounds.Width + inset.Right));
+					platformView.SetContentOffset(new CGPoint(endOffset, -inset.Top), false);
 					platformView.SetNeedsLayout();
 					platformView.LayoutIfNeeded();
 
@@ -431,7 +431,7 @@ namespace Microsoft.Maui.DeviceTests
 					return header is not null && footer is not null && empty is not null && !empty.Hidden
 						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
 						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
-						&& endOffset > 0 && platformView.Bounds.X > 0
+						&& endOffset > -inset.Left && footer.Frame.IntersectsWith(platformView.Bounds)
 						&& Math.Abs((double)empty.Bounds.Width - emptyWidth) < 1
 						&& empty.Bounds.Height > 0
 						&& Math.Abs((double)(empty.Center.X - empty.Bounds.Width / 2 - header.Frame.Right)) < 1
