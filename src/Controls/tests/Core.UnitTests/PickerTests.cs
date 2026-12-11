@@ -4313,8 +4313,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.Default, true)]
 		[InlineData(false, BindingMode.TwoWay, false, true)]
 		[InlineData(false, BindingMode.TwoWay, false, false, true)]
+		[InlineData(false, BindingMode.TwoWay, false, false, false, true)]
 		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay,
-			bool assignedItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false)
+			bool assignedItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false, bool bindAncestorItems = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
@@ -4327,16 +4328,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindExplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
-			else if (!assignedItemsSource)
+			else if (!assignedItemsSource && !bindAncestorItems)
 			{
 				picker.Items.Add("A");
 				picker.Items.Add("B");
 			}
-			var parent = new ContentView
+			var parent = new PickerOptionsHost
 			{
 				BindingContext = new PickerSelectionContext(null, selectedIndex: 0),
 				Content = picker
 			};
+			if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			var observed = new List<(object Context, int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.BindingContext, picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
@@ -4363,12 +4367,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
 		[InlineData(false, false, true, true)]
+		[InlineData(false, false, false, false, true)]
 		public void LateRemovalDoesNotWriteToOutgoingTypedAncestorIndex(bool assignedItemsSource, bool bindExplicitItems = false,
-			bool bindSelfItems = false, bool replaceSelfItems = false)
+			bool bindSelfItems = false, bool replaceSelfItems = false, bool bindAncestorItems = false)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
 			var next = new PickerSelectionContext(null, selectedIndex: 0) { Caption = "Second" };
-			var items = new ObservableCollection<string> { "A", "B" };
+			var parent = new PickerOptionsHost { BindingContext = previous };
+			var items = parent.Items;
 			var selfPicker = bindSelfItems ? new SelfSelectionPicker { Options = items } : null;
 			var picker = selfPicker ?? new Picker();
 			if (bindSelfItems)
@@ -4379,12 +4385,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					source: new PickerSelectionContext(items)));
 			else if (assignedItemsSource)
 				picker.ItemsSource = items;
-			else
+			else if (!bindAncestorItems)
 			{
 				picker.Items.Add("A");
 				picker.Items.Add("B");
 			}
-			var parent = new ContentView { BindingContext = previous, Content = picker };
+			parent.Content = picker;
+			if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 			{
@@ -4400,7 +4409,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 				if (replaceSelfItems)
 					selfPicker.ReplaceOptions(new ObservableCollection<string> { "B" });
-				else if (assignedItemsSource || bindExplicitItems || bindSelfItems)
+				else if (assignedItemsSource || bindExplicitItems || bindSelfItems || bindAncestorItems)
 					items.RemoveAt(0);
 				else
 					picker.Items.RemoveAt(0);

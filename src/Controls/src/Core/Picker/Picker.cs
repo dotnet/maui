@@ -819,7 +819,8 @@ namespace Microsoft.Maui.Controls
 		TypedBindingBase GetStandaloneTwoWayTypedAncestorIndexBinding()
 		{
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-			return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding)) &&
+			return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
+					HasAncestorElementSource(itemsBinding)) &&
 				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{
