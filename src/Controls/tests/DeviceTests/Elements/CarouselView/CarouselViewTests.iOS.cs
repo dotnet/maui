@@ -804,8 +804,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task PublicScrollToSupersedesAnimatedHorizontalSourceReset()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PublicScrollToSupersedesAnimatedHorizontalSourceReset(bool resizeBeforeScroll)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -833,6 +835,7 @@ namespace Microsoft.Maui.DeviceTests
 				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, items[4]));
+				controller.UpdateResizeState();
 				controller.SelectionScrolls.Clear();
 
 				carousel.CurrentItemChanged += (_, e) =>
@@ -842,11 +845,26 @@ namespace Microsoft.Maui.DeviceTests
 				};
 
 				carousel.ItemsSource = replacement;
+				var selection = (3, UICollectionViewScrollPosition.CenteredHorizontally, true);
+				Assert.Contains(selection, controller.SelectionScrolls);
 				Assert.NotEqual(3, carousel.Position);
+				if (resizeBeforeScroll)
+				{
+					controller.SelectionScrolls.Clear();
+					var collectionView = controller.CollectionView;
+					var bounds = collectionView.Bounds;
+					carousel.HeightRequest = (double)bounds.Height - 40;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+					controller.ViewWillLayoutSubviews();
+					Assert.Equal(3, controller.PositionBeforeBoundsChange);
+					collectionView.LayoutIfNeeded();
+					controller.ViewDidLayoutSubviews();
+					Assert.Contains(selection, controller.SelectionScrolls);
+					Assert.NotEqual(3, carousel.Position);
+				}
+
 				carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
 
-				Assert.Contains(controller.SelectionScrolls,
-					scroll => scroll == (3, UICollectionViewScrollPosition.CenteredHorizontally, true));
 				await AssertPositionAndDisplayedItem(1);
 
 				carousel.Position = 4;

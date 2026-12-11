@@ -306,7 +306,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Replay after the rotation hook so a selection it redirected can also animate.
 				bool sourceReset = (_sourceResetDebounceOrigin >= 0 && carousel.Position == position) ||
-					(_gotoPosition == position && _gotoPositionIsSourceReset &&
+					(_gotoPosition == position && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
 						ItemsSource is { } resetSource && IsCurrentSourceResetTarget(carousel, resetSource, position));
 				CancelPositionDebounce();
 				var alignment = _boundsScrollToAlignment;
