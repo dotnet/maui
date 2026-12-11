@@ -7,11 +7,60 @@ namespace Microsoft.Maui.Handlers
 	[System.Runtime.Versioning.SupportedOSPlatform("ios13.0")]
 	public partial class MenuFlyoutSubItemHandler
 	{
+		[ThreadStatic]
+		static IMenuFlyoutSubItem? s_attachingPrimarySubmenu;
+
 		string? _contextText;
 		bool _contextHasSource;
 		bool _contextMenu;
 		bool _childrenChanged;
 		WeakReference<IMenuFlyoutSubItem>? _contextChildrenSource;
+		UIMenuElement[]? _primaryMenuChildren;
+
+		internal static IElementHandler? AttachPrimaryMenuHandler(IMenuFlyoutSubItem submenu, IMauiContext context)
+		{
+			// Initial activation also builds a context platform element. Leave fallback actions
+			// to the primary snapshot, rather than requiring native handlers for those items.
+			var previous = s_attachingPrimarySubmenu;
+			s_attachingPrimarySubmenu = submenu;
+			try
+			{
+				return submenu.ToHandler(context, required: false);
+			}
+			finally
+			{
+				s_attachingPrimarySubmenu = previous;
+			}
+		}
+
+		internal UIMenu CreatePrimaryMenuSnapshot(UIMenuElement[] children)
+		{
+			// Run the registered platform factory with guarded primary actions as its base children.
+			var previousChildren = _primaryMenuChildren;
+			UIMenu snapshot;
+			_primaryMenuChildren = children;
+			try
+			{
+				snapshot = CreatePlatformElement();
+			}
+			finally
+			{
+				_primaryMenuChildren = previousChildren;
+			}
+
+			var original = PlatformView;
+			PlatformView = snapshot;
+			try
+			{
+				_mapper.UpdateProperties(this, VirtualView);
+			}
+			finally
+			{
+				if (ReferenceEquals(PlatformView, snapshot))
+					PlatformView = original;
+			}
+			return snapshot;
+		}
 
 		internal static bool RefreshContextChildren(IList<IMenuElement> elements, IMauiContext context)
 		{
@@ -119,13 +168,20 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIMenu CreatePlatformElement()
 		{
+			if (_primaryMenuChildren is { } primaryChildren)
+				return UIMenu.Create(VirtualView.Text ?? string.Empty,
+					VirtualView.Source.GetPlatformContextMenuImage(MauiContext!),
+					UIMenuIdentifier.None, 0, primaryChildren);
+
 			_childrenChanged = false;
 			_contextMenu = IsInContextFlyout();
 			if (_contextMenu)
 			{
+				var children = VirtualView.ToPlatformContextMenuElements(MauiContext!,
+					required: !ReferenceEquals(VirtualView, s_attachingPrimarySubmenu));
 				var contextMenu = UIMenu.Create(VirtualView.Text ?? string.Empty,
 					VirtualView.Source.GetPlatformContextMenuImage(MauiContext!),
-					UIMenuIdentifier.None, 0, VirtualView.ToPlatformContextMenuElements(MauiContext!));
+					UIMenuIdentifier.None, 0, children);
 				_contextText = VirtualView.Text;
 				_contextHasSource = VirtualView.Source is not null;
 				SetContextChildrenSource(VirtualView);

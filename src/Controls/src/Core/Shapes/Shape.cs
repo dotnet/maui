@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Numerics;
 using Microsoft.Maui.Graphics;
 
@@ -86,7 +85,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// <summary>Bindable property for <see cref="StrokeDashArray"/>.</summary>
 		public static readonly BindableProperty StrokeDashArrayProperty =
 			BindableProperty<DoubleCollection?>.CreateCompatible(nameof(StrokeDashArray), typeof(Shape), null,
-				defaultValueCreator: bindable => new DoubleCollection());
+				defaultValueCreator: static bindable => new DoubleCollection()).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="StrokeDashOffset"/>.</summary>
 		public static readonly BindableProperty StrokeDashOffsetProperty =
@@ -242,8 +241,15 @@ namespace Microsoft.Maui.Controls.Shapes
 				_ => LineJoin.Round
 			};
 
+		/// <summary>Gets the stroke dash pattern used for rendering.</summary>
+		/// <remarks>
+		/// The returned array is cached and must not be modified. Update <see cref="StrokeDashArray"/>
+		/// to change the pattern. Shapes using the same collection share the cached array.
+		/// </remarks>
 		public float[] StrokeDashPattern
-			=> StrokeDashArray.Select(a => (float)a).ToArray();
+			// Drawing must not create the mutable default collection exposed by StrokeDashArray.
+			=> (GetContext(StrokeDashArrayProperty)?.Values.GetValue() as DoubleCollection)?.GetStrokeDashPattern()
+				?? Array.Empty<float>();
 
 		float IStroke.StrokeDashOffset => (float)StrokeDashOffset;
 
