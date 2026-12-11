@@ -971,12 +971,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3, true)]
-		[InlineData(1, false)]
-		public Task NativeReorderOvertakesOnlyTrailingRemovals(int removedIndex, bool movesInline)
+		[InlineData(3, true, false)]
+		[InlineData(1, false, false)]
+		[InlineData(3, true, true)]
+		[InlineData(1, false, true)]
+		public Task NativeReorderOvertakesOnlyTrailingRemovals(int removedIndex, bool movesInline, bool grouped)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c", "d" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.CanReorderItems = true;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
@@ -1006,6 +1009,25 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});
+		}
+
+		[Fact]
+		public void NativeGroupedReorderRejectsRepeatedChildWithDisjointPendingRemoval()
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c", "d" };
+			var view = CreateCollectionView(new[] { items, items });
+			view.IsGrouped = true;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher);
+			using var source = new ObservableGroupedSource(view, null, collectionDispatcher);
+			var snapshot = ((ObservableItemsSource)source.GetGroupItemsViewSource(0)).Snapshot;
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			changeDispatcher.DispatchChange(() => { }, false, new(NotifyCollectionChangedAction.Remove, "d", 3), snapshot);
+
+			// Even a backlog local to this occurrence cannot make a shared source safe to mutate.
+			dispatcher.IsDispatchRequired = false;
+			Assert.False(collectionDispatcher.TryBeginReorderAhead(snapshot, 0, 1));
+			dispatcher.RunPending();
 		}
 
 		[Fact]

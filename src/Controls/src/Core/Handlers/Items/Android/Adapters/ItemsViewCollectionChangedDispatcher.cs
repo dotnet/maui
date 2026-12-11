@@ -194,7 +194,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var end = Math.Max(from, to) + 1;
 			lock (_pending)
 			{
-				if (!CanOvertake(snapshot, start, end, allowTrailingRemoval: GroupedSource is null))
+				if ((GroupedSource is { } grouped && !grouped.IsUniqueGroupSnapshot(snapshot)) ||
+					!CanOvertake(snapshot, start, end, allowTrailingRemoval: true))
 					return false;
 
 				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
