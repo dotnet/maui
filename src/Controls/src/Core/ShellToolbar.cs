@@ -102,6 +102,7 @@ namespace Microsoft.Maui.Controls
 			BackButtonVisible = backButtonVisible && stack.Count > 1;
 			BackButtonEnabled = _backButtonBehavior?.IsEnabled ?? true;
 			BackButtonAccessibilityLabel = _backButtonBehavior?.AccessibilityLabel;
+#endif
 			UpdateToolbarItems();
 
 			// Notified after BackButtonVisible (which takes precedence in the navigation slot) so that
