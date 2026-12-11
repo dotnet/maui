@@ -909,6 +909,8 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
 		public Task GroupedReorderOvertakesOnlyDisjointEditsInOtherGroups(bool crossGroup, bool insert)

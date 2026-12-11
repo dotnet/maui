@@ -229,7 +229,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			lock (_pending)
 			{
 				if ((GroupedSource is { } grouped && !grouped.IsUniqueGroupSnapshot(snapshot)) ||
-					!CanOvertake(snapshot, start, end))
+					!CanOvertake(snapshot, start, end, allowOtherGroups: true, allowOtherGroupShifts: false))
 					return false;
 
 				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
