@@ -344,7 +344,7 @@ namespace Microsoft.Maui.Controls
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				if (itemBinding is null &&
-					(itemsBinding is null || HasExplicitSource(itemsBinding) ||
+					(itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
 					 (itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding))) &&
 					CanReconcileWithReattachedOutputIndex(indexBinding))
 					return true;
