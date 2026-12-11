@@ -1654,6 +1654,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NestedInheritedContextDoesNotWriteSelectionToIntermediateBindings(bool bindIndex)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(SemanticProperties.DescriptionProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(new[] { "A", "X", "Y" }, "Y", 2) { Caption = "First" };
+			var intermediate = new PickerSelectionContext(new[] { "B", "C" }, "C", 1) { Caption = "Second" };
+			var latest = new PickerSelectionContext(new[] { "D", "E", "F" }, "F", 2) { Caption = "Third" };
+			BindableObject.SetInheritedBindingContext(picker, previous);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == SemanticProperties.DescriptionProperty.PropertyName &&
+					ReferenceEquals(picker.BindingContext, intermediate))
+					BindableObject.SetInheritedBindingContext(picker, latest);
+				else if (args.PropertyName == nameof(Picker.Title) && ReferenceEquals(picker.BindingContext, latest))
+					picker.SelectedIndex = 0;
+			};
+
+			BindableObject.SetInheritedBindingContext(picker, intermediate);
+
+			Assert.Equal("Y", previous.SelectedItem);
+			Assert.Equal("C", intermediate.SelectedItem);
+			Assert.Equal(0, intermediate.ChangedItemWrites);
+			Assert.Equal(1, intermediate.SelectedIndex);
+			Assert.Equal(0, intermediate.IndexWrites);
+			Assert.Same(latest, picker.BindingContext);
+			Assert.Equal((2, (object)"F"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("F", latest.SelectedItem);
+			Assert.Equal(2, latest.SelectedIndex);
+		}
+
+		[Theory]
 		[InlineData(0)]
 		[InlineData(1)]
 		public void RebindingTwoWayItemRefreshesNativeItemsBeforeLaterNotification(int index)

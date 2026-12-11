@@ -290,6 +290,7 @@ namespace Microsoft.Maui.Controls
 		IViewHandler _deferredItemsSourceHandler;
 		bool _replayingItemsSourceMapping;
 		bool _mappingItemsBeforeIndexReattached;
+		bool _reenteredBindingContext;
 		bool _itemBindingApplied;
 		BindingBase _reattachedItemBinding;
 		BindingBase _reattachedIndexBinding;
@@ -412,8 +413,10 @@ namespace Microsoft.Maui.Controls
 		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
-			if (property == SelectedIndexProperty && specificity == SetterSpecificity.FromHandler &&
-				_mappingItemsBeforeIndexReattached && GetContext(property)?.Bindings.GetValue() is { } outgoingIndex &&
+			if (property == SelectedIndexProperty &&
+				((specificity == SetterSpecificity.FromHandler && _mappingItemsBeforeIndexReattached) ||
+				 (specificity == SetterSpecificity.ManualValueSetter && _reenteredBindingContext)) &&
+				GetContext(property)?.Bindings.GetValue() is { } outgoingIndex &&
 				outgoingIndex != _reattachedIndexBinding)
 			{
 				var (implicitWrite, independentWrite) = GetSelectionBindingWrites(outgoingIndex, property.DefaultBindingMode);
@@ -1392,9 +1395,17 @@ namespace Microsoft.Maui.Controls
 			ClampSelectedIndex(index);
 		}
 
-		private protected override void OnBindingContextBindingsAborted()
+		private protected override void OnNestedBindingContextBindingsApplying()
 		{
-			// Retain target changes that need reconciliation without treating them as part of the retry's binding order.
+			CarrySelectionChangesToNextBindingPass();
+			_reenteredBindingContext = true;
+		}
+
+		private protected override void OnBindingContextBindingsAborted() => CarrySelectionChangesToNextBindingPass();
+
+		void CarrySelectionChangesToNextBindingPass()
+		{
+			// Carry target changes forward, but don't treat previous bindings as reattached to the new context.
 			_itemsChangedBeforeAbortedBindingContext |= _itemsChangedWhileApplyingBindingContext;
 			_itemsResetBeforeAbortedBindingContext |= _itemsResetWhileApplyingBindingContext;
 			_selectedItemChangedBeforeAbortedBindingContext |= _selectedItemChangedWhileApplyingBindingContext;
@@ -1409,6 +1420,7 @@ namespace Microsoft.Maui.Controls
 			_reconcileCollectionAfterAppliedIndex = false;
 			_selectedItemChangedWhileApplyingBindingContext = false;
 			_itemSelectedAfterIndexRequest = false;
+			_reenteredBindingContext = false;
 			_itemBindingApplied = false;
 			_reattachedItemBinding = null;
 			_reattachedIndexBinding = null;

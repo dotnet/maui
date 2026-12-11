@@ -911,6 +911,9 @@ namespace Microsoft.Maui.Controls
 			IsApplyingBindingContext = true;
 			try
 			{
+				if (wasApplyingBindingContext)
+					OnNestedBindingContextBindingsApplying();
+
 				ApplyBindings(fromBindingContextChanged: true);
 				bindingsApplied = true;
 			}
@@ -936,6 +939,10 @@ namespace Microsoft.Maui.Controls
 			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity) => false;
 
 		private protected virtual void OnBindingContextBindingApplied(BindableProperty property, BindingBase binding)
+		{
+		}
+
+		private protected virtual void OnNestedBindingContextBindingsApplying()
 		{
 		}
 
