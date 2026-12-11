@@ -328,10 +328,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return false;
 
 				// Offscreen attributes still have a nonzero estimate for headers that measure to zero.
-				if (preflight && header is null && template is not null &&
-					(!HasOffscreenHeaderExtent(collectionView, template, targetGroup, headerFrame.Size, out retryAfterHeaderLoad) ||
-					 !IsCurrentTarget(path)))
-					return false;
+				if (preflight && header is null && template is not null)
+				{
+					var offsetBeforeProbe = collectionView.ContentOffset;
+					bool hasExtent = HasOffscreenHeaderExtent(collectionView, template, targetGroup, headerFrame.Size, out retryAfterHeaderLoad);
+					// A lifecycle callback can set the native offset without issuing a managed scroll request.
+					if (preflightRequest == CurrentScrollRequest && preflightVersion == _groupHeaderScrollVersion &&
+						collectionView.ContentOffset != offsetBeforeProbe)
+						CancelGroupHeaderScroll();
+
+					if (!hasExtent || !IsCurrentTarget(path))
+						return false;
+				}
 
 				frame = headerFrame;
 				return true;

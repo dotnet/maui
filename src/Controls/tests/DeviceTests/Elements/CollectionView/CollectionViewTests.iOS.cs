@@ -108,6 +108,60 @@ namespace Microsoft.Maui.DeviceTests
 		public Task NativeScrollFromScrolledSupersedesGroupHeaderPreflight() =>
 			CheckScrollFromScrolledSupersedesGroupHeaderPreflight(useNativeScroll: true);
 
+		[Fact]
+		public async Task NativeScrollFromLoadedSupersedesGroupHeaderPreflight()
+		{
+			SetupBuilder();
+
+			const int targetGroup = 7;
+			var groups = Enumerable.Range(0, 16).Select(_ => new[] { "First", "Second", "Third" }).ToArray();
+			Action replaceOffset = null;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 250,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 48, Text = "Group header" };
+					label.Loaded += (sender, _) =>
+					{
+						if (ReferenceEquals(((Label)sender).BindingContext, groups[targetGroup]))
+							replaceOffset?.Invoke();
+					};
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = handler.Controller.CollectionView;
+				await AssertEventually(() => native.Window is not null && native.Bounds.Height > 0 &&
+					native.NumberOfSections() == groups.Length && native.ContentSize.Height > 2 * native.Bounds.Height);
+				using var headerPath = NSIndexPath.FromItemSection(0, targetGroup);
+				Assert.Null(native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+				var replacementOffset = new CGPoint(native.ContentOffset.X, 140 - native.AdjustedContentInset.Top);
+				replaceOffset = () =>
+				{
+					replaceOffset = null;
+					Assert.Equal(0, handler.Controller.ScrolledNotificationDepth);
+					Assert.NotEqual(replacementOffset, native.ContentOffset);
+					native.SetContentOffset(replacementOffset, false);
+					Assert.Equal(replacementOffset, native.ContentOffset);
+				};
+
+				collectionView.ScrollToGroup(targetGroup, animate: false);
+				Assert.Null(replaceOffset);
+				Assert.Equal(replacementOffset, native.ContentOffset);
+
+				var afterCorrection = new TaskCompletionSource<bool>();
+				DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
+				await afterCorrection.Task;
+				Assert.Equal(replacementOffset, native.ContentOffset);
+			});
+		}
+
 		async Task CheckScrollFromScrolledSupersedesGroupHeaderPreflight(bool useNativeScroll)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
