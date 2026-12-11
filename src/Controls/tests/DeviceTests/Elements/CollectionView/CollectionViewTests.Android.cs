@@ -662,7 +662,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, typeof(VerticalStackLayout))]
 		[InlineData(false, false, typeof(FooterGrid))]
 		[InlineData(false, false, null, true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false)
+		[InlineData(false, false, null, false, true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, bool useTrigger = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -712,6 +713,18 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
 						Assert.True(footer.IsEnabled);
 						Assert.True(sizingView.IsEnabled);
+					}
+					else if (useTrigger)
+					{
+						footer.Triggers.Add(new Trigger(typeof(Grid))
+						{
+							Property = VisualElement.IsEnabledProperty,
+							Value = false,
+							Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+						});
+						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
+						Assert.True(footer.IsEnabled);
+						Assert.Equal(-1d, footer.HeightRequest);
 					}
 					else
 					{
