@@ -3059,6 +3059,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(true, nameof(IView.Semantics))]
 	[InlineData(false, nameof(IView.Opacity))]
 	[InlineData(true, nameof(IView.Opacity))]
+	[InlineData(false, "Description")]
+	[InlineData(true, "Description")]
+	[InlineData(false, "Hint")]
+	[InlineData(true, "Hint")]
+	[InlineData(false, "HeadingLevel")]
+	[InlineData(true, "HeadingLevel")]
 	public async Task AncestorRoleUsesFinalRendererCallbackState(bool useEvent, string property)
 	{
 		var inner = new BoxView();
@@ -3087,6 +3093,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				inner.Opacity = 0.15;
 				Assert.True(renderer.Alpha > 0);
 			}
+			else if (property == SemanticProperties.DescriptionProperty.PropertyName)
+				SemanticProperties.SetDescription(inner, "Hide");
+			else if (property == SemanticProperties.HeadingLevelProperty.PropertyName)
+				SemanticProperties.SetHeadingLevel(inner, SemanticHeadingLevel.Level1);
 			else
 				SemanticProperties.SetHint(inner, "Hide");
 

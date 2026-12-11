@@ -352,7 +352,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 #if IOS || MACCATALYST
 				bool enabled = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
-				bool isSemantics = enabled && property == nameof(IView.Semantics);
+				bool isSemantics = enabled && (property == nameof(IView.Semantics)
+					|| property == SemanticProperties.DescriptionProperty.PropertyName
+					|| property == SemanticProperties.HintProperty.PropertyName
+					|| property == SemanticProperties.HeadingLevelProperty.PropertyName);
 				bool isOpacity = enabled && property == nameof(IView.Opacity);
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
 				var opacityView = isOpacity && ((IElementHandler)this) is FrameRenderer frameRenderer
