@@ -331,6 +331,12 @@
                 Condition="'%(ImportedMauiItem.ItemGroupName)' == 'MauiImage'" />
         </ItemGroup>
 
+        <!-- Apply the animated GIF default before comparing local and imported settings. -->
+        <ItemGroup>
+            <MauiImage Update="@(MauiImage)" Resize="False" Condition="'%(MauiImage.Extension)' == '.gif' and '%(MauiImage.Resize)' == ''" />
+            <_ImportedMauiImage Update="@(_ImportedMauiImage)" Resize="False" Condition="'%(_ImportedMauiImage.Extension)' == '.gif' and '%(_ImportedMauiImage.Resize)' == ''" />
+        </ItemGroup>
+
         <!-- A NuGet buildTransitive image can already be present in the app. -->
         <FilterDuplicateMauiImagesTask
             ProjectFile="$(MSBuildProjectFullPath)"
@@ -353,11 +359,6 @@
             <MauiSplashScreen
                 Include="@(ImportedMauiItem)"
                 Condition="'%(ImportedMauiItem.ItemGroupName)' == 'MauiSplashScreen'" />
-        </ItemGroup>
-
-        <!-- Make sure animated gifs are not resized by default -->
-        <ItemGroup>
-            <MauiImage Update="@(MauiImage)" Resize="False" Condition="'%(MauiImage.Extension)' == '.gif' and '%(MauiImage.Resize)' == ''" />
         </ItemGroup>
 
         <!-- Map @(MauiIcon) to @(MauiImage IsAppIcon=true) -->

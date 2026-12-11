@@ -79,6 +79,42 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		}
 
 		[Theory]
+		[InlineData("false", 1)]
+		[InlineData("true", 2)]
+		public void TransitiveMauiGifUsesEffectiveResizeDefault(string libraryResize, int expectedCount)
+		{
+			var project = CreateProject(throughLink: false);
+			var directory = project.PhysicalDirectory;
+			var appPath = Path.Combine(directory, "App.proj");
+			var app = XDocument.Load(appPath);
+			File.WriteAllBytes(Path.Combine(project.ImagesDirectory, "logo.gif"), Array.Empty<byte>());
+
+			File.WriteAllText(Path.Combine(directory, "Library.proj"),
+				$"""
+				<Project>
+				  <ItemGroup>
+				    <MauiImage Include="images/logo.gif" BaseSize="24,24" Resize="{libraryResize}" />
+				  </ItemGroup>
+				  <Import Project="Microsoft.Maui.Resizetizer.After.targets" />
+				</Project>
+				""");
+			app.Root.Add(new XElement("ItemGroup",
+				new XElement("MauiImage", new XAttribute("Include", "images/logo.gif"), new XAttribute("BaseSize", "24,24")),
+				new XElement("ProjectReference", new XAttribute("Include", "Library.proj"))));
+			app.Save(appPath);
+
+			Build(project, "ResizetizeCollectItems");
+
+			var inputs = File.ReadLines(Path.Combine(directory, "obj", "mauiimage.inputs"))
+				.Where(line => line.Contains("logo.gif;", StringComparison.Ordinal))
+				.ToArray();
+			Assert.Equal(expectedCount, inputs.Length);
+			Assert.Contains(";Resize=False;", inputs[0], StringComparison.Ordinal);
+			if (expectedCount == 2)
+				Assert.Contains(";Resize=true;", inputs[1], StringComparison.Ordinal);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void TransitiveMauiImagePreservesLastWinnerWhenOutputsCollide(bool differentSettings)
