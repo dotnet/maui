@@ -358,6 +358,9 @@ namespace Microsoft.Maui.Controls
 							(itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding))));
 				}
 
+				if (HasSelfSource(itemsBinding) && itemBinding is null && CanReconcileWithAppliedIndex(indexBinding))
+					return true;
+
 				return _reattachedItemsSourceBinding is not null &&
 					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
 					(indexIsUnbound

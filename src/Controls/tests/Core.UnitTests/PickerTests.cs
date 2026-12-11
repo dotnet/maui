@@ -3067,11 +3067,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void InputOnlyIndexReconcilesSelfBoundItemsBeforeCollectionObservers(bool typed)
+		[InlineData(false, BindingMode.TwoWay)]
+		[InlineData(true, BindingMode.TwoWay)]
+		public void IndexReconcilesSelfBoundItemsBeforeCollectionObservers(bool typed, BindingMode mode = BindingMode.OneWay)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new SelfSelectionPicker { Options = items };
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), mode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.ItemsSourceProperty, typed
 				? new TypedBinding<SelfSelectionPicker, ObservableCollection<string>>(p => (p.Options, true), null, null)
@@ -3080,15 +3082,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Mode = BindingMode.OneWay
 				}
 				: new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self));
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
 			Assert.Equal("B", picker.SelectedItem);
+			var previousWrites = previous.IndexWrites;
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+			picker.BindingContext = next;
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal(0, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(previousWrites, previous.IndexWrites);
+			Assert.Equal(mode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
 		}
 
 		[Theory]
