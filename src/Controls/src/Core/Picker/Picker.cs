@@ -775,7 +775,8 @@ namespace Microsoft.Maui.Controls
 
 			if (property == SelectedItemProperty)
 			{
-				if ((itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding)) &&
+				if ((itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
+					 HasAncestorElementSource(itemsSourceBinding)) &&
 					!_itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
