@@ -280,6 +280,7 @@
       <MauiDependencyServiceAssemblyScanningEnabled Condition="'$(MauiDependencyServiceAssemblyScanningEnabled)' == ''">false</MauiDependencyServiceAssemblyScanningEnabled>
       <MauiCssEnabled Condition="'$(MauiCssEnabled)' == '' and '@(MauiCss->Count())' == '0'">false</MauiCssEnabled>
       <UseMaterial3 Condition="'$(UseMaterial3)' == ''">false</UseMaterial3>
+      <UseAppCompatLabel Condition="'$(UseAppCompatLabel)' == ''">false</UseAppCompatLabel>
       <MauiCssEnabled Condition="'$(MauiCssEnabled)' == ''">true</MauiCssEnabled>
       <MauiNamescopesSupported Condition="'$(MauiNamescopesSupported)' == ''">true</MauiNamescopesSupported>
       <UseWindowsCollectionView2Handler Condition="'$(UseWindowsCollectionView2Handler)' == ''">true</UseWindowsCollectionView2Handler>
@@ -336,6 +337,10 @@
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled"
                                       Condition="'$(UseMaterial3)' != ''"
                                       Value="$(UseMaterial3)"
+                                      Trim="true" />
+      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsAppCompatLabelEnabled"
+                                      Condition="'$(UseAppCompatLabel)' != ''"
+                                      Value="$(UseAppCompatLabel)"
                                       Trim="true" />
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.Controls.UriImageSource.MaxResponseContentBufferSize"
                                       Condition="'$(MauiUriImageSourceMaxResponseContentBufferSize)' != ''"
