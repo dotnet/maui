@@ -476,6 +476,19 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(defaults.LineHeight, label.LineHeight);
 		}
 
+		[Theory]
+		[InlineData("16px/1.5 Arial")]
+		[InlineData("16px / 1.5 Arial")]
+		[InlineData("16px/ 1.5 Arial")]
+		public void FontShorthandAllowsWhitespaceAfterLineHeightSeparator(string font)
+		{
+			var label = new Label();
+			CreatePage($"label {{ font: {font}; }}", label);
+			Assert.Equal(16, label.FontSize);
+			Assert.Equal(1.5, label.LineHeight);
+			Assert.Equal("Arial", label.FontFamily);
+		}
+
 		[Fact]
 		public void FontWithOmittedLineHeightResetsEarlierShorthand()
 		{

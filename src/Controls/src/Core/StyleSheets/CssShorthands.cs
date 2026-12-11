@@ -61,11 +61,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					if (slash >= 0)
 						lineHeight = token.Substring(slash + 1);
 					else if (i + 1 < tokens.Count && tokens[i + 1].StartsWith("/", StringComparison.Ordinal))
-					{
 						lineHeight = tokens[++i].Substring(1);
-						if (lineHeight.Length == 0 && i + 1 < tokens.Count)
-							lineHeight = tokens[++i];
-					}
+					if (lineHeight is { Length: 0 } && i + 1 < tokens.Count)
+						lineHeight = tokens[++i];
 					i++;
 					break;
 				}
