@@ -573,9 +573,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
 		[InlineData(0, null, false)]
@@ -622,7 +624,7 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
 					else if (footerBinding == nameof(VisualElement.ZIndex))
-						footer.SetBinding(VisualElement.ZIndexProperty, new Binding(".", source: 0));
+						footer.SetBinding(VisualElement.ZIndexProperty, new Binding(".", source: 1));
 					else if (footerBinding == nameof(Element.AutomationId))
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(VisualElement.HeightRequest))

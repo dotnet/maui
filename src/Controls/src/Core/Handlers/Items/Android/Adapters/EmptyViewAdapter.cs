@@ -628,7 +628,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
 						property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
-				// Only leaf layouts can ignore IsEnabled without checking inherited state on their children.
+				StackBase { Count: 0 } when !hasStatesOrTriggers &&
+					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+						HasExplicitSource(binding)),
+				// Retain the existing AutomationId exemption for leaf vertical stacks with states or triggers.
 				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
