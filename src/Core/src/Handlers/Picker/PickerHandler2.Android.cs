@@ -30,6 +30,11 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
 		};
 
+	internal static readonly Action<IElementHandler, IElement>? DefaultItemsMapping =
+		Mapper.GetProperty(nameof(IPicker.Items));
+	internal static readonly Action<IElementHandler, IElement>? DefaultSelectedIndexMapping =
+		Mapper.GetProperty(nameof(IPicker.SelectedIndex));
+
 	public static CommandMapper<IPicker, PickerHandler2> CommandMapper = new(ViewCommandMapper)
 	{
 		[nameof(IPicker.Focus)] = MapFocus,

@@ -145,6 +145,82 @@ namespace Microsoft.Maui.DeviceTests
 			public int Index { get; } = index;
 		}
 
+#if ANDROID
+		public sealed class InheritedPickerHandler : PickerHandler
+		{
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, nameof(IPicker.Items))]
+		[InlineData(true, nameof(Picker.ItemsSource))]
+		public async Task AndroidPickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null)
+		{
+			var picker = new Picker();
+			var parent = new ContentView
+			{
+				BindingContext = new AncestorIndexContext(["A", "B"], 0),
+				Content = picker
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorIndexContext, int>(
+				model => (model.Index, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorIndexContext))
+			});
+
+			void ChangeContext()
+			{
+				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				observed.Clear();
+				parent.BindingContext = new AncestorIndexContext(["A", "B"], 1);
+				Assert.Equal(customMapping is null ? (0, (object)"A") : (1, (object)"B"), Assert.Single(observed));
+				Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			}
+
+			if (material)
+				await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
+				{
+					var originalMapper = handler._mapper;
+					int customCalls = 0;
+					if (customMapping is not null)
+					{
+						var originalMapping = originalMapper.GetProperty(customMapping);
+						handler._mapper = new PropertyMapper<IPicker, PickerHandler2>(originalMapper)
+						{
+							[customMapping] = (h, view) =>
+							{
+								customCalls++;
+								originalMapping?.Invoke(h, view);
+							}
+						};
+					}
+
+					try
+					{
+						ChangeContext();
+						Assert.Equal("B", handler.PlatformView.Picker.Text);
+						if (customMapping is not null)
+							Assert.True(customCalls > 0);
+					}
+					finally
+					{
+						handler._mapper = originalMapper;
+					}
+				}));
+			else
+				await AttachAndRun<InheritedPickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+				{
+					ChangeContext();
+					Assert.Equal("B", handler.PlatformView.Text);
+				}));
+		}
+#endif
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

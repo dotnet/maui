@@ -1078,10 +1078,18 @@ namespace Microsoft.Maui.Controls
 				if (handler is null)
 					return true;
 
+#if ANDROID
+				if (handler is PickerHandler2 materialHandler)
+					return ReferenceEquals(materialHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler2.DefaultItemsMapping) &&
+						ReferenceEquals(materialHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler2.DefaultSelectedIndexMapping) &&
+						materialHandler._mapper.GetProperty(nameof(ItemsSource)) is null;
+#endif
 				// Stock mappers retain the index: Android only refreshes text, Apple echoes
 				// the current index, and Windows suppresses selection changes during the reload.
 				if (handler is not PickerHandler pickerHandler ||
+#if !ANDROID
 					pickerHandler.GetType() != typeof(PickerHandler) ||
+#endif
 					!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) ||
 					s_defaultItemsSourceMapping is null ||
 					!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) ||
@@ -1355,8 +1363,12 @@ namespace Microsoft.Maui.Controls
 				itemsCountUnchanged: previousCount == Items.Count))
 				return;
 
-			// The equivalent ItemsSource replacement will map Items via the ItemsSource property change.
-			if (!reconcileInOrder)
+			// Stock handlers map an equivalent replacement through ItemsSource, except Material's Items-only mapper.
+			if (!reconcileInOrder
+#if ANDROID
+				|| Handler is PickerHandler2
+#endif
+				)
 				Handler?.UpdateValue(nameof(IPicker.Items));
 			ReconcileSelectionWithItems();
 		}
