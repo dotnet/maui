@@ -1,5 +1,11 @@
 #nullable enable
+Microsoft.Maui.Controls.ToolbarItem.IsVisible.get -> bool
+Microsoft.Maui.Controls.ToolbarItem.IsVisible.set -> void
+~static readonly Microsoft.Maui.Controls.ToolbarItem.IsVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.ScrollAnchorMode
+~static Microsoft.Maui.Controls.FlyoutBase.GetMenu(Microsoft.Maui.Controls.BindableObject bindable) -> Microsoft.Maui.Controls.MenuFlyout
+~static Microsoft.Maui.Controls.FlyoutBase.SetMenu(Microsoft.Maui.Controls.BindableObject bindable, Microsoft.Maui.Controls.MenuFlyout value) -> void
+~static readonly Microsoft.Maui.Controls.FlyoutBase.MenuProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.ScrollAnchorMode.End = 2 -> Microsoft.Maui.Controls.ScrollAnchorMode
 Microsoft.Maui.Controls.ScrollAnchorMode.Start = 1 -> Microsoft.Maui.Controls.ScrollAnchorMode
 Microsoft.Maui.Controls.ScrollAnchorMode.None = 0 -> Microsoft.Maui.Controls.ScrollAnchorMode
@@ -470,6 +476,9 @@ static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Co
 *REMOVED*Microsoft.Maui.Controls.ShellContent.~ShellContent() -> void
 *REMOVED*Microsoft.Maui.Controls.SwipeView.~SwipeView() -> void
 *REMOVED*Microsoft.Maui.Controls.VisualElement.~VisualElement() -> void
+Microsoft.Maui.Controls.Picker.IsClearButtonVisible.get -> bool
+Microsoft.Maui.Controls.Picker.IsClearButtonVisible.set -> void
+~static readonly Microsoft.Maui.Controls.Picker.IsClearButtonVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
 Microsoft.Maui.Controls.SelectableItemsView.ItemTapped -> System.EventHandler<Microsoft.Maui.Controls.ItemTappedEventArgs>
 ~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.get -> System.Windows.Input.ICommand
 ~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.set -> void

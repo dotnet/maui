@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
 		readonly IList _groupSource;
 		WeakReference<ObservableGroupedSource> _weakSelf;
+		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
+		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
 		Dictionary<int, (object Group, ListSource Items)> _deferredGroups;
@@ -24,10 +27,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_collectionViewController = new(collectionViewController);
 			_groupSource = groupSource as IList ?? new ListSource(groupSource);
 			_materializeDeferredGroups = materializeDeferredGroups;
+			_collectionChangedHandler = CollectionChanged;
 
 			if (_groupSource is INotifyCollectionChanged incc)
 			{
-				incc.CollectionChanged += CollectionChanged;
+				_collectionChangedProxy.Subscribe(incc, _collectionChangedHandler);
+				WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
 			}
 
 			_groupCount = GroupsCount();
@@ -113,10 +118,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				InvalidateDeferredGroups();
 				ClearGroupTracking();
-				if (_groupSource is INotifyCollectionChanged incc)
-				{
-					incc.CollectionChanged -= CollectionChanged;
-				}
+				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
+				_collectionChangedProxy.Unsubscribe();
 			}
 		}
 

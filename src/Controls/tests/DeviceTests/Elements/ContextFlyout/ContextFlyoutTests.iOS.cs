@@ -2,8 +2,11 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
@@ -29,6 +32,38 @@ namespace Microsoft.Maui.DeviceTests
 
 				FlyoutBase.SetContextFlyout(label, null);
 				Assert.Null(GetInteraction(handler.PlatformView));
+			});
+		}
+
+		[Fact(DisplayName = "Disconnecting the view's handler removes the context menu interaction and disconnects the flyout; reconnecting restores them")]
+		public async Task DisconnectingHandlerRemovesInteraction()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var flyout = CreateFlyout(out _);
+				var label = new Label { Text = "Target" };
+				FlyoutBase.SetContextFlyout(label, flyout);
+				var handler = CreateHandler<LabelHandler>(label);
+				var platformView = handler.PlatformView;
+
+				Assert.NotNull(GetInteraction(platformView)!.CreateMenu());
+				Assert.NotNull(flyout.Handler);
+
+				// The flyout stays set while the view's handler goes away
+				label.Handler = null;
+				Assert.Null(GetInteraction(platformView));
+				Assert.Null(flyout.Handler);
+				Assert.Same(flyout, FlyoutBase.GetContextFlyout(label));
+
+				var newHandler = CreateHandler<LabelHandler>(label);
+				var interaction = GetInteraction(newHandler.PlatformView);
+				Assert.NotNull(interaction);
+				var titles = GetAllTitles(interaction!.CreateMenu()!);
+				Assert.Contains("Copy", titles);
+				Assert.Contains("Nested", titles);
+				Assert.NotNull(flyout.Handler);
 			});
 		}
 
@@ -218,6 +253,15 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(configuration);
 				else
 					Assert.Null(configuration);
+
+				// On iPad a pointer's secondary click, which shows a compact menu, opens the menu too
+				if (OperatingSystem.IsIOSVersionAtLeast(14))
+				{
+					using var secondaryClick = new CompactMenuInteraction(handler);
+					handler.PlatformView.AddInteraction(secondaryClick);
+					Assert.NotNull(secondaryClick.GetConfigurationForMenu(CoreGraphics.CGPoint.Empty));
+					handler.PlatformView.RemoveInteraction(secondaryClick);
+				}
 
 				handler.PlatformView.RemoveFromSuperview();
 			});
@@ -418,6 +462,61 @@ namespace Microsoft.Maui.DeviceTests
 				var menu = GetEditMenu(textField, suggested);
 				Assert.True(menu is null || menu.Children.All(e => e.Title == "System"));
 			}));
+		}
+
+		[Fact(DisplayName = "MenuFlyout only has a default handler on iOS with mobile context flyouts; otherwise an app's TryAddHandler applies")]
+		public async Task MenuFlyoutHandlerFollowsMobileContextFlyoutsSwitch()
+		{
+			static IMauiHandlersFactory CreateHandlersFactory(bool withAppHandler) =>
+				MauiApp.CreateBuilder()
+					.UseMauiApp<Application>()
+					.ConfigureMauiHandlers(handlers =>
+					{
+						if (withAppHandler)
+							handlers.TryAddHandler(typeof(MenuFlyout), typeof(AppMenuFlyoutHandler));
+					})
+					.Build()
+					.Services.GetRequiredService<IMauiHandlersFactory>();
+
+			// The default handler keeps priority over TryAddHandler, like on Windows and Mac Catalyst
+			Assert.Equal(typeof(MenuFlyoutHandler), CreateHandlersFactory(withAppHandler: false).GetHandlerType(typeof(MenuFlyout)));
+			Assert.Equal(typeof(MenuFlyoutHandler), CreateHandlersFactory(withAppHandler: true).GetHandlerType(typeof(MenuFlyout)));
+
+			await WithMobileContextFlyoutsDisabled(() =>
+			{
+				var withoutAppHandler = CreateHandlersFactory(withAppHandler: false);
+				var withAppHandler = CreateHandlersFactory(withAppHandler: true);
+
+				if (OperatingSystem.IsMacCatalyst())
+				{
+					// Mac Catalyst had context flyouts before, so nothing changes there
+					Assert.Equal(typeof(MenuFlyoutHandler), withoutAppHandler.GetHandlerType(typeof(MenuFlyout)));
+					Assert.Equal(typeof(MenuFlyoutHandler), withAppHandler.GetHandlerType(typeof(MenuFlyout)));
+				}
+				else
+				{
+					// Like before context flyouts on iOS: no default, so the app's own handler is used
+					Assert.Null(withoutAppHandler.GetHandlerType(typeof(MenuFlyout)));
+					Assert.Equal(typeof(AppMenuFlyoutHandler), withAppHandler.GetHandlerType(typeof(MenuFlyout)));
+					Assert.IsType<AppMenuFlyoutHandler>(withAppHandler.GetHandler(typeof(MenuFlyout)));
+				}
+
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class AppMenuFlyoutHandler : MenuFlyoutHandler
+		{
+		}
+
+		// Like UIKit reports for a menu requested by a pointer's secondary click
+		sealed class CompactMenuInteraction : MauiUIContextMenuInteraction
+		{
+			public CompactMenuInteraction(IElementHandler handler) : base(handler)
+			{
+			}
+
+			public override UIContextMenuInteractionAppearance MenuAppearance => UIContextMenuInteractionAppearance.Compact;
 		}
 
 		[Fact(DisplayName = "Actions of an edit menu keep working after the menu was requested again")]
