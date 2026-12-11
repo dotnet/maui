@@ -1428,49 +1428,70 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Items an adapter makes non-selectable stay non-clickable when rebound")]
-		public async Task AdapterIsSelectionEnabledOverrideIsRespected()
+		[Theory]
+		[InlineData(false, SelectionMode.Single)]
+		[InlineData(true, SelectionMode.None)]
+		public async Task AdapterIsSelectionEnabledOverrideIsRespected(bool enabled, SelectionMode selectionMode)
 		{
 			EnsureHandlerCreated(builder =>
 			{
 				builder.ConfigureMauiHandlers(handlers =>
 				{
 					RegisterCommonHandlers(handlers);
-					handlers.AddHandler<CollectionView, NonSelectableCollectionViewHandler>();
+					handlers.AddHandler<CollectionView, ClickPolicyCollectionViewHandler>();
 				});
 			});
 
 			var collectionView = new CollectionView
 			{
 				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
-				SelectionMode = SelectionMode.Single
+				SelectionMode = selectionMode
 			};
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var handler = CreateHandler<NonSelectableCollectionViewHandler>(collectionView);
+				var handler = CreateHandler<ClickPolicyCollectionViewHandler>(collectionView);
 				var viewHolder = LayoutAndGetViewHolder(handler.PlatformView);
+				var holderClicks = 0;
+				Assert.IsAssignableFrom<SelectableViewHolder>(viewHolder).Clicked += (_, _) => holderClicks++;
 
 				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
-				collectionView.SelectionMode = SelectionMode.Multiple;
+				if (!enabled)
+					collectionView.SelectionMode = SelectionMode.Multiple;
 
-				Assert.False(viewHolder.ItemView.HasOnClickListeners);
-				Assert.False(viewHolder.ItemView.Clickable);
+				Assert.Equal(enabled, viewHolder.ItemView.HasOnClickListeners);
+				Assert.Equal(enabled, viewHolder.ItemView.Clickable);
+				Assert.Equal(enabled, viewHolder.ItemView.PerformClick());
+				Assert.Equal(enabled ? 1 : 0, holderClicks);
+				Assert.Null(collectionView.SelectedItem);
+
+				if (enabled)
+				{
+					void OnTap(object sender, ItemTappedEventArgs args) { }
+					collectionView.ItemTapped += OnTap;
+					Assert.True(viewHolder.ItemView.PerformClick());
+					collectionView.ItemTapped -= OnTap;
+					Assert.True(viewHolder.ItemView.PerformClick());
+					Assert.Equal(3, holderClicks);
+				}
 			});
 		}
 
-		class NonSelectableCollectionViewHandler : CollectionViewHandler
+		class ClickPolicyCollectionViewHandler : CollectionViewHandler
 		{
 			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
-				new NonSelectableAdapter(VirtualView);
+				new ClickPolicyAdapter(VirtualView);
 
-			class NonSelectableAdapter : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>
+			class ClickPolicyAdapter : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>
 			{
-				public NonSelectableAdapter(ReorderableItemsView itemsView) : base(itemsView)
+				readonly bool _enabled;
+
+				public ClickPolicyAdapter(ReorderableItemsView itemsView) : base(itemsView)
 				{
+					_enabled = itemsView.SelectionMode == SelectionMode.None;
 				}
 
-				protected override bool IsSelectionEnabled(global::Android.Views.ViewGroup parent, int viewType) => false;
+				protected override bool IsSelectionEnabled(global::Android.Views.ViewGroup parent, int viewType) => _enabled;
 			}
 		}
 

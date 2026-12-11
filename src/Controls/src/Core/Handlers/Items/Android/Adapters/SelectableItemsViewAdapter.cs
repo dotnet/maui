@@ -102,7 +102,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var enabled = IsClickEnabled(holder);
 			var tapFeedback = ItemsView.IsItemTapEnabled && holder.CanTrackClickListener;
-			holder.UpdateClickListener(enabled && (ItemsView.SelectionMode != SelectionMode.None || tapFeedback), tapFeedback);
+			holder.UpdateClickListener(enabled, tapFeedback);
 		}
 
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)
