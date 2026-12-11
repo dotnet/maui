@@ -419,6 +419,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ContinuousSliderRestoresTwoWayBoundValueWhenRangeExpands()
+		{
+			var source = new Slider(0, 100, 20);
+			var target = new Slider(0, 100, 20);
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+			var changes = new List<double>();
+			target.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			target.Maximum = 10;
+			Assert.Equal(10d, target.Value);
+			Assert.Equal(10d, source.Value);
+
+			target.Maximum = 100;
+			Assert.Equal(20d, target.Value);
+			Assert.Equal(20d, source.Value);
+			Assert.Equal(new[] { 10d, 20d }, changes);
+		}
+
+		[Fact]
+		public void ContinuousRangeRecoercionKeepsReentrantValueRequest()
+		{
+			var slider = new Slider(0, 100, 20);
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 10)
+					slider.Value = 7;
+			};
+
+			slider.Maximum = 10;
+			Assert.Equal(7d, slider.Value);
+
+			slider.Maximum = 100;
+			Assert.Equal(7d, slider.Value);
+		}
+
+		[Fact]
 		public void DeferredStepChangeRetainsTheRequestAcrossATwoWayBindingEcho()
 		{
 			var source = new Slider(0, 10, 3);

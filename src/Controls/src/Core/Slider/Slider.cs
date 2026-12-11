@@ -43,6 +43,7 @@ namespace Microsoft.Maui.Controls
 		double _requestedValue = 0d;
 		// Tracks if the user explicitly set Value (vs it being set by recoercion)
 		bool _userSetValue = false;
+		bool _isRecoercingContinuous;
 		bool _skipNextValueRequest;
 		bool _hasStepped;
 
@@ -89,9 +90,10 @@ namespace Microsoft.Maui.Controls
 			// Consume the marker before any notification can make a new Value request.
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
-			// After opting into stepping, a synchronous binding echo must not replace the unsnapped request.
+			// A synchronous binding echo must not replace the request that caused a range or step projection.
 			else if (!IsShadowedValueWrite(specificity) &&
-				!(IsApplyingBinding && specificity is { IsHandler: true } && PreservesStepProjection && value == Value))
+				!((_isRecoercingContinuous || PreservesStepProjection) &&
+					IsApplyingBinding && specificity is { IsHandler: true } && value == Value))
 			{
 				_requestedValue = value;
 				_userSetValue = true;
@@ -121,6 +123,8 @@ namespace Microsoft.Maui.Controls
 				(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0)
 				return;
 
+			bool wasRecoercingContinuous = _isRecoercingContinuous;
+			_isRecoercingContinuous |= !PreservesStepProjection && !stepChanged;
 			_skipNextValueRequest = true;
 			try
 			{
@@ -133,6 +137,7 @@ namespace Microsoft.Maui.Controls
 			finally
 			{
 				_skipNextValueRequest = false;
+				_isRecoercingContinuous = wasRecoercingContinuous;
 			}
 		}
 
