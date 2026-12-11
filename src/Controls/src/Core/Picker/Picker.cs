@@ -276,6 +276,7 @@ namespace Microsoft.Maui.Controls
 		// While the bindings are re-applied to a new BindingContext, the SelectedItem/SelectedIndex bindings may still
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
+		bool _itemsSourceChangedSinceBindingsCompleted;
 		bool _itemsResetWhileApplyingBindingContext;
 		bool _itemsChangedBeforeAbortedBindingContext;
 		bool _itemsResetBeforeAbortedBindingContext;
@@ -500,7 +501,21 @@ namespace Microsoft.Maui.Controls
 			else if (property == SelectedIndexProperty)
 				_reattachedIndexBinding = binding;
 			else if (property == ItemsSourceProperty)
+			{
 				_reattachedItemsSourceBinding = binding;
+				if (_itemsSourceChangedSinceBindingsCompleted && !HasExplicitSource(binding) && !HasSelfSource(binding) &&
+					binding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
+					_reattachedItemBinding is TypedBindingBase
+					{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } itemBinding &&
+					GetContext(SelectedItemProperty) is { } itemContext && itemBinding == itemContext.Bindings.GetValue() &&
+					IsInputOnlySelectionBinding(SelectedItemProperty) && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
+				{
+					// The item binding may have run before we knew that its items were being replaced.
+					var specificity = itemContext.Bindings.GetSpecificity();
+					itemBinding.Unapply(fromBindingContextChanged: true);
+					itemBinding.Apply(BindingContext, this, SelectedItemProperty, fromBindingContextChanged: true, specificity);
+				}
+			}
 		}
 
 		(bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
@@ -632,8 +647,10 @@ namespace Microsoft.Maui.Controls
 				var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				return !IsInputOnlySelectionBinding(property) ||
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
-					(itemsSourceBinding is not null && ((!HasExplicitSource(itemsSourceBinding) && !HasSelfSource(itemsSourceBinding)) ||
-						_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext));
+					(itemsSourceBinding is not null &&
+						(_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext ||
+						 (_itemsSourceChangedSinceBindingsCompleted &&
+						  !HasExplicitSource(itemsSourceBinding) && !HasSelfSource(itemsSourceBinding))));
 			}
 
 			if (property != SelectedIndexProperty)
@@ -795,6 +812,9 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemsSourceChanged(IList oldValue, IList newValue)
 		{
+			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
+				_itemsSourceChangedSinceBindingsCompleted = true;
+
 			if (ReferenceEquals(oldValue, _subscribedItemsSourceCollection))
 			{
 				UnsubscribeFromItemsSourceCollection();
@@ -1154,6 +1174,7 @@ namespace Microsoft.Maui.Controls
 			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
 			bool keepManualPendingIndex = false;
 			_itemsChangedBeforeAbortedBindingContext = false;
+			_itemsSourceChangedSinceBindingsCompleted = false;
 			_itemsResetBeforeAbortedBindingContext = false;
 			_selectedItemChangedBeforeAbortedBindingContext = false;
 			ClearBindingContextSelectionRequests();
