@@ -118,6 +118,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ReusedWindowsSliderHandlerGuardsBulkValueMapping()
+		{
+			var original = new Slider(0, 10, 2);
+			var replacement = new Slider(0, 10, 3) { StepSize = 1 };
+			int writes = 0;
+			var mapper = replacement.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, view) =>
+			{
+				if (view.Value == 3)
+				{
+					writes++;
+					((SliderHandler)handler).PlatformView.Value = 4;
+				}
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(original, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+
+				handler.SetVirtualView(replacement);
+
+				Assert.Same(native, handler.PlatformView);
+				Assert.True(writes > 0);
+				Assert.Equal(3d, replacement.Value);
+				Assert.Equal(4d, native.Value);
+
+				replacement.StepSize = null;
+				native.Value = 6.25;
+				Assert.Equal(6.25, replacement.Value);
+			});
+		}
+
+		[Fact]
 		public Task SteppedWindowsSliderSynchronizesNativeInputAndBinding()
 		{
 			var source = new Slider(0, 10, 3);
