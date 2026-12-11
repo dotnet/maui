@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _replacementMinStart = int.MaxValue;
 		int _replacementMaxEnd;
 		Dictionary<int, int>? _pendingReplacementIndices;
+		GroupedBacklog? _groupedBacklog;
 		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
 		RecyclerView? _recyclerView;
 		internal ObservableGroupedSource? GroupedSource { get; set; }
@@ -45,7 +46,129 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_dispatcher = dispatcher;
 			_drain = Drain;
-			_allowObserverMoves = allowObserverMoves;
+			_collectionView = collectionView;
+		}
+
+		// Indexed child edits commute across distinct group occurrences. Summarize them
+		// once per backlog instead of repeating a suffix scan from every observer.
+		sealed class GroupedBacklog
+		{
+			readonly Dictionary<MarshalingObservableCollection, ChildBacklog> _children = new();
+			readonly List<ChildBacklog> _unverified = new();
+			int _unsupported;
+			int _nonUnique;
+
+			static bool IsSupported(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change) =>
+				snapshot is { IsGroupedRoot: false } && change is not null &&
+				(change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
+					{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } || IsIndexedReplacement(change));
+
+			internal void Enqueue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
+			{
+				if (!IsSupported(snapshot, change))
+				{
+					_unsupported++;
+					return;
+				}
+				if (!_children.TryGetValue(snapshot!, out var child))
+				{
+					_children.Add(snapshot!, child = new ChildBacklog(snapshot!));
+					_unverified.Add(child);
+				}
+				child.Update(change!, add: true);
+			}
+
+			internal void Dequeue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
+			{
+				if (!IsSupported(snapshot, change))
+				{
+					_unsupported--;
+					return;
+				}
+				var child = _children[snapshot!];
+				child.Update(change!, add: false);
+				if (child.Count == 0)
+				{
+					_children.Remove(snapshot!);
+					if (child.IsNonUnique)
+						_nonUnique--;
+				}
+			}
+
+			internal bool CanOvertake(ObservableGroupedSource grouped, MarshalingObservableCollection snapshot, int start, int end)
+			{
+				if (_unsupported != 0)
+					return false;
+				foreach (var other in _unverified)
+					if (other.Count != 0 && !grouped.IsUniqueGroupSnapshot(other.Snapshot))
+					{
+						other.IsNonUnique = true;
+						_nonUnique++;
+					}
+				_unverified.Clear();
+
+				if (!_children.TryGetValue(snapshot, out var child))
+					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
+				if (_children.Count > 1 && _nonUnique != 0)
+					return false;
+				return child.CanOvertake(start, end);
+			}
+
+			sealed class ChildBacklog(MarshalingObservableCollection snapshot)
+			{
+				PriorityQueue<long, int>? _shifts;
+				Dictionary<int, int>? _replacements;
+				long _enqueuedShifts;
+				long _deliveredShifts;
+				internal MarshalingObservableCollection Snapshot { get; } = snapshot;
+				internal int Count { get; private set; }
+				internal bool IsNonUnique { get; set; }
+
+				internal void Update(NotifyCollectionChangedEventArgs change, bool add)
+				{
+					var delta = add ? 1 : -1;
+					Count += delta;
+					if (change.Action == NotifyCollectionChangedAction.Replace)
+					{
+						UpdateReplacementIndices(_replacements ??= new(), change, delta);
+						return;
+					}
+					var index = change.Action == NotifyCollectionChangedAction.Add ? change.NewStartingIndex : change.OldStartingIndex;
+					if (add)
+						(_shifts ??= new()).Enqueue(_enqueuedShifts++, index);
+					else
+						_deliveredShifts++;
+				}
+
+				internal bool CanOvertake(int start, int end)
+				{
+					if (_shifts is not null)
+					{
+						// Shifts are delivered FIFO, regardless of their index priority.
+						while (_shifts.TryPeek(out var order, out var index))
+						{
+							if (order >= _deliveredShifts)
+							{
+								if (index < end)
+									return false;
+								break;
+							}
+							_shifts.Dequeue();
+						}
+					}
+					if (_replacements is not null)
+						for (int i = start; i < end; i++)
+							if (_replacements.ContainsKey(i))
+								return false;
+					return true;
+				}
+			}
+		}
+
+		internal void InvalidateGroupedBacklog()
+		{
+			lock (_pending)
+				_groupedBacklog = null;
 		}
 
 		// A pending selection must see the snapshot before any younger observer-triggered change.
@@ -546,13 +669,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_replacementMinStart = Math.Min(_replacementMinStart, change!.NewStartingIndex);
 					_replacementMaxEnd = Math.Max(_replacementMaxEnd, change.NewStartingIndex + change.NewItems!.Count);
 					if (_pendingReplacementIndices is not null)
-						UpdateReplacementIndices(change, 1);
+						UpdateReplacementIndices(_pendingReplacementIndices, change, 1);
 				}
 			}
 			else
 				ClearIndexedSuffix();
 
 			_pending.Enqueue((action, kind, change, snapshot));
+			_groupedBacklog?.Enqueue(snapshot, change);
 		}
 
 		void ClearIndexedSuffix()
@@ -566,9 +690,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingReplacementIndices = null;
 		}
 
-		void UpdateReplacementIndices(NotifyCollectionChangedEventArgs change, int delta)
+		static void UpdateReplacementIndices(Dictionary<int, int> indices, NotifyCollectionChangedEventArgs change, int delta)
 		{
-			var indices = _pendingReplacementIndices!;
 			var end = change.NewStartingIndex + change.NewItems!.Count;
 			for (var i = change.NewStartingIndex; i < end; i++)
 			{
@@ -606,7 +729,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_pendingReplacementIndices = new();
 					foreach (var pending in _pending)
 						if (pending.Change!.Action == NotifyCollectionChangedAction.Replace)
-							UpdateReplacementIndices(pending.Change, 1);
+							UpdateReplacementIndices(_pendingReplacementIndices, pending.Change, 1);
 				}
 
 				for (var i = start; i < end; i++)
@@ -615,20 +738,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			// A replacement in a distinct group commutes with indexed sibling edits: each notification
-			// resolves its flat index at delivery. Root edits and selection requests remain barriers.
+			if (allowOtherGroups && !snapshot.IsGroupedRoot && GroupedSource is { } groups)
+			{
+				if (_groupedBacklog is null)
+				{
+					_groupedBacklog = new GroupedBacklog();
+					foreach (var pending in _pending)
+						_groupedBacklog.Enqueue(pending.Snapshot, pending.Change);
+				}
+				return _groupedBacklog.CanOvertake(groups, snapshot, start, end);
+			}
+
 			foreach (var pending in _pending)
 			{
-				if (pending.Change is not { } older)
+				if (pending.Change is not { } older || !ReferenceEquals(pending.Snapshot, snapshot))
 					return false;
-				if (!ReferenceEquals(pending.Snapshot, snapshot))
-				{
-					if (CanOvertakeOtherGroup(pending.Snapshot) &&
-						(older is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
-							{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } || IsIndexedReplacement(older)))
-						continue;
-					return false;
-				}
 				if ((older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end) ||
 					(allowTrailingRemoval && older.Action == NotifyCollectionChangedAction.Remove && older.OldStartingIndex >= end))
 					continue;
@@ -641,7 +765,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
 				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&
 				other is { IsGroupedRoot: false } && !ReferenceEquals(snapshot.OriginalCollection, other.OriginalCollection) &&
-				grouped.HasUniqueGroup(snapshot.OriginalCollection) && grouped.HasUniqueGroup(other.OriginalCollection);
+				grouped.IsUniqueGroupSnapshot(snapshot) && grouped.IsUniqueGroupSnapshot(other);
 		}
 
 		static bool IsIndexedReplacement(NotifyCollectionChangedEventArgs change) =>
@@ -677,6 +801,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							break;
 
 						pending = _pending.Dequeue();
+						_groupedBacklog?.Dequeue(pending.Snapshot, pending.Change);
+						if (_pending.Count == 0)
+							_groupedBacklog = null;
 						if (_indexedSuffixCount == _pending.Count + 1)
 						{
 							if (--_indexedSuffixCount == 0)
@@ -686,7 +813,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							else if (pending.Change.Action == NotifyCollectionChangedAction.Remove)
 								_orderedRemovalCount--;
 							else if (_pendingReplacementIndices is not null)
-								UpdateReplacementIndices(pending.Change, -1);
+								UpdateReplacementIndices(_pendingReplacementIndices, pending.Change, -1);
 						}
 						if (pending.Kind == PendingKind.Selection)
 							_pendingSelectionCount--;
@@ -739,6 +866,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_disposed = true;
 				_pending.Clear();
+				_groupedBacklog = null;
 				ClearIndexedSuffix();
 				_indexScroll = null;
 				_pendingChangeCount = 0;

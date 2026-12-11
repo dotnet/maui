@@ -1510,16 +1510,23 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(NotifyCollectionChangedAction.Replace)]
-		[InlineData(NotifyCollectionChangedAction.Add)]
-		[InlineData(NotifyCollectionChangedAction.Remove)]
-		public void ObserverReplacementsDoNotRescanBacklog(NotifyCollectionChangedAction backgroundAction)
+		[InlineData(NotifyCollectionChangedAction.Replace, false)]
+		[InlineData(NotifyCollectionChangedAction.Add, false)]
+		[InlineData(NotifyCollectionChangedAction.Remove, false)]
+		[InlineData(NotifyCollectionChangedAction.Add, true)]
+		public void ObserverReplacementsDoNotRescanBacklog(NotifyCollectionChangedAction backgroundAction, bool grouped)
 		{
 			const int backlogLength = 128;
 			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
 			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher);
-			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(
-				new ObservableCollection<int>(Enumerable.Range(0, 3 * backlogLength)), collectionDispatcher);
+			var first = new ObservableCollection<int>(Enumerable.Range(0, 3 * backlogLength));
+			var second = new ObservableCollection<int>(first);
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = grouped;
+			using var groupedSource = grouped ? new ObservableGroupedSource(view, null, collectionDispatcher) : null;
+			var ungroupedSnapshot = grouped ? null : new MarshalingObservableCollection.OwnedSnapshot(first, collectionDispatcher);
+			var snapshot = grouped ? ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(0)).Snapshot : ungroupedSnapshot;
+			var sibling = grouped ? ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(1)).Snapshot : snapshot;
 			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
 			var countedItems = new CountedReplacementItems { "item" };
 			var inlineCount = 0;
@@ -1527,6 +1534,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var pending = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
 					countedItems, countedItems, 2 * i + 1);
+				var pendingSnapshot = i % 2 == 0 ? snapshot : sibling;
 				var observer = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
 					"new", "old", i % 2 == 0 ? 0 : 2);
 				void ReplaceFromObserver()
@@ -1539,8 +1547,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					changeDispatcher.DispatchChange(ReplaceFromObserver, false,
 						new NotifyCollectionChangedEventArgs(backgroundAction, "tail",
-							backgroundAction == NotifyCollectionChangedAction.Add ? snapshot.Count + i : snapshot.Count - i - 1), snapshot);
-					changeDispatcher.DispatchChange(() => { }, true, pending, snapshot);
+							backgroundAction == NotifyCollectionChangedAction.Add ? snapshot.Count + i : snapshot.Count - i - 1), pendingSnapshot);
+					changeDispatcher.DispatchChange(() => { }, true, pending, pendingSnapshot);
 				}
 				else
 					changeDispatcher.DispatchChange(ReplaceFromObserver, true, pending, snapshot);
