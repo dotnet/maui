@@ -111,6 +111,10 @@
             
             <!-- Explicit binding with BindingContext prefix -->
             <Label x:Name="bcPrefixLabel" Text="{BindingContext.Name}" />
+
+            <Label x:Name="conditionalCountLabel" Text="{Items?.Count}" />
+            <Entry x:Name="conditionalAgeEntry" Text="{User?.Age}" />
+            <Entry x:Name="conditionalPositionXEntry" Text="{User?.Position.X}" />
             
             <!-- Explicit local with this prefix (test this once) -->
             <Label x:Name="thisPrefixLabel" Text="{this.LocalProperty}" />
