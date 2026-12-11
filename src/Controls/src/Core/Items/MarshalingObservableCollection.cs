@@ -305,8 +305,10 @@ namespace Microsoft.Maui.Controls
 			var oldCount = change.OldItems.Count;
 			var newCount = change.NewItems.Count;
 			var delta = newCount - oldCount;
-			if (oldCount == 0 || after.Count - before.Count != delta || oldCount > before.Count)
+			if (after.Count - before.Count != delta || oldCount > before.Count)
 				return -1;
+			if (oldCount == 0)
+				return FindInsertionIndex(before, after, change.NewItems);
 			if (newCount == 0)
 				return FindInsertionIndex(after, before, change.OldItems);
 
