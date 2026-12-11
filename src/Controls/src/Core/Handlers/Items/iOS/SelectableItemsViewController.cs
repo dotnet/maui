@@ -179,16 +179,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _enabledSelectionForItemTap;
 		string _selectionMappingThatEnabledItemTap;
 		bool _reapplyingSelectionMappingAfterItemTap;
+		bool _itemTapOptOutPending;
 
 		internal void UpdateItemTapEnabled()
 		{
 			UpdateItemTapSelection();
 			// A selected item can be an instance from the current deferred snapshot.
-			if ((ItemsView.IsItemTapEnabled || !HasSelection()) &&
-				((ItemsSource is ObservableGroupedSource groups && groups.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled)) ||
-				(ItemsSource is ObservableItemsSource items && items.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled))))
-				CollectionView.ReloadData();
+			_itemTapOptOutPending = !ItemsView.IsItemTapEnabled && HasSelection();
+			if (!_itemTapOptOutPending)
+				UpdateItemTapSource();
 			CollectionView.UpdateAccessibilityTraits(ItemsView);
+		}
+
+		void UpdateItemTapSource()
+		{
+			if ((ItemsSource is ObservableGroupedSource groups && groups.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled)) ||
+				(ItemsSource is ObservableItemsSource items && items.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled)))
+				CollectionView.ReloadData();
 		}
 
 		bool HasSelection() => ItemsView.SelectionMode switch
@@ -350,7 +357,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (mode)
 			{
 				case SelectionMode.None:
-					return;
+					break;
 				case SelectionMode.Single:
 					var selectedItem = ItemsView.SelectedItem;
 
@@ -364,10 +371,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						ClearSelection();
 					}
 
-					return;
+					break;
 				case SelectionMode.Multiple:
 					SynchronizePlatformSelectionWithSelectedItems();
 					break;
+			}
+
+			if (_itemTapOptOutPending && !HasSelection())
+			{
+				_itemTapOptOutPending = false;
+				UpdateItemTapSource();
 			}
 		}
 

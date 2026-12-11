@@ -1722,9 +1722,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DeferredGroupMaterializationFollowsItemTappedOptIn(bool useItems2)
+		[InlineData(false, SelectionMode.None)]
+		[InlineData(true, SelectionMode.None)]
+		[InlineData(false, SelectionMode.Single)]
+		[InlineData(true, SelectionMode.Single)]
+		[InlineData(false, SelectionMode.Multiple)]
+		[InlineData(true, SelectionMode.Multiple)]
+		public async Task DeferredGroupMaterializationFollowsItemTappedOptIn(bool useItems2, SelectionMode selectionMode)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1739,7 +1743,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				IsGrouped = true,
 				ItemsSource = new[] { backing.Where(_ => true) },
-				SelectionMode = SelectionMode.None
+				SelectionMode = selectionMode
 			};
 
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, handler =>
@@ -1764,9 +1768,23 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
 				Assert.Equal("B", source[index]);
 
+				if (selectionMode == SelectionMode.Single)
+					collectionView.SelectedItem = source[index];
+				else if (selectionMode == SelectionMode.Multiple)
+					collectionView.SelectedItems.Add(source[index]);
+
 				collectionView.ItemTapped -= observer;
+				if (selectionMode != SelectionMode.None)
+				{
+					Assert.Equal("B", source[index]);
+					if (selectionMode == SelectionMode.Single)
+						collectionView.SelectedItem = null;
+					else
+						collectionView.SelectedItems.Clear();
+				}
+
 				backing[0] = "D";
-				platform.ReloadData();
+				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
 				Assert.Equal("D", source[index]);
 				return Task.CompletedTask;
 			});
