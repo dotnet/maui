@@ -1042,10 +1042,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(bool useImage, bool transparent) =>
+	[InlineData("Button", false)]
+	[InlineData("Image", false)]
+	[InlineData("Image", true)]
+	[InlineData("Entry", false)]
+	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<bool>();
@@ -1054,8 +1055,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var boundLayout = new VerticalStackLayout();
 			BindableLayout.SetItemTemplate(boundLayout, new DataTemplate(() =>
 			{
-				VisualElement templateItem = useImage ? new Image() : new Button { Text = "Action" };
-				if (useImage)
+				VisualElement templateItem = control switch
+				{
+					"Image" => new Image(),
+					"Entry" => new Entry { Placeholder = "Action" },
+					_ => new Button { Text = "Action" },
+				};
+				if (templateItem is Image)
 					SemanticProperties.SetDescription(templateItem, "Image item");
 				if (transparent)
 					templateItem.Opacity = 0;
@@ -1083,10 +1089,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var item = boundLayout[0];
 			var itemHandler = Assert.IsAssignableFrom<IViewHandler>(item.Handler);
-			var nativeItem = useImage
-				? (UIView)Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView)
-				: Assert.IsType<ButtonHandler>(itemHandler).PlatformView;
-			var nativeRoot = useImage ? nativeItem : Assert.IsType<WrapperView>(itemHandler.ContainerView);
+			UIView nativeItem = control switch
+			{
+				"Image" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
+				"Entry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
+				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
+			};
+			var nativeRoot = control == "Button" ? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Equal(!transparent, nativeItem.Hidden);
 			Assert.Equal(!transparent, nativeRoot.Hidden);
 			if (transparent)
@@ -1155,6 +1164,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			layout.Insert(1, label);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task HiddenEntryWithCustomMappingStillRefreshesAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper).TrackFrameworkMappings();
+			mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+			var entryHandler = new EntryHandler(mapper);
+			entryHandler.SetMauiContext(handler.MauiContext!);
+			var entry = new Entry { IsVisible = false };
+			entry.Handler = entryHandler;
+			Assert.True(entryHandler.PlatformView.Hidden);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout.Insert(1, entry);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
