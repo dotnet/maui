@@ -284,20 +284,33 @@ namespace Microsoft.Maui.Controls
 			_hasDisappeared = true;
 			if (_navigationView is { } navigationView && OwnsNavigationView(navigationView))
 			{
+				var paneBeforeOptIn = _paneBeforeOptIn;
 				s_tabOwners.Remove(navigationView);
 				// Clear stale selection so the NavigationView does not ghost-show this
 				// TabbedPage's selected tab when another TabbedPage takes over the view.
 				navigationView.SelectedItem = null;
+				// Native property callbacks can synchronously hand the shared view to a page.
+				if (HasTabOwner())
+					return;
 				RestoreSidebarAppearance();
+				if (HasTabOwner())
+					return;
 				RestoreTopBackground(navigationView);
+				if (HasTabOwner())
+					return;
 				RestoreTopForeground(navigationView);
+				if (HasTabOwner())
+					return;
 				navigationView.PinPaneDisplayModeTo = null;
 				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
-				if (_paneBeforeOptIn is { } pane)
+				if (!HasTabOwner() && paneBeforeOptIn is { } pane)
 				{
 					navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
-					navigationView.IsPaneOpen = false;
+					if (!HasTabOwner())
+						navigationView.IsPaneOpen = false;
 				}
+
+				bool HasTabOwner() => s_tabOwners.TryGetValue(navigationView, out _);
 			}
 		}
 

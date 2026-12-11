@@ -141,6 +141,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DisappearingTabsDoNotCollapseSidebarClaimedBySelectionCallback()
+		{
+			SetupBuilder();
+			var first = CreateBasicTabbedPage();
+			first.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new NavigationPage(first)), async windowHandler =>
+			{
+				var nav = GetMauiNavigationView(windowHandler.MauiContext);
+				await AssertEventually(() => nav.SelectedItem is not null && nav.IsPaneOpen);
+				var replacement = CreateBasicTabbedPage();
+				replacement.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var replacementHandler = new TabbedViewHandler();
+				replacementHandler.SetMauiContext(windowHandler.MauiContext);
+				var attached = false;
+				long token = nav.RegisterPropertyChangedCallback(UI.Xaml.Controls.NavigationView.SelectedItemProperty, (_, _) =>
+				{
+					if (attached || nav.SelectedItem is not null)
+						return;
+
+					attached = true;
+					replacement.Handler = replacementHandler;
+				});
+				try
+				{
+					first.SendDisappearing();
+					Assert.True(attached);
+					Assert.Same(replacementHandler, replacement.Handler);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PinPaneDisplayModeTo);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Assert.True(nav.IsPaneOpen);
+				}
+				finally
+				{
+					nav.UnregisterPropertyChangedCallback(UI.Xaml.Controls.NavigationView.SelectedItemProperty, token);
+					replacement.Handler = null;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task InitialPaneModeCallbackCanDisconnectTabbedPageHandler()
 		{
 			SetupBuilder();
