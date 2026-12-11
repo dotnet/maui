@@ -63,6 +63,8 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			nativeToolbar.LayoutParameters = lp;
+			AndroidSystemChrome.UpdateTopChromeVisibility(appBar);
+
 			if (!showNavBar && appBar is not null)
 			{
 				// Recalculate safe-area padding after the AppBar collapse updates content bounds.
@@ -483,43 +485,6 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			// Installed by the ToolbarItem constructor: without any ToolbarItem there are no menu items to update.
-			MenuItemsUpdater?.Invoke(
-				toolbar,
-				sortedToolbarItems,
-				mauiContext,
-				tintColor,
-				toolbarItemChanged,
-				previousMenuItems,
-				previousToolBarItems,
-				updateMenuItemIcon,
-				nativeElementRegistrations);
-		}
-
-		internal delegate void UpdateMenuItemsDelegate(
-			AToolbar toolbar,
-			IEnumerable<ToolbarItem> sortedToolbarItems,
-			IMauiContext mauiContext,
-			Color? tintColor,
-			PropertyChangedEventHandler toolbarItemChanged,
-			List<IMenuItem> previousMenuItems,
-			List<ToolbarItem> previousToolBarItems,
-			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
-			NativeElementRegistrationSet? nativeElementRegistrations);
-
-		internal static UpdateMenuItemsDelegate? MenuItemsUpdater { get; set; }
-
-		internal static void UpdateMenuItemsCore(
-			AToolbar toolbar,
-			IEnumerable<ToolbarItem> sortedToolbarItems,
-			IMauiContext mauiContext,
-			Color? tintColor,
-			PropertyChangedEventHandler toolbarItemChanged,
-			List<IMenuItem> previousMenuItems,
-			List<ToolbarItem> previousToolBarItems,
-			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
-			NativeElementRegistrationSet? nativeElementRegistrations)
-		{
 			var currentToolbarItems = sortedToolbarItems?.ToList() ?? new List<ToolbarItem>();
 			foreach (var previousToolbarItem in previousToolBarItems)
 			{

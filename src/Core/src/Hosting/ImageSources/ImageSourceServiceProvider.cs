@@ -32,7 +32,9 @@ namespace Microsoft.Maui.Hosting
 			return (IImageSourceService?)GetService(imageSourceService);
 		}
 
+#if !NETSTANDARD
 		[RequiresDynamicCode("The GetImageSourceServiceType method is not AOT compatible. Use GetImageSourceService instead.")]
+#endif
 		[RequiresUnreferencedCode("The GetImageSourceServiceType method is not trimming compatible. Use GetImageSourceService instead.")]
 		public Type GetImageSourceServiceType(Type imageSource)
 		{
