@@ -4,6 +4,7 @@ using System.Numerics;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Effects;
+using WRect = global::Windows.Foundation.Rect;
 using WSize = global::Windows.Foundation.Size;
 #if NETFX_CORE
 using WColors = global::Windows.UI.Colors;
@@ -29,6 +30,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		CanvasRenderTarget _source;
 		CanvasRenderTarget _output;
 		CanvasRenderTarget _coverage;
+		CanvasRenderTarget _affected;
 		CanvasSolidColorBrush _coverageBrush;
 		bool _hasBlendResult;
 
@@ -56,6 +58,12 @@ namespace Microsoft.Maui.Graphics.Platform
 			EnsureDestination();
 			if (state.BlendMode == BlendMode.Normal)
 			{
+				if (_hasBlendResult)
+				{
+					Render(_source, draw, state);
+					AccumulateAffectedPixels(_source);
+				}
+
 				using var session = _destination.CreateDrawingSession();
 				DrawClipped(session, draw, state);
 				return;
@@ -66,6 +74,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			try
 			{
+				bool needsCoverage = NeedsCoverage(state.BlendMode);
 				ICanvasImage result;
 				if (GetBlendEffect(state.BlendMode) is BlendEffectMode blend)
 				{
@@ -73,7 +82,6 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 				else
 				{
-					bool needsCoverage = NeedsCoverage(state.BlendMode);
 					if (needsCoverage)
 					{
 						_coverage ??= CreateTarget();
@@ -112,6 +120,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					session.Clear(WColors.Transparent);
 					session.DrawImage(result);
 				}
+				AccumulateAffectedPixels(needsCoverage ? _coverage : _source);
 				(_destination, _output) = (_output, _destination);
 				_hasBlendResult = true;
 			}
@@ -143,7 +152,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		ColorMatrixEffect AlphaImage(ICanvasImage source) => Track(new ColorMatrixEffect
 		{
 			Source = source,
-			AlphaMode = CanvasAlphaMode.Premultiplied,
+			// The matrix already copies alpha into RGB; premultiplying again would square it.
+			AlphaMode = CanvasAlphaMode.Straight,
 			ColorMatrix = new Matrix5x4 { M41 = 1, M42 = 1, M43 = 1, M44 = 1 },
 			BufferPrecision = CanvasBufferPrecision.Precision32Float
 		});
@@ -226,6 +236,19 @@ namespace Microsoft.Maui.Graphics.Platform
 			DrawClipped(session, draw, state);
 		}
 
+		void AccumulateAffectedPixels(CanvasRenderTarget coverage)
+		{
+			bool clear = _affected is null;
+			_affected ??= CreateTarget();
+			using var session = _affected.CreateDrawingSession();
+			if (clear)
+			{
+				session.Clear(WColors.Transparent);
+			}
+
+			session.DrawImage(coverage);
+		}
+
 		void DrawClipped(CanvasDrawingSession session, Action<CanvasDrawingSession> draw, PlatformCanvasState state)
 		{
 			session.Transform = _target.Transform;
@@ -254,17 +277,26 @@ namespace Microsoft.Maui.Graphics.Platform
 				if (_hasBlendResult)
 				{
 					var transform = _target.Transform;
-					var blend = _target.Blend;
 					try
 					{
 						_target.Transform = Matrix3x2.Identity;
-						_target.Blend = CanvasBlend.Copy;
-						_target.DrawImage(_destination);
+						// The result already includes edge coverage. Replace affected pixels
+						// without applying that coverage a second time.
+						using var mask = new LinearTransferEffect
+						{
+							Source = _affected,
+							AlphaSlope = 256,
+							ClampOutput = true
+						};
+						using var replacement = new AlphaMaskEffect { Source = _destination, AlphaMask = mask };
+						var size = _destination.Size;
+						var bounds = new WRect(0, 0, size.Width, size.Height);
+						_target.DrawImage(mask, 0f, 0f, bounds, 1f, CanvasImageInterpolation.NearestNeighbor, CanvasComposite.DestinationOut);
+						_target.DrawImage(replacement, 0f, 0f, bounds, 1f, CanvasImageInterpolation.NearestNeighbor, CanvasComposite.Add);
 					}
 					finally
 					{
 						_target.Transform = transform;
-						_target.Blend = blend;
 					}
 				}
 			}
@@ -276,6 +308,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				_source?.Dispose();
 				_output?.Dispose();
 				_coverage?.Dispose();
+				_affected?.Dispose();
 				_coverageBrush?.Dispose();
 			}
 		}

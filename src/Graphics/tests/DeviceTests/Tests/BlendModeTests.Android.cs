@@ -114,22 +114,41 @@ public class BlendModeTests
 		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(5, 5)), expectedGray, expectedAlpha);
 	}
 
-	[Fact]
-	public void PlusDarkerKeepsShadowOpacitySeparateFromCoverage()
+	[Theory]
+	[InlineData(192)]
+	[InlineData(96)]
+	public void PlusDarkerKeepsShadowOpacitySeparateFromCoverage(int backgroundGray)
 	{
 		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
 			return;
 
+		const int shadowAlpha = 128;
+		const int x = 9;
+		const int y = 6;
+
+		using var reference = new PlatformBitmapExportContext(12, 12);
+		DrawShadow(reference.Canvas, Colors.White);
+		var coverageAlpha = new AColor(reference.Bitmap.GetPixel(x, y)).A;
+		Assert.InRange((int)coverageAlpha, 64, 239);
+
 		using var context = new PlatformBitmapExportContext(12, 12);
 		var canvas = context.Canvas;
-		canvas.FillColor = Color.FromRgb(192, 192, 192);
+		canvas.FillColor = Color.FromRgb(backgroundGray, backgroundGray, backgroundGray);
 		canvas.FillRectangle(0, 0, 12, 12);
 		canvas.BlendMode = BlendMode.PlusDarker;
-		canvas.SetShadow(new SizeF(6, 0), 1, Color.FromRgba(0, 0, 0, 128));
-		canvas.FillColor = Colors.Black;
-		canvas.FillRectangle(1, 2, 4, 8);
+		DrawShadow(canvas, Color.FromRgba(0, 0, 0, shadowAlpha));
 
-		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(9, 6)), 64, 255, tolerance: 4);
+		// Blend at full coverage first; the darker background clamps to black before interpolation.
+		var coverage = coverageAlpha / 255f;
+		var expectedGray = (int)MathF.Round(Math.Max(0, backgroundGray - shadowAlpha) * coverage + backgroundGray * (1 - coverage));
+		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(x, y)), expectedGray, 255, tolerance: 4);
+
+		static void DrawShadow(ICanvas canvas, Color shadowColor)
+		{
+			canvas.SetShadow(new SizeF(6, 0), 1, shadowColor);
+			canvas.FillColor = Colors.Black;
+			canvas.FillRectangle(1, 2, 4, 8);
+		}
 	}
 
 	static void AssertGrayPixel(AColor pixel, int gray, int alpha, int tolerance = 2)

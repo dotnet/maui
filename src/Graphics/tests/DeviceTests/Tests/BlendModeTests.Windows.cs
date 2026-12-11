@@ -75,16 +75,25 @@ public class BlendModeTests
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void PlusDarkerKeepsShadowOpacitySeparateFromCoverage(bool win2D)
+	[InlineData(false, 192)]
+	[InlineData(true, 192)]
+	[InlineData(false, 96)]
+	[InlineData(true, 96)]
+	public void PlusDarkerKeepsShadowOpacitySeparateFromCoverage(bool win2D, int backgroundGray)
 	{
+		const int shadowAlpha = 128;
+		const int x = 9;
+		const int y = 6;
+
+		var reference = Draw(win2D, WColors.Transparent, canvas => DrawShadow(canvas, Colors.White));
+		var coverageAlpha = reference[(y * 12 + x) * 4 + 3];
+		Assert.InRange((int)coverageAlpha, 64, 239);
+
 		var pixels = Draw(win2D, WColors.Transparent, canvas =>
 		{
-			canvas.FillColor = Color.FromRgb(192, 192, 192);
+			canvas.FillColor = Color.FromRgb(backgroundGray, backgroundGray, backgroundGray);
 			canvas.FillRectangle(0, 0, 12, 12);
 			canvas.BlendMode = BlendMode.PlusDarker;
-			canvas.SetShadow(new SizeF(6, 0), 1, Color.FromRgba(0, 0, 0, 128));
 			canvas.FillColor = Colors.Black;
 			canvas.FillRectangle(1, 2, 4, 8);
 		});
