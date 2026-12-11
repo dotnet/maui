@@ -641,8 +641,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				Grid when !hasStatesOrTriggers && element.GetType() == typeof(Grid) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				Grid when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
+				HorizontalStackLayout when !hasStatesOrTriggers && element.GetType() == typeof(HorizontalStackLayout) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsPresentationProperty(property) && HasExplicitSource(binding)),
 				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
 					IsPresentationProperty(property) && HasExplicitSource(binding)),
 				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>

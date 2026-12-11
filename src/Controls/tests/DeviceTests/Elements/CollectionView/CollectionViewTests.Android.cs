@@ -572,7 +572,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(Grid), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(Grid), true)]
@@ -664,6 +666,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, typeof(VerticalStackLayout))]
 		[InlineData(false, false, typeof(FooterGrid))]
 		[InlineData(false, false, null, true)]
+		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
 		[InlineData(false, false, null, false, true)]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, bool useTrigger = false)
 		{
