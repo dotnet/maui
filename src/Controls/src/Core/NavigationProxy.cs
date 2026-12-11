@@ -22,15 +22,9 @@ namespace Microsoft.Maui.Controls.Internals
 	public class NavigationProxy : INavigation
 	{
 		INavigation _inner;
-		// Pending stacks used while there is no inner navigation; created on demand and released
-		// once an inner navigation takes them over.
-		NavigatingStepRequestList _modalStack;
+		Lazy<NavigatingStepRequestList> _modalStack = new Lazy<NavigatingStepRequestList>(() => new NavigatingStepRequestList());
 
-		List<Page> _pushStack;
-
-		NavigatingStepRequestList PendingModalStack => _modalStack ??= new NavigatingStepRequestList();
-
-		List<Page> PendingPushStack => _pushStack ??= new List<Page>();
+		Lazy<List<Page>> _pushStack = new Lazy<List<Page>>(() => new List<Page>());
 
 		/// <summary>Internal API for Microsoft.Maui.Controls platform use.</summary>
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
@@ -45,19 +39,24 @@ namespace Microsoft.Maui.Controls.Internals
 				// reverse so that things go into the new stack in the same order
 				// null out to release memory that will likely never be needed again
 
-				if (_inner is not null)
+				if (_inner is null)
 				{
-					if (_pushStack is not null)
+					_pushStack = new Lazy<List<Page>>(() => new List<Page>());
+					_modalStack = new Lazy<NavigatingStepRequestList>(() => new NavigatingStepRequestList());
+				}
+				else
+				{
+					if (_pushStack is not null && _pushStack.IsValueCreated)
 					{
-						foreach (Page page in _pushStack)
+						foreach (Page page in _pushStack.Value)
 						{
 							_inner.PushAsync(page);
 						}
 					}
 
-					if (_modalStack is not null)
+					if (_modalStack is not null && _modalStack.IsValueCreated)
 					{
-						foreach (var request in _modalStack)
+						foreach (var request in _modalStack.Value)
 						{
 							_inner.PushModalAsync(request.Page, request.IsAnimated);
 						}
@@ -186,13 +185,13 @@ namespace Microsoft.Maui.Controls.Internals
 		protected virtual IReadOnlyList<Page> GetModalStack()
 		{
 			INavigation currentInner = Inner;
-			return currentInner is null ? PendingModalStack.Pages : currentInner.ModalStack;
+			return currentInner is null ? _modalStack.Value.Pages : currentInner.ModalStack;
 		}
 
 		protected virtual IReadOnlyList<Page> GetNavigationStack()
 		{
 			INavigation currentInner = Inner;
-			return currentInner is null ? PendingPushStack : currentInner.NavigationStack;
+			return currentInner is null ? _pushStack.Value : currentInner.NavigationStack;
 		}
 
 		protected virtual void OnInsertPageBefore(Page page, Page before)
@@ -200,10 +199,10 @@ namespace Microsoft.Maui.Controls.Internals
 			INavigation currentInner = Inner;
 			if (currentInner is null)
 			{
-				int index = PendingPushStack.IndexOf(before);
+				int index = _pushStack.Value.IndexOf(before);
 				if (index == -1)
 					throw new ArgumentException("before must be in the pushed stack of the current context");
-				PendingPushStack.Insert(index, page);
+				_pushStack.Value.Insert(index, page);
 			}
 			else
 			{
@@ -228,12 +227,12 @@ namespace Microsoft.Maui.Controls.Internals
 			INavigation currentInner = Inner;
 			if (currentInner is null)
 			{
-				if (PendingPushStack.Count == 0)
+				if (_pushStack.Value.Count == 0)
 					return Task.FromResult<Page>(null);
 
-				Page root = PendingPushStack.Last();
-				PendingPushStack.Clear();
-				PendingPushStack.Add(root);
+				Page root = _pushStack.Value.Last();
+				_pushStack.Value.Clear();
+				_pushStack.Value.Add(root);
 				return Task.FromResult(root);
 			}
 			return currentInner.PopToRootAsync(animated);
@@ -244,7 +243,7 @@ namespace Microsoft.Maui.Controls.Internals
 			INavigation currentInner = Inner;
 			if (currentInner is null)
 			{
-				PendingPushStack.Add(page);
+				_pushStack.Value.Add(page);
 				return Task.FromResult(page);
 			}
 			return currentInner.PushAsync(page, animated);
@@ -255,7 +254,7 @@ namespace Microsoft.Maui.Controls.Internals
 			INavigation currentInner = Inner;
 			if (currentInner is null)
 			{
-				PendingModalStack.Add(new NavigationStepRequest(modal, true, animated));
+				_modalStack.Value.Add(new NavigationStepRequest(modal, true, animated));
 				return Task.FromResult<object>(null);
 			}
 			return currentInner.PushModalAsync(modal, animated);
@@ -266,7 +265,7 @@ namespace Microsoft.Maui.Controls.Internals
 			INavigation currentInner = Inner;
 			if (currentInner is null)
 			{
-				PendingPushStack.Remove(page);
+				_pushStack.Value.Remove(page);
 			}
 			else
 			{
@@ -276,7 +275,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		Page Pop()
 		{
-			List<Page> list = PendingPushStack;
+			List<Page> list = _pushStack.Value;
 			if (list.Count == 0)
 				return null;
 			Page result = list[list.Count - 1];
@@ -286,7 +285,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		Page PopModal()
 		{
-			var list = PendingModalStack;
+			var list = _modalStack.Value;
 			if (list.Count == 0)
 				return null;
 			var result = list[list.Count - 1];
