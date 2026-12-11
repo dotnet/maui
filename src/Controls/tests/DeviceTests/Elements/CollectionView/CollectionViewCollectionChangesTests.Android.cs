@@ -909,11 +909,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public Task GroupedReorderOvertakesOnlyDisjointEditsInOtherGroups(bool crossGroup, bool insert)
+		[InlineData(false, NotifyCollectionChangedAction.Replace, false)]
+		[InlineData(false, NotifyCollectionChangedAction.Add, false)]
+		[InlineData(false, NotifyCollectionChangedAction.Add, true)]
+		[InlineData(true, NotifyCollectionChangedAction.Replace, false)]
+		[InlineData(true, NotifyCollectionChangedAction.Add, false)]
+		public Task GroupedReorderOvertakesOnlyDisjointEditsInOtherGroups(bool crossGroup, NotifyCollectionChangedAction action, bool insertInEarlierGroup)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
@@ -934,28 +935,39 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Task.Run(() =>
 					{
-						if (insert)
-							third.Add("x");
+						if (action == NotifyCollectionChangedAction.Add)
+						{
+							if (insertInEarlierGroup)
+								first.Add("x");
+							else
+								third.Add("x");
+						}
 						else
 							third[0] = "x";
 					}).GetAwaiter().GetResult();
 					Assert.Empty(observer.Events);
-					var movesInline = crossGroup || !insert;
-					Assert.Equal(movesInline, adapter.OnItemMove(0, crossGroup ? 2 : 1));
+					var movesInline = !insertInEarlierGroup;
+					Assert.Equal(movesInline, insertInEarlierGroup ? adapter.OnItemMove(2, 3) : adapter.OnItemMove(0, crossGroup ? 2 : 1));
 					Assert.Equal(movesInline ? 1 : 0, completed);
 					if (!movesInline)
 					{
 						Assert.Empty(observer.Events);
 						await DispatchBarrier(view);
-						Assert.Equal(new[] { "insert:6:1|a,b,c,d,e,f,x" }, observer.Events);
+						Assert.Equal(new[] { "insert:2:1|a,b,x,c,d,e,f" }, observer.Events);
 						Assert.Equal(first.Concat(second).Concat(third), Items(adapter.ItemsSource));
+						Layout(recycler);
+						Assert.False(observer.NotifiedDuringLayout);
 						return;
 					}
 					var moved = crossGroup ? "b,c,a,d" : "b,a,c,d";
 					var moveEvent = $"move:0:{(crossGroup ? 2 : 1)}:1|{moved},e,f";
 					Assert.Equal(new[] { moveEvent }, observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { moveEvent, insert ? $"insert:6:1|{moved},e,f,x" : $"change:4:1|{moved},x,f" }, observer.Events);
+					Assert.Equal(new[] { moveEvent, action switch
+					{
+						NotifyCollectionChangedAction.Add => $"insert:6:1|{moved},e,f,x",
+						_ => $"change:4:1|{moved},x,f",
+					} }, observer.Events);
 					Assert.Equal(first.Concat(second).Concat(third), Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);
 				}
