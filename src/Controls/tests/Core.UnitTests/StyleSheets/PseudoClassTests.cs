@@ -1,6 +1,7 @@
 using System.Linq;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
@@ -19,6 +20,61 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 				Application.ClearCurrent();
 
 			base.Dispose(disposing);
+		}
+
+		[Fact]
+		public void HoverAndOrdinaryDeclarationsShareTheCssCascade()
+		{
+			var button = new Button();
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString("""
+				button { opacity: 0.9 !important; }
+				button:hover { opacity: 0.5; border-width: 3; }
+				"""));
+			app.LoadPage(new ContentPage { Content = button });
+			var pointer = ((IGestureController)button).CompositeGestureRecognizers.OfType<PointerGestureRecognizer>().Single();
+
+			pointer.SendPointerEntered(button, null);
+			Assert.Equal(0.9, button.Opacity);
+			Assert.Equal(3, button.BorderWidth);
+			pointer.SendPointerExited(button, null);
+			Assert.Equal(0.9, button.Opacity);
+		}
+
+		[Fact]
+		public void MovingToANarrowWindowRemovesTheActiveMediaHoverSetter()
+		{
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString("@media (min-width: 768px) { button:hover { opacity: 0.5; } }"));
+			var button = new Button();
+			var from = new ContentPage { Content = button };
+			var to = new ContentPage();
+			var first = new Window(from);
+			var second = new Window(to);
+			app.AddWindow(first);
+			app.AddWindow(second);
+			((IWindow)first).FrameChanged(new Rect(0, 0, 1024, 768));
+			((IWindow)second).FrameChanged(new Rect(0, 0, 500, 768));
+			var pointer = ((IGestureController)button).CompositeGestureRecognizers.OfType<PointerGestureRecognizer>().Single();
+			pointer.SendPointerEntered(button, null);
+			Assert.Equal(0.5, button.Opacity);
+
+			from.Content = null;
+			to.Content = button;
+			Assert.Equal(1, button.Opacity);
+			pointer.SendPointerExited(button, null);
+			pointer.SendPointerEntered(button, null);
+			Assert.Equal(1, button.Opacity);
+		}
+
+		[Fact]
+		public void ExcessiveNegationIsIgnored()
+		{
+			var selector = "button";
+			for (int i = 0; i < 33; i++)
+				selector = $":not({selector})";
+
+			Assert.Equal(Selector.Invalid, Selector.Parse(selector));
 		}
 
 		[Fact]

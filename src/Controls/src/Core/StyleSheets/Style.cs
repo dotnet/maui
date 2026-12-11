@@ -281,7 +281,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		public void Apply(VisualElement styleable, Selector.SelectorSpecificity selectorSpecificity = default, bool inheriting = false, IDictionary<string, string> variables = null,
-			CssAppliedValueTracker tracker = null, int sourceOrder = 0)
+			CssAppliedValueTracker tracker = null, int sourceOrder = 0, Element scope = null)
 		{
 			if (!RuntimeFeature.IsCssEnabled)
 				throw new NotSupportedException(
@@ -345,7 +345,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				var ve = child as VisualElement;
 				if (ve == null)
 					continue;
-				Apply(ve, inheriting: true, variables: variables, tracker: tracker);
+				if (scope != null)
+					CssAppliedValueTracker.PrepareForScope(ve, scope);
+				Apply(ve, inheriting: true, variables: variables, tracker: tracker, scope: scope);
 			}
 		}
 

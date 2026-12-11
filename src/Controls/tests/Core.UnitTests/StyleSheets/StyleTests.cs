@@ -30,6 +30,138 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void IndependentlyLoadedSheetsOwnTheirConvertedBrushes()
+		{
+			const string css = "label { background: red; }";
+			var first = new Label();
+			var second = new Label();
+			StyleSheet.FromString(css).Apply(first, null);
+			StyleSheet.FromString(css).Apply(second, null);
+
+			Assert.IsType<SolidColorBrush>(first.Background).Color = Colors.Blue;
+			Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(second.Background).Color);
+			var later = new Label();
+			StyleSheet.FromString(css).Apply(later, null);
+			Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(later.Background).Color);
+		}
+
+		[Fact]
+		public void IndependentlyLoadedSheetsOwnTheirConvertedCollections()
+		{
+			const string css = "border { stroke-dasharray: 1, 2; }";
+			var first = new Border();
+			var second = new Border();
+			StyleSheet.FromString(css).Apply(first, null);
+			StyleSheet.FromString(css).Apply(second, null);
+
+			first.StrokeDashArray.Add(3);
+			Assert.Equal(new double[] { 1, 2 }, second.StrokeDashArray);
+		}
+
+		[Fact]
+		public void ImportantRulesStillCompareSelectorSpecificity()
+		{
+			var label = new Label { StyleId = "target" };
+			StyleSheet.FromString("#target { color: red !important; } label { color: blue !important; }").Apply(label, null);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void RuntimeBorderShorthandKeepsFunctionalColor()
+		{
+			var button = new Button();
+			StyleSheet.FromString("button { border: 1px solid rgb(255, 0, 0); }").Apply(button, null);
+			Assert.Equal(Colors.Red, button.BorderColor);
+			Assert.Equal(1, button.BorderWidth);
+		}
+
+		[Theory]
+		[InlineData("calc(1rem + 2px + 3px)", 21)]
+		[InlineData("calc((1rem + 2px) * 2 - 4px / 2)", 34)]
+		[InlineData("calc(1rem + -2px)", 14)]
+		public void RuntimeCalcSupportsComposedExpressions(string expression, double expected)
+		{
+			var label = new Label();
+			StyleSheet.FromString($"label {{ font-size: {expression}; }}").Apply(label, null);
+			Assert.Equal(expected, label.FontSize);
+		}
+
+		[Fact]
+		public void RuntimeCalcSkipsUnsupportedDeclarationWithoutStoppingOtherStyles()
+		{
+			var label = new Label();
+			StyleSheet.FromString("label { font-size: calc(12 / 0); color: red; }").Apply(label, null);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void VariableResolverLimitsFallbackNestingAndExpansionSize()
+		{
+			var fallback = "red";
+			for (int i = 0; i < 33; i++)
+				fallback = $"var(--missing, {fallback})";
+			Assert.Null(CssVariableResolver.Resolve(fallback, null));
+			Assert.Null(CssVariableResolver.Resolve("var(--text)var(--text)", new Dictionary<string, string>
+			{
+				["--text"] = new string('a', 40_000),
+			}));
+		}
+
+		[Fact]
+		public void VariableResolverLimitsWorkEvenForSmallOutput()
+		{
+			var variables = new Dictionary<string, string> { ["--empty0"] = "" };
+			for (int i = 1; i <= 14; i++)
+				variables[$"--empty{i}"] = $"var(--empty{i - 1})var(--empty{i - 1})";
+			Assert.Null(CssVariableResolver.Resolve("var(--empty14)", variables));
+		}
+
+		[Theory]
+		[InlineData(1024)]
+		[InlineData(500)]
+		public void MovedLabelUsesTheDestinationWindowsMediaStyling(int destinationWidth)
+		{
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString("@media (min-width: 768px) { label { color: red; } }"));
+			var label = new Label();
+			var from = new ContentPage { Content = label };
+			var to = new ContentPage();
+			var first = new Window(from);
+			var second = new Window(to);
+			app.AddWindow(first);
+			app.AddWindow(second);
+			((IWindow)first).FrameChanged(new Rect(0, 0, 1024, 768));
+			((IWindow)second).FrameChanged(new Rect(0, 0, destinationWidth, 768));
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			from.Content = null;
+			to.Content = label;
+			var expected = destinationWidth >= 768 ? Colors.Red : Label.TextColorProperty.DefaultValue;
+			Assert.Equal(expected, label.TextColor);
+			((IWindow)first).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(expected, label.TextColor);
+			((IWindow)second).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(Label.TextColorProperty.DefaultValue, label.TextColor);
+		}
+
+		[Fact]
+		public void PrintMediaRulesDoNotApplyInAWindow()
+		{
+			var page = new ContentPage();
+			var label = new Label();
+			page.Resources.Add(StyleSheet.FromString("""
+				@media screen { label { color: red; } }
+				@media all { label { font-size: 20; } }
+				@media print and (min-width: 768px) { label { opacity: 0; } }
+				"""));
+			page.Content = label;
+			page.EvaluateMediaQueriesAndReapply(1024, 768, ApplicationModel.AppTheme.Light);
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(20, label.FontSize);
+			Assert.Equal(1, label.Opacity);
+		}
+
+		[Fact]
 		public void PropertiesAreApplied()
 		{
 			var styleString = @"background-color: #ff0000;";

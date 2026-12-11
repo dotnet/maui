@@ -11,20 +11,44 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// </summary>
 	sealed class CssAppliedValueTracker
 	{
+		static readonly ConditionalWeakTable<VisualElement, WindowValues> s_windowValues = new();
+
 		readonly Dictionary<Key, Setter> _entries = new Dictionary<Key, Setter>();
+		readonly WeakReference<Window> _window;
 		int _pruneThreshold = 64;
 
-		public void TrackValue(BindableObject target, BindableProperty property, SetterSpecificity specificity)
-			=> Add(new Key(target, property, specificity, element: null), null);
+		internal CssAppliedValueTracker(Element scope)
+			=> _window = scope is Window window ? new(window) : null;
+
+		internal static void PrepareForScope(VisualElement element, Element scope)
+		{
+			if (!s_windowValues.TryGetValue(element, out var values)
+				|| (values.Window.TryGetTarget(out var previous) && ReferenceEquals(previous, scope)))
+				return;
+
+			// Remove only the outgoing window's contributions, before evaluating the destination cascade.
+			s_windowValues.Remove(element);
+			foreach (var (tracker, key) in values.Entries)
+			{
+				if (tracker._entries.TryGetValue(key, out var setter))
+				{
+					tracker._entries.Remove(key);
+					RevertEntry(element, key, setter);
+				}
+			}
+		}
+
+		public void TrackValue(VisualElement target, BindableProperty property, SetterSpecificity specificity)
+			=> Add(target, new Key(target, property, specificity, element: null), null);
 
 		public void TrackSetter(VisualElement element, VisualState state, BindableProperty property, Setter setter)
-			=> Add(new Key(state, property, default, element,
+			=> Add(element, new Key(state, property, default, element,
 				setter.Value is PseudoClassStyleHandler.CssStateValue value ? value.FontComponent : 0), setter);
 
-		public void TrackFontAttribute(BindableObject target, BindableProperty property, SetterSpecificity specificity, bool isWeight)
-			=> Add(new Key(target, property, specificity, element: null, component: isWeight ? 2 : 1), null);
+		public void TrackFontAttribute(VisualElement target, BindableProperty property, SetterSpecificity specificity, bool isWeight)
+			=> Add(target, new Key(target, property, specificity, element: null, component: isWeight ? 2 : 1), null);
 
-		void Add(Key key, Setter setter)
+		void Add(VisualElement element, Key key, Setter setter)
 		{
 			if (_entries.Count >= _pruneThreshold)
 			{
@@ -32,6 +56,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				_pruneThreshold = Math.Max(64, _entries.Count * 2);
 			}
 			_entries[key] = setter;
+			if (_window != null)
+			{
+				if (!s_windowValues.TryGetValue(element, out var values))
+				{
+					values = new WindowValues(_window);
+					s_windowValues.Add(element, values);
+				}
+				values.Entries.Add((this, key));
+			}
 		}
 
 		void PruneDeadEntries()
@@ -62,21 +95,40 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (!key.Target.TryGetTarget(out var target))
 					continue;
 
-				if (entry.Value is Setter setter)
+				var element = target as VisualElement;
+				if (key.Element != null)
+					key.Element.TryGetTarget(out element);
+				if (element == null)
+					continue;
+
+				if (_window != null && s_windowValues.TryGetValue(element, out var values))
 				{
-					if (target is VisualState state && key.Element != null && key.Element.TryGetTarget(out var element))
-					{
-						PseudoClassStyleHandler.UpdateStateSetters(element, state, setters => setters.Remove(setter));
-					}
+					values.Entries.Remove((this, key));
+					if (values.Entries.Count == 0)
+						s_windowValues.Remove(element);
 				}
-				else if (target is BindableObject bindable)
-				{
-					if (key.Component == 0)
-						bindable.ClearValue(key.Property, key.Specificity);
-					else
-						CssFontAttributes.Clear(bindable, key.Property, key.Specificity, key.Component == 2);
-				}
+
+				RevertEntry(element, key, entry.Value);
 			}
+		}
+
+		static void RevertEntry(VisualElement element, Key key, Setter setter)
+		{
+			if (setter != null)
+			{
+				if (key.Target.TryGetTarget(out var target) && target is VisualState state && state.Setters.Contains(setter))
+					PseudoClassStyleHandler.UpdateStateSetters(element, state, setters => setters.Remove(setter));
+			}
+			else if (key.Component == 0)
+				element.ClearValue(key.Property, key.Specificity);
+			else
+				CssFontAttributes.Clear(element, key.Property, key.Specificity, key.Component == 2);
+		}
+
+		sealed class WindowValues(WeakReference<Window> window)
+		{
+			public readonly WeakReference<Window> Window = window;
+			public readonly HashSet<(CssAppliedValueTracker Tracker, Key Key)> Entries = new();
 		}
 
 		readonly struct Key : IEquatable<Key>

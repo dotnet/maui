@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls
 		static readonly ConditionalWeakTable<Element, CssAppliedValueTracker> s_cssVariableTrackers = new();
 
 		internal CssAppliedValueTracker GetCssVariableTracker()
-			=> s_cssVariableTrackers.GetValue(this, static _ => new CssAppliedValueTracker());
+			=> s_cssVariableTrackers.GetValue(this, static scope => new CssAppliedValueTracker(scope));
 
 		/// <inheritdoc/>
 		IEnumerable<IStyleSelectable> IStyleSelectable.Children => LogicalChildrenInternal;
@@ -159,6 +159,8 @@ namespace Microsoft.Maui.Controls
 			}
 
 			int sourceOrder = 0;
+			if (element is VisualElement visualElement)
+				CssAppliedValueTracker.PrepareForScope(visualElement, scope);
 			for (var i = (sheets?.Count ?? 0) - 1; i >= 0; i--)
 			{
 				if (element is Element el)

@@ -54,10 +54,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 		}
 
-		sealed class MediaState(int groupCount)
+		sealed class MediaState(int groupCount, Element scope)
 		{
 			public readonly bool[] ActiveGroups = new bool[groupCount];
-			public readonly CssAppliedValueTracker AppliedValues = new();
+			public readonly CssAppliedValueTracker AppliedValues = new(scope);
 		}
 
 		internal bool HasEvaluatedMediaQueries(Element scope) => GetMediaState(scope) != null;
@@ -448,7 +448,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					// Regular (non-pseudo-class) selector
 					style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables,
 						tracker: mergedVariables != null && style.HasVariableReferences ? scope?.GetCssVariableTracker() : null,
-						sourceOrder: sourceOrder);
+						sourceOrder: sourceOrder, scope: scope);
 				}
 			}
 
@@ -482,7 +482,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						else if (selector.Matches(styleable))
 						{
 							style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables,
-								tracker: state.AppliedValues, sourceOrder: sourceOrder);
+								tracker: state.AppliedValues, sourceOrder: sourceOrder, scope: scope);
 						}
 					}
 				}
@@ -501,7 +501,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			var state = GetMediaState(scope);
 			if (state == null)
 			{
-				state = new MediaState(MediaGroups.Count);
+				state = new MediaState(MediaGroups.Count, scope);
 				(_mediaStates ??= new()).Add(scope, state);
 			}
 			bool anyChanged = false;
