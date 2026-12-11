@@ -1,9 +1,11 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
@@ -255,6 +257,42 @@ namespace Microsoft.Maui.DeviceTests
 					pane.UnregisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, token);
 				}
 			});
+		}
+
+		[Fact]
+		public async Task RemovingNonCurrentSidebarTabReleasesPageAndBindingContext()
+		{
+			SetupBuilder();
+			var tabs = new TabbedPage { Children = { new ContentPage(), new ContentPage(), new ContentPage() } };
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.MenuItemsSource is IList<NavigationViewItemViewModel> { Count: 3 });
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+
+				var items = Assert.IsAssignableFrom<IList<NavigationViewItemViewModel>>(nav.MenuItemsSource);
+				var references = RemoveMiddleTab(tabs, items);
+				await AssertionExtensions.WaitForGC(references);
+				GC.KeepAlive(tabs);
+			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] RemoveMiddleTab(TabbedPage tabs, IList<NavigationViewItemViewModel> items)
+		{
+			var removed = tabs.Children[1];
+			var bindingContext = new object();
+			removed.BindingContext = bindingContext;
+			Assert.NotSame(tabs.CurrentPage, removed);
+			Assert.Same(removed, items[1].Data);
+
+			tabs.Children.RemoveAt(1);
+
+			Assert.DoesNotContain(removed, tabs.Children);
+			Assert.Equal(2, items.Count);
+			Assert.Same(tabs.Children[1], items[1].Data);
+			return [new WeakReference(removed), new WeakReference(bindingContext)];
 		}
 
 		[Fact]

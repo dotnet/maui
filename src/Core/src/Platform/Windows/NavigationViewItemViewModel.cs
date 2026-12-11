@@ -148,6 +148,9 @@ namespace Microsoft.Maui.Platform
 			set => _data = value is null ? null : new(value);
 		}
 
+		// Snapshots rely on Data replacing this reference instead of retargeting it.
+		internal WeakReference<object>? DataReference => _data;
+
 		public ObservableCollection<NavigationViewItemViewModel>? MenuItemsSource
 		{
 			get { return _menuItemsSource; }

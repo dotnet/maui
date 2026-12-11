@@ -477,7 +477,7 @@ namespace Microsoft.Maui.Controls
 
 		sealed class IconForegroundSnapshot
 		{
-			readonly object? _data;
+			readonly WeakReference<object>? _data;
 			readonly WBrush? _selected;
 			readonly WBrush? _unselected;
 			WBrush? _appliedSelected;
@@ -486,10 +486,12 @@ namespace Microsoft.Maui.Controls
 
 			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
 			{
-				_data = item.Data;
-				_selected = prior is { _hasAppliedValues: true } && ReferenceEquals(prior._data, _data) &&
+				_data = item.DataReference;
+				if (prior is not { _hasAppliedValues: true } || !prior.IsFor(_data))
+					prior = null;
+				_selected = prior is not null &&
 					ReferenceEquals(prior._appliedSelected, item.SelectedForeground) ? prior._selected : item.SelectedForeground;
-				_unselected = prior is { _hasAppliedValues: true } && ReferenceEquals(prior._data, _data) &&
+				_unselected = prior is not null &&
 					ReferenceEquals(prior._appliedUnselected, item.UnselectedForeground) ? prior._unselected : item.UnselectedForeground;
 			}
 
@@ -502,13 +504,16 @@ namespace Microsoft.Maui.Controls
 
 			internal void Restore(NavigationViewItemViewModel item)
 			{
-				if (!_hasAppliedValues || !ReferenceEquals(item.Data, _data))
+				if (!_hasAppliedValues || !IsFor(item.DataReference))
 					return;
 				if (ReferenceEquals(item.SelectedForeground, _appliedSelected))
 					item.SelectedForeground = _selected;
 				if (ReferenceEquals(item.UnselectedForeground, _appliedUnselected))
 					item.UnselectedForeground = _unselected;
 			}
+
+			bool IsFor(WeakReference<object>? data) => _data is null ? data is null :
+				_data.TryGetTarget(out var target) && ReferenceEquals(target, data?.GetTargetOrDefault());
 		}
 
 		void UpdateMappedTabColors()
