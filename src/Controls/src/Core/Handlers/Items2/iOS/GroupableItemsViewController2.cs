@@ -432,21 +432,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				header.BindingContext = group;
 				var platformHeader = header.ToPlatform(mauiContext);
 				header.Parent = itemsView;
-				if (HasExtent(header, estimatedSize))
-					return true;
-
 				if (collectionView.Window is not { } window || platformHeader.Superview is not null)
 					return false;
 
-				// A template can acquire positive extent only after its native view is loaded.
+				bool hadExtent = HasExtent(header, estimatedSize);
+				// Loaded can give the header an extent or collapse a previously measurable header.
 				using var host = new UIView { Hidden = true };
 				try
 				{
 					window.AddSubview(host);
 					host.AddSubview(platformHeader);
 					header.RefreshPlatformLoadedStatus();
-					needsLoaded = HasExtent(header, estimatedSize);
-					return needsLoaded;
+					bool hasExtent = HasExtent(header, estimatedSize);
+					needsLoaded = hasExtent && !hadExtent;
+					return hasExtent;
 				}
 				finally
 				{

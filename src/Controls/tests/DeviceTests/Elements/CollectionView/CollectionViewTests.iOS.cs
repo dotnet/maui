@@ -418,26 +418,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, true)]
-		[InlineData(12, true)]
-		[InlineData(12, false)]
-		public async Task UnavailableGroupHeaderDoesNotStopAnimatedItemScroll(int unavailableGroup, bool collapsed)
+		[InlineData(0, true, false)]
+		[InlineData(12, true, false)]
+		[InlineData(12, false, false)]
+		[InlineData(12, false, true)]
+		public async Task UnavailableGroupHeaderDoesNotStopAnimatedItemScroll(int unavailableGroup, bool collapsed, bool collapseOnLoaded)
 		{
 			SetupBuilder();
 
 			const int targetGroup = 7;
 			var groups = Enumerable.Range(0, 16).Select(_ => new[] { "First", "Second", "Third" }).ToArray();
+			bool unavailableHeaderLoaded = false;
 			var collectionView = new CollectionView
 			{
 				HeightRequest = 250,
 				IsGrouped = true,
 				ItemsSource = groups,
 				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
-				GroupHeaderTemplate = new DataTemplate(() => new Label
+				GroupHeaderTemplate = new DataTemplate(() =>
 				{
-					IsVisible = !collapsed,
-					HeightRequest = collapsed ? -1 : 0,
-					Text = "Group header"
+					var header = new Label
+					{
+						IsVisible = !collapsed,
+						HeightRequest = collapsed ? -1 : collapseOnLoaded ? 48 : 0,
+						Text = "Group header"
+					};
+					if (collapseOnLoaded)
+					{
+						header.Loaded += (sender, _) =>
+						{
+							var label = (Label)sender;
+							if (ReferenceEquals(label.BindingContext, groups[unavailableGroup]))
+							{
+								unavailableHeaderLoaded = true;
+								label.IsVisible = false;
+							}
+						};
+					}
+					return header;
 				})
 			};
 
@@ -447,7 +465,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var firstHeaderPath = NSIndexPath.FromItemSection(0, 0);
 				await AssertEventually(() =>
 					nativeView.Window is not null &&
-					nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, firstHeaderPath)?.Frame.IsEmpty == true);
+					nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, firstHeaderPath)?.Frame.IsEmpty == !collapseOnLoaded);
 
 				using var headerPath = NSIndexPath.FromItemSection(0, unavailableGroup);
 				if (unavailableGroup != 0)
@@ -461,13 +479,22 @@ namespace Microsoft.Maui.DeviceTests
 
 				var initialOffset = nativeView.ContentOffset;
 				collectionView.ScrollToGroup(unavailableGroup, animate: false);
+				if (collapseOnLoaded)
+					Assert.True(unavailableHeaderLoaded, "Preflight must load the provisional offscreen header.");
 				Assert.Equal(initialOffset, nativeView.ContentOffset);
 
 				using var itemPath = NSIndexPath.FromItemSection(0, targetGroup);
 				Assert.Null(nativeView.CellForItem(itemPath));
 				collectionView.ScrollTo(0, groupIndex: targetGroup, animate: true);
 				var request = handler.Controller.CurrentScrollRequest;
+				if (collapseOnLoaded)
+				{
+					Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+					unavailableHeaderLoaded = false;
+				}
 				collectionView.ScrollToGroup(unavailableGroup, animate: false);
+				if (collapseOnLoaded)
+					Assert.True(unavailableHeaderLoaded, "The second preflight must load the provisional offscreen header.");
 				Assert.Equal(request, handler.Controller.CurrentScrollRequest);
 
 				await AssertEventually(() => nativeView.IndexPathsForVisibleItems.Any(path => path.Equals(itemPath)),
