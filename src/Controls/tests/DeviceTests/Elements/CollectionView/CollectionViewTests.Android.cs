@@ -1340,8 +1340,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 			}
 
-			public void NotifyItemRangeChanged(IItemsViewSource source, int start, int end)
+			public void NotifyItemRangeChanged(IItemsViewSource source, int startIndex, int count)
 			{
+				Changes.Add(("Change", startIndex, count));
 			}
 
 			public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count)
@@ -1806,6 +1807,42 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(expected.Length, source.Count);
 				for (int n = 0; n < expected.Length; n++)
 					Assert.Equal(expected[n], source.GetItem(n));
+			});
+		}
+
+		[Theory]
+		[InlineData(0, true)]
+		[InlineData(1, false)]
+		[InlineData(1, true)]
+		[InlineData(2, false)]
+		public async Task MovingGroupsRefreshesEnumerableSnapshot(int updatedCount, bool outsideMove)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var snapshot = new Queue<string>(new[] { "Old" });
+				var groups = new ObservableCollection<IEnumerable<string>>
+				{
+					new List<string> { "First" },
+					outsideMove ? new List<string> { "Second" } : snapshot,
+					outsideMove ? snapshot : new List<string> { "Last" }
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				snapshot.Dequeue();
+				if (updatedCount > 0)
+					snapshot.Enqueue("New");
+				if (updatedCount > 1)
+					snapshot.Enqueue("Another");
+				groups.Move(1, 0);
+
+				var expected = groups.SelectMany(group => group).ToArray();
+				Assert.Equal(expected.Length, source.Count);
+				Assert.Equal(expected, Enumerable.Range(0, source.Count).Select(index => (string)source.GetItem(index)));
+				Assert.Equal(updatedCount != 1 ? ("Reset", -1, 0) : ("Change", 0, outsideMove ? 3 : 2), Assert.Single(notifier.Changes));
 			});
 		}
 

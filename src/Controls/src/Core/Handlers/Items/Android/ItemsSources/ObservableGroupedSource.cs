@@ -273,14 +273,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
-					var source = ItemsSourceFactory.Create(list, _groupableItemsView, this);
-					source.HasFooter = _hasGroupFooters;
-					source.HasHeader = _hasGroupHeaders;
+					var source = CreateGroupSource(list);
 					_groups.Insert(groupIndex, source);
 					_groupCounts.Insert(groupIndex, source.Count);
 					groupIndex++;
 				}
 			}
+		}
+
+		IItemsViewSource CreateGroupSource(IEnumerable group)
+		{
+			var source = ItemsSourceFactory.Create(group, _groupableItemsView, this);
+			source.HasFooter = _hasGroupFooters;
+			source.HasHeader = _hasGroupHeaders;
+			return source;
 		}
 
 		void ClearGroupTracking()
@@ -470,6 +476,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var end = lastStart + groupCount;
 			// A range change cannot publish a size change anywhere in the adapter.
 			for (int n = 0; n < _groups.Count; n++)
 			{
@@ -480,10 +487,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			var end = lastStart + groupCount;
-			var itemCount = CountItemsInGroups(start, end - start);
-			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
-
 			var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);
 			var movedCounts = _groupCounts.GetRange(args.OldStartingIndex, groupCount);
 			_groups.RemoveRange(args.OldStartingIndex, groupCount);
@@ -491,7 +494,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groups.InsertRange(args.NewStartingIndex, movedGroups);
 			_groupCounts.InsertRange(args.NewStartingIndex, movedCounts);
 
-			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
+			var needsReset = false;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (_groupSource[n] is IEnumerable group and not string and not IList and not INotifyCollectionChanged)
+				{
+					var source = CreateGroupSource(group);
+					_groups[n].Dispose();
+					_groups[n] = source;
+					needsReset |= source.Count != _groupCounts[n];
+					// Snapshots refreshed outside the move also need their visible rows rebound.
+					start = Math.Min(start, n);
+					end = Math.Max(end, n + 1);
+				}
+			}
+
+			if (needsReset)
+			{
+				UpdateGroupCounts();
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
+			_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)
