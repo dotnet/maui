@@ -365,6 +365,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SourceHeadersAreNotSentWithSameOriginSubresourcesOrLink()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => request.Path switch
+			{
+				"/source" when request.GetHeader(RequestHeaderName) == RequestHeaderValue =>
+					LoopbackHttpResponse.Html("<img src='/image'><a href='/next'>next</a>"),
+				"/next" => LoopbackHttpResponse.Html("next"),
+				_ => LoopbackHttpResponse.NotFound(),
+			});
+			var sourceUrl = $"{server.Origin}/source";
+			var nextUrl = $"{server.Origin}/next";
+			var webView = CreateWebViewWithHeaders(sourceUrl);
+			var loaded = WaitForNavigatedAsync(webView, sourceUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await loaded;
+				AssertAllCarryHeader(server.RequestsFor("/source"), expectedCount: 1);
+				await AssertHelpers.AssertEventually(() => server.RequestsFor("/image").Count > 0);
+				AssertNoneCarryHeader(server.RequestsFor("/image"));
+
+				var next = WaitForNavigatedAsync(webView, nextUrl);
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				await next;
+				Assert.Null(Assert.Single(server.RequestsFor("/next")).GetHeader(RequestHeaderName));
+
+				var reloaded = WaitForNavigatedAsync(webView, nextUrl);
+				webView.Reload();
+				await reloaded;
+				var linkRequests = server.RequestsFor("/next");
+				Assert.Equal(2, linkRequests.Count);
+				AssertNoneCarryHeader(linkRequests);
+			});
+		}
+
 		[Fact(DisplayName = "UrlWebViewSource Headers follow a same-origin redirect and are sent again on Reload")]
 		public async Task UrlWebViewSourceHeadersFollowSameOriginRedirect()
 		{
