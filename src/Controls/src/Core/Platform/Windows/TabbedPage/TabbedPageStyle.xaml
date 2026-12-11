@@ -3,7 +3,7 @@
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:maui="using:Microsoft.Maui.Controls.Platform">
     <DataTemplate x:Key="TabBarNavigationViewMenuItem">
-        <maui:ShellNavigationViewItem x:Name="navViewItem">
+        <maui:ShellNavigationViewItem x:Name="navViewItem" Tag="MauiTabNavigationItem">
             <maui:ShellNavigationViewItem.InfoBadge>
                 <InfoBadge Visibility="Collapsed" />
             </maui:ShellNavigationViewItem.InfoBadge>

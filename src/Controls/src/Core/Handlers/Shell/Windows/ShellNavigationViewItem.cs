@@ -19,6 +19,8 @@ namespace Microsoft.Maui.Controls.Platform
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
+		bool IsDefaultTabItem => Tag is "MauiTabNavigationItem";
+		bool UsesFrameworkTemplate => IsDefaultTabItem || Tag is "MauiFlyoutNavigationItem";
 
 		public ShellNavigationViewItem()
 		{
@@ -34,8 +36,8 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_trackingItem)
 				return;
 
-			_trackingItem = true;
 			_flyoutItemView = Content as ShellFlyoutItemView;
+			_trackingItem = UsesFrameworkTemplate || _flyoutItemView != null;
 			if (_flyoutItemView != null)
 			{
 				_flyoutSelectionToken = _flyoutItemView.RegisterPropertyChangedCallback(
@@ -43,7 +45,8 @@ namespace Microsoft.Maui.Controls.Platform
 				_flyoutItemView.IsSelected = IsSelected;
 			}
 
-			SetViewModel(DataContext as NavigationViewItemViewModel);
+			if (UsesFrameworkTemplate)
+				SetViewModel(DataContext as NavigationViewItemViewModel);
 		}
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
@@ -65,7 +68,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
 		{
-			if (_trackingItem)
+			if (_trackingItem && UsesFrameworkTemplate)
 				SetViewModel(args.NewValue as NavigationViewItemViewModel);
 		}
 
@@ -120,8 +123,7 @@ namespace Microsoft.Maui.Controls.Platform
 				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.MenuItemsSource))
 					MenuItemsSource = _viewModel?.MenuItemsSource;
 
-				// Flyout content is supplied by ShellFlyoutItemView, not the tab view model.
-				if (_flyoutItemView != null)
+				if (!IsDefaultTabItem)
 					return;
 
 				if (_viewModel == null)
@@ -184,12 +186,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnIsSelectedChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (_updatingItem)
+			if (!_trackingItem || _updatingItem)
 				return;
 
 			if (Content is ShellFlyoutItemView flyoutItemView)
 				flyoutItemView.IsSelected = IsSelected;
-			else if (InfoBadge != null && DataContext is NavigationViewItemViewModel viewModel &&
+			else if (IsDefaultTabItem && DataContext is NavigationViewItemViewModel viewModel &&
 				viewModel.IsSelected != IsSelected)
 				viewModel.IsSelected = IsSelected;
 		}

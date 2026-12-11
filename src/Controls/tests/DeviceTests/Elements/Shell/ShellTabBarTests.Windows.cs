@@ -24,6 +24,44 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Fact]
+		public Task CustomFlyoutItemKeepsWrappedNativeContent() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var content = new UI.Xaml.Controls.Border
+			{
+				Child = new Controls.Platform.ShellFlyoutItemView()
+			};
+			var item = new Controls.Platform.ShellNavigationViewItem
+			{
+				Content = content,
+				InfoBadge = new UI.Xaml.Controls.InfoBadge(),
+				DataContext = new NavigationViewItemViewModel { Data = new ShellContent() }
+			};
+			var navigation = new NavigationView { MenuItems = { item } };
+			await navigation.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Same(content, item.Content);
+				Assert.True(item.IsEnabled);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task DirectCustomFlyoutItemStillSynchronizesSelection() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var content = new Controls.Platform.ShellFlyoutItemView();
+			var item = new Controls.Platform.ShellNavigationViewItem { Content = content };
+			await item.AttachAndRun(() =>
+			{
+				item.IsSelected = true;
+				Assert.True(content.IsSelected);
+				content.IsSelected = false;
+				Assert.False(item.IsSelected);
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task TabBadgeTracksWorkerThreadUpdates() =>
 			RunShellTabBarTests(_ => { }, async shell =>
 			{
