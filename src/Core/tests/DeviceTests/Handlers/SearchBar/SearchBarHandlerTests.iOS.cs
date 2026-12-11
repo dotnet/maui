@@ -501,6 +501,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task NativeTextNotificationDoesNotOverwriteReplacementWithSameNativeText() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new Controls.SearchBar { Text = "original" };
+				var replacement = new Controls.SearchBar { Text = "typed", TextTransform = TextTransform.Uppercase };
+				var handler = new SearchBarHandler();
+				using var platformView = new MauiSearchBar();
+				int notificationCount = 0;
+				platformView.TextSetOrChanged += ReplaceOnTyped;
+				try
+				{
+					var previousFactory = SearchBarHandler.PlatformViewFactory;
+					try
+					{
+						SearchBarHandler.PlatformViewFactory = _ => platformView;
+						InitializeViewHandler(original, handler);
+					}
+					finally
+					{
+						SearchBarHandler.PlatformViewFactory = previousFactory;
+					}
+
+					notificationCount = 0;
+					platformView.Text = "TYPED";
+
+					// The replacement must not advance the native text version.
+					Assert.Equal(1, notificationCount);
+					Assert.Same(replacement, handler.VirtualView);
+					Assert.Same(platformView, handler.PlatformView);
+					Assert.Equal("TYPED", platformView.Text);
+					Assert.Equal("typed", replacement.Text);
+				}
+				finally
+				{
+					platformView.TextSetOrChanged -= ReplaceOnTyped;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				void ReplaceOnTyped(object sender, UISearchBarTextChangedEventArgs args)
+				{
+					notificationCount++;
+					if (ReferenceEquals(handler.VirtualView, original) && args.SearchText == "TYPED")
+						handler.SetVirtualView(replacement);
+				}
+			});
+
+		[Fact]
 		public Task EarlierNativeFocusSubscriberCanReplaceAndBlurSearchBar() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
