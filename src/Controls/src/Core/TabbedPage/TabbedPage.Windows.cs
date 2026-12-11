@@ -654,7 +654,7 @@ namespace Microsoft.Maui.Controls
 			navigationView.UpdateTopNavAreaBackground(background);
 			if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
 				topSnapshot.RecordAppliedValue();
-			if (TabBarDisplayMode != TabBarDisplayMode.Default)
+			if (TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() == navigationView)
 				navigationView.UpdateTabSidebarBackground(background, _sidebarAppearanceBeforeOptIn);
 		}
 
