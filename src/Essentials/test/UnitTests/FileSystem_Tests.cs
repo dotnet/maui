@@ -31,7 +31,7 @@ namespace Tests
 
 				using var stream = await new FileResult(path).OpenReadAsync();
 				using var reader = new StreamReader(stream);
-				Assert.Equal(contents, await reader.ReadToEndAsync());
+				Assert.Equal(contents, await reader.ReadToEndAsync(TestContext.Current.CancellationToken));
 			}
 			finally
 			{
