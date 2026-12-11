@@ -3960,7 +3960,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.OneWay, true)]
 		[InlineData(BindingMode.TwoWay, true)]
 		[InlineData(BindingMode.TwoWay, false)]
-		public void RemovingInlineItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers(BindingMode itemMode, bool bindIndexFirst)
+		[InlineData(BindingMode.TwoWay, false, "Insert")]
+		[InlineData(BindingMode.TwoWay, false, "RemoveSelected")]
+		[InlineData(BindingMode.TwoWay, false, "RemoveDuplicate")]
+		public void ChangingInlineItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers(
+			BindingMode itemMode, bool bindIndexFirst, string mutation = "RemoveBefore")
 		{
 			var picker = new Picker();
 			if (bindIndexFirst)
@@ -3971,9 +3975,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.Items.Add("A");
 			picker.Items.Add("B");
-			picker.Items.Add("C");
-			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			if (mutation == "RemoveDuplicate")
+				picker.Items.Add("B");
+			if (mutation != "RemoveSelected")
+				picker.Items.Add("C");
+			var startIndex = mutation == "RemoveDuplicate" ? 2 : 1;
+			var previous = new PickerSelectionContext(null, "B", startIndex) { Caption = "First" };
 			picker.BindingContext = previous;
+			Assert.Equal(startIndex, picker.SelectedIndex);
 			var previousWrites = previous.ItemWrites;
 
 			var observed = new List<(string Notification, int Index, object Item)>();
@@ -3982,19 +3991,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				observed.Add(("Items", picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
 			picker.PropertyChanged += (_, args) =>
 			{
-				if (args.PropertyName == nameof(Picker.Title))
-					picker.Items.RemoveAt(0);
+				if (args.PropertyName != nameof(Picker.Title))
+					return;
+
+				if (mutation == "Insert")
+				{
+					picker.Items.Insert(0, "X");
+					picker.Items.Insert(0, "Y");
+				}
+				else
+					picker.Items.RemoveAt(mutation is "RemoveSelected" or "RemoveDuplicate" ? startIndex : 0);
 			};
 
-			var next = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(null, "B", startIndex) { Caption = "Second" };
 			picker.BindingContext = next;
 
-			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
-			Assert.Equal(0, picker.SelectedIndex);
-			Assert.Equal("B", picker.SelectedItem);
+			(string, int, object)[] expected = mutation switch
+			{
+				"Insert" => [("Index", 2, "B"), ("Items", 2, "B"), ("Index", 3, "B"), ("Items", 3, "B")],
+				"RemoveDuplicate" => [("Index", 1, "B"), ("Items", 1, "B")],
+				"RemoveSelected" => [("Index", 0, "A"), ("Items", 0, "A")],
+				_ => [("Index", 0, "B"), ("Items", 0, "B")]
+			};
+			Assert.Equal(expected, observed);
+			var (_, expectedIndex, expectedItem) = expected[^1];
+			Assert.Equal(expectedIndex, picker.SelectedIndex);
+			Assert.Equal(expectedItem, picker.SelectedItem);
 			Assert.Equal(previousWrites, previous.ItemWrites);
-			Assert.Equal("B", next.SelectedItem);
-			Assert.Equal(0, next.ItemWrites);
+			Assert.Equal(startIndex, next.SelectedIndex);
+			Assert.Equal(0, next.IndexWrites);
+			Assert.Equal(expectedItem, next.SelectedItem);
+			Assert.Equal(mutation == "RemoveSelected" ? 1 : 0, next.ItemWrites);
 		}
 
 		[Fact]

@@ -774,10 +774,10 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			var deferredIndexRequest = _indexRequest;
-			bool reconcilesDeferredIndexRequest = CanReconcileDeferredIndexWithInlineItems(e);
+			bool canReconcileReattachedSelection = CanReconcileReattachedSelectionWithInlineItems(e);
 			if (ShouldDeferItemsForBindingContext &&
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
-				  (reconcilesDeferredIndexRequest || CanReconcileInlineCollectionInOrder())))
+				  (canReconcileReattachedSelection || CanReconcileInlineCollectionInOrder())))
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_handlerItemsPending = true;
@@ -787,13 +787,13 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var bindingContext = reconcilesDeferredIndexRequest ? BindingContext : null;
+			var bindingContext = canReconcileReattachedSelection && deferredIndexRequest is not null ? BindingContext : null;
 			ReconcileSelectionWithInlineItems();
-			if (reconcilesDeferredIndexRequest && deferredIndexRequest is { } request &&
+			if (canReconcileReattachedSelection && deferredIndexRequest is { } request &&
 				_indexRequest == deferredIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
 				GetContext(SelectedIndexProperty) is { } indexContext && request.Binding == indexContext.Bindings.GetValue())
 			{
-				// Keep the bound fallback without replaying it over the index of the surviving item.
+				// Keep the bound fallback without replaying it over the reconciled selection.
 				if (request.Specificity != SetterSpecificity.FromHandler &&
 					indexContext.Values.GetSpecificity() == SetterSpecificity.FromHandler)
 					indexContext.Values.SetValue(request.Specificity, request.Index.Clamp(-1, Items.Count - 1));
@@ -815,23 +815,21 @@ namespace Microsoft.Maui.Controls
 				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding);
 		}
 
-		bool CanReconcileDeferredIndexWithInlineItems(NotifyCollectionChangedEventArgs e)
+		bool CanReconcileReattachedSelectionWithInlineItems(NotifyCollectionChangedEventArgs e)
 		{
-			return IsApplyingBindingContext &&
-				_indexRequest is { AppliedImmediately: false } request &&
-				e.Action == NotifyCollectionChangedAction.Remove && e.OldStartingIndex >= 0 &&
-				request.Binding == _reattachedIndexBinding &&
-				request.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue() &&
+			if (!IsApplyingBindingContext || e.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove))
+				return false;
+
+			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			return indexBinding == _reattachedIndexBinding &&
+				indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
+				(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
+				 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
 				GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null && ItemsSource is null &&
-				IsInputOnlySelectionBinding(SelectedIndexProperty) &&
-				request.Index == SelectedIndex &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 				!_itemsResetWhileApplyingBindingContext && !_itemsResetBeforeAbortedBindingContext &&
 				!_selectedItemChangedWhileApplyingBindingContext && !_selectedItemChangedBeforeAbortedBindingContext &&
-				_itemBindingApplied && CanReconcileWithReattachedItem &&
-				e.OldStartingIndex < request.Index &&
-				SelectedItem is { } selectedItem &&
-				GetIndexOfItem(selectedItem) == request.Index - e.OldItems.Count;
+				_itemBindingApplied && CanReconcileWithReattachedItem;
 		}
 
 		void ReconcileSelectionWithInlineItems()
