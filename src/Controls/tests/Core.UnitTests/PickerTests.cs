@@ -4164,6 +4164,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void InlineInsertionDoesNotDiscardDifferingDeferredIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			foreach (var item in new[] { "A", "B", "C", "D" })
+				picker.Items.Add(item);
+			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			var previousWrites = previous.ItemWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Items.Insert(0, "X");
+			};
+
+			var next = new PickerSelectionContext(null, "B", 3) { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal(3, picker.SelectedIndex);
+			Assert.Equal("C", picker.SelectedItem);
+			Assert.Equal(previousWrites, previous.ItemWrites);
+		}
+
+		[Fact]
 		public void RemovingBoundItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
