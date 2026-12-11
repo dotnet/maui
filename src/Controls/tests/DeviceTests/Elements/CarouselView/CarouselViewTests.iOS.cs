@@ -22,14 +22,16 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
-		[InlineData(false, 0, 0)]
-		[InlineData(true, 0, 0)]
-		[InlineData(false, 20, 0)]
-		[InlineData(true, 20, 0)]
-		[InlineData(false, 0, 20)]
-		[InlineData(true, 0, 20)]
+		[InlineData(false, 0, 0, 0)]
+		[InlineData(true, 0, 0, 0)]
+		[InlineData(false, 20, 0, 0)]
+		[InlineData(true, 20, 0, 0)]
+		[InlineData(false, 0, 20, -20)]
+		[InlineData(true, 0, 20, -20)]
+		[InlineData(false, 0, 20, 20)]
+		[InlineData(true, 0, 20, 20)]
 		public async Task SourceReplacementAtFirstPageDoesNotSelectReplacementItemInsideSetter(
-			bool redirectSelection, int verticalPeek, int cancelingHorizontalPeek)
+			bool redirectSelection, int verticalPeek, int leftPeek, int rightPeek)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third" };
@@ -37,7 +39,7 @@ namespace Microsoft.Maui.DeviceTests
 			var carousel = new CarouselView
 			{
 				Loop = false,
-				PeekAreaInsets = new Thickness(cancelingHorizontalPeek, verticalPeek, -cancelingHorizontalPeek, verticalPeek),
+				PeekAreaInsets = new Thickness(leftPeek, verticalPeek, rightPeek, verticalPeek),
 				WidthRequest = 300,
 				HeightRequest = 200,
 				ItemsSource = items,
@@ -48,18 +50,23 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
-				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					!controller.IsScrollInteractionActive());
 
 				var changes = new List<object>();
+				var commandItems = new List<object>();
 				carousel.CurrentItemChanged += (_, e) => changes.Add(e.CurrentItem);
+				carousel.CurrentItemChangedCommand = new Command(() => commandItems.Add(carousel.CurrentItem));
 				carousel.ItemsSource = replacement;
 				Assert.Null(carousel.CurrentItem);
 				Assert.DoesNotContain(replacement[0], changes);
+				Assert.DoesNotContain(replacement[0], commandItems);
 				if (redirectSelection)
 				{
 					carousel.CurrentItem = replacement[2];
 					await AssertEventually(() => carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, replacement[2]));
 					Assert.DoesNotContain(replacement[0], changes);
+					Assert.DoesNotContain(replacement[0], commandItems);
 				}
 				else
 				{
